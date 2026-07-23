@@ -112,7 +112,6 @@ abstract class DaprTests extends TestCase
     {
         $reflection = new ReflectionClass(\Dapr\Client\DaprHttpClient::class);
         $property = $reflection->getProperty('httpClient');
-        $property->setAccessible(true);
 
         $client = \Dapr\Client\DaprClient::clientBuilder()->build();
         $property->setValue($client, $mock);

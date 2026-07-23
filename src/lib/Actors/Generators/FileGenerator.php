@@ -216,8 +216,8 @@ class FileGenerator extends GenerateProxy
 			'$result = $this->client->invokeActorMethod($http_method, $this->_get_actor_reference(), $current_method, $data \?\? null, ?);',
 			[$method->getReturnType() ?? 'array'],
 		);
-		$return_type = $method->getReturnType() ?? Type::MIXED;
-		if ($return_type !== Type::VOID) {
+		$return_type = $method->getReturnType() ?? Type::Mixed;
+		if ($return_type !== Type::Void) {
 			$this->usings = array_merge($this->usings, self::get_types($return_type));
 			$method->addBody('return $result;');
 		}
@@ -236,7 +236,7 @@ class FileGenerator extends GenerateProxy
 	private static function get_types(string|null $type): array
 	{
 		if ($type === null) {
-			return [Type::VOID];
+			return [Type::Void];
 		}
 
 		return explode('|', $type);
@@ -261,7 +261,7 @@ class FileGenerator extends GenerateProxy
 	protected function generate_get_id(Method $method, string $id): Method
 	{
 		$get_id = new Method('get_id');
-		$get_id->setReturnType(Type::STRING);
+		$get_id->setReturnType(Type::String);
 		$get_id->setPublic();
 		$get_id->addBody('return $this->id;');
 

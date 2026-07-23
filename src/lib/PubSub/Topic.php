@@ -51,8 +51,6 @@ class Topic
             try {
                 $this->client->post("/publish/{$this->pubsub}/{$this->topic}", $event, $metadata);
 
-                $this->client->extra_headers = ['Content-Type: ' . $content_type];
-
                 return true;
             } catch (DaprException) { // @codeCoverageIgnoreStart
                 return false;

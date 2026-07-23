@@ -232,7 +232,6 @@ class ActorRuntime
             return;
         }
         $begin_transaction = $reflected_type->getMethod('begin_transaction');
-        $begin_transaction->setAccessible(true);
         $begin_transaction->invoke($state, $reference, $client, $cache);
     }
 

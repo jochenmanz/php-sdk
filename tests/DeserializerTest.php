@@ -176,7 +176,7 @@ final class DeserializerTest extends DaprTests
 
     function testSimpleClass() {
         $deserializer = $this->container->get(Deserializer::class);
-        $type = new class {
+        $type = new #[\AllowDynamicProperties] class {
             public string $value;
         };
         $value = $deserializer->from_value($type::class, ['value' => 'test', 'unexpected' => 'hi']);

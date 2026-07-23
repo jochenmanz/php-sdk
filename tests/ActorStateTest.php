@@ -82,7 +82,6 @@ class ActorStateTest extends DaprTests
         $reflection = new ReflectionClass($state);
         $reflection = $reflection->getParentClass();
         $method = $reflection->getMethod('begin_transaction');
-        $method->setAccessible(true);
         $method->invoke($state, $reference, $client, $cache);
     }
 

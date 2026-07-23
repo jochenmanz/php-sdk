@@ -17,7 +17,7 @@ use Dapr\Attributes\FromBody;
 use Dapr\Client\AppId;
 use Dapr\consistency\StrongFirstWrite;
 use Dapr\consistency\StrongLastWrite;
-use Dapr\DaprClient;
+use Dapr\Client\DaprClient;
 use Dapr\exceptions\SaveStateFailure;
 use Dapr\exceptions\StateAlreadyCommitted;
 use Dapr\Formats;
@@ -484,7 +484,7 @@ $app->get(
             error_log('waiting for daprd shutdown...');
         }
 
-        return new \Nyholm\Psr7\Response($has_failed ? 500 : 200, body: $test_results);
+        return new \GuzzleHttp\Psr7\Response($has_failed ? 500 : 200, body: $test_results);
     }
 );
 

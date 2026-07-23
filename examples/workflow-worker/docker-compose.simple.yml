@@ -1,0 +1,54 @@
+services:
+  dapr-sidecar:
+    image: daprio/daprd:1.15.0
+    command: [
+      "./daprd",
+      "--app-id=workflow-worker",
+      "--app-protocol=grpc",
+      "--dapr-grpc-port=50001",
+      "--dapr-http-port=3500",
+      "--resources-path=/components",
+      "--log-level=info",
+      "--placement-host-address=placement:50006"
+    ]
+    ports:
+      - "3500:3500"
+      - "50001:50001"
+    volumes:
+      - ./components:/components
+    networks:
+      - dapr-network
+
+  workflow-worker:
+    build:
+      context: ../..
+      dockerfile: examples/workflow-worker/Dockerfile.simple
+    environment:
+      - DAPR_HOST=dapr-sidecar
+      - DAPR_GRPC_PORT=50001
+      - APP_ENV=production
+    depends_on:
+      - dapr-sidecar
+    networks:
+      - dapr-network
+    command: ["php", "/app/examples/workflow-worker/worker-simple.php"]
+
+  workflow-client:
+    build:
+      context: ../..
+      dockerfile: examples/workflow-worker/Dockerfile.simple
+    environment:
+      - DAPR_HOST=dapr-sidecar
+      - DAPR_HTTP_PORT=3500
+      - WORKER_HOST=workflow-worker
+      - WORKER_PORT=8080
+    depends_on:
+      - dapr-sidecar
+      - workflow-worker
+    networks:
+      - dapr-network
+    command: ["php", "/app/examples/workflow-worker/start-workflow-simple.php"]
+
+networks:
+  dapr-network:
+    driver: bridge

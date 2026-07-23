@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Middleware\Defaults\Response;
 
 use Dapr\Middleware\IResponseMiddleware;

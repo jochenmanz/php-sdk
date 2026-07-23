@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\PubSub;
 
 use Dapr\Serialization\ISerializer;
@@ -16,9 +19,9 @@ class Subscriptions implements ISerialize
      *
      * @param Subscription[] $subscriptions
      */
-    public function __construct(public array $subscriptions = [])
-    {
-    }
+    public function __construct(
+        public array $subscriptions = [],
+    ) {}
 
     /**
      * @param mixed $value

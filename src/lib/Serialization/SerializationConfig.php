@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Serialization;
 
 use Dapr\Serialization\Serializers\DateInterval;
@@ -18,15 +21,16 @@ class SerializationConfig
      *
      * @param ISerialize[] $serializers
      */
-    public function __construct(protected array $serializers = [])
-    {
-        if (empty($this->serializers[\DateInterval::class])) {
+    public function __construct(
+        protected array $serializers = [],
+    ) {
+        if (!isset($this->serializers[\DateInterval::class])) {
             $this->add(\DateInterval::class, new DateInterval());
         }
-        if (empty($this->serializers[\DateTime::class])) {
+        if (!isset($this->serializers[\DateTime::class])) {
             $this->add(\DateTime::class, new DateTime());
         }
-        if (empty($this->serializers[StateItem::class])) {
+        if (!isset($this->serializers[StateItem::class])) {
             $this->add(StateItem::class, new Serializers\StateItem());
         }
     }

@@ -1,0 +1,20 @@
+#:schema vendor/carthage-software/mago/schema.json
+php-version = "8.4"
+
+[source]
+paths = ["src/lib"]
+includes = [
+  "vendor",
+  "src/lib/Dapr/Workflow/Runtime",
+  "src/lib/GPBMetadata",
+]
+
+[linter]
+excludes = [
+  "src/lib/Dapr/Workflow/Runtime",
+  "src/lib/GPBMetadata",
+]
+
+[linter.rules]
+literal-named-argument = { enabled = false }
+no-shorthand-ternary = { enabled = false }

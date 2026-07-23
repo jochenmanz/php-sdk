@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 use Dapr\Deserialization\IDeserializer;
@@ -30,23 +33,18 @@ trait HttpBindingTrait
     public function invokeBindingAsync(BindingRequest $bindingRequest, string $dataType = 'array'): PromiseInterface
     {
         return $this->handlePromise(
-            $this->httpClient->putAsync(
-                '/v1.0/bindings/' . rawurlencode($bindingRequest->bindingName),
-                [
-                    'body' => $this->serializer->as_json(
-                        [
-                            'data' => $bindingRequest->data,
-                            'metadata' => $bindingRequest->metadata,
-                            'operation' => $bindingRequest->operation
-                        ]
-                    )
-                ]
-            ),
+            $this->httpClient->putAsync('/v1.0/bindings/' . rawurlencode($bindingRequest->bindingName), [
+                'body' => $this->serializer->as_json([
+                    'data' => $bindingRequest->data,
+                    'metadata' => $bindingRequest->metadata,
+                    'operation' => $bindingRequest->operation,
+                ]),
+            ]),
             fn(ResponseInterface $response) => new BindingResponse(
                 $bindingRequest,
                 $this->deserializer->from_json($dataType, $response->getBody()->getContents()),
-                $response->getHeaders()
-            )
+                $response->getHeaders(),
+            ),
         );
     }
 }

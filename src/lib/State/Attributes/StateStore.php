@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\State\Attributes;
 
 use Attribute;
@@ -14,7 +17,8 @@ use Attribute;
 #[Attribute(Attribute::TARGET_CLASS)]
 class StateStore
 {
-    public function __construct(public string $name, public string $consistency)
-    {
-    }
+    public function __construct(
+        public string $name,
+        public string $consistency,
+    ) {}
 }

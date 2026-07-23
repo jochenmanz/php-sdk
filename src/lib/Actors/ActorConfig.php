@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Actors;
 
 use Dapr\Actors\Attributes\DaprType;
@@ -37,9 +40,8 @@ class ActorConfig implements ISerialize
         protected DateInterval|null $drain_timeout = null,
         protected bool|null $drain_enabled = null,
         protected ReentrantConfig|null $reentrantConfig = null,
-        protected int|null $remindersStoragePartitions = null
-    ) {
-    }
+        protected int|null $remindersStoragePartitions = null,
+    ) {}
 
     /**
      * Given a Dapr Type, returns the name of a concrete implementation
@@ -68,10 +70,9 @@ class ActorConfig implements ISerialize
     public function get_supported_actors(): array
     {
         $actors = array_map(
-            fn($type) => ((new ReflectionClass($type))->getAttributes(DaprType::class) ?: throw new LogicException(
-                "$type is missing DaprType attribute"
-            ))[0]->newInstance()->type,
-            $this->actor_name_to_type
+            fn($type) => (new ReflectionClass($type)->getAttributes(DaprType::class)
+            ?: throw new LogicException("$type is missing DaprType attribute"))[0]->newInstance()->type,
+            $this->actor_name_to_type,
         );
 
         return $actors;
@@ -111,34 +112,37 @@ class ActorConfig implements ISerialize
 
     #[\Override]
     #[ArrayShape([
-        'entities' => "",
-        'drainRebalancedActors' => "",
-        'drainOngoingCallTimeout' => "mixed",
-        'actorScanInterval' => "mixed",
-        'actorIdleTimeout' => "mixed",
-    ])] public function serialize(
-        mixed $value,
-        ISerializer $serializer
-    ): array {
+        'entities' => '',
+        'drainRebalancedActors' => '',
+        'drainOngoingCallTimeout' => 'mixed',
+        'actorScanInterval' => 'mixed',
+        'actorIdleTimeout' => 'mixed',
+    ])]
+    public function serialize(mixed $value, ISerializer $serializer): array
+    {
         return array_merge(
             [
                 'entities' => $this->get_supported_actors(),
             ],
             $this->idle_timeout ? ['actorIdleTimeout' => Formats::normalize_interval($this->idle_timeout)] : [],
             $this->scan_interval ? ['actorScanInterval' => Formats::normalize_interval($this->scan_interval)] : [],
-            $this->drain_timeout ? [
-                'drainOngoingCallTimeout' => Formats::normalize_interval(
-                    $this->drain_timeout
-                )
-            ] : [],
+            $this->drain_timeout
+                ? [
+                    'drainOngoingCallTimeout' => Formats::normalize_interval($this->drain_timeout),
+                ] : [],
             $this->drain_enabled ? ['drainRebalancedActors' => $this->drain_enabled] : [],
-            $this->reentrantConfig ? [
-                'reentrancy' => array_merge(
-                    ['enabled' => true],
-                    $this->reentrantConfig->max_stack_depth ? ['maxStackDepth' => $this->reentrantConfig->max_stack_depth] : []
-                )
-            ] : [],
-            $this->remindersStoragePartitions === null ? [] : ['remindersStoragePartitions' => $this->remindersStoragePartitions],
+            $this->reentrantConfig
+                ? [
+                    'reentrancy' => array_merge(
+                        ['enabled' => true],
+                        $this->reentrantConfig->max_stack_depth
+                            ? ['maxStackDepth' => $this->reentrantConfig->max_stack_depth]
+                            : [],
+                    ),
+                ] : [],
+            $this->remindersStoragePartitions === null
+                ? []
+                : ['remindersStoragePartitions' => $this->remindersStoragePartitions],
         );
     }
 }

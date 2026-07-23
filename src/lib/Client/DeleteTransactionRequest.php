@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 use Dapr\consistency\Consistency;
@@ -16,7 +19,6 @@ class DeleteTransactionRequest extends StateTransactionRequest
         public string $key,
         public string $etag = '',
         public array $metadata = [],
-        public ?Consistency $consistency = null
-    ) {
-    }
+        public null|Consistency $consistency = null,
+    ) {}
 }

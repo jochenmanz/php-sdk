@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 /**
@@ -12,7 +15,6 @@ class BindingRequest
         public string $bindingName,
         public string $operation,
         public string|null $data = null,
-        public array $metadata = []
-    ) {
-    }
+        public array $metadata = [],
+    ) {}
 }

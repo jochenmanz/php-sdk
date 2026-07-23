@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Serialization;
 
 use Dapr\exceptions\DaprException;
@@ -17,9 +20,10 @@ use stdClass;
  */
 class Serializer implements ISerializer
 {
-    public function __construct(protected SerializationConfig $config, protected LoggerInterface $logger)
-    {
-    }
+    public function __construct(
+        protected SerializationConfig $config,
+        protected LoggerInterface $logger,
+    ) {}
 
     /**
      * @inheritDoc
@@ -47,7 +51,8 @@ class Serializer implements ISerializer
                 }
 
                 $type_name = get_class($value);
-                if ($serializer = $this->get_serializer($type_name)) {
+                $serializer = $this->get_serializer($type_name);
+                if ($serializer) {
                     return $serializer->serialize($value, $this);
                 }
                 if ($value instanceof ISerialize) {
@@ -55,17 +60,21 @@ class Serializer implements ISerializer
                 }
 
                 $obj = [];
+                $reflection_class = null;
                 if (class_exists($type_name)) {
                     try {
                         $reflection_class = new ReflectionClass($type_name);
                     } catch (ReflectionException) {
+                        $this->logger->debug('Could not create reflection for {type}', ['type' => $type_name]);
                     }
                 }
                 foreach ($value as $prop_name => $prop_value) {
-                    if (is_array($prop_value)
-                        && empty($prop_value)
+                    if (
+                        is_array($prop_value)
+                        && $prop_value === []
                         && isset($reflection_class)
-                        && $reflection_class->hasProperty($prop_name)) {
+                        && $reflection_class->hasProperty($prop_name)
+                    ) {
                         $attrs = $reflection_class->getProperty($prop_name)->getAttributes(AlwaysObject::class);
                         if (isset($attrs[0])) {
                             $obj[$prop_name] = new stdClass();
@@ -76,7 +85,7 @@ class Serializer implements ISerializer
                         $obj[$prop_name] = $this->as_array($prop_value);
                     }
                 }
-                if (empty($obj) && isset($reflection_class)) {
+                if ($obj === [] && isset($reflection_class)) {
                     $attrs = $reflection_class->getAttributes(AlwaysObject::class);
                     if (isset($attrs[0])) {
                         $obj = new stdClass();
@@ -85,7 +94,8 @@ class Serializer implements ISerializer
 
                 return $obj;
             default:
-                if ($serializer = $this->get_serializer(gettype($value))) {
+                $serializer = $this->get_serializer(gettype($value));
+                if ($serializer) {
                     return $serializer->serialize($value, $this);
                 }
 

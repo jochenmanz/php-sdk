@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 use Dapr\Actors\IActorReference;
@@ -12,6 +15,7 @@ use Dapr\Serialization\ISerializer;
 use Dapr\Serialization\SerializationConfig;
 use Dapr\State\Internal\Transaction;
 use Dapr\State\StateItem;
+use Dapr\Workflow\WorkflowState;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -26,9 +30,8 @@ abstract class DaprClient
     public function __construct(
         public IDeserializer $deserializer,
         public ISerializer $serializer,
-        public LoggerInterface $logger
-    ) {
-    }
+        public LoggerInterface $logger,
+    ) {}
 
     public static function clientBuilder(): DaprClientBuilder
     {
@@ -36,7 +39,7 @@ abstract class DaprClient
             defaultHttpHost: 'http://127.0.0.1:' . (getenv('DAPR_HTTP_PORT') ?: '3500'),
             deserializationConfig: new DeserializationConfig(),
             serializationConfig: new SerializationConfig(),
-            logger: new NullLogger()
+            logger: new NullLogger(),
         );
     }
 
@@ -47,10 +50,7 @@ abstract class DaprClient
      * @param string $dataType
      * @return BindingResponse<T>
      */
-    abstract public function invokeBinding(
-        BindingRequest $bindingRequest,
-        string $dataType = 'array'
-    ): BindingResponse;
+    abstract public function invokeBinding(BindingRequest $bindingRequest, string $dataType = 'array'): BindingResponse;
 
     /**
      * @template T
@@ -61,7 +61,7 @@ abstract class DaprClient
      */
     abstract public function invokeBindingAsync(
         BindingRequest $bindingRequest,
-        string $dataType = 'array'
+        string $dataType = 'array',
     ): PromiseInterface;
 
     /**
@@ -76,7 +76,7 @@ abstract class DaprClient
         string $bindingName,
         string $operation,
         mixed $data,
-        array $metadata = []
+        array $metadata = [],
     ): BindingRequest {
         return new BindingRequest($bindingName, $operation, $this->serializer->as_json($data), $metadata);
     }
@@ -93,7 +93,7 @@ abstract class DaprClient
         string $topicName,
         mixed $data,
         array $metadata = [],
-        string $contentType = 'application/json'
+        string $contentType = 'application/json',
     ): void;
 
     /**
@@ -109,7 +109,7 @@ abstract class DaprClient
         string $topicName,
         mixed $data,
         array $metadata = [],
-        string $contentType = 'application/json'
+        string $contentType = 'application/json',
     ): PromiseInterface;
 
     /**
@@ -128,7 +128,7 @@ abstract class DaprClient
         AppId $appId,
         string $methodName,
         mixed $data = null,
-        array $metadata = []
+        array $metadata = [],
     ): ResponseInterface;
 
     /**
@@ -147,7 +147,7 @@ abstract class DaprClient
         AppId $appId,
         string $methodName,
         mixed $data = null,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface;
 
     /**
@@ -165,7 +165,7 @@ abstract class DaprClient
         string $key,
         string $asType = 'array',
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface;
 
     /**
@@ -179,7 +179,7 @@ abstract class DaprClient
         string $storeName,
         array $keys,
         int $parallelism = 10,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface;
 
     /**
@@ -193,7 +193,7 @@ abstract class DaprClient
         string $storeName,
         array $keys,
         int $parallelism = 10,
-        array $metadata = []
+        array $metadata = [],
     ): array;
 
     /**
@@ -211,7 +211,7 @@ abstract class DaprClient
         string $key,
         string $asType = 'array',
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): mixed;
 
     /**
@@ -228,7 +228,7 @@ abstract class DaprClient
         string $key,
         mixed $value,
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface;
 
     /**
@@ -244,7 +244,7 @@ abstract class DaprClient
         string $key,
         mixed $value,
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): void;
 
     /**
@@ -263,7 +263,7 @@ abstract class DaprClient
         mixed $value,
         string $etag,
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface;
 
     /**
@@ -282,7 +282,7 @@ abstract class DaprClient
         mixed $value,
         string $etag,
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): bool;
 
     /**
@@ -315,7 +315,7 @@ abstract class DaprClient
         string $key,
         string $asType = 'array',
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface;
 
     /**
@@ -333,7 +333,7 @@ abstract class DaprClient
         string $key,
         string $asType = 'array',
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): array;
 
     /**
@@ -352,7 +352,7 @@ abstract class DaprClient
     abstract public function executeStateTransactionAsync(
         string $storeName,
         array $operations,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface;
 
     /**
@@ -366,7 +366,7 @@ abstract class DaprClient
         string $storeName,
         string $key,
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface;
 
     /**
@@ -379,7 +379,7 @@ abstract class DaprClient
         string $storeName,
         string $key,
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): void;
 
     /**
@@ -395,7 +395,7 @@ abstract class DaprClient
         string $key,
         string $etag,
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface;
 
     /**
@@ -411,7 +411,7 @@ abstract class DaprClient
         string $key,
         string $etag,
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): bool;
 
     /**
@@ -479,7 +479,7 @@ abstract class DaprClient
         IActorReference $actor,
         string $method,
         mixed $parameter = null,
-        string $as = 'array'
+        string $as = 'array',
     ): mixed;
 
     /**
@@ -496,7 +496,7 @@ abstract class DaprClient
         IActorReference $actor,
         string $method,
         mixed $parameter = null,
-        string $as = 'array'
+        string $as = 'array',
     ): PromiseInterface;
 
     /**
@@ -538,7 +538,7 @@ abstract class DaprClient
     abstract public function getActorStateAsync(
         IActorReference $actor,
         string $key,
-        string $as = 'array'
+        string $as = 'array',
     ): PromiseInterface;
 
     /**
@@ -550,10 +550,7 @@ abstract class DaprClient
      * @param \DateInterval|int|null $period How often to repeat
      * @return bool
      */
-    abstract public function createActorReminder(
-        IActorReference $actor,
-        Reminder $reminder
-    ): bool;
+    abstract public function createActorReminder(IActorReference $actor, Reminder $reminder): bool;
 
     /**
      * Set up an actor reminder.
@@ -564,10 +561,7 @@ abstract class DaprClient
      * @param \DateInterval|int|null $period How often to repeat
      * @return PromiseInterface<bool>
      */
-    abstract public function createActorReminderAsync(
-        IActorReference $actor,
-        Reminder $reminder
-    ): PromiseInterface;
+    abstract public function createActorReminderAsync(IActorReference $actor, Reminder $reminder): PromiseInterface;
 
     /**
      * Get an actor reminder
@@ -576,7 +570,7 @@ abstract class DaprClient
      * @param string $name
      * @return Reminder
      */
-    abstract public function getActorReminder(IActorReference $actor, string $name): ?Reminder;
+    abstract public function getActorReminder(IActorReference $actor, string $name): null|Reminder;
 
     /**
      * Get an actor reminder
@@ -615,10 +609,7 @@ abstract class DaprClient
      * @param string|null $callback
      * @return bool
      */
-    abstract public function createActorTimer(
-        IActorReference $actor,
-        Timer $timer
-    ): bool;
+    abstract public function createActorTimer(IActorReference $actor, Timer $timer): bool;
 
     /**
      * Create an actor timer
@@ -630,10 +621,7 @@ abstract class DaprClient
      * @param string|null $callback
      * @return PromiseInterface<bool>
      */
-    abstract public function createActorTimerAsync(
-        IActorReference $actor,
-        Timer $timer
-    ): PromiseInterface;
+    abstract public function createActorTimerAsync(IActorReference $actor, Timer $timer): PromiseInterface;
 
     /**
      * Delete an actor timer
@@ -659,10 +647,137 @@ abstract class DaprClient
      */
     protected function getDaprApiToken(string $token): array|null
     {
-        if (empty($token)) {
+        if ($token === '') {
             return null;
         }
 
         return ['dapr-api-token' => $token];
     }
+
+    /**
+     * Start a new workflow instance
+     *
+     * @param string $workflowName The name of the workflow to start
+     * @param mixed $input Optional input data for the workflow
+     * @param string|null $instanceId Optional unique identifier for the instance
+     * @return string The instance ID of the started workflow
+     */
+    abstract public function startWorkflow(
+        string $workflowName,
+        mixed $input = null,
+        null|string $instanceId = null,
+    ): string;
+
+    /**
+     * Start a new workflow instance (async)
+     *
+     * @param string $workflowName The name of the workflow to start
+     * @param mixed $input Optional input data for the workflow
+     * @param string|null $instanceId Optional unique identifier for the instance
+     * @return PromiseInterface<string> The instance ID of the started workflow
+     */
+    abstract public function startWorkflowAsync(
+        string $workflowName,
+        mixed $input = null,
+        null|string $instanceId = null,
+    ): PromiseInterface;
+
+    /**
+     * Get workflow state
+     *
+     * @param string $instanceId The instance ID of the workflow
+     * @return WorkflowState The current state of the workflow
+     */
+    abstract public function getWorkflowState(string $instanceId): WorkflowState;
+
+    /**
+     * Get workflow state (async)
+     *
+     * @param string $instanceId The instance ID of the workflow
+     * @return PromiseInterface<WorkflowState> The current state of the workflow
+     */
+    abstract public function getWorkflowStateAsync(string $instanceId): PromiseInterface;
+
+    /**
+     * Terminate a workflow
+     *
+     * @param string $instanceId The instance ID of the workflow to terminate
+     */
+    abstract public function terminateWorkflow(string $instanceId): void;
+
+    /**
+     * Terminate a workflow (async)
+     *
+     * @param string $instanceId The instance ID of the workflow to terminate
+     * @return PromiseInterface<void>
+     */
+    abstract public function terminateWorkflowAsync(string $instanceId): PromiseInterface;
+
+    /**
+     * Pause a workflow
+     *
+     * @param string $instanceId The instance ID of the workflow to pause
+     */
+    abstract public function pauseWorkflow(string $instanceId): void;
+
+    /**
+     * Pause a workflow (async)
+     *
+     * @param string $instanceId The instance ID of the workflow to pause
+     * @return PromiseInterface<void>
+     */
+    abstract public function pauseWorkflowAsync(string $instanceId): PromiseInterface;
+
+    /**
+     * Resume a workflow
+     *
+     * @param string $instanceId The instance ID of the workflow to resume
+     */
+    abstract public function resumeWorkflow(string $instanceId): void;
+
+    /**
+     * Resume a workflow (async)
+     *
+     * @param string $instanceId The instance ID of the workflow to resume
+     * @return PromiseInterface<void>
+     */
+    abstract public function resumeWorkflowAsync(string $instanceId): PromiseInterface;
+
+    /**
+     * Purge a workflow
+     *
+     * @param string $instanceId The instance ID of the workflow to purge
+     */
+    abstract public function purgeWorkflow(string $instanceId): void;
+
+    /**
+     * Purge a workflow (async)
+     *
+     * @param string $instanceId The instance ID of the workflow to purge
+     * @return PromiseInterface<void>
+     */
+    abstract public function purgeWorkflowAsync(string $instanceId): PromiseInterface;
+
+    /**
+     * Raise an event on a workflow
+     *
+     * @param string $instanceId The instance ID of the workflow
+     * @param string $eventName The name of the event to raise
+     * @param mixed $eventData Optional data associated with the event
+     */
+    abstract public function raiseWorkflowEvent(string $instanceId, string $eventName, mixed $eventData = null): void;
+
+    /**
+     * Raise an event on a workflow (async)
+     *
+     * @param string $instanceId The instance ID of the workflow
+     * @param string $eventName The name of the event to raise
+     * @param mixed $eventData Optional data associated with the event
+     * @return PromiseInterface<void>
+     */
+    abstract public function raiseWorkflowEventAsync(
+        string $instanceId,
+        string $eventName,
+        mixed $eventData = null,
+    ): PromiseInterface;
 }

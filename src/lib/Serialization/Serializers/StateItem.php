@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Serialization\Serializers;
 
 use Dapr\Serialization\ISerializer;
@@ -15,17 +18,17 @@ class StateItem implements ISerialize
     {
         if ($value instanceof \Dapr\State\StateItem) {
             $item = [
-                'key'   => $value->key,
+                'key' => $value->key,
                 'value' => $serializer->as_array($value->value),
             ];
             if (isset($value->etag)) {
-                $item['etag']    = $value->etag;
+                $item['etag'] = $value->etag;
                 $item['options'] = [
                     'consistency' => $value->consistency->get_consistency(),
                     'concurrency' => $value->consistency->get_concurrency(),
                 ];
             }
-            if ( ! empty($value->metadata)) {
+            if ($value->metadata !== []) {
                 $item['metadata'] = $value->metadata;
             }
 

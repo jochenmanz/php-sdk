@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Actors;
 
 use Dapr\Formats;
@@ -22,9 +25,8 @@ class Timer implements ISerialize
         public DateInterval $due_time,
         public DateInterval $period,
         public string $callback,
-        public mixed $data = null
-    ) {
-    }
+        public mixed $data = null,
+    ) {}
 
     #[\Override]
     public function serialize(mixed $value, ISerializer $serializer): mixed
@@ -32,7 +34,7 @@ class Timer implements ISerialize
         return $this->to_array();
     }
 
-    #[ArrayShape(['dueTime' => "string", 'period' => "string", 'callback' => "string", 'data' => "array|null"])]
+    #[ArrayShape(['dueTime' => 'string', 'period' => 'string', 'callback' => 'string', 'data' => 'array|null'])]
     public function to_array(): array
     {
         return [

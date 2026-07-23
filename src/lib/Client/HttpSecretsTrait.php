@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 use Dapr\Deserialization\IDeserializer;
@@ -30,22 +33,17 @@ trait HttpSecretsTrait
         $storeName = rawurlencode($storeName);
         $key = rawurlencode($key);
         return $this->handlePromise(
-            $this->httpClient->getAsync(
-                "/v1.0/secrets/$storeName/$key",
-                [
-                    'query' => array_merge(
-                        ...array_map(
-                            fn($key, $value) => ["metadata.$key" => $value],
-                            array_keys($metadata),
-                            $metadata
-                        )
-                    )
-                ]
-            ),
+            $this->httpClient->getAsync("/v1.0/secrets/$storeName/$key", [
+                'query' => array_merge(...array_map(
+                    fn($key, $value) => ["metadata.$key" => $value],
+                    array_keys($metadata),
+                    $metadata,
+                )),
+            ]),
             fn(ResponseInterface $response) => $this->deserializer->from_json(
                 'array',
-                $response->getBody()->getContents()
-            )
+                $response->getBody()->getContents(),
+            ),
         );
     }
 
@@ -58,22 +56,17 @@ trait HttpSecretsTrait
     {
         $storeName = rawurlencode($storeName);
         return $this->handlePromise(
-            $this->httpClient->getAsync(
-                "/v1.0/secrets/$storeName/bulk",
-                [
-                    'query' => array_merge(
-                        ...array_map(
-                               fn($key, $value) => ["metadata.$key" => $value],
-                               array_keys($metadata),
-                               $metadata
-                           )
-                    )
-                ]
-            ),
+            $this->httpClient->getAsync("/v1.0/secrets/$storeName/bulk", [
+                'query' => array_merge(...array_map(
+                    fn($key, $value) => ["metadata.$key" => $value],
+                    array_keys($metadata),
+                    $metadata,
+                )),
+            ]),
             fn(ResponseInterface $response) => $this->deserializer->from_json(
                 'array',
-                $response->getBody()->getContents()
-            )
+                $response->getBody()->getContents(),
+            ),
         );
     }
 }

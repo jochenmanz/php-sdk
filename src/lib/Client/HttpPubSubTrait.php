@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 use Dapr\Deserialization\IDeserializer;
@@ -28,7 +31,7 @@ trait HttpPubSubTrait
         string $topicName,
         mixed $data,
         array $metadata = [],
-        string $contentType = 'application/json'
+        string $contentType = 'application/json',
     ): void {
         $this->publishEventAsync($pubsubName, $topicName, $data, $metadata, $contentType)->wait(true);
     }
@@ -38,16 +41,18 @@ trait HttpPubSubTrait
         string $topicName,
         mixed $data,
         array $metadata = [],
-        string $contentType = 'application/json'
+        string $contentType = 'application/json',
     ): PromiseInterface {
         $options = [
-            'query' => array_merge(
-                ...array_map(fn($key, $value) => ["metadata.$key" => $value], array_keys($metadata), $metadata)
-            ),
+            'query' => array_merge(...array_map(
+                fn($key, $value) => ["metadata.$key" => $value],
+                array_keys($metadata),
+                $metadata,
+            )),
             'body' => $this->serializer->as_json($data),
             'headers' => [
                 'Content-Type' => $contentType,
-            ]
+            ],
         ];
         $pubsubName = rawurlencode($pubsubName);
         $topicName = rawurlencode($topicName);

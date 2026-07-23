@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\State;
 
 /**
@@ -8,7 +11,6 @@ namespace Dapr\State;
  */
 class FileWriter
 {
-
     /**
      * @param string $filename The filename to write to
      * @param string $contents The contents of the file to write

@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\State;
 
 use Dapr\Actors\ActorReference;
@@ -32,7 +35,7 @@ abstract class TransactionalState
 
     public function __construct(
         ContainerInterface|DaprClient $container,
-        #[Deprecated(since: '1.2.0')] FactoryInterface|null $factory = null
+        #[Deprecated(since: '1.2.0')] FactoryInterface|null $factory = null,
     ) {
         if ($container instanceof ContainerInterface) {
             $this->client = $container->get(DaprClient::class);
@@ -42,7 +45,7 @@ abstract class TransactionalState
 
         $this->stateManager = new StateManager($this->client);
         $this->reflectionClass = new \ReflectionClass($this);
-        $this->cache = new MemoryCache(new ActorReference('',''), '');
+        $this->cache = new MemoryCache(new ActorReference('', ''), '');
     }
 
     /**
@@ -52,7 +55,7 @@ abstract class TransactionalState
      * @param array|null $metadata Metadata for initial loading
      * @param string $prefix The key prefix
      */
-    public function begin(int $parallelism = 10, ?array $metadata = null, string $prefix = ''): void
+    public function begin(int $parallelism = 10, null|array $metadata = null, string $prefix = ''): void
     {
         $this->transaction = new Transaction($this->client->serializer, $this->client->deserializer);
         $this->stateManager->load_object($this, $prefix, $parallelism, $metadata ?? []);
@@ -77,12 +80,11 @@ abstract class TransactionalState
     {
         $this->throwIfCommitted();
         if (!$this->reflectionClass->hasProperty($key)) {
-            $this->client->logger->critical(
-                '{key} is not defined on transactional class and is not stored',
-                ['key' => $key]
-            );
+            $this->client->logger->critical('{key} is not defined on transactional class and is not stored', [
+                'key' => $key,
+            ]);
             throw new InvalidArgumentException(
-                "$key does not_exist on " . get_class($this) . " is not defined and thus will not be stored."
+                "$key does not_exist on " . get_class($this) . ' is not defined and thus will not be stored.',
             );
         }
         $this->cache->set_key($key, $value);
@@ -117,32 +119,29 @@ abstract class TransactionalState
     {
         $this->throwIfCommitted();
         $store = self::get_description($this->reflectionClass);
-        $operations = array_map(
-            fn($operation) => match ($operation['operation']) {
-                'upsert' => new UpsertTransactionRequest(
-                    $operation['request']['key'],
-                    $operation['request']['value'],
-                    $this->get_etag_for_key($operation['request']['key']),
-                    consistency: new $store->consistency
-                ),
-                'delete' => new DeleteTransactionRequest(
-                    $operation['request']['key'],
-                    $this->get_etag_for_key($operation['request']['key']),
-                    consistency: new $store->consistency
-                ),
-            },
-            $this->transaction->get_transaction()
-        );
-        if (!empty($operations)) {
+        $operations = array_map(fn($operation) => match ($operation['operation']) {
+            'upsert' => new UpsertTransactionRequest(
+                $operation['request']['key'],
+                $operation['request']['value'],
+                $this->get_etag_for_key($operation['request']['key']),
+                consistency: new $store->consistency(),
+            ),
+            'delete' => new DeleteTransactionRequest(
+                $operation['request']['key'],
+                $this->get_etag_for_key($operation['request']['key']),
+                consistency: new $store->consistency(),
+            ),
+        }, $this->transaction->get_transaction());
+        if ($operations !== []) {
             $this->client->executeStateTransaction($store->name, $operations, $metadata ?? []);
         }
         $this->transaction->is_closed = true;
     }
 
-    private function get_etag_for_key(string $key): ?string
+    private function get_etag_for_key(string $key): null|string
     {
         return (new class($key, $this) extends StateManager {
-            public ?string $etag = '';
+            public null|string $etag = '';
 
             public function __construct(string $key, $obj)
             {

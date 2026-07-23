@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\PubSub;
 
 /**
@@ -9,7 +12,9 @@ namespace Dapr\PubSub;
  */
 class Subscription
 {
-    public function __construct(public string $pubsubname, public string $topic, public string $route)
-    {
-    }
+    public function __construct(
+        public string $pubsubname,
+        public string $topic,
+        public string $route,
+    ) {}
 }

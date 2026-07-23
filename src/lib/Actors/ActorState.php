@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\Caches\CacheInterface;
@@ -29,9 +32,7 @@ abstract class ActorState
     private ActorReference $reference;
     private CacheInterface $cache;
 
-    public function __construct()
-    {
-    }
+    public function __construct() {}
 
     /**
      * Commits the current transaction
@@ -42,10 +43,10 @@ abstract class ActorState
      */
     public function save_state(): void
     {
-        $this->client->logger->debug(
-            'Committing transaction for {t}||{i}',
-            ['t' => $this->dapr_type, 'i' => $this->actor_id]
-        );
+        $this->client->logger->debug('Committing transaction for {t}||{i}', [
+            't' => $this->dapr_type,
+            'i' => $this->actor_id,
+        ]);
 
         $this->client->saveActorState($this->reference, $this->transaction);
         $this->cache->flush_cache();
@@ -72,10 +73,10 @@ abstract class ActorState
             unset($this->{$property->name});
         }
         $this->transaction = new Transaction($client->serializer, $client->deserializer);
-        $client->logger->debug(
-            'Starting a new transaction for {t}||{i}',
-            ['t' => $this->dapr_type, 'i' => $this->actor_id]
-        );
+        $client->logger->debug('Starting a new transaction for {t}||{i}', [
+            't' => $this->dapr_type,
+            'i' => $this->actor_id,
+        ]);
 
         $this->cache = $cache;
     }
@@ -123,7 +124,7 @@ abstract class ActorState
     {
         if (!$this->reflection->hasProperty($key)) {
             throw new InvalidArgumentException(
-                "$key on " . get_class($this) . " is not defined and thus will not be stored."
+                "$key on " . get_class($this) . ' is not defined and thus will not be stored.',
             );
         }
         $this->cache->set_key($key, $value);

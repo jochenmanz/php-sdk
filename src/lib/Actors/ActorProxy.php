@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Actors;
 
 use Dapr\Actors\Attributes\DaprType;
@@ -22,9 +25,10 @@ use ReflectionException;
  */
 class ActorProxy
 {
-    public function __construct(protected ProxyFactory $proxyFactory, protected LoggerInterface $logger)
-    {
-    }
+    public function __construct(
+        protected ProxyFactory $proxyFactory,
+        protected LoggerInterface $logger,
+    ) {}
 
     /**
      * Returns an actor proxy
@@ -43,11 +47,10 @@ class ActorProxy
         $this->logger?->debug('Getting actor proxy for {i}||{id}', ['i' => $interface, 'id' => $id]);
 
         $reflected_interface = new ReflectionClass($interface);
-        $type                = $override_type ?? ($reflected_interface->getAttributes(
-                    DaprType::class
-                )[0] ?? null)?->newInstance()->type;
+        $type =
+            $override_type ?? ($reflected_interface->getAttributes(DaprType::class)[0] ?? null)?->newInstance()->type;
 
-        if (empty($type)) {
+        if ($type === null || $type === '') {
             $this->logger?->critical('{i} is missing a DaprType attribute', ['i' => $interface]);
             throw new LogicException("$interface must have a DaprType attribute");
         }

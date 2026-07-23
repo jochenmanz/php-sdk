@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr;
 
 /**
@@ -12,7 +15,6 @@ class DaprResponse
         public int $code = 0,
         public mixed $data = [],
         public string|null $etag = null,
-        public array $headers = []
-    ) {
-    }
+        public array $headers = [],
+    ) {}
 }

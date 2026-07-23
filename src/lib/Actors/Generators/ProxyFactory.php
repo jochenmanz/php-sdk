@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Actors\Generators;
 
 use Dapr\Client\DaprClient;
@@ -26,9 +29,10 @@ class ProxyFactory
      *
      * @param int $mode
      */
-    public function __construct(private int $mode, private DaprClient $client)
-    {
-    }
+    public function __construct(
+        private int $mode,
+        private DaprClient $client,
+    ) {}
 
     /**
      * @param $interface

@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Actors;
 
 /**
@@ -14,9 +17,9 @@ abstract class Actor implements IActor
 {
     use ActorTrait;
 
-    public function __construct(protected string $id)
-    {
-    }
+    public function __construct(
+        protected string $id,
+    ) {}
 
     #[\Override]
     public function get_id(): mixed

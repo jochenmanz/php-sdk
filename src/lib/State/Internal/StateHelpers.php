@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\State\Internal;
 
 use Dapr\State\Attributes\StateStore;
@@ -21,8 +24,9 @@ trait StateHelpers
      */
     protected static function get_description(ReflectionClass $reflection): StateStore
     {
-        foreach ($reflection->getAttributes(StateStore::class) as $attribute) {
-            return $attribute->newInstance();
+        $attributes = $reflection->getAttributes(StateStore::class);
+        if (count($attributes) > 0) {
+            return $attributes[0]->newInstance();
         }
         throw new LogicException('Tried to load state without a Dapr\State\Attributes\StateStore attribute');
     }

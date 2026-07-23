@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Actors\Generators;
 
 use Dapr\Actors\IActor;
@@ -16,11 +19,7 @@ use Psr\Container\ContainerInterface;
  */
 interface IGenerateProxy
 {
-    public function __construct(
-        string $interface,
-        string $dapr_type,
-        DaprClient $client
-    );
+    public function __construct(string $interface, string $dapr_type, DaprClient $client);
 
     /**
      * Get a proxied type

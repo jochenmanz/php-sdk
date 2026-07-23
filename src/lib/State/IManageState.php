@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\State;
 
 use Dapr\consistency\Consistency;
@@ -16,10 +19,7 @@ interface IManageState
      * @param string $store_name The store name
      * @param StateItem $item
      */
-    public function save_state(
-        string $store_name,
-        StateItem $item
-    ): void;
+    public function save_state(string $store_name, StateItem $item): void;
 
     /**
      * Retrieve a value from the store
@@ -37,7 +37,7 @@ interface IManageState
         string $key,
         mixed $default_value = null,
         array $metadata = [],
-        ?Consistency $consistency = null
+        null|Consistency $consistency = null,
     ): mixed;
 
     /**
@@ -56,11 +56,7 @@ interface IManageState
      * @param string $prefix Prefix keys with this string
      * @param array|null $metadata Metadata
      */
-    public function save_object(
-        object $item,
-        string $prefix = '',
-        array|null $metadata = null
-    ): void;
+    public function save_object(object $item, string $prefix = '', array|null $metadata = null): void;
 
     /**
      * Load keys into an object

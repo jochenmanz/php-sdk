@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 use Dapr\Deserialization\IDeserializer;
@@ -21,6 +24,7 @@ class DaprHttpClient extends DaprClient
     use HttpBindingTrait;
     use HttpActorTrait;
     use HttpTokenTrait;
+    use HttpWorkflowTrait;
 
     protected Client $httpClient;
 
@@ -28,7 +32,7 @@ class DaprHttpClient extends DaprClient
         private string $baseHttpUri,
         IDeserializer $deserializer,
         ISerializer $serializer,
-        LoggerInterface $logger
+        LoggerInterface $logger,
     ) {
         parent::__construct($deserializer, $serializer, $logger);
         if (str_ends_with($this->baseHttpUri, '/')) {
@@ -40,15 +44,16 @@ class DaprHttpClient extends DaprClient
             'headers' => [
                 'User-Agent' => 'DaprPHPSDK/v1.2',
                 'Accept' => 'application/json',
-                'Content-Type' => 'application/json'
-            ]
+                'Content-Type' => 'application/json',
+            ],
         ];
 
         if ($this->getDaprToken() !== null) {
             $options['headers']['dapr-api-token'] = $this->getDaprToken();
         }
 
-        if (!empty(ActorToken::$token)) {
+        // @mago-expect lint:no-insecure-comparison — checking if token array is non-empty
+        if (isset(ActorToken::$token) && ActorToken::$token !== []) {
             $options['headers']['Dapr-Reentrancy-Id'] = &ActorToken::$token;
         }
 

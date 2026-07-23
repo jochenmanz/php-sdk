@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Middleware\Defaults;
 
 use Dapr\Middleware\IRequestMiddleware;
@@ -21,7 +24,7 @@ class Tracing implements IRequestMiddleware, IResponseMiddleware
     {
         if ($request->hasHeader('traceparent')) {
             $this->trace_parent = $request->getHeader('traceparent')[0];
-            $this->trace_state  = $request->hasHeader('tracestate') ? $request->getHeader('tracestate')[0] : null;
+            $this->trace_state = $request->hasHeader('tracestate') ? $request->getHeader('tracestate')[0] : null;
         }
 
         return $request;

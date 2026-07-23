@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Actors\Attributes;
 
 use Attribute;
@@ -14,7 +17,7 @@ use Attribute;
 #[Attribute(Attribute::TARGET_CLASS)]
 class DaprType
 {
-    public function __construct(public string $type)
-    {
-    }
+    public function __construct(
+        public string $type,
+    ) {}
 }

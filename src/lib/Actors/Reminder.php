@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Actors;
 
 use Dapr\Deserialization\Deserializers\IDeserialize;
@@ -31,10 +34,9 @@ class Reminder implements ISerialize, IDeserialize
         public string $name,
         public DateInterval $due_time,
         public mixed $data,
-        public ?DateInterval $period = null,
-        public int $repetitions = -1
-    ) {
-    }
+        public null|DateInterval $period = null,
+        public int $repetitions = -1,
+    ) {}
 
     /**
      * @param string $name The name of the reminder
@@ -42,10 +44,8 @@ class Reminder implements ISerialize, IDeserialize
      *
      * @return Reminder|null
      */
-    public static function from_api(
-        string $name,
-        ?array $api
-    ): ?Reminder {
+    public static function from_api(string $name, null|array $api): null|Reminder
+    {
         if ($api === null) {
             return null;
         }
@@ -54,7 +54,7 @@ class Reminder implements ISerialize, IDeserialize
             $name,
             Formats::from_dapr_interval($api['dueTime']),
             json_decode($api['data'], true) ?? [],
-            Formats::from_dapr_interval($api['period'] ?? '')
+            Formats::from_dapr_interval($api['period'] ?? ''),
         );
     }
 
@@ -65,11 +65,11 @@ class Reminder implements ISerialize, IDeserialize
             '',
             Formats::from_dapr_interval($value['dueTime']),
             json_decode($value['data'] ?? []),
-            Formats::from_dapr_interval($value['period'] ?? '')
+            Formats::from_dapr_interval($value['period'] ?? ''),
         );
     }
 
-    #[ArrayShape(['dueTime' => "string", 'period' => "string", 'data' => "false|string"])]
+    #[ArrayShape(['dueTime' => 'string', 'period' => 'string', 'data' => 'false|string'])]
     public function to_array(): array
     {
         return [
@@ -93,7 +93,7 @@ class Reminder implements ISerialize, IDeserialize
         return [
             'dueTime' => Formats::normalize_interval($this->due_time),
             'period' => Formats::normalize_interval($this->period),
-            'data' => $serializer->as_json($this->data)
+            'data' => $serializer->as_json($this->data),
         ];
     }
 }

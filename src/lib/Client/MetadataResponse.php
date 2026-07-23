@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 use Dapr\Deserialization\Attributes\ArrayOf;
@@ -24,9 +27,8 @@ class MetadataResponse
         public array $actors,
         public array $extended,
         #[ArrayOf(RegisteredComponent::class)]
-        public array $components
-    ) {
-    }
+        public array $components,
+    ) {}
 }
 
 /**
@@ -36,15 +38,18 @@ class MetadataResponse
 #[\AllowDynamicProperties]
 class RegisteredActor
 {
-    public function __construct(public string $type, public int $count)
-    {
-    }
+    public function __construct(
+        public string $type,
+        public int $count,
+    ) {}
 }
 
 #[\AllowDynamicProperties]
 class RegisteredComponent
 {
-    public function __construct(public string $name, public string $type, public string $version)
-    {
-    }
+    public function __construct(
+        public string $name,
+        public string $type,
+        public string $version,
+    ) {}
 }

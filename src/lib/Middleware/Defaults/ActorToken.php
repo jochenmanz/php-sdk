@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Middleware\Defaults;
 
 use Dapr\Middleware\IRequestMiddleware;
@@ -31,7 +34,8 @@ class ActorToken implements IRequestMiddleware, IResponseMiddleware
     #[\Override]
     public function response(ResponseInterface $response): ResponseInterface
     {
-        if (!empty(self::$token)) {
+        // @mago-expect lint:no-insecure-comparison — checking if token array is non-empty
+        if (self::$token !== []) {
             return $response->withHeader('Dapr-Reentrancy-Id', self::$token);
         }
 

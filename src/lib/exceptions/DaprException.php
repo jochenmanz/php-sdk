@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\exceptions;
 
 use Exception;
@@ -20,13 +23,13 @@ class DaprException extends Exception
     {
         $backtrace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2);
 
-        // todo: whitelist some exception types
+        // TODO(#1) whitelist some exception types
         switch ($array['errorCode']) {
             default:
-                $original_exception                  = new DaprException(
+                $original_exception = new DaprException(
                     $array['message'],
                     E_ERROR,
-                    isset($array['inner']) ? self::deserialize_from_array($array['inner']) : null
+                    isset($array['inner']) ? self::deserialize_from_array($array['inner']) : null,
                 );
                 $original_exception->dapr_error_code = $array['errorCode'];
                 break;
@@ -43,18 +46,18 @@ class DaprException extends Exception
      *
      * @return array|null
      */
-    public static function serialize_to_array(?Exception $exception): ?array
+    public static function serialize_to_array(null|Exception $exception): null|array
     {
-        if ($exception === null || ! ($exception instanceof Exception)) {
+        if ($exception === null || !$exception instanceof Exception) {
             return null;
         }
 
         return [
-            'message'   => $exception->getMessage(),
+            'message' => $exception->getMessage(),
             'errorCode' => get_class($exception),
-            'file'      => $exception->getFile(),
-            'line'      => $exception->getLine(),
-            'inner'     => self::serialize_to_array($exception->getPrevious()),
+            'file' => $exception->getFile(),
+            'line' => $exception->getLine(),
+            'inner' => self::serialize_to_array($exception->getPrevious()),
         ];
     }
 

@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Actors;
 
 use Dapr\Actors\Attributes\DaprType;
@@ -17,9 +20,10 @@ use ReflectionClass;
  */
 final class ActorReference implements IActorReference, ISerialize, IDeserialize
 {
-    public function __construct(private string $id, private string $actor_type)
-    {
-    }
+    public function __construct(
+        private string $id,
+        private string $actor_type,
+    ) {}
 
     /**
      * @inheritDoc
@@ -38,10 +42,13 @@ final class ActorReference implements IActorReference, ISerialize, IDeserialize
         $dapr_type = $actor->DAPR_TYPE ?? $detected_dapr_type?->type;
 
         if ($dapr_type === null) {
-            throw new LogicException('Missing DaprType attribute on '.$actor::class);
+            throw new LogicException('Missing DaprType attribute on ' . $actor::class);
         }
 
-        return new self(id: $id, actor_type: $dapr_type);
+        return new self(
+            id: $id,
+            actor_type: $dapr_type,
+        );
     }
 
     private static function get_dapr_type(object|string $type): DaprType|null
@@ -58,7 +65,10 @@ final class ActorReference implements IActorReference, ISerialize, IDeserialize
     #[\Override]
     public static function deserialize(mixed $value, IDeserializer $deserializer): mixed
     {
-        return new ActorReference(id: $value['ActorId'], actor_type: $value['ActorType']);
+        return new ActorReference(
+            id: $value['ActorId'],
+            actor_type: $value['ActorType'],
+        );
     }
 
     /**
@@ -67,9 +77,7 @@ final class ActorReference implements IActorReference, ISerialize, IDeserialize
     #[\Override]
     public function bind(string $interface, ProxyFactory $proxy_factory): mixed
     {
-        return $proxy_factory->get_generator($interface, $this->actor_type)->get_proxy(
-            $this->id
-        );
+        return $proxy_factory->get_generator($interface, $this->actor_type)->get_proxy($this->id);
     }
 
     /**

@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 use Dapr\consistency\Consistency;
@@ -15,14 +18,14 @@ abstract class StateTransactionRequest
         array|string|null $value,
         string $etag = '',
         array $metadata = [],
-        Consistency|null $consistency = null
+        Consistency|null $consistency = null,
     ): UpsertTransactionRequest {
         return new UpsertTransactionRequest(
-            key:         $key,
-            value:       $value,
-            etag:        $etag,
-            metadata:    $metadata,
-            consistency: $consistency
+            key: $key,
+            value: $value,
+            etag: $etag,
+            metadata: $metadata,
+            consistency: $consistency,
         );
     }
 
@@ -30,8 +33,13 @@ abstract class StateTransactionRequest
         string $key,
         string $etag = '',
         array $metadata = [],
-        Consistency|null $consistency = null
+        Consistency|null $consistency = null,
     ): DeleteTransactionRequest {
-        return new DeleteTransactionRequest(key: $key, etag: $etag, metadata: $metadata, consistency: $consistency);
+        return new DeleteTransactionRequest(
+            key: $key,
+            etag: $etag,
+            metadata: $metadata,
+            consistency: $consistency,
+        );
     }
 }

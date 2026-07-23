@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Deserialization;
 
 use Dapr\Deserialization\Deserializers\DateInterval;
@@ -20,12 +23,13 @@ class DeserializationConfig
      *
      * @param IDeserialize[] $deserializers
      */
-    public function __construct(protected array $deserializers = [])
-    {
-        if (empty($this->deserializers[\DateInterval::class])) {
+    public function __construct(
+        protected array $deserializers = [],
+    ) {
+        if (!isset($this->deserializers[\DateInterval::class])) {
             $this->add(\DateInterval::class, new DateInterval());
         }
-        if (empty($this->deserializers[\DateTime::class])) {
+        if (!isset($this->deserializers[\DateTime::class])) {
             $this->add(\DateTime::class, new DateTime());
         }
     }

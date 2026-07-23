@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Actors\Generators;
 
 use Dapr\Actors\IActor;
@@ -19,11 +22,9 @@ use Nette\PhpGenerator\Method;
  */
 class ExistingOnly extends GenerateProxy
 {
-    #[Pure] public function __construct(
-        string $interface,
-        string $dapr_type,
-        DaprClient $client
-    ) {
+    #[Pure]
+    public function __construct(string $interface, string $dapr_type, DaprClient $client)
+    {
         parent::__construct($interface, $dapr_type, $client);
     }
 

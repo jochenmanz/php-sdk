@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\PubSub;
 
 use Dapr\Deserialization\Deserializers\IDeserialize;
@@ -71,7 +74,7 @@ class CloudEvent implements IDeserialize
      *
      * @var string|null
      */
-    public ?string $data_content_type;
+    public null|string $data_content_type;
 
     /**
      * This describes the subject of the event in the context of the event producer (identified by source). In
@@ -81,7 +84,7 @@ class CloudEvent implements IDeserialize
      *
      * @var string|null
      */
-    public ?string $subject;
+    public null|string $subject;
 
     /**
      * Timestamp of when the occurrence happened. If the time of the occurrence cannot be determined then this
@@ -91,7 +94,7 @@ class CloudEvent implements IDeserialize
      *
      * @var DateTime|null
      */
-    public ?DateTime $time;
+    public null|DateTime $time;
 
     /**
      * The version of the CloudEvents specification which the event uses. This enables the interpretation of the
@@ -104,26 +107,24 @@ class CloudEvent implements IDeserialize
     /**
      * @var mixed
      */
-    public $data;
+    public mixed $data;
 
     /**
      * @var string|null The trace id
      */
-    public ?string $trace_id;
+    public null|string $trace_id;
 
     /**
      * @var string|null The topic
      */
-    public ?string $topic;
+    public null|string $topic;
 
     /**
      * @var string|null The name of the pubsub
      */
-    public ?string $pubsub_name;
+    public null|string $pubsub_name;
 
-    public function __construct()
-    {
-    }
+    public function __construct() {}
 
     /**
      * @param string $json
@@ -149,18 +150,18 @@ class CloudEvent implements IDeserialize
         if ($raw['specversion'] !== '1.0') {
             throw new InvalidArgumentException('Cloud Event must be spec version 1.0');
         }
-        $event                    = new CloudEvent();
-        $event->spec_version      = $raw['specversion'];
-        $event->id                = (string)$raw['id'];
-        $event->source            = (string)$raw['source'];
-        $event->type              = (string)$raw['type'];
+        $event = new CloudEvent();
+        $event->spec_version = $raw['specversion'];
+        $event->id = (string) $raw['id'];
+        $event->source = (string) $raw['source'];
+        $event->type = (string) $raw['type'];
         $event->data_content_type = $raw['datacontenttype'] ?? null;
-        $event->subject           = $raw['subject'] ?? null;
-        $event->pubsub_name       = $raw['pubsubname'] ?? null;
-        $event->topic             = $raw['topic'] ?? null;
-        $event->trace_id          = $raw['traceid'] ?? null;
-        $time                     = $raw['time'] ?? null;
-        if ( ! empty($time)) {
+        $event->subject = $raw['subject'] ?? null;
+        $event->pubsub_name = $raw['pubsubname'] ?? null;
+        $event->topic = $raw['topic'] ?? null;
+        $event->trace_id = $raw['traceid'] ?? null;
+        $time = $raw['time'] ?? null;
+        if ($time !== null && $time !== '') {
             $event->time = new DateTime($time);
         }
         if (isset($raw['data_base64'])) {
@@ -194,25 +195,26 @@ class CloudEvent implements IDeserialize
     }
 
     #[ArrayShape([
-        'id'              => "string",
-        'source'          => "string",
-        'specversion'     => "string",
-        'type'            => "string",
-        'traceid'         => "null|string",
-        'data'            => "mixed",
-        'time'            => "string",
-        'subject'         => "null|string",
-        'datacontenttype' => "null|string",
-    ])] public function to_array(): array
+        'id' => 'string',
+        'source' => 'string',
+        'specversion' => 'string',
+        'type' => 'string',
+        'traceid' => 'null|string',
+        'data' => 'mixed',
+        'time' => 'string',
+        'subject' => 'null|string',
+        'datacontenttype' => 'null|string',
+    ])]
+    public function to_array(): array
     {
-        if ( ! $this->validate()) {
+        if (!$this->validate()) {
             throw new LogicException('Cloud event is not valid!');
         }
         $json = [
-            'id'          => $this->id,
-            'source'      => $this->source,
+            'id' => $this->id,
+            'source' => $this->source,
             'specversion' => $this->spec_version,
-            'type'        => $this->type,
+            'type' => $this->type,
         ];
 
         if (isset($this->data_content_type)) {
@@ -222,7 +224,7 @@ class CloudEvent implements IDeserialize
             $json['subject'] = $this->subject;
         }
         if (isset($this->time)) {
-            $json['time'] = $this->time->format(DATE_RFC3339).'Z';
+            $json['time'] = $this->time->format(DATE_RFC3339) . 'Z';
         }
         if (isset($this->data)) {
             $json['data'] = $this->data;
@@ -242,21 +244,21 @@ class CloudEvent implements IDeserialize
         }
 
         // check required
-        if (empty($this->id) || empty($this->source) || empty($this->type)) {
+        if ($this->id === '' || $this->source === '' || $this->type === '') {
             return false;
         }
 
         // check uri -- see https://github.com/dapr/dapr/issues/2540
         /*if ( ! filter_var($this->source, FILTER_VALIDATE_URL)) {
-            return false;
-        }*/
+         * return false;
+         * }*/
 
         // check set optionals
-        if (isset($this->data_content_type) && empty($this->data_content_type)) {
+        if (isset($this->data_content_type) && ($this->data_content_type === null || $this->data_content_type === '')) {
             return false;
         }
 
-        if (isset($this->subject) && empty($this->subject)) {
+        if (isset($this->subject) && ($this->subject === null || $this->subject === '')) {
             return false;
         }
 

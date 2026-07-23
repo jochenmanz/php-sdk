@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Deserialization\Attributes;
 
 use Attribute;
@@ -14,7 +17,7 @@ use Attribute;
 #[Attribute(Attribute::TARGET_PROPERTY | Attribute::TARGET_PARAMETER | Attribute::TARGET_METHOD)]
 class AsClass
 {
-    public function __construct(public string $type)
-    {
-    }
+    public function __construct(
+        public string $type,
+    ) {}
 }

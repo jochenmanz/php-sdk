@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 use Dapr\Deserialization\DeserializationConfig;
@@ -19,14 +22,12 @@ class DaprClientBuilder
         private string $defaultHttpHost,
         private DeserializationConfig $deserializationConfig,
         private SerializationConfig $serializationConfig,
-        private LoggerInterface $logger
-    ) {
-    }
+        private LoggerInterface $logger,
+    ) {}
 
     #[Pure]
-    public function useHttpClient(
-        string $httpHost
-    ): self {
+    public function useHttpClient(string $httpHost): self
+    {
         return new self($httpHost, $this->deserializationConfig, $this->serializationConfig, $this->logger);
     }
 
@@ -51,7 +52,7 @@ class DaprClientBuilder
             $this->defaultHttpHost,
             new Deserializer($this->deserializationConfig, $this->logger),
             new Serializer($this->serializationConfig, $this->logger),
-            $this->logger
+            $this->logger,
         );
     }
 }

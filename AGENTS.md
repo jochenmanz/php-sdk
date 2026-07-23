@@ -84,16 +84,20 @@ make
 
 This builds containers, starts Dapr sidecar, and runs full integration tests.
 
-## Linting
+## Linting & Formatting
 
-Static analysis with Psalm:
+Static analysis and formatting with Mago:
 ```bash
-composer lint
+composer lint      # Run linter
+composer format    # Run formatter
+composer analyze   # Run static analysis
 # or directly:
-./tools/psalm
+mago lint
+mago fmt
+mago analyze
 ```
 
-Configuration: `psalm.xml`, Baseline: `psalm-baseline.xml`
+Configuration: `mago.toml`
 
 ## Key Dependencies
 

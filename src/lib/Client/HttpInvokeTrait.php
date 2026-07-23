@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 use Dapr\Deserialization\IDeserializer;
@@ -29,11 +32,15 @@ trait HttpInvokeTrait
         AppId $appId,
         string $methodName,
         mixed $data = null,
-        array $metadata = []
+        array $metadata = [],
     ): ResponseInterface {
-        return $this->handlePromise(
-            $this->invokeMethodAsync($httpMethod, $appId, $methodName, $data, $metadata)
-        )->wait();
+        return $this->handlePromise($this->invokeMethodAsync(
+            $httpMethod,
+            $appId,
+            $methodName,
+            $data,
+            $metadata,
+        ))->wait();
     }
 
     public function invokeMethodAsync(
@@ -41,18 +48,20 @@ trait HttpInvokeTrait
         AppId $appId,
         string $methodName,
         mixed $data = null,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface {
         $options = [];
-        if (!empty($data)) {
+        if ($data !== null && $data !== '' && $data !== false) {
             $options['body'] = $this->serializer->as_json($data);
         }
         $options['headers'] = $metadata;
         $appId = rawurlencode($appId->getAddress());
         $methodName = rawurlencode($methodName);
         $methodName = str_replace('%2F', '/', $methodName);
-        return $this->handlePromise(
-            $this->httpClient->requestAsync($httpMethod, "/v1.0/invoke/$appId/method/$methodName", $options)
-        );
+        return $this->handlePromise($this->httpClient->requestAsync(
+            $httpMethod,
+            "/v1.0/invoke/$appId/method/$methodName",
+            $options,
+        ));
     }
 }

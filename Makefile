@@ -4,6 +4,10 @@ export DAPR_VERSION=1.15.0
 
 PHIVE=$(shell which phive || echo .phive/phive)
 
+.PHONY: generate-grpc
+generate-grpc:
+	./generate-grpc.sh
+
 .PHONY: integration-tests
 integration-tests: build tools
 	docker-compose down -v

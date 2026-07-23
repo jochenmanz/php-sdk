@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 use Dapr\Actors\IActorReference;
@@ -32,7 +35,7 @@ trait HttpActorTrait
         IActorReference $actor,
         string $method,
         mixed $parameter = null,
-        string $as = 'array'
+        string $as = 'array',
     ): mixed {
         return $this->invokeActorMethodAsync($httpMethod, $actor, $method, $parameter, $as)->wait(true);
     }
@@ -42,7 +45,7 @@ trait HttpActorTrait
         IActorReference $actor,
         string $method,
         mixed $parameter = null,
-        string $as = 'array'
+        string $as = 'array',
     ): PromiseInterface {
         $uri = "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/method/$method";
         $options = ['body' => $this->serializer->as_json($parameter)];
@@ -52,14 +55,14 @@ trait HttpActorTrait
             'PUT' => $this->httpClient->putAsync($uri, $options),
             'DELETE' => $this->httpClient->deleteAsync($uri),
             default => throw new \InvalidArgumentException(
-                "$httpMethod is not a supported actor invocation method. Must be GET/POST/PUT/DELETE"
-            )
+                "$httpMethod is not a supported actor invocation method. Must be GET/POST/PUT/DELETE",
+            ),
         };
 
-        return $this->handlePromise(
-            $request,
-            fn(ResponseInterface $response) => $this->deserializer->from_json($as, $response->getBody()->getContents())
-        );
+        return $this->handlePromise($request, fn(ResponseInterface $response) => $this->deserializer->from_json(
+            $as,
+            $response->getBody()->getContents(),
+        ));
     }
 
     public function saveActorState(IActorReference $actor, Transaction $transaction): bool
@@ -77,9 +80,9 @@ trait HttpActorTrait
         return $this->handlePromise(
             $this->httpClient->postAsync(
                 "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/state",
-                $options
+                $options,
             ),
-            fn(ResponseInterface $response) => $response->getStatusCode() === 204
+            fn(ResponseInterface $response) => $response->getStatusCode() === 204,
         );
     }
 
@@ -95,33 +98,29 @@ trait HttpActorTrait
             fn(ResponseInterface $response) => match ($response->getStatusCode()) {
                 KeyResponse::SUCCESS => $this->deserializer->from_json($as, $response->getBody()->getContents()),
                 KeyResponse::KEY_NOT_FOUND => throw new KeyNotFound(),
-            }
+            },
         );
     }
 
-    public function createActorReminder(
-        IActorReference $actor,
-        Reminder $reminder
-    ): bool {
+    public function createActorReminder(IActorReference $actor, Reminder $reminder): bool
+    {
         return $this->createActorReminderAsync($actor, $reminder)->wait(true);
     }
 
-    public function createActorReminderAsync(
-        IActorReference $actor,
-        Reminder $reminder
-    ): PromiseInterface {
+    public function createActorReminderAsync(IActorReference $actor, Reminder $reminder): PromiseInterface
+    {
         return $this->handlePromise(
             $this->httpClient->postAsync(
                 "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/reminders/{$reminder->name}",
                 [
-                    'body' => $this->serializer->as_json($reminder)
-                ]
+                    'body' => $this->serializer->as_json($reminder),
+                ],
             ),
-            fn(ResponseInterface $response) => $response->getStatusCode() === 204
+            fn(ResponseInterface $response) => $response->getStatusCode() === 204,
         );
     }
 
-    public function getActorReminder(IActorReference $actor, string $name): ?Reminder
+    public function getActorReminder(IActorReference $actor, string $name): null|Reminder
     {
         return $this->getActorReminderAsync($actor, $name)->wait(true);
     }
@@ -130,21 +129,18 @@ trait HttpActorTrait
     {
         return $this->handlePromise(
             $this->httpClient->getAsync(
-                "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/reminders/$name"
+                "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/reminders/$name",
             ),
-            fn(ResponseInterface $response) => $response->getStatusCode() === 200 ? $this->deserializer->from_json(
-                Reminder::class,
-                $response->getBody()->getContents()
-            ) : null
-        )->then(
-            function (?Reminder $reminder) use ($name) {
-                if ($reminder === null) {
-                    return null;
-                }
-                $reminder->name = $name;
-                return $reminder;
+            fn(ResponseInterface $response) => $response->getStatusCode() === 200
+                ? $this->deserializer->from_json(Reminder::class, $response->getBody()->getContents())
+                : null,
+        )->then(function (null|Reminder $reminder) use ($name) {
+            if ($reminder === null) {
+                return null;
             }
-        );
+            $reminder->name = $name;
+            return $reminder;
+        });
     }
 
     public function deleteActorReminder(IActorReference $actor, string $name): bool
@@ -156,31 +152,27 @@ trait HttpActorTrait
     {
         return $this->handlePromise(
             $this->httpClient->deleteAsync(
-                "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/reminders/$name"
+                "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/reminders/$name",
             ),
-            fn(ResponseInterface $response) => $response->getStatusCode() === 204
+            fn(ResponseInterface $response) => $response->getStatusCode() === 204,
         );
     }
 
-    public function createActorTimer(
-        IActorReference $actor,
-        Timer $timer
-    ): bool {
+    public function createActorTimer(IActorReference $actor, Timer $timer): bool
+    {
         return $this->createActorTimerAsync($actor, $timer)->wait(true);
     }
 
-    public function createActorTimerAsync(
-        IActorReference $actor,
-        Timer $timer
-    ): PromiseInterface {
+    public function createActorTimerAsync(IActorReference $actor, Timer $timer): PromiseInterface
+    {
         return $this->handlePromise(
             $this->httpClient->postAsync(
                 "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/timers/{$timer->name}",
                 [
-                    'body' => $this->serializer->as_json($timer)
-                ]
+                    'body' => $this->serializer->as_json($timer),
+                ],
             ),
-            fn(ResponseInterface $response) => $response->getStatusCode() === 204
+            fn(ResponseInterface $response) => $response->getStatusCode() === 204,
         );
     }
 
@@ -193,9 +185,9 @@ trait HttpActorTrait
     {
         return $this->handlePromise(
             $this->httpClient->deleteAsync(
-                "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/timers/$name"
+                "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/timers/$name",
             ),
-            fn(ResponseInterface $response) => $response->getStatusCode() === 204
+            fn(ResponseInterface $response) => $response->getStatusCode() === 204,
         );
     }
 }

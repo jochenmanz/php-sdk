@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Serialization\Serializers;
 
 use Dapr\Serialization\ISerializer;
@@ -17,9 +20,9 @@ class DateInterval implements ISerialize
     #[\Override]
     public function serialize(mixed $value, ISerializer $serializer): string
     {
-        return rtrim(
-            str_replace(self::REM_DT, self::CLEAN_DT, $value->format('P%yY%mM%dDT%hH%iM%sS%fF')),
-            'PT'
-        ) ?: self::DEFAULT_DT;
+        return (
+            rtrim(str_replace(self::REM_DT, self::CLEAN_DT, $value->format('P%yY%mM%dDT%hH%iM%sS%fF')), 'PT')
+            ?: self::DEFAULT_DT
+        );
     }
 }

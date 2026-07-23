@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr;
 
 use DateInterval;
@@ -26,10 +29,10 @@ abstract class Formats
      *
      * @return string The normalized interval.
      */
-    public static function normalize_interval(?DateInterval $interval): string
+    public static function normalize_interval(null|DateInterval $interval): string
     {
         if ($interval === null) {
-            return "";
+            return '';
         }
 
         $diff = self::coalesce($interval);
@@ -59,34 +62,34 @@ abstract class Formats
      * @return DateInterval|null
      * @throws Exception
      */
-    public static function from_dapr_interval(string $dapr_interval): ?DateInterval
+    public static function from_dapr_interval(string $dapr_interval): null|DateInterval
     {
-		// since we always use intervals ...
-		// todo: we should probably make this better...
-		$dapr_interval = str_replace('@every ', '', $dapr_interval);
+        // since we always use intervals ...
+        // TODO(#1) we should probably make this better...
+        $dapr_interval = str_replace('@every ', '', $dapr_interval);
 
-        if (empty($dapr_interval)) {
+        if ($dapr_interval === '') {
             return null;
         }
 
         $parts = array_combine(
             preg_split('/[0-9]/', $dapr_interval, 0, PREG_SPLIT_NO_EMPTY),
-            preg_split('/[a-z]/', $dapr_interval, 0, PREG_SPLIT_NO_EMPTY)
+            preg_split('/[a-z]/', $dapr_interval, 0, PREG_SPLIT_NO_EMPTY),
         );
         $interval = ['PT'];
         $seconds = 0.0;
         foreach ($parts as $time => $value) {
             $seconds += match ($time) {
-                'ns' => ((float)$value) * self::NANOSECOND_TO_SECOND,
-                'us', 'µs' => ((float)$value) * self::MICROSECOND_TO_SECOND,
-                'ms' => ((float)$value) * self::MILLISECOND_TO_SECOND,
-                's' => (float)$value,
+                'ns' => (float) $value * self::NANOSECOND_TO_SECOND,
+                'us', 'µs' => (float) $value * self::MICROSECOND_TO_SECOND,
+                'ms' => (float) $value * self::MILLISECOND_TO_SECOND,
+                's' => (float) $value,
                 default => 0,
             };
             $interval[] = match ($time) {
                 'm' => $value . 'M',
                 'h' => $value . 'H',
-                default => null
+                default => null,
             };
         }
         if ($seconds > 0) {

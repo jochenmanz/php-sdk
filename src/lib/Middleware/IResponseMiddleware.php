@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Middleware;
 
 use Psr\Http\Message\ResponseInterface;
@@ -8,7 +11,8 @@ use Psr\Http\Message\ResponseInterface;
  * Interface IResponseMiddleware
  * @package Dapr\Middleware
  */
-interface IResponseMiddleware {
+interface IResponseMiddleware
+{
     /**
      * A function that intercepts a response
      *

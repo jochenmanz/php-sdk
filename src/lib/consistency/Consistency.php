@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\consistency;
 
 /**
@@ -11,10 +14,10 @@ namespace Dapr\consistency;
  */
 abstract class Consistency
 {
-    protected const EVENTUAL = "eventual";
-    protected const STRONG = "strong";
-    protected const FIRST_WRITE = "first-write";
-    protected const LAST_WRITE = "last-write";
+    protected const EVENTUAL = 'eventual';
+    protected const STRONG = 'strong';
+    protected const FIRST_WRITE = 'first-write';
+    protected const LAST_WRITE = 'last-write';
 
     /**
      * Get the consistency string setting

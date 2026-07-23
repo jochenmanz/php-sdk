@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Middleware;
 
 use Psr\Http\Message\RequestInterface;

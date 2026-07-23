@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 /**
@@ -17,7 +20,9 @@ class BindingResponse
      * @param T $data
      * @param array $metadata
      */
-    public function __construct(public BindingRequest $request, public mixed $data, public array $metadata)
-    {
-    }
+    public function __construct(
+        public BindingRequest $request,
+        public mixed $data,
+        public array $metadata,
+    ) {}
 }

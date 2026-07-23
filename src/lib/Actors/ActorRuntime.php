@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\Caches\CacheInterface;
@@ -30,9 +33,8 @@ class ActorRuntime
         protected ActorConfig $actor_config,
         protected FactoryInterface $factory,
         protected ContainerInterface $container,
-        protected DaprClient $client
-    ) {
-    }
+        protected DaprClient $client,
+    ) {}
 
     /**
      * Call a method on the actor
@@ -48,29 +50,26 @@ class ActorRuntime
     {
         $reflection = new ReflectionClass($actor);
         $method = $reflection->getMethod($method);
-        if (empty($arg)) {
+        if ($arg === null || $arg === '' || $arg === false) {
             return $method->invoke($actor);
         }
 
         $parameter = $method->getParameters()[0] ?? null;
-        if (empty($parameter)) {
+        if ($parameter === null) {
             return $method->invokeArgs($actor, [$arg]);
         }
 
-        return $method->invokeArgs(
-            $actor,
-            [$parameter->getName() => $this->client->deserializer->detect_from_parameter($parameter, $arg)]
-        );
+        return $method->invokeArgs($actor, [
+            $parameter->getName() => $this->client->deserializer->detect_from_parameter($parameter, $arg),
+        ]);
     }
 
     public function deactivate_actor(IActor $actor, string $dapr_type): void
     {
         $id = $actor->get_id();
         $activation_tracker = hash('sha256', $dapr_type . $id);
-        $activation_tracker = rtrim(
-                sys_get_temp_dir(),
-                DIRECTORY_SEPARATOR
-            ) . DIRECTORY_SEPARATOR . 'dapr_' . $activation_tracker;
+        $activation_tracker =
+            rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'dapr_' . $activation_tracker;
 
         $is_activated = file_exists($activation_tracker);
 
@@ -98,6 +97,7 @@ class ActorRuntime
             $this->validate_actor($reflection);
             $states = $this->get_states($reflection, $reference, $this->client);
             $actor = $this->get_actor($reflection, $reference, $states);
+
             // @codeCoverageIgnoreStart
         } catch (Exception $exception) {
             throw new NotFound('Actor could not be located', previous: $exception);
@@ -107,8 +107,9 @@ class ActorRuntime
 
         try {
             $this->commit($states);
+
             // @codeCoverageIgnoreStart
-        } catch (DependencyException | DaprException | NotFoundException $e) {
+        } catch (DependencyException|DaprException|NotFoundException $e) {
             throw new SaveStateFailure('Failed to commit actor state', previous: $e);
         }
 
@@ -132,6 +133,7 @@ class ActorRuntime
             // @codeCoverageIgnoreStart
             $this->client->logger->critical('Unable to locate an actor for {t}', ['t' => $type]);
             throw new NotFound();
+
             // @codeCoverageIgnoreEnd
         }
 
@@ -146,14 +148,18 @@ class ActorRuntime
      */
     protected function validate_actor(ReflectionClass $reflection): bool
     {
-        if ($reflection->implementsInterface('Dapr\Actors\IActor')
-            && $reflection->isInstantiable() && $reflection->isUserDefined()) {
+        if (
+            $reflection->implementsInterface('Dapr\Actors\IActor')
+            && $reflection->isInstantiable()
+            && $reflection->isUserDefined()
+        ) {
             return true;
         }
 
         // @codeCoverageIgnoreStart
         $this->client->logger->critical('Actor does not implement the IActor interface');
         throw new NotFound();
+
         // @codeCoverageIgnoreEnd
     }
 
@@ -167,11 +173,8 @@ class ActorRuntime
      * @throws NotFoundException
      * @throws ReflectionException
      */
-    protected function get_states(
-        ReflectionClass $reflection,
-        ActorReference $reference,
-        DaprClient $client
-    ): array {
+    protected function get_states(ReflectionClass $reflection, ActorReference $reference, DaprClient $client): array
+    {
         $constructor = $reflection->getMethod('__construct');
         $states = [];
         foreach ($constructor->getParameters() as $parameter) {
@@ -187,7 +190,7 @@ class ActorRuntime
                             $reflected_type,
                             $reference,
                             $client,
-                            $this->get_cache_for_actor($reference, $type_name)
+                            $this->get_cache_for_actor($reference, $type_name),
                         );
 
                         $states[$parameter->name] = $state;
@@ -217,7 +220,7 @@ class ActorRuntime
         ActorReference $reference,
         DaprClient $client,
         CacheInterface $cache,
-        ?ReflectionClass $original = null
+        null|ReflectionClass $original = null,
     ): void {
         if ($reflected_type->name !== ActorState::class) {
             $this->begin_transaction(
@@ -226,7 +229,7 @@ class ActorRuntime
                 $reference,
                 $client,
                 $cache,
-                $original ?? $reflected_type
+                $original ?? $reflected_type,
             );
 
             return;
@@ -237,10 +240,10 @@ class ActorRuntime
 
     protected function get_cache_for_actor(ActorReference $reference, string $type_name): CacheInterface
     {
-        return $this->factory->make(
-            $this->container->get('dapr.actors.cache'),
-            ['reference' => $reference, 'state_name' => $type_name]
-        );
+        return $this->factory->make($this->container->get('dapr.actors.cache'), [
+            'reference' => $reference,
+            'state_name' => $type_name,
+        ]);
     }
 
     /**
@@ -261,18 +264,16 @@ class ActorRuntime
         $this->container->set(ActorReference::class, $reference);
         $actor = $this->factory->make($reflection->getName(), $states);
         $activation_tracker = hash('sha256', $reference->get_actor_type() . $reference->get_actor_id());
-        $activation_tracker = rtrim(
-                sys_get_temp_dir(),
-                DIRECTORY_SEPARATOR
-            ) . DIRECTORY_SEPARATOR . 'dapr_' . $activation_tracker;
+        $activation_tracker =
+            rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'dapr_' . $activation_tracker;
 
         $is_activated = file_exists($activation_tracker);
 
         if (!$is_activated) {
-            $this->client->logger?->info(
-                'Activating {type}||{id}',
-                ['type' => $reference->get_actor_type(), 'id' => $reference->get_actor_id()]
-            );
+            $this->client->logger?->info('Activating {type}||{id}', [
+                'type' => $reference->get_actor_type(),
+                'id' => $reference->get_actor_id(),
+            ]);
             touch($activation_tracker);
             $actor->on_activation();
         }

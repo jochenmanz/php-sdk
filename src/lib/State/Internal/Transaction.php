@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\State\Internal;
 
 use Dapr\Deserialization\IDeserializer;
@@ -24,9 +27,10 @@ class Transaction
      */
     private int $counter = 0;
 
-    public function __construct(private ISerializer $serializer, private IDeserializer $deserializer)
-    {
-    }
+    public function __construct(
+        private ISerializer $serializer,
+        private IDeserializer $deserializer,
+    ) {}
 
     /**
      * Get the ordered transaction to commit
@@ -38,22 +42,19 @@ class Transaction
         $transaction = array_values($this->transaction);
         usort($transaction, fn($a, $b) => $a['order'] <=> $b['order']);
 
-        return array_map(
-            function ($a) {
-                unset($a['order']);
-                if (isset($a['request']['value'])) {
-                    $a['request']['value'] = $this->serializer->as_array($a['request']['value']);
-                }
+        return array_map(function ($a) {
+            unset($a['order']);
+            if (isset($a['request']['value'])) {
+                $a['request']['value'] = $this->serializer->as_array($a['request']['value']);
+            }
 
-                return $a;
-            },
-            $transaction
-        );
+            return $a;
+        }, $transaction);
     }
 
     public function is_empty(): bool
     {
-        return empty($this->transaction);
+        return $this->transaction === [];
     }
 
     /**

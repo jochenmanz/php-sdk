@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Client;
 
 use Dapr\consistency\Consistency;
@@ -29,7 +32,7 @@ trait HttpStateTrait
         string $key,
         string $asType = 'array',
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): mixed {
         return $this->getStateAsync($storeName, $key, $asType, $consistency, $metadata)->wait();
     }
@@ -39,11 +42,11 @@ trait HttpStateTrait
         string $key,
         string $asType = 'array',
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface {
         return $this->handlePromise(
             $this->getStateAndEtagAsync($storeName, $key, $asType, $consistency, $metadata),
-            fn(array $result) => $result['value']
+            fn(array $result) => $result['value'],
         );
     }
 
@@ -51,14 +54,16 @@ trait HttpStateTrait
         string $storeName,
         string $key,
         string $asType = 'array',
-        ?Consistency $consistency = null,
-        array $metadata = []
+        null|Consistency $consistency = null,
+        array $metadata = [],
     ): PromiseInterface {
         $options = [];
-        $metadata = array_merge(
-            ...array_map(fn($key, $value) => ["metadata.$key" => $value], array_keys($metadata), $metadata)
-        );
-        if (!empty($consistency)) {
+        $metadata = array_merge(...array_map(
+            fn($key, $value) => ["metadata.$key" => $value],
+            array_keys($metadata),
+            $metadata,
+        ));
+        if ($consistency !== null) {
             $options['consistency'] = $consistency->get_consistency();
             $options['concurrency'] = $consistency->get_concurrency();
         }
@@ -66,19 +71,13 @@ trait HttpStateTrait
         $storeName = rawurlencode($storeName);
         $key = rawurlencode($key);
         return $this->handlePromise(
-            $this->httpClient->getAsync(
-                "/v1.0/state/$storeName/$key",
-                [
-                    'query' => $options
-                ]
-            ),
+            $this->httpClient->getAsync("/v1.0/state/$storeName/$key", [
+                'query' => $options,
+            ]),
             fn(ResponseInterface $response) => [
-                'value' => $this->deserializer->from_json(
-                    $asType,
-                    $response->getBody()->getContents()
-                ),
-                'etag' => $response->getHeader('Etag')[0] ?? ''
-            ]
+                'value' => $this->deserializer->from_json($asType, $response->getBody()->getContents()),
+                'etag' => $response->getHeader('Etag')[0] ?? '',
+            ],
         );
     }
 
@@ -86,8 +85,8 @@ trait HttpStateTrait
         string $storeName,
         string $key,
         mixed $value,
-        ?Consistency $consistency = null,
-        array $metadata = []
+        null|Consistency $consistency = null,
+        array $metadata = [],
     ): void {
         $this->saveStateAsync($storeName, $key, $value, $consistency, $metadata)->wait();
     }
@@ -96,19 +95,14 @@ trait HttpStateTrait
         string $storeName,
         string $key,
         mixed $value,
-        ?Consistency $consistency = null,
-        array $metadata = []
+        null|Consistency $consistency = null,
+        array $metadata = [],
     ): PromiseInterface {
         $item = new StateItem($key, $value, $consistency, null, $metadata);
         $storeName = rawurlencode($storeName);
-        return $this->handlePromise(
-            $this->httpClient->postAsync(
-                "/v1.0/state/$storeName",
-                [
-                    'body' => $this->serializer->as_json([$item])
-                ]
-            )
-        );
+        return $this->handlePromise($this->httpClient->postAsync("/v1.0/state/$storeName", [
+            'body' => $this->serializer->as_json([$item]),
+        ]));
     }
 
     public function saveBulkState(string $storeName, array $stateItems): bool
@@ -122,7 +116,7 @@ trait HttpStateTrait
         return $this->handlePromise(
             $this->httpClient->postAsync("/v1.0/state/$storeName", ['body' => $this->serializer->as_json($stateItems)]),
             fn(ResponseInterface $response) => $response->getStatusCode() === 200,
-            fn(\Throwable $ex) => false
+            fn(\Throwable $ex) => false,
         );
     }
 
@@ -131,8 +125,8 @@ trait HttpStateTrait
         string $key,
         mixed $value,
         string $etag,
-        ?Consistency $consistency = null,
-        array $metadata = []
+        null|Consistency $consistency = null,
+        array $metadata = [],
     ): bool {
         return $this->trySaveStateAsync($storeName, $key, $value, $etag, $consistency, $metadata)->wait();
     }
@@ -142,29 +136,22 @@ trait HttpStateTrait
         string $key,
         mixed $value,
         string $etag,
-        ?Consistency $consistency = null,
-        array $metadata = []
+        null|Consistency $consistency = null,
+        array $metadata = [],
     ): PromiseInterface {
         $item = new StateItem($key, $value, $consistency ?? new EventualFirstWrite(), $etag, $metadata);
         $storeName = rawurlencode($storeName);
-        return $this->handlePromise(
-            $this->httpClient->postAsync(
-                "/v1.0/state/$storeName",
-                [
-                    'body' => $this->serializer->as_json([$item])
-                ]
-            ),
-            fn(ResponseInterface $response) => true,
-            fn(\Throwable $exception) => false
-        );
+        return $this->handlePromise($this->httpClient->postAsync("/v1.0/state/$storeName", [
+            'body' => $this->serializer->as_json([$item]),
+        ]), fn(ResponseInterface $response) => true, fn(\Throwable $exception) => false);
     }
 
     public function getStateAndEtag(
         string $storeName,
         string $key,
         string $asType = 'array',
-        ?Consistency $consistency = null,
-        array $metadata = []
+        null|Consistency $consistency = null,
+        array $metadata = [],
     ): array {
         return $this->getStateAndEtagAsync($storeName, $key, $asType, $consistency, $metadata)->wait();
     }
@@ -183,34 +170,31 @@ trait HttpStateTrait
     public function executeStateTransactionAsync(
         string $storeName,
         array $operations,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface {
         $options = [
-            'body' => $this->serializer->as_json(
-                [
-                    'operations' => array_map(
-                        fn($operation) => [
-                            'operation' => $operation->operationType,
-                            'request' => array_merge(
-                                [
-                                    'key' => $operation->key,
-                                ],
-                                $operation instanceof UpsertTransactionRequest ? ['value' => $operation->value] : [],
-                                empty($operation->etag) ? [] : ['etag' => $operation->etag],
-                                empty($operation->metadata) ? [] : ['metadata' => $operation->metadata],
-                                empty($operation->consistency) || empty($operation->etag) ? [] : [
-                                    'options' => [
-                                        'consistency' => $operation->consistency->get_consistency(),
-                                        'concurrency' => $operation->consistency->get_concurrency(),
-                                    ],
-                                ],
-                            ),
+            'body' => $this->serializer->as_json([
+                'operations' => array_map(fn($operation) => [
+                    'operation' => $operation->operationType,
+                    'request' => array_merge(
+                        [
+                            'key' => $operation->key,
                         ],
-                        $operations
+                        $operation instanceof UpsertTransactionRequest ? ['value' => $operation->value] : [],
+                        ($operation->etag === null || $operation->etag === '') ? [] : ['etag' => $operation->etag],
+                        $operation->metadata === [] ? [] : ['metadata' => $operation->metadata],
+                        $operation->consistency === null || ($operation->etag === null || $operation->etag === '')
+                            ? []
+                            : [
+                                'options' => [
+                                    'consistency' => $operation->consistency->get_consistency(),
+                                    'concurrency' => $operation->consistency->get_concurrency(),
+                                ],
+                            ],
                     ),
-                    'metadata' => $metadata,
-                ]
-            ),
+                ], $operations),
+                'metadata' => $metadata,
+            ]),
         ];
         $storeName = rawurlencode($storeName);
         return $this->handlePromise($this->httpClient->postAsync("/v1.0/state/$storeName/transaction", $options));
@@ -220,7 +204,7 @@ trait HttpStateTrait
         string $storeName,
         string $key,
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): void {
         $this->deleteStateAsync($storeName, $key, $consistency, $metadata)->wait();
     }
@@ -229,7 +213,7 @@ trait HttpStateTrait
         string $storeName,
         string $key,
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface {
         return $this->tryDeleteStateAsync($storeName, $key, null, $consistency ?? new EventualLastWrite(), $metadata);
     }
@@ -239,7 +223,7 @@ trait HttpStateTrait
         string $key,
         string $etag,
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface {
         $consistency ??= new EventualFirstWrite();
         $storeName = rawurlencode($storeName);
@@ -249,20 +233,24 @@ trait HttpStateTrait
                 "/v1.0/state/$storeName/$key",
                 array_merge(
                     [
-                        'query' => empty($consistency) ? [] : [
-                            'consistency' => $consistency->get_consistency(),
-                            'concurrency' => $consistency->get_concurrency(),
-                        ],
+                        'query' => $consistency === null
+                            ? []
+                            : [
+                                'consistency' => $consistency->get_consistency(),
+                                'concurrency' => $consistency->get_concurrency(),
+                            ],
                     ],
-                    empty($etag) ? [] : [
-                        'headers' => [
-                            'If-Match' => $etag
-                        ]
-                    ]
-                )
+                    $etag === ''
+                        ? []
+                        : [
+                            'headers' => [
+                                'If-Match' => $etag,
+                            ],
+                        ],
+                ),
             ),
             fn(ResponseInterface $response) => true,
-            fn(\Throwable $error) => false
+            fn(\Throwable $error) => false,
         );
     }
 
@@ -271,7 +259,7 @@ trait HttpStateTrait
         string $key,
         string $etag,
         Consistency|null $consistency = null,
-        array $metadata = []
+        array $metadata = [],
     ): bool {
         return $this->tryDeleteStateAsync($storeName, $key, $etag, $consistency, $metadata)->wait();
     }
@@ -285,35 +273,30 @@ trait HttpStateTrait
         string $storeName,
         array $keys,
         int $parallelism = 10,
-        array $metadata = []
+        array $metadata = [],
     ): PromiseInterface {
         $storeName = rawurlencode($storeName);
         return $this->handlePromise(
-            $this->httpClient->postAsync(
-                "/v1.0/state/$storeName/bulk",
-                [
-                    'body' => $this->serializer->as_json(
-                        [
-                            'keys' => $keys,
-                            'parallelism' => $parallelism
-                        ]
-                    ),
-                    'query' => array_merge(
-                        ...array_map(fn($key, $value) => ["metadata.$key" => $value], array_keys($metadata), $metadata)
-                    )
-                ]
-            ),
-            fn(ResponseInterface $response) => array_merge(
-                ...array_map(
-                       fn($result) => [
-                           $result['key'] => [
-                               'value' => $result['data'] ?? null,
-                               'etag' => $result['etag'] ?? null
-                           ]
-                       ],
-                       $this->deserializer->from_json('array', $response->getBody()->getContents())
-                   )
-            )
+            $this->httpClient->postAsync("/v1.0/state/$storeName/bulk", [
+                'body' => $this->serializer->as_json([
+                    'keys' => $keys,
+                    'parallelism' => $parallelism,
+                ]),
+                'query' => array_merge(...array_map(
+                    fn($key, $value) => ["metadata.$key" => $value],
+                    array_keys($metadata),
+                    $metadata,
+                )),
+            ]),
+            fn(ResponseInterface $response) => array_merge(...array_map(
+                fn($result) => [
+                    $result['key'] => [
+                        'value' => $result['data'] ?? null,
+                        'etag' => $result['etag'] ?? null,
+                    ],
+                ],
+                $this->deserializer->from_json('array', $response->getBody()->getContents()),
+            )),
         );
     }
 }

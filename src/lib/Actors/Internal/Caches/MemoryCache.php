@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\Actors\Internal\Caches;
 
 use Dapr\Actors\ActorReference;
@@ -15,9 +18,7 @@ class MemoryCache implements CacheInterface
     /**
      * @inheritDoc
      */
-    public function __construct(ActorReference $reference, string $state_name)
-    {
-    }
+    public function __construct(ActorReference $reference, string $state_name) {}
 
     /**
      * @inheritDoc

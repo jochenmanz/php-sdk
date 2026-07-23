@@ -133,7 +133,7 @@ class TransactionalStateTest extends DaprTests
                     200, body: json_encode(
                            [
                                ['key' => 'with_initial'],
-                               ['key' => 'without_initial', 'data' => 1, 'etag' => '1'],
+                               ['key' => 'without_initial', 'data' => '1', 'etag' => '1'],
                                ['key' => 'complex'],
                            ]
                        )
@@ -215,30 +215,4 @@ class TransactionalStateTest extends DaprTests
         $state->commit();
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
-    private function register_simple_load()
-    {
-        return;
-        $client = $this->get_client();
-        $client->register_post(
-            '/state/store/bulk',
-            200,
-            response_data: [
-                ['key' => 'with_initial'],
-                ['key' => 'without_initial'],
-                ['key' => 'complex'],
-            ],
-            expected_request: [
-                'keys' => [
-                    'with_initial',
-                    'without_initial',
-                    'complex',
-                ],
-                'parallelism' => 10,
-            ]
-        );
-    }
 }

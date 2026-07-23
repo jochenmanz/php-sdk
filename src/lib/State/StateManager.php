@@ -1,5 +1,8 @@
 <?php
 
+declare(strict_types=1);
+
+
 namespace Dapr\State;
 
 use Dapr\Client\DaprClient;
@@ -16,8 +19,9 @@ class StateManager implements IManageState
 
     protected static \WeakMap $objMap;
 
-    public function __construct(protected DaprClient $client)
-    {
+    public function __construct(
+        protected DaprClient $client,
+    ) {
         self::$objMap ??= new \WeakMap();
     }
 
@@ -30,7 +34,7 @@ class StateManager implements IManageState
             $item->value,
             $item->etag,
             $item->consistency,
-            $item->metadata
+            $item->metadata,
         );
     }
 
@@ -40,15 +44,15 @@ class StateManager implements IManageState
         string $key,
         mixed $default_value = null,
         array $metadata = [],
-        ?Consistency $consistency = null
+        null|Consistency $consistency = null,
     ): mixed {
         $response = $this->client->getStateAndEtag($store_name, $key, consistency: $consistency, metadata: $metadata);
         return new StateItem(
             $key,
             $response['value'] ?? $default_value,
             $consistency,
-            $response['etag'] ?: '',
-            $metadata
+            $response['etag'] ?? '',
+            $metadata,
         );
     }
 
@@ -64,8 +68,8 @@ class StateManager implements IManageState
     public function save_object(
         object $item,
         string $prefix = '',
-        ?array $metadata = null,
-        ?Consistency $consistency = null
+        null|array $metadata = null,
+        null|Consistency $consistency = null,
     ): void {
         $reflection = new \ReflectionClass($item);
         $store = self::get_description($reflection);
@@ -76,9 +80,9 @@ class StateManager implements IManageState
             $items[] = new StateItem(
                 "$prefix$key",
                 $property->getValue($item),
-                new $store->consistency,
-                $keys[$key] ?? null,
-                $metadata ?? []
+                new $store->consistency(),
+                $keys[$key] !== null ? (string) $keys[$key] : null,
+                $metadata ?? [],
             );
         }
         $this->client->saveBulkState($store->name, $items);
@@ -89,7 +93,7 @@ class StateManager implements IManageState
         object|string $into,
         string $prefix = '',
         int $parallelism = 10,
-        array $metadata = []
+        array $metadata = [],
     ): void {
         $reflection = new \ReflectionClass($into);
         if (is_string($into)) {
@@ -102,19 +106,16 @@ class StateManager implements IManageState
             $store->name,
             array_map(fn($key) => $prefix . $key, array_column($properties, 'name')),
             $parallelism,
-            $metadata
+            $metadata,
         );
         foreach ($results as $key => $item) {
             $etags[$key] = $item['etag'];
             $property = str_replace($prefix, '', $key);
             $value = $this->client->deserializer->detect_from_property(
                 $reflection->getProperty($property),
-                $item['value']
+                $item['value'],
             );
             if (isset($value) && $value !== null) {
-                $into->$property = $value;
-                $etags[$property] = $item['etag'];
-            } elseif (isset($item['etag'])) {
                 $into->$property = $value;
                 $etags[$property] = $item['etag'];
             }

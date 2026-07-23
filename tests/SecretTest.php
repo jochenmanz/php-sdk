@@ -1,7 +1,6 @@
 <?php
 
 use Dapr\exceptions\DaprException;
-use Dapr\SecretManager;
 use DI\DependencyException;
 use DI\NotFoundException;
 
@@ -33,17 +32,6 @@ class SecretTest extends DaprTests
         $this->assertRequestUri('/v1.0/secrets/store/test', $request);
         $this->assertRequestMethod('GET', $request);
         $this->assertRequestBody('', $request);
-
-        $this->get_client()->register_get(
-            '/secrets/store/test',
-            200,
-            [
-                'secret' => 'my_secret',
-            ]
-        );
-        $secretManager = $this->container->get(SecretManager::class);
-        $secret = $secretManager->retrieve('store', 'test');
-        $this->assertSame(['secret' => 'my_secret'], $secret);
     }
 
     /**
@@ -69,15 +57,6 @@ class SecretTest extends DaprTests
         $this->assertRequestUri('/v1.0/secrets/store/bulk', $request);
         $this->assertRequestMethod('GET', $request);
         $this->assertRequestBody('', $request);
-
-        $this->get_client()->register_get(
-            '/secrets/store/bulk',
-            200,
-            ['secret1' => ['key1' => 'value1'], 'secret2' => ['key2' => 'value2']]
-        );
-        $secretManager = $this->container->get(SecretManager::class);
-        $secrets = $secretManager->all('store');
-        $this->assertSame(['secret1' => ['key1' => 'value1'], 'secret2' => ['key2' => 'value2']], $secrets);
     }
 
     /**
@@ -102,10 +81,5 @@ class SecretTest extends DaprTests
         $this->assertRequestUri('/v1.0/secrets/store/test', $request);
         $this->assertRequestMethod('GET', $request);
         $this->assertRequestBody('', $request);
-
-        $this->get_client()->register_get('/secrets/store/test', 204, null);
-        $secretManager = $this->container->get(SecretManager::class);
-        $secret = $secretManager->retrieve('store', 'test');
-        $this->assertSame(null, $secret);
     }
 }

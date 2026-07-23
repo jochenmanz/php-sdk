@@ -1,8 +1,9 @@
 <?php
 
-namespace Dapr\Actors;
+declare(strict_types=1);
 
-use Dapr\DaprClient;
+
+namespace Dapr\Actors;
 
 /**
  * Interface IActor
@@ -44,7 +45,7 @@ interface IActor
      *
      * @return bool
      */
-    function delete_timer(string $name, ?DaprClient $client = null): bool;
+    function delete_timer(string $name): bool;
 
     /**
      * Creates a new timer, which lasts until the actor is deactivated.
@@ -53,7 +54,7 @@ interface IActor
      *
      * @return bool
      */
-    function create_timer(Timer $timer, ?DaprClient $client = null): bool;
+    function create_timer(Timer $timer): bool;
 
     /**
      * Deletes a reminder
@@ -62,7 +63,7 @@ interface IActor
      *
      * @return bool Whether the deletion was successful
      */
-    function delete_reminder(string $name, ?DaprClient $client = null): bool;
+    function delete_reminder(string $name): bool;
 
     /**
      * Get a reminder by name
@@ -71,7 +72,7 @@ interface IActor
      *
      * @return Reminder|null Information about the reminder
      */
-    function get_reminder(string $name, ?DaprClient $client = null): Reminder|null;
+    function get_reminder(string $name): Reminder|null;
 
     /**
      * Create a new reminder that will wake up the actor.
@@ -80,5 +81,5 @@ interface IActor
      *
      * @return bool Whether the reminder was successfully created
      */
-    function create_reminder(Reminder $reminder, ?DaprClient $client = null): bool;
+    function create_reminder(Reminder $reminder): bool;
 }

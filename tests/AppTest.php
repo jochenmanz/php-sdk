@@ -6,9 +6,9 @@ use Dapr\App;
 use Dapr\exceptions\Http\NotFound;
 use FastRoute\RouteCollector;
 use Fixtures\ActorClass;
-use Laminas\HttpHandlerRunner\Emitter\SapiEmitter;
-use Nyholm\Psr7\Factory\Psr17Factory;
-use Nyholm\Psr7\Response;
+use Dapr\Http\SapiEmitter;
+use GuzzleHttp\Psr7\HttpFactory;
+use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Http\Message\ResponseInterface;
 
@@ -94,7 +94,7 @@ class AppTest extends DaprTests
     private function assertBody($spy, ResponseInterface $response)
     {
         $invocations = $this->get_invocations($spy);
-        $factory     = $this->container->get(Psr17Factory::class);
+        $factory     = $this->container->get(HttpFactory::class);
         $new_body    = $factory->createStream('');
         $new_body->rewind();
         $response->getBody()->rewind();
@@ -137,7 +137,7 @@ class AppTest extends DaprTests
         $app     = $this->container->get(App::class);
         $emitter->expects($spy = $this->any())->method('emit');
         $this->set_request('PUT', '/actors/Test/123/method/remind/reminder');
-        $factory  = $this->container->get(Psr17Factory::class);
+        $factory  = $this->container->get(HttpFactory::class);
         $reminder = json_encode((new Reminder('reminder', new DateInterval('PT1S'), 'test'))->to_array());
         $request  = $factory->createServerRequest('PUT', '/actors/Test/123/method/remind/reminder')->withBody(
             $factory->createStream($reminder)
@@ -152,7 +152,7 @@ class AppTest extends DaprTests
         $emitter = $this->prepare_app();
         $app     = $this->container->get(App::class);
         $emitter->expects($spy = $this->any())->method('emit');
-        $factory  = $this->container->get(Psr17Factory::class);
+        $factory  = $this->container->get(HttpFactory::class);
         $reminder = json_encode(
             (new Timer('reminder', new DateInterval('PT1S'), new DateInterval('PT1S'), 'empty_func'))->to_array()
         );

@@ -6,7 +6,6 @@ use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\Generators\ProxyFactory;
 use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\App;
-use Dapr\DaprClient;
 use Dapr\Deserialization\DeserializationConfig;
 use Dapr\Deserialization\Deserializer;
 use Dapr\Deserialization\IDeserializer;
@@ -26,8 +25,7 @@ use FastRoute\RouteParser\Std;
 use Monolog\Handler\ErrorLogHandler;
 use Monolog\Logger;
 use Monolog\Processor\PsrLogMessageProcessor;
-use Nyholm\Psr7\Factory\Psr17Factory;
-use Nyholm\Psr7Server\ServerRequestCreator;
+use GuzzleHttp\Psr7\HttpFactory;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
@@ -86,9 +84,6 @@ return [
     App::class => autowire()
         ->constructorParameter('logger', get('dapr.logger'))
         ->constructorParameter('serializer', get('dapr.internal.serializer')),
-    DaprClient::class => autowire()
-        ->constructorParameter('port', get('dapr.port'))
-        ->constructorParameter('logger', get('dapr.logger')),
     DeserializationConfig::class => autowire()->constructorParameter(
         'deserializers',
         get('dapr.deserializers.custom')
@@ -103,17 +98,11 @@ return [
         'mode',
         get('dapr.actors.proxy.generation')
     ),
-    Psr17Factory::class => autowire(),
+    HttpFactory::class => autowire(),
     RouteCollector::class => autowire()
         ->constructorParameter('routeParser', create(Std::class))
         ->constructorParameter('dataGenerator', create(GroupCountBased::class)),
     SerializationConfig::class => autowire()->constructorParameter('serializers', get('dapr.serializers.custom')),
-    ServerRequestCreator::class => create()->constructor(
-        get(Psr17Factory::class),
-        get(Psr17Factory::class),
-        get(Psr17Factory::class),
-        get(Psr17Factory::class)
-    ),
     StateManager::class => autowire(),
     Subscriptions::class => autowire()->constructorParameter(
         'subscriptions',

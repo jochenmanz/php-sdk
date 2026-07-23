@@ -1,13 +1,10 @@
 <?php
 
-require_once __DIR__ . '/Mocks/DaprClient.php';
 require_once __DIR__ . '/Mocks/MockedHttpClientContainer.php';
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use Dapr\Client\DaprClient as NewClient;
-use Dapr\DaprClient;
 use Dapr\Mocks\MockedHttpClientContainer;
-use Dapr\Mocks\TestClient;
 use DI\Container;
 use DI\ContainerBuilder;
 use DI\DependencyException;
@@ -44,7 +41,7 @@ abstract class DaprTests extends TestCase
         $builder = new ContainerBuilder();
         $builder->addDefinitions(__DIR__ . '/../src/config.php');
         $builder->addDefinitions(
-            ['dapr.log.level' => LogLevel::EMERGENCY, DaprClient::class => autowire(TestClient::class)]
+            ['dapr.log.level' => LogLevel::EMERGENCY]
         );
         $builder->addDefinitions($config);
         $this->container = $builder->build();
@@ -57,16 +54,6 @@ abstract class DaprTests extends TestCase
     public function tearDown(): void
     {
         parent::tearDown();
-    }
-
-    /**
-     * @return TestClient
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
-    protected function get_client(): TestClient
-    {
-        return $this->container->get(DaprClient::class);
     }
 
     public function assertRequestMethod(string $expectedMethod, \GuzzleHttp\Psr7\Request $request): void

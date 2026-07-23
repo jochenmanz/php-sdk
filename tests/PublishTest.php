@@ -1,7 +1,6 @@
 <?php
 
 use Dapr\PubSub\CloudEvent;
-use Dapr\PubSub\Publish;
 use Dapr\PubSub\Topic;
 use DI\DependencyException;
 use DI\NotFoundException;
@@ -75,26 +74,6 @@ class PublishTest extends DaprTests
 
         $topic = new Topic('pubsub', 'test', $client);
         $topic->publish($event);
-
-        $publisher = $this->container->make(Publish::class, ['pubsub' => 'pubsub']);
-        $this->get_client()->register_post(
-            '/publish/pubsub/topic',
-            200,
-            null,
-            [
-                'id' => 'id',
-                'source' => 'source',
-                'specversion' => '1.0',
-                'type' => 'type',
-                'datacontenttype' => 'application/json',
-                'subject' => 'subject',
-                'time' => '2020-12-12T20:47:00+00:00Z',
-                'data' => [
-                    'my' => 'event',
-                ],
-            ]
-        );
-        $publisher->topic('topic')->publish($event);
 
         $request = $container->history[0]['request'];
         $this->assertRequestMethod('POST', $request);

@@ -1,6 +1,8 @@
 <?php
 
 require_once __DIR__ . '/Fixtures/TestState.php';
+require_once __DIR__ . '/Fixtures/TypedTestState.php';
+require_once __DIR__ . '/Fixtures/TestObj.php';
 
 use Dapr\consistency\StrongFirstWrite;
 use Dapr\consistency\StrongLastWrite;
@@ -290,5 +292,129 @@ class StateTest extends DaprTests
         $request = $stack->history[0]['request'];
         $this->assertRequestUri('/v1.0/state/store/key1', $request);
         $this->assertRequestMethod('DELETE', $request);
+    }
+
+    public function testLoadIntRoundTrip()
+    {
+        $stack = $this->get_http_client_stack(
+            [
+                new Response(
+                    200, body: json_encode(
+                        [
+                            ['key' => 'count', 'data' => 42, 'etag' => '1'],
+                        ]
+                    )
+                )
+            ]
+        );
+        $client = $this->get_new_client_with_http($stack->client);
+        $state_manager = new StateManager($client);
+
+        $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
+        $state_manager->load_object($state);
+
+        $this->assertSame(42, $state->count);
+        $this->assertIsInt($state->count);
+    }
+
+    public function testLoadBoolRoundTrip()
+    {
+        $stack = $this->get_http_client_stack(
+            [
+                new Response(
+                    200, body: json_encode(
+                        [
+                            ['key' => 'flag', 'data' => true, 'etag' => '1'],
+                        ]
+                    )
+                )
+            ]
+        );
+        $client = $this->get_new_client_with_http($stack->client);
+        $state_manager = new StateManager($client);
+
+        $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
+        $state_manager->load_object($state);
+
+        $this->assertTrue($state->flag);
+        $this->assertIsBool($state->flag);
+    }
+
+    public function testLoadArrayRoundTrip()
+    {
+        $stack = $this->get_http_client_stack(
+            [
+                new Response(
+                    200, body: json_encode(
+                        [
+                            ['key' => 'items', 'data' => [1, 2, 'three'], 'etag' => '1'],
+                        ]
+                    )
+                )
+            ]
+        );
+        $client = $this->get_new_client_with_http($stack->client);
+        $state_manager = new StateManager($client);
+
+        $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
+        $state_manager->load_object($state);
+
+        $this->assertSame([1, 2, 'three'], $state->items);
+        $this->assertIsArray($state->items);
+    }
+
+    public function testLoadObjectRoundTrip()
+    {
+        $stack = $this->get_http_client_stack(
+            [
+                new Response(
+                    200, body: json_encode(
+                        [
+                            ['key' => 'obj', 'data' => ['foo' => 'bar'], 'etag' => '1'],
+                        ]
+                    )
+                )
+            ]
+        );
+        $client = $this->get_new_client_with_http($stack->client);
+        $state_manager = new StateManager($client);
+
+        $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
+        $state_manager->load_object($state);
+
+        $this->assertInstanceOf(\Fixtures\TestObj::class, $state->obj);
+        $this->assertSame('bar', $state->obj->foo);
+    }
+
+    public function testLoadMixedTypesRoundTrip()
+    {
+        $stack = $this->get_http_client_stack(
+            [
+                new Response(
+                    200, body: json_encode(
+                        [
+                            ['key' => 'count', 'data' => 99, 'etag' => '1'],
+                            ['key' => 'flag', 'data' => false, 'etag' => '2'],
+                            ['key' => 'items', 'data' => ['a', 'b'], 'etag' => '3'],
+                            ['key' => 'obj', 'data' => ['foo' => 'baz'], 'etag' => '4'],
+                        ]
+                    )
+                )
+            ]
+        );
+        $client = $this->get_new_client_with_http($stack->client);
+        $state_manager = new StateManager($client);
+
+        $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
+        $state_manager->load_object($state);
+
+        $this->assertSame(99, $state->count);
+        $this->assertIsInt($state->count);
+        $this->assertFalse($state->flag);
+        $this->assertIsBool($state->flag);
+        $this->assertSame(['a', 'b'], $state->items);
+        $this->assertIsArray($state->items);
+        $this->assertInstanceOf(\Fixtures\TestObj::class, $state->obj);
+        $this->assertSame('baz', $state->obj->foo);
     }
 }

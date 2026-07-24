@@ -58,7 +58,7 @@ class SapiEmitter
         $status = $response->getStatusCode();
 
         foreach ($response->getHeaders() as $name => $values) {
-            $canonical = ucwords($name, '-');
+            $canonical = ucwords((string) $name, '-');
             $first = $canonical !== 'Set-Cookie';
             foreach ($values as $value) {
                 header(sprintf('%s: %s', $canonical, $value), $first, $status);

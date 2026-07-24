@@ -19,10 +19,10 @@ use Psr\Log\NullLogger;
  */
 class TaskHubGrpcWorker
 {
-    private const MAX_CONCURRENT_WORK_ITEMS = 10;
-    private const MAX_QUEUE_SIZE = 100;
-    private const RETRY_BASE_DELAY_MS = 1000;
-    private const RETRY_MAX_DELAY_MS = 30000;
+    private const int MAX_CONCURRENT_WORK_ITEMS = 10;
+    private const int MAX_QUEUE_SIZE = 100;
+    private const int RETRY_BASE_DELAY_MS = 1000;
+    private const int RETRY_MAX_DELAY_MS = 30000;
 
     private bool $stopWorker = false;
     private int $concurrentWorkItems = 0;
@@ -334,22 +334,22 @@ class TaskHubGrpcWorker
 
                 match ($action['type']) {
                     'scheduleTask' => $protoAction->setScheduleTask(
-                        (new ScheduleTaskAction())
+                        new ScheduleTaskAction()
                             ->setName($action['name'])
                             ->setInput($this->encodeJsonValue($action['input'])),
                     ),
                     'createTimer' => $protoAction->setCreateTimer(
-                        (new CreateTimerAction())
+                        new CreateTimerAction()
                             ->setFireAt(
-                                (new \Google\Protobuf\Timestamp())->setFromDatetime(
+                                new \Google\Protobuf\Timestamp()->setFromDatetime(
                                     new \DateTimeImmutable($action['fireAt']),
                                 ),
                             ),
                     ),
                     'completeOrchestration' => $protoAction->setCompleteOrchestration(
-                        (new CompleteOrchestrationAction())
+                        new CompleteOrchestrationAction()
                             ->setOrchestrationStatus(
-                                constant(OrchestrationStatus::class . '::' . strtoupper($action['status'] ?? 'completed')),
+                                OrchestrationStatus::{strtoupper($action['status'] ?? 'completed')},
                             )
                             ->setResult($this->encodeJsonValue($action['result'])),
                     ),
@@ -366,7 +366,7 @@ class TaskHubGrpcWorker
 
         if ($error !== null) {
             $failureDetails = new TaskFailureDetails();
-            $failureDetails->setErrorType(get_class($error));
+            $failureDetails->setErrorType($error::class);
             $failureDetails->setErrorMessage($error->getMessage());
 
             $completeAction = new CompleteOrchestrationAction();
@@ -398,7 +398,7 @@ class TaskHubGrpcWorker
         $protoAction = new OrchestratorAction();
         $protoAction->setId(0);
         $protoAction->setCompleteOrchestration(
-            (new CompleteOrchestrationAction())
+            new CompleteOrchestrationAction()
                 ->setOrchestrationStatus(OrchestrationStatus::ORCHESTRATION_STATUS_CONTINUED_AS_NEW)
                 ->setResult($this->encodeJsonValue($e->newInput)),
         );
@@ -431,7 +431,7 @@ class TaskHubGrpcWorker
 
         if ($error !== null) {
             $failureDetails = new TaskFailureDetails();
-            $failureDetails->setErrorType(get_class($error));
+            $failureDetails->setErrorType($error::class);
             $failureDetails->setErrorMessage($error->getMessage());
             $response->setFailureDetails($failureDetails);
         } else {

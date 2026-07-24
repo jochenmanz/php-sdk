@@ -18,7 +18,7 @@ use ReflectionClass;
  * Class ActorReference
  * @package Dapr\Actors
  */
-final class ActorReference implements IActorReference, ISerialize, IDeserialize
+final readonly class ActorReference implements IActorReference, ISerialize, IDeserialize
 {
     public function __construct(
         private string $id,

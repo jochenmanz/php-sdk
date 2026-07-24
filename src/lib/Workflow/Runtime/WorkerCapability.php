@@ -40,16 +40,16 @@ class WorkerCapability
     public static function name($value)
     {
         if (!isset(self::$valueToName[$value])) {
-            throw new UnexpectedValueException(sprintf('Enum %s has no name defined for value %s', __CLASS__, $value));
+            throw new UnexpectedValueException(sprintf('Enum %s has no name defined for value %s', self::class, $value));
         }
         return self::$valueToName[$value];
     }
 
     public static function value($name)
     {
-        $const = __CLASS__ . '::' . strtoupper($name);
+        $const = self::class . '::' . strtoupper((string) $name);
         if (!defined($const)) {
-            throw new UnexpectedValueException(sprintf('Enum %s has no value defined for name %s', __CLASS__, $name));
+            throw new UnexpectedValueException(sprintf('Enum %s has no value defined for name %s', self::class, $name));
         }
         return constant($const);
     }

@@ -35,7 +35,7 @@ class ActorClass extends Actor implements ITestActor
      * @param string $id
      * @param TestActorState $state
      */
-    #[Pure] public function __construct(protected string $id, private TestActorState $state)
+    #[Pure] public function __construct(protected string $id, private readonly TestActorState $state)
     {
         parent::__construct($id);
     }
@@ -47,6 +47,7 @@ class ActorClass extends Actor implements ITestActor
         return [$value];
     }
 
+    #[\Override]
     function getId(): string
     {
         return $this->id;

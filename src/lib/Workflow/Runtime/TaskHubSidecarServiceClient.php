@@ -52,7 +52,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/StartInstance',
             $argument,
-            ['\Dapr\Workflow\Runtime\CreateInstanceResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\CreateInstanceResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -70,7 +70,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/GetInstance',
             $argument,
-            ['\Dapr\Workflow\Runtime\GetInstanceResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\GetInstanceResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -91,7 +91,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/RewindInstance',
             $argument,
-            ['\Dapr\Workflow\Runtime\RewindInstanceResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\RewindInstanceResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -112,7 +112,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/RestartInstance',
             $argument,
-            ['\Dapr\Workflow\Runtime\RestartInstanceResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\RestartInstanceResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -133,7 +133,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/WaitForInstanceStart',
             $argument,
-            ['\Dapr\Workflow\Runtime\GetInstanceResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\GetInstanceResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -154,7 +154,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/WaitForInstanceCompletion',
             $argument,
-            ['\Dapr\Workflow\Runtime\GetInstanceResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\GetInstanceResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -172,7 +172,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/RaiseEvent',
             $argument,
-            ['\Dapr\Workflow\Runtime\RaiseEventResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\RaiseEventResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -190,7 +190,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/TerminateInstance',
             $argument,
-            ['\Dapr\Workflow\Runtime\TerminateResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\TerminateResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -208,7 +208,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/SuspendInstance',
             $argument,
-            ['\Dapr\Workflow\Runtime\SuspendResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\SuspendResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -226,7 +226,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/ResumeInstance',
             $argument,
-            ['\Dapr\Workflow\Runtime\ResumeResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\ResumeResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -246,7 +246,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/QueryInstances',
             $argument,
-            ['\Dapr\Workflow\Runtime\QueryInstancesResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\QueryInstancesResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -266,7 +266,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/ListInstanceIds',
             $argument,
-            ['\Dapr\Workflow\Runtime\ListInstanceIdsResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\ListInstanceIdsResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -286,7 +286,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/PurgeInstances',
             $argument,
-            ['\Dapr\Workflow\Runtime\PurgeInstancesResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\PurgeInstancesResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -303,7 +303,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->serverstreamrequest(
             '/TaskHubSidecarService/GetWorkItems',
             $argument,
-            ['\Dapr\Workflow\Runtime\WorkItem', 'decode'],
+            [\Dapr\Workflow\Runtime\WorkItem::class, 'decode'],
             $metadata,
             $options,
         );
@@ -323,7 +323,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/CompleteActivityTask',
             $argument,
-            ['\Dapr\Workflow\Runtime\CompleteTaskResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\CompleteTaskResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -343,7 +343,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/CompleteOrchestratorTask',
             $argument,
-            ['\Dapr\Workflow\Runtime\CompleteTaskResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\CompleteTaskResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -363,7 +363,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/CompleteEntityTask',
             $argument,
-            ['\Dapr\Workflow\Runtime\CompleteTaskResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\CompleteTaskResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -384,7 +384,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->serverstreamrequest(
             '/TaskHubSidecarService/StreamInstanceHistory',
             $argument,
-            ['\Dapr\Workflow\Runtime\HistoryChunk', 'decode'],
+            [\Dapr\Workflow\Runtime\HistoryChunk::class, 'decode'],
             $metadata,
             $options,
         );
@@ -402,7 +402,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/CreateTaskHub',
             $argument,
-            ['\Dapr\Workflow\Runtime\CreateTaskHubResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\CreateTaskHubResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -420,7 +420,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/DeleteTaskHub',
             $argument,
-            ['\Dapr\Workflow\Runtime\DeleteTaskHubResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\DeleteTaskHubResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -438,7 +438,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/SignalEntity',
             $argument,
-            ['\Dapr\Workflow\Runtime\SignalEntityResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\SignalEntityResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -456,7 +456,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/GetEntity',
             $argument,
-            ['\Dapr\Workflow\Runtime\GetEntityResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\GetEntityResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -474,7 +474,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/QueryEntities',
             $argument,
-            ['\Dapr\Workflow\Runtime\QueryEntitiesResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\QueryEntitiesResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -495,7 +495,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/CleanEntityStorage',
             $argument,
-            ['\Dapr\Workflow\Runtime\CleanEntityStorageResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\CleanEntityStorageResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -516,7 +516,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/AbandonTaskActivityWorkItem',
             $argument,
-            ['\Dapr\Workflow\Runtime\AbandonActivityTaskResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\AbandonActivityTaskResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -537,7 +537,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/AbandonTaskOrchestratorWorkItem',
             $argument,
-            ['\Dapr\Workflow\Runtime\AbandonOrchestrationTaskResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\AbandonOrchestrationTaskResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -558,7 +558,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/AbandonTaskEntityWorkItem',
             $argument,
-            ['\Dapr\Workflow\Runtime\AbandonEntityTaskResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\AbandonEntityTaskResponse::class, 'decode'],
             $metadata,
             $options,
         );
@@ -579,7 +579,7 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub
         return $this->simplerequest(
             '/TaskHubSidecarService/SkipGracefulOrchestrationTerminations',
             $argument,
-            ['\Dapr\Workflow\Runtime\SkipGracefulOrchestrationTerminationsResponse', 'decode'],
+            [\Dapr\Workflow\Runtime\SkipGracefulOrchestrationTerminationsResponse::class, 'decode'],
             $metadata,
             $options,
         );

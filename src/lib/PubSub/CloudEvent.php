@@ -74,7 +74,7 @@ class CloudEvent implements IDeserialize
      *
      * @var string|null
      */
-    public null|string $data_content_type;
+    public null|string $data_content_type = null;
 
     /**
      * This describes the subject of the event in the context of the event producer (identified by source). In
@@ -84,7 +84,7 @@ class CloudEvent implements IDeserialize
      *
      * @var string|null
      */
-    public null|string $subject;
+    public null|string $subject = null;
 
     /**
      * Timestamp of when the occurrence happened. If the time of the occurrence cannot be determined then this
@@ -94,7 +94,7 @@ class CloudEvent implements IDeserialize
      *
      * @var DateTime|null
      */
-    public null|DateTime $time;
+    public null|DateTime $time = null;
 
     /**
      * The version of the CloudEvents specification which the event uses. This enables the interpretation of the
@@ -112,17 +112,17 @@ class CloudEvent implements IDeserialize
     /**
      * @var string|null The trace id
      */
-    public null|string $trace_id;
+    public null|string $trace_id = null;
 
     /**
      * @var string|null The topic
      */
-    public null|string $topic;
+    public null|string $topic = null;
 
     /**
      * @var string|null The name of the pubsub
      */
-    public null|string $pubsub_name;
+    public null|string $pubsub_name = null;
 
     public function __construct() {}
 

@@ -15,13 +15,13 @@ use phpDocumentor\Reflection\File;
  */
 class FileCache extends MemoryCache implements CacheInterface
 {
-    private string $cache_file;
+    private readonly string $cache_file;
 
     /**
      * @inheritDoc
      */
     public function __construct(
-        private ActorReference $reference,
+        private readonly ActorReference $reference,
         private string $stateName,
     ) {
         parent::__construct($this->reference, $this->stateName);

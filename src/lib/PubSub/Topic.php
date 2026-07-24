@@ -16,10 +16,10 @@ use Psr\Log\LoggerInterface;
 class Topic
 {
     public function __construct(
-        private string $pubsub,
-        private string $topic,
-        private DaprClient $client,
-        private LoggerInterface|null $logger = null,
+        private readonly string $pubsub,
+        private readonly string $topic,
+        private readonly DaprClient $client,
+        private readonly LoggerInterface|null $logger = null,
     ) {}
 
     /**

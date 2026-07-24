@@ -312,8 +312,8 @@ class OrchestratorResponse extends \Google\Protobuf\Internal\Message
     /**
      * Generated from protobuf field <code>bool isPartial = 8 [deprecated = true];</code>
      * @return bool
-     * @deprecated
      */
+    #[\Deprecated]
     public function getIsPartial()
     {
         if ($this->isPartial !== false) {
@@ -326,8 +326,8 @@ class OrchestratorResponse extends \Google\Protobuf\Internal\Message
      * Generated from protobuf field <code>bool isPartial = 8 [deprecated = true];</code>
      * @param bool $var
      * @return $this
-     * @deprecated
      */
+    #[\Deprecated]
     public function setIsPartial(bool $var)
     {
         @trigger_error('isPartial is deprecated.', E_USER_DEPRECATED);
@@ -339,8 +339,8 @@ class OrchestratorResponse extends \Google\Protobuf\Internal\Message
     /**
      * Generated from protobuf field <code>.google.protobuf.Int32Value chunkIndex = 9 [deprecated = true];</code>
      * @return \Google\Protobuf\Int32Value|null
-     * @deprecated
      */
+    #[\Deprecated]
     public function getChunkIndex()
     {
         if (isset($this->chunkIndex)) {
@@ -381,8 +381,8 @@ class OrchestratorResponse extends \Google\Protobuf\Internal\Message
      * Generated from protobuf field <code>.google.protobuf.Int32Value chunkIndex = 9 [deprecated = true];</code>
      * @param \Google\Protobuf\Int32Value $var
      * @return $this
-     * @deprecated
      */
+    #[\Deprecated]
     public function setChunkIndex(?\Google\Protobuf\Int32Value $var)
     {
         @trigger_error('chunkIndex is deprecated.', E_USER_DEPRECATED);

@@ -17,10 +17,10 @@ use LogicException;
 abstract class Formats
 {
     public const FROM_INTERVAL = '%hh%im%ss%fus';
-    private const DAY_IN_HOURS = 24;
-    private const NANOSECOND_TO_SECOND = 1.0000E-9;
-    private const MICROSECOND_TO_SECOND = 0.000001;
-    private const MILLISECOND_TO_SECOND = 0.001;
+    private const int DAY_IN_HOURS = 24;
+    private const float NANOSECOND_TO_SECOND = 1.0000E-9;
+    private const float MICROSECOND_TO_SECOND = 0.000001;
+    private const float MILLISECOND_TO_SECOND = 0.001;
 
     /**
      * Dapr cannot accept days, so they need to be converted to hours.

@@ -45,7 +45,7 @@ class SimpleActor extends Actor
      * @param string $id
      * @param SimpleActorState $state
      */
-    #[Pure] public function __construct(protected string $id, private SimpleActorState $state)
+    #[Pure] public function __construct(protected string $id, private readonly SimpleActorState $state)
     {
         parent::__construct($id);
     }

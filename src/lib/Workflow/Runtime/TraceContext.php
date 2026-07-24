@@ -71,8 +71,8 @@ class TraceContext extends \Google\Protobuf\Internal\Message
     /**
      * Generated from protobuf field <code>string spanID = 2 [deprecated = true];</code>
      * @return string
-     * @deprecated
      */
+    #[\Deprecated]
     public function getSpanID()
     {
         if ($this->spanID !== '') {
@@ -85,8 +85,8 @@ class TraceContext extends \Google\Protobuf\Internal\Message
      * Generated from protobuf field <code>string spanID = 2 [deprecated = true];</code>
      * @param string $var
      * @return $this
-     * @deprecated
      */
+    #[\Deprecated]
     public function setSpanID(string $var)
     {
         @trigger_error('spanID is deprecated.', E_USER_DEPRECATED);

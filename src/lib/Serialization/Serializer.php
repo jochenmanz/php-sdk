@@ -44,13 +44,13 @@ class Serializer implements ISerializer
     {
         switch (true) {
             case is_array($value):
-                return array_map([$this, 'asArray'], $value);
+                return array_map($this->asArray(...), $value);
             case is_object($value):
                 if ($value instanceof Exception) {
                     return DaprException::serializeToArray($value);
                 }
 
-                $typeName = get_class($value);
+                $typeName = $value::class;
                 $serializer = $this->getSerializer($typeName);
                 if ($serializer) {
                     return $serializer->serialize($value, $this);

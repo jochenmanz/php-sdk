@@ -84,7 +84,7 @@ abstract class TransactionalState
                 'key' => $key,
             ]);
             throw new InvalidArgumentException(
-                "$key does not_exist on " . get_class($this) . ' is not defined and thus will not be stored.',
+                "$key does not_exist on " . static::class . ' is not defined and thus will not be stored.',
             );
         }
         $this->cache->setKey($key, $value);

@@ -38,8 +38,8 @@ use Psr\Log\NullLogger;
  */
 class WorkflowRuntime
 {
-    private Registry $registry;
-    private TaskHubGrpcWorker $worker;
+    private readonly Registry $registry;
+    private readonly TaskHubGrpcWorker $worker;
     private bool $running = false;
 
     public function __construct(

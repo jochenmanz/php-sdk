@@ -69,7 +69,7 @@ class DaprHttpClient extends DaprClient
                 return true;
             }
             return false;
-        } catch (\Throwable $exception) {
+        } catch (\Throwable) {
             return false;
         }
     }
@@ -80,7 +80,7 @@ class DaprHttpClient extends DaprClient
         try {
             $result = $this->httpClient->get('/v1.0/metadata');
             return $this->deserializer->fromJson(MetadataResponse::class, $result->getBody()->getContents());
-        } catch (\Throwable $exception) {
+        } catch (\Throwable) {
             return null;
         }
     }

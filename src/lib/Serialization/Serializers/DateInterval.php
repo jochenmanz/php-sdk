@@ -13,9 +13,9 @@ use Dapr\Serialization\ISerializer;
  */
 class DateInterval implements ISerialize
 {
-    private const REM_DT = ['S0F', 'M0S', 'H0M', 'DT0H', 'M0D', 'P0Y', 'Y0M', 'P0M'];
-    private const CLEAN_DT = ['S', 'M', 'H', 'DT', 'M', 'P', 'Y', 'P'];
-    private const DEFAULT_DT = 'PT0S';
+    private const array REM_DT = ['S0F', 'M0S', 'H0M', 'DT0H', 'M0D', 'P0Y', 'Y0M', 'P0M'];
+    private const array CLEAN_DT = ['S', 'M', 'H', 'DT', 'M', 'P', 'Y', 'P'];
+    private const string DEFAULT_DT = 'PT0S';
 
     #[\Override]
     public function serialize(mixed $value, ISerializer $serializer): string

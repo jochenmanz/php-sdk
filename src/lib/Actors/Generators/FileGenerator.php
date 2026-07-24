@@ -199,7 +199,7 @@ class FileGenerator extends GenerateProxy
             }
             // @codeCoverageIgnoreEnd
             $this->usings = array_merge($this->usings, self::getTypes($params[0]->getType()));
-            $method->addBody('$data = $?;', [array_values($method->getParameters())[0]->getName()]);
+            $method->addBody('$data = $?;', [array_first($method->getParameters())->getName()]);
             $httpMethod = 'POST';
         }
 

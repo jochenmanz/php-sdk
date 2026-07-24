@@ -144,7 +144,7 @@ final class DeserializerTest extends DaprTests
     {
         $isArrayOf   = fn(#[ArrayOf(DateTime::class)] $a = []) => $a;
         $isClass      = fn(#[AsClass(DateTime::class)] $a) => $a;
-        $getParameter = fn(callable $callback, int $idx = 0) => (new ReflectionFunction($callback))
+        $getParameter = fn(callable $callback, int $idx = 0) => new ReflectionFunction($callback)
             ->getParameters()[$idx];
         $checkDate    = '2020-01-01';
         $expected      = new DateTime($checkDate);
@@ -198,7 +198,7 @@ final class DeserializerTest extends DaprTests
                 return $value;
             }
         };
-        $getMethod = fn($method) => (new ReflectionClass($testClass))->getMethod($method);
+        $getMethod = fn($method) => new ReflectionClass($testClass)->getMethod($method);
         $date = '2020-01-01';
         $expected = new DateTime($date);
         $this->assertEquals([$expected], $deserializer->detectFromMethod($getMethod('testArray'), [$date]));

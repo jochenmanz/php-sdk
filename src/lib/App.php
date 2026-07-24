@@ -425,7 +425,7 @@ class App implements MiddlewareInterface
         $this->addDaprRoutes($this);
         try {
             $response = $this->handleRequest($this->applyRequestMiddleware($request));
-        } catch (NotFound $exception) {
+        } catch (NotFound) {
             return $this->applyResponseMiddleware($handler->handle($request));
         } catch (Throwable $exception) {
             $response = $this->psr17Factory

@@ -30,8 +30,8 @@ class ProxyFactory
      * @param int $mode
      */
     public function __construct(
-        private int $mode,
-        private DaprClient $client,
+        private readonly int $mode,
+        private readonly DaprClient $client,
     ) {}
 
     /**

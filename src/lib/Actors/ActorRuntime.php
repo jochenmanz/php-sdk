@@ -149,7 +149,7 @@ class ActorRuntime
     protected function validateActor(ReflectionClass $reflection): bool
     {
         if (
-            $reflection->implementsInterface('Dapr\Actors\IActor')
+            $reflection->implementsInterface(\Dapr\Actors\IActor::class)
             && $reflection->isInstantiable()
             && $reflection->isUserDefined()
         ) {

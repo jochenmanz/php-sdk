@@ -12,7 +12,7 @@ use Fixtures\ITestActor;
  */
 class ActorReferenceTest extends DaprTests
 {
-    private ProxyFactory $proxy_factory;
+    private readonly ProxyFactory $proxy_factory;
 
     public function testInvalidInterface()
     {

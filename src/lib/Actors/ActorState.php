@@ -124,7 +124,7 @@ abstract class ActorState
     {
         if (!$this->reflection->hasProperty($key)) {
             throw new InvalidArgumentException(
-                "$key on " . get_class($this) . ' is not defined and thus will not be stored.',
+                "$key on " . static::class . ' is not defined and thus will not be stored.',
             );
         }
         $this->cache->setKey($key, $value);

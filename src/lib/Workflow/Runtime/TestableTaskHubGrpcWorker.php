@@ -37,11 +37,13 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
         return $this->helloCallCount;
     }
 
+    #[\Override]
     protected function initializeClient(): void
     {
         // Skip gRPC client initialization in tests
     }
 
+    #[\Override]
     protected function hello(): void
     {
         $this->helloCallCount++;
@@ -51,6 +53,7 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
         }
     }
 
+    #[\Override]
     protected function getWorkItems(Registry $registry): void
     {
         if ($this->shouldStopAfterHello) {

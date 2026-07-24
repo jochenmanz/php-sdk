@@ -28,8 +28,8 @@ class Transaction
     private int $counter = 0;
 
     public function __construct(
-        private ISerializer $serializer,
-        private IDeserializer $deserializer,
+        private readonly ISerializer $serializer,
+        private readonly IDeserializer $deserializer,
     ) {}
 
     /**

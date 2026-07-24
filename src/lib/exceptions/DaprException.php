@@ -54,7 +54,7 @@ class DaprException extends Exception
 
         return [
             'message' => $exception->getMessage(),
-            'errorCode' => get_class($exception),
+            'errorCode' => $exception::class,
             'file' => $exception->getFile(),
             'line' => $exception->getLine(),
             'inner' => self::serializeToArray($exception->getPrevious()),

@@ -11,13 +11,13 @@ interface ISimpleActor
 {
     function increment($amount = 1);
 
-    function get_count(): int;
+    function getCount(): int;
 
-    function set_object(SimpleObject $object): void;
+    function setObject(SimpleObject $object): void;
 
-    function get_object(): SimpleObject;
+    function getObject(): SimpleObject;
 
-    function a_function(): bool;
+    function aFunction(): bool;
 }
 
 class SimpleObject
@@ -69,22 +69,22 @@ class SimpleActor extends Actor
         $this->state->count += $amount;
     }
 
-    public function get_count(): int
+    public function getCount(): int
     {
         return $this->state->count ?? 0;
     }
 
-    function set_object(SimpleObject $object): void
+    function setObject(SimpleObject $object): void
     {
         $this->state->complex_object = $object;
     }
 
-    function get_object(): SimpleObject
+    function getObject(): SimpleObject
     {
         return $this->state->complex_object;
     }
 
-    function a_function(): bool
+    function aFunction(): bool
     {
         return true;
     }

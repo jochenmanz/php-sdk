@@ -64,8 +64,8 @@ trait HttpStateTrait
             $metadata,
         ));
         if ($consistency !== null) {
-            $options['consistency'] = $consistency->get_consistency();
-            $options['concurrency'] = $consistency->get_concurrency();
+            $options['consistency'] = $consistency->getConsistency();
+            $options['concurrency'] = $consistency->getConcurrency();
         }
         $options = array_merge($options, $metadata);
         $storeName = rawurlencode($storeName);
@@ -75,7 +75,7 @@ trait HttpStateTrait
                 'query' => $options,
             ]),
             fn(ResponseInterface $response) => [
-                'value' => $this->deserializer->from_json($asType, $response->getBody()->getContents()),
+                'value' => $this->deserializer->fromJson($asType, $response->getBody()->getContents()),
                 'etag' => $response->getHeader('Etag')[0] ?? '',
             ],
         );
@@ -101,7 +101,7 @@ trait HttpStateTrait
         $item = new StateItem($key, $value, $consistency, null, $metadata);
         $storeName = rawurlencode($storeName);
         return $this->handlePromise($this->httpClient->postAsync("/v1.0/state/$storeName", [
-            'body' => $this->serializer->as_json([$item]),
+            'body' => $this->serializer->asJson([$item]),
         ]));
     }
 
@@ -114,7 +114,7 @@ trait HttpStateTrait
     {
         $storeName = rawurlencode($storeName);
         return $this->handlePromise(
-            $this->httpClient->postAsync("/v1.0/state/$storeName", ['body' => $this->serializer->as_json($stateItems)]),
+            $this->httpClient->postAsync("/v1.0/state/$storeName", ['body' => $this->serializer->asJson($stateItems)]),
             fn(ResponseInterface $response) => $response->getStatusCode() === 200,
             fn(\Throwable $ex) => false,
         );
@@ -142,7 +142,7 @@ trait HttpStateTrait
         $item = new StateItem($key, $value, $consistency ?? new EventualFirstWrite(), $etag, $metadata);
         $storeName = rawurlencode($storeName);
         return $this->handlePromise($this->httpClient->postAsync("/v1.0/state/$storeName", [
-            'body' => $this->serializer->as_json([$item]),
+            'body' => $this->serializer->asJson([$item]),
         ]), fn(ResponseInterface $response) => true, fn(\Throwable $exception) => false);
     }
 
@@ -173,7 +173,7 @@ trait HttpStateTrait
         array $metadata = [],
     ): PromiseInterface {
         $options = [
-            'body' => $this->serializer->as_json([
+            'body' => $this->serializer->asJson([
                 'operations' => array_map(fn($operation) => [
                     'operation' => $operation->operationType,
                     'request' => array_merge(
@@ -187,8 +187,8 @@ trait HttpStateTrait
                             ? []
                             : [
                                 'options' => [
-                                    'consistency' => $operation->consistency->get_consistency(),
-                                    'concurrency' => $operation->consistency->get_concurrency(),
+                                    'consistency' => $operation->consistency->getConsistency(),
+                                    'concurrency' => $operation->consistency->getConcurrency(),
                                 ],
                             ],
                     ),
@@ -236,8 +236,8 @@ trait HttpStateTrait
                         'query' => $consistency === null
                             ? []
                             : [
-                                'consistency' => $consistency->get_consistency(),
-                                'concurrency' => $consistency->get_concurrency(),
+                                'consistency' => $consistency->getConsistency(),
+                                'concurrency' => $consistency->getConcurrency(),
                             ],
                     ],
                     $etag === ''
@@ -278,7 +278,7 @@ trait HttpStateTrait
         $storeName = rawurlencode($storeName);
         return $this->handlePromise(
             $this->httpClient->postAsync("/v1.0/state/$storeName/bulk", [
-                'body' => $this->serializer->as_json([
+                'body' => $this->serializer->asJson([
                     'keys' => $keys,
                     'parallelism' => $parallelism,
                 ]),
@@ -295,7 +295,7 @@ trait HttpStateTrait
                         'etag' => $result['etag'] ?? null,
                     ],
                 ],
-                $this->deserializer->from_json('array', $response->getBody()->getContents()),
+                $this->deserializer->fromJson('array', $response->getBody()->getContents()),
             )),
         );
     }

@@ -30,15 +30,15 @@ interface IActorReference
      *
      * @return IActor The actor's reference
      */
-    public function bind(string $interface, ProxyFactory $proxy_factory): mixed;
+    public function bind(string $interface, ProxyFactory $proxyFactory): mixed;
 
     /**
      * @return string The actor id
      */
-    public function get_actor_id(): string;
+    public function getActorId(): string;
 
     /**
      * @return string The actor type
      */
-    public function get_actor_type(): string;
+    public function getActorType(): string;
 }

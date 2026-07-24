@@ -26,13 +26,13 @@ class Reminder implements ISerialize, IDeserialize
      * Reminder constructor.
      *
      * @param string $name The name of the reminder
-     * @param DateInterval $due_time The due time of the reminder
+     * @param DateInterval $dueTime The due time of the reminder
      * @param mixed $data The data to pass to the reminder
      * @param DateInterval|null $period The period of the reminder
      */
     public function __construct(
         public string $name,
-        public DateInterval $due_time,
+        public DateInterval $dueTime,
         public mixed $data,
         public null|DateInterval $period = null,
         public int $repetitions = -1,
@@ -44,7 +44,7 @@ class Reminder implements ISerialize, IDeserialize
      *
      * @return Reminder|null
      */
-    public static function from_api(string $name, null|array $api): null|Reminder
+    public static function fromApi(string $name, null|array $api): null|Reminder
     {
         if ($api === null) {
             return null;
@@ -52,9 +52,9 @@ class Reminder implements ISerialize, IDeserialize
 
         return new Reminder(
             $name,
-            Formats::from_dapr_interval($api['dueTime']),
+            Formats::fromDaprInterval($api['dueTime']),
             json_decode($api['data'], true) ?? [],
-            Formats::from_dapr_interval($api['period'] ?? ''),
+            Formats::fromDaprInterval($api['period'] ?? ''),
         );
     }
 
@@ -63,18 +63,18 @@ class Reminder implements ISerialize, IDeserialize
     {
         return new Reminder(
             '',
-            Formats::from_dapr_interval($value['dueTime']),
+            Formats::fromDaprInterval($value['dueTime']),
             json_decode($value['data'] ?? []),
-            Formats::from_dapr_interval($value['period'] ?? ''),
+            Formats::fromDaprInterval($value['period'] ?? ''),
         );
     }
 
     #[ArrayShape(['dueTime' => 'string', 'period' => 'string', 'data' => 'false|string'])]
-    public function to_array(): array
+    public function toArray(): array
     {
         return [
-            'dueTime' => Formats::normalize_interval($this->due_time),
-            'period' => Formats::normalize_interval($this->period),
+            'dueTime' => Formats::normalizeInterval($this->dueTime),
+            'period' => Formats::normalizeInterval($this->period),
             'data' => json_encode($this->data),
         ];
     }
@@ -84,16 +84,16 @@ class Reminder implements ISerialize, IDeserialize
     {
         if ($this->repetitions >= 0) {
             return [
-                'dueTime' => Formats::normalize_interval($this->due_time),
-                'period' => "R{$this->repetitions}/" . $serializer->as_array($this->period),
-                'data' => $serializer->as_json($this->data),
+                'dueTime' => Formats::normalizeInterval($this->dueTime),
+                'period' => "R{$this->repetitions}/" . $serializer->asArray($this->period),
+                'data' => $serializer->asJson($this->data),
             ];
         }
 
         return [
-            'dueTime' => Formats::normalize_interval($this->due_time),
-            'period' => Formats::normalize_interval($this->period),
-            'data' => $serializer->as_json($this->data),
+            'dueTime' => Formats::normalizeInterval($this->dueTime),
+            'period' => Formats::normalizeInterval($this->period),
+            'data' => $serializer->asJson($this->data),
         ];
     }
 }

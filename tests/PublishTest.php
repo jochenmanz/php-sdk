@@ -18,12 +18,12 @@ class PublishTest extends DaprTests
      */
     public function testSimplePublish()
     {
-        $container = $this->get_http_client_stack(
+        $container = $this->getHttpClientStack(
             [
                 new \GuzzleHttp\Psr7\Response(204)
             ]
         );
-        $client = $this->get_new_client_with_http($container->client);
+        $client = $this->getNewClientWithHttp($container->client);
         $topic = new Topic('pubsub', 'topic', $client);
         $topic->publish(['my' => 'event'], ['test' => 'meta']);
 
@@ -37,14 +37,14 @@ class PublishTest extends DaprTests
 
     public function testBinaryPublish()
     {
-        $container = $this->get_http_client_stack(
+        $container = $this->getHttpClientStack(
             [
                 new \GuzzleHttp\Psr7\Response(204),
             ]
         );
-        $client = $this->get_new_client_with_http($container->client);
+        $client = $this->getNewClientWithHttp($container->client);
         $topic = new Topic('pubsub', 'test', $client);
-        $topic->publish('data', content_type: 'application/octet-stream');
+        $topic->publish('data', contentType: 'application/octet-stream');
 
         $request = $container->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -60,8 +60,8 @@ class PublishTest extends DaprTests
      */
     public function testCloudEventPublish()
     {
-        $container = $this->get_http_client_stack([new \GuzzleHttp\Psr7\Response(204)]);
-        $client = $this->get_new_client_with_http($container->client);
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204)]);
+        $client = $this->getNewClientWithHttp($container->client);
 
         $event = new CloudEvent();
         $event->data = ['my' => 'event'];

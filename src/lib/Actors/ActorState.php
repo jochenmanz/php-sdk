@@ -49,7 +49,7 @@ abstract class ActorState
         ]);
 
         $this->client->saveActorState($this->reference, $this->transaction);
-        $this->cache->flush_cache();
+        $this->cache->flushCache();
 
         $this->beginTransaction($this->reference, $this->client, $this->cache);
     }
@@ -105,9 +105,9 @@ abstract class ActorState
     {
         if ($this->reflection->hasProperty($key)) {
             try {
-                return $this->cache->get_key($key);
+                return $this->cache->getKey($key);
             } catch (KeyNotFound) {
-                return $this->_load_key($key);
+                return $this->loadKey($key);
             }
         }
 
@@ -127,7 +127,7 @@ abstract class ActorState
                 "$key on " . get_class($this) . ' is not defined and thus will not be stored.',
             );
         }
-        $this->cache->set_key($key, $value);
+        $this->cache->setKey($key, $value);
         $this->transaction->upsert($key, $value);
     }
 
@@ -139,10 +139,10 @@ abstract class ActorState
      * @throws DaprException
      * @throws ReflectionException
      */
-    private function _load_key(string $key): mixed
+    private function loadKey(string $key): mixed
     {
         $property = $this->reflection->getProperty($key);
-        $as = $this->client->deserializer->detect_type_name_from_property($property);
+        $as = $this->client->deserializer->detectTypeNameFromProperty($property);
 
         try {
             $state = $this->client->getActorState($this->reference, $key, $as);
@@ -150,7 +150,7 @@ abstract class ActorState
             $state = $property->hasDefaultValue() ? $property->getDefaultValue() : null;
         }
 
-        $this->cache->set_key($key, $state);
+        $this->cache->setKey($key, $state);
 
         return $state;
     }
@@ -167,9 +167,9 @@ abstract class ActorState
     public function __isset(string $key): bool
     {
         try {
-            return $this->cache->get_key($key) !== null;
+            return $this->cache->getKey($key) !== null;
         } catch (KeyNotFound) {
-            return $this->_load_key($key) !== null;
+            return $this->loadKey($key) !== null;
         }
     }
 

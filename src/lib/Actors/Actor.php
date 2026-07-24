@@ -22,7 +22,7 @@ abstract class Actor implements IActor
     ) {}
 
     #[\Override]
-    public function get_id(): mixed
+    public function getId(): mixed
     {
         return $this->id;
     }
@@ -33,12 +33,12 @@ abstract class Actor implements IActor
     }
 
     #[\Override]
-    public function on_activation(): void
+    public function onActivation(): void
     {
     }
 
     #[\Override]
-    public function on_deactivation(): void
+    public function onDeactivation(): void
     {
     }
 }

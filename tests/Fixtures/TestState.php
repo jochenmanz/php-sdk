@@ -20,7 +20,7 @@ class TestState extends TransactionalState
         parent::__construct($container, $factory);
     }
 
-    public function set_something()
+    public function setSomething()
     {
         $this->without_initial = 'something';
     }

@@ -21,13 +21,13 @@ class EventualFirstWrite extends Consistency
     }
 
     #[\Override]
-    public function get_consistency(): string
+    public function getConsistency(): string
     {
         return self::EVENTUAL;
     }
 
     #[\Override]
-    public function get_concurrency(): string
+    public function getConcurrency(): string
     {
         return self::FIRST_WRITE;
     }

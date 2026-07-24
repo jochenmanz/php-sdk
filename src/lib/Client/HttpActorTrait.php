@@ -47,8 +47,8 @@ trait HttpActorTrait
         mixed $parameter = null,
         string $as = 'array',
     ): PromiseInterface {
-        $uri = "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/method/$method";
-        $options = ['body' => $this->serializer->as_json($parameter)];
+        $uri = "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/method/$method";
+        $options = ['body' => $this->serializer->asJson($parameter)];
         $request = match ($httpMethod) {
             'GET' => $this->httpClient->getAsync($uri),
             'POST' => $this->httpClient->postAsync($uri, $options),
@@ -59,7 +59,7 @@ trait HttpActorTrait
             ),
         };
 
-        return $this->handlePromise($request, fn(ResponseInterface $response) => $this->deserializer->from_json(
+        return $this->handlePromise($request, fn(ResponseInterface $response) => $this->deserializer->fromJson(
             $as,
             $response->getBody()->getContents(),
         ));
@@ -72,14 +72,14 @@ trait HttpActorTrait
 
     public function saveActorStateAsync(IActorReference $actor, Transaction $transaction): PromiseInterface
     {
-        if ($transaction->is_empty()) {
+        if ($transaction->isEmpty()) {
             return new FulfilledPromise(true);
         }
 
-        $options = ['body' => $this->serializer->as_json($transaction->get_transaction())];
+        $options = ['body' => $this->serializer->asJson($transaction->getTransaction())];
         return $this->handlePromise(
             $this->httpClient->postAsync(
-                "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/state",
+                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/state",
                 $options,
             ),
             fn(ResponseInterface $response) => $response->getStatusCode() === 204,
@@ -94,9 +94,9 @@ trait HttpActorTrait
     public function getActorStateAsync(IActorReference $actor, string $key, string $as = 'array'): PromiseInterface
     {
         return $this->handlePromise(
-            $this->httpClient->getAsync("/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/state/$key"),
+            $this->httpClient->getAsync("/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/state/$key"),
             fn(ResponseInterface $response) => match ($response->getStatusCode()) {
-                KeyResponse::SUCCESS => $this->deserializer->from_json($as, $response->getBody()->getContents()),
+                KeyResponse::SUCCESS => $this->deserializer->fromJson($as, $response->getBody()->getContents()),
                 KeyResponse::KEY_NOT_FOUND => throw new KeyNotFound(),
             },
         );
@@ -111,9 +111,9 @@ trait HttpActorTrait
     {
         return $this->handlePromise(
             $this->httpClient->postAsync(
-                "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/reminders/{$reminder->name}",
+                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/reminders/{$reminder->name}",
                 [
-                    'body' => $this->serializer->as_json($reminder),
+                    'body' => $this->serializer->asJson($reminder),
                 ],
             ),
             fn(ResponseInterface $response) => $response->getStatusCode() === 204,
@@ -129,10 +129,10 @@ trait HttpActorTrait
     {
         return $this->handlePromise(
             $this->httpClient->getAsync(
-                "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/reminders/$name",
+                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/reminders/$name",
             ),
             fn(ResponseInterface $response) => $response->getStatusCode() === 200
-                ? $this->deserializer->from_json(Reminder::class, $response->getBody()->getContents())
+                ? $this->deserializer->fromJson(Reminder::class, $response->getBody()->getContents())
                 : null,
         )->then(function (null|Reminder $reminder) use ($name) {
             if ($reminder === null) {
@@ -152,7 +152,7 @@ trait HttpActorTrait
     {
         return $this->handlePromise(
             $this->httpClient->deleteAsync(
-                "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/reminders/$name",
+                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/reminders/$name",
             ),
             fn(ResponseInterface $response) => $response->getStatusCode() === 204,
         );
@@ -167,9 +167,9 @@ trait HttpActorTrait
     {
         return $this->handlePromise(
             $this->httpClient->postAsync(
-                "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/timers/{$timer->name}",
+                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/timers/{$timer->name}",
                 [
-                    'body' => $this->serializer->as_json($timer),
+                    'body' => $this->serializer->asJson($timer),
                 ],
             ),
             fn(ResponseInterface $response) => $response->getStatusCode() === 204,
@@ -185,7 +185,7 @@ trait HttpActorTrait
     {
         return $this->handlePromise(
             $this->httpClient->deleteAsync(
-                "/v1.0/actors/{$actor->get_actor_type()}/{$actor->get_actor_id()}/timers/$name",
+                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/timers/$name",
             ),
             fn(ResponseInterface $response) => $response->getStatusCode() === 204,
         );

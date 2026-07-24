@@ -23,9 +23,9 @@ use Nette\PhpGenerator\Method;
 class ExistingOnly extends GenerateProxy
 {
     #[Pure]
-    public function __construct(string $interface, string $dapr_type, DaprClient $client)
+    public function __construct(string $interface, string $daprType, DaprClient $client)
     {
-        parent::__construct($interface, $dapr_type, $client);
+        parent::__construct($interface, $daprType, $client);
     }
 
     /**
@@ -36,9 +36,9 @@ class ExistingOnly extends GenerateProxy
      * @throws NotFoundException
      */
     #[\Override]
-    public function get_proxy(string $id)
+    public function getProxy(string $id)
     {
-        $reflection = new \ReflectionClass($this->get_full_class_name());
+        $reflection = new \ReflectionClass($this->getFullClassName());
         $proxy = $reflection->newInstance($this->client);
         $proxy->id = $id;
 
@@ -50,7 +50,7 @@ class ExistingOnly extends GenerateProxy
      * @param Method $method
      */
     #[\Override]
-    protected function generate_failure_method(Method $method): void
+    protected function generateFailureMethod(Method $method): void
     {
         throw new LogicException();
     }
@@ -61,7 +61,7 @@ class ExistingOnly extends GenerateProxy
      * @param string $id
      */
     #[\Override]
-    protected function generate_proxy_method(Method $method, string $id): void
+    protected function generateProxyMethod(Method $method, string $id): void
     {
         throw new LogicException();
     }
@@ -72,7 +72,7 @@ class ExistingOnly extends GenerateProxy
      * @param string $id
      */
     #[\Override]
-    protected function generate_get_id(Method $method, string $id): void
+    protected function generateGetId(Method $method, string $id): void
     {
         throw new LogicException();
     }

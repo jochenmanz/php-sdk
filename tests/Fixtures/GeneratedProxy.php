@@ -23,29 +23,29 @@ final class dapr_proxy_TestActor implements \Fixtures\ITestActor, IActor
 
 
 	#[\Dapr\Deserialization\Attributes\ArrayOf('string')]
-	public function a_function(
+	public function aFunction(
 		#[\Dapr\Deserialization\Attributes\AsClass('SimpleObject')]
 		$value,
 	): array
 	{
 		$data = $value;
-		$current_method = 'a_function';
-		$http_method = 'POST';
-		$result = $this->client->invokeActorMethod($http_method, $this->_get_actor_reference(), $current_method, $data ?? null, 'array');
+		$currentMethod = 'aFunction';
+		$httpMethod = 'POST';
+		$result = $this->client->invokeActorMethod($httpMethod, $this->getActorReference(), $currentMethod, $data ?? null, 'array');
 		return $result;
 	}
 
 
-	public function empty_func()
+	public function emptyFunc()
 	{
-		$current_method = 'empty_func';
-		$http_method = 'GET';
-		$result = $this->client->invokeActorMethod($http_method, $this->_get_actor_reference(), $current_method, $data ?? null, 'array');
+		$currentMethod = 'emptyFunc';
+		$httpMethod = 'GET';
+		$result = $this->client->invokeActorMethod($httpMethod, $this->getActorReference(), $currentMethod, $data ?? null, 'array');
 		return $result;
 	}
 
 
-	public function get_id(): string
+	public function getId(): string
 	{
 		return $this->id;
 	}
@@ -66,18 +66,18 @@ final class dapr_proxy_TestActor implements \Fixtures\ITestActor, IActor
 	/**
 	 * Called when the actor is activated
 	 */
-	public function on_activation(): void
+	public function onActivation(): void
 	{
-		throw new \LogicException("Cannot call 'on_activation' outside the actor");
+		throw new \LogicException("Cannot call 'onActivation' outside the actor");
 	}
 
 
 	/**
 	 * Called when the actor is deactivated
 	 */
-	public function on_deactivation(): void
+	public function onDeactivation(): void
 	{
-		throw new \LogicException("Cannot call 'on_deactivation' outside the actor");
+		throw new \LogicException("Cannot call 'onDeactivation' outside the actor");
 	}
 
 
@@ -87,7 +87,7 @@ final class dapr_proxy_TestActor implements \Fixtures\ITestActor, IActor
 	}
 
 
-	private function _get_actor_reference(): ActorReference
+	private function getActorReference(): ActorReference
 	{
 		return $this->reference ??= new ActorReference($this->id, $this->DAPR_TYPE);
 	}

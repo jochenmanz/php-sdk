@@ -72,11 +72,11 @@ return [
 
     // SDK wiring
     ActorConfig::class => autowire()
-        ->constructorParameter('actor_name_to_type', get('dapr.actors'))
-        ->constructorParameter('idle_timeout', get('dapr.actors.idle_timeout'))
-        ->constructorParameter('scan_interval', get('dapr.actors.scan_interval'))
-        ->constructorParameter('drain_timeout', get('dapr.actors.drain_timeout'))
-        ->constructorParameter('drain_enabled', get('dapr.actors.drain_enabled')),
+        ->constructorParameter('actorNameToType', get('dapr.actors'))
+        ->constructorParameter('idleTimeout', get('dapr.actors.idle_timeout'))
+        ->constructorParameter('scanInterval', get('dapr.actors.scan_interval'))
+        ->constructorParameter('drainTimeout', get('dapr.actors.drain_timeout'))
+        ->constructorParameter('drainEnabled', get('dapr.actors.drain_enabled')),
     ActorRuntime::class => autowire()
         ->constructorParameter('client', get(\Dapr\Client\DaprClient::class)),
     ActorProxy::class => autowire()->constructorParameter('logger', get('dapr.logger')),

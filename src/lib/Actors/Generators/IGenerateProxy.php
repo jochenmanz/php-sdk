@@ -19,7 +19,7 @@ use Psr\Container\ContainerInterface;
  */
 interface IGenerateProxy
 {
-    public function __construct(string $interface, string $dapr_type, DaprClient $client);
+    public function __construct(string $interface, string $daprType, DaprClient $client);
 
     /**
      * Get a proxied type
@@ -28,5 +28,5 @@ interface IGenerateProxy
      *
      * @return IActor An actor
      */
-    public function get_proxy(string $id);
+    public function getProxy(string $id);
 }

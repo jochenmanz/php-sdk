@@ -85,7 +85,7 @@ abstract class DaprTests extends TestCase
         $this->assertSame($body, $request->getBody()->getContents());
     }
 
-    protected function get_new_client(): DaprClient|MockObject
+    protected function getNewClient(): DaprClient|MockObject
     {
         $client = $this->createMock(DaprClient::class);
         $client->logger = new \Psr\Log\NullLogger();
@@ -95,7 +95,7 @@ abstract class DaprTests extends TestCase
         return $client;
     }
 
-    protected function get_new_client_with_http(\GuzzleHttp\Client|MockObject $mock): DaprClient
+    protected function getNewClientWithHttp(\GuzzleHttp\Client|MockObject $mock): DaprClient
     {
         $reflection = new ReflectionClass(\Dapr\Client\DaprHttpClient::class);
         $property = $reflection->getProperty('httpClient');
@@ -105,7 +105,7 @@ abstract class DaprTests extends TestCase
         return $client;
     }
 
-    protected function get_http_client_stack(
+    protected function getHttpClientStack(
         array $responseQueue = [],
         array|null &$history = null
     ): MockedHttpClientContainer {
@@ -119,7 +119,7 @@ abstract class DaprTests extends TestCase
         return $container;
     }
 
-    protected function get_last_request(MockedHttpClientContainer $stack): \GuzzleHttp\Psr7\Request {
+    protected function getLastRequest(MockedHttpClientContainer $stack): \GuzzleHttp\Psr7\Request {
         static $map = null;
         if($map === null) {
             $map = new WeakMap();

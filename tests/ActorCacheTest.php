@@ -14,15 +14,15 @@ require_once __DIR__.'/DaprTests.php';
 class ActorCacheTest extends DaprTests {
     public function testNoCache() {
         $cache = new MemoryCache(new ActorReference('',''),'');
-        $cache->set_key('test', 'test');
-        $this->assertSame('test', $cache->get_key('test'));
+        $cache->setKey('test', 'test');
+        $this->assertSame('test', $cache->getKey('test'));
         $this->expectException(KeyNotFound::class);
-        $cache->get_key('failure');
+        $cache->getKey('failure');
     }
 
     public function assertKeyNotExist(CacheInterface $cache, string $key): void {
         try {
-            $cache->get_key($key);
+            $cache->getKey($key);
             $this->assertTrue(false);
         } catch(KeyNotFound) {
             $this->assertTrue(true);
@@ -33,11 +33,11 @@ class ActorCacheTest extends DaprTests {
         $cache = new FileCache(new ActorReference('test', '123'), 'state-test');
         $this->assertKeyNotExist($cache, 'test');
 
-        $cache->set_key('test', 'test');
-        $this->assertSame('test', $cache->get_key('test'));
+        $cache->setKey('test', 'test');
+        $this->assertSame('test', $cache->getKey('test'));
         $cache->evict('test');
         $this->assertKeyNotExist($cache, 'test');
-        $cache->set_key('test', 'test');
+        $cache->setKey('test', 'test');
         $cache->reset();
         $this->assertKeyNotExist($cache, 'test');
     }

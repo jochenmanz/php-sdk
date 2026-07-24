@@ -26,7 +26,7 @@ class ASpecialType implements ISerialize
  */
 final class SerializerTest extends DaprTests
 {
-    public static function generate_serializer(): array
+    public static function generateSerializer(): array
     {
         $obj      = new TestObj();
         $obj->foo = 'bar';
@@ -36,7 +36,7 @@ final class SerializerTest extends DaprTests
         $nested->foo = 'bar';
         $nested->a   = new DateInterval('PT10M');
 
-        $other_sdk = get_example_object();
+        $otherSdk = get_example_object();
 
         $empty = new class {
             public $emptyArray = [];
@@ -44,14 +44,14 @@ final class SerializerTest extends DaprTests
             public $emptyObj = [];
         };
 
-        $falsy_obj = new class {
+        $falsyObj = new class {
             public $emptyString = '';
             public $false = false;
         };
 
-        $empty_class_as_array = new class {
+        $emptyClassAsarray = new class {
         };
-        $empty_class_as_obj   = new #[AlwaysObject] class {
+        $emptyClassAsObj   = new #[AlwaysObject] class {
         };
 
         return [
@@ -88,7 +88,7 @@ JSON
 JSON
                 ,
             ],
-            'ComplexType'           => [$other_sdk, get_example_json()],
+            'ComplexType'           => [$otherSdk, get_example_json()],
             'Empty'                 => [
                 $empty,
                 <<<JSON
@@ -99,10 +99,10 @@ JSON
 JSON
                 ,
             ],
-            'Empty Class as Array'  => [$empty_class_as_array, '[]'],
-            'Empty Class as Object' => [$empty_class_as_obj, '{}'],
+            'Empty Class as Array'  => [$emptyClassAsarray, '[]'],
+            'Empty Class as Object' => [$emptyClassAsObj, '{}'],
             'Falsy values'          => [
-                $falsy_obj,
+                $falsyObj,
                 <<<JSON
 {
     "emptyString": "",
@@ -114,27 +114,24 @@ JSON
         ];
     }
 
-    /**
-     * @dataProvider generate_serializer
-     */
-	#[DataProvider('generate_serializer')]
+    #[DataProvider('generateSerializer')]
     public function testSerializer($value, $expected)
     {
         $serializer = $this->container->get(Serializer::class);
-        $serialized = $serializer->as_json($value, JSON_PRETTY_PRINT);
+        $serialized = $serializer->asJson($value, JSON_PRETTY_PRINT);
         $this->assertSame($expected, $serialized);
     }
 
     public function testException()
     {
         $serializer = $this->container->get(Serializer::class);
-        $serialized = $serializer->as_array(new Exception('testing'));
+        $serialized = $serializer->asArray(new Exception('testing'));
         $this->assertSame(
             [
                 'message'   => 'testing',
                 'errorCode' => 'Exception',
                 'file'      => __FILE__,
-                'line'      => 131,
+                'line'      => 128,
                 'inner'     => null,
             ],
             $serialized

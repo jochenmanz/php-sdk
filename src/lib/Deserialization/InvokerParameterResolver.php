@@ -41,7 +41,7 @@ class InvokerParameterResolver implements ParameterResolver
             if ($parameter->getAttributes(FromBody::class) !== []) {
                 $body = json_decode($this->request->getBody()->getContents(), true);
 
-                $resolvedParameters[$index] = $this->deserializer->detect_from_parameter($parameter, $body);
+                $resolvedParameters[$index] = $this->deserializer->detectFromParameter($parameter, $body);
             }
         }
 

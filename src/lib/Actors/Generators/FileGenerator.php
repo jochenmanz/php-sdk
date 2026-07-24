@@ -39,11 +39,11 @@ class FileGenerator extends GenerateProxy
     #[Pure]
     public function __construct(
         string $interface,
-        string $dapr_type,
+        string $daprType,
         DaprClient $client,
         private array $usings = [],
     ) {
-        parent::__construct($interface, $dapr_type, $client);
+        parent::__construct($interface, $daprType, $client);
     }
 
     /**
@@ -60,11 +60,11 @@ class FileGenerator extends GenerateProxy
     public static function generate(
         string $interface,
         FactoryInterface $factory,
-        string|null $override_type = null,
+        string|null $overrideType = null,
     ): PhpFile {
-        $reflected_interface = new ReflectionClass($interface);
+        $reflectedInterface = new ReflectionClass($interface);
         $type =
-            $override_type ?? ($reflected_interface->getAttributes(DaprType::class)[0] ?? null)?->newInstance()->type;
+            $overrideType ?? ($reflectedInterface->getAttributes(DaprType::class)[0] ?? null)?->newInstance()->type;
 
         // @codeCoverageIgnoreStart
         if ($type === null || $type === '') {
@@ -72,27 +72,27 @@ class FileGenerator extends GenerateProxy
         }
         // @codeCoverageIgnoreEnd
 
-        $generator = $factory->make(FileGenerator::class, ['interface' => $interface, 'dapr_type' => $type]);
+        $generator = $factory->make(FileGenerator::class, ['interface' => $interface, 'daprType' => $type]);
 
-        return $generator->generate_file();
+        return $generator->generateFile();
     }
 
-    public function generate_file(): PhpFile
+    public function generateFile(): PhpFile
     {
         // configure class
         $implementing = InterfaceType::from($this->interface);
-        $interface = new ClassType($this->get_short_class_name());
+        $interface = new ClassType($this->getShortClassName());
         $interface->addImplement($this->interface);
         $interface->addProperty('id')->setPublic()->setType(Type::String);
-        $interface->setName($this->get_short_class_name());
+        $interface->setName($this->getShortClassName());
         $interface->addTrait(ActorTrait::class);
-        $interface->addProperty('DAPR_TYPE', $this->dapr_type)->setType(Type::String)->setPublic();
+        $interface->addProperty('DAPR_TYPE', $this->daprType)->setType(Type::String)->setPublic();
         $interface->addProperty('reference')->setPrivate()->setType(ActorReference::class);
         $interface->setFinal(true);
 
         // maybe implement IActor
-        $reflected_interface = new ReflectionClass($interface);
-        if (!$reflected_interface->isSubclassOf(IActor::class)) {
+        $reflectedInterface = new ReflectionClass($interface);
+        if (!$reflectedInterface->isSubclassOf(IActor::class)) {
             $interface->addImplement(IActor::class);
         }
 
@@ -100,23 +100,23 @@ class FileGenerator extends GenerateProxy
             $interface->addAttribute($attribute->getName(), $attribute->getArguments());
         }
 
-        $methods = $this->get_methods($implementing);
+        $methods = $this->getMethods($implementing);
         foreach ($methods as $method) {
             if ($interface->hasMethod($method->getName())) {
                 $interface->removeMethod($method);
             }
-            $method = $this->generate_method($method, '');
+            $method = $this->generateMethod($method, '');
             if ($method) {
                 $interface->addMember($method);
             }
         }
-        $interface->addMember($this->generate_constructor());
-        $interface->addMember($this->generate_reference());
+        $interface->addMember($this->generateConstructor());
+        $interface->addMember($this->generateReference());
 
         // configure file
         $file = new PhpFile();
         $file->addComment('This file was automatically generated.');
-        $namespace = $file->addNamespace($this->get_namespace());
+        $namespace = $file->addNamespace($this->getNamespace());
 
         // configure namespace
         $namespace->add($interface);
@@ -133,7 +133,7 @@ class FileGenerator extends GenerateProxy
         return $file;
     }
 
-    protected function generate_constructor(): Method
+    protected function generateConstructor(): Method
     {
         $method = new Method('__construct');
         $method->addPromotedParameter('client')->setType(DaprClient::class)->setPrivate();
@@ -144,9 +144,9 @@ class FileGenerator extends GenerateProxy
         return $method;
     }
 
-    protected function generate_reference(): Method
+    protected function generateReference(): Method
     {
-        $method = new Method('_get_actor_reference');
+        $method = new Method('getActorReference');
         $method->setPrivate();
         $method->setReturnType(ActorReference::class);
         $method->setBody('return $this->reference ??= new ActorReference($this->id, $this->DAPR_TYPE);');
@@ -157,15 +157,15 @@ class FileGenerator extends GenerateProxy
      * @inheritDoc
      */
     #[\Override]
-    public function get_proxy(string $id): IActor
+    public function getProxy(string $id): IActor
     {
-        if (!class_exists($this->get_full_class_name())) {
+        if (!class_exists($this->getFullClassName())) {
             // @mago-expect lint:no-eval — intentional: eval'ing Nette-generated namespace declarations for proxy class loading
-            foreach ($this->generate_file()->getNamespaces() as $namespace) {
+            foreach ($this->generateFile()->getNamespaces() as $namespace) {
                 eval($namespace);
             }
         }
-        $reflection = new ReflectionClass($this->get_full_class_name());
+        $reflection = new ReflectionClass($this->getFullClassName());
 
         /**
          * @var IActor $proxy
@@ -180,11 +180,11 @@ class FileGenerator extends GenerateProxy
      * @inheritDoc
      */
     #[\Override]
-    protected function generate_proxy_method(Method $method, string $id): Method
+    protected function generateProxyMethod(Method $method, string $id): Method
     {
         $params = array_values($method->getParameters());
         $method->setPublic();
-        $http_method = 'GET';
+        $httpMethod = 'GET';
         if ($params !== []) {
             // @codeCoverageIgnoreStart
             if (isset($params[1])) {
@@ -198,30 +198,30 @@ class FileGenerator extends GenerateProxy
                 );
             }
             // @codeCoverageIgnoreEnd
-            $this->usings = array_merge($this->usings, self::get_types($params[0]->getType()));
+            $this->usings = array_merge($this->usings, self::getTypes($params[0]->getType()));
             $method->addBody('$data = $?;', [array_values($method->getParameters())[0]->getName()]);
-            $http_method = 'POST';
+            $httpMethod = 'POST';
         }
 
         foreach ($method->getAttributes() as $attribute) {
-            $http_method = match ($attribute->getName()) {
+            $httpMethod = match ($attribute->getName()) {
                 Get::class => 'GET',
                 Delete::class => 'DELETE',
                 Post::class => 'POST',
                 Put::class => 'PUT',
-                default => $http_method,
+                default => $httpMethod,
             };
         }
 
-        $method->addBody('$current_method = ?;', [$method->getName()]);
-        $method->addBody('$http_method = ?;', [$http_method]);
+        $method->addBody('$currentMethod = ?;', [$method->getName()]);
+        $method->addBody('$httpMethod = ?;', [$httpMethod]);
         $method->addBody(
-            '$result = $this->client->invokeActorMethod($http_method, $this->_get_actor_reference(), $current_method, $data \?\? null, ?);',
+            '$result = $this->client->invokeActorMethod($httpMethod, $this->getActorReference(), $currentMethod, $data \?\? null, ?);',
             [$method->getReturnType() ?? 'array'],
         );
-        $return_type = $method->getReturnType() ?? Type::Mixed;
-        if ($return_type !== Type::Void) {
-            $this->usings = array_merge($this->usings, self::get_types($return_type));
+        $returnType = $method->getReturnType() ?? Type::Mixed;
+        if ($returnType !== Type::Void) {
+            $this->usings = array_merge($this->usings, self::getTypes($returnType));
             $method->addBody('return $result;');
         }
 
@@ -236,7 +236,7 @@ class FileGenerator extends GenerateProxy
      * @return array An array of types
      */
     #[Pure]
-    private static function get_types(string|null $type): array
+    private static function getTypes(string|null $type): array
     {
         if ($type === null) {
             return [Type::Void];
@@ -249,7 +249,7 @@ class FileGenerator extends GenerateProxy
      * @inheritDoc
      */
     #[\Override]
-    protected function generate_failure_method(Method $method): Method
+    protected function generateFailureMethod(Method $method): Method
     {
         $method->addBody('throw new \LogicException("Cannot call ? outside the actor");', [$method->getName()]);
         $method->setPublic();
@@ -261,13 +261,13 @@ class FileGenerator extends GenerateProxy
      * @inheritDoc
      */
     #[\Override]
-    protected function generate_get_id(Method $method, string $id): Method
+    protected function generateGetId(Method $method, string $id): Method
     {
-        $get_id = new Method('get_id');
-        $get_id->setReturnType(Type::String);
-        $get_id->setPublic();
-        $get_id->addBody('return $this->id;');
+        $getId = new Method('getId');
+        $getId->setReturnType(Type::String);
+        $getId->setPublic();
+        $getId->addBody('return $this->id;');
 
-        return $get_id;
+        return $getId;
     }
 }

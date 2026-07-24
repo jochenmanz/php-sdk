@@ -9,7 +9,7 @@ class MetadataTest extends DaprTests
 {
     public function testSuccessfulMetadata()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new \GuzzleHttp\Psr7\Response(
                     200, body: json_encode(
@@ -37,7 +37,7 @@ class MetadataTest extends DaprTests
                 )
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
+        $client = $this->getNewClientWithHttp($stack->client);
         $result = $client->getMetadata();
         $this->assertEquals(
             new \Dapr\Client\MetadataResponse(

@@ -13,12 +13,12 @@ class WorkflowTest extends DaprTests
 {
     public function testStartWorkflow()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(200, body: json_encode(['instanceID' => 'test-instance-123']))
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
+        $client = $this->getNewClientWithHttp($stack->client);
 
         $instanceId = $client->startWorkflow(
             workflowName: 'OrderProcessingWorkflow',
@@ -37,12 +37,12 @@ class WorkflowTest extends DaprTests
 
     public function testStartWorkflowWithoutInput()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(200, body: json_encode(['instanceID' => 'auto-generated-id']))
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
+        $client = $this->getNewClientWithHttp($stack->client);
 
         $instanceId = $client->startWorkflow(
             workflowName: 'SimpleWorkflow'
@@ -58,7 +58,7 @@ class WorkflowTest extends DaprTests
 
     public function testGetWorkflowState()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(200, body: json_encode([
                     'instanceID' => 'test-instance-123',
@@ -70,7 +70,7 @@ class WorkflowTest extends DaprTests
                 ]))
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
+        $client = $this->getNewClientWithHttp($stack->client);
 
         $state = $client->getWorkflowState('test-instance-123');
 
@@ -87,12 +87,12 @@ class WorkflowTest extends DaprTests
 
     public function testTerminateWorkflow()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(202)
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
+        $client = $this->getNewClientWithHttp($stack->client);
 
         $client->terminateWorkflow('test-instance-123');
 
@@ -103,12 +103,12 @@ class WorkflowTest extends DaprTests
 
     public function testPauseWorkflow()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(202)
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
+        $client = $this->getNewClientWithHttp($stack->client);
 
         $client->pauseWorkflow('test-instance-123');
 
@@ -119,12 +119,12 @@ class WorkflowTest extends DaprTests
 
     public function testResumeWorkflow()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(202)
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
+        $client = $this->getNewClientWithHttp($stack->client);
 
         $client->resumeWorkflow('test-instance-123');
 
@@ -135,12 +135,12 @@ class WorkflowTest extends DaprTests
 
     public function testPurgeWorkflow()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(202)
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
+        $client = $this->getNewClientWithHttp($stack->client);
 
         $client->purgeWorkflow('test-instance-123');
 
@@ -151,12 +151,12 @@ class WorkflowTest extends DaprTests
 
     public function testRaiseWorkflowEvent()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(202)
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
+        $client = $this->getNewClientWithHttp($stack->client);
 
         $client->raiseWorkflowEvent(
             instanceId: 'test-instance-123',
@@ -172,12 +172,12 @@ class WorkflowTest extends DaprTests
 
     public function testRaiseWorkflowEventWithoutData()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(202)
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
+        $client = $this->getNewClientWithHttp($stack->client);
 
         $client->raiseWorkflowEvent(
             instanceId: 'test-instance-123',

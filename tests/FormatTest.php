@@ -6,7 +6,7 @@ use PHPUnit\Framework\TestCase;
 
 class FormatTest extends TestCase
 {
-    public static function get_date_intervals(): array
+    public static function getDateIntervals(): array
     {
         return [
             [new DateInterval('PT1S'), '0h0m1s0us'],
@@ -19,38 +19,35 @@ class FormatTest extends TestCase
     /**
      * @param $actual
      * @param $expected
-     *
-     * @dataProvider get_date_intervals
      */
-	#[DataProvider('get_date_intervals')]
+    #[DataProvider('getDateIntervals')]
     public function testNormalizeInterval($actual, $expected)
     {
-        $this->assertSame($expected, Formats::normalize_interval($actual));
+        $this->assertSame($expected, Formats::normalizeInterval($actual));
     }
 
     public function testYears()
     {
         $this->expectException(LogicException::class);
-        Formats::normalize_interval(new DateInterval('P1Y'));
+        Formats::normalizeInterval(new DateInterval('P1Y'));
     }
 
     public function testMonths()
     {
         $this->expectException(LogicException::class);
-        Formats::normalize_interval(new DateInterval('P1M'));
+        Formats::normalizeInterval(new DateInterval('P1M'));
     }
 
     /**
      * @param $expected
      * @param $actual
      *
-     * @dataProvider get_date_intervals
      * @throws Exception
      */
-	#[DataProvider('get_date_intervals')]
+    #[DataProvider('getDateIntervals')]
     public function testFromDapr(?DateInterval $expected, $actual)
     {
-        $converted = Formats::from_dapr_interval($actual);
+        $converted = Formats::fromDaprInterval($actual);
         if ($expected && $converted->h === 72) {
             $this->assertSame(3, $expected->d);
         } else {

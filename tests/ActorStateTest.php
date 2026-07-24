@@ -27,9 +27,9 @@ class ActorStateTest extends DaprTests
      */
     public function testSaveEmptyTransaction()
     {
-        $stack = $this->get_http_client_stack([]);
-        $client = $this->get_new_client_with_http($stack->client);
-        $state = $this->get_started_state('type', uniqid(), $client);
+        $stack = $this->getHttpClientStack([]);
+        $client = $this->getNewClientWithHttp($stack->client);
+        $state = $this->getStartedState('type', uniqid(), $client);
         $state->saveState();
         $this->assertTrue(true); // no exception thrown
     }
@@ -41,9 +41,9 @@ class ActorStateTest extends DaprTests
      * @return ActorState
      * @throws ReflectionException
      */
-    private function get_started_state(string $type, string $id, DaprClient $client): ActorState
+    private function getStartedState(string $type, string $id, DaprClient $client): ActorState
     {
-        $state = $this->get_state();
+        $state = $this->getState();
         $this->beginTransaction(
             $state,
             new ActorReference($id, $type),
@@ -54,7 +54,7 @@ class ActorStateTest extends DaprTests
         return $state;
     }
 
-    private function get_state(): ActorState
+    private function getState(): ActorState
     {
         return new class($this->container) extends ActorState {
             #[Pure] public function __construct(Container $container)
@@ -93,13 +93,13 @@ class ActorStateTest extends DaprTests
      */
     public function testSave()
     {
-        $stack = $this->get_http_client_stack([new Response(204), new Response(204)]);
-        $client = $this->get_new_client_with_http($stack->client);
-        $state = $this->get_started_state('actor', 'id', $client);
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        $client = $this->getNewClientWithHttp($stack->client);
+        $state = $this->getStartedState('actor', 'id', $client);
         $state->state = 'ok';
 
         $state->saveState();
-        $request = $this->get_last_request($stack);
+        $request = $this->getLastRequest($stack);
         $this->assertRequestUri('/v1.0/actors/actor/id/state', $request);
         $this->assertRequestBody(
             json_encode(
@@ -119,7 +119,7 @@ class ActorStateTest extends DaprTests
         unset($state->state);
 
         $state->saveState();
-        $request = $this->get_last_request($stack);
+        $request = $this->getLastRequest($stack);
         $this->assertRequestUri('/v1.0/actors/actor/id/state', $request);
         $this->assertRequestBody(
             json_encode(
@@ -141,7 +141,7 @@ class ActorStateTest extends DaprTests
      */
     public function testSaveInvalidProp()
     {
-        $state = $this->get_started_state('type', uniqid(), $this->get_new_client());
+        $state = $this->getStartedState('type', uniqid(), $this->getNewClient());
         $this->expectException(InvalidArgumentException::class);
         $state->no_prop = true;
     }
@@ -151,15 +151,15 @@ class ActorStateTest extends DaprTests
      */
     public function testLoadingValue()
     {
-        $stack = $this->get_http_client_stack([new Response(KeyResponse::SUCCESS, body: '"hello world"')]);
-        $client = $this->get_new_client_with_http($stack->client);
+        $stack = $this->getHttpClientStack([new Response(KeyResponse::SUCCESS, body: '"hello world"')]);
+        $client = $this->getNewClientWithHttp($stack->client);
         $id = uniqid();
-        $state = $this->get_started_state('type', $id, $client);
+        $state = $this->getStartedState('type', $id, $client);
 
         $this->assertSame('hello world', $state->state);
         $this->assertSame('hello world', $state->state);
 
-        $request = $this->get_last_request($stack);
+        $request = $this->getLastRequest($stack);
         $this->assertRequestUri("/v1.0/actors/type/$id/state/state", $request);
         $this->assertRequestMethod('GET', $request);
     }
@@ -169,14 +169,14 @@ class ActorStateTest extends DaprTests
      */
     public function testLoadingNoValue()
     {
-        $stack = $this->get_http_client_stack([new Response(KeyResponse::KEY_NOT_FOUND)]);
-        $client = $this->get_new_client_with_http($stack->client);
+        $stack = $this->getHttpClientStack([new Response(KeyResponse::KEY_NOT_FOUND)]);
+        $client = $this->getNewClientWithHttp($stack->client);
         $id = uniqid();
-        $state = $this->get_started_state('type', $id, $client);
+        $state = $this->getStartedState('type', $id, $client);
 
         $this->assertSame('initial', $state->state);
         $this->assertSame('initial', $state->state);
-        $request = $this->get_last_request($stack);
+        $request = $this->getLastRequest($stack);
         $this->assertRequestMethod('GET', $request);
         $this->assertRequestUri("/v1.0/actors/type/$id/state/state", $request);
     }
@@ -186,10 +186,10 @@ class ActorStateTest extends DaprTests
      */
     public function testLoadingNoActor()
     {
-        $stack = $this->get_http_client_stack([new Response(KeyResponse::ACTOR_NOT_FOUND)]);
-        $client = $this->get_new_client_with_http($stack->client);
+        $stack = $this->getHttpClientStack([new Response(KeyResponse::ACTOR_NOT_FOUND)]);
+        $client = $this->getNewClientWithHttp($stack->client);
         $id = uniqid();
-        $state = $this->get_started_state('nope', $id, $client);
+        $state = $this->getStartedState('nope', $id, $client);
 
         $this->expectException(DaprException::class);
 
@@ -201,23 +201,23 @@ class ActorStateTest extends DaprTests
      */
     public function testIsSet()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [new Response(KeyResponse::SUCCESS, body: '"test"'), new Response(KeyResponse::SUCCESS, body: 'null')]
         );
-        $client = $this->get_new_client_with_http($stack->client);
+        $client = $this->getNewClientWithHttp($stack->client);
         $id = uniqid();
-        $state = $this->get_started_state('type', $id, $client);
+        $state = $this->getStartedState('type', $id, $client);
 
         $this->assertTrue(isset($state->state));
         $this->assertTrue(isset($state->state));
-        $request = $this->get_last_request($stack);
+        $request = $this->getLastRequest($stack);
         $this->assertRequestUri("/v1.0/actors/type/$id/state/state", $request);
         $this->assertRequestMethod('GET', $request);
 
         $state->rollBack();
 
         $this->assertFalse(isset($state->state));
-        $request = $this->get_last_request($stack);
+        $request = $this->getLastRequest($stack);
         $this->assertRequestMethod('GET', $request);
         $this->assertRequestUri("/v1.0/actors/type/$id/state/state", $request);
     }

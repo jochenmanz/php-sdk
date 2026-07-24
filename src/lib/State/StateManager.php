@@ -111,7 +111,7 @@ class StateManager implements IManageState
         foreach ($results as $key => $item) {
             $etags[$key] = $item['etag'];
             $property = str_replace($prefix, '', $key);
-            $value = $this->client->deserializer->detect_from_property(
+            $value = $this->client->deserializer->detectFromProperty(
                 $reflection->getProperty($property),
                 $item['value'],
             );

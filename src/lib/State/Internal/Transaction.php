@@ -37,7 +37,7 @@ class Transaction
      *
      * @return array[]
      */
-    public function get_transaction(): array
+    public function getTransaction(): array
     {
         $transaction = array_values($this->transaction);
         usort($transaction, fn($a, $b) => $a['order'] <=> $b['order']);
@@ -45,14 +45,14 @@ class Transaction
         return array_map(function ($a) {
             unset($a['order']);
             if (isset($a['request']['value'])) {
-                $a['request']['value'] = $this->serializer->as_array($a['request']['value']);
+                $a['request']['value'] = $this->serializer->asArray($a['request']['value']);
             }
 
             return $a;
         }, $transaction);
     }
 
-    public function is_empty(): bool
+    public function isEmpty(): bool
     {
         return $this->transaction === [];
     }

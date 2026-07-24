@@ -33,6 +33,6 @@ class Subscriptions implements ISerialize
     #[\Override]
     public function serialize(mixed $value, ISerializer $serializer): mixed
     {
-        return $serializer->as_array($this->subscriptions);
+        return $serializer->asArray($this->subscriptions);
     }
 }

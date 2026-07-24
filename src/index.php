@@ -71,9 +71,9 @@ $app->get(
         $body = [];
 
         $logger->critical('Created actor proxy');
-        $body = assert_equals($body, 0, $actor->get_count(), 'Empty actor should have no data');
+        $body = assertEquals($body, 0, $actor->get_count(), 'Empty actor should have no data');
         $actor->increment();
-        $body = assert_equals($body, 1, $actor->get_count(), 'Actor should have data');
+        $body = assertEquals($body, 1, $actor->get_count(), 'Actor should have data');
         $logger->critical('Incremented actor');
 
         // get the actor proxy again
@@ -82,17 +82,17 @@ $app->get(
 
         $reminder = new Reminder(
             name: 'increment',
-            due_time: new DateInterval('PT1S'),
             data: ['amount' => 2],
-            period: new DateInterval('PT10M')
+            period: new DateInterval('PT10M'),
+            due_time: new DateInterval('PT1S')
         );
-        $actor->create_reminder($reminder);
+        $actor->createReminder($reminder);
         $logger->critical('Created reminder');
         sleep(2);
-        $body = assert_equals($body, 3, $actor->get_count(), 'Reminder should increment');
-        $read_reminder = $actor->get_reminder('increment');
+        $body = assertEquals($body, 3, $actor->get_count(), 'Reminder should increment');
+        $read_reminder = $actor->getReminder('increment');
         $logger->critical('Got reminder');
-        $body = assert_equals(
+        $body = assertEquals(
             $body,
             $reminder->due_time->format(Formats::FROM_INTERVAL),
             $read_reminder->due_time->format(Formats::FROM_INTERVAL),
@@ -101,33 +101,33 @@ $app->get(
 
         $timer = new Timer(
             name: 'increment',
-            due_time: new DateInterval('PT1S'),
             period: new DateInterval('P2D'),
             callback: 'increment',
-            data: 2
+            data: 2,
+            due_time: new DateInterval('PT1S')
         );
-        $actor->create_timer($timer);
+        $actor->createTimer($timer);
         $logger->critical('Created timer');
         sleep(2);
-        $body = assert_equals($body, 5, $actor->get_count(), 'Timer should increment');
+        $body = assertEquals($body, 5, $actor->get_count(), 'Timer should increment');
 
-        $actor->delete_timer('increment');
-        $actor->delete_reminder('increment');
-        $actor->delete_reminder('nope');
-        $actor->delete_timer('nope');
+        $actor->deleteTimer('increment');
+        $actor->deleteReminder('increment');
+        $actor->deleteReminder('nope');
+        $actor->deleteTimer('nope');
+
         $logger->critical('Cleaned up');
 
         $object = new SimpleObject();
         $object->bar = ['hello', 'world'];
         $object->foo = "hello world";
+
         $actor->set_object($object);
         $saved_object = $actor->get_object();
-        $body = assert_equals($body, $object->bar, $saved_object->bar, "[object] saved array should match");
-        $body = assert_equals($body, $object->foo, $saved_object->foo, "[object] saved string should match");
+        $body = assertEquals($body, $object->bar, $saved_object->bar, "[object] saved array should match");
+        $body = assertEquals($body, $object->foo, $saved_object->foo, "[object] saved string should match");
 
-        $body = assert_equals($body, true, $actor->a_function(), 'actor can return a simple value');
-
-        return $body;
+        return assertEquals($body, true, $actor->a_function(), 'actor can return a simple value');
     }
 );
 
@@ -137,31 +137,30 @@ $app->get(
         $body = [];
         $state = new SimpleState();
         $stateManager->saveObject($state);
-        $body = assert_equals($body, null, $state->data, 'state is empty');
-        $body = assert_equals($body, 0, $state->counter, 'initial state is correct');
+        $body = assertEquals($body, null, $state->data, 'state is empty');
+        $body = assertEquals($body, 0, $state->counter, 'initial state is correct');
 
         $state->data = 'data';
         $stateManager->saveObject($state);
-        $body = assert_equals($body, 'data', $state->data, 'saved correct state');
+        $body = assertEquals($body, 'data', $state->data, 'saved correct state');
 
         $state = new SimpleState();
         $stateManager->loadObject($state);
-        $body = assert_equals($body, 'data', $state->data, 'properly loaded saved state');
+        $body = assertEquals($body, 'data', $state->data, 'properly loaded saved state');
 
         $prefix = uniqid();
         $state = new SimpleState();
         $stateManager->loadObject($state, $prefix);
-        $body = assert_not_equals($body, 'data', $state->data, 'prefix should work');
+        $body = assertNotEquals($body, 'data', $state->data, 'prefix should work');
 
         $random_key = uniqid();
         $state = $stateManager->getState('statestore', $random_key, 'hello');
-        $body = assert_equals($body, 'hello', $state->value, 'single key read with default');
+        $body = assertEquals($body, 'hello', $state->value, 'single key read with default');
 
         $stateManager->saveState('statestore', $state);
         $state2 = $stateManager->getState('statestore', $random_key, 'world');
-        $body = assert_equals($body, 'hello', $state2->value, 'single key write');
 
-        return $body;
+        return assertEquals($body, 'hello', $state2->value, 'single key write');
     }
 );
 
@@ -173,18 +172,22 @@ $app->get(
         $first = new #[StateStore(STORE, StrongFirstWrite::class)] class extends SimpleState {
         };
         $body = [];
-        $body = assert_equals($body, 0, $last->counter, 'initial value correct');
+        $body = assertEquals($body, 0, $last->counter, 'initial value correct');
+
         $stateManager->saveObject($last);
         $stateManager->loadObject($last);
         $stateManager->loadObject($first);
-        $body = assert_equals($body, 0, $last->counter, 'Starting from 0');
+
+        $body = assertEquals($body, 0, $last->counter, 'Starting from 0');
 
         $first->counter = 1;
         $last->counter = 2;
         $stateManager->saveObject($last);
         $stateManager->loadObject($last);
-        $body = assert_equals($body, 2, $last->counter, 'last-write update succeeds');
-        $body = assert_throws(
+
+        $body = assertEquals($body, 2, $last->counter, 'last-write update succeeds');
+
+        return assertThrows(
             $body,
             SaveStateFailure::class,
             "first-write update fails",
@@ -192,8 +195,6 @@ $app->get(
                 $stateManager->saveObject($first);
             }
         );
-
-        return $body;
     }
 );
 
@@ -204,9 +205,9 @@ $app->get(
         $stateManager->saveObject($reset_state);
         ($transaction = $container->make(TState::class))->begin();
         $body = [];
-        $body = assert_equals($body, 0, $transaction->counter, 'initial count = 0');
+        $body = assertEquals($body, 0, $transaction->counter, 'initial count = 0');
         $transaction->counter += 1;
-        $body = assert_equals(
+        $body = assertEquals(
             $body,
             1,
             $transaction->counter,
@@ -215,19 +216,19 @@ $app->get(
 
         $committed_state = $container->make(TState::class);
         $stateManager->loadObject($committed_state);
-        $body = assert_equals($body, 0, $committed_state->counter, 'counter not incremented outside transaction');
+        $body = assertEquals($body, 0, $committed_state->counter, 'counter not incremented outside transaction');
 
         $transaction->increment();
         $stateManager->loadObject($committed_state);
 
-        $body = assert_equals($body, 2, $transaction->counter, 'counter was incremented in transaction via function');
-        $body = assert_equals($body, 0, $committed_state->counter, 'counter not incremented outside transaction');
+        $body = assertEquals($body, 2, $transaction->counter, 'counter was incremented in transaction via function');
+        $body = assertEquals($body, 0, $committed_state->counter, 'counter not incremented outside transaction');
 
         $transaction->commit();
         $stateManager->loadObject($committed_state);
-        $body = assert_equals($body, 2, $transaction->counter, 'committed transaction can be read from');
-        $body = assert_equals($body, 2, $committed_state->counter, 'counter state is stored');
-        $body = assert_throws(
+        $body = assertEquals($body, 2, $transaction->counter, 'committed transaction can be read from');
+        $body = assertEquals($body, 2, $committed_state->counter, 'counter state is stored');
+        $body = assertThrows(
             $body,
             StateAlreadyCommitted::class,
             'cannot change committed state',
@@ -242,16 +243,13 @@ $app->get(
         })->begin();
         ($two = new #[StateStore(STORE, StrongLastWrite::class)] class($container, $container) extends TState {
         })->begin();
-
-        $one->counter = 1;
         $one->counter = 3;
-        $two->counter = 1;
         $two->counter = 2;
         $two->commit();
         $two->begin();
 
-        $body = assert_equals($body, 2, $two->counter, 'last-write transaction commits');
-        $body = assert_throws(
+        $body = assertEquals($body, 2, $two->counter, 'last-write transaction commits');
+        $body = assertThrows(
             $body,
             SaveStateFailure::class,
             'fail to commit first-write transaction',
@@ -262,9 +260,8 @@ $app->get(
         $one->begin();
         $one = new TState($container, $container);
         $one->begin();
-        $body = assert_equals($body, 2, $one->counter, 'first-write transaction failed');
 
-        return $body;
+        return assertEquals($body, 2, $one->counter, 'first-write transaction failed');
     }
 );
 
@@ -276,7 +273,7 @@ $app->get(
 
         $topic->publish(['test_event']);
         sleep(5);
-        $body = assert_equals(
+        $body = assertEquals(
             $body,
             true,
             file_exists('/tmp/sub-received'),
@@ -286,7 +283,8 @@ $app->get(
             $body["Received this data"] = json_decode($raw_event = file_get_contents('/tmp/sub-received'));
             unlink('/tmp/sub-received');
         }
-        $body = assert_equals(
+
+        $body = assertEquals(
             $body,
             true,
             CloudEvent::parse($raw_event ?? null)->validate(),
@@ -304,9 +302,10 @@ $app->get(
         $event->subject = 'yolo';
         $event->time = new DateTime();
         $event->data = ['yolo'];
+
         $topic->publish($event);
         sleep(5);
-        $body = assert_equals(
+        $body = assertEquals(
             $body,
             true,
             file_exists('/tmp/sub-received'),
@@ -317,14 +316,14 @@ $app->get(
         //unset($event->time);
         $event->topic = "test";
         $event->pubsub_name = "pubsub";
-        $body["Expecting this data"] = json_decode($event->to_json());
+        $body["Expecting this data"] = json_decode($event->toJson());
         $received = CloudEvent::parse($raw_event);
         unset($received->trace_id);
-        $body['Received this decoded data'] = json_decode($received->to_json());
-        $body = assert_equals(
+        $body['Received this decoded data'] = json_decode($received->toJson());
+        $body = assertEquals(
             $body,
-            $event->to_json(),
-            $received->to_json(),
+            $event->toJson(),
+            $received->toJson(),
             'Event should be the same event we sent, minus the trace id.'
         );
         $return['Testing custom cloud event'] = $body;
@@ -349,7 +348,7 @@ RAW
             )
         );
         sleep(2);
-        $body = assert_equals(
+        $body = assertEquals(
             $body,
             true,
             file_exists('/tmp/sub-received'),
@@ -363,7 +362,7 @@ RAW
         sleep(2);
         $return['Binary response'] = ['raw' => json_decode($raw_event = file_get_contents('/tmp/sub-received'), true)];
         unlink('/tmp/sub-received');
-        $return['Binary response'] = assert_equals(
+        $return['Binary response'] = assertEquals(
             $return['Binary response'],
             'raw data',
             $return['Binary response']['raw']['data'],
@@ -379,14 +378,13 @@ $app->get(
     function (\Dapr\Client\DaprClient $client) {
         $body = [];
         $result = $client->invokeMethod('POST', new AppId('dev'), 'say_something', 'My Message');
-        $body = assert_equals($body, 200, $result->getStatusCode(), 'Should receive a 200 response');
+        $body = assertEquals($body, 200, $result->getStatusCode(), 'Should receive a 200 response');
 
         $json = '{"ok": true}';
 
         $result = $client->invokeMethod('POST', new AppId('dev'), 'test_json', $json);
-        $body = assert_equals($body, 200, $result->getStatusCode(), 'Static function should receive json string');
 
-        return $body;
+        return assertEquals($body, 200, $result->getStatusCode(), 'Static function should receive json string');
     }
 );
 $app->post(
@@ -407,13 +405,13 @@ $app->get(
         $body = [];
         $cron_file = sys_get_temp_dir() . '/cron';
         //Binding::invoke_output('cron', 'delete');
-        $body = assert_equals($body, true, file_exists($cron_file), 'we should have received at least one cron');
+        $body = assertEquals($body, true, file_exists($cron_file), 'we should have received at least one cron');
         // see https://github.com/dapr/components-contrib/issues/639
         //sleep(1);
         //unlink($cron_file);
         //sleep(1);
 
-        //assert_equals(false, file_exists($cron_file), 'cron should be stopped');
+        //assertEquals(false, file_exists($cron_file), 'cron should be stopped');
         return $body;
     }
 );
@@ -426,7 +424,7 @@ $app->post(
     ) {
         $logger->critical('Received an event: {subject}', ['subject' => $event->subject]);
         touch('/tmp/sub-received');
-        FileWriter::write('/tmp/sub-received', $event->to_json());
+        FileWriter::write('/tmp/sub-received', $event->toJson());
 
         return [
             'status' => 'SUCCESS',
@@ -442,7 +440,7 @@ $app->get(
             if ($client->isDaprHealthy()) {
                 $meta = $client->getMetadata();
                 error_log(print_r($meta, true));
-                if (!empty($meta->actors)) {
+                if ($meta->actors !== []) {
                     break;
                 }
             }
@@ -463,7 +461,7 @@ $app->get(
         foreach (array_keys($test_results) as $suite) {
             $result = $client->invokeMethod('GET', $appId, $suite);
             $body = [];
-            $body = assert_equals($body, 200, $result->getStatusCode(), 'test completed successfully');
+            $body = assertEquals($body, 200, $result->getStatusCode(), 'test completed successfully');
             $all_results = json_decode($result->getBody()->getContents(), true);
             $test_results[$suite] = [
                 'status' => $body,
@@ -504,34 +502,26 @@ class SimpleState
     }
 }
 
-function assert_equals(array $body, $expected, $actual, $message = null): array
+function assertEquals(array $body, $expected, $actual, $message = null): array
 {
-    if ($actual === $expected) {
-        $body[$message ? "$message: " : ''] = "✔";
-    } else {
-        $body[$message ? "$message: " : ''] = "❌";
-    }
+    $body[$message ? $message . ': ' : ''] = $actual === $expected ? "✔" : "❌";
 
     return $body;
 }
 
-function assert_not_equals(array $body, $expected, $actual, $message = null): array
+function assertNotEquals(array $body, $expected, $actual, $message = null): array
 {
-    if ($actual !== $expected) {
-        $body[$message ? "$message: " : ''] = "✔";
-    } else {
-        $body[$message ? "$message: " : ''] = "❌";
-    }
+    $body[$message ? $message . ': ' : ''] = $actual !== $expected ? "✔" : "❌";
 
     return $body;
 }
 
-function assert_throws(array $body, $exception, $message, $callback): array
+function assertThrows(array $body, $exception, $message, $callback): array
 {
     try {
         $callback();
         $body[$message] = "❌";
-        throw new Exception("Expected $exception, but was not thrown\n");
+        throw new Exception("Expected {$exception}, but was not thrown\n");
     } catch (Exception) {
         $body[$message] = "✔";
     }

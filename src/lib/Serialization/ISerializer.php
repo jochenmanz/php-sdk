@@ -19,7 +19,7 @@ interface ISerializer
      *
      * @return string The json string
      */
-    public function as_json(mixed $value, int $flags = 0): string;
+    public function asJson(mixed $value, int $flags = 0): string;
 
     /**
      * Serialize to an array/value that can be json serialized
@@ -28,5 +28,5 @@ interface ISerializer
      *
      * @return mixed The resulting serialization
      */
-    public function as_array(mixed $value): mixed;
+    public function asArray(mixed $value): mixed;
 }

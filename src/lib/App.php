@@ -97,36 +97,36 @@ class App implements MiddlewareInterface
             $container = $builder->build();
         }
         $app = $container->get(App::class);
-        $error_level = match ($container->get('dapr.log.level')) {
+        $errorLevel = match ($container->get('dapr.log.level')) {
             LogLevel::DEBUG, LogLevel::INFO, LogLevel::NOTICE => E_ALL,
             LogLevel::WARNING => E_ALL ^ E_NOTICE ^ E_USER_NOTICE,
             default => E_ERROR | E_USER_ERROR,
         };
 
-        error_reporting($error_level);
+        error_reporting($errorLevel);
         // @mago-expect lint:no-ini-set
         ini_set('display_errors', 0);
-        set_error_handler(function ($err_no, $err_str, $err_file, $err_line) use ($app) {
+        set_error_handler(function ($errNo, $errStr, $errFile, $errLine) use ($app) {
             $response = $app
                 ->psr17Factory
                 ->createResponse(500)
-                ->withBody($app->serialize_as_stream([
+                ->withBody($app->serializeAsStream([
                     'errorCode' => 'Exception',
                     'message' =>
                         match (true) {
-                            (bool) (E_WARNING & $err_no) => 'WARNING',
-                            (bool) (E_NOTICE & $err_no) => 'NOTICE',
-                            (bool) (E_ERROR & $err_no) => 'ERROR',
+                            (bool) (E_WARNING & $errNo) => 'WARNING',
+                            (bool) (E_NOTICE & $errNo) => 'NOTICE',
+                            (bool) (E_ERROR & $errNo) => 'ERROR',
                             default => 'OTHER',
                         }
                         . ': '
-                        . $err_str,
-                    'file' => $err_file,
-                    'line' => $err_line,
+                        . $errStr,
+                    'file' => $errFile,
+                    'line' => $errLine,
                 ]));
-            $app->emitter->emit($app->apply_response_middleware($response));
+            $app->emitter->emit($app->applyResponseMiddleware($response));
             die();
-        }, $error_level);
+        }, $errorLevel);
 
         return $app;
     }
@@ -174,27 +174,27 @@ class App implements MiddlewareInterface
      */
     public function start(null|ServerRequestInterface $request = null): void
     {
-        $this->add_dapr_routes($this);
+        $this->addDaprRoutes($this);
         try {
             $request ??= ServerRequest::fromGlobals();
-            $response = $this->handleRequest($this->apply_request_middleware($request));
+            $response = $this->handleRequest($this->applyRequestMiddleware($request));
         } catch (NotFound $exception) {
             $response = $this->psr17Factory->createResponse(404)->withAddedHeader('Content-Type', 'application/json');
             $this->logger->info('Route threw a NotFound exception, returning 404.', ['exception' => $exception]);
         } catch (Throwable $exception) {
             $response = $this->psr17Factory
                 ->createResponse(500)
-                ->withBody($this->psr17Factory->createStream($this->serializer->as_json($exception)))
+                ->withBody($this->psr17Factory->createStream($this->serializer->asJson($exception)))
                 ->withHeader('Content-Type', 'application/json');
             $this->logger->critical('Failed due to {exception}', ['exception' => $exception]);
         }
-        $this->emitter->emit($this->apply_response_middleware($response));
+        $this->emitter->emit($this->applyResponseMiddleware($response));
     }
 
     /**
      * @param App $app
      */
-    public function add_dapr_routes(App $app): void
+    public function addDaprRoutes(App $app): void
     {
         /**
          * Actors
@@ -205,9 +205,9 @@ class App implements MiddlewareInterface
             string $actor_id,
             ActorRuntime $runtime,
         ) {
-            $runtime->resolve_actor(
+            $runtime->resolveActor(
                 new ActorReference($actor_id, $actor_type),
-                fn(IActor $actor) => $runtime->deactivate_actor($actor, $actor_type),
+                fn(IActor $actor) => $runtime->deactivateActor($actor, $actor_type),
             );
         });
         // allow calling an actor
@@ -222,23 +222,23 @@ class App implements MiddlewareInterface
         ) {
             $arg = json_decode($request->getBody()->getContents(), true);
             if ($method_name === 'remind') {
-                $runtime->resolve_actor(
+                $runtime->resolveActor(
                     new ActorReference($actor_id, $actor_type),
-                    fn(IActor $actor) => $actor->remind($reminder_name, Reminder::from_api($reminder_name, $arg)),
+                    fn(IActor $actor) => $actor->remind($reminder_name, Reminder::fromApi($reminder_name, $arg)),
                 );
             } elseif ($method_name === 'timer') {
-                return $runtime->resolve_actor(
+                return $runtime->resolveActor(
                     new ActorReference($actor_id, $actor_type),
-                    fn(IActor $actor) => $response->withBody($this->serialize_as_stream($runtime->do_method(
+                    fn(IActor $actor) => $response->withBody($this->serializeAsStream($runtime->doMethod(
                         $actor,
                         $arg['callback'],
                         $arg['data'],
                     ))),
                 );
             } else {
-                return $runtime->resolve_actor(
+                return $runtime->resolveActor(
                     new ActorReference($actor_id, $actor_type),
-                    fn(IActor $actor) => $response->withBody($this->serialize_as_stream($runtime->do_method(
+                    fn(IActor $actor) => $response->withBody($this->serializeAsStream($runtime->doMethod(
                         $actor,
                         $method_name,
                         $arg,
@@ -251,7 +251,7 @@ class App implements MiddlewareInterface
         // handle configuration
         $app->get('/dapr/config', fn(ActorConfig $config) => $config);
         $app->get('/healthz', fn(HealthCheck $check, ResponseInterface $response) => $response->withStatus(
-            $check->do_health_check() ? 200 : 500,
+            $check->doHealthCheck() ? 200 : 500,
         ));
         /**
          * Publish/Subscribe
@@ -282,9 +282,9 @@ class App implements MiddlewareInterface
      *
      * @return StreamInterface
      */
-    private function serialize_as_stream(mixed $data): StreamInterface
+    private function serializeAsStream(mixed $data): StreamInterface
     {
-        return $this->psr17Factory->createStream($this->serializer->as_json($data));
+        return $this->psr17Factory->createStream($this->serializer->asJson($data));
     }
 
     public function get(string $route, callable $callback): void
@@ -318,20 +318,20 @@ class App implements MiddlewareInterface
 
         $dispatcher = new Dispatcher\GroupCountBased($this->routeCollector->getData());
 
-        $route_info = $dispatcher->dispatch($request->getMethod(), $request->getUri()->getPath());
-        switch ($route_info[0]) {
+        $routeInfo = $dispatcher->dispatch($request->getMethod(), $request->getUri()->getPath());
+        switch ($routeInfo[0]) {
             case Dispatcher::NOT_FOUND:
             default:
                 return $response->withStatus(404);
             case Dispatcher::METHOD_NOT_ALLOWED:
-                $allowed_methods = $route_info[1];
+                $allowedMethods = $routeInfo[1];
 
-                return $response->withStatus(405)->withAddedHeader('Allow', implode(',', $allowed_methods));
+                return $response->withStatus(405)->withAddedHeader('Allow', implode(',', $allowedMethods));
             case Dispatcher::FOUND:
-                $parameters += $route_info[2];
-                $callback = $route_info[1];
+                $parameters += $routeInfo[2];
+                $callback = $routeInfo[1];
 
-                $actual_response = $response;
+                $actualResponse = $response;
                 $response = $this->run($callback, $parameters);
 
                 if ($response instanceof ResponseInterface) {
@@ -340,28 +340,28 @@ class App implements MiddlewareInterface
 
                 if (is_array($response) && isset($response['code'])) {
                     if (isset($response['code'])) {
-                        $actual_response = $actual_response->withStatus($response['code']);
+                        $actualResponse = $actualResponse->withStatus($response['code']);
                     }
                     if (isset($response['body'])) {
-                        $actual_response = $actual_response->withBody($this->serialize_as_stream($response['body']));
+                        $actualResponse = $actualResponse->withBody($this->serializeAsStream($response['body']));
                     }
 
-                    return $actual_response;
+                    return $actualResponse;
                 }
 
                 if ($response instanceof DaprResponse) {
-                    $actual_response = $actual_response
+                    $actualResponse = $actualResponse
                         ->withStatus($response->code)
-                        ->withBody($this->serialize_as_stream($response->data));
+                        ->withBody($this->serializeAsStream($response->data));
 
                     foreach ($response->headers as $header => $value) {
-                        $actual_response = $actual_response->withHeader($header, $value);
+                        $actualResponse = $actualResponse->withHeader($header, $value);
                     }
 
-                    return $actual_response;
+                    return $actualResponse;
                 }
 
-                return $actual_response->withBody($this->serialize_as_stream($response));
+                return $actualResponse->withBody($this->serializeAsStream($response));
         }
     }
 
@@ -377,8 +377,7 @@ class App implements MiddlewareInterface
      */
     public function run(callable $callback, array $parameters = []): mixed
     {
-        $request = ServerRequest::fromGlobals();
-        $this->container->set(RequestInterface::class, $request);
+        $request = $this->container->get(RequestInterface::class) ?? ServerRequest::fromGlobals();
         $resolvers = [
             $this->container->get(InvokerParameterResolver::class),
             new AssociativeArrayResolver(),
@@ -392,7 +391,7 @@ class App implements MiddlewareInterface
         return $invoker->call($callback, $parameters);
     }
 
-    protected function apply_request_middleware(RequestInterface $request): RequestInterface
+    protected function applyRequestMiddleware(RequestInterface $request): RequestInterface
     {
         $middlewares = $this->container->get('dapr.http.middleware.request');
         foreach ($middlewares as $middleware) {
@@ -406,7 +405,7 @@ class App implements MiddlewareInterface
         return $request;
     }
 
-    protected function apply_response_middleware(ResponseInterface $response): ResponseInterface
+    protected function applyResponseMiddleware(ResponseInterface $response): ResponseInterface
     {
         $middlewares = $this->container->get('dapr.http.middleware.response');
         foreach ($middlewares as $middleware) {
@@ -423,23 +422,23 @@ class App implements MiddlewareInterface
     #[\Override]
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        $this->add_dapr_routes($this);
+        $this->addDaprRoutes($this);
         try {
-            $response = $this->handleRequest($this->apply_request_middleware($request));
+            $response = $this->handleRequest($this->applyRequestMiddleware($request));
         } catch (NotFound $exception) {
-            return $this->apply_response_middleware($handler->handle($request));
+            return $this->applyResponseMiddleware($handler->handle($request));
         } catch (Throwable $exception) {
             $response = $this->psr17Factory
                 ->createResponse(500)
-                ->withBody($this->psr17Factory->createStream($this->serializer->as_json($exception)))
+                ->withBody($this->psr17Factory->createStream($this->serializer->asJson($exception)))
                 ->withHeader('Content-Type', 'application/json');
             $this->logger->critical('Failed due to {exception}', ['exception' => $exception]);
         }
 
         if ($response->getStatusCode() === 404) {
-            return $this->apply_response_middleware($handler->handle($request));
+            return $this->applyResponseMiddleware($handler->handle($request));
         }
 
-        return $this->apply_response_middleware($response);
+        return $this->applyResponseMiddleware($response);
     }
 }

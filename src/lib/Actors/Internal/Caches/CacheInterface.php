@@ -19,7 +19,7 @@ interface CacheInterface
      * @param ActorReference $reference
      * @param string $state_name The name of the state type
      */
-    public function __construct(ActorReference $reference, string $state_name);
+    public function __construct(ActorReference $reference, string $stateName);
 
     /**
      * Retrieve a key from the cache
@@ -28,7 +28,7 @@ interface CacheInterface
      *
      * @return mixed The stored value
      */
-    public function get_key(string $key): mixed;
+    public function getKey(string $key): mixed;
 
     /**
      * Set a key's value in the cache
@@ -36,7 +36,7 @@ interface CacheInterface
      * @param string $key The key
      * @param mixed $data The cached value
      */
-    public function set_key(string $key, mixed $data): void;
+    public function setKey(string $key, mixed $data): void;
 
     /**
      * Evict a key from the cache
@@ -53,7 +53,7 @@ interface CacheInterface
     /**
      * Write to the cache
      */
-    public function flush_cache(): void;
+    public function flushCache(): void;
 
     /**
      * Determine if a key is in the cache
@@ -62,5 +62,5 @@ interface CacheInterface
      *
      * @return bool True if the item is in the cache
      */
-    public function has_key(string $key): bool;
+    public function hasKey(string $key): bool;
 }

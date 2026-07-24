@@ -48,7 +48,7 @@ trait HttpWorkflowTrait
 
         $options = [
             'query' => $queryParams,
-            'body' => $input !== null ? $this->serializer->as_json($input) : null,
+            'body' => $input !== null ? $this->serializer->asJson($input) : null,
         ];
 
         $workflowName = rawurlencode($workflowName);
@@ -192,7 +192,7 @@ trait HttpWorkflowTrait
         $eventName = rawurlencode($eventName);
 
         $options = [
-            'body' => $eventData !== null ? $this->serializer->as_json($eventData) : null,
+            'body' => $eventData !== null ? $this->serializer->asJson($eventData) : null,
         ];
 
         return $this->handlePromise($this->httpClient->postAsync(

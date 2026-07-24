@@ -27,37 +27,37 @@ use Nette\PhpGenerator\Method;
 class DynamicGenerator extends GenerateProxy
 {
     #[Pure]
-    public function __construct(string $interface, string $dapr_type, DaprClient $client)
+    public function __construct(string $interface, string $daprType, DaprClient $client)
     {
-        parent::__construct($interface, $dapr_type, $client);
+        parent::__construct($interface, $daprType, $client);
     }
 
     #[\Override]
-    public function get_proxy(string $id): InternalProxy
+    public function getProxy(string $id): InternalProxy
     {
-        $current_proxy = new InternalProxy();
+        $currentProxy = new InternalProxy();
         $interface = InterfaceType::from($this->interface);
-        $methods = $this->get_methods($interface);
-        $current_proxy->DAPR_TYPE = $this->dapr_type;
+        $methods = $this->getMethods($interface);
+        $currentProxy->DAPR_TYPE = $this->daprType;
 
-        $reflection = new \ReflectionClass($current_proxy);
+        $reflection = new \ReflectionClass($currentProxy);
         $client = $reflection->getProperty('client');
-        $client->setValue($current_proxy, $this->client);
+        $client->setValue($currentProxy, $this->client);
         $reference = $reflection->getProperty('reference');
-        $actor_reference = new ActorReference($id, $this->dapr_type);
-        $reference->setValue($current_proxy, $actor_reference);
+        $actorReference = new ActorReference($id, $this->daprType);
+        $reference->setValue($currentProxy, $actorReference);
 
         foreach ($methods as $method) {
-            $current_proxy->{$method->getName()} = $this->generate_method($method, $id);
+            $currentProxy->{$method->getName()} = $this->generateMethod($method, $id);
         }
 
-        $current_proxy->_get_actor_reference = fn(): \Dapr\Actors\ActorReference => $actor_reference;
+        $currentProxy->getActorReference = fn(): \Dapr\Actors\ActorReference => $actorReference;
 
-        return $current_proxy;
+        return $currentProxy;
     }
 
     #[\Override]
-    protected function generate_failure_method(Method $method): callable
+    protected function generateFailureMethod(Method $method): callable
     {
         return function () use ($method) {
             throw new LogicException("Cannot call {$method->getName()} from outside the actor.");
@@ -65,35 +65,35 @@ class DynamicGenerator extends GenerateProxy
     }
 
     #[\Override]
-    protected function generate_proxy_method(Method $method, string $id): callable
+    protected function generateProxyMethod(Method $method, string $id): callable
     {
-        $http_method = count($method->getParameters()) === 0 ? 'GET' : 'POST';
+        $httpMethod = count($method->getParameters()) === 0 ? 'GET' : 'POST';
         foreach ($method->getAttributes() as $attribute) {
-            $http_method = match ($attribute->getName()) {
+            $httpMethod = match ($attribute->getName()) {
                 Get::class => 'GET',
                 Post::class => 'POST',
                 Put::class => 'PUT',
                 Delete::class => 'DELETE',
-                default => $http_method,
+                default => $httpMethod,
             };
         }
-        $reference = new ActorReference($id, $this->dapr_type);
-        $actor_method = $method->getName();
-        $return_type = $method->getReturnType();
+        $reference = new ActorReference($id, $this->daprType);
+        $actorMethod = $method->getName();
+        $returnType = $method->getReturnType();
 
-        return function (...$params) use ($id, $http_method, $reference, $actor_method, $return_type) {
+        return function (...$params) use ($id, $httpMethod, $reference, $actorMethod, $returnType) {
             /**
              * @var DaprClient $client
              */
             $result = $this->client->invokeActorMethod(
-                $http_method,
+                $httpMethod,
                 $reference,
-                $actor_method,
+                $actorMethod,
                 $params[0] ?? null,
-                $return_type ?? 'array',
+                $returnType ?? 'array',
             );
 
-            if ($return_type) {
+            if ($returnType) {
                 return $result;
             }
 
@@ -102,7 +102,7 @@ class DynamicGenerator extends GenerateProxy
     }
 
     #[\Override]
-    protected function generate_get_id(Method $method, string $id): callable
+    protected function generateGetId(Method $method, string $id): callable
     {
         return fn () => $id;
     }

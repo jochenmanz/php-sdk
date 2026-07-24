@@ -17,28 +17,28 @@ use Exception;
  */
 class DaprException extends Exception
 {
-    public string $dapr_error_code;
+    public string $daprErrorCode;
 
-    public static function deserialize_from_array(array $array): DaprException
+    public static function deserializeFromArray(array $array): DaprException
     {
         $backtrace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2);
 
         // TODO(#1) whitelist some exception types
         switch ($array['errorCode']) {
             default:
-                $original_exception = new DaprException(
+                $originalException = new DaprException(
                     $array['message'],
                     E_ERROR,
-                    isset($array['inner']) ? self::deserialize_from_array($array['inner']) : null,
+                    isset($array['inner']) ? self::deserializeFromArray($array['inner']) : null,
                 );
-                $original_exception->dapr_error_code = $array['errorCode'];
+                $originalException->daprErrorCode = $array['errorCode'];
                 break;
         }
 
-        $original_exception->file = $array['file'] ?? $backtrace[1]['file'];
-        $original_exception->line = $array['line'] ?? $backtrace[1]['line'];
+        $originalException->file = $array['file'] ?? $backtrace[1]['file'];
+        $originalException->line = $array['line'] ?? $backtrace[1]['line'];
 
-        return $original_exception;
+        return $originalException;
     }
 
     /**
@@ -46,7 +46,7 @@ class DaprException extends Exception
      *
      * @return array|null
      */
-    public static function serialize_to_array(null|Exception $exception): null|array
+    public static function serializeToArray(null|Exception $exception): null|array
     {
         if ($exception === null || !$exception instanceof Exception) {
             return null;
@@ -57,12 +57,12 @@ class DaprException extends Exception
             'errorCode' => get_class($exception),
             'file' => $exception->getFile(),
             'line' => $exception->getLine(),
-            'inner' => self::serialize_to_array($exception->getPrevious()),
+            'inner' => self::serializeToArray($exception->getPrevious()),
         ];
     }
 
-    public function get_dapr_error_code(): string
+    public function getDaprErrorCode(): string
     {
-        return $this->dapr_error_code;
+        return $this->daprErrorCode;
     }
 }

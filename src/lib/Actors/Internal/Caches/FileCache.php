@@ -22,45 +22,45 @@ class FileCache extends MemoryCache implements CacheInterface
      */
     public function __construct(
         private ActorReference $reference,
-        private string $state_name,
+        private string $stateName,
     ) {
-        parent::__construct($this->reference, $this->state_name);
-        $base_dir = self::get_base_path($this->reference->get_actor_type(), $this->reference->get_actor_id());
-        if (!file_exists($base_dir)) {
-            mkdir($base_dir, recursive: true);
+        parent::__construct($this->reference, $this->stateName);
+        $baseDir = self::getBasePath($this->reference->getActorType(), $this->reference->getActorId());
+        if (!file_exists($baseDir)) {
+            mkdir($baseDir, recursive: true);
         }
-        $this->state_name = mb_ereg_replace('([^\w\s\d\-_~,;\[\]\(\).])', '', $this->state_name) . '';
-        $this->state_name = mb_ereg_replace('([\.]{2,})', '', $this->state_name) . '';
-        $this->cache_file = $base_dir . DIRECTORY_SEPARATOR . $this->state_name . '.actor';
-        $this->unserialize_cache();
+        $this->stateName = mb_ereg_replace('([^\w\s\d\-_~,;\[\]\(\).])', '', $this->stateName) . '';
+        $this->stateName = mb_ereg_replace('([\.]{2,})', '', $this->stateName) . '';
+        $this->cache_file = $baseDir . DIRECTORY_SEPARATOR . $this->stateName . '.actor';
+        $this->unserializeCache();
     }
 
-    private static function get_base_path(string $dapr_type, string $actor_id): string
+    private static function getBasePath(string $daprType, string $actorId): string
     {
         return (
             sys_get_temp_dir()
             . DIRECTORY_SEPARATOR
             . 'actor-cache'
             . DIRECTORY_SEPARATOR
-            . $dapr_type
+            . $daprType
             . DIRECTORY_SEPARATOR
-            . $actor_id
+            . $actorId
         );
     }
 
     /**
      * @inheritDoc
      */
-    private function unserialize_cache(): void
+    private function unserializeCache(): void
     {
         if (file_exists($this->cache_file)) {
             $this->data = unserialize(file_get_contents($this->cache_file));
         }
     }
 
-    public static function clear_actor(string $dapr_type, string $actor_id): void
+    public static function clearActor(string $daprType, string $actorId): void
     {
-        $path = self::get_base_path($dapr_type, $actor_id);
+        $path = self::getBasePath($daprType, $actorId);
         if (!file_exists($path)) {
             return;
         }
@@ -77,9 +77,9 @@ class FileCache extends MemoryCache implements CacheInterface
      * @inheritDoc
      */
     #[\Override]
-    public function flush_cache(): void
+    public function flushCache(): void
     {
-        $this->serialize_cache();
+        $this->serializeCache();
     }
 
     /**
@@ -87,7 +87,7 @@ class FileCache extends MemoryCache implements CacheInterface
      *
      * @return void
      */
-    private function serialize_cache()
+    private function serializeCache()
     {
         if ($this->data === []) {
             if (file_exists($this->cache_file)) {

@@ -40,7 +40,7 @@ trait HttpSecretsTrait
                     $metadata,
                 )),
             ]),
-            fn(ResponseInterface $response) => $this->deserializer->from_json(
+            fn(ResponseInterface $response) => $this->deserializer->fromJson(
                 'array',
                 $response->getBody()->getContents(),
             ),
@@ -63,7 +63,7 @@ trait HttpSecretsTrait
                     $metadata,
                 )),
             ]),
-            fn(ResponseInterface $response) => $this->deserializer->from_json(
+            fn(ResponseInterface $response) => $this->deserializer->fromJson(
                 'array',
                 $response->getBody()->getContents(),
             ),

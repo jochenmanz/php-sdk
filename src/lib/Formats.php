@@ -29,7 +29,7 @@ abstract class Formats
      *
      * @return string The normalized interval.
      */
-    public static function normalize_interval(null|DateInterval $interval): string
+    public static function normalizeInterval(null|DateInterval $interval): string
     {
         if ($interval === null) {
             return '';
@@ -62,19 +62,19 @@ abstract class Formats
      * @return DateInterval|null
      * @throws Exception
      */
-    public static function from_dapr_interval(string $dapr_interval): null|DateInterval
+    public static function fromDaprInterval(string $daprInterval): null|DateInterval
     {
         // since we always use intervals ...
         // TODO(#1) we should probably make this better...
-        $dapr_interval = str_replace('@every ', '', $dapr_interval);
+        $daprInterval = str_replace('@every ', '', $daprInterval);
 
-        if ($dapr_interval === '') {
+        if ($daprInterval === '') {
             return null;
         }
 
         $parts = array_combine(
-            preg_split('/[0-9]/', $dapr_interval, 0, PREG_SPLIT_NO_EMPTY),
-            preg_split('/[a-z]/', $dapr_interval, 0, PREG_SPLIT_NO_EMPTY),
+            preg_split('/[0-9]/', $daprInterval, 0, PREG_SPLIT_NO_EMPTY),
+            preg_split('/[a-z]/', $daprInterval, 0, PREG_SPLIT_NO_EMPTY),
         );
         $interval = ['PT'];
         $seconds = 0.0;

@@ -52,7 +52,7 @@ trait HttpInvokeTrait
     ): PromiseInterface {
         $options = [];
         if ($data !== null && $data !== '' && $data !== false) {
-            $options['body'] = $this->serializer->as_json($data);
+            $options['body'] = $this->serializer->asJson($data);
         }
         $options['headers'] = $metadata;
         $appId = rawurlencode($appId->getAddress());

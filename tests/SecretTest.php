@@ -18,12 +18,12 @@ class SecretTest extends DaprTests
      */
     public function testRetrieveSecret()
     {
-        $container = $this->get_http_client_stack(
+        $container = $this->getHttpClientStack(
             [
                 new \GuzzleHttp\Psr7\Response(200, body: json_encode(['secret' => 'my_secret']))
             ]
         );
-        $client = $this->get_new_client_with_http($container->client);
+        $client = $this->getNewClientWithHttp($container->client);
         $secret = $client->getSecret('store', 'test', ['meta' => 'data']);
         $this->assertSame(['secret' => 'my_secret'], $secret);
 
@@ -41,7 +41,7 @@ class SecretTest extends DaprTests
      */
     public function testGetAllSecrets()
     {
-        $container = $this->get_http_client_stack(
+        $container = $this->getHttpClientStack(
             [
                 new \GuzzleHttp\Psr7\Response(
                     200,
@@ -49,7 +49,7 @@ class SecretTest extends DaprTests
                 )
             ]
         );
-        $client = $this->get_new_client_with_http($container->client);
+        $client = $this->getNewClientWithHttp($container->client);
         $secrets = $client->getBulkSecret('store', ['meta' => 'data']);
         $this->assertSame(['secret1' => ['key1' => 'value1'], 'secret2' => ['key2' => 'value2']], $secrets);
         $request = $container->history[0]['request'];
@@ -66,14 +66,14 @@ class SecretTest extends DaprTests
      */
     public function testSecretNoExist()
     {
-        $container = $this->get_http_client_stack(
+        $container = $this->getHttpClientStack(
             [
                 new \GuzzleHttp\Psr7\Response(
                     204
                 )
             ]
         );
-        $client = $this->get_new_client_with_http($container->client);
+        $client = $this->getNewClientWithHttp($container->client);
         $secret = $client->getSecret('store', 'test', ['meta' => 'data']);
         $this->assertNull($secret);
         $request = $container->history[0]['request'];

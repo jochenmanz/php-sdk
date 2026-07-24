@@ -23,7 +23,7 @@ class StateTest extends DaprTests
      */
     public function testLoadObject()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(
                     200, body: json_encode(
@@ -45,10 +45,10 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
+        $client = $this->getNewClientWithHttp($stack->client);
         $state = $this->container->get(TestState::class);
-        $state_manager = new StateManager($client);
-        $state_manager->loadObject($state, metadata: ['test' => 'meta']);
+        $stateManager = new StateManager($client);
+        $stateManager->loadObject($state, metadata: ['test' => 'meta']);
         $this->assertSame('initial', $state->with_initial);
 
         $request = $stack->history[0]['request'];
@@ -66,7 +66,7 @@ class StateTest extends DaprTests
         $this->assertRequestQueryString('metadata.test=meta', $request);
 
         $state = $this->container->get(TestState::class);
-        $state_manager->loadObject($state, 'ok_');
+        $stateManager->loadObject($state, 'ok_');
         $this->assertSame('hello world', $state->with_initial);
 
         $request = $stack->history[1]['request'];
@@ -89,15 +89,15 @@ class StateTest extends DaprTests
      */
     public function testLoadState()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(200, headers: ['Etag' => ['abc']], body: '"data"'),
                 new Response(204, body: '1')
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
-        $state_manager = new StateManager($client);
-        $data = $state_manager->getState('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta']);
+        $client = $this->getNewClientWithHttp($stack->client);
+        $stateManager = new StateManager($client);
+        $data = $stateManager->getState('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta']);
         $this->assertEquals(
             new StateItem('a-key', 'data', new StrongLastWrite(), 'abc', ['test' => 'meta']),
             $data
@@ -110,7 +110,7 @@ class StateTest extends DaprTests
 
         $this->assertEquals(
             new StateItem('a-key', 1, new StrongLastWrite(), null, ['test' => 'meta']),
-            $state_manager->getState('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta'])
+            $stateManager->getState('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta'])
         );
         $request = $stack->history[1]['request'];
         $this->assertRequestQueryString('metadata.test=meta', $request);
@@ -125,7 +125,7 @@ class StateTest extends DaprTests
     public function testSaveObject()
     {
         $state = $this->container->get(TestState::class);
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(
                     200, body: json_encode(
@@ -139,10 +139,10 @@ class StateTest extends DaprTests
                 new Response(204)
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
-        $state_manager = new StateManager($client);
+        $client = $this->getNewClientWithHttp($stack->client);
+        $stateManager = new StateManager($client);
 
-        $state_manager->loadObject($state);
+        $stateManager->loadObject($state);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestBody(
@@ -156,7 +156,7 @@ class StateTest extends DaprTests
         );
         $this->assertRequestUri('/v1.0/state/store/bulk', $request);
 
-        $state_manager->saveObject($state);
+        $stateManager->saveObject($state);
         $request = $stack->history[1]['request'];
         $this->assertRequestUri('/v1.0/state/store', $request);
         $this->assertRequestBody(
@@ -191,14 +191,14 @@ class StateTest extends DaprTests
      */
     public function testSaveSate()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(200)
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
-        $state_manager = new StateManager($client);
-        $state_manager->saveState(
+        $client = $this->getNewClientWithHttp($stack->client);
+        $stateManager = new StateManager($client);
+        $stateManager->saveState(
             'store',
             new StateItem('a-key', 'a-value', new StrongLastWrite(), '123', ['ok' => 'test'])
         );
@@ -234,12 +234,12 @@ class StateTest extends DaprTests
         $state = new class {
             public $never;
         };
-        $state_manager = $this->container->get(IManageState::class);
+        $stateManager = $this->container->get(IManageState::class);
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('Tried to load state without a Dapr\State\Attributes\StateStore attribute');
 
-        $state_manager->loadObject($state);
+        $stateManager->loadObject($state);
     }
 
     /**
@@ -251,7 +251,7 @@ class StateTest extends DaprTests
         $state = new #[StateStore('store', StrongFirstWrite::class)] class {
             public $null = 1;
         };
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(
                     200, body: json_encode(
@@ -262,9 +262,9 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
-        $state_manager = new StateManager($client);
-        $state_manager->loadObject($state, parallelism: 12);
+        $client = $this->getNewClientWithHttp($stack->client);
+        $stateManager = new StateManager($client);
+        $stateManager->loadObject($state, parallelism: 12);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestBody(
@@ -281,14 +281,14 @@ class StateTest extends DaprTests
 
     public function testDeleteState()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(204)
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
-        $state_manager = new StateManager($client);
-        $state_manager->deleteKeys('store', ['key1']);
+        $client = $this->getNewClientWithHttp($stack->client);
+        $stateManager = new StateManager($client);
+        $stateManager->deleteKeys('store', ['key1']);
         $request = $stack->history[0]['request'];
         $this->assertRequestUri('/v1.0/state/store/key1', $request);
         $this->assertRequestMethod('DELETE', $request);
@@ -296,7 +296,7 @@ class StateTest extends DaprTests
 
     public function testLoadIntRoundTrip()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(
                     200, body: json_encode(
@@ -307,11 +307,11 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
-        $state_manager = new StateManager($client);
+        $client = $this->getNewClientWithHttp($stack->client);
+        $stateManager = new StateManager($client);
 
         $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
-        $state_manager->loadObject($state);
+        $stateManager->loadObject($state);
 
         $this->assertSame(42, $state->count);
         $this->assertIsInt($state->count);
@@ -319,7 +319,7 @@ class StateTest extends DaprTests
 
     public function testLoadBoolRoundTrip()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(
                     200, body: json_encode(
@@ -330,11 +330,11 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
-        $state_manager = new StateManager($client);
+        $client = $this->getNewClientWithHttp($stack->client);
+        $stateManager = new StateManager($client);
 
         $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
-        $state_manager->loadObject($state);
+        $stateManager->loadObject($state);
 
         $this->assertTrue($state->flag);
         $this->assertIsBool($state->flag);
@@ -342,7 +342,7 @@ class StateTest extends DaprTests
 
     public function testLoadArrayRoundTrip()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(
                     200, body: json_encode(
@@ -353,11 +353,11 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
-        $state_manager = new StateManager($client);
+        $client = $this->getNewClientWithHttp($stack->client);
+        $stateManager = new StateManager($client);
 
         $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
-        $state_manager->loadObject($state);
+        $stateManager->loadObject($state);
 
         $this->assertSame([1, 2, 'three'], $state->items);
         $this->assertIsArray($state->items);
@@ -365,7 +365,7 @@ class StateTest extends DaprTests
 
     public function testLoadObjectRoundTrip()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(
                     200, body: json_encode(
@@ -376,11 +376,11 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
-        $state_manager = new StateManager($client);
+        $client = $this->getNewClientWithHttp($stack->client);
+        $stateManager = new StateManager($client);
 
         $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
-        $state_manager->loadObject($state);
+        $stateManager->loadObject($state);
 
         $this->assertInstanceOf(\Fixtures\TestObj::class, $state->obj);
         $this->assertSame('bar', $state->obj->foo);
@@ -388,7 +388,7 @@ class StateTest extends DaprTests
 
     public function testLoadMixedTypesRoundTrip()
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             [
                 new Response(
                     200, body: json_encode(
@@ -402,11 +402,11 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->get_new_client_with_http($stack->client);
-        $state_manager = new StateManager($client);
+        $client = $this->getNewClientWithHttp($stack->client);
+        $stateManager = new StateManager($client);
 
         $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
-        $state_manager->loadObject($state);
+        $stateManager->loadObject($state);
 
         $this->assertSame(99, $state->count);
         $this->assertIsInt($state->count);

@@ -20,13 +20,13 @@ class StrongFirstWrite extends Consistency
     }
 
     #[\Override]
-    public function get_consistency(): string
+    public function getConsistency(): string
     {
         return self::STRONG;
     }
 
     #[\Override]
-    public function get_concurrency(): string
+    public function getConcurrency(): string
     {
         return self::FIRST_WRITE;
     }

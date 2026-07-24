@@ -79,7 +79,7 @@ class DaprHttpClient extends DaprClient
     {
         try {
             $result = $this->httpClient->get('/v1.0/metadata');
-            return $this->deserializer->from_json(MetadataResponse::class, $result->getBody()->getContents());
+            return $this->deserializer->fromJson(MetadataResponse::class, $result->getBody()->getContents());
         } catch (\Throwable $exception) {
             return null;
         }

@@ -24,9 +24,9 @@ abstract class Consistency
      *
      * @return string
      */
-    abstract public function get_consistency(): string;
+    abstract public function getConsistency(): string;
 
-    abstract public function get_concurrency(): string;
+    abstract public function getConcurrency(): string;
 
     abstract public static function instance(): Consistency;
 }

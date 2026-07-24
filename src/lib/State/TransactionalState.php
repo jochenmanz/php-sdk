@@ -63,14 +63,14 @@ abstract class TransactionalState
         foreach ($this->reflectionClass->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
             $value = $property->getValue($this);
             unset($this->{$property->getName()});
-            $this->cache->set_key($property->getName(), $value);
+            $this->cache->setKey($property->getName(), $value);
         }
     }
 
     public function __get(string $key): mixed
     {
         try {
-            return $this->cache->get_key($key);
+            return $this->cache->getKey($key);
         } catch (KeyNotFound) {
             return null;
         }
@@ -87,7 +87,7 @@ abstract class TransactionalState
                 "$key does not_exist on " . get_class($this) . ' is not defined and thus will not be stored.',
             );
         }
-        $this->cache->set_key($key, $value);
+        $this->cache->setKey($key, $value);
         $this->transaction->upsert($key, $value);
     }
 
@@ -102,7 +102,7 @@ abstract class TransactionalState
     public function __isset(string $key): bool
     {
         try {
-            return $this->cache->get_key($key) !== null;
+            return $this->cache->getKey($key) !== null;
         } catch (KeyNotFound) {
             return false;
         }
@@ -131,7 +131,7 @@ abstract class TransactionalState
                 $this->getEtagForKey($operation['request']['key']),
                 consistency: new $store->consistency(),
             ),
-        }, $this->transaction->get_transaction());
+        }, $this->transaction->getTransaction());
         if ($operations !== []) {
             $this->client->executeStateTransaction($store->name, $operations, $metadata ?? []);
         }

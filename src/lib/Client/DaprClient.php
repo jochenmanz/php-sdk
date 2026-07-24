@@ -78,7 +78,7 @@ abstract class DaprClient
         mixed $data,
         array $metadata = [],
     ): BindingRequest {
-        return new BindingRequest($bindingName, $operation, $this->serializer->as_json($data), $metadata);
+        return new BindingRequest($bindingName, $operation, $this->serializer->asJson($data), $metadata);
     }
 
     /**

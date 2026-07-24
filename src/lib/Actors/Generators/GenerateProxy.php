@@ -22,17 +22,17 @@ abstract class GenerateProxy implements IGenerateProxy
 {
     public function __construct(
         protected string $interface,
-        protected string $dapr_type,
+        protected string $daprType,
         protected DaprClient $client,
     ) {}
 
-    protected function generate_method(Method $method, string $id): Method|callable|null
+    protected function generateMethod(Method $method, string $id): Method|callable|null
     {
         return match ($method->getName()) {
-            'remind', 'on_activation', 'on_deactivation' => $this->generate_failure_method($method),
-            'create_reminder', 'get_reminder', 'delete_reminder', 'create_timer', 'delete_timer' => null,
-            'get_id' => $this->generate_get_id($method, $id),
-            default => $this->generate_proxy_method($method, $id),
+            'remind', 'onActivation', 'onDeactivation' => $this->generateFailureMethod($method),
+            'createReminder', 'getReminder', 'deleteReminder', 'createTimer', 'deleteTimer' => null,
+            'getId' => $this->generateGetId($method, $id),
+            default => $this->generateProxyMethod($method, $id),
         };
     }
 
@@ -43,7 +43,7 @@ abstract class GenerateProxy implements IGenerateProxy
      *
      * @return Method
      */
-    abstract protected function generate_failure_method(Method $method);
+    abstract protected function generateFailureMethod(Method $method);
 
     /**
      * Write a method to get the current actor id.
@@ -53,7 +53,7 @@ abstract class GenerateProxy implements IGenerateProxy
      *
      * @return Method
      */
-    abstract protected function generate_get_id(Method $method, string $id);
+    abstract protected function generateGetId(Method $method, string $id);
 
     /**
      * Write a method that calls the actor.
@@ -63,32 +63,32 @@ abstract class GenerateProxy implements IGenerateProxy
      *
      * @return Method
      */
-    abstract protected function generate_proxy_method(Method $method, string $id);
+    abstract protected function generateProxyMethod(Method $method, string $id);
 
     /**
      * @param ClassType $interface
      *
      * @return Method[] available methods for the interface
      */
-    protected function get_methods(ClassType|InterfaceType $interface): array
+    protected function getMethods(ClassType|InterfaceType $interface): array
     {
         return [...$interface->getMethods(), ...InterfaceType::from(IActor::class)->getMethods()];
     }
 
-    protected function get_full_class_name(): string
+    protected function getFullClassName(): string
     {
-        return "\\" . $this->get_namespace() . "\\" . $this->get_short_class_name();
+        return "\\" . $this->getNamespace() . "\\" . $this->getShortClassName();
     }
 
-    protected function get_namespace(): string
+    protected function getNamespace(): string
     {
         return "Dapr\\Proxies";
     }
 
-    protected function get_short_class_name(): string
+    protected function getShortClassName(): string
     {
-        $internal_type = preg_replace('/[^a-zA-Z0-9_]*/', '', $this->dapr_type);
+        $internalType = preg_replace('/[^a-zA-Z0-9_]*/', '', $this->daprType);
 
-        return 'dapr_proxy_' . $internal_type;
+        return 'dapr_proxy_' . $internalType;
     }
 }

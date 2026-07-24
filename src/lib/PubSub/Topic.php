@@ -31,7 +31,7 @@ class Topic
      *
      * @return bool Whether the event was successfully dispatched
      */
-    public function publish(mixed $event, null|array $metadata = null, string $content_type = 'application/json'): bool
+    public function publish(mixed $event, null|array $metadata = null, string $contentType = 'application/json'): bool
     {
         if ($this->logger !== null) {
             $this->logger->debug('Sending {event} to {topic}', ['event' => $event, 'topic' => $this->topic]);
@@ -40,12 +40,12 @@ class Topic
         }
 
         if ($event instanceof CloudEvent) {
-            $content_type = 'application/cloudevents+json';
-            $event = $event->to_array();
+            $contentType = 'application/cloudevents+json';
+            $event = $event->toArray();
         }
 
         try {
-            $this->client->publishEvent($this->pubsub, $this->topic, $event, $metadata ?? [], $content_type);
+            $this->client->publishEvent($this->pubsub, $this->topic, $event, $metadata ?? [], $contentType);
             return true;
         } catch (DaprException) {
             return false;

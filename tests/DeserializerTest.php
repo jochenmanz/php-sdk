@@ -34,7 +34,7 @@ final class DeserializerTest extends DaprTests
         'Nested'  => "array",
         'Complex' => "array",
         'Null'    => "array",
-    ])] public static function generate_deserializers(): array
+    ])] public static function generateDeserializers(): array
     {
         $obj = new class {
             public string $foo = 'bar';
@@ -48,7 +48,7 @@ final class DeserializerTest extends DaprTests
         $nested->a = new DateInterval('PT22M');
 
         $deserialized = json_decode(get_example_json(), true);
-        $other_sdk    = get_example_object();
+        $otherSdk    = get_example_object();
         $nullable     = new class {
             public string $test;
         };
@@ -56,13 +56,12 @@ final class DeserializerTest extends DaprTests
         return [
             'Type'    => [[$obj::class, ['foo' => 'bar', 'bar' => 'baz']], $obj],
             'Nested'  => [[$nested::class, ['a' => 'PT22M']], $nested],
-            'Complex' => [[WeatherForecastWithPOPOs::class, $deserialized], $other_sdk],
+            'Complex' => [[WeatherForecastWithPOPOs::class, $deserialized], $otherSdk],
             'Null'    => [[$nullable::class, null], null],
         ];
     }
 
     /**
-     * @dataProvider generate_deserializers
      *
      * @param $value
      * @param $expected
@@ -70,11 +69,11 @@ final class DeserializerTest extends DaprTests
      * @throws DependencyException
      * @throws NotFoundException
      */
-	#[DataProvider('generate_deserializers')]
+    #[DataProvider('generateDeserializers')]
     public function testDeserializeValues($value, $expected)
     {
         $deserializer = $this->container->get(Deserializer::class);
-        $result       = $deserializer->from_value($value[0], $value[1]);
+        $result       = $deserializer->fromValue($value[0], $value[1]);
         $this->assertEquals($expected, $result);
     }
 
@@ -89,9 +88,9 @@ final class DeserializerTest extends DaprTests
             'errorCode' => 'ERR_ACTOR_INSTANCE_MISSING',
             'message'   => 'Error getting an actor instance. This means that actor is now hosted in some other service replica.',
         ];
-        $this->assertTrue($deserializer->is_exception($obj));
-        $exception = $deserializer->get_exception($obj);
-        $this->assertSame($obj['errorCode'], $exception->get_dapr_error_code());
+        $this->assertTrue($deserializer->isException($obj));
+        $exception = $deserializer->getException($obj);
+        $this->assertSame($obj['errorCode'], $exception->getDaprErrorCode());
         $this->assertSame($obj['message'], $exception->getMessage());
     }
 
@@ -108,9 +107,9 @@ final class DeserializerTest extends DaprTests
             'file'      => __FILE__,
             'line'      => 123,
         ];
-        $this->assertTrue($deserializer->is_exception($obj));
-        $exception = $deserializer->get_exception($obj);
-        $this->assertSame($obj['errorCode'], $exception->get_dapr_error_code());
+        $this->assertTrue($deserializer->isException($obj));
+        $exception = $deserializer->getException($obj);
+        $this->assertSame($obj['errorCode'], $exception->getDaprErrorCode());
         $this->assertSame($obj['message'], $exception->getMessage());
         $this->assertSame($obj['file'], $exception->getFile());
         $this->assertSame($obj['line'], $exception->getLine());
@@ -136,23 +135,23 @@ final class DeserializerTest extends DaprTests
                 'line'      => 123,
             ],
         ];
-        $this->assertTrue($deserializer->is_exception($obj));
-        $exception = $deserializer->get_exception($obj);
+        $this->assertTrue($deserializer->isException($obj));
+        $exception = $deserializer->getException($obj);
         $this->assertInstanceOf(DaprException::class, $exception->getPrevious());
     }
 
     function testDetectFromParameter()
     {
-        $is_array_of   = fn(#[ArrayOf(DateTime::class)] $a = []) => $a;
-        $is_class      = fn(#[AsClass(DateTime::class)] $a) => $a;
-        $get_parameter = fn(callable $callback, int $idx = 0) => (new ReflectionFunction($callback))
+        $isArrayOf   = fn(#[ArrayOf(DateTime::class)] $a = []) => $a;
+        $isClass      = fn(#[AsClass(DateTime::class)] $a) => $a;
+        $getParameter = fn(callable $callback, int $idx = 0) => (new ReflectionFunction($callback))
             ->getParameters()[$idx];
-        $check_date    = '2020-01-01';
-        $expected      = new DateTime($check_date);
+        $checkDate    = '2020-01-01';
+        $expected      = new DateTime($checkDate);
         $deserializer  = $this->container->get(Deserializer::class);
-        $value         = $deserializer->detect_from_parameter($get_parameter($is_array_of), [$check_date]);
+        $value         = $deserializer->detectFromParameter($getParameter($isArrayOf), [$checkDate]);
         $this->assertEquals([$expected], $value);
-        $value = $deserializer->detect_from_parameter($get_parameter($is_class), $check_date);
+        $value = $deserializer->detectFromParameter($getParameter($isClass), $checkDate);
         $this->assertEquals($expected, $value);
     }
 
@@ -170,7 +169,7 @@ final class DeserializerTest extends DaprTests
             }
         };
 
-        $value = $deserializer->from_value($type::class, 'test');
+        $value = $deserializer->fromValue($type::class, 'test');
         $this->assertSame('test', $value->value);
     }
 
@@ -179,31 +178,31 @@ final class DeserializerTest extends DaprTests
         $type = new #[\AllowDynamicProperties] class {
             public string $value;
         };
-        $value = $deserializer->from_value($type::class, ['value' => 'test', 'unexpected' => 'hi']);
+        $value = $deserializer->fromValue($type::class, ['value' => 'test', 'unexpected' => 'hi']);
         $this->assertSame('test', $value->value);
         $this->assertSame('hi', $value->unexpected);
     }
 
     function testMethod() {
         $deserializer = $this->container->get(Deserializer::class);
-        $test_class = new class {
+        $testClass = new class {
             #[ArrayOf(DateTime::class)]
-            public function test_array($value): array {
+            public function testArray($value): array {
                 return $value;
             }
             #[AsClass(DateTime::class)]
-            public function test_value($value) {
+            public function testValue($value) {
                 return $value;
             }
-            public function test_reg($value): DateTime {
+            public function testReg($value): DateTime {
                 return $value;
             }
         };
-        $get_method = fn($method) => (new ReflectionClass($test_class))->getMethod($method);
+        $getMethod = fn($method) => (new ReflectionClass($testClass))->getMethod($method);
         $date = '2020-01-01';
         $expected = new DateTime($date);
-        $this->assertEquals([$expected], $deserializer->detect_from_method($get_method('test_array'), [$date]));
-        $this->assertEquals($expected, $deserializer->detect_from_method($get_method('test_value'), $date));
-        $this->assertEquals($expected, $deserializer->detect_from_method($get_method('test_reg'), $date));
+        $this->assertEquals([$expected], $deserializer->detectFromMethod($getMethod('testArray'), [$date]));
+        $this->assertEquals($expected, $deserializer->detectFromMethod($getMethod('testValue'), $date));
+        $this->assertEquals($expected, $deserializer->detectFromMethod($getMethod('testReg'), $date));
     }
 }

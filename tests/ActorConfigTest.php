@@ -29,7 +29,7 @@ class ActorConfigTest extends DaprTests
                 'drainOngoingCallTimeout' => '0h0m3s0us',
                 'drainRebalancedActors' => true,
             ],
-            $serializer->as_array($config)
+            $serializer->asArray($config)
         );
     }
 
@@ -50,7 +50,7 @@ class ActorConfigTest extends DaprTests
                 ],
                 'remindersStoragePartitions' => 1
             ],
-            $serializer->as_array($config)
+            $serializer->asArray($config)
         );
     }
 }

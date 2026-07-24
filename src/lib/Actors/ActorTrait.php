@@ -29,9 +29,9 @@ trait ActorTrait
      * @return bool True if successful
      * @throws DaprException
      */
-    public function create_reminder(Reminder $reminder): bool
+    public function createReminder(Reminder $reminder): bool
     {
-        return $this->client->createActorReminder($this->_get_actor_reference(), $reminder);
+        return $this->client->createActorReminder($this->getActorReference(), $reminder);
     }
 
     /**
@@ -42,9 +42,9 @@ trait ActorTrait
      * @return Reminder|null The reminder
      * @throws DaprException
      */
-    public function get_reminder(string $name): null|Reminder
+    public function getReminder(string $name): null|Reminder
     {
-        return $this->client->getActorReminder($this->_get_actor_reference(), $name);
+        return $this->client->getActorReminder($this->getActorReference(), $name);
     }
 
     /**
@@ -55,9 +55,9 @@ trait ActorTrait
      * @return bool True if successful
      * @throws DaprException
      */
-    public function delete_reminder(string $name): bool
+    public function deleteReminder(string $name): bool
     {
-        return $this->client->deleteActorReminder($this->_get_actor_reference(), $name);
+        return $this->client->deleteActorReminder($this->getActorReference(), $name);
     }
 
     /**
@@ -68,9 +68,9 @@ trait ActorTrait
      * @return bool True if successful
      * @throws DaprException
      */
-    public function create_timer(Timer $timer): bool
+    public function createTimer(Timer $timer): bool
     {
-        return $this->client->createActorTimer($this->_get_actor_reference(), $timer);
+        return $this->client->createActorTimer($this->getActorReference(), $timer);
     }
 
     /**
@@ -81,8 +81,8 @@ trait ActorTrait
      * @return bool True if successful
      * @throws DaprException
      */
-    public function delete_timer(string $name): bool
+    public function deleteTimer(string $name): bool
     {
-        return $this->client->deleteActorTimer($this->_get_actor_reference(), $name);
+        return $this->client->deleteActorTimer($this->getActorReference(), $name);
     }
 }

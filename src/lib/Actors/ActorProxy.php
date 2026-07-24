@@ -42,21 +42,21 @@ class ActorProxy
      * @throws NotFoundException
      * @throws ReflectionException
      */
-    public function get(string $interface, string $id, string|null $override_type = null): object
+    public function get(string $interface, string $id, string|null $overrideType = null): object
     {
         $this->logger?->debug('Getting actor proxy for {i}||{id}', ['i' => $interface, 'id' => $id]);
 
-        $reflected_interface = new ReflectionClass($interface);
+        $reflectedInterface = new ReflectionClass($interface);
         $type =
-            $override_type ?? ($reflected_interface->getAttributes(DaprType::class)[0] ?? null)?->newInstance()->type;
+            $overrideType ?? ($reflectedInterface->getAttributes(DaprType::class)[0] ?? null)?->newInstance()->type;
 
         if ($type === null || $type === '') {
             $this->logger?->critical('{i} is missing a DaprType attribute', ['i' => $interface]);
             throw new LogicException("$interface must have a DaprType attribute");
         }
 
-        $generator = $this->proxyFactory->get_generator($interface, $type);
+        $generator = $this->proxyFactory->getGenerator($interface, $type);
 
-        return $generator->get_proxy($id);
+        return $generator->getProxy($id);
     }
 }

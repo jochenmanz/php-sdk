@@ -136,7 +136,7 @@ class CloudEvent implements IDeserialize
     {
         $raw = json_decode($json, true);
 
-        return self::from_array($raw);
+        return self::fromArray($raw);
     }
 
     /**
@@ -145,7 +145,7 @@ class CloudEvent implements IDeserialize
      * @return CloudEvent
      * @throws Exception
      */
-    private static function from_array(array $raw): CloudEvent
+    private static function fromArray(array $raw): CloudEvent
     {
         if ($raw['specversion'] !== '1.0') {
             throw new InvalidArgumentException('Cloud Event must be spec version 1.0');
@@ -183,15 +183,15 @@ class CloudEvent implements IDeserialize
     #[\Override]
     public static function deserialize(mixed $value, IDeserializer $deserializer): CloudEvent
     {
-        return self::from_array($value);
+        return self::fromArray($value);
     }
 
     /**
      * @return false|string
      */
-    public function to_json(): string|bool
+    public function toJson(): string|bool
     {
-        return json_encode($this->to_array());
+        return json_encode($this->toArray());
     }
 
     #[ArrayShape([
@@ -205,7 +205,7 @@ class CloudEvent implements IDeserialize
         'subject' => 'null|string',
         'datacontenttype' => 'null|string',
     ])]
-    public function to_array(): array
+    public function toArray(): array
     {
         if (!$this->validate()) {
             throw new LogicException('Cloud event is not valid!');

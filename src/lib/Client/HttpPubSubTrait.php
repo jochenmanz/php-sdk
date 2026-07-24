@@ -49,7 +49,7 @@ trait HttpPubSubTrait
                 array_keys($metadata),
                 $metadata,
             )),
-            'body' => $this->serializer->as_json($data),
+            'body' => $this->serializer->asJson($data),
             'headers' => [
                 'Content-Type' => $contentType,
             ],

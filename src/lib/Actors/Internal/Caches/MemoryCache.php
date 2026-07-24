@@ -18,15 +18,15 @@ class MemoryCache implements CacheInterface
     /**
      * @inheritDoc
      */
-    public function __construct(ActorReference $reference, string $state_name) {}
+    public function __construct(ActorReference $reference, string $stateName) {}
 
     /**
      * @inheritDoc
      */
     #[\Override]
-    public function get_key(string $key): mixed
+    public function getKey(string $key): mixed
     {
-        if ($this->has_key($key)) {
+        if ($this->hasKey($key)) {
             return $this->data[$key];
         }
         throw new KeyNotFound();
@@ -36,7 +36,7 @@ class MemoryCache implements CacheInterface
      * @inheritDoc
      */
     #[\Override]
-    public function set_key(string $key, mixed $data): void
+    public function setKey(string $key, mixed $data): void
     {
         $this->data[$key] = $data;
     }
@@ -63,12 +63,12 @@ class MemoryCache implements CacheInterface
      * @inheritDoc
      */
     #[\Override]
-    public function flush_cache(): void
+    public function flushCache(): void
     {
     }
 
     #[\Override]
-    public function has_key(string $key): bool
+    public function hasKey(string $key): bool
     {
         return array_key_exists($key, $this->data);
     }

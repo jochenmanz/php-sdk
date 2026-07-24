@@ -34,7 +34,7 @@ trait HttpBindingTrait
     {
         return $this->handlePromise(
             $this->httpClient->putAsync('/v1.0/bindings/' . rawurlencode($bindingRequest->bindingName), [
-                'body' => $this->serializer->as_json([
+                'body' => $this->serializer->asJson([
                     'data' => $bindingRequest->data,
                     'metadata' => $bindingRequest->metadata,
                     'operation' => $bindingRequest->operation,
@@ -42,7 +42,7 @@ trait HttpBindingTrait
             ]),
             fn(ResponseInterface $response) => new BindingResponse(
                 $bindingRequest,
-                $this->deserializer->from_json($dataType, $response->getBody()->getContents()),
+                $this->deserializer->fromJson($dataType, $response->getBody()->getContents()),
                 $response->getHeaders(),
             ),
         );

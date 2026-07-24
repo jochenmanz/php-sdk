@@ -14,11 +14,11 @@ use SimpleObject;
 interface ITestActor
 {
     #[ArrayOf('string')]
-    public function a_function(
+    public function aFunction(
         #[AsClass(SimpleObject::class)] $value
     ): array;
 
-    public function empty_func();
+    public function emptyFunc();
 }
 
 class TestActorState extends ActorState
@@ -40,19 +40,19 @@ class ActorClass extends Actor implements ITestActor
         parent::__construct($id);
     }
 
-    public function a_function($value): array
+    public function aFunction($value): array
     {
         $this->state->value = $value;
 
         return [$value];
     }
 
-    function get_id(): string
+    function getId(): string
     {
         return $this->id;
     }
 
-    public function empty_func()
+    public function emptyFunc()
     {
         return true;
     }

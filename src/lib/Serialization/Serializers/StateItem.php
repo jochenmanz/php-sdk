@@ -19,13 +19,13 @@ class StateItem implements ISerialize
         if ($value instanceof \Dapr\State\StateItem) {
             $item = [
                 'key' => $value->key,
-                'value' => $serializer->as_array($value->value),
+                'value' => $serializer->asArray($value->value),
             ];
             if (isset($value->etag)) {
                 $item['etag'] = $value->etag;
                 $item['options'] = [
-                    'consistency' => $value->consistency->get_consistency(),
-                    'concurrency' => $value->consistency->get_concurrency(),
+                    'consistency' => $value->consistency->getConsistency(),
+                    'concurrency' => $value->consistency->getConcurrency(),
                 ];
             }
             if ($value->metadata !== []) {

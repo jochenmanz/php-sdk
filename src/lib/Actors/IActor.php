@@ -18,7 +18,7 @@ interface IActor
      * Return the ID of the actor, passed via the constructor.
      * @return mixed
      */
-    function get_id(): mixed;
+    function getId(): mixed;
 
     /**
      * Handle a reminder
@@ -31,12 +31,12 @@ interface IActor
     /**
      * Called when the actor is activated
      */
-    function on_activation(): void;
+    function onActivation(): void;
 
     /**
      * Called when the actor is deactivated
      */
-    function on_deactivation(): void;
+    function onDeactivation(): void;
 
     /**
      * Deletes a timer
@@ -45,7 +45,7 @@ interface IActor
      *
      * @return bool
      */
-    function delete_timer(string $name): bool;
+    function deleteTimer(string $name): bool;
 
     /**
      * Creates a new timer, which lasts until the actor is deactivated.
@@ -54,7 +54,7 @@ interface IActor
      *
      * @return bool
      */
-    function create_timer(Timer $timer): bool;
+    function createTimer(Timer $timer): bool;
 
     /**
      * Deletes a reminder
@@ -63,7 +63,7 @@ interface IActor
      *
      * @return bool Whether the deletion was successful
      */
-    function delete_reminder(string $name): bool;
+    function deleteReminder(string $name): bool;
 
     /**
      * Get a reminder by name
@@ -72,7 +72,7 @@ interface IActor
      *
      * @return Reminder|null Information about the reminder
      */
-    function get_reminder(string $name): Reminder|null;
+    function getReminder(string $name): Reminder|null;
 
     /**
      * Create a new reminder that will wake up the actor.
@@ -81,5 +81,5 @@ interface IActor
      *
      * @return bool Whether the reminder was successfully created
      */
-    function create_reminder(Reminder $reminder): bool;
+    function createReminder(Reminder $reminder): bool;
 }

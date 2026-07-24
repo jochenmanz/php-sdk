@@ -42,15 +42,15 @@ class ProxyFactory
      * @throws DependencyException
      * @throws NotFoundException
      */
-    public function get_generator(string $interface, string $dapr_type): IGenerateProxy
+    public function getGenerator(string $interface, string $daprType): IGenerateProxy
     {
-        $params = ['interface' => $interface, 'dapr_type' => $dapr_type];
+        $params = ['interface' => $interface, 'dapr_type' => $daprType];
 
         return match ($this->mode) {
-            ProxyFactory::DYNAMIC => new DynamicGenerator($interface, $dapr_type, $this->client),
-            ProxyFactory::GENERATED_CACHED => new CachedGenerator($interface, $dapr_type, $this->client),
-            ProxyFactory::GENERATED => new FileGenerator($interface, $dapr_type, $this->client),
-            ProxyFactory::ONLY_EXISTING => new ExistingOnly($interface, $dapr_type, $this->client),
+            ProxyFactory::DYNAMIC => new DynamicGenerator($interface, $daprType, $this->client),
+            ProxyFactory::GENERATED_CACHED => new CachedGenerator($interface, $daprType, $this->client),
+            ProxyFactory::GENERATED => new FileGenerator($interface, $daprType, $this->client),
+            ProxyFactory::ONLY_EXISTING => new ExistingOnly($interface, $daprType, $this->client),
             default => throw new InvalidArgumentException('mode must be a supported mode'),
         };
     }

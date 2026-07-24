@@ -22,7 +22,7 @@ final class ActorReference implements IActorReference, ISerialize, IDeserialize
 {
     public function __construct(
         private string $id,
-        private string $actor_type,
+        private string $actorType,
     ) {}
 
     /**
@@ -31,35 +31,35 @@ final class ActorReference implements IActorReference, ISerialize, IDeserialize
     #[\Override]
     public static function get(mixed $actor): IActorReference
     {
-        $id = $actor?->get_id();
+        $id = $actor?->getId();
 
         if ($id === null) {
-            throw new LogicException('actor(proxy) must implement get_id()');
+            throw new LogicException('actor(proxy) must implement getId()');
         }
 
-        $detected_dapr_type = self::get_dapr_type($actor);
+        $detectedDaprType = self::getDaprType($actor);
 
-        $dapr_type = $actor->DAPR_TYPE ?? $detected_dapr_type?->type;
+        $daprType = $actor->DAPR_TYPE ?? $detectedDaprType?->type;
 
-        if ($dapr_type === null) {
+        if ($daprType === null) {
             throw new LogicException('Missing DaprType attribute on ' . $actor::class);
         }
 
         return new self(
             id: $id,
-            actor_type: $dapr_type,
+            actorType: $daprType,
         );
     }
 
-    private static function get_dapr_type(object|string $type): DaprType|null
+    private static function getDaprType(object|string $type): DaprType|null
     {
         $reflector = new ReflectionClass($type);
         /**
          * @var DaprType|null $type_attribute
          */
-        $type_attribute = ($reflector->getAttributes(DaprType::class)[0] ?? null)?->newInstance();
+        $typeAttribute = ($reflector->getAttributes(DaprType::class)[0] ?? null)?->newInstance();
 
-        return $type_attribute;
+        return $typeAttribute;
     }
 
     #[\Override]
@@ -67,7 +67,7 @@ final class ActorReference implements IActorReference, ISerialize, IDeserialize
     {
         return new ActorReference(
             id: $value['ActorId'],
-            actor_type: $value['ActorType'],
+            actorType: $value['ActorType'],
         );
     }
 
@@ -75,16 +75,16 @@ final class ActorReference implements IActorReference, ISerialize, IDeserialize
      * @inheritDoc
      */
     #[\Override]
-    public function bind(string $interface, ProxyFactory $proxy_factory): mixed
+    public function bind(string $interface, ProxyFactory $proxyFactory): mixed
     {
-        return $proxy_factory->get_generator($interface, $this->actor_type)->get_proxy($this->id);
+        return $proxyFactory->getGenerator($interface, $this->actorType)->getProxy($this->id);
     }
 
     /**
      * @inheritDoc
      */
     #[\Override]
-    public function get_actor_id(): string
+    public function getActorId(): string
     {
         return $this->id;
     }
@@ -93,9 +93,9 @@ final class ActorReference implements IActorReference, ISerialize, IDeserialize
      * @inheritDoc
      */
     #[\Override]
-    public function get_actor_type(): string
+    public function getActorType(): string
     {
-        return $this->actor_type;
+        return $this->actorType;
     }
 
     /**
@@ -107,6 +107,6 @@ final class ActorReference implements IActorReference, ISerialize, IDeserialize
     #[\Override]
     public function serialize(mixed $value, ISerializer $serializer): array
     {
-        return ['ActorId' => $value->id, 'ActorType' => $value->actor_type];
+        return ['ActorId' => $value->id, 'ActorType' => $value->actorType];
     }
 }

@@ -19,19 +19,19 @@ class AppTest extends DaprTests
 {
     public function testRouter()
     {
-        $mock_router = $this->createMock(RouteCollector::class);
-        $this->createBuilder([RouteCollector::class => $mock_router]);
+        $mockRouter = $this->createMock(RouteCollector::class);
+        $this->createBuilder([RouteCollector::class => $mockRouter]);
         $app        = $this->container->get(App::class);
         $callback   = fn() => null;
-        $with_param = fn($param) => [$param, '/', $callback];
-        $mock_router->expects($this->exactly(7))->method('addRoute')->willReturnOnConsecutiveCalls(
-            $with_param('GET'),
-            $with_param('POST'),
-            $with_param('OPTIONS'),
-            $with_param('PATCH'),
-            $with_param(['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH']),
-            $with_param('DELETE'),
-            $with_param('PUT')
+        $withParam = fn($param) => [$param, '/', $callback];
+        $mockRouter->expects($this->exactly(7))->method('addRoute')->willReturnOnConsecutiveCalls(
+            $withParam('GET'),
+            $withParam('POST'),
+            $withParam('OPTIONS'),
+            $withParam('PATCH'),
+            $withParam(['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH']),
+            $withParam('DELETE'),
+            $withParam('PUT')
         );
         $app->get('/', $callback);
         $app->post('/', $callback);
@@ -44,16 +44,16 @@ class AppTest extends DaprTests
 
     public function testHealth()
     {
-        $emitter = $this->prepare_app();
+        $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
-        $this->set_request('GET', '/healthz');
+        $this->setRequest('GET', '/healthz');
         $emitter->expects($this->once())->method('emit')->with(
             new Response(headers: ['Content-Type' => ['application/json']])
         );
         $app->start();
     }
 
-    protected function prepare_app(): MockObject|SapiEmitter
+    protected function prepareApp(): MockObject|SapiEmitter
     {
         $emitter = $this->createMock(SapiEmitter::class);
         $this->createBuilder(
@@ -70,7 +70,7 @@ class AppTest extends DaprTests
      * @param $method
      * @param $uri
      */
-    protected function set_request($method, $uri, $body = null): void
+    protected function setRequest($method, $uri, $body = null): void
     {
         $_SERVER['REQUEST_METHOD'] = $method;
         $_SERVER['REQUEST_URI']    = $uri;
@@ -83,20 +83,20 @@ class AppTest extends DaprTests
 
     public function testDeleteActor()
     {
-        $emitter = $this->prepare_app();
+        $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
         $emitter->expects($spy = $this->any())->method('emit');
-        $this->set_request('DELETE', '/actors/Test/123');
+        $this->setRequest('DELETE', '/actors/Test/123');
         $app->start();
         $this->assertBody($spy, new Response(headers: ['Content-Type' => ['application/json']], body: 'null'));
     }
 
     private function assertBody($spy, ResponseInterface $response)
     {
-        $invocations = $this->get_invocations($spy);
+        $invocations = $this->getInvocations($spy);
         $factory     = $this->container->get(HttpFactory::class);
-        $new_body    = $factory->createStream('');
-        $new_body->rewind();
+        $newBody    = $factory->createStream('');
+        $newBody->rewind();
         $response->getBody()->rewind();
         /**
          * @var ResponseInterface $parameter
@@ -104,41 +104,41 @@ class AppTest extends DaprTests
         $parameter = $invocations[0]->parameters()[0];
         $parameter->getBody()->rewind();
         $this->assertSame($response->getBody()->getContents(), $parameter->getBody()->getContents());
-        $this->assertEquals($response->withBody($new_body), $parameter->withBody($new_body));
+        $this->assertEquals($response->withBody($newBody), $parameter->withBody($newBody));
     }
 
-    protected function get_invocations($spy)
+    protected function getInvocations($spy)
     {
-        $reflection_class = new ReflectionClass(get_class($spy));
-        $parent           = $reflection_class->getParentClass();
+        $reflectionClass = new ReflectionClass(get_class($spy));
+        $parent           = $reflectionClass->getParentClass();
 
-        $parent_props = [];
+        $parentProps = [];
 
         foreach ($parent->getProperties() as $p) {
-            $parent_props[$p->getName()] = $p->getValue($spy);
+            $parentProps[$p->getName()] = $p->getValue($spy);
         }
 
-        return $parent_props['invocations'];
+        return $parentProps['invocations'];
     }
 
     public function testCallActor()
     {
-        $emitter = $this->prepare_app();
+        $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
         $emitter->expects($spy = $this->any())->method('emit');
-        $this->set_request('PUT', '/actors/Test/123/method/empty_func');
+        $this->setRequest('PUT', '/actors/Test/123/method/emptyFunc');
         $app->start();
         $this->assertBody($spy, new Response(headers: ['Content-Type' => ['application/json']], body: 'true'));
     }
 
     public function testRemindActor()
     {
-        $emitter = $this->prepare_app();
+        $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
         $emitter->expects($spy = $this->any())->method('emit');
-        $this->set_request('PUT', '/actors/Test/123/method/remind/reminder');
+        $this->setRequest('PUT', '/actors/Test/123/method/remind/reminder');
         $factory  = $this->container->get(HttpFactory::class);
-        $reminder = json_encode((new Reminder('reminder', new DateInterval('PT1S'), 'test'))->to_array());
+        $reminder = json_encode((new Reminder('reminder', new DateInterval('PT1S'), 'test'))->toArray());
         $request  = $factory->createServerRequest('PUT', '/actors/Test/123/method/remind/reminder')->withBody(
             $factory->createStream($reminder)
         );
@@ -149,12 +149,12 @@ class AppTest extends DaprTests
 
     public function testActorTimer()
     {
-        $emitter = $this->prepare_app();
+        $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
         $emitter->expects($spy = $this->any())->method('emit');
         $factory  = $this->container->get(HttpFactory::class);
         $reminder = json_encode(
-            (new Timer('reminder', new DateInterval('PT1S'), new DateInterval('PT1S'), 'empty_func'))->to_array()
+            (new Timer('reminder', new DateInterval('PT1S'), new DateInterval('PT1S'), 'emptyFunc'))->toArray()
         );
         $request  = $factory->createServerRequest('PUT', '/actors/Test/123/method/timer/a-timer')->withBody(
             $factory->createStream($reminder)
@@ -166,11 +166,11 @@ class AppTest extends DaprTests
 
     public function testArrayResponse()
     {
-        $emitter = $this->prepare_app();
+        $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->any())->method('emit');
         $app = $this->container->get(App::class);
         $app->get('/test', fn() => ['code' => 203, 'body' => ['an' => 'array', 'was here']]);
-        $this->set_request('GET', '/test');
+        $this->setRequest('GET', '/test');
         $app->start();
         $this->assertBody(
             $spy,
@@ -184,11 +184,11 @@ class AppTest extends DaprTests
 
     public function testDaprResponse()
     {
-        $emitter = $this->prepare_app();
+        $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->any())->method('emit');
         $app = $this->container->get(App::class);
         $app->get('/test', fn() => new \Dapr\DaprResponse(204, 'some data', headers: ['custom' => 'header']));
-        $this->set_request('GET', '/test');
+        $this->setRequest('GET', '/test');
         $app->start();
         $this->assertBody(
             $spy,
@@ -202,11 +202,11 @@ class AppTest extends DaprTests
 
     public function testAnyOutput()
     {
-        $emitter = $this->prepare_app();
+        $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->any())->method('emit');
         $app = $this->container->get(App::class);
         $app->get('/test', fn() => ['hello' => 'world']);
-        $this->set_request('GET', '/test');
+        $this->setRequest('GET', '/test');
         $app->start();
         $this->assertBody(
             $spy,
@@ -219,11 +219,11 @@ class AppTest extends DaprTests
     }
 
     public function testMethodNotAllowed() {
-        $emitter = $this->prepare_app();
+        $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->any())->method('emit');
         $app = $this->container->get(App::class);
         $app->get('/test', fn() => ['hello' => 'world']);
-        $this->set_request('OPTIONS', '/test');
+        $this->setRequest('OPTIONS', '/test');
         $app->start();
         $this->assertBody(
             $spy,
@@ -235,10 +235,10 @@ class AppTest extends DaprTests
     }
 
     public function testNotFound() {
-        $emitter = $this->prepare_app();
+        $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->any())->method('emit');
         $app = $this->container->get(App::class);
-        $this->set_request('GET', '/test');
+        $this->setRequest('GET', '/test');
         $app->start();
         $this->assertBody(
             $spy,
@@ -250,11 +250,11 @@ class AppTest extends DaprTests
     }
 
     public function testNotFoundException() {
-        $emitter = $this->prepare_app();
+        $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->any())->method('emit');
         $app = $this->container->get(App::class);
         $app->get('/not-found', fn() => throw new NotFound());
-        $this->set_request('GET', '/not-found');
+        $this->setRequest('GET', '/not-found');
         $app->start();
         $this->assertBody(
             $spy,

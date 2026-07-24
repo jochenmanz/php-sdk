@@ -20,12 +20,12 @@ use Psr\Container\ContainerInterface;
  */
 class CachedGenerator extends ExistingOnly
 {
-    protected string $cache_dir;
+    protected string $cacheDir;
 
-    public function __construct(string $interface, string $dapr_type, DaprClient $client)
+    public function __construct(string $interface, string $daprType, DaprClient $client)
     {
-        parent::__construct($interface, $dapr_type, $client);
-        $this->cache_dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dapr-proxy-cache' . DIRECTORY_SEPARATOR;
+        parent::__construct($interface, $daprType, $client);
+        $this->cacheDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dapr-proxy-cache' . DIRECTORY_SEPARATOR;
     }
 
     /**
@@ -33,25 +33,25 @@ class CachedGenerator extends ExistingOnly
      *
      * @param string $dir
      */
-    public function set_cache_dir(string $dir): void
+    public function setCacheDir(string $dir): void
     {
-        $this->cache_dir = $dir;
+        $this->cacheDir = $dir;
     }
 
     #[\Override]
-    public function get_proxy(string $id): object
+    public function getProxy(string $id): object
     {
-        if (!class_exists($this->get_full_class_name())) {
-            $file_generator = new FileGenerator($this->interface, $this->dapr_type, $this->client);
-            $file = $file_generator->generate_file();
-            if (!is_dir($this->cache_dir)) {
-                mkdir($this->cache_dir);
+        if (!class_exists($this->getFullClassName())) {
+            $fileGenerator = new FileGenerator($this->interface, $this->daprType, $this->client);
+            $file = $fileGenerator->generateFile();
+            if (!is_dir($this->cacheDir)) {
+                mkdir($this->cacheDir);
             }
-            $filename = $this->cache_dir . $this->get_short_class_name();
+            $filename = $this->cacheDir . $this->getShortClassName();
             FileWriter::write($filename, (string) $file);
             require_once $filename;
         }
 
-        return parent::get_proxy($id);
+        return parent::getProxy($id);
     }
 }

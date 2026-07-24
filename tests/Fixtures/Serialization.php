@@ -35,29 +35,29 @@ JSON;
 
 function get_example_object(): WeatherForecastWithPOPOs
 {
-    $other_sdk                                  = new WeatherForecastWithPOPOs();
-    $other_sdk->Date                            = new DateTime('2019-08-01T00:00:00-07:00');
-    $other_sdk->DatesAvailable                  = [
+    $otherSdk                                  = new WeatherForecastWithPOPOs();
+    $otherSdk->Date                            = new DateTime('2019-08-01T00:00:00-07:00');
+    $otherSdk->DatesAvailable                  = [
         new DateTime('2019-08-01T00:00:00-07:00'),
         new DateTime('2019-08-02T00:00:00-07:00'),
     ];
-    $other_sdk->Summary                         = 'Hot';
-    $other_sdk->TemperatureCelsius              = 25;
-    $other_sdk->TemperatureRanges               = [
+    $otherSdk->Summary                         = 'Hot';
+    $otherSdk->TemperatureCelsius              = 25;
+    $otherSdk->TemperatureRanges               = [
         'Cold' => new HighLowTemps(),
         'Hot'  => new HighLowTemps(),
     ];
-    $other_sdk->TemperatureRanges['Cold']->High = 20;
-    $other_sdk->TemperatureRanges['Cold']->Low  = -10;
-    $other_sdk->TemperatureRanges['Hot']->High  = 60;
-    $other_sdk->TemperatureRanges['Hot']->Low   = 20;
-    $other_sdk->SummaryWords                    = [
+    $otherSdk->TemperatureRanges['Cold']->High = 20;
+    $otherSdk->TemperatureRanges['Cold']->Low  = -10;
+    $otherSdk->TemperatureRanges['Hot']->High  = 60;
+    $otherSdk->TemperatureRanges['Hot']->Low   = 20;
+    $otherSdk->SummaryWords                    = [
         "Cool",
         "Windy",
         "Humid",
     ];
 
-    return $other_sdk;
+    return $otherSdk;
 }
 
 class WeatherForecastWithPOPOs

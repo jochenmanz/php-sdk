@@ -31,27 +31,27 @@ class Serializer implements ISerializer
      * @return string
      */
     #[\Override]
-    public function as_json(mixed $value, int $flags = 0): string
+    public function asJson(mixed $value, int $flags = 0): string
     {
-        return json_encode($this->as_array($value), $flags);
+        return json_encode($this->asArray($value), $flags);
     }
 
     /**
      * @inheritDoc
      */
     #[\Override]
-    public function as_array(mixed $value): mixed
+    public function asArray(mixed $value): mixed
     {
         switch (true) {
             case is_array($value):
-                return array_map([$this, 'as_array'], $value);
+                return array_map([$this, 'asArray'], $value);
             case is_object($value):
                 if ($value instanceof Exception) {
-                    return DaprException::serialize_to_array($value);
+                    return DaprException::serializeToArray($value);
                 }
 
-                $type_name = get_class($value);
-                $serializer = $this->get_serializer($type_name);
+                $typeName = get_class($value);
+                $serializer = $this->getSerializer($typeName);
                 if ($serializer) {
                     return $serializer->serialize($value, $this);
                 }
@@ -60,33 +60,33 @@ class Serializer implements ISerializer
                 }
 
                 $obj = [];
-                $reflection_class = null;
-                if (class_exists($type_name)) {
+                $reflectionClass = null;
+                if (class_exists($typeName)) {
                     try {
-                        $reflection_class = new ReflectionClass($type_name);
+                        $reflectionClass = new ReflectionClass($typeName);
                     } catch (ReflectionException) {
-                        $this->logger->debug('Could not create reflection for {type}', ['type' => $type_name]);
+                        $this->logger->debug('Could not create reflection for {type}', ['type' => $typeName]);
                     }
                 }
-                foreach ($value as $prop_name => $prop_value) {
+                foreach ($value as $propName => $propValue) {
                     if (
-                        is_array($prop_value)
-                        && $prop_value === []
-                        && isset($reflection_class)
-                        && $reflection_class->hasProperty($prop_name)
+                        is_array($propValue)
+                        && $propValue === []
+                        && isset($reflectionClass)
+                        && $reflectionClass->hasProperty($propName)
                     ) {
-                        $attrs = $reflection_class->getProperty($prop_name)->getAttributes(AlwaysObject::class);
+                        $attrs = $reflectionClass->getProperty($propName)->getAttributes(AlwaysObject::class);
                         if (isset($attrs[0])) {
-                            $obj[$prop_name] = new stdClass();
+                            $obj[$propName] = new stdClass();
                         } else {
-                            $obj[$prop_name] = [];
+                            $obj[$propName] = [];
                         }
                     } else {
-                        $obj[$prop_name] = $this->as_array($prop_value);
+                        $obj[$propName] = $this->asArray($propValue);
                     }
                 }
-                if ($obj === [] && isset($reflection_class)) {
-                    $attrs = $reflection_class->getAttributes(AlwaysObject::class);
+                if ($obj === [] && isset($reflectionClass)) {
+                    $attrs = $reflectionClass->getAttributes(AlwaysObject::class);
                     if (isset($attrs[0])) {
                         $obj = new stdClass();
                     }
@@ -94,7 +94,7 @@ class Serializer implements ISerializer
 
                 return $obj;
             default:
-                $serializer = $this->get_serializer(gettype($value));
+                $serializer = $this->getSerializer(gettype($value));
                 if ($serializer) {
                     return $serializer->serialize($value, $this);
                 }
@@ -103,7 +103,7 @@ class Serializer implements ISerializer
         }
     }
 
-    private function get_serializer(string $type): ISerialize|null
+    private function getSerializer(string $type): ISerialize|null
     {
         return (new class($this->config, $type) extends SerializationConfig {
             public ISerialize|null $serializer;

@@ -26,18 +26,18 @@ class FileWriter
         if ($handle === false) {
             throw new \RuntimeException('Unable to open ' . $filename . ' for writing!');
         }
-        $content_length = strlen($contents);
-        $write_result = fwrite($handle, $contents, $content_length);
-        if ($write_result !== $content_length) {
+        $contentLength = strlen($contents);
+        $writeResult = fwrite($handle, $contents, $contentLength);
+        if ($writeResult !== $contentLength) {
             throw new \RuntimeException('Failed to write all content to ' . $filename);
         }
-        $flush_result = fflush($handle);
-        if ($flush_result === false) {
+        $flushResult = fflush($handle);
+        if ($flushResult === false) {
             throw new \RuntimeException('Failed to flush ' . $filename . ' to disk.');
         }
-        $close_result = fclose($handle);
+        $closeResult = fclose($handle);
         unset($handle);
-        if ($close_result === false) {
+        if ($closeResult === false) {
             throw new \RuntimeException('Failed to close ' . $filename);
         }
     }

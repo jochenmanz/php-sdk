@@ -40,7 +40,7 @@ class Deserializer implements IDeserializer
      */
     #[\Override]
     #[Pure]
-    public function is_exception(mixed $item): bool
+    public function isException(mixed $item): bool
     {
         return is_array($item) && isset($item['errorCode'], $item['message']);
     }
@@ -49,33 +49,33 @@ class Deserializer implements IDeserializer
      * @inheritDoc
      */
     #[\Override]
-    public function get_exception(array $array): Exception
+    public function getException(array $array): Exception
     {
-        return DaprException::deserialize_from_array($array);
+        return DaprException::deserializeFromArray($array);
     }
 
     /**
      * @inheritDoc
      */
     #[\Override]
-    public function detect_from_parameter(ReflectionParameter $parameter, mixed $data): mixed
+    public function detectFromParameter(ReflectionParameter $parameter, mixed $data): mixed
     {
-        $array_of = $this->is_array_of($parameter);
-        if ($array_of) {
-            return $this->from_array_of($array_of, $data);
+        $arrayOf = $this->isArrayOf($parameter);
+        if ($arrayOf) {
+            return $this->fromArrayOf($arrayOf, $data);
         }
 
-        $class_name = $this->is_class($parameter);
-        if ($class_name) {
-            return $this->from_value($class_name, $data);
+        $className = $this->isClass($parameter);
+        if ($className) {
+            return $this->fromValue($className, $data);
         }
 
-        $type = $this->get_type_from_type($parameter->getType());
+        $type = $this->getTypeFromType($parameter->getType());
 
-        return $this->from_value($type, $data);
+        return $this->fromValue($type, $data);
     }
 
-    private function is_array_of(ReflectionParameter|ReflectionMethod|ReflectionProperty|Method $reflection): string|false
+    private function isArrayOf(ReflectionParameter|ReflectionMethod|ReflectionProperty|Method $reflection): string|false
     {
         $attr = $reflection->getAttributes(ArrayOf::class);
         if ($reflection instanceof Method) {
@@ -89,23 +89,23 @@ class Deserializer implements IDeserializer
      * @inheritDoc
      */
     #[\Override]
-    public function from_array_of(string $as, array $array): array
+    public function fromArrayOf(string $as, array $array): array
     {
-        return array_map(fn($item) => $this->from_value($as, $item), $array);
+        return array_map(fn($item) => $this->fromValue($as, $item), $array);
     }
 
     /**
      * @inheritDoc
      */
     #[\Override]
-    public function from_value(string $as, mixed $value): mixed
+    public function fromValue(string $as, mixed $value): mixed
     {
         if (str_ends_with($as, '[]')) {
-            $array_type = substr($as, 0, strpos($as, '[]'));
-            return $this->from_array_of($array_type, $value);
+            $arrayType = substr($as, 0, strpos($as, '[]'));
+            return $this->fromArrayOf($arrayType, $value);
         }
 
-        $deserializer = $this->get_deserializer($as);
+        $deserializer = $this->getDeserializer($as);
         if ($deserializer) {
             return $deserializer->deserialize($value, $this);
         }
@@ -138,18 +138,18 @@ class Deserializer implements IDeserializer
         }
         // @codeCoverageIgnoreEnd
 
-        foreach ($value as $prop_name => $prop_value) {
-            if ($reflection->hasProperty($prop_name)) {
-                $obj->$prop_name = $this->detect_from_property($reflection->getProperty($prop_name), $prop_value);
+        foreach ($value as $propName => $propValue) {
+            if ($reflection->hasProperty($propName)) {
+                $obj->$propName = $this->detectFromProperty($reflection->getProperty($propName), $propValue);
                 continue;
             }
-            $obj->$prop_name = $prop_value;
+            $obj->$propName = $propValue;
         }
 
         return $obj;
     }
 
-    private function get_deserializer(string $type): IDeserialize|null
+    private function getDeserializer(string $type): IDeserialize|null
     {
         return (new class($this->config, $type) extends DeserializationConfig {
             public IDeserialize|null $deserializer;
@@ -166,24 +166,24 @@ class Deserializer implements IDeserializer
      * @inheritDoc
      */
     #[\Override]
-    public function detect_from_property(ReflectionProperty $property, mixed $data): mixed
+    public function detectFromProperty(ReflectionProperty $property, mixed $data): mixed
     {
-        $array_of = $this->is_array_of($property);
-        if ($array_of) {
-            return $this->from_array_of($array_of, $data);
+        $arrayOf = $this->isArrayOf($property);
+        if ($arrayOf) {
+            return $this->fromArrayOf($arrayOf, $data);
         }
 
-        $class_name = $this->is_class($property);
-        if ($class_name) {
-            return $this->from_value($class_name, $data);
+        $className = $this->isClass($property);
+        if ($className) {
+            return $this->fromValue($className, $data);
         }
 
-        $type = $this->get_type_from_type($property->getType());
+        $type = $this->getTypeFromType($property->getType());
 
-        return $this->from_value($type, $data);
+        return $this->fromValue($type, $data);
     }
 
-    private function is_class(ReflectionProperty|ReflectionMethod|ReflectionParameter|Method $reflection): string|false
+    private function isClass(ReflectionProperty|ReflectionMethod|ReflectionParameter|Method $reflection): string|false
     {
         $attr = $reflection->getAttributes(AsClass::class);
 
@@ -194,7 +194,7 @@ class Deserializer implements IDeserializer
         return isset($attr[0]) ? $attr[0]->newInstance()->type : false;
     }
 
-    private function get_type_from_type(ReflectionType|null|string $type): string
+    private function getTypeFromType(ReflectionType|null|string $type): string
     {
         if ($type instanceof ReflectionNamedType) {
             return $type->getName();
@@ -204,40 +204,40 @@ class Deserializer implements IDeserializer
     }
 
     #[\Override]
-    public function detect_type_name_from_property(ReflectionProperty $property): string
+    public function detectTypeNameFromProperty(ReflectionProperty $property): string
     {
-        $array_of = $this->is_array_of($property);
-        if ($array_of) {
-            return $array_of . '[]';
+        $arrayOf = $this->isArrayOf($property);
+        if ($arrayOf) {
+            return $arrayOf . '[]';
         }
 
-        $class_name = $this->is_class($property);
-        if ($class_name) {
-            return $class_name;
+        $className = $this->isClass($property);
+        if ($className) {
+            return $className;
         }
 
-        return $this->get_type_from_type($property->getType());
+        return $this->getTypeFromType($property->getType());
     }
 
     /**
      * @inheritDoc
      */
     #[\Override]
-    public function detect_from_method(ReflectionMethod $method, mixed $data): mixed
+    public function detectFromMethod(ReflectionMethod $method, mixed $data): mixed
     {
-        $array_of = $this->is_array_of($method);
-        if ($array_of) {
-            return $this->from_array_of($array_of, $data);
+        $arrayOf = $this->isArrayOf($method);
+        if ($arrayOf) {
+            return $this->fromArrayOf($arrayOf, $data);
         }
 
-        $class_name = $this->is_class($method);
-        if ($class_name) {
-            return $this->from_value($class_name, $data);
+        $className = $this->isClass($method);
+        if ($className) {
+            return $this->fromValue($className, $data);
         }
 
-        $type = $this->get_type_from_type($method->getReturnType());
+        $type = $this->getTypeFromType($method->getReturnType());
 
-        return $this->from_value($type, $data);
+        return $this->fromValue($type, $data);
     }
 
     /**
@@ -245,9 +245,9 @@ class Deserializer implements IDeserializer
      * @codeCoverageIgnore
      */
     #[\Override]
-    public function from_json(string $as, string $json): mixed
+    public function fromJson(string $as, string $json): mixed
     {
-        return $this->from_value($as, json_decode($json, true));
+        return $this->fromValue($as, json_decode($json, true));
     }
 
     /**
@@ -258,20 +258,20 @@ class Deserializer implements IDeserializer
      * @codeCoverageIgnore Same implementation
      */
     #[\Override]
-    public function detect_from_generator_method(Method $method, mixed $data): mixed
+    public function detectFromGeneratorMethod(Method $method, mixed $data): mixed
     {
-        $array_of = $this->is_array_of($method);
-        if ($array_of) {
-            return $this->from_array_of($array_of, $data);
+        $arrayOf = $this->isArrayOf($method);
+        if ($arrayOf) {
+            return $this->fromArrayOf($arrayOf, $data);
         }
 
-        $class_name = $this->is_class($method);
-        if ($class_name) {
-            return $this->from_value($class_name, $data);
+        $className = $this->isClass($method);
+        if ($className) {
+            return $this->fromValue($className, $data);
         }
 
-        $type = $this->get_type_from_type($method->getReturnType());
+        $type = $this->getTypeFromType($method->getReturnType());
 
-        return $this->from_value($type, $data);
+        return $this->fromValue($type, $data);
     }
 }

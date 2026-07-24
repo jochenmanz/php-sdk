@@ -1,17 +1,19 @@
 #:schema vendor/carthage-software/mago/schema.json
-php-version = "8.4"
+php-version = "8.5"
 
 [source]
 paths = ["src/lib"]
 includes = [
   "vendor",
-  "src/lib/Dapr/Workflow/Runtime",
+]
+excludes = [
+  "src/lib/Workflow/Runtime",
   "src/lib/GPBMetadata",
 ]
 
 [linter]
 excludes = [
-  "src/lib/Dapr/Workflow/Runtime",
+  "src/lib/Workflow/Runtime",
   "src/lib/GPBMetadata",
 ]
 

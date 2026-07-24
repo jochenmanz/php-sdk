@@ -29,7 +29,7 @@ class TransactionalStateTest extends DaprTests
 
     private function setupInitialLoad(array $initial = []): \Dapr\Mocks\MockedHttpClientContainer
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             empty($initial) ?
                 [
                     new Response(
@@ -44,7 +44,7 @@ class TransactionalStateTest extends DaprTests
                 ] :
                 $initial
         );
-        $client = $this->get_new_client_with_http($stack->client);
+        $client = $this->getNewClientWithHttp($stack->client);
         $this->container->set(\Dapr\Client\DaprClient::class, $client);
         return $stack;
     }
@@ -161,7 +161,7 @@ class TransactionalStateTest extends DaprTests
             $request
         );
 
-        $state->set_something();
+        $state->setSomething();
         unset($state->with_initial);
         $state->complex = new TestObj();
         $state->complex->foo = "bar";

@@ -31,6 +31,7 @@ class ActorRuntime
 {
     public function __construct(
         protected ActorConfig $actorConfig,
+        protected ActorRuntimeConfiguration $actorRuntimeConfiguration,
         protected FactoryInterface $factory,
         protected ContainerInterface $container,
         protected DaprClient $client,
@@ -240,7 +241,7 @@ class ActorRuntime
 
     protected function getCacheForActor(ActorReference $reference, string $typeName): CacheInterface
     {
-        return $this->factory->make($this->container->get('dapr.actors.cache'), [
+        return $this->factory->make($this->actorRuntimeConfiguration->cacheClass, [
             'reference' => $reference,
             'stateName' => $typeName,
         ]);

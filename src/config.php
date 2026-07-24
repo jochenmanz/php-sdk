@@ -3,15 +3,19 @@
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
+use Dapr\Actors\ActorRuntimeConfiguration;
 use Dapr\Actors\Generators\ProxyFactory;
 use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\App;
+use Dapr\AppConfiguration;
 use Dapr\Deserialization\DeserializationConfig;
 use Dapr\Deserialization\Deserializer;
 use Dapr\Deserialization\IDeserializer;
 use Dapr\Middleware\Defaults\Response\ApplicationJson;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
+use Dapr\Middleware\HttpMiddlewareConfiguration;
+use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscriptions;
 use Dapr\Serialization\ISerializer;
 use Dapr\Serialization\SerializationConfig;
@@ -70,13 +74,42 @@ return [
         ->useHttpClient('http://localhost:' . $container->get('dapr.port'))
         ->build(),
 
+    // typed configuration value objects
+    AppConfiguration::class => create(AppConfiguration::class)->constructor(
+        port: get('dapr.port'),
+        logLevel: get('dapr.log.level'),
+    ),
+    HttpMiddlewareConfiguration::class => create(HttpMiddlewareConfiguration::class)->constructor(
+        requestMiddleware: get('dapr.http.middleware.request'),
+        responseMiddleware: get('dapr.http.middleware.response'),
+    ),
+    PubSubConfiguration::class => create(PubSubConfiguration::class)->constructor(
+        default: get('dapr.pubsub.default'),
+        subscriptions: get('dapr.subscriptions'),
+    ),
+
     // SDK wiring
-    ActorConfig::class => autowire()
-        ->constructorParameter('actorNameToType', get('dapr.actors'))
-        ->constructorParameter('idleTimeout', get('dapr.actors.idle_timeout'))
-        ->constructorParameter('scanInterval', get('dapr.actors.scan_interval'))
-        ->constructorParameter('drainTimeout', get('dapr.actors.drain_timeout'))
-        ->constructorParameter('drainEnabled', get('dapr.actors.drain_enabled')),
+    ActorRuntimeConfiguration::class => create(ActorRuntimeConfiguration::class)->constructor(
+        actors: get('dapr.actors'),
+        idleTimeout: get('dapr.actors.idle_timeout'),
+        scanInterval: get('dapr.actors.scan_interval'),
+        drainTimeout: get('dapr.actors.drain_timeout'),
+        drainEnabled: get('dapr.actors.drain_enabled'),
+        reentrantConfig: get('dapr.actors.reentrant_config'),
+        remindersStoragePartitions: get('dapr.actors.reminders_storage_partitions'),
+        cacheClass: get('dapr.actors.cache'),
+    ),
+    ActorConfig::class => fn(ContainerInterface $container) => (function (ActorRuntimeConfiguration $config): ActorConfig {
+        return new ActorConfig(
+            actorNameToType: $config->actors,
+            idleTimeout: $config->idleTimeout,
+            scanInterval: $config->scanInterval,
+            drainTimeout: $config->drainTimeout,
+            drainEnabled: $config->drainEnabled,
+            reentrantConfig: $config->reentrantConfig,
+            remindersStoragePartitions: $config->remindersStoragePartitions,
+        );
+    })($container->get(ActorRuntimeConfiguration::class)),
     ActorRuntime::class => autowire()
         ->constructorParameter('client', get(\Dapr\Client\DaprClient::class)),
     ActorProxy::class => autowire()->constructorParameter('logger', get('dapr.logger')),
@@ -104,9 +137,8 @@ return [
         ->constructorParameter('dataGenerator', create(GroupCountBased::class)),
     SerializationConfig::class => autowire()->constructorParameter('serializers', get('dapr.serializers.custom')),
     StateManager::class => autowire(),
-    Subscriptions::class => autowire()->constructorParameter(
-        'subscriptions',
-        get('dapr.subscriptions')
+    Subscriptions::class => fn(ContainerInterface $container) => new Subscriptions(
+        $container->get(PubSubConfiguration::class)->subscriptions,
     ),
     TokenAuth::class => autowire(),
     Tracing::class => autowire(),
@@ -121,6 +153,8 @@ return [
     'dapr.actors.scan_interval' => null,
     'dapr.actors.drain_timeout' => null,
     'dapr.actors.drain_enabled' => null,
+    'dapr.actors.reentrant_config' => null,
+    'dapr.actors.reminders_storage_partitions' => null,
     'dapr.actors.cache' => FileCache::class,
     'dapr.http.middleware.request' => [get(Tracing::class), get(TokenAuth::class)],
     'dapr.http.middleware.response' => [get(ApplicationJson::class), get(Tracing::class)],

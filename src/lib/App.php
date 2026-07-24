@@ -13,6 +13,7 @@ use Dapr\Actors\IActor;
 use Dapr\Actors\Reminder;
 use Dapr\Deserialization\InvokerParameterResolver;
 use Dapr\exceptions\Http\NotFound;
+use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\Middleware\IRequestMiddleware;
 use Dapr\Middleware\IResponseMiddleware;
 use Dapr\PubSub\Subscriptions;
@@ -63,6 +64,7 @@ class App implements MiddlewareInterface
      * @param LoggerInterface $logger
      * @param RouteCollector $routeCollector
      * @param SapiEmitter $emitter
+     * @param HttpMiddlewareConfiguration $middleware
      */
     public function __construct(
         protected ContainerInterface $container,
@@ -72,6 +74,7 @@ class App implements MiddlewareInterface
         protected LoggerInterface $logger,
         protected RouteCollector $routeCollector,
         protected SapiEmitter $emitter,
+        protected HttpMiddlewareConfiguration $middleware,
     ) {}
 
     /**
@@ -393,8 +396,7 @@ class App implements MiddlewareInterface
 
     protected function applyRequestMiddleware(RequestInterface $request): RequestInterface
     {
-        $middlewares = $this->container->get('dapr.http.middleware.request');
-        foreach ($middlewares as $middleware) {
+        foreach ($this->middleware->requestMiddleware as $middleware) {
             if ($middleware instanceof IRequestMiddleware) {
                 $request = $middleware->request($request);
             } else {
@@ -407,8 +409,7 @@ class App implements MiddlewareInterface
 
     protected function applyResponseMiddleware(ResponseInterface $response): ResponseInterface
     {
-        $middlewares = $this->container->get('dapr.http.middleware.response');
-        foreach ($middlewares as $middleware) {
+        foreach ($this->middleware->responseMiddleware as $middleware) {
             if ($middleware instanceof IResponseMiddleware) {
                 $response = $middleware->response($response);
             } else {

@@ -475,7 +475,8 @@ $app->get(
             $has_failed = true;
         }
 
-        $client->shutdown(afterRequest: false);
+        $shutdown = $client->createShutdownHandler();
+        $shutdown();
 
         while ($client->isDaprHealthy()) {
             sleep(1);

@@ -46,6 +46,7 @@ class AppTest extends DaprTests
     {
         $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
+        $app->setEmitter($emitter);
         $this->setRequest('GET', '/healthz');
         $emitter->expects($this->once())->method('emit')->with(
             new Response(headers: ['Content-Type' => ['application/json']])
@@ -85,6 +86,7 @@ class AppTest extends DaprTests
     {
         $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
+        $app->setEmitter($emitter);
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $this->setRequest('DELETE', '/actors/Test/123');
         $app->start();
@@ -125,6 +127,7 @@ class AppTest extends DaprTests
     {
         $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
+        $app->setEmitter($emitter);
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $this->setRequest('PUT', '/actors/Test/123/method/emptyFunc');
         $app->start();
@@ -135,6 +138,7 @@ class AppTest extends DaprTests
     {
         $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
+        $app->setEmitter($emitter);
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $this->setRequest('PUT', '/actors/Test/123/method/remind/reminder');
         $factory  = $this->container->get(HttpFactory::class);
@@ -151,6 +155,7 @@ class AppTest extends DaprTests
     {
         $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
+        $app->setEmitter($emitter);
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $factory  = $this->container->get(HttpFactory::class);
         $reminder = json_encode(
@@ -169,6 +174,7 @@ class AppTest extends DaprTests
         $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $app = $this->container->get(App::class);
+        $app->setEmitter($emitter);
         $app->get('/test', fn() => ['code' => 203, 'body' => ['an' => 'array', 'was here']]);
         $this->setRequest('GET', '/test');
         $app->start();
@@ -187,6 +193,7 @@ class AppTest extends DaprTests
         $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $app = $this->container->get(App::class);
+        $app->setEmitter($emitter);
         $app->get('/test', fn() => new \Dapr\DaprResponse(204, 'some data', headers: ['custom' => 'header']));
         $this->setRequest('GET', '/test');
         $app->start();
@@ -205,6 +212,7 @@ class AppTest extends DaprTests
         $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $app = $this->container->get(App::class);
+        $app->setEmitter($emitter);
         $app->get('/test', fn() => ['hello' => 'world']);
         $this->setRequest('GET', '/test');
         $app->start();
@@ -222,6 +230,7 @@ class AppTest extends DaprTests
         $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $app = $this->container->get(App::class);
+        $app->setEmitter($emitter);
         $app->get('/test', fn() => ['hello' => 'world']);
         $this->setRequest('OPTIONS', '/test');
         $app->start();
@@ -238,6 +247,7 @@ class AppTest extends DaprTests
         $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $app = $this->container->get(App::class);
+        $app->setEmitter($emitter);
         $this->setRequest('GET', '/test');
         $app->start();
         $this->assertBody(
@@ -253,6 +263,7 @@ class AppTest extends DaprTests
         $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $app = $this->container->get(App::class);
+        $app->setEmitter($emitter);
         $app->get('/not-found', fn() => throw new NotFound());
         $this->setRequest('GET', '/not-found');
         $app->start();

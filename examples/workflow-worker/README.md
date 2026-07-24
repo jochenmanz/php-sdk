@@ -181,6 +181,75 @@ The worker connects to the Dapr sidecar via gRPC with these default settings:
 
 ## Production Considerations
 
+### Hosting Strategies
+
+The Dapr PHP SDK supports three hosting strategies for workflow applications:
+
+#### 1. HTTP-Only Mode (No Workflow Worker)
+
+For applications that only use HTTP workflow APIs (start, status, terminate, etc.):
+
+```php
+<?php
+$app = \Dapr\App::create();
+$app->get('/start-workflow', function (\Dapr\Client\DaprClient $client) {
+    return $client->startWorkflow('MyWorkflow', ['data' => 'value']);
+});
+$app->start();
+```
+
+Use this when:
+- You only need to start/manage workflows via HTTP
+- Workflow execution happens in separate worker processes
+- You don't need gRPC worker capabilities
+
+#### 2. Worker-Only Mode (Workflow Execution)
+
+For dedicated workflow worker processes:
+
+```php
+<?php
+$runtime = new \Dapr\Workflow\Runtime\WorkflowRuntime();
+$runtime->registerWorkflow('MyWorkflow', function (WorkflowContext $ctx, mixed $input) {
+    // Workflow logic
+});
+$runtime->start();
+```
+
+Use this when:
+- You need to execute workflow orchestrators and activities
+- Running in FrankenPHP worker mode or long-lived process
+- Separate from your HTTP API server
+
+#### 3. Coordinated Mode (HTTP + Worker)
+
+For applications that handle both HTTP requests and workflow execution:
+
+```php
+<?php
+// Bootstrap both HTTP app and workflow runtime
+$app = \Dapr\App::create();
+$runtime = new \Dapr\Workflow\Runtime\WorkflowRuntime();
+
+// Register HTTP routes
+$app->get('/start', function () use ($runtime) {
+    return ['status' => 'started'];
+});
+
+// Register workflows
+$runtime->registerWorkflow('MyWorkflow', function (WorkflowContext $ctx, mixed $input) {
+    yield $ctx->callActivity('DoSomething', $input);
+});
+
+// Run both (implementation depends on hosting environment)
+$app->start();
+```
+
+Use this when:
+- Single process handles both HTTP and workflow execution
+- FrankenPHP worker mode with HTTP routes
+- Simpler deployment topology
+
 ### Memory Management
 
 In FrankenPHP worker mode, the PHP app stays in memory. For long-running workers:

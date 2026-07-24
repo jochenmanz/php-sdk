@@ -74,6 +74,7 @@ set_error_handler(
 
 // 3. Get the app and run
 $app = $container->get(App::class);
+$app->setEmitter($container->get(\Dapr\Http\SapiEmitter::class));
 
 $app->get('/', fn() => ['status' => 'ok']);
 $app->start();

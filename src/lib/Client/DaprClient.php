@@ -459,18 +459,24 @@ abstract class DaprClient
     abstract public function getMetadata(): MetadataResponse|null;
 
     /**
-     * Shutdown the Daprd sidecar
+     * Trigger sidecar shutdown.
      *
-     * @param bool $afterRequest If true, schedules a php shutdown function, otherwise fires the request immediately.
+     * @param bool $afterRequest If true, schedules shutdown after process exit; otherwise executes immediately.
+        *                           Deprecated: passing true is deprecated; host-managed lifecycle is preferred.
      */
     abstract public function shutdown(bool $afterRequest = true): void;
+
+        /**
+        * Build a host-managed shutdown callback for the Dapr sidecar.
+        *
+        * The returned callable can be invoked directly or registered by the host runtime
+        * at the lifecycle point of its choosing.
+        */
+        abstract public function createShutdownHandler(): callable;
 
     /**
      * Invoke an actor method
      *
-     * @param string $httpMethod The HTTP method to use in the invocation
-     * @param IActorReference $actor The actor reference to invoke
-     * @param string $method The method of the actor to call
      * @param string $as The type to cast the result to using the deserialization config
      * @return mixed
      */

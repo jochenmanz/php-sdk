@@ -2,11 +2,9 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Client;
 
 use Dapr\Deserialization\IDeserializer;
-use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Serialization\ISerializer;
 use GuzzleHttp\Client;
 use Psr\Log\LoggerInterface;
@@ -27,12 +25,14 @@ class DaprHttpClient extends DaprClient
     use HttpWorkflowTrait;
 
     protected Client $httpClient;
+    private bool $shutdownRegistered = false;
 
     public function __construct(
         private string $baseHttpUri,
         IDeserializer $deserializer,
         ISerializer $serializer,
         LoggerInterface $logger,
+        private readonly null|ReentrancyTokenContext $tokenContext = null,
     ) {
         parent::__construct($deserializer, $serializer, $logger);
         if (str_ends_with($this->baseHttpUri, '/')) {
@@ -52,9 +52,8 @@ class DaprHttpClient extends DaprClient
             $options['headers']['dapr-api-token'] = $this->getDaprToken();
         }
 
-        // @mago-expect lint:no-insecure-comparison — checking if token array is non-empty
-        if (isset(ActorToken::$token) && ActorToken::$token !== []) {
-            $options['headers']['Dapr-Reentrancy-Id'] = &ActorToken::$token;
+        if ($this->tokenContext !== null && $this->tokenContext->hasToken()) {
+            $options['headers']['Dapr-Reentrancy-Id'] = $this->tokenContext->getToken();
         }
 
         $this->httpClient = new Client($options);
@@ -88,13 +87,38 @@ class DaprHttpClient extends DaprClient
     #[\Override]
     public function shutdown(bool $afterRequest = true): void
     {
-        $shutdown = fn(): \Psr\Http\Message\ResponseInterface => $this->httpClient->post('/v1.0/shutdown');
+        $shutdown = $this->createShutdownHandler();
+
         if ($afterRequest) {
+            @trigger_error(
+                'DaprHttpClient::shutdown(afterRequest: true) is deprecated. '
+                . 'Use createShutdownHandler() and register lifecycle behavior in the host.',
+                E_USER_DEPRECATED,
+            );
+
+            if ($this->shutdownRegistered) {
+                return;
+            }
+
             register_shutdown_function($shutdown);
+            $this->shutdownRegistered = true;
             return;
         }
 
         $shutdown();
+    }
+
+    /**
+     * Build a host-callable shutdown handler.
+     *
+     * Prefer using this from host/bootstrap code for explicit lifecycle ownership.
+     */
+    #[\Override]
+    public function createShutdownHandler(): callable
+    {
+        $httpClient = $this->httpClient;
+
+        return static fn(): \Psr\Http\Message\ResponseInterface => $httpClient->post('/v1.0/shutdown');
     }
 
     protected function getHttpClient(): Client

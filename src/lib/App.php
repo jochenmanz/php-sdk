@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr;
 
 use Dapr\Actors\ActorConfig;
@@ -13,6 +12,7 @@ use Dapr\Actors\IActor;
 use Dapr\Actors\Reminder;
 use Dapr\Deserialization\InvokerParameterResolver;
 use Dapr\exceptions\Http\NotFound;
+use Dapr\Http\SapiEmitter;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\Middleware\IRequestMiddleware;
 use Dapr\Middleware\IResponseMiddleware;
@@ -25,6 +25,8 @@ use DI\NotFoundException;
 use Exception;
 use FastRoute\Dispatcher;
 use FastRoute\RouteCollector;
+use GuzzleHttp\Psr7\HttpFactory;
+use GuzzleHttp\Psr7\ServerRequest;
 use Invoker\Exception\InvocationException;
 use Invoker\Exception\NotCallableException;
 use Invoker\Exception\NotEnoughParametersException;
@@ -34,9 +36,6 @@ use Invoker\ParameterResolver\Container\TypeHintContainerResolver;
 use Invoker\ParameterResolver\DefaultValueResolver;
 use Invoker\ParameterResolver\ResolverChain;
 use Invoker\ParameterResolver\TypeHintResolver;
-use Dapr\Http\SapiEmitter;
-use GuzzleHttp\Psr7\HttpFactory;
-use GuzzleHttp\Psr7\ServerRequest;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -53,6 +52,10 @@ use Throwable;
  */
 class App implements MiddlewareInterface
 {
+    private bool $routesRegistered = false;
+
+    private null|SapiEmitter $emitter = null;
+
     /**
      * App constructor.
      *
@@ -62,7 +65,6 @@ class App implements MiddlewareInterface
      * @param HttpFactory $psr17Factory
      * @param LoggerInterface $logger
      * @param RouteCollector $routeCollector
-     * @param SapiEmitter $emitter
      * @param HttpMiddlewareConfiguration $middleware
      */
     public function __construct(
@@ -72,7 +74,6 @@ class App implements MiddlewareInterface
         protected HttpFactory $psr17Factory,
         protected LoggerInterface $logger,
         protected RouteCollector $routeCollector,
-        protected SapiEmitter $emitter,
         protected HttpMiddlewareConfiguration $middleware,
     ) {}
 
@@ -99,6 +100,18 @@ class App implements MiddlewareInterface
         }
 
         return $container->get(App::class);
+    }
+
+    /**
+     * Set the SAPI emitter for use with start().
+     *
+     * This is a backward-compatibility method for frameworkless hosts.
+     * Framework integrations should use process() instead.
+     */
+    public function setEmitter(SapiEmitter $emitter): static
+    {
+        $this->emitter = $emitter;
+        return $this;
     }
 
     /**
@@ -138,13 +151,23 @@ class App implements MiddlewareInterface
     }
 
     /**
-     * Serve the request
+     * Serve the request (SAPI host entry point).
+     *
+     * This method is a convenience wrapper for frameworkless hosts.
+     * For framework integrations, prefer using `process()` as a PSR-15 middleware.
      *
      * @param ServerRequestInterface|null $request
+     *
+     * @throws \LogicException If no emitter has been configured via setEmitter()
      */
     public function start(null|ServerRequestInterface $request = null): void
     {
-        $this->addDaprRoutes($this);
+        if ($this->emitter === null) {
+            throw new \LogicException(
+                'No SAPI emitter configured. Call setEmitter() before start(), or use process() instead.',
+            );
+        }
+
         try {
             $request ??= ServerRequest::fromGlobals();
             $response = $this->handleRequest($this->applyRequestMiddleware($request));
@@ -162,43 +185,57 @@ class App implements MiddlewareInterface
     }
 
     /**
+     * Register default Dapr routes (actors, pubsub, health).
+     * This method is idempotent — calling it multiple times has no effect.
+     */
+    public function registerDefaultRoutes(): void
+    {
+        if ($this->routesRegistered) {
+            return;
+        }
+
+        $this->addDaprRoutes($this);
+        $this->routesRegistered = true;
+    }
+
+    /**
      * @param App $app
      */
-    public function addDaprRoutes(App $app): void
+    private function addDaprRoutes(App $app): void
     {
         /**
          * Actors
          */
         // deactivate an actor
-        $app->delete('/actors/{actor_type}/{actor_id}', function (
-            string $actor_type,
-            string $actor_id,
+        $app->delete('/actors/{actorType}/{actorId}', function (
+            string $actorType,
+            string $actorId,
             ActorRuntime $runtime,
         ) {
             $runtime->resolveActor(
-                new ActorReference($actor_id, $actor_type),
-                fn(IActor $actor) => $runtime->deactivateActor($actor, $actor_type),
+                new ActorReference($actorId, $actorType),
+                fn(IActor $actor) => $runtime->deactivateActor($actor, $actorType),
             );
         });
         // allow calling an actor
-        $app->put('/actors/{actor_type}/{actor_id}/method/{method_name}[/{reminder_name}]', function (
+        $app->put('/actors/{actorType}/{actorId}/method/{methodName}[/{reminderName}]', function (
             RequestInterface $request,
             ResponseInterface $response,
-            string $actor_type,
-            string $actor_id,
-            string $method_name,
-            null|string $reminder_name,
+            string $actorType,
+            string $actorId,
+            string $methodName,
+            null|string $reminderName,
             ActorRuntime $runtime,
         ) {
             $arg = json_decode($request->getBody()->getContents(), true);
-            if ($method_name === 'remind') {
+            if ($methodName === 'remind') {
                 $runtime->resolveActor(
-                    new ActorReference($actor_id, $actor_type),
-                    fn(IActor $actor) => $actor->remind($reminder_name, Reminder::fromApi($reminder_name, $arg)),
+                    new ActorReference($actorId, $actorType),
+                    fn(IActor $actor) => $actor->remind($reminderName, Reminder::fromApi($reminderName, $arg)),
                 );
-            } elseif ($method_name === 'timer') {
+            } elseif ($methodName === 'timer') {
                 return $runtime->resolveActor(
-                    new ActorReference($actor_id, $actor_type),
+                    new ActorReference($actorId, $actorType),
                     fn(IActor $actor) => $response->withBody($this->serializeAsStream($runtime->doMethod(
                         $actor,
                         $arg['callback'],
@@ -207,10 +244,10 @@ class App implements MiddlewareInterface
                 );
             } else {
                 return $runtime->resolveActor(
-                    new ActorReference($actor_id, $actor_type),
+                    new ActorReference($actorId, $actorType),
                     fn(IActor $actor) => $response->withBody($this->serializeAsStream($runtime->doMethod(
                         $actor,
-                        $method_name,
+                        $methodName,
                         $arg,
                     ))),
                 );
@@ -336,18 +373,18 @@ class App implements MiddlewareInterface
     }
 
     /**
+     * Invoke a callable with resolved parameters.
+     *
      * @param callable $callback
-     * @param array $parameters
+     * @param array $parameters Explicit parameters to pass to the callback
      *
      * @return mixed
      * @throws InvocationException
      * @throws NotCallableException
      * @throws NotEnoughParametersException
-     *
      */
     public function run(callable $callback, array $parameters = []): mixed
     {
-        $request = $this->container->get(RequestInterface::class);
         $resolvers = [
             $this->container->get(InvokerParameterResolver::class),
             new AssociativeArrayResolver(),
@@ -390,7 +427,6 @@ class App implements MiddlewareInterface
     #[\Override]
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        $this->addDaprRoutes($this);
         try {
             $response = $this->handleRequest($this->applyRequestMiddleware($request));
         } catch (NotFound) {

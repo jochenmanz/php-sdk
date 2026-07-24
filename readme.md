@@ -53,6 +53,17 @@ behavior can be utilized with `\Dapr\State\TransactionalStateOld`.
 $client = \Dapr\Client\DaprClient::clientBuilder()->build();
 ```
 
+## Sidecar Shutdown Lifecycle
+
+Prefer host-managed shutdown wiring instead of deferred internal scheduling.
+
+```php
+$shutdown = $client->createShutdownHandler();
+
+// host decides when to execute
+$shutdown();
+```
+
 ## Using the Middleware
 
 The `App` object also implements a PSR-15 compatible middleware which implements the actor routes and subscribe routes

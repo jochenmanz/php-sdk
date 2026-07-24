@@ -39,6 +39,8 @@ class OrchestrationExecutor
     private mixed $customStatus = null;
     private bool $isReplaying = false;
     private int $nextTaskId = 1;
+    private ?\DateTimeImmutable $scheduledTime = null;
+    private ?\DateTimeImmutable $currentDateTime = null;
 
     public function __construct(
         private readonly string $instanceId,
@@ -59,6 +61,10 @@ class OrchestrationExecutor
         array $pastEvents = [],
         array $newEvents = [],
     ): OrchestrationResult {
+        // Extract scheduled time from history for deterministic time tracking.
+        $this->scheduledTime = $this->extractScheduledTime($pastEvents, $newEvents);
+        $this->currentDateTime = $this->scheduledTime ?? new \DateTimeImmutable('now');
+
         // Phase 1: Replay past events to rebuild completed task state
         $this->isReplaying = true;
         foreach ($pastEvents as $event) {
@@ -77,8 +83,24 @@ class OrchestrationExecutor
         $this->pendingTasks = [];
         $this->pendingEvents = [];
         $this->pendingActions = [];
+
+        // Mark as replaying if we have past events (orchestrator is being re-executed)
+        $this->isReplaying = count($pastEvents) > 0;
+
         $context = new WorkflowContext($this->instanceId, $this);
-        $this->executeOrchestrator($context, $orchestrator, $input);
+        $generatorCompleted = $this->executeOrchestrator($context, $orchestrator, $input);
+
+        // Clear replaying flag after orchestrator execution
+        $this->isReplaying = false;
+
+        // If the generator finished with no pending actions, the orchestrator completed.
+        if ($generatorCompleted && $this->pendingActions === []) {
+            $this->pendingActions[0] = [
+                'type' => 'completeOrchestration',
+                'status' => 'completed',
+                'result' => null,
+            ];
+        }
 
         return new OrchestrationResult(
             actions: $this->pendingActions,
@@ -95,6 +117,13 @@ class OrchestrationExecutor
 
         switch ($eventType) {
             case 'executionStarted':
+                if (isset($event['scheduledTime'])) {
+                    try {
+                        $this->currentDateTime = new \DateTimeImmutable($event['scheduledTime']);
+                    } catch (\Throwable) {
+                        // Keep existing time
+                    }
+                }
                 break;
 
             case 'taskScheduled':
@@ -145,22 +174,26 @@ class OrchestrationExecutor
 
     /**
      * Execute the orchestrator generator, resolving completed tasks inline.
+     *
+     * @return bool True if the generator completed (no more pending tasks)
      */
-    private function executeOrchestrator(WorkflowContext $context, callable $orchestrator, mixed $input): void
+    private function executeOrchestrator(WorkflowContext $context, callable $orchestrator, mixed $input): bool
     {
         $generator = $orchestrator($context, $input);
 
         if (!$generator instanceof \Generator) {
-            return;
+            return true;
         }
 
-        $this->drainGenerator($generator);
+        return $this->drainGenerator($generator);
     }
 
     /**
      * Advance a generator, resolving completed tasks and stopping at pending ones.
+     *
+     * @return bool True if the generator completed (no more pending tasks)
      */
-    private function drainGenerator(\Generator $generator): void
+    private function drainGenerator(\Generator $generator): bool
     {
         foreach ($generator as $key => $task) {
             if (!($task instanceof Task)) {
@@ -190,8 +223,10 @@ class OrchestrationExecutor
             }
 
             // Task is still pending - stop execution
-            break;
+            return false;
         }
+
+        return true;
     }
 
     /**
@@ -253,7 +288,7 @@ class OrchestrationExecutor
     /**
      * Wait for an external event.
      */
-    public function waitForEvent(string $eventName, int $timeout = 0): Task
+    public function waitForEvent(string $eventName): Task
     {
         $task = new Task(
             taskId: $this->nextTaskId++,
@@ -288,6 +323,49 @@ class OrchestrationExecutor
     public function isReplaying(): bool
     {
         return $this->isReplaying;
+    }
+
+    /**
+     * Get the current deterministic datetime for the orchestrator.
+     *
+     * Returns the scheduled time of the workflow start event during replay,
+     * or the current time during initial execution. This is deterministic
+     * across replays because the sidecar provides the same scheduled time.
+     */
+    public function getCurrentDateTime(): \DateTimeImmutable
+    {
+        return $this->currentDateTime ?? new \DateTimeImmutable('now');
+    }
+
+    /**
+     * Generate a deterministic random ID based on instance and task IDs.
+     *
+     * @param string $purpose A label for the random ID (e.g., 'correlation')
+     */
+    public function getRandomId(string $purpose = ''): string
+    {
+        return hash('sha256', $this->instanceId . '-' . $purpose . '-' . $this->nextTaskId);
+    }
+
+    /**
+     * Extract the scheduled time from execution history events.
+     */
+    private function extractScheduledTime(array $pastEvents, array $newEvents): ?\DateTimeImmutable
+    {
+        foreach (array_merge($pastEvents, $newEvents) as $event) {
+            if (($event['type'] ?? '') === 'executionStarted' && isset($event['scheduledTime'])) {
+                $time = $event['scheduledTime'];
+                if ($time instanceof \DateTimeImmutable) {
+                    return $time;
+                }
+                try {
+                    return new \DateTimeImmutable($time);
+                } catch (\Throwable) {
+                    // Fall through
+                }
+            }
+        }
+        return null;
     }
 
     /**

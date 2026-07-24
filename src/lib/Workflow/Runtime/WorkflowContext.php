@@ -9,6 +9,18 @@ namespace Dapr\Workflow\Runtime;
  *
  * This context allows workflows to call activities, create timers,
  * wait for external events, and manage workflow state.
+ *
+ * DETERMINISM CONTRACT:
+ * Orchestrator code MUST be deterministic across replays. The DurableTask runtime
+ * re-executes orchestrator functions from scratch on each invocation, replaying
+ * completed events inline. Non-deterministic code (time(), random_int(), getenv(),
+ * file operations, etc.) will produce different results on replay, breaking the
+ * workflow.
+ *
+ * Use the deterministic alternatives provided by this context:
+ * - Use getCurrentDateTime() instead of new \DateTimeImmutable('now') or time()
+ * - Use getRandomId() instead of random_int(), uniqid(), or rand()
+ * - Never call non-deterministic PHP functions directly in orchestrator code
  */
 class WorkflowContext
 {
@@ -23,6 +35,45 @@ class WorkflowContext
     public function getInstanceId(): string
     {
         return $this->instanceId;
+    }
+
+    /**
+     * Get the current deterministic datetime for the orchestrator.
+     *
+     * During initial execution, returns the current time.
+     * During replay, returns the same time that was used during the original execution.
+     *
+     * Use this instead of new \DateTimeImmutable('now') or time() in orchestrators.
+     */
+    public function getCurrentDateTime(): \DateTimeImmutable
+    {
+        return $this->executor->getCurrentDateTime();
+    }
+
+    /**
+     * Generate a deterministic random ID.
+     *
+     * Returns a SHA-256 hash derived from the instance ID and task counter,
+     * producing the same value on every replay of the same execution.
+     *
+     * Use this instead of uniqid(), random_int(), or rand() in orchestrators.
+     *
+     * @param string $purpose A label to differentiate random IDs (e.g., 'correlation')
+     */
+    public function getRandomId(string $purpose = ''): string
+    {
+        return $this->executor->getRandomId($purpose);
+    }
+
+    /**
+     * Check if the orchestrator is currently replaying past events.
+     *
+     * During replay, all completed tasks are resolved inline and the generator
+     * advances past them. This flag is true while processing history events.
+     */
+    public function isReplaying(): bool
+    {
+        return $this->executor->isReplaying();
     }
 
     /**
@@ -51,12 +102,11 @@ class WorkflowContext
      * Wait for an external event.
      *
      * @param string $eventName Event name to wait for
-     * @param int    $timeout   Optional timeout in seconds (0 = no timeout)
      * @return mixed Event data
      */
-    public function waitForExternalEvent(string $eventName, int $timeout = 0): mixed
+    public function waitForExternalEvent(string $eventName): mixed
     {
-        return $this->executor->waitForEvent($eventName, $timeout);
+        return $this->executor->waitForEvent($eventName);
     }
 
     /**

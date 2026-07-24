@@ -85,9 +85,9 @@ abstract class DaprTests extends TestCase
         $this->assertSame($body, $request->getBody()->getContents());
     }
 
-    protected function getNewClient(): DaprClient|MockObject
+    protected function getNewClient(): DaprClient
     {
-        $client = $this->createMock(DaprClient::class);
+        $client = $this->createStub(DaprClient::class);
         $client->logger = new \Psr\Log\NullLogger();
         $client->deserializer = $this->container->get(\Dapr\Deserialization\IDeserializer::class);
         $client->serializer = $this->container->get(\Dapr\Serialization\ISerializer::class);

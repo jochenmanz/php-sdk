@@ -85,7 +85,7 @@ class AppTest extends DaprTests
     {
         $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
-        $emitter->expects($spy = $this->any())->method('emit');
+        $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $this->setRequest('DELETE', '/actors/Test/123');
         $app->start();
         $this->assertBody($spy, new Response(headers: ['Content-Type' => ['application/json']], body: 'null'));
@@ -125,7 +125,7 @@ class AppTest extends DaprTests
     {
         $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
-        $emitter->expects($spy = $this->any())->method('emit');
+        $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $this->setRequest('PUT', '/actors/Test/123/method/emptyFunc');
         $app->start();
         $this->assertBody($spy, new Response(headers: ['Content-Type' => ['application/json']], body: 'true'));
@@ -135,7 +135,7 @@ class AppTest extends DaprTests
     {
         $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
-        $emitter->expects($spy = $this->any())->method('emit');
+        $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $this->setRequest('PUT', '/actors/Test/123/method/remind/reminder');
         $factory  = $this->container->get(HttpFactory::class);
         $reminder = json_encode((new Reminder('reminder', new DateInterval('PT1S'), 'test'))->toArray());
@@ -151,7 +151,7 @@ class AppTest extends DaprTests
     {
         $emitter = $this->prepareApp();
         $app     = $this->container->get(App::class);
-        $emitter->expects($spy = $this->any())->method('emit');
+        $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $factory  = $this->container->get(HttpFactory::class);
         $reminder = json_encode(
             (new Timer('reminder', new DateInterval('PT1S'), new DateInterval('PT1S'), 'emptyFunc'))->toArray()
@@ -167,7 +167,7 @@ class AppTest extends DaprTests
     public function testArrayResponse()
     {
         $emitter = $this->prepareApp();
-        $emitter->expects($spy = $this->any())->method('emit');
+        $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $app = $this->container->get(App::class);
         $app->get('/test', fn() => ['code' => 203, 'body' => ['an' => 'array', 'was here']]);
         $this->setRequest('GET', '/test');
@@ -185,7 +185,7 @@ class AppTest extends DaprTests
     public function testDaprResponse()
     {
         $emitter = $this->prepareApp();
-        $emitter->expects($spy = $this->any())->method('emit');
+        $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $app = $this->container->get(App::class);
         $app->get('/test', fn() => new \Dapr\DaprResponse(204, 'some data', headers: ['custom' => 'header']));
         $this->setRequest('GET', '/test');
@@ -203,7 +203,7 @@ class AppTest extends DaprTests
     public function testAnyOutput()
     {
         $emitter = $this->prepareApp();
-        $emitter->expects($spy = $this->any())->method('emit');
+        $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $app = $this->container->get(App::class);
         $app->get('/test', fn() => ['hello' => 'world']);
         $this->setRequest('GET', '/test');
@@ -220,7 +220,7 @@ class AppTest extends DaprTests
 
     public function testMethodNotAllowed() {
         $emitter = $this->prepareApp();
-        $emitter->expects($spy = $this->any())->method('emit');
+        $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $app = $this->container->get(App::class);
         $app->get('/test', fn() => ['hello' => 'world']);
         $this->setRequest('OPTIONS', '/test');
@@ -236,7 +236,7 @@ class AppTest extends DaprTests
 
     public function testNotFound() {
         $emitter = $this->prepareApp();
-        $emitter->expects($spy = $this->any())->method('emit');
+        $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $app = $this->container->get(App::class);
         $this->setRequest('GET', '/test');
         $app->start();
@@ -251,7 +251,7 @@ class AppTest extends DaprTests
 
     public function testNotFoundException() {
         $emitter = $this->prepareApp();
-        $emitter->expects($spy = $this->any())->method('emit');
+        $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $app = $this->container->get(App::class);
         $app->get('/not-found', fn() => throw new NotFound());
         $this->setRequest('GET', '/not-found');

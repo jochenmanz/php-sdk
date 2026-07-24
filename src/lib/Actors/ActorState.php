@@ -41,7 +41,7 @@ abstract class ActorState
      * @throws DependencyException
      * @throws NotFoundException
      */
-    public function save_state(): void
+    public function saveState(): void
     {
         $this->client->logger->debug('Committing transaction for {t}||{i}', [
             't' => $this->dapr_type,
@@ -51,7 +51,7 @@ abstract class ActorState
         $this->client->saveActorState($this->reference, $this->transaction);
         $this->cache->flush_cache();
 
-        $this->begin_transaction($this->reference, $this->client, $this->cache);
+        $this->beginTransaction($this->reference, $this->client, $this->cache);
     }
 
     /**
@@ -63,7 +63,7 @@ abstract class ActorState
      * @throws DependencyException
      * @throws NotFoundException
      */
-    private function begin_transaction(ActorReference $reference, DaprClient $client, CacheInterface $cache): void
+    private function beginTransaction(ActorReference $reference, DaprClient $client, CacheInterface $cache): void
     {
         $this->reference = $reference;
         $this->reflection = new ReflectionClass($this);
@@ -84,7 +84,7 @@ abstract class ActorState
     /**
      * Rolls back all uncommitted state
      */
-    public function roll_back(): void
+    public function rollBack(): void
     {
         // have to reset the cache, since we don't know the state because the transaction was rolled back
         $this->cache->reset();

@@ -131,11 +131,11 @@ $app->post('/my-state/{key}', function (
     string $key, 
     #[\Dapr\Attributes\FromBody] string $body, 
     \Dapr\State\StateManager $stateManager) {
-        $stateManager->save_state(store_name: 'store', item: new \Dapr\State\StateItem(key: $key, value: $body));
-        $stateManager->save_object(new MyState);
+        $stateManager->saveState(store_name: 'store', item: new \Dapr\State\StateItem(key: $key, value: $body));
+        $stateManager->saveObject(new MyState);
 });
 $app->get('/my-state/{key}', function(string $key, \Dapr\State\StateManager $stateManager) {
-    return $stateManager->load_state(store_name: 'store', key: $key);
+    return $stateManager->getState(store_name: 'store', key: $key);
 });
 $app->start();
 ```

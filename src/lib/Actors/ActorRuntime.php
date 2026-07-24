@@ -185,7 +185,7 @@ class ActorRuntime
                     $reflected_type = new ReflectionClass($type_name);
                     if ($reflected_type->isSubclassOf(ActorState::class)) {
                         $state = $this->container->make($type_name);
-                        $this->begin_transaction(
+                        $this->beginTransaction(
                             $state,
                             $reflected_type,
                             $reference,
@@ -214,7 +214,7 @@ class ActorRuntime
      *
      * @throws ReflectionException
      */
-    protected function begin_transaction(
+    protected function beginTransaction(
         ActorState $state,
         ReflectionClass $reflected_type,
         ActorReference $reference,
@@ -223,7 +223,7 @@ class ActorRuntime
         null|ReflectionClass $original = null,
     ): void {
         if ($reflected_type->name !== ActorState::class) {
-            $this->begin_transaction(
+            $this->beginTransaction(
                 $state,
                 $reflected_type->getParentClass(),
                 $reference,
@@ -234,8 +234,8 @@ class ActorRuntime
 
             return;
         }
-        $begin_transaction = $reflected_type->getMethod('begin_transaction');
-        $begin_transaction->invoke($state, $reference, $client, $cache);
+        $beginTransaction = $reflected_type->getMethod('beginTransaction');
+        $beginTransaction->invoke($state, $reference, $client, $cache);
     }
 
     protected function get_cache_for_actor(ActorReference $reference, string $type_name): CacheInterface
@@ -291,7 +291,7 @@ class ActorRuntime
     protected function commit(array $states): void
     {
         foreach ($states as $state) {
-            $state->save_state();
+            $state->saveState();
         }
     }
 }

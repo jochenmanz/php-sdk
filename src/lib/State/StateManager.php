@@ -26,10 +26,10 @@ class StateManager implements IManageState
     }
 
     #[\Override]
-    public function save_state(string $store_name, StateItem $item): void
+    public function saveState(string $storeName, StateItem $item): void
     {
         $this->client->trySaveState(
-            $store_name,
+            $storeName,
             $item->key,
             $item->value,
             $item->etag,
@@ -39,17 +39,17 @@ class StateManager implements IManageState
     }
 
     #[\Override]
-    public function load_state(
-        string $store_name,
+    public function getState(
+        string $storeName,
         string $key,
-        mixed $default_value = null,
+        mixed $defaultValue = null,
         array $metadata = [],
         null|Consistency $consistency = null,
     ): mixed {
-        $response = $this->client->getStateAndEtag($store_name, $key, consistency: $consistency, metadata: $metadata);
+        $response = $this->client->getStateAndEtag($storeName, $key, consistency: $consistency, metadata: $metadata);
         return new StateItem(
             $key,
-            $response['value'] ?? $default_value,
+            $response['value'] ?? $defaultValue,
             $consistency,
             $response['etag'] ?? '',
             $metadata,
@@ -57,22 +57,22 @@ class StateManager implements IManageState
     }
 
     #[\Override]
-    public function delete_keys(string $store_name, array $keys, array $metadata = []): void
+    public function deleteKeys(string $storeName, array $keys, array $metadata = []): void
     {
         foreach ($keys as $key) {
-            $this->client->tryDeleteState($store_name, $key, '', metadata: $metadata);
+            $this->client->tryDeleteState($storeName, $key, '', metadata: $metadata);
         }
     }
 
     #[\Override]
-    public function save_object(
+    public function saveObject(
         object $item,
         string $prefix = '',
         null|array $metadata = null,
         null|Consistency $consistency = null,
     ): void {
         $reflection = new \ReflectionClass($item);
-        $store = self::get_description($reflection);
+        $store = self::getDescription($reflection);
         $keys = self::$objMap[$item] ?? [];
         $items = [];
         foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
@@ -89,7 +89,7 @@ class StateManager implements IManageState
     }
 
     #[\Override]
-    public function load_object(
+    public function loadObject(
         object|string $into,
         string $prefix = '',
         int $parallelism = 10,
@@ -99,7 +99,7 @@ class StateManager implements IManageState
         if (is_string($into)) {
             $into = $reflection->newInstanceWithoutConstructor();
         }
-        $store = self::get_description($reflection);
+        $store = self::getDescription($reflection);
         $properties = $reflection->getProperties(\ReflectionProperty::IS_PUBLIC);
         $etags = [];
         $results = $this->client->getBulkState(

@@ -138,8 +138,8 @@ $app = \Dapr\App::create(configure: function(\DI\ContainerBuilder $builder) {
 
 ### State Management
 ```php
-$stateManager->save_state('store', new StateItem('key', $value, $consistency));
-$value = $stateManager->load_state('store', 'key');
+$stateManager->saveState('store', new StateItem('key', $value, $consistency));
+$value = $stateManager->getState('store', 'key');
 ```
 
 ## Version Requirements

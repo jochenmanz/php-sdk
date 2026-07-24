@@ -58,7 +58,7 @@ abstract class TransactionalState
     public function begin(int $parallelism = 10, null|array $metadata = null, string $prefix = ''): void
     {
         $this->transaction = new Transaction($this->client->serializer, $this->client->deserializer);
-        $this->stateManager->load_object($this, $prefix, $parallelism, $metadata ?? []);
+        $this->stateManager->loadObject($this, $prefix, $parallelism, $metadata ?? []);
 
         foreach ($this->reflectionClass->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
             $value = $property->getValue($this);
@@ -118,17 +118,17 @@ abstract class TransactionalState
     public function commit(array|null $metadata = null): void
     {
         $this->throwIfCommitted();
-        $store = self::get_description($this->reflectionClass);
+        $store = self::getDescription($this->reflectionClass);
         $operations = array_map(fn($operation) => match ($operation['operation']) {
             'upsert' => new UpsertTransactionRequest(
                 $operation['request']['key'],
                 $operation['request']['value'],
-                $this->get_etag_for_key($operation['request']['key']),
+                $this->getEtagForKey($operation['request']['key']),
                 consistency: new $store->consistency(),
             ),
             'delete' => new DeleteTransactionRequest(
                 $operation['request']['key'],
-                $this->get_etag_for_key($operation['request']['key']),
+                $this->getEtagForKey($operation['request']['key']),
                 consistency: new $store->consistency(),
             ),
         }, $this->transaction->get_transaction());
@@ -138,7 +138,7 @@ abstract class TransactionalState
         $this->transaction->is_closed = true;
     }
 
-    private function get_etag_for_key(string $key): null|string
+    private function getEtagForKey(string $key): null|string
     {
         return (new class($key, $this) extends StateManager {
             public null|string $etag = '';

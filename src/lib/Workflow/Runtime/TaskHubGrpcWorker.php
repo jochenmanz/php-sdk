@@ -29,7 +29,7 @@ class TaskHubGrpcWorker
     /** @var array<WorkItem> */
     private array $workQueue = [];
 
-    protected ?\Grpc\Channel $channel = null;
+    protected mixed $channel = null;
     protected ?TaskHubSidecarServiceClient $client = null;
     protected ?LoggerInterface $logger = null;
 
@@ -88,6 +88,19 @@ class TaskHubGrpcWorker
 
     protected function initializeClient(): void
     {
+        if (!extension_loaded('grpc')) {
+            throw new \RuntimeException(
+                'ext-grpc is required for the workflow gRPC worker. '
+                . 'Install with: pecl install grpc'
+            );
+        }
+        if (!extension_loaded('protobuf')) {
+            throw new \RuntimeException(
+                'ext-protobuf is required for the workflow gRPC worker. '
+                . 'Install with: pecl install protobuf'
+            );
+        }
+
         $this->channel = $this->createChannel();
         $this->client = new TaskHubSidecarServiceClient($this->daprHost . ':' . $this->daprPort, [
             'grpc.keepalive_time_ms' => 60000,

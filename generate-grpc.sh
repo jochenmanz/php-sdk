@@ -23,7 +23,9 @@ PROTO_DIR="${SCRIPT_DIR}/proto"
 # PSR-4: Dapr\ -> src/lib/
 # protoc creates Dapr/Workflow/Runtime/ under output dir
 # So output to src/lib/ and files land at src/lib/Dapr/Workflow/Runtime/
+# Then we move them to src/lib/Workflow/Runtime/ to match PSR-4 resolution
 OUTPUT_DIR="${SCRIPT_DIR}/src/lib"
+PSR4_TARGET="${SCRIPT_DIR}/src/lib/Workflow/Runtime"
 
 # Check dependencies
 for cmd in protoc grpc_php_plugin; do
@@ -38,8 +40,9 @@ done
 echo "Generating PHP protobuf stubs..."
 mkdir -p "${OUTPUT_DIR}"
 
-# Remove previously generated files
+# Remove previously generated files from both locations
 rm -rf "${OUTPUT_DIR}/Dapr/Workflow/Runtime" "${OUTPUT_DIR}/GPBMetadata"
+rm -rf "${PSR4_TARGET}" "${OUTPUT_DIR}/GPBMetadata"
 
 # Generate PHP protobuf message classes
 protoc \
@@ -68,5 +71,14 @@ elif [ -f "${SCRIPT_DIR}/vendor/bin/mago" ]; then
     php "${SCRIPT_DIR}/vendor/bin/mago" fmt --quiet "${OUTPUT_DIR}/Dapr/Workflow/Runtime/" "${OUTPUT_DIR}/GPBMetadata/" 2>/dev/null || true
 fi
 
+# Move generated files to correct PSR-4 location
+# protoc puts them at src/lib/Dapr/Workflow/Runtime/ but PSR-4 expects src/lib/Workflow/Runtime/
+if [ -d "${OUTPUT_DIR}/Dapr/Workflow/Runtime" ]; then
+    echo "Moving generated files to PSR-4 target..."
+    rm -rf "${PSR4_TARGET}"
+    mv "${OUTPUT_DIR}/Dapr/Workflow/Runtime" "${PSR4_TARGET}"
+    rm -rf "${OUTPUT_DIR}/Dapr"
+fi
+
 echo "Done! Generated files:"
-find "${OUTPUT_DIR}/Dapr/Workflow/Runtime" -name "*.php" -type f | sort
+find "${PSR4_TARGET}" -name "*.php" -type f | sort

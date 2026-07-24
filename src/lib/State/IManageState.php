@@ -16,26 +16,26 @@ interface IManageState
     /**
      * Save state to a state store
      *
-     * @param string $store_name The store name
+     * @param string $storeName The store name
      * @param StateItem $item
      */
-    public function save_state(string $store_name, StateItem $item): void;
+    public function saveState(string $storeName, StateItem $item): void;
 
     /**
      * Retrieve a value from the store
      *
-     * @param string $store_name The store name
+     * @param string $storeName The store name
      * @param string $key The key
-     * @param mixed $default_value The default value if not set
+     * @param mixed $defaultValue The default value if not set
      * @param array $metadata Metadata to pass on to the store
      * @param Consistency|null $consistency Whether to use strong or eventual consistency
      *
      * @return mixed The stored value
      */
-    public function load_state(
-        string $store_name,
+    public function getState(
+        string $storeName,
         string $key,
-        mixed $default_value = null,
+        mixed $defaultValue = null,
         array $metadata = [],
         null|Consistency $consistency = null,
     ): mixed;
@@ -43,11 +43,11 @@ interface IManageState
     /**
      * Delete state keys
      *
-     * @param string $store_name The store name
-     * @param array $metadata Metadata to pass on to the store
+     * @param string $storeName The store name
      * @param string[] $keys The keys to delete
+     * @param array $metadata Metadata to pass on to the store
      */
-    public function delete_keys(string $store_name, array $keys, array $metadata = []): void;
+    public function deleteKeys(string $storeName, array $keys, array $metadata = []): void;
 
     /**
      * Saves an object where each property is a key in the store.
@@ -56,7 +56,7 @@ interface IManageState
      * @param string $prefix Prefix keys with this string
      * @param array|null $metadata Metadata
      */
-    public function save_object(object $item, string $prefix = '', array|null $metadata = null): void;
+    public function saveObject(object $item, string $prefix = '', array|null $metadata = null): void;
 
     /**
      * Load keys into an object
@@ -68,5 +68,5 @@ interface IManageState
      *
      * @return void The loaded object
      */
-    public function load_object(object $into, string $prefix = '', int $parallelism = 10, array $metadata = []): void;
+    public function loadObject(object $into, string $prefix = '', int $parallelism = 10, array $metadata = []): void;
 }

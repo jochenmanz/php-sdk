@@ -136,29 +136,29 @@ $app->get(
     function (StateManager $stateManager) {
         $body = [];
         $state = new SimpleState();
-        $stateManager->save_object($state);
+        $stateManager->saveObject($state);
         $body = assert_equals($body, null, $state->data, 'state is empty');
         $body = assert_equals($body, 0, $state->counter, 'initial state is correct');
 
         $state->data = 'data';
-        $stateManager->save_object($state);
+        $stateManager->saveObject($state);
         $body = assert_equals($body, 'data', $state->data, 'saved correct state');
 
         $state = new SimpleState();
-        $stateManager->load_object($state);
+        $stateManager->loadObject($state);
         $body = assert_equals($body, 'data', $state->data, 'properly loaded saved state');
 
         $prefix = uniqid();
         $state = new SimpleState();
-        $stateManager->load_object($state, $prefix);
+        $stateManager->loadObject($state, $prefix);
         $body = assert_not_equals($body, 'data', $state->data, 'prefix should work');
 
         $random_key = uniqid();
-        $state = $stateManager->load_state('statestore', $random_key, 'hello');
+        $state = $stateManager->getState('statestore', $random_key, 'hello');
         $body = assert_equals($body, 'hello', $state->value, 'single key read with default');
 
-        $stateManager->save_state('statestore', $state);
-        $state2 = $stateManager->load_state('statestore', $random_key, 'world');
+        $stateManager->saveState('statestore', $state);
+        $state2 = $stateManager->getState('statestore', $random_key, 'world');
         $body = assert_equals($body, 'hello', $state2->value, 'single key write');
 
         return $body;
@@ -174,22 +174,22 @@ $app->get(
         };
         $body = [];
         $body = assert_equals($body, 0, $last->counter, 'initial value correct');
-        $stateManager->save_object($last);
-        $stateManager->load_object($last);
-        $stateManager->load_object($first);
+        $stateManager->saveObject($last);
+        $stateManager->loadObject($last);
+        $stateManager->loadObject($first);
         $body = assert_equals($body, 0, $last->counter, 'Starting from 0');
 
         $first->counter = 1;
         $last->counter = 2;
-        $stateManager->save_object($last);
-        $stateManager->load_object($last);
+        $stateManager->saveObject($last);
+        $stateManager->loadObject($last);
         $body = assert_equals($body, 2, $last->counter, 'last-write update succeeds');
         $body = assert_throws(
             $body,
             SaveStateFailure::class,
             "first-write update fails",
             function () use ($stateManager, $first) {
-                $stateManager->save_object($first);
+                $stateManager->saveObject($first);
             }
         );
 
@@ -201,7 +201,7 @@ $app->get(
     '/test/state/transactions',
     function (StateManager $stateManager, \DI\Container $container) {
         $reset_state = $container->make(TState::class);
-        $stateManager->save_object($reset_state);
+        $stateManager->saveObject($reset_state);
         ($transaction = $container->make(TState::class))->begin();
         $body = [];
         $body = assert_equals($body, 0, $transaction->counter, 'initial count = 0');
@@ -214,17 +214,17 @@ $app->get(
         );
 
         $committed_state = $container->make(TState::class);
-        $stateManager->load_object($committed_state);
+        $stateManager->loadObject($committed_state);
         $body = assert_equals($body, 0, $committed_state->counter, 'counter not incremented outside transaction');
 
         $transaction->increment();
-        $stateManager->load_object($committed_state);
+        $stateManager->loadObject($committed_state);
 
         $body = assert_equals($body, 2, $transaction->counter, 'counter was incremented in transaction via function');
         $body = assert_equals($body, 0, $committed_state->counter, 'counter not incremented outside transaction');
 
         $transaction->commit();
-        $stateManager->load_object($committed_state);
+        $stateManager->loadObject($committed_state);
         $body = assert_equals($body, 2, $transaction->counter, 'committed transaction can be read from');
         $body = assert_equals($body, 2, $committed_state->counter, 'counter state is stored');
         $body = assert_throws(
@@ -237,7 +237,7 @@ $app->get(
         );
 
         $store = new SimpleState();
-        $stateManager->save_object($store);
+        $stateManager->saveObject($store);
         ($one = new #[StateStore(STORE, StrongFirstWrite::class)] class($container, $container) extends TState {
         })->begin();
         ($two = new #[StateStore(STORE, StrongLastWrite::class)] class($container, $container) extends TState {

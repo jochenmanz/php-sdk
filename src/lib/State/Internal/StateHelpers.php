@@ -22,7 +22,7 @@ trait StateHelpers
      *
      * @return StateStore
      */
-    protected static function get_description(ReflectionClass $reflection): StateStore
+    protected static function getDescription(ReflectionClass $reflection): StateStore
     {
         $attributes = $reflection->getAttributes(StateStore::class);
         if (count($attributes) > 0) {

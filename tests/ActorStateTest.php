@@ -30,7 +30,7 @@ class ActorStateTest extends DaprTests
         $stack = $this->get_http_client_stack([]);
         $client = $this->get_new_client_with_http($stack->client);
         $state = $this->get_started_state('type', uniqid(), $client);
-        $state->save_state();
+        $state->saveState();
         $this->assertTrue(true); // no exception thrown
     }
 
@@ -44,7 +44,7 @@ class ActorStateTest extends DaprTests
     private function get_started_state(string $type, string $id, DaprClient $client): ActorState
     {
         $state = $this->get_state();
-        $this->begin_transaction(
+        $this->beginTransaction(
             $state,
             new ActorReference($id, $type),
             $client,
@@ -73,7 +73,7 @@ class ActorStateTest extends DaprTests
      *
      * @throws ReflectionException
      */
-    private function begin_transaction(
+    private function beginTransaction(
         ActorState $state,
         ActorReference $reference,
         DaprClient $client,
@@ -81,7 +81,7 @@ class ActorStateTest extends DaprTests
     ) {
         $reflection = new ReflectionClass($state);
         $reflection = $reflection->getParentClass();
-        $method = $reflection->getMethod('begin_transaction');
+        $method = $reflection->getMethod('beginTransaction');
         $method->invoke($state, $reference, $client, $cache);
     }
 
@@ -98,7 +98,7 @@ class ActorStateTest extends DaprTests
         $state = $this->get_started_state('actor', 'id', $client);
         $state->state = 'ok';
 
-        $state->save_state();
+        $state->saveState();
         $request = $this->get_last_request($stack);
         $this->assertRequestUri('/v1.0/actors/actor/id/state', $request);
         $this->assertRequestBody(
@@ -118,7 +118,7 @@ class ActorStateTest extends DaprTests
 
         unset($state->state);
 
-        $state->save_state();
+        $state->saveState();
         $request = $this->get_last_request($stack);
         $this->assertRequestUri('/v1.0/actors/actor/id/state', $request);
         $this->assertRequestBody(
@@ -214,7 +214,7 @@ class ActorStateTest extends DaprTests
         $this->assertRequestUri("/v1.0/actors/type/$id/state/state", $request);
         $this->assertRequestMethod('GET', $request);
 
-        $state->roll_back();
+        $state->rollBack();
 
         $this->assertFalse(isset($state->state));
         $request = $this->get_last_request($stack);

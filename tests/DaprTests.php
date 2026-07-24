@@ -3,7 +3,7 @@
 require_once __DIR__ . '/Mocks/MockedHttpClientContainer.php';
 require_once __DIR__ . '/../vendor/autoload.php';
 
-use Dapr\Client\DaprClient as NewClient;
+use Dapr\Client\DaprClient;
 use Dapr\Mocks\MockedHttpClientContainer;
 use DI\Container;
 use DI\ContainerBuilder;
@@ -85,9 +85,9 @@ abstract class DaprTests extends TestCase
         $this->assertSame($body, $request->getBody()->getContents());
     }
 
-    protected function get_new_client(): NewClient|MockObject
+    protected function get_new_client(): DaprClient|MockObject
     {
-        $client = $this->createMock(NewClient::class);
+        $client = $this->createMock(DaprClient::class);
         $client->logger = new \Psr\Log\NullLogger();
         $client->deserializer = $this->container->get(\Dapr\Deserialization\IDeserializer::class);
         $client->serializer = $this->container->get(\Dapr\Serialization\ISerializer::class);
@@ -95,7 +95,7 @@ abstract class DaprTests extends TestCase
         return $client;
     }
 
-    protected function get_new_client_with_http(\GuzzleHttp\Client|MockObject $mock): NewClient
+    protected function get_new_client_with_http(\GuzzleHttp\Client|MockObject $mock): DaprClient
     {
         $reflection = new ReflectionClass(\Dapr\Client\DaprHttpClient::class);
         $property = $reflection->getProperty('httpClient');

@@ -48,7 +48,7 @@ class StateTest extends DaprTests
         $client = $this->get_new_client_with_http($stack->client);
         $state = $this->container->get(TestState::class);
         $state_manager = new StateManager($client);
-        $state_manager->load_object($state, metadata: ['test' => 'meta']);
+        $state_manager->loadObject($state, metadata: ['test' => 'meta']);
         $this->assertSame('initial', $state->with_initial);
 
         $request = $stack->history[0]['request'];
@@ -66,7 +66,7 @@ class StateTest extends DaprTests
         $this->assertRequestQueryString('metadata.test=meta', $request);
 
         $state = $this->container->get(TestState::class);
-        $state_manager->load_object($state, 'ok_');
+        $state_manager->loadObject($state, 'ok_');
         $this->assertSame('hello world', $state->with_initial);
 
         $request = $stack->history[1]['request'];
@@ -97,7 +97,7 @@ class StateTest extends DaprTests
         );
         $client = $this->get_new_client_with_http($stack->client);
         $state_manager = new StateManager($client);
-        $data = $state_manager->load_state('store', 'a-key', default_value: 1, metadata: ['test' => 'meta']);
+        $data = $state_manager->getState('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta']);
         $this->assertEquals(
             new StateItem('a-key', 'data', new StrongLastWrite(), 'abc', ['test' => 'meta']),
             $data
@@ -110,7 +110,7 @@ class StateTest extends DaprTests
 
         $this->assertEquals(
             new StateItem('a-key', 1, new StrongLastWrite(), null, ['test' => 'meta']),
-            $state_manager->load_state('store', 'a-key', default_value: 1, metadata: ['test' => 'meta'])
+            $state_manager->getState('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta'])
         );
         $request = $stack->history[1]['request'];
         $this->assertRequestQueryString('metadata.test=meta', $request);
@@ -142,7 +142,7 @@ class StateTest extends DaprTests
         $client = $this->get_new_client_with_http($stack->client);
         $state_manager = new StateManager($client);
 
-        $state_manager->load_object($state);
+        $state_manager->loadObject($state);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestBody(
@@ -156,7 +156,7 @@ class StateTest extends DaprTests
         );
         $this->assertRequestUri('/v1.0/state/store/bulk', $request);
 
-        $state_manager->save_object($state);
+        $state_manager->saveObject($state);
         $request = $stack->history[1]['request'];
         $this->assertRequestUri('/v1.0/state/store', $request);
         $this->assertRequestBody(
@@ -198,7 +198,7 @@ class StateTest extends DaprTests
         );
         $client = $this->get_new_client_with_http($stack->client);
         $state_manager = new StateManager($client);
-        $state_manager->save_state(
+        $state_manager->saveState(
             'store',
             new StateItem('a-key', 'a-value', new StrongLastWrite(), '123', ['ok' => 'test'])
         );
@@ -239,7 +239,7 @@ class StateTest extends DaprTests
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('Tried to load state without a Dapr\State\Attributes\StateStore attribute');
 
-        $state_manager->load_object($state);
+        $state_manager->loadObject($state);
     }
 
     /**
@@ -264,7 +264,7 @@ class StateTest extends DaprTests
         );
         $client = $this->get_new_client_with_http($stack->client);
         $state_manager = new StateManager($client);
-        $state_manager->load_object($state, parallelism: 12);
+        $state_manager->loadObject($state, parallelism: 12);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestBody(
@@ -288,7 +288,7 @@ class StateTest extends DaprTests
         );
         $client = $this->get_new_client_with_http($stack->client);
         $state_manager = new StateManager($client);
-        $state_manager->delete_keys('store', ['key1']);
+        $state_manager->deleteKeys('store', ['key1']);
         $request = $stack->history[0]['request'];
         $this->assertRequestUri('/v1.0/state/store/key1', $request);
         $this->assertRequestMethod('DELETE', $request);
@@ -311,7 +311,7 @@ class StateTest extends DaprTests
         $state_manager = new StateManager($client);
 
         $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
-        $state_manager->load_object($state);
+        $state_manager->loadObject($state);
 
         $this->assertSame(42, $state->count);
         $this->assertIsInt($state->count);
@@ -334,7 +334,7 @@ class StateTest extends DaprTests
         $state_manager = new StateManager($client);
 
         $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
-        $state_manager->load_object($state);
+        $state_manager->loadObject($state);
 
         $this->assertTrue($state->flag);
         $this->assertIsBool($state->flag);
@@ -357,7 +357,7 @@ class StateTest extends DaprTests
         $state_manager = new StateManager($client);
 
         $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
-        $state_manager->load_object($state);
+        $state_manager->loadObject($state);
 
         $this->assertSame([1, 2, 'three'], $state->items);
         $this->assertIsArray($state->items);
@@ -380,7 +380,7 @@ class StateTest extends DaprTests
         $state_manager = new StateManager($client);
 
         $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
-        $state_manager->load_object($state);
+        $state_manager->loadObject($state);
 
         $this->assertInstanceOf(\Fixtures\TestObj::class, $state->obj);
         $this->assertSame('bar', $state->obj->foo);
@@ -406,7 +406,7 @@ class StateTest extends DaprTests
         $state_manager = new StateManager($client);
 
         $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
-        $state_manager->load_object($state);
+        $state_manager->loadObject($state);
 
         $this->assertSame(99, $state->count);
         $this->assertIsInt($state->count);

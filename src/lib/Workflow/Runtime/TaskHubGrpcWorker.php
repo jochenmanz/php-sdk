@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+use Dapr\Workflow\Runtime\ContinueAsNewException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -236,7 +237,12 @@ class TaskHubGrpcWorker
             $orchestrator = $registry->getOrchestrator($orchestratorName);
             $executor = new OrchestrationExecutor($instanceId);
             $input = $this->extractInput($pastEvents, $newEvents);
-            $result = $executor->execute($orchestrator, $input, $pastEvents, $newEvents);
+            try {
+                $result = $executor->execute($orchestrator, $input, $pastEvents, $newEvents);
+            } catch (ContinueAsNewException $e) {
+                $this->handleContinueAsNew($instanceId, $completionToken, $e);
+                return;
+            }
 
             $this->completeOrchestratorTask($instanceId, $completionToken, $result);
         } catch (\Throwable $e) {
@@ -309,9 +315,9 @@ class TaskHubGrpcWorker
         $response->setCompletionToken($completionToken);
 
         if ($result !== null) {
-            foreach ($result->actions as $index => $action) {
+            foreach ($result->actions as $taskId => $action) {
                 $protoAction = new OrchestratorAction();
-                $protoAction->setId($action['taskId'] ?? $index);
+                $protoAction->setId($taskId);
 
                 match ($action['type']) {
                     'scheduleTask' => $protoAction->setScheduleTask(
@@ -364,6 +370,31 @@ class TaskHubGrpcWorker
         $call->wait();
 
         $this->logger->debug('Orchestrator task completed', ['instanceId' => $instanceId]);
+    }
+
+    private function handleContinueAsNew(string $instanceId, string $completionToken, ContinueAsNewException $e): void
+    {
+        $this->logger->info('Workflow continuing as new instance', [
+            'instanceId' => $instanceId,
+        ]);
+
+        $response = new OrchestratorResponse();
+        $response->setInstanceId($instanceId);
+        $response->setCompletionToken($completionToken);
+
+        $protoAction = new OrchestratorAction();
+        $protoAction->setId(0);
+        $protoAction->setCompleteOrchestration(
+            (new CompleteOrchestrationAction())
+                ->setOrchestrationStatus(OrchestrationStatus::ORCHESTRATION_STATUS_CONTINUED_AS_NEW)
+                ->setResult($this->encodeJsonValue($e->newInput)),
+        );
+        $response->getActions()->append($protoAction);
+
+        $call = $this->client->CompleteOrchestratorTask($response);
+        $call->wait();
+
+        $this->logger->debug('ContinueAsNew completed', ['instanceId' => $instanceId]);
     }
 
     private function completeActivityTask(

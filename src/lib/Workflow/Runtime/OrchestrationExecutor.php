@@ -10,17 +10,31 @@ namespace Dapr\Workflow\Runtime;
  * This class manages the execution of workflow orchestrators by replaying
  * history events and processing new events. It uses PHP generators for
  * pausable execution.
+ *
+ * Replay model: On each invocation, the orchestrator function is re-executed
+ * from the start. Completed tasks are immediately resolved from history,
+ * allowing the generator to advance past them. Pending tasks cause the
+ * generator to pause, and execution stops.
  */
 class OrchestrationExecutor
 {
     /** @var array<int, Task> Pending tasks (keyed by task ID) */
     private array $pendingTasks = [];
 
-    /** @var array<int, array{type: string, name: string, input: mixed}> Pending actions */
+    /** @var array<int, array{type: string, taskId: int, name?: string, input?: mixed, fireAt?: string}> Pending actions keyed by task ID */
     private array $pendingActions = [];
 
     /** @var array<string, Task> Pending events (keyed by event name) */
     private array $pendingEvents = [];
+
+    /** @var array<int, mixed> Completed task results (keyed by task ID) */
+    private array $completedTaskResults = [];
+
+    /** @var array<int, array{errorType: string, errorMessage: string}> Completed task failures (keyed by task ID) */
+    private array $completedTaskFailures = [];
+
+    /** @var array<string, mixed> Completed event results (keyed by event name) */
+    private array $completedEventResults = [];
 
     private mixed $customStatus = null;
     private bool $isReplaying = false;
@@ -45,157 +59,138 @@ class OrchestrationExecutor
         array $pastEvents = [],
         array $newEvents = [],
     ): OrchestrationResult {
-        $context = new WorkflowContext($this->instanceId);
-
-        // Replay past events
+        // Phase 1: Replay past events to rebuild completed task state
         $this->isReplaying = true;
         foreach ($pastEvents as $event) {
-            $this->processEvent($context, $event, $orchestrator, $input);
+            $this->replayEvent($event);
         }
-
-        // Process new events
         $this->isReplaying = false;
+
+        // Phase 2: Process new events to update completed task state
         foreach ($newEvents as $event) {
-            $this->processEvent($context, $event, $orchestrator, $input);
+            $this->replayEvent($event);
         }
 
-        // Collect actions
-        $actions = array_values($this->pendingActions);
+        // Phase 3: Re-execute the orchestrator with all known completed state.
+        // Reset task counter so the generator produces deterministic task IDs.
+        $this->nextTaskId = 1;
+        $this->pendingTasks = [];
+        $this->pendingEvents = [];
+        $this->pendingActions = [];
+        $context = new WorkflowContext($this->instanceId, $this);
+        $this->executeOrchestrator($context, $orchestrator, $input);
 
         return new OrchestrationResult(
-            actions: $actions,
+            actions: $this->pendingActions,
             customStatus: $this->customStatus,
         );
     }
 
     /**
-     * Process a history event.
+     * Replay a history event to rebuild state without executing the orchestrator.
      */
-    private function processEvent(WorkflowContext $context, array $event, callable $orchestrator, mixed $input): void
+    private function replayEvent(array $event): void
     {
         $eventType = $event['type'] ?? '';
 
         switch ($eventType) {
             case 'executionStarted':
-                // New orchestration started
-                $this->executeOrchestrator($context, $orchestrator, $input);
                 break;
 
             case 'taskScheduled':
-                // Activity scheduled (confirms scheduling)
                 $taskId = $event['taskId'];
-                $name = $event['name'];
-                $this->pendingActions[$taskId] = [
-                    'type' => 'scheduleTask',
-                    'name' => $name,
-                    'input' => $event['input'] ?? null,
-                ];
+                $this->completedTaskResults[$taskId] = null;
                 break;
 
             case 'taskCompleted':
-                // Activity completed
                 $taskId = $event['taskId'];
-                $result = $event['result'];
-                if (isset($this->pendingTasks[$taskId])) {
-                    $this->pendingTasks[$taskId]->complete($result);
-                    $this->resumeGenerator($context, $orchestrator, $input);
-                }
+                $this->completedTaskResults[$taskId] = $event['result'];
+                $this->nextTaskId = max($this->nextTaskId, $taskId + 1);
                 break;
 
             case 'taskFailed':
-                // Activity failed
                 $taskId = $event['taskId'];
                 $failureDetails = $event['failureDetails'] ?? [];
-                if (isset($this->pendingTasks[$taskId])) {
-                    $this->pendingTasks[$taskId]->fail(
-                        $failureDetails['errorType'] ?? 'ActivityFailed',
-                        $failureDetails['errorMessage'] ?? 'Activity failed',
-                    );
-                    $this->resumeGenerator($context, $orchestrator, $input);
-                }
+                $this->completedTaskFailures[$taskId] = [
+                    'errorType' => $failureDetails['errorType'] ?? 'ActivityFailed',
+                    'errorMessage' => $failureDetails['errorMessage'] ?? 'Activity failed',
+                ];
+                $this->nextTaskId = max($this->nextTaskId, $taskId + 1);
                 break;
 
             case 'timerCreated':
-                // Timer created
                 $taskId = $event['taskId'];
-                $fireAt = $event['fireAt'];
-                $this->pendingActions[$taskId] = [
-                    'type' => 'createTimer',
-                    'fireAt' => $fireAt,
-                ];
+                $this->completedTaskResults[$taskId] = null;
+                $this->nextTaskId = max($this->nextTaskId, $taskId + 1);
                 break;
 
             case 'timerFired':
-                // Timer fired
                 $taskId = $event['taskId'];
-                if (isset($this->pendingTasks[$taskId])) {
-                    $this->pendingTasks[$taskId]->complete(null);
-                    $this->resumeGenerator($context, $orchestrator, $input);
-                }
+                $this->completedTaskResults[$taskId] = null;
+                $this->nextTaskId = max($this->nextTaskId, $taskId + 1);
                 break;
 
             case 'eventRaised':
-                // External event received
                 $eventName = $event['eventName'];
-                $eventData = $event['data'] ?? null;
-                if (isset($this->pendingEvents[$eventName])) {
-                    $this->pendingEvents[$eventName]->complete($eventData);
-                    $this->resumeGenerator($context, $orchestrator, $input);
-                }
+                $this->completedEventResults[$eventName] = $event['data'] ?? null;
                 break;
 
             case 'executionCompleted':
-                // Orchestration completed
-                break;
-
             case 'executionTerminated':
-                // Orchestration terminated
-                break;
-
             case 'executionSuspended':
-                // Orchestration suspended
-                break;
-
             case 'executionResumed':
-                // Orchestration resumed
                 break;
         }
     }
 
     /**
-     * Execute the orchestrator generator.
+     * Execute the orchestrator generator, resolving completed tasks inline.
      */
     private function executeOrchestrator(WorkflowContext $context, callable $orchestrator, mixed $input): void
     {
         $generator = $orchestrator($context, $input);
 
-        if ($generator instanceof \Generator) {
-            $this->resumeGenerator($context, $orchestrator, $input);
+        if (!$generator instanceof \Generator) {
+            return;
         }
+
+        $this->drainGenerator($generator);
     }
 
     /**
-     * Resume the generator to process pending tasks.
+     * Advance a generator, resolving completed tasks and stopping at pending ones.
      */
-    private function resumeGenerator(WorkflowContext $context, callable $orchestrator, mixed $input): void
+    private function drainGenerator(\Generator $generator): void
     {
-        // This is simplified - in a real implementation, you'd need to
-        // maintain generator state across replays
-        $generator = $orchestrator($context, $input);
-
-        if ($generator instanceof \Generator) {
-            foreach ($generator as $key => $task) {
-                if ($task instanceof Task && $task->isCompleted()) {
-                    $generator->send($task->getResult());
-                } elseif ($task instanceof Task && $task->isFailed()) {
-                    $generator->throw(
-                        new \RuntimeException($task->getFailureType() . ': ' . $task->getFailureMessage()),
-                    );
-                } else {
-                    // Task is still pending, stop execution
-                    break;
-                }
+        foreach ($generator as $key => $task) {
+            if (!($task instanceof Task)) {
+                continue;
             }
+
+            $taskId = $task->taskId;
+
+            // Check if this task was completed during replay
+            if (isset($this->completedTaskFailures[$taskId])) {
+                $failure = $this->completedTaskFailures[$taskId];
+                $generator->throw(
+                    new \RuntimeException($failure['errorType'] . ': ' . $failure['errorMessage']),
+                );
+                continue;
+            }
+
+            if (array_key_exists($taskId, $this->completedTaskResults)) {
+                $generator->send($this->completedTaskResults[$taskId]);
+                continue;
+            }
+
+            // Check if this task was completed via an event
+            if ($task->type === 'event' && isset($this->completedEventResults[$task->name])) {
+                $generator->send($this->completedEventResults[$task->name]);
+                continue;
+            }
+
+            // Task is still pending - stop execution
+            break;
         }
     }
 
@@ -213,11 +208,16 @@ class OrchestrationExecutor
         );
 
         $this->pendingTasks[$taskId] = $task;
-        $this->pendingActions[$taskId] = [
-            'type' => 'scheduleTask',
-            'name' => $name,
-            'input' => $input,
-        ];
+
+        // Only add to pending actions if this task is not already completed
+        if (!isset($this->completedTaskResults[$taskId]) && !isset($this->completedTaskFailures[$taskId])) {
+            $this->pendingActions[$taskId] = [
+                'type' => 'scheduleTask',
+                'taskId' => $taskId,
+                'name' => $name,
+                'input' => $input,
+            ];
+        }
 
         return $task;
     }
@@ -237,10 +237,15 @@ class OrchestrationExecutor
         );
 
         $this->pendingTasks[$taskId] = $task;
-        $this->pendingActions[$taskId] = [
-            'type' => 'createTimer',
-            'fireAt' => $fireAt,
-        ];
+
+        // Only add to pending actions if this timer is not already completed
+        if (!isset($this->completedTaskResults[$taskId]) && !isset($this->completedTaskFailures[$taskId])) {
+            $this->pendingActions[$taskId] = [
+                'type' => 'createTimer',
+                'taskId' => $taskId,
+                'fireAt' => $fireAt,
+            ];
+        }
 
         return $task;
     }
@@ -288,7 +293,7 @@ class OrchestrationExecutor
     /**
      * Get pending actions.
      *
-     * @return array<int, array{type: string, name: string, input: mixed}>
+     * @return array<int, array{type: string, taskId: int, ...}>
      */
     public function getPendingActions(): array
     {
@@ -366,7 +371,7 @@ class Task
 class OrchestrationResult
 {
     public function __construct(
-        /** @var array<int, array{type: string, name: string, input: mixed}> */
+        /** @var array<int, array{type: string, taskId: int, ...}> */
         public readonly array $actions = [],
         public readonly mixed $customStatus = null,
     ) {}

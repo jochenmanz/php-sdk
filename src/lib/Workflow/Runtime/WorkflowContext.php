@@ -12,13 +12,10 @@ namespace Dapr\Workflow\Runtime;
  */
 class WorkflowContext
 {
-    private OrchestrationExecutor $executor;
-
     public function __construct(
         private readonly string $instanceId,
-    ) {
-        $this->executor = new OrchestrationExecutor($instanceId);
-    }
+        private readonly OrchestrationExecutor $executor,
+    ) {}
 
     /**
      * Get the workflow instance ID.
@@ -105,6 +102,6 @@ class ContinueAsNewException extends \RuntimeException
     public function __construct(
         public readonly mixed $newInput,
     ) {
-        parent::__workflow('Workflow continuing as new instance');
+        parent::__construct('Workflow continuing as new instance');
     }
 }

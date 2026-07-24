@@ -158,21 +158,24 @@ class Registry
     private function getFunctionName(callable $fn): string
     {
         if (is_array($fn)) {
-            return is_string($fn[0]) ? $fn[0] : $fn[0]::class . '::' . $fn[1];
+            $class = is_string($fn[0]) ? $fn[0] : $fn[0]::class;
+            return $class . '.' . $fn[1];
         }
 
         if ($fn instanceof \Closure) {
-            // Use reflection to get parameter name hint
             $reflection = new \ReflectionFunction($fn);
             $params = $reflection->getParameters();
             if ($params !== [] && $params[0]->hasType()) {
                 $type = $params[0]->getType();
                 if ($type instanceof \ReflectionNamedType) {
-                    return $type->getName();
+                    return $type->getShortName();
                 }
             }
+            $file = $reflection->getFileName();
+            $line = $reflection->getStartLine();
             throw new \RuntimeException(
-                'Cannot determine name for anonymous function. Use addNamedOrchestrator/addNamedActivity instead.',
+                "Cannot determine name for anonymous function at {$file}:{$line}. "
+                . 'Use addNamedOrchestrator/addNamedActivity instead.',
             );
         }
 

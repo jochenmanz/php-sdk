@@ -347,7 +347,7 @@ class App implements MiddlewareInterface
      */
     public function run(callable $callback, array $parameters = []): mixed
     {
-        $request = $this->container->get(RequestInterface::class) ?? ServerRequest::fromGlobals();
+        $request = $this->container->get(RequestInterface::class);
         $resolvers = [
             $this->container->get(InvokerParameterResolver::class),
             new AssociativeArrayResolver(),

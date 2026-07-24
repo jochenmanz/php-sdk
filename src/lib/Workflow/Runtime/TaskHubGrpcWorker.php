@@ -485,6 +485,9 @@ class TaskHubGrpcWorker
         if ($event->hasOrchestrationInstance()) {
             $data['instanceId'] = $event->getOrchestrationInstance()->getInstanceId();
         }
+        if ($event->hasScheduledStartTimestamp()) {
+            $data['scheduledTime'] = (new \DateTimeImmutable('@' . $event->getScheduledStartTimestamp()->getSeconds()))->format('c');
+        }
         return $data;
     }
 

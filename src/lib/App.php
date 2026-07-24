@@ -45,7 +45,6 @@ use Psr\Http\Message\StreamInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
-use Psr\Log\LogLevel;
 use Throwable;
 
 /**
@@ -87,7 +86,6 @@ class App implements MiddlewareInterface
      * @throws DependencyException
      * @throws NotFoundException
      * @throws Exception
-     * @codeCoverageIgnore Not testable
      */
     public static function create(ContainerInterface|null $container = null, callable|null $configure = null): App
     {
@@ -99,39 +97,8 @@ class App implements MiddlewareInterface
             }
             $container = $builder->build();
         }
-        $app = $container->get(App::class);
-        $errorLevel = match ($container->get('dapr.log.level')) {
-            LogLevel::DEBUG, LogLevel::INFO, LogLevel::NOTICE => E_ALL,
-            LogLevel::WARNING => E_ALL ^ E_NOTICE ^ E_USER_NOTICE,
-            default => E_ERROR | E_USER_ERROR,
-        };
 
-        error_reporting($errorLevel);
-        // @mago-expect lint:no-ini-set
-        ini_set('display_errors', 0);
-        set_error_handler(function ($errNo, $errStr, $errFile, $errLine) use ($app) {
-            $response = $app
-                ->psr17Factory
-                ->createResponse(500)
-                ->withBody($app->serializeAsStream([
-                    'errorCode' => 'Exception',
-                    'message' =>
-                        match (true) {
-                            (bool) (E_WARNING & $errNo) => 'WARNING',
-                            (bool) (E_NOTICE & $errNo) => 'NOTICE',
-                            (bool) (E_ERROR & $errNo) => 'ERROR',
-                            default => 'OTHER',
-                        }
-                        . ': '
-                        . $errStr,
-                    'file' => $errFile,
-                    'line' => $errLine,
-                ]));
-            $app->emitter->emit($app->applyResponseMiddleware($response));
-            die();
-        }, $errorLevel);
-
-        return $app;
+        return $container->get(App::class);
     }
 
     /**

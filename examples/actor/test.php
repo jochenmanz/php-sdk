@@ -10,7 +10,7 @@ $urls = [
 $failed = false;
 
 for ($i = 0; $i < 5; $i++) {
-	$logs = `GIT_SHA=t docker compose logs actor-daprd`;
+	$logs = shell_exec('GIT_SHA=t docker compose logs actor-daprd') ?? '';
 	if (str_contains($logs, 'placement tables updated, version: 1')) {
 		echo "Running Tests!\n";
 		break;
@@ -21,7 +21,8 @@ for ($i = 0; $i < 5; $i++) {
 
 foreach ($urls as $url => $expected) {
 	echo "Calling $url: ";
-	$result = json_decode(`curl -s $url`, true);
+	$response = shell_exec("curl -s '$url'") ?? '';
+	$result = json_decode($response, true);
 	if ($result === $expected) {
 		echo "PASS\n";
 	} else {

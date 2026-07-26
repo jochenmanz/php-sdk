@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Client;
 
 use Dapr\exceptions\DaprException;
@@ -34,10 +33,10 @@ trait PromiseHandlingTrait
                 /**
                  * @return never
                  */
-                fn(\Throwable $exception) => match ($exception::class) {
+                fn(\Throwable $exception): never => match ($exception::class) {
                     ServerException::class, ClientException::class => throw new DaprException(
                         $exception->getResponse()->getBody()->getContents(),
-                        $exception->getCode(),
+                        $exception->getResponse()->getStatusCode(),
                         $exception,
                     ),
                     default => throw $exception,

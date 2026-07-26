@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\State;
 
 use Dapr\Client\DaprClient;
-use Dapr\consistency\Consistency;
+use Dapr\Consistency\Consistency;
+use Dapr\Deserialization\IDeserializer;
 use Dapr\State\Internal\StateHelpers;
 
 /**
@@ -17,10 +17,11 @@ class StateManager implements IManageState
 {
     use StateHelpers;
 
-    protected static \WeakMap $objMap;
+    private static \WeakMap $objMap;
 
     public function __construct(
-        protected DaprClient $client,
+        private DaprClient $client,
+        private IDeserializer $deserializer,
     ) {
         self::$objMap ??= new \WeakMap();
     }
@@ -78,7 +79,7 @@ class StateManager implements IManageState
         foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
             $key = $property->getName();
             $items[] = new StateItem(
-                "$prefix$key",
+                "{$prefix}{$key}",
                 $property->getValue($item),
                 new $store->consistency(),
                 $keys[$key] !== null ? (string) $keys[$key] : null,
@@ -104,14 +105,14 @@ class StateManager implements IManageState
         $etags = [];
         $results = $this->client->getBulkState(
             $store->name,
-            array_map(fn($key) => $prefix . $key, array_column($properties, 'name')),
+            array_map(fn(string $key): string => $prefix . $key, array_column($properties, 'name')),
             $parallelism,
             $metadata,
         );
         foreach ($results as $key => $item) {
             $etags[$key] = $item['etag'];
             $property = str_replace($prefix, '', $key);
-            $value = $this->client->deserializer->detectFromProperty(
+            $value = $this->deserializer->detectFromProperty(
                 $reflection->getProperty($property),
                 $item['value'],
             );

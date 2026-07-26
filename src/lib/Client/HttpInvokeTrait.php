@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Client;
 
 use Dapr\Deserialization\IDeserializer;
@@ -20,8 +19,8 @@ trait HttpInvokeTrait
 {
     use PromiseHandlingTrait;
 
-    public IDeserializer $deserializer;
-    public ISerializer $serializer;
+    protected IDeserializer $deserializer;
+    protected ISerializer $serializer;
     protected Client $httpClient;
 
     /**
@@ -51,6 +50,7 @@ trait HttpInvokeTrait
         array $metadata = [],
     ): PromiseInterface {
         $options = [];
+        // @mago-expect lint:no-boolean-literal-comparison — sentinel value pattern
         if ($data !== null && $data !== '' && $data !== false) {
             $options['body'] = $this->serializer->asJson($data);
         }
@@ -60,7 +60,7 @@ trait HttpInvokeTrait
         $methodName = str_replace('%2F', '/', $methodName);
         return $this->handlePromise($this->httpClient->requestAsync(
             $httpMethod,
-            "/v1.0/invoke/$appId/method/$methodName",
+            "/v1.0/invoke/{$appId}/method/{$methodName}",
             $options,
         ));
     }

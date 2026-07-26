@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\PubSub;
 
 use Dapr\Serialization\ISerializer;

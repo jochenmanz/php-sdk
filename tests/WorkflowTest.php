@@ -223,7 +223,7 @@ class WorkflowTest extends DaprTests
 
     public function testWorkerRetriesAfterFirstFailure()
     {
-        $worker = new \Dapr\Workflow\Runtime\TestableTaskHubGrpcWorker(
+        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker(
             logger: new \Psr\Log\NullLogger()
         );
         $worker->setHelloFailCount(1);
@@ -237,7 +237,7 @@ class WorkflowTest extends DaprTests
 
     public function testWorkerRetriesMultipleFailures()
     {
-        $worker = new \Dapr\Workflow\Runtime\TestableTaskHubGrpcWorker(
+        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker(
             logger: new \Psr\Log\NullLogger()
         );
         $worker->setHelloFailCount(3);
@@ -251,7 +251,7 @@ class WorkflowTest extends DaprTests
 
     public function testWorkerThrowsAfterMaxRetries()
     {
-        $worker = new \Dapr\Workflow\Runtime\TestableTaskHubGrpcWorker(
+        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker(
             logger: new \Psr\Log\NullLogger()
         );
         $worker->setHelloFailCount(5);

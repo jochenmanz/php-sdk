@@ -2,12 +2,11 @@
 
 declare(strict_types=1);
 
-
-namespace Dapr\consistency;
+namespace Dapr\Consistency;
 
 /**
  * Class StrongLastWrite
- * @package Dapr\consistency
+ * @package Dapr\Consistency
  * @codeCoverageIgnore Trivial
  */
 class StrongLastWrite extends Consistency

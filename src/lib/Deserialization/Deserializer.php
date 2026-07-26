@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Deserialization;
 
 use Dapr\Deserialization\Attributes\ArrayOf;
@@ -28,11 +27,14 @@ use ReflectionType;
  *
  * @package Dapr\Deserialization
  */
+// @mago-expect lint:cyclomatic-complexity — core deserialization logic
+// @mago-expect lint:kan-defect — complex deserialization dispatch
+// @mago-expect lint:too-many-methods — one method per deserializable type
 class Deserializer implements IDeserializer
 {
     public function __construct(
-        protected DeserializationConfig $config,
-        protected LoggerInterface $logger,
+        private DeserializationConfig $config,
+        private LoggerInterface $logger,
     ) {}
 
     /**
@@ -91,7 +93,7 @@ class Deserializer implements IDeserializer
     #[\Override]
     public function fromArrayOf(string $as, array $array): array
     {
-        return array_map(fn($item) => $this->fromValue($as, $item), $array);
+        return array_map(fn(mixed $item): mixed => $this->fromValue($as, $item), $array);
     }
 
     /**
@@ -151,15 +153,7 @@ class Deserializer implements IDeserializer
 
     private function getDeserializer(string $type): IDeserialize|null
     {
-        return (new class($this->config, $type) extends DeserializationConfig {
-            public IDeserialize|null $deserializer;
-
-            #[Pure]
-            public function __construct(DeserializationConfig $config, $type)
-            {
-                $this->deserializer = $config->deserializers[$type] ?? null;
-            }
-        })->deserializer;
+        return $this->config->deserializers[$type] ?? null;
     }
 
     /**

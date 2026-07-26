@@ -50,6 +50,9 @@ use Throwable;
  * Class App
  * @package Dapr
  */
+// @mago-expect lint:cyclomatic-complexity — Slim-style app facade; refactor incrementally
+// @mago-expect lint:kan-defect — follows from cyclomatic complexity
+// @mago-expect lint:too-many-methods — one class wraps all route registration and request handling
 class App implements MiddlewareInterface
 {
     private bool $routesRegistered = false;
@@ -67,14 +70,15 @@ class App implements MiddlewareInterface
      * @param RouteCollector $routeCollector
      * @param HttpMiddlewareConfiguration $middleware
      */
+    // @mago-expect lint:excessive-parameter-list — DI wiring constructor
     public function __construct(
-        protected ContainerInterface $container,
-        protected FactoryInterface $factory,
-        protected ISerializer $serializer,
-        protected HttpFactory $psr17Factory,
-        protected LoggerInterface $logger,
-        protected RouteCollector $routeCollector,
-        protected HttpMiddlewareConfiguration $middleware,
+        private ContainerInterface $container,
+        private FactoryInterface $factory,
+        private ISerializer $serializer,
+        private HttpFactory $psr17Factory,
+        private LoggerInterface $logger,
+        private RouteCollector $routeCollector,
+        private HttpMiddlewareConfiguration $middleware,
     ) {}
 
     /**
@@ -211,13 +215,15 @@ class App implements MiddlewareInterface
             string $actorType,
             string $actorId,
             ActorRuntime $runtime,
-        ) {
+        ): void {
             $runtime->resolveActor(
                 new ActorReference($actorId, $actorType),
+                // @mago-expect lint:return-type — PHP arrow functions cannot declare void
                 fn(IActor $actor) => $runtime->deactivateActor($actor, $actorType),
             );
         });
         // allow calling an actor
+        // @mago-expect lint:excessive-parameter-list — Slim route handler DI
         $app->put('/actors/{actorType}/{actorId}/method/{methodName}[/{reminderName}]', function (
             RequestInterface $request,
             ResponseInterface $response,
@@ -226,44 +232,47 @@ class App implements MiddlewareInterface
             string $methodName,
             null|string $reminderName,
             ActorRuntime $runtime,
-        ) {
+        ): ResponseInterface {
             $arg = json_decode($request->getBody()->getContents(), true);
             if ($methodName === 'remind') {
                 $runtime->resolveActor(
                     new ActorReference($actorId, $actorType),
+                    // @mago-expect lint:return-type — PHP arrow functions cannot declare void
                     fn(IActor $actor) => $actor->remind($reminderName, Reminder::fromApi($reminderName, $arg)),
                 );
-            } elseif ($methodName === 'timer') {
+
+                return $response;
+            }
+
+            if ($methodName === 'timer') {
                 return $runtime->resolveActor(
                     new ActorReference($actorId, $actorType),
-                    fn(IActor $actor) => $response->withBody($this->serializeAsStream($runtime->doMethod(
+                    fn(IActor $actor): ResponseInterface => $response->withBody($this->serializeAsStream($runtime->doMethod(
                         $actor,
                         $arg['callback'],
                         $arg['data'],
                     ))),
                 );
-            } else {
-                return $runtime->resolveActor(
-                    new ActorReference($actorId, $actorType),
-                    fn(IActor $actor) => $response->withBody($this->serializeAsStream($runtime->doMethod(
-                        $actor,
-                        $methodName,
-                        $arg,
-                    ))),
-                );
             }
 
-            return $response;
+            return $runtime->resolveActor(
+                new ActorReference($actorId, $actorType),
+                fn(IActor $actor): ResponseInterface => $response->withBody($this->serializeAsStream($runtime->doMethod(
+                    $actor,
+                    $methodName,
+                    $arg,
+                ))),
+            );
         });
         // handle configuration
-        $app->get('/dapr/config', fn(ActorConfig $config) => $config);
-        $app->get('/healthz', fn(HealthCheck $check, ResponseInterface $response) => $response->withStatus(
+        $app->get('/dapr/config', fn(ActorConfig $config): ActorConfig => $config);
+        $app->get('/healthz', fn(HealthCheck $check, ResponseInterface $response): ResponseInterface => $response->withStatus(
             $check->doHealthCheck() ? 200 : 500,
         ));
         /**
          * Publish/Subscribe
          */
-        $app->get('/dapr/subscribe', fn(Subscriptions $subscriptions) => $subscriptions);
+        $app->get('/dapr/subscribe', fn(Subscriptions $subscriptions): Subscriptions => $subscriptions);
     }
 
     /**
@@ -398,27 +407,27 @@ class App implements MiddlewareInterface
         return $invoker->call($callback, $parameters);
     }
 
-    protected function applyRequestMiddleware(RequestInterface $request): RequestInterface
+    private function applyRequestMiddleware(RequestInterface $request): RequestInterface
     {
         foreach ($this->middleware->requestMiddleware as $middleware) {
-            if ($middleware instanceof IRequestMiddleware) {
-                $request = $middleware->request($request);
-            } else {
+            if (!$middleware instanceof IRequestMiddleware) {
                 throw new \LogicException('Request middleware must implement \Dapr\Middleware\IRequestMiddleware');
             }
+
+            $request = $middleware->request($request);
         }
 
         return $request;
     }
 
-    protected function applyResponseMiddleware(ResponseInterface $response): ResponseInterface
+    private function applyResponseMiddleware(ResponseInterface $response): ResponseInterface
     {
         foreach ($this->middleware->responseMiddleware as $middleware) {
-            if ($middleware instanceof IResponseMiddleware) {
-                $response = $middleware->response($response);
-            } else {
+            if (!$middleware instanceof IResponseMiddleware) {
                 throw new \LogicException('Response middleware must implement \Dapr\Middleware\IResponseMiddleware');
             }
+
+            $response = $middleware->response($response);
         }
 
         return $response;

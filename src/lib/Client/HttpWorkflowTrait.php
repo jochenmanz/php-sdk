@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Client;
 
 use Dapr\Deserialization\IDeserializer;
@@ -17,12 +16,13 @@ use Psr\Http\Message\ResponseInterface;
  * Trait HttpWorkflowTrait
  * @package Dapr\Client
  */
+// @mago-expect lint:too-many-methods — one trait per Dapr workflow API surface
 trait HttpWorkflowTrait
 {
     use PromiseHandlingTrait;
 
-    public ISerializer $serializer;
-    public IDeserializer $deserializer;
+    protected ISerializer $serializer;
+    protected IDeserializer $deserializer;
     protected Client $httpClient;
 
     /**

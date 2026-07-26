@@ -2,10 +2,8 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Actors\Generators;
 
-use Dapr\Actors\IActor;
 use Dapr\Client\DaprClient;
 use DI\DependencyException;
 use DI\NotFoundException;
@@ -50,7 +48,7 @@ class ExistingOnly extends GenerateProxy
      * @param Method $method
      */
     #[\Override]
-    protected function generateFailureMethod(Method $method): void
+    protected function generateFailureMethod(Method $method): never
     {
         throw new LogicException();
     }
@@ -61,7 +59,7 @@ class ExistingOnly extends GenerateProxy
      * @param string $id
      */
     #[\Override]
-    protected function generateProxyMethod(Method $method, string $id): void
+    protected function generateProxyMethod(Method $method, string $id): never
     {
         throw new LogicException();
     }
@@ -72,7 +70,7 @@ class ExistingOnly extends GenerateProxy
      * @param string $id
      */
     #[\Override]
-    protected function generateGetId(Method $method, string $id): void
+    protected function generateGetId(Method $method, string $id): never
     {
         throw new LogicException();
     }

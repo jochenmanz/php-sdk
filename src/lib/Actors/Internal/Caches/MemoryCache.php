@@ -2,13 +2,12 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Actors\Internal\Caches;
 
 use Dapr\Actors\ActorReference;
 
 /**
- * Class NoCache
+ * Class MemoryCache
  * @package Dapr\Actors\Internal\Caches
  */
 class MemoryCache implements CacheInterface

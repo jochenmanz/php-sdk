@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Actors\Generators;
 
 use Dapr\Client\DaprClient;
@@ -19,10 +18,10 @@ use InvalidArgumentException;
  */
 class ProxyFactory
 {
-    public const GENERATED = 0;
-    public const GENERATED_CACHED = 1;
-    public const DYNAMIC = 2;
-    public const ONLY_EXISTING = 4;
+    public const int GENERATED = 0;
+    public const int GENERATED_CACHED = 1;
+    public const int DYNAMIC = 2;
+    public const int ONLY_EXISTING = 4;
 
     /**
      * ProxyFactory constructor.

@@ -32,9 +32,11 @@ class SapiEmitter
     private function assertNoPreviousOutput(): void
     {
         if (headers_sent($filename, $line)) {
-            throw new RuntimeException(
-                sprintf('Unable to emit response — headers already sent in %s on line %d.', $filename, $line)
-            );
+            throw new RuntimeException(sprintf(
+                'Unable to emit response — headers already sent in %s on line %d.',
+                $filename,
+                $line,
+            ));
         }
 
         if (ob_get_level() > 0 && ob_get_length() > 0) {
@@ -45,12 +47,16 @@ class SapiEmitter
     private function emitStatusLine(ResponseInterface $response): void
     {
         $reason = $response->getReasonPhrase();
-        header(sprintf(
-            'HTTP/%s %d%s',
-            $response->getProtocolVersion(),
+        header(
+            sprintf(
+                'HTTP/%s %d%s',
+                $response->getProtocolVersion(),
+                $response->getStatusCode(),
+                $reason ? ' ' . $reason : '',
+            ),
+            true,
             $response->getStatusCode(),
-            $reason ? ' ' . $reason : '',
-        ), true, $response->getStatusCode());
+        );
     }
 
     private function emitHeaders(ResponseInterface $response): void

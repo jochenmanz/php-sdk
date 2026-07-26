@@ -35,6 +35,8 @@ class DaprHttpClient extends DaprClient
         private readonly null|ReentrancyTokenContext $tokenContext = null,
     ) {
         parent::__construct($deserializer, $serializer, $logger);
+        $this->deserializer = $deserializer;
+        $this->serializer = $serializer;
         if (str_ends_with($this->baseHttpUri, '/')) {
             $this->baseHttpUri = rtrim($this->baseHttpUri, '/');
         }
@@ -84,12 +86,18 @@ class DaprHttpClient extends DaprClient
         }
     }
 
+    /**
+     * @deprecated Use createShutdownHandler() and register lifecycle behavior in the host.
+     */
     #[\Override]
+    #[\Deprecated]
+    // @mago-expect lint:no-boolean-flag-parameter — deprecated method
     public function shutdown(bool $afterRequest = true): void
     {
         $shutdown = $this->createShutdownHandler();
 
         if ($afterRequest) {
+            // @mago-expect lint:no-error-control-operator — intentional deprecation trigger
             @trigger_error(
                 'DaprHttpClient::shutdown(afterRequest: true) is deprecated. '
                 . 'Use createShutdownHandler() and register lifecycle behavior in the host.',

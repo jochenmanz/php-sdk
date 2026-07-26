@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Actors;
 
 use Dapr\Actors\Attributes\DaprType;
@@ -33,14 +32,15 @@ class ActorConfig implements ISerialize
      * @param DateInterval|null $drainTimeout How long to wait when draining, before ending the actor
      * @param bool|null $drainEnabled Whether draining actors is enabled
      */
+    // @mago-expect lint:excessive-parameter-list — actor configuration VO
     public function __construct(
-        protected array $actorNameToType = [],
-        protected DateInterval|null $idleTimeout = null,
-        protected DateInterval|null $scanInterval = null,
-        protected DateInterval|null $drainTimeout = null,
-        protected bool|null $drainEnabled = null,
-        protected ReentrantConfig|null $reentrantConfig = null,
-        protected int|null $remindersStoragePartitions = null,
+        private array $actorNameToType = [],
+        private DateInterval|null $idleTimeout = null,
+        private DateInterval|null $scanInterval = null,
+        private DateInterval|null $drainTimeout = null,
+        private bool|null $drainEnabled = null,
+        private ReentrantConfig|null $reentrantConfig = null,
+        private int|null $remindersStoragePartitions = null,
     ) {}
 
     /**
@@ -70,8 +70,8 @@ class ActorConfig implements ISerialize
     public function getSupportedActors(): array
     {
         $actors = array_map(
-            fn($type) => (new ReflectionClass($type)->getAttributes(DaprType::class)
-            ?: throw new LogicException("$type is missing DaprType attribute"))[0]->newInstance()->type,
+            fn(string $type): string => (new ReflectionClass($type)->getAttributes(DaprType::class)
+            ?: throw new LogicException("{$type} is missing DaprType attribute"))[0]->newInstance()->type,
             $this->actorNameToType,
         );
 
@@ -130,7 +130,7 @@ class ActorConfig implements ISerialize
                 ? [
                     'drainOngoingCallTimeout' => Formats::normalizeInterval($this->drainTimeout),
                 ] : [],
-            $this->drainEnabled ? ['drainRebalancedActors' => $this->drainEnabled] : [],
+            $this->drainEnabled !== null ? ['drainRebalancedActors' => $this->drainEnabled] : [],
             $this->reentrantConfig
                 ? [
                     'reentrancy' => array_merge(

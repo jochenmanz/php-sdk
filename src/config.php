@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
@@ -58,7 +60,7 @@ return [
     // internal functionality
     'dapr.internal.serializer' => autowire(Serializer::class)->constructorParameter('logger', get('dapr.logger')),
     'dapr.internal.deserializer' => autowire(Deserializer::class)->constructorParameter('logger', get('dapr.logger')),
-    \Dapr\Client\DaprClient::class => fn(ContainerInterface $container) => \Dapr\Client\DaprClient::clientBuilder()
+    \Dapr\Client\DaprClient::class => fn(ContainerInterface $container): \Dapr\Client\DaprClient => \Dapr\Client\DaprClient::clientBuilder()
         ->withDeserializationConfig($container->get(DeserializationConfig::class))
         ->withSerializationConfig($container->get(SerializationConfig::class))
         ->withLogger($container->get('dapr.logger'))
@@ -89,7 +91,7 @@ return [
         cacheClass: get('dapr.actors.cache'),
     ),
     ActorConfig::class =>
-        fn(ContainerInterface $container) => (function (ActorRuntimeConfiguration $config): ActorConfig {
+        fn(ContainerInterface $container): ActorConfig => (function (ActorRuntimeConfiguration $config): ActorConfig {
             return new ActorConfig(
                 actorNameToType: $config->actors,
                 idleTimeout: $config->idleTimeout,
@@ -100,10 +102,13 @@ return [
                 remindersStoragePartitions: $config->remindersStoragePartitions,
             );
         })($container->get(ActorRuntimeConfiguration::class)),
-    ActorRuntime::class => autowire()->constructorParameter('client', get(\Dapr\Client\DaprClient::class)),
+    ActorRuntime::class => autowire()
+        ->constructorParameter('client', get(\Dapr\Client\DaprClient::class))
+        ->constructorParameter('logger', get('dapr.logger'))
+        ->constructorParameter('deserializer', get(IDeserializer::class)),
     ActorProxy::class => autowire()->constructorParameter('logger', get('dapr.logger')),
     ApplicationJson::class => autowire(),
-    App::class => fn(ContainerInterface $container) => (function () use ($container): App {
+    App::class => fn(ContainerInterface $container): App => (function () use ($container): App {
         $app = new App(
             container: $container,
             factory: $container->get(FactoryInterface::class),
@@ -127,8 +132,8 @@ return [
         ->constructorParameter('routeParser', create(Std::class))
         ->constructorParameter('dataGenerator', create(GroupCountBased::class)),
     SerializationConfig::class => autowire()->constructorParameter('serializers', get('dapr.serializers.custom')),
-    StateManager::class => autowire(),
-    Subscriptions::class => fn(PubSubConfiguration $config) => new Subscriptions($config->subscriptions),
+    StateManager::class => autowire()->constructorParameter('deserializer', get(IDeserializer::class)),
+    Subscriptions::class => fn(PubSubConfiguration $config): Subscriptions => new Subscriptions($config->subscriptions),
     ReentrancyTokenContext::class => autowire(),
     TokenAuth::class => autowire(),
     Tracing::class => autowire(),

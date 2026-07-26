@@ -46,6 +46,12 @@
       "Dapr\\TestActors\\": "test/actors"
     }
   },
+  "autoload-dev": {
+    "classmap": [
+      "tests/Fixtures",
+      "tests/Mocks"
+    ]
+  },
   "scripts": {
     "test": "./vendor/bin/phpunit --testdox tests --coverage-clover coverage.xml tests --coverage-filter src",
     "start": [

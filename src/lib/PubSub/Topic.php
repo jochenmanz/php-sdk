@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\PubSub;
 
 use Dapr\Client\DaprClient;
@@ -19,7 +18,7 @@ class Topic
         private readonly string $pubsub,
         private readonly string $topic,
         private readonly DaprClient $client,
-        private readonly LoggerInterface|null $logger = null,
+        private readonly LoggerInterface $logger,
     ) {}
 
     /**
@@ -33,11 +32,7 @@ class Topic
      */
     public function publish(mixed $event, null|array $metadata = null, string $contentType = 'application/json'): bool
     {
-        if ($this->logger !== null) {
-            $this->logger->debug('Sending {event} to {topic}', ['event' => $event, 'topic' => $this->topic]);
-        } else {
-            $this->client->logger->debug('Sending {event} to {topic}', ['event' => $event, 'topic' => $this->topic]);
-        }
+        $this->logger->debug('Sending {event} to {topic}', ['event' => $event, 'topic' => $this->topic]);
 
         if ($event instanceof CloudEvent) {
             $contentType = 'application/cloudevents+json';

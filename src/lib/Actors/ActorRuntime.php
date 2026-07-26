@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\Client\DaprClient;
+use Dapr\Deserialization\IDeserializer;
 use Dapr\exceptions\DaprException;
 use Dapr\exceptions\Http\NotFound;
 use Dapr\exceptions\SaveStateFailure;
@@ -16,6 +16,7 @@ use DI\FactoryInterface;
 use DI\NotFoundException;
 use Exception;
 use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionException;
 use ReflectionNamedType;
@@ -27,14 +28,18 @@ use ReflectionNamedType;
  *
  * @package Dapr\Actors
  */
+// @mago-expect lint:cyclomatic-complexity — core actor dispatch logic
+// @mago-expect lint:too-many-methods — one class per actor runtime surface
 class ActorRuntime
 {
     public function __construct(
-        protected ActorConfig $actorConfig,
-        protected ActorRuntimeConfiguration $actorRuntimeConfiguration,
-        protected FactoryInterface $factory,
-        protected ContainerInterface $container,
-        protected DaprClient $client,
+        private ActorConfig $actorConfig,
+        private ActorRuntimeConfiguration $actorRuntimeConfiguration,
+        private FactoryInterface $factory,
+        private ContainerInterface $container,
+        private DaprClient $client,
+        private LoggerInterface $logger,
+        private IDeserializer $deserializer,
     ) {}
 
     /**
@@ -51,6 +56,7 @@ class ActorRuntime
     {
         $reflection = new ReflectionClass($actor);
         $method = $reflection->getMethod($method);
+        // @mago-expect lint:no-boolean-literal-comparison — sentinel for "no arg"
         if ($arg === null || $arg === '' || $arg === false) {
             return $method->invoke($actor);
         }
@@ -61,7 +67,7 @@ class ActorRuntime
         }
 
         return $method->invokeArgs($actor, [
-            $parameter->getName() => $this->client->deserializer->detectFromParameter($parameter, $arg),
+            $parameter->getName() => $this->deserializer->detectFromParameter($parameter, $arg),
         ]);
     }
 
@@ -127,12 +133,12 @@ class ActorRuntime
      * @throws NotFound
      * @throws ReflectionException
      */
-    protected function locateActor(ActorReference $reference): ReflectionClass
+    private function locateActor(ActorReference $reference): ReflectionClass
     {
         $type = $this->actorConfig->getActorTypeFromDaprType($reference->getActorType());
         if (!class_exists($type)) {
             // @codeCoverageIgnoreStart
-            $this->client->logger->critical('Unable to locate an actor for {t}', ['t' => $type]);
+            $this->logger->critical('Unable to locate an actor for {t}', ['t' => $type]);
             throw new NotFound();
 
             // @codeCoverageIgnoreEnd
@@ -147,7 +153,7 @@ class ActorRuntime
      * @return bool
      * @throws NotFound
      */
-    protected function validateActor(ReflectionClass $reflection): bool
+    private function validateActor(ReflectionClass $reflection): bool
     {
         if (
             $reflection->implementsInterface(\Dapr\Actors\IActor::class)
@@ -158,7 +164,7 @@ class ActorRuntime
         }
 
         // @codeCoverageIgnoreStart
-        $this->client->logger->critical('Actor does not implement the IActor interface');
+        $this->logger->critical('Actor does not implement the IActor interface');
         throw new NotFound();
 
         // @codeCoverageIgnoreEnd
@@ -174,7 +180,7 @@ class ActorRuntime
      * @throws NotFoundException
      * @throws ReflectionException
      */
-    protected function getStates(ReflectionClass $reflection, ActorReference $reference, DaprClient $client): array
+    private function getStates(ReflectionClass $reflection, ActorReference $reference, DaprClient $client): array
     {
         $constructor = $reflection->getMethod('__construct');
         $states = [];
@@ -195,7 +201,7 @@ class ActorRuntime
                         );
 
                         $states[$parameter->name] = $state;
-                        $this->client->logger?->debug('Found state {t}', ['t' => $typeName]);
+                        $this->logger?->debug('Found state {t}', ['t' => $typeName]);
                     }
                 }
             }
@@ -215,7 +221,8 @@ class ActorRuntime
      *
      * @throws ReflectionException
      */
-    protected function beginTransaction(
+    // @mago-expect lint:excessive-parameter-list — recursive actor state traversal
+    private function beginTransaction(
         ActorState $state,
         ReflectionClass $reflectedType,
         ActorReference $reference,
@@ -239,7 +246,7 @@ class ActorRuntime
         $beginTransaction->invoke($state, $reference, $client, $cache);
     }
 
-    protected function getCacheForActor(ActorReference $reference, string $typeName): CacheInterface
+    private function getCacheForActor(ActorReference $reference, string $typeName): CacheInterface
     {
         return $this->factory->make($this->actorRuntimeConfiguration->cacheClass, [
             'reference' => $reference,
@@ -259,7 +266,7 @@ class ActorRuntime
      * @throws DependencyException
      * @throws NotFoundException
      */
-    protected function getActor(ReflectionClass $reflection, ActorReference $reference, array $states): IActor
+    private function getActor(ReflectionClass $reflection, ActorReference $reference, array $states): IActor
     {
         $states['id'] = $reference->getActorId();
         $this->container->set(ActorReference::class, $reference);
@@ -271,7 +278,7 @@ class ActorRuntime
         $isActivated = file_exists($activationTracker);
 
         if (!$isActivated) {
-            $this->client->logger?->info('Activating {type}||{id}', [
+            $this->logger?->info('Activating {type}||{id}', [
                 'type' => $reference->getActorType(),
                 'id' => $reference->getActorId(),
             ]);
@@ -289,7 +296,7 @@ class ActorRuntime
      * @throws DependencyException
      * @throws NotFoundException
      */
-    protected function commit(array $states): void
+    private function commit(array $states): void
     {
         foreach ($states as $state) {
             $state->saveState();

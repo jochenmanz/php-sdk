@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Serialization;
 
 use Dapr\exceptions\DaprException;
@@ -18,11 +17,12 @@ use stdClass;
  * Class Serializer
  * @package Dapr\Serialization
  */
+// @mago-expect lint:cyclomatic-complexity — core serialization logic
 class Serializer implements ISerializer
 {
     public function __construct(
-        protected SerializationConfig $config,
-        protected LoggerInterface $logger,
+        private SerializationConfig $config,
+        private LoggerInterface $logger,
     ) {}
 
     /**
@@ -39,6 +39,7 @@ class Serializer implements ISerializer
     /**
      * @inheritDoc
      */
+    // @mago-expect lint:halstead — complex serialization dispatch
     #[\Override]
     public function asArray(mixed $value): mixed
     {
@@ -69,21 +70,18 @@ class Serializer implements ISerializer
                     }
                 }
                 foreach ($value as $propName => $propValue) {
-                    if (
-                        is_array($propValue)
+                    $isAlwaysObjectCandidate = is_array($propValue)
                         && $propValue === []
                         && isset($reflectionClass)
-                        && $reflectionClass->hasProperty($propName)
-                    ) {
-                        $attrs = $reflectionClass->getProperty($propName)->getAttributes(AlwaysObject::class);
-                        if (isset($attrs[0])) {
-                            $obj[$propName] = new stdClass();
-                        } else {
-                            $obj[$propName] = [];
-                        }
-                    } else {
+                        && $reflectionClass->hasProperty($propName);
+
+                    if (!$isAlwaysObjectCandidate) {
                         $obj[$propName] = $this->asArray($propValue);
+                        continue;
                     }
+
+                    $attrs = $reflectionClass->getProperty($propName)->getAttributes(AlwaysObject::class);
+                    $obj[$propName] = isset($attrs[0]) ? new stdClass() : [];
                 }
                 if ($obj === [] && isset($reflectionClass)) {
                     $attrs = $reflectionClass->getAttributes(AlwaysObject::class);
@@ -105,13 +103,6 @@ class Serializer implements ISerializer
 
     private function getSerializer(string $type): ISerialize|null
     {
-        return (new class($this->config, $type) extends SerializationConfig {
-            public ISerialize|null $serializer;
-
-            public function __construct(SerializationConfig $config, string $type)
-            {
-                $this->serializer = $config->serializers[$type] ?? null;
-            }
-        })->serializer;
+        return $this->config->serializers[$type] ?? null;
     }
 }

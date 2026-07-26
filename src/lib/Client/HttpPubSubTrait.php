@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Client;
 
 use Dapr\Deserialization\IDeserializer;
@@ -19,9 +18,9 @@ trait HttpPubSubTrait
 {
     use PromiseHandlingTrait;
 
-    public ISerializer $serializer;
-    public IDeserializer $deserializer;
-    protected Client $client;
+    protected ISerializer $serializer;
+    protected IDeserializer $deserializer;
+    protected Client $httpClient;
 
     /**
      * @throws DaprException
@@ -44,11 +43,11 @@ trait HttpPubSubTrait
         string $contentType = 'application/json',
     ): PromiseInterface {
         $options = [
-            'query' => array_merge(...array_map(
-                fn($key, $value) => ["metadata.$key" => $value],
+            'query' => $metadata !== [] ? array_merge(...array_map(
+                fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
                 array_keys($metadata),
                 $metadata,
-            )),
+            )) : [],
             'body' => $this->serializer->asJson($data),
             'headers' => [
                 'Content-Type' => $contentType,
@@ -56,6 +55,6 @@ trait HttpPubSubTrait
         ];
         $pubsubName = rawurlencode($pubsubName);
         $topicName = rawurlencode($topicName);
-        return $this->handlePromise($this->httpClient->postAsync("/v1.0/publish/$pubsubName/$topicName", $options));
+        return $this->handlePromise($this->httpClient->postAsync("/v1.0/publish/{$pubsubName}/{$topicName}", $options));
     }
 }

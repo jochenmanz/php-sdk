@@ -1,6 +1,7 @@
 <?php
 
-require_once __DIR__ . '/Mocks/MockedHttpClientContainer.php';
+declare(strict_types=1);
+
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use Dapr\Client\DaprClient;
@@ -21,6 +22,7 @@ use function DI\autowire;
 /**
  * Class DaprTests
  */
+// @mago-expect lint:too-many-methods — test base class with assertion helpers
 abstract class DaprTests extends TestCase
 {
     protected Container $container;
@@ -36,7 +38,7 @@ abstract class DaprTests extends TestCase
     /**
      * @param array $config
      */
-    protected function createBuilder(array $config = [])
+    protected function createBuilder(array $config = []): void
     {
         $builder = new ContainerBuilder();
         $builder->addDefinitions(__DIR__ . '/../src/config.php');
@@ -51,6 +53,7 @@ abstract class DaprTests extends TestCase
      * @throws DependencyException
      * @throws NotFoundException
      */
+    // @mago-expect lint:no-redundant-method-override — explicit for clarity
     public function tearDown(): void
     {
         parent::tearDown();
@@ -76,7 +79,7 @@ abstract class DaprTests extends TestCase
         foreach ($expectedHeaders as $name => $header) {
             $this->assertTrue($request->hasHeader($name), 'Request does not have ' . $name);
             $actual = $request->getHeader($name);
-            $this->assertTrue(in_array($header, $actual), "Request missing '$name: $header', found '$name: {$actual[0]}'");
+            $this->assertTrue(in_array($header, $actual, strict: true), "Request missing '{$name}: {$header}', found '{$name}: {$actual[0]}'");
         }
     }
 
@@ -87,12 +90,7 @@ abstract class DaprTests extends TestCase
 
     protected function getNewClient(): DaprClient
     {
-        $client = $this->createStub(DaprClient::class);
-        $client->logger = new \Psr\Log\NullLogger();
-        $client->deserializer = $this->container->get(\Dapr\Deserialization\IDeserializer::class);
-        $client->serializer = $this->container->get(\Dapr\Serialization\ISerializer::class);
-
-        return $client;
+        return $this->createStub(DaprClient::class);
     }
 
     protected function getNewClientWithHttp(\GuzzleHttp\Client|MockObject $mock): DaprClient
@@ -130,7 +128,7 @@ abstract class DaprTests extends TestCase
         return $request;
     }
 
-    protected function deserialize(string $json)
+    protected function deserialize(string $json): mixed
     {
         return json_decode($json, true);
     }

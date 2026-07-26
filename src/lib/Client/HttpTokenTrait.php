@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Client;
 
 /**
@@ -11,22 +10,13 @@ namespace Dapr\Client;
  */
 trait HttpTokenTrait
 {
-    static string|false|null $appToken = false;
-    static string|false|null $daprToken = false;
-
-    protected function getAppToken(): string|null
+    private function getAppToken(): string|null
     {
-        if (self::$appToken === false) {
-            self::$appToken = getenv('APP_API_TOKEN') ?: null;
-        }
-        return self::$appToken;
+        return getenv('APP_API_TOKEN') ?: null;
     }
 
-    protected function getDaprToken(): string|null
+    private function getDaprToken(): string|null
     {
-        if (self::$daprToken === false) {
-            self::$daprToken = getenv('DAPR_API_TOKEN') ?: null;
-        }
-        return self::$daprToken;
+        return getenv('DAPR_API_TOKEN') ?: null;
     }
 }

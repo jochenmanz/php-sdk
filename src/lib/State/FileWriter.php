@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\State;
 
 /**
@@ -17,13 +16,13 @@ class FileWriter
      *
      * @return void
      */
-    public static function write(string $filename, string $contents)
+    public static function write(string $filename, string $contents): void
     {
         if (!is_dir(dirname($filename))) {
             mkdir(dirname($filename), recursive: true);
         }
         $handle = fopen($filename, 'w');
-        if ($handle === false) {
+        if (!$handle) {
             throw new \RuntimeException('Unable to open ' . $filename . ' for writing!');
         }
         $contentLength = strlen($contents);
@@ -31,13 +30,12 @@ class FileWriter
         if ($writeResult !== $contentLength) {
             throw new \RuntimeException('Failed to write all content to ' . $filename);
         }
-        $flushResult = fflush($handle);
-        if ($flushResult === false) {
+        if (!fflush($handle)) {
             throw new \RuntimeException('Failed to flush ' . $filename . ' to disk.');
         }
         $closeResult = fclose($handle);
         unset($handle);
-        if ($closeResult === false) {
+        if (!$closeResult) {
             throw new \RuntimeException('Failed to close ' . $filename);
         }
     }

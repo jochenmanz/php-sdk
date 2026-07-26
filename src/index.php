@@ -3,7 +3,6 @@
 // @codeCoverageIgnoreStart
 
 require_once __DIR__ . '/../vendor/autoload.php';
-require_once __DIR__ . '/../tests/Fixtures/SimpleActor.php';
 
 define('STORE', 'statestore');
 
@@ -15,8 +14,8 @@ use Dapr\Actors\Timer;
 use Dapr\App;
 use Dapr\Attributes\FromBody;
 use Dapr\Client\AppId;
-use Dapr\consistency\StrongFirstWrite;
-use Dapr\consistency\StrongLastWrite;
+use Dapr\Consistency\StrongFirstWrite;
+use Dapr\Consistency\StrongLastWrite;
 use Dapr\Client\DaprClient;
 use Dapr\exceptions\SaveStateFailure;
 use Dapr\exceptions\StateAlreadyCommitted;
@@ -239,9 +238,19 @@ $app->get(
 
         $store = new SimpleState();
         $stateManager->saveObject($store);
-        ($one = new #[StateStore(STORE, StrongFirstWrite::class)] class($container, $container) extends TState {
+        ($one = new #[StateStore(STORE, StrongFirstWrite::class)] class(
+            $container,
+            $container->get(\Psr\Log\LoggerInterface::class),
+            $container->get(\Dapr\Serialization\ISerializer::class),
+            $container->get(\Dapr\Deserialization\IDeserializer::class),
+        ) extends TState {
         })->begin();
-        ($two = new #[StateStore(STORE, StrongLastWrite::class)] class($container, $container) extends TState {
+        ($two = new #[StateStore(STORE, StrongLastWrite::class)] class(
+            $container,
+            $container->get(\Psr\Log\LoggerInterface::class),
+            $container->get(\Dapr\Serialization\ISerializer::class),
+            $container->get(\Dapr\Deserialization\IDeserializer::class),
+        ) extends TState {
         })->begin();
         $one->counter = 3;
         $two->counter = 2;
@@ -258,7 +267,7 @@ $app->get(
             }
         );
         $one->begin();
-        $one = new TState($container, $container);
+        $one = $container->make(TState::class);
         $one->begin();
 
         return assertEquals($body, 2, $one->counter, 'first-write transaction failed');
@@ -268,7 +277,7 @@ $app->get(
 $app->get(
     '/test/pubsub',
     function (\Dapr\Client\DaprClient $client) {
-        $topic = new Topic('pubsub', 'test', $client);
+        $topic = new Topic('pubsub', 'test', $client, $container->get(\Psr\Log\LoggerInterface::class));
         $body = [];
 
         $topic->publish(['test_event']);
@@ -523,8 +532,13 @@ function assertThrows(array $body, $exception, $message, $callback): array
         $callback();
         $body[$message] = "❌";
         throw new Exception("Expected {$exception}, but was not thrown\n");
-    } catch (Exception) {
-        $body[$message] = "✔";
+    } catch (\Throwable $e) {
+        if ($e instanceof $exception) {
+            $body[$message] = "✔";
+        } else {
+            $body[$message] = "❌";
+            throw new Exception("Expected {$exception}, got " . get_class($e) . "\n", previous: $e);
+        }
     }
 
     return $body;

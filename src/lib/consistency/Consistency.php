@@ -2,22 +2,21 @@
 
 declare(strict_types=1);
 
-
-namespace Dapr\consistency;
+namespace Dapr\Consistency;
 
 /**
  * Class Consistency
  *
  * Abstract base class
  *
- * @package Dapr\consistency
+ * @package Dapr\Consistency
  */
 abstract class Consistency
 {
-    protected const EVENTUAL = 'eventual';
-    protected const STRONG = 'strong';
-    protected const FIRST_WRITE = 'first-write';
-    protected const LAST_WRITE = 'last-write';
+    protected const string EVENTUAL = 'eventual';
+    protected const string STRONG = 'strong';
+    protected const string FIRST_WRITE = 'first-write';
+    protected const string LAST_WRITE = 'last-write';
 
     /**
      * Get the consistency string setting

@@ -38,7 +38,7 @@ class ActorRuntimeConfiguration
         foreach ($this->actors as $key => $class) {
             if (!is_string($class)) {
                 throw new InvalidArgumentException(
-                    "Actor class must be a string, got " . get_debug_type($class) . " for key '{$key}'",
+                    'Actor class must be a string, got ' . get_debug_type($class) . " for key '{$key}'",
                 );
             }
             if (!class_exists($class)) {

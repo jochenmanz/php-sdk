@@ -2,10 +2,9 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Client;
 
-use Dapr\consistency\Consistency;
+use Dapr\Consistency\Consistency;
 
 /**
  * Class DeleteTransactionRequest

@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Serialization;
 
 use Dapr\Serialization\Serializers\DateInterval;

@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Middleware\Defaults;
 
 use Dapr\Middleware\IRequestMiddleware;

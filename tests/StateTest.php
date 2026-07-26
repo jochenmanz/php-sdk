@@ -1,11 +1,7 @@
 <?php
 
-require_once __DIR__ . '/Fixtures/TestState.php';
-require_once __DIR__ . '/Fixtures/TypedTestState.php';
-require_once __DIR__ . '/Fixtures/TestObj.php';
-
-use Dapr\consistency\StrongFirstWrite;
-use Dapr\consistency\StrongLastWrite;
+use Dapr\Consistency\StrongFirstWrite;
+use Dapr\Consistency\StrongLastWrite;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\IManageState;
 use Dapr\State\StateItem;

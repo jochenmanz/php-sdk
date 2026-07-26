@@ -2,12 +2,11 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Client;
 
-use Dapr\consistency\Consistency;
-use Dapr\consistency\EventualFirstWrite;
-use Dapr\consistency\EventualLastWrite;
+use Dapr\Consistency\Consistency;
+use Dapr\Consistency\EventualFirstWrite;
+use Dapr\Consistency\EventualLastWrite;
 use Dapr\Deserialization\IDeserializer;
 use Dapr\Serialization\ISerializer;
 use Dapr\State\StateItem;
@@ -19,12 +18,13 @@ use Psr\Http\Message\ResponseInterface;
  * Trait HttpStateTrait
  * @package Dapr\Client
  */
+// @mago-expect lint:too-many-methods — one trait per Dapr state API surface
 trait HttpStateTrait
 {
     use PromiseHandlingTrait;
 
-    public IDeserializer $deserializer;
-    public ISerializer $serializer;
+    protected IDeserializer $deserializer;
+    protected ISerializer $serializer;
     protected Client $httpClient;
 
     public function getState(
@@ -46,7 +46,7 @@ trait HttpStateTrait
     ): PromiseInterface {
         return $this->handlePromise(
             $this->getStateAndEtagAsync($storeName, $key, $asType, $consistency, $metadata),
-            fn(array $result) => $result['value'],
+            fn(array $result): mixed => $result['value'],
         );
     }
 
@@ -58,11 +58,13 @@ trait HttpStateTrait
         array $metadata = [],
     ): PromiseInterface {
         $options = [];
-        $metadata = array_merge(...array_map(
-            fn($key, $value) => ["metadata.$key" => $value],
-            array_keys($metadata),
-            $metadata,
-        ));
+        if ($metadata !== []) {
+            $options = array_merge(...array_map(
+                fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                array_keys($metadata),
+                $metadata,
+            ));
+        }
         if ($consistency !== null) {
             $options['consistency'] = $consistency->getConsistency();
             $options['concurrency'] = $consistency->getConcurrency();
@@ -71,10 +73,10 @@ trait HttpStateTrait
         $storeName = rawurlencode($storeName);
         $key = rawurlencode($key);
         return $this->handlePromise(
-            $this->httpClient->getAsync("/v1.0/state/$storeName/$key", [
+            $this->httpClient->getAsync("/v1.0/state/{$storeName}/{$key}", [
                 'query' => $options,
             ]),
-            fn(ResponseInterface $response) => [
+            fn(ResponseInterface $response): array => [
                 'value' => $this->deserializer->fromJson($asType, $response->getBody()->getContents()),
                 'etag' => $response->getHeader('Etag')[0] ?? '',
             ],
@@ -100,7 +102,7 @@ trait HttpStateTrait
     ): PromiseInterface {
         $item = new StateItem($key, $value, $consistency, null, $metadata);
         $storeName = rawurlencode($storeName);
-        return $this->handlePromise($this->httpClient->postAsync("/v1.0/state/$storeName", [
+        return $this->handlePromise($this->httpClient->postAsync("/v1.0/state/{$storeName}", [
             'body' => $this->serializer->asJson([$item]),
         ]));
     }
@@ -114,12 +116,13 @@ trait HttpStateTrait
     {
         $storeName = rawurlencode($storeName);
         return $this->handlePromise(
-            $this->httpClient->postAsync("/v1.0/state/$storeName", ['body' => $this->serializer->asJson($stateItems)]),
-            fn(ResponseInterface $response) => $response->getStatusCode() === 200,
-            fn(\Throwable $ex) => false,
+            $this->httpClient->postAsync("/v1.0/state/{$storeName}", ['body' => $this->serializer->asJson($stateItems)]),
+            fn(ResponseInterface $response): bool => $response->getStatusCode() === 200,
+            fn(\Throwable $ex): bool => false,
         );
     }
 
+    // @mago-expect lint:excessive-parameter-list — Dapr state API contract
     public function trySaveState(
         string $storeName,
         string $key,
@@ -131,6 +134,7 @@ trait HttpStateTrait
         return $this->trySaveStateAsync($storeName, $key, $value, $etag, $consistency, $metadata)->wait();
     }
 
+    // @mago-expect lint:excessive-parameter-list — Dapr state API contract
     public function trySaveStateAsync(
         string $storeName,
         string $key,
@@ -141,9 +145,9 @@ trait HttpStateTrait
     ): PromiseInterface {
         $item = new StateItem($key, $value, $consistency ?? new EventualFirstWrite(), $etag, $metadata);
         $storeName = rawurlencode($storeName);
-        return $this->handlePromise($this->httpClient->postAsync("/v1.0/state/$storeName", [
+        return $this->handlePromise($this->httpClient->postAsync("/v1.0/state/{$storeName}", [
             'body' => $this->serializer->asJson([$item]),
-        ]), fn(ResponseInterface $response) => true, fn(\Throwable $exception) => false);
+        ]), fn(ResponseInterface $response): bool => true, fn(\Throwable $exception): bool => false);
     }
 
     public function getStateAndEtag(
@@ -174,14 +178,14 @@ trait HttpStateTrait
     ): PromiseInterface {
         $options = [
             'body' => $this->serializer->asJson([
-                'operations' => array_map(fn($operation) => [
+                'operations' => array_map(fn(object $operation): array => [
                     'operation' => $operation->operationType,
                     'request' => array_merge(
                         [
                             'key' => $operation->key,
                         ],
                         $operation instanceof UpsertTransactionRequest ? ['value' => $operation->value] : [],
-                        ($operation->etag === null || $operation->etag === '') ? [] : ['etag' => $operation->etag],
+                        $operation->etag === null || $operation->etag === '' ? [] : ['etag' => $operation->etag],
                         $operation->metadata === [] ? [] : ['metadata' => $operation->metadata],
                         $operation->consistency === null || ($operation->etag === null || $operation->etag === '')
                             ? []
@@ -197,7 +201,7 @@ trait HttpStateTrait
             ]),
         ];
         $storeName = rawurlencode($storeName);
-        return $this->handlePromise($this->httpClient->postAsync("/v1.0/state/$storeName/transaction", $options));
+        return $this->handlePromise($this->httpClient->postAsync("/v1.0/state/{$storeName}/transaction", $options));
     }
 
     public function deleteState(
@@ -230,7 +234,7 @@ trait HttpStateTrait
         $key = rawurlencode($key);
         return $this->handlePromise(
             $this->httpClient->deleteAsync(
-                "/v1.0/state/$storeName/$key",
+                "/v1.0/state/{$storeName}/{$key}",
                 array_merge(
                     [
                         'query' => $consistency === null
@@ -249,8 +253,8 @@ trait HttpStateTrait
                         ],
                 ),
             ),
-            fn(ResponseInterface $response) => true,
-            fn(\Throwable $error) => false,
+            fn(ResponseInterface $response): bool => true,
+            fn(\Throwable $error): bool => false,
         );
     }
 
@@ -277,19 +281,19 @@ trait HttpStateTrait
     ): PromiseInterface {
         $storeName = rawurlencode($storeName);
         return $this->handlePromise(
-            $this->httpClient->postAsync("/v1.0/state/$storeName/bulk", [
+            $this->httpClient->postAsync("/v1.0/state/{$storeName}/bulk", [
                 'body' => $this->serializer->asJson([
                     'keys' => $keys,
                     'parallelism' => $parallelism,
                 ]),
-                'query' => array_merge(...array_map(
-                    fn($key, $value) => ["metadata.$key" => $value],
+                'query' => $metadata !== [] ? array_merge(...array_map(
+                    fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
                     array_keys($metadata),
                     $metadata,
-                )),
+                )) : [],
             ]),
-            fn(ResponseInterface $response) => array_merge(...array_map(
-                fn($result) => [
+            fn(ResponseInterface $response): array => array_merge(...array_map(
+                fn(array $result): array => [
                     $result['key'] => [
                         'value' => $result['data'] ?? null,
                         'etag' => $result['etag'] ?? null,

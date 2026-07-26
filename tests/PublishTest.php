@@ -24,7 +24,7 @@ class PublishTest extends DaprTests
             ]
         );
         $client = $this->getNewClientWithHttp($container->client);
-        $topic = new Topic('pubsub', 'topic', $client);
+        $topic = new Topic('pubsub', 'topic', $client, $this->container->get(\Psr\Log\LoggerInterface::class));
         $topic->publish(['my' => 'event'], ['test' => 'meta']);
 
         $request = $container->history[0]['request'];
@@ -43,7 +43,7 @@ class PublishTest extends DaprTests
             ]
         );
         $client = $this->getNewClientWithHttp($container->client);
-        $topic = new Topic('pubsub', 'test', $client);
+        $topic = new Topic('pubsub', 'test', $client, $this->container->get(\Psr\Log\LoggerInterface::class));
         $topic->publish('data', contentType: 'application/octet-stream');
 
         $request = $container->history[0]['request'];
@@ -72,7 +72,7 @@ class PublishTest extends DaprTests
         $event->source = 'source';
         $event->time = new DateTime('2020-12-12T20:47:00+00:00Z');
 
-        $topic = new Topic('pubsub', 'test', $client);
+        $topic = new Topic('pubsub', 'test', $client, $this->container->get(\Psr\Log\LoggerInterface::class));
         $topic->publish($event);
 
         $request = $container->history[0]['request'];

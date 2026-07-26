@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Client;
 
 use Dapr\Deserialization\IDeserializer;
@@ -18,8 +17,8 @@ use Psr\Http\Message\ResponseInterface;
  */
 trait HttpBindingTrait
 {
-    public ISerializer $serializer;
-    public IDeserializer $deserializer;
+    protected ISerializer $serializer;
+    protected IDeserializer $deserializer;
     protected Client $httpClient;
 
     /**
@@ -40,7 +39,7 @@ trait HttpBindingTrait
                     'operation' => $bindingRequest->operation,
                 ]),
             ]),
-            fn(ResponseInterface $response) => new BindingResponse(
+            fn(ResponseInterface $response): BindingResponse => new BindingResponse(
                 $bindingRequest,
                 $this->deserializer->fromJson($dataType, $response->getBody()->getContents()),
                 $response->getHeaders(),

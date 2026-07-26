@@ -2,11 +2,10 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Middleware\Defaults;
 
 use Dapr\Client\HttpTokenTrait;
-use Dapr\exceptions\Http\NotFound;
+use Dapr\exceptions\Http\Unauthorized;
 use Dapr\Middleware\IRequestMiddleware;
 use Psr\Http\Message\RequestInterface;
 
@@ -27,11 +26,11 @@ class TokenAuth implements IRequestMiddleware
         }
 
         if (!$request->hasHeader('dapr-api-token')) {
-            throw new NotFound();
+            throw new Unauthorized();
         }
 
         if (!hash_equals($token, $request->getHeader('dapr-api-token')[0] ?? '')) {
-            throw new NotFound();
+            throw new Unauthorized();
         }
 
         return $request;

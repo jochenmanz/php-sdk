@@ -2,17 +2,19 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Client\DaprClient;
+use Dapr\Deserialization\IDeserializer;
 use Dapr\exceptions\DaprException;
+use Dapr\Serialization\ISerializer;
 use Dapr\State\Internal\Transaction;
 use DI\DependencyException;
 use DI\NotFoundException;
 use InvalidArgumentException;
+use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionException;
 use ReflectionProperty;
@@ -31,8 +33,19 @@ abstract class ActorState
     private DaprClient $client;
     private ActorReference $reference;
     private CacheInterface $cache;
+    private LoggerInterface $logger;
+    private ISerializer $serializer;
+    private IDeserializer $deserializer;
 
-    public function __construct() {}
+    public function __construct(
+        LoggerInterface $logger,
+        ISerializer $serializer,
+        IDeserializer $deserializer,
+    ) {
+        $this->logger = $logger;
+        $this->serializer = $serializer;
+        $this->deserializer = $deserializer;
+    }
 
     /**
      * Commits the current transaction
@@ -43,7 +56,7 @@ abstract class ActorState
      */
     public function saveState(): void
     {
-        $this->client->logger->debug('Committing transaction for {t}||{i}', [
+        $this->logger->debug('Committing transaction for {t}||{i}', [
             't' => $this->dapr_type,
             'i' => $this->actor_id,
         ]);
@@ -72,8 +85,8 @@ abstract class ActorState
         foreach ($this->reflection->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
             unset($this->{$property->name});
         }
-        $this->transaction = new Transaction($client->serializer, $client->deserializer);
-        $client->logger->debug('Starting a new transaction for {t}||{i}', [
+        $this->transaction = new Transaction($this->serializer, $this->deserializer);
+        $this->logger->debug('Starting a new transaction for {t}||{i}', [
             't' => $this->dapr_type,
             'i' => $this->actor_id,
         ]);
@@ -88,8 +101,8 @@ abstract class ActorState
     {
         // have to reset the cache, since we don't know the state because the transaction was rolled back
         $this->cache->reset();
-        $this->client->logger->debug('Rolled back transaction');
-        $this->transaction = new Transaction($this->client->serializer, $this->client->deserializer);
+        $this->logger->debug('Rolled back transaction');
+        $this->transaction = new Transaction($this->serializer, $this->deserializer);
     }
 
     /**
@@ -124,7 +137,7 @@ abstract class ActorState
     {
         if (!$this->reflection->hasProperty($key)) {
             throw new InvalidArgumentException(
-                "$key on " . static::class . ' is not defined and thus will not be stored.',
+                "{$key} on " . static::class . ' is not defined and thus will not be stored.',
             );
         }
         $this->cache->setKey($key, $value);
@@ -142,7 +155,7 @@ abstract class ActorState
     private function loadKey(string $key): mixed
     {
         $property = $this->reflection->getProperty($key);
-        $as = $this->client->deserializer->detectTypeNameFromProperty($property);
+        $as = $this->deserializer->detectTypeNameFromProperty($property);
 
         try {
             $state = $this->client->getActorState($this->reference, $key, $as);

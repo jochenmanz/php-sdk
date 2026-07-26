@@ -2,13 +2,12 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Client;
 
 use Dapr\Actors\IActorReference;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
-use Dapr\consistency\Consistency;
+use Dapr\Consistency\Consistency;
 use Dapr\Deserialization\DeserializationConfig;
 use Dapr\Deserialization\IDeserializer;
 use Dapr\Serialization\ISerializer;
@@ -25,12 +24,14 @@ use Psr\Log\NullLogger;
  * Class DaprClient
  * @package Dapr\Client
  */
+// @mago-expect lint:class-name — would be AbstractDaprClient but renaming is a BC break
+// @mago-expect lint:too-many-methods — trait composed into single class; intentional API surface
 abstract class DaprClient
 {
     public function __construct(
-        public IDeserializer $deserializer,
-        public ISerializer $serializer,
-        public LoggerInterface $logger,
+        IDeserializer $deserializer,
+        ISerializer $serializer,
+        LoggerInterface $logger,
     ) {}
 
     public static function clientBuilder(): DaprClientBuilder
@@ -257,6 +258,7 @@ abstract class DaprClient
      * @param array<array-key, string> $metadata
      * @return PromiseInterface<bool>
      */
+    // @mago-expect lint:excessive-parameter-list — API surface contract
     abstract public function trySaveStateAsync(
         string $storeName,
         string $key,
@@ -276,6 +278,7 @@ abstract class DaprClient
      * @param array<array-key, string> $metadata
      * @return bool
      */
+    // @mago-expect lint:excessive-parameter-list — API surface contract
     abstract public function trySaveState(
         string $storeName,
         string $key,
@@ -461,18 +464,18 @@ abstract class DaprClient
     /**
      * Trigger sidecar shutdown.
      *
-     * @param bool $afterRequest If true, schedules shutdown after process exit; otherwise executes immediately.
-        *                           Deprecated: passing true is deprecated; host-managed lifecycle is preferred.
+     * @deprecated Use createShutdownHandler() and register lifecycle behavior in the host.
      */
+    // @mago-expect lint:no-boolean-flag-parameter — deprecated method; host-managed lifecycle replaces this
     abstract public function shutdown(bool $afterRequest = true): void;
 
-        /**
-        * Build a host-managed shutdown callback for the Dapr sidecar.
-        *
-        * The returned callable can be invoked directly or registered by the host runtime
-        * at the lifecycle point of its choosing.
-        */
-        abstract public function createShutdownHandler(): callable;
+    /**
+     * Build a host-managed shutdown callback for the Dapr sidecar.
+     *
+     * The returned callable can be invoked directly or registered by the host runtime
+     * at the lifecycle point of its choosing.
+     */
+    abstract public function createShutdownHandler(): callable;
 
     /**
      * Invoke an actor method
@@ -651,7 +654,7 @@ abstract class DaprClient
      * @param string $token
      * @return null|array{dapr-api-token: string}
      */
-    protected function getDaprApiToken(string $token): array|null
+    private function getDaprApiToken(string $token): array|null
     {
         if ($token === '') {
             return null;

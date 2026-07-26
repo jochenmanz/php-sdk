@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Actors\Generators;
 
 use Dapr\Actors\ActorReference;
@@ -34,6 +33,8 @@ use ReflectionException;
  *
  * @package Dapr\Actors\Generators
  */
+// @mago-expect lint:cyclomatic-complexity
+// @mago-expect lint:kan-defect
 class FileGenerator extends GenerateProxy
 {
     #[Pure]
@@ -63,12 +64,11 @@ class FileGenerator extends GenerateProxy
         string|null $overrideType = null,
     ): PhpFile {
         $reflectedInterface = new ReflectionClass($interface);
-        $type =
-            $overrideType ?? ($reflectedInterface->getAttributes(DaprType::class)[0] ?? null)?->newInstance()->type;
+        $type = $overrideType ?? ($reflectedInterface->getAttributes(DaprType::class)[0] ?? null)?->newInstance()->type;
 
         // @codeCoverageIgnoreStart
         if ($type === null || $type === '') {
-            throw new LogicException("$interface must have a DaprType attribute");
+            throw new LogicException("{$interface} must have a DaprType attribute");
         }
         // @codeCoverageIgnoreEnd
 

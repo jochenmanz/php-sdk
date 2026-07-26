@@ -57,9 +57,13 @@ class ActorStateTest extends DaprTests
     private function getState(): ActorState
     {
         return new class($this->container) extends ActorState {
-            #[Pure] public function __construct(Container $container)
+            public function __construct(Container $container)
             {
-                parent::__construct($container, $container);
+                parent::__construct(
+                    $container->get(\Psr\Log\LoggerInterface::class),
+                    $container->get(\Dapr\Serialization\ISerializer::class),
+                    $container->get(\Dapr\Deserialization\IDeserializer::class),
+                );
             }
 
             public string $state = 'initial';

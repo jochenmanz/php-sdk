@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Deserialization\Deserializers;
 
 use Dapr\Deserialization\IDeserializer;

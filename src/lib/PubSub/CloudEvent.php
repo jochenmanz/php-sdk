@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\PubSub;
 
 use Dapr\Deserialization\Deserializers\IDeserialize;
@@ -17,6 +16,8 @@ use LogicException;
  * Class CloudEvent
  * @package Dapr\PubSub
  */
+// @mago-expect lint:cyclomatic-complexity — CloudEvent spec has many fields
+// @mago-expect lint:too-many-properties — CloudEvent spec has many fields
 class CloudEvent implements IDeserialize
 {
     /**
@@ -165,10 +166,11 @@ class CloudEvent implements IDeserialize
             $event->time = new DateTime($time);
         }
         if (isset($raw['data_base64'])) {
-            $event->data = base64_decode($raw['data_base64']);
-        } else {
-            $event->data = $raw['data'] ?? null;
+            $event->data = base64_decode($raw['data_base64'], strict: true);
+            return $event;
         }
+
+        $event->data = $raw['data'] ?? null;
 
         return $event;
     }

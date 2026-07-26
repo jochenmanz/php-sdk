@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\State\Internal;
 
 use Dapr\Deserialization\IDeserializer;
@@ -40,9 +39,9 @@ class Transaction
     public function getTransaction(): array
     {
         $transaction = array_values($this->transaction);
-        usort($transaction, fn($a, $b) => $a['order'] <=> $b['order']);
+        usort($transaction, fn(array $a, array $b): int => $a['order'] <=> $b['order']);
 
-        return array_map(function ($a) {
+        return array_map(function (array $a): array {
             unset($a['order']);
             if (isset($a['request']['value'])) {
                 $a['request']['value'] = $this->serializer->asArray($a['request']['value']);

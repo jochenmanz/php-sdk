@@ -9,8 +9,6 @@ use Fixtures\TestState;
 use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
-require_once __DIR__ . '/Fixtures/TestState.php';
-require_once __DIR__ . '/Fixtures/TestObj.php';
 
 class TransactionalStateTest extends DaprTests
 {

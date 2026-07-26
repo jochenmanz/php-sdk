@@ -97,15 +97,15 @@ There are several ways to access state. You can access state directly via the cl
 ## Accessing State Directly
 
 ```php
-['value' => $value, 'etag' => $etag] = $client->getStateAndEtag(storeName: 'statestore', key: 'key', asType: SomeClass::class, consistency: \Dapr\consistency\EventualLastWrite::instance());
-$value = $client->getState(storeName: 'statestore', key: 'key', asType: 'string',consistency: \Dapr\consistency\StrongFirstWrite::instance())
+['value' => $value, 'etag' => $etag] = $client->getStateAndEtag(storeName: 'statestore', key: 'key', asType: SomeClass::class, consistency: \Dapr\Consistency\EventualLastWrite::instance());
+$value = $client->getState(storeName: 'statestore', key: 'key', asType: 'string',consistency: \Dapr\Consistency\StrongFirstWrite::instance())
 ```
 
 ## Abstract via Object
 
 ```php
 <?php
-#[\Dapr\State\Attributes\StateStore('statestore', \Dapr\consistency\EventualLastWrite::class)]
+#[\Dapr\State\Attributes\StateStore('statestore', \Dapr\Consistency\EventualLastWrite::class)]
 class MyState {
     /**
      * @var string 
@@ -169,7 +169,7 @@ $client->executeStateTransaction(storeName: 'statestore', operations: $transacti
 ### Abstracted via an Object
 
 ```php
-#[\Dapr\State\Attributes\StateStore('statestore', \Dapr\consistency\StrongFirstWrite::class)]
+#[\Dapr\State\Attributes\StateStore('statestore', \Dapr\Consistency\StrongFirstWrite::class)]
 class SomeState extends \Dapr\State\TransactionalState {
     public string $value;
     public function ok(): void {

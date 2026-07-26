@@ -2,7 +2,7 @@
 
 namespace Fixtures;
 
-use Dapr\consistency\EventualLastWrite;
+use Dapr\Consistency\EventualLastWrite;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\TransactionalState;
 use DI\FactoryInterface;

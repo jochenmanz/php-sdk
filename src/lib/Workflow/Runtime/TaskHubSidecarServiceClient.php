@@ -9,14 +9,15 @@ namespace Dapr\Workflow\Runtime;
 
 /**
  */
-class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
-
+class TaskHubSidecarServiceClient extends \Grpc\BaseStub
+{
     /**
      * @param string $hostname hostname
      * @param array $opts channel options
      * @param \Grpc\Channel $channel (optional) re-use channel object
      */
-    public function __construct($hostname, $opts, $channel = null) {
+    public function __construct($hostname, $opts, $channel = null)
+    {
         parent::__construct($hostname, $opts, $channel);
     }
 
@@ -27,12 +28,15 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Google\Protobuf\GPBEmpty>
      */
-    public function Hello(\Google\Protobuf\GPBEmpty $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/Hello',
-        $argument,
-        ['\Google\Protobuf\GPBEmpty', 'decode'],
-        $metadata, $options);
+    public function Hello(\Google\Protobuf\GPBEmpty $argument, $metadata = [], $options = [])
+    {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/Hello',
+            $argument,
+            ['\Google\Protobuf\GPBEmpty', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -42,12 +46,15 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\CreateInstanceResponse>
      */
-    public function StartInstance(\Dapr\Workflow\Runtime\CreateInstanceRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/StartInstance',
-        $argument,
-        ['\Dapr\Workflow\Runtime\CreateInstanceResponse', 'decode'],
-        $metadata, $options);
+    public function StartInstance(\Dapr\Workflow\Runtime\CreateInstanceRequest $argument, $metadata = [], $options = [])
+    {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/StartInstance',
+            $argument,
+            ['\Dapr\Workflow\Runtime\CreateInstanceResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -57,12 +64,15 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\GetInstanceResponse>
      */
-    public function GetInstance(\Dapr\Workflow\Runtime\GetInstanceRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/GetInstance',
-        $argument,
-        ['\Dapr\Workflow\Runtime\GetInstanceResponse', 'decode'],
-        $metadata, $options);
+    public function GetInstance(\Dapr\Workflow\Runtime\GetInstanceRequest $argument, $metadata = [], $options = [])
+    {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/GetInstance',
+            $argument,
+            ['\Dapr\Workflow\Runtime\GetInstanceResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -72,12 +82,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\RewindInstanceResponse>
      */
-    public function RewindInstance(\Dapr\Workflow\Runtime\RewindInstanceRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/RewindInstance',
-        $argument,
-        ['\Dapr\Workflow\Runtime\RewindInstanceResponse', 'decode'],
-        $metadata, $options);
+    public function RewindInstance(
+        \Dapr\Workflow\Runtime\RewindInstanceRequest $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/RewindInstance',
+            $argument,
+            ['\Dapr\Workflow\Runtime\RewindInstanceResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -87,12 +103,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\RestartInstanceResponse>
      */
-    public function RestartInstance(\Dapr\Workflow\Runtime\RestartInstanceRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/RestartInstance',
-        $argument,
-        ['\Dapr\Workflow\Runtime\RestartInstanceResponse', 'decode'],
-        $metadata, $options);
+    public function RestartInstance(
+        \Dapr\Workflow\Runtime\RestartInstanceRequest $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/RestartInstance',
+            $argument,
+            ['\Dapr\Workflow\Runtime\RestartInstanceResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -102,12 +124,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\GetInstanceResponse>
      */
-    public function WaitForInstanceStart(\Dapr\Workflow\Runtime\GetInstanceRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/WaitForInstanceStart',
-        $argument,
-        ['\Dapr\Workflow\Runtime\GetInstanceResponse', 'decode'],
-        $metadata, $options);
+    public function WaitForInstanceStart(
+        \Dapr\Workflow\Runtime\GetInstanceRequest $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/WaitForInstanceStart',
+            $argument,
+            ['\Dapr\Workflow\Runtime\GetInstanceResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -117,12 +145,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\GetInstanceResponse>
      */
-    public function WaitForInstanceCompletion(\Dapr\Workflow\Runtime\GetInstanceRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/WaitForInstanceCompletion',
-        $argument,
-        ['\Dapr\Workflow\Runtime\GetInstanceResponse', 'decode'],
-        $metadata, $options);
+    public function WaitForInstanceCompletion(
+        \Dapr\Workflow\Runtime\GetInstanceRequest $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/WaitForInstanceCompletion',
+            $argument,
+            ['\Dapr\Workflow\Runtime\GetInstanceResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -132,12 +166,15 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\RaiseEventResponse>
      */
-    public function RaiseEvent(\Dapr\Workflow\Runtime\RaiseEventRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/RaiseEvent',
-        $argument,
-        ['\Dapr\Workflow\Runtime\RaiseEventResponse', 'decode'],
-        $metadata, $options);
+    public function RaiseEvent(\Dapr\Workflow\Runtime\RaiseEventRequest $argument, $metadata = [], $options = [])
+    {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/RaiseEvent',
+            $argument,
+            ['\Dapr\Workflow\Runtime\RaiseEventResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -147,12 +184,15 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\TerminateResponse>
      */
-    public function TerminateInstance(\Dapr\Workflow\Runtime\TerminateRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/TerminateInstance',
-        $argument,
-        ['\Dapr\Workflow\Runtime\TerminateResponse', 'decode'],
-        $metadata, $options);
+    public function TerminateInstance(\Dapr\Workflow\Runtime\TerminateRequest $argument, $metadata = [], $options = [])
+    {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/TerminateInstance',
+            $argument,
+            ['\Dapr\Workflow\Runtime\TerminateResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -162,12 +202,15 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\SuspendResponse>
      */
-    public function SuspendInstance(\Dapr\Workflow\Runtime\SuspendRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/SuspendInstance',
-        $argument,
-        ['\Dapr\Workflow\Runtime\SuspendResponse', 'decode'],
-        $metadata, $options);
+    public function SuspendInstance(\Dapr\Workflow\Runtime\SuspendRequest $argument, $metadata = [], $options = [])
+    {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/SuspendInstance',
+            $argument,
+            ['\Dapr\Workflow\Runtime\SuspendResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -177,12 +220,15 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\ResumeResponse>
      */
-    public function ResumeInstance(\Dapr\Workflow\Runtime\ResumeRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/ResumeInstance',
-        $argument,
-        ['\Dapr\Workflow\Runtime\ResumeResponse', 'decode'],
-        $metadata, $options);
+    public function ResumeInstance(\Dapr\Workflow\Runtime\ResumeRequest $argument, $metadata = [], $options = [])
+    {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/ResumeInstance',
+            $argument,
+            ['\Dapr\Workflow\Runtime\ResumeResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -191,12 +237,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\QueryInstancesResponse>
      */
-    public function QueryInstances(\Dapr\Workflow\Runtime\QueryInstancesRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/QueryInstances',
-        $argument,
-        ['\Dapr\Workflow\Runtime\QueryInstancesResponse', 'decode'],
-        $metadata, $options);
+    public function QueryInstances(
+        \Dapr\Workflow\Runtime\QueryInstancesRequest $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/QueryInstances',
+            $argument,
+            ['\Dapr\Workflow\Runtime\QueryInstancesResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -205,12 +257,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\ListInstanceIdsResponse>
      */
-    public function ListInstanceIds(\Dapr\Workflow\Runtime\ListInstanceIdsRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/ListInstanceIds',
-        $argument,
-        ['\Dapr\Workflow\Runtime\ListInstanceIdsResponse', 'decode'],
-        $metadata, $options);
+    public function ListInstanceIds(
+        \Dapr\Workflow\Runtime\ListInstanceIdsRequest $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/ListInstanceIds',
+            $argument,
+            ['\Dapr\Workflow\Runtime\ListInstanceIdsResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -219,12 +277,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\PurgeInstancesResponse>
      */
-    public function PurgeInstances(\Dapr\Workflow\Runtime\PurgeInstancesRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/PurgeInstances',
-        $argument,
-        ['\Dapr\Workflow\Runtime\PurgeInstancesResponse', 'decode'],
-        $metadata, $options);
+    public function PurgeInstances(
+        \Dapr\Workflow\Runtime\PurgeInstancesRequest $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/PurgeInstances',
+            $argument,
+            ['\Dapr\Workflow\Runtime\PurgeInstancesResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -233,12 +297,15 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\ServerStreamingCall
      */
-    public function GetWorkItems(\Dapr\Workflow\Runtime\GetWorkItemsRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_serverStreamRequest('/TaskHubSidecarService/GetWorkItems',
-        $argument,
-        ['\Dapr\Workflow\Runtime\WorkItem', 'decode'],
-        $metadata, $options);
+    public function GetWorkItems(\Dapr\Workflow\Runtime\GetWorkItemsRequest $argument, $metadata = [], $options = [])
+    {
+        return $this->_serverStreamRequest(
+            '/TaskHubSidecarService/GetWorkItems',
+            $argument,
+            ['\Dapr\Workflow\Runtime\WorkItem', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -247,12 +314,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\CompleteTaskResponse>
      */
-    public function CompleteActivityTask(\Dapr\Workflow\Runtime\ActivityResponse $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/CompleteActivityTask',
-        $argument,
-        ['\Dapr\Workflow\Runtime\CompleteTaskResponse', 'decode'],
-        $metadata, $options);
+    public function CompleteActivityTask(
+        \Dapr\Workflow\Runtime\ActivityResponse $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/CompleteActivityTask',
+            $argument,
+            ['\Dapr\Workflow\Runtime\CompleteTaskResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -261,12 +334,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\CompleteTaskResponse>
      */
-    public function CompleteOrchestratorTask(\Dapr\Workflow\Runtime\OrchestratorResponse $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/CompleteOrchestratorTask',
-        $argument,
-        ['\Dapr\Workflow\Runtime\CompleteTaskResponse', 'decode'],
-        $metadata, $options);
+    public function CompleteOrchestratorTask(
+        \Dapr\Workflow\Runtime\OrchestratorResponse $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/CompleteOrchestratorTask',
+            $argument,
+            ['\Dapr\Workflow\Runtime\CompleteTaskResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -275,12 +354,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\CompleteTaskResponse>
      */
-    public function CompleteEntityTask(\Dapr\Workflow\Runtime\EntityBatchResult $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/CompleteEntityTask',
-        $argument,
-        ['\Dapr\Workflow\Runtime\CompleteTaskResponse', 'decode'],
-        $metadata, $options);
+    public function CompleteEntityTask(
+        \Dapr\Workflow\Runtime\EntityBatchResult $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/CompleteEntityTask',
+            $argument,
+            ['\Dapr\Workflow\Runtime\CompleteTaskResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -290,12 +375,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\ServerStreamingCall
      */
-    public function StreamInstanceHistory(\Dapr\Workflow\Runtime\StreamInstanceHistoryRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_serverStreamRequest('/TaskHubSidecarService/StreamInstanceHistory',
-        $argument,
-        ['\Dapr\Workflow\Runtime\HistoryChunk', 'decode'],
-        $metadata, $options);
+    public function StreamInstanceHistory(
+        \Dapr\Workflow\Runtime\StreamInstanceHistoryRequest $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_serverStreamRequest(
+            '/TaskHubSidecarService/StreamInstanceHistory',
+            $argument,
+            ['\Dapr\Workflow\Runtime\HistoryChunk', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -305,12 +396,15 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\CreateTaskHubResponse>
      */
-    public function CreateTaskHub(\Dapr\Workflow\Runtime\CreateTaskHubRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/CreateTaskHub',
-        $argument,
-        ['\Dapr\Workflow\Runtime\CreateTaskHubResponse', 'decode'],
-        $metadata, $options);
+    public function CreateTaskHub(\Dapr\Workflow\Runtime\CreateTaskHubRequest $argument, $metadata = [], $options = [])
+    {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/CreateTaskHub',
+            $argument,
+            ['\Dapr\Workflow\Runtime\CreateTaskHubResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -320,12 +414,15 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\DeleteTaskHubResponse>
      */
-    public function DeleteTaskHub(\Dapr\Workflow\Runtime\DeleteTaskHubRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/DeleteTaskHub',
-        $argument,
-        ['\Dapr\Workflow\Runtime\DeleteTaskHubResponse', 'decode'],
-        $metadata, $options);
+    public function DeleteTaskHub(\Dapr\Workflow\Runtime\DeleteTaskHubRequest $argument, $metadata = [], $options = [])
+    {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/DeleteTaskHub',
+            $argument,
+            ['\Dapr\Workflow\Runtime\DeleteTaskHubResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -335,12 +432,15 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\SignalEntityResponse>
      */
-    public function SignalEntity(\Dapr\Workflow\Runtime\SignalEntityRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/SignalEntity',
-        $argument,
-        ['\Dapr\Workflow\Runtime\SignalEntityResponse', 'decode'],
-        $metadata, $options);
+    public function SignalEntity(\Dapr\Workflow\Runtime\SignalEntityRequest $argument, $metadata = [], $options = [])
+    {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/SignalEntity',
+            $argument,
+            ['\Dapr\Workflow\Runtime\SignalEntityResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -350,12 +450,15 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\GetEntityResponse>
      */
-    public function GetEntity(\Dapr\Workflow\Runtime\GetEntityRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/GetEntity',
-        $argument,
-        ['\Dapr\Workflow\Runtime\GetEntityResponse', 'decode'],
-        $metadata, $options);
+    public function GetEntity(\Dapr\Workflow\Runtime\GetEntityRequest $argument, $metadata = [], $options = [])
+    {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/GetEntity',
+            $argument,
+            ['\Dapr\Workflow\Runtime\GetEntityResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -365,12 +468,15 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\QueryEntitiesResponse>
      */
-    public function QueryEntities(\Dapr\Workflow\Runtime\QueryEntitiesRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/QueryEntities',
-        $argument,
-        ['\Dapr\Workflow\Runtime\QueryEntitiesResponse', 'decode'],
-        $metadata, $options);
+    public function QueryEntities(\Dapr\Workflow\Runtime\QueryEntitiesRequest $argument, $metadata = [], $options = [])
+    {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/QueryEntities',
+            $argument,
+            ['\Dapr\Workflow\Runtime\QueryEntitiesResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -380,12 +486,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\CleanEntityStorageResponse>
      */
-    public function CleanEntityStorage(\Dapr\Workflow\Runtime\CleanEntityStorageRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/CleanEntityStorage',
-        $argument,
-        ['\Dapr\Workflow\Runtime\CleanEntityStorageResponse', 'decode'],
-        $metadata, $options);
+    public function CleanEntityStorage(
+        \Dapr\Workflow\Runtime\CleanEntityStorageRequest $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/CleanEntityStorage',
+            $argument,
+            ['\Dapr\Workflow\Runtime\CleanEntityStorageResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -395,12 +507,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\AbandonActivityTaskResponse>
      */
-    public function AbandonTaskActivityWorkItem(\Dapr\Workflow\Runtime\AbandonActivityTaskRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/AbandonTaskActivityWorkItem',
-        $argument,
-        ['\Dapr\Workflow\Runtime\AbandonActivityTaskResponse', 'decode'],
-        $metadata, $options);
+    public function AbandonTaskActivityWorkItem(
+        \Dapr\Workflow\Runtime\AbandonActivityTaskRequest $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/AbandonTaskActivityWorkItem',
+            $argument,
+            ['\Dapr\Workflow\Runtime\AbandonActivityTaskResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -410,12 +528,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\AbandonOrchestrationTaskResponse>
      */
-    public function AbandonTaskOrchestratorWorkItem(\Dapr\Workflow\Runtime\AbandonOrchestrationTaskRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/AbandonTaskOrchestratorWorkItem',
-        $argument,
-        ['\Dapr\Workflow\Runtime\AbandonOrchestrationTaskResponse', 'decode'],
-        $metadata, $options);
+    public function AbandonTaskOrchestratorWorkItem(
+        \Dapr\Workflow\Runtime\AbandonOrchestrationTaskRequest $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/AbandonTaskOrchestratorWorkItem',
+            $argument,
+            ['\Dapr\Workflow\Runtime\AbandonOrchestrationTaskResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -425,12 +549,18 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\AbandonEntityTaskResponse>
      */
-    public function AbandonTaskEntityWorkItem(\Dapr\Workflow\Runtime\AbandonEntityTaskRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/AbandonTaskEntityWorkItem',
-        $argument,
-        ['\Dapr\Workflow\Runtime\AbandonEntityTaskResponse', 'decode'],
-        $metadata, $options);
+    public function AbandonTaskEntityWorkItem(
+        \Dapr\Workflow\Runtime\AbandonEntityTaskRequest $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/AbandonTaskEntityWorkItem',
+            $argument,
+            ['\Dapr\Workflow\Runtime\AbandonEntityTaskResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
 
     /**
@@ -440,12 +570,17 @@ class TaskHubSidecarServiceClient extends \Grpc\BaseStub {
      * @param array $options call options
      * @return \Grpc\UnaryCall<\Dapr\Workflow\Runtime\SkipGracefulOrchestrationTerminationsResponse>
      */
-    public function SkipGracefulOrchestrationTerminations(\Dapr\Workflow\Runtime\SkipGracefulOrchestrationTerminationsRequest $argument,
-      $metadata = [], $options = []) {
-        return $this->_simpleRequest('/TaskHubSidecarService/SkipGracefulOrchestrationTerminations',
-        $argument,
-        ['\Dapr\Workflow\Runtime\SkipGracefulOrchestrationTerminationsResponse', 'decode'],
-        $metadata, $options);
+    public function SkipGracefulOrchestrationTerminations(
+        \Dapr\Workflow\Runtime\SkipGracefulOrchestrationTerminationsRequest $argument,
+        $metadata = [],
+        $options = [],
+    ) {
+        return $this->_simpleRequest(
+            '/TaskHubSidecarService/SkipGracefulOrchestrationTerminations',
+            $argument,
+            ['\Dapr\Workflow\Runtime\SkipGracefulOrchestrationTerminationsResponse', 'decode'],
+            $metadata,
+            $options,
+        );
     }
-
 }

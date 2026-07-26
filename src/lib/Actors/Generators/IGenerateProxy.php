@@ -2,10 +2,8 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Actors\Generators;
 
-use Dapr\Actors\IActor;
 use Dapr\Client\DaprClient;
 use DI\FactoryInterface;
 use Psr\Container\ContainerInterface;

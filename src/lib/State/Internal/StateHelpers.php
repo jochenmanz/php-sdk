@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\State\Internal;
 
 use Dapr\State\Attributes\StateStore;
@@ -22,7 +21,7 @@ trait StateHelpers
      *
      * @return StateStore
      */
-    protected static function getDescription(ReflectionClass $reflection): StateStore
+    private static function getDescription(ReflectionClass $reflection): StateStore
     {
         $attributes = $reflection->getAttributes(StateStore::class);
         if (count($attributes) > 0) {

@@ -28,9 +28,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use function DI\autowire;
 
 require_once __DIR__ . '/DaprTests.php';
-require_once __DIR__ . '/Fixtures/Actor.php';
-require_once __DIR__ . '/Fixtures/BrokenActor.php';
-require_once __DIR__ . '/Fixtures/GeneratedProxy.php';
 
 /**
  * Class ActorTest
@@ -383,30 +380,6 @@ class ActorTest extends DaprTests
         );
         $this->expectException(LogicException::class);
         $proxy->remind('', new Reminder('', new DateInterval('PT10S'), ''));
-    }
-
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
-    public function testCachedGeneratorGenerates()
-    {
-		$this->markTestSkipped('Flaky test');
-        $cacheDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dapr-proxy-cache' . DIRECTORY_SEPARATOR;
-        $cache = $cacheDir . 'dapr_proxy_GCached';
-        if (file_exists($cache)) {
-            unlink($cache);
-        }
-        $this->assertFalse(file_exists($cache), 'cache should be deleted');
-        $proxy = $this->getActorGenerator(
-            ProxyFactory::GENERATED_CACHED,
-            ITestActor::class,
-            'GCached',
-            $this->getNewClient()
-        );
-        $proxy->getProxy('hi');
-        $this->assertTrue(file_exists($cache), 'cache should exist: ' . $cache);
-        unlink($cache);
     }
 
     /**

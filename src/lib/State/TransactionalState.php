@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\State;
 
 use Dapr\Actors\ActorReference;
@@ -11,13 +10,14 @@ use Dapr\Actors\Internal\Caches\MemoryCache;
 use Dapr\Client\DaprClient;
 use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\UpsertTransactionRequest;
+use Dapr\Deserialization\IDeserializer;
 use Dapr\exceptions\StateAlreadyCommitted;
+use Dapr\Serialization\ISerializer;
 use Dapr\State\Internal\StateHelpers;
 use Dapr\State\Internal\Transaction;
-use DI\FactoryInterface;
 use InvalidArgumentException;
-use JetBrains\PhpStorm\Deprecated;
 use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Class TransactionalState
@@ -35,7 +35,9 @@ abstract class TransactionalState
 
     public function __construct(
         ContainerInterface|DaprClient $container,
-        #[Deprecated(since: '1.2.0')] FactoryInterface|null $factory = null,
+        private LoggerInterface $logger,
+        private ISerializer $serializer,
+        private IDeserializer $deserializer,
     ) {
         if ($container instanceof ContainerInterface) {
             $this->client = $container->get(DaprClient::class);
@@ -43,7 +45,7 @@ abstract class TransactionalState
             $this->client = $container;
         }
 
-        $this->stateManager = new StateManager($this->client);
+        $this->stateManager = new StateManager($this->client, $this->deserializer);
         $this->reflectionClass = new \ReflectionClass($this);
         $this->cache = new MemoryCache(new ActorReference('', ''), '');
     }
@@ -57,7 +59,7 @@ abstract class TransactionalState
      */
     public function begin(int $parallelism = 10, null|array $metadata = null, string $prefix = ''): void
     {
-        $this->transaction = new Transaction($this->client->serializer, $this->client->deserializer);
+        $this->transaction = new Transaction($this->serializer, $this->deserializer);
         $this->stateManager->loadObject($this, $prefix, $parallelism, $metadata ?? []);
 
         foreach ($this->reflectionClass->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
@@ -80,11 +82,11 @@ abstract class TransactionalState
     {
         $this->throwIfCommitted();
         if (!$this->reflectionClass->hasProperty($key)) {
-            $this->client->logger->critical('{key} is not defined on transactional class and is not stored', [
+            $this->logger->critical('{key} is not defined on transactional class and is not stored', [
                 'key' => $key,
             ]);
             throw new InvalidArgumentException(
-                "$key does not_exist on " . static::class . ' is not defined and thus will not be stored.',
+                "{$key} does not_exist on " . static::class . ' is not defined and thus will not be stored.',
             );
         }
         $this->cache->setKey($key, $value);
@@ -94,7 +96,7 @@ abstract class TransactionalState
     private function throwIfCommitted(): void
     {
         if ($this->transaction->is_closed) {
-            $this->client->logger->critical('Attempted to modify state after transaction is committed!');
+            $this->logger->critical('Attempted to modify state after transaction is committed!');
             throw new StateAlreadyCommitted();
         }
     }
@@ -119,7 +121,7 @@ abstract class TransactionalState
     {
         $this->throwIfCommitted();
         $store = self::getDescription($this->reflectionClass);
-        $operations = array_map(fn($operation) => match ($operation['operation']) {
+        $operations = array_map(fn(array $operation): mixed => match ($operation['operation']) {
             'upsert' => new UpsertTransactionRequest(
                 $operation['request']['key'],
                 $operation['request']['value'],
@@ -140,13 +142,6 @@ abstract class TransactionalState
 
     private function getEtagForKey(string $key): null|string
     {
-        return (new class($key, $this) extends StateManager {
-            public null|string $etag = '';
-
-            public function __construct(string $key, $obj)
-            {
-                $this->etag = self::$objMap[$obj][$key] ?? '';
-            }
-        })->etag;
+        return self::$objMap[$this][$key] ?? '';
     }
 }

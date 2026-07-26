@@ -2,13 +2,12 @@
 
 declare(strict_types=1);
 
-
-namespace Dapr\consistency;
+namespace Dapr\Consistency;
 
 /**
  * Class EventualFirstWrite
  *
- * @package Dapr\consistency
+ * @package Dapr\Consistency
  * @codeCoverageIgnore Trivial
  */
 class EventualFirstWrite extends Consistency

@@ -2,12 +2,10 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Actors\Internal\Caches;
 
 use Dapr\Actors\ActorReference;
 use Dapr\State\FileWriter;
-use phpDocumentor\Reflection\File;
 
 /**
  * Class FileCache
@@ -54,7 +52,7 @@ class FileCache extends MemoryCache implements CacheInterface
     private function unserializeCache(): void
     {
         if (file_exists($this->cache_file)) {
-            $this->data = unserialize(file_get_contents($this->cache_file));
+            $this->data = unserialize(file_get_contents($this->cache_file), ['allowed_classes' => false]);
         }
     }
 
@@ -87,7 +85,7 @@ class FileCache extends MemoryCache implements CacheInterface
      *
      * @return void
      */
-    private function serializeCache()
+    private function serializeCache(): void
     {
         if ($this->data === []) {
             if (file_exists($this->cache_file)) {

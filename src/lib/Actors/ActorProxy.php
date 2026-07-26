@@ -2,14 +2,12 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Actors;
 
 use Dapr\Actors\Attributes\DaprType;
 use Dapr\Actors\Generators\ProxyFactory;
 use DI\DependencyException;
 use DI\NotFoundException;
-use JetBrains\PhpStorm\Deprecated;
 use LogicException;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
@@ -47,12 +45,11 @@ class ActorProxy
         $this->logger?->debug('Getting actor proxy for {i}||{id}', ['i' => $interface, 'id' => $id]);
 
         $reflectedInterface = new ReflectionClass($interface);
-        $type =
-            $overrideType ?? ($reflectedInterface->getAttributes(DaprType::class)[0] ?? null)?->newInstance()->type;
+        $type = $overrideType ?? ($reflectedInterface->getAttributes(DaprType::class)[0] ?? null)?->newInstance()->type;
 
         if ($type === null || $type === '') {
             $this->logger?->critical('{i} is missing a DaprType attribute', ['i' => $interface]);
-            throw new LogicException("$interface must have a DaprType attribute");
+            throw new LogicException("{$interface} must have a DaprType attribute");
         }
 
         $generator = $this->proxyFactory->getGenerator($interface, $type);

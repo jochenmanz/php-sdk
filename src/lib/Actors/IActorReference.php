@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Actors;
 
 use Dapr\Actors\Generators\ProxyFactory;

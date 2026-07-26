@@ -2,10 +2,9 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\State;
 
-use Dapr\consistency\Consistency;
+use Dapr\Consistency\Consistency;
 
 /**
  * Interface IManageState
@@ -55,8 +54,9 @@ interface IManageState
      * @param object $item The item to store as keys
      * @param string $prefix Prefix keys with this string
      * @param array|null $metadata Metadata
+     * @param Consistency|null $consistency Consistency level
      */
-    public function saveObject(object $item, string $prefix = '', array|null $metadata = null): void;
+    public function saveObject(object $item, string $prefix = '', array|null $metadata = null, null|Consistency $consistency = null): void;
 
     /**
      * Load keys into an object

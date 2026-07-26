@@ -2,12 +2,10 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\State;
 
-use Dapr\consistency\Consistency;
-use Dapr\consistency\StrongLastWrite;
-use JetBrains\PhpStorm\Pure;
+use Dapr\Consistency\Consistency;
+use Dapr\Consistency\StrongLastWrite;
 
 /**
  * Class StateItem
@@ -15,7 +13,6 @@ use JetBrains\PhpStorm\Pure;
  */
 class StateItem
 {
-    #[Pure]
     public function __construct(
         public string $key,
         public mixed $value,
@@ -24,7 +21,7 @@ class StateItem
         public array $metadata = [],
     ) {
         if ($this->consistency === null) {
-            $this->consistency = new StrongLastWrite();
+            $this->consistency = StrongLastWrite::instance();
         }
     }
 }

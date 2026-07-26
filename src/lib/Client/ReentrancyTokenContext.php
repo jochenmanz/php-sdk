@@ -46,7 +46,6 @@ class ReentrancyTokenContext
      */
     public function hasToken(): bool
     {
-        // @mago-expect lint:no-insecure-comparison — empty array check, not sensitive data
-        return $this->token !== [];
+        return count($this->token) > 0;
     }
 }

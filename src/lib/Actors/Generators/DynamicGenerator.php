@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 namespace Dapr\Actors\Generators;
 
 use Dapr\Actors\ActorReference;
@@ -59,7 +58,7 @@ class DynamicGenerator extends GenerateProxy
     #[\Override]
     protected function generateFailureMethod(Method $method): callable
     {
-        return function () use ($method) {
+        return function () use ($method): never {
             throw new LogicException("Cannot call {$method->getName()} from outside the actor.");
         };
     }
@@ -81,7 +80,7 @@ class DynamicGenerator extends GenerateProxy
         $actorMethod = $method->getName();
         $returnType = $method->getReturnType();
 
-        return function (...$params) use ($id, $httpMethod, $reference, $actorMethod, $returnType) {
+        return function (mixed ...$params) use ($id, $httpMethod, $reference, $actorMethod, $returnType): mixed {
             /**
              * @var DaprClient $client
              */
@@ -97,13 +96,13 @@ class DynamicGenerator extends GenerateProxy
                 return $result;
             }
 
-            return;
+            return null;
         };
     }
 
     #[\Override]
     protected function generateGetId(Method $method, string $id): callable
     {
-        return fn () => $id;
+        return fn(): string => $id;
     }
 }

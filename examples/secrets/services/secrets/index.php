@@ -1,21 +1,21 @@
 <?php
 
-use Dapr\Client\DaprClient;
+use Dapr\Client\Handlers\SecretsHandler;
 use Psr\Log\LoggerInterface;
 
 $app->get(
 	'/list-secrets',
-	function (LoggerInterface $logger, DaprClient $client) {
+	function (LoggerInterface $logger, SecretsHandler $handler) {
 		$logger->critical('Fetching Secrets.');
 		try {
 			$file_secrets = [
-				'simple-secret' => $client->getSecret('file-secrets', 'simple-secret')['simple-secret'],
-				'nested-secret' => $client->getSecret('file-secrets', 'some-secret.nested')['some-secret.nested'],
+				'simple-secret' => $handler->getSecret('file-secrets', 'simple-secret')['simple-secret'],
+				'nested-secret' => $handler->getSecret('file-secrets', 'some-secret.nested')['some-secret.nested'],
 			];
 		} catch (\Dapr\exceptions\DaprException) {
 			$k8s_secrets = [
-				'simple-secret' => $client->getSecret('kubernetes', 'simple-secret')['data'],
-				'nested-secret' => $client->getSecret('kubernetes', 'some-secret')['nested'],
+				'simple-secret' => $handler->getSecret('kubernetes', 'simple-secret')['data'],
+				'nested-secret' => $handler->getSecret('kubernetes', 'some-secret')['nested'],
 			];
 		}
 		$secrets = $file_secrets ?? $k8s_secrets ?? [];

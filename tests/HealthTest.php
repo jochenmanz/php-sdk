@@ -16,8 +16,8 @@ class HealthTest extends DaprTests
                 new Response(204)
             ]
         );
-        $client = $this->getNewClientWithHttp($container->client);
-        $this->assertTrue($client->isDaprHealthy());
+        $handler = $this->getNewSidecarHandler($container->client);
+        $this->assertTrue($handler->isHealthy());
         $request = $container->history[0]['request'];
         $this->assertRequestUri('/v1.0/healthz', $request);
     }
@@ -28,8 +28,8 @@ class HealthTest extends DaprTests
                 new Response(500)
             ]
         );
-        $client = $this->getNewClientWithHttp($container->client);
-        $this->assertFalse($client->isDaprHealthy());
+        $handler = $this->getNewSidecarHandler($container->client);
+        $this->assertFalse($handler->isHealthy());
         $request = $container->history[0]['request'];
         $this->assertRequestUri('/v1.0/healthz', $request);
     }
@@ -40,8 +40,8 @@ class HealthTest extends DaprTests
                 new RequestException('timed out', new Request('GET', 'test'))
             ]
         );
-        $client = $this->getNewClientWithHttp($container->client);
-        $this->assertFalse($client->isDaprHealthy());
+        $handler = $this->getNewSidecarHandler($container->client);
+        $this->assertFalse($handler->isHealthy());
         $request = $container->history[0]['request'];
         $this->assertRequestUri('/v1.0/healthz', $request);
     }

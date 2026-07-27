@@ -116,14 +116,14 @@ JSON
     #[DataProvider('generateSerializer')]
     public function testSerializer($value, $expected)
     {
-        $serializer = $this->container->get(Serializer::class);
+        $serializer = $this->resolve(Serializer::class);
         $serialized = $serializer->asJson($value, JSON_PRETTY_PRINT);
         $this->assertSame($expected, $serialized);
     }
 
     public function testException()
     {
-        $serializer = $this->container->get(Serializer::class);
+        $serializer = $this->resolve(Serializer::class);
         $serialized = $serializer->asArray(new Exception('testing'));
         $this->assertSame(
             [

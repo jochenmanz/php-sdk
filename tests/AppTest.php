@@ -21,7 +21,7 @@ class AppTest extends DaprTests
     {
         $mockRouter = $this->createMock(RouteCollector::class);
         $this->createBuilder([RouteCollector::class => $mockRouter]);
-        $app        = $this->container->get(App::class);
+        $app        = $this->resolve(App::class);
         $callback   = fn() => null;
         $withParam = fn($param) => [$param, '/', $callback];
         $mockRouter->expects($this->exactly(7))->method('addRoute')->willReturnOnConsecutiveCalls(
@@ -45,7 +45,7 @@ class AppTest extends DaprTests
     public function testHealth()
     {
         $emitter = $this->prepareApp();
-        $app     = $this->container->get(App::class);
+        $app     = $this->resolve(App::class);
         $app->setEmitter($emitter);
         $this->setRequest('GET', '/healthz');
         $emitter->expects($this->once())->method('emit')->with(
@@ -85,7 +85,7 @@ class AppTest extends DaprTests
     public function testDeleteActor()
     {
         $emitter = $this->prepareApp();
-        $app     = $this->container->get(App::class);
+        $app     = $this->resolve(App::class);
         $app->setEmitter($emitter);
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $this->setRequest('DELETE', '/actors/Test/123');
@@ -96,7 +96,7 @@ class AppTest extends DaprTests
     private function assertBody($spy, ResponseInterface $response)
     {
         $invocations = $this->getInvocations($spy);
-        $factory     = $this->container->get(HttpFactory::class);
+        $factory     = $this->resolve(HttpFactory::class);
         $newBody    = $factory->createStream('');
         $newBody->rewind();
         $response->getBody()->rewind();
@@ -126,7 +126,7 @@ class AppTest extends DaprTests
     public function testCallActor()
     {
         $emitter = $this->prepareApp();
-        $app     = $this->container->get(App::class);
+        $app     = $this->resolve(App::class);
         $app->setEmitter($emitter);
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $this->setRequest('PUT', '/actors/Test/123/method/emptyFunc');
@@ -137,11 +137,11 @@ class AppTest extends DaprTests
     public function testRemindActor()
     {
         $emitter = $this->prepareApp();
-        $app     = $this->container->get(App::class);
+        $app     = $this->resolve(App::class);
         $app->setEmitter($emitter);
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $this->setRequest('PUT', '/actors/Test/123/method/remind/reminder');
-        $factory  = $this->container->get(HttpFactory::class);
+        $factory  = $this->resolve(HttpFactory::class);
         $reminder = json_encode((new Reminder('reminder', new DateInterval('PT1S'), 'test'))->toArray());
         $request  = $factory->createServerRequest('PUT', '/actors/Test/123/method/remind/reminder')->withBody(
             $factory->createStream($reminder)
@@ -154,10 +154,10 @@ class AppTest extends DaprTests
     public function testActorTimer()
     {
         $emitter = $this->prepareApp();
-        $app     = $this->container->get(App::class);
+        $app     = $this->resolve(App::class);
         $app->setEmitter($emitter);
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
-        $factory  = $this->container->get(HttpFactory::class);
+        $factory  = $this->resolve(HttpFactory::class);
         $reminder = json_encode(
             (new Timer('reminder', new DateInterval('PT1S'), new DateInterval('PT1S'), 'emptyFunc'))->toArray()
         );
@@ -173,7 +173,7 @@ class AppTest extends DaprTests
     {
         $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
-        $app = $this->container->get(App::class);
+        $app = $this->resolve(App::class);
         $app->setEmitter($emitter);
         $app->get('/test', fn() => ['code' => 203, 'body' => ['an' => 'array', 'was here']]);
         $this->setRequest('GET', '/test');
@@ -192,7 +192,7 @@ class AppTest extends DaprTests
     {
         $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
-        $app = $this->container->get(App::class);
+        $app = $this->resolve(App::class);
         $app->setEmitter($emitter);
         $app->get('/test', fn() => new \Dapr\DaprResponse(204, 'some data', headers: ['custom' => 'header']));
         $this->setRequest('GET', '/test');
@@ -211,7 +211,7 @@ class AppTest extends DaprTests
     {
         $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
-        $app = $this->container->get(App::class);
+        $app = $this->resolve(App::class);
         $app->setEmitter($emitter);
         $app->get('/test', fn() => ['hello' => 'world']);
         $this->setRequest('GET', '/test');
@@ -229,7 +229,7 @@ class AppTest extends DaprTests
     public function testMethodNotAllowed() {
         $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
-        $app = $this->container->get(App::class);
+        $app = $this->resolve(App::class);
         $app->setEmitter($emitter);
         $app->get('/test', fn() => ['hello' => 'world']);
         $this->setRequest('OPTIONS', '/test');
@@ -246,7 +246,7 @@ class AppTest extends DaprTests
     public function testNotFound() {
         $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
-        $app = $this->container->get(App::class);
+        $app = $this->resolve(App::class);
         $app->setEmitter($emitter);
         $this->setRequest('GET', '/test');
         $app->start();
@@ -262,7 +262,7 @@ class AppTest extends DaprTests
     public function testNotFoundException() {
         $emitter = $this->prepareApp();
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
-        $app = $this->container->get(App::class);
+        $app = $this->resolve(App::class);
         $app->setEmitter($emitter);
         $app->get('/not-found', fn() => throw new NotFound());
         $this->setRequest('GET', '/not-found');

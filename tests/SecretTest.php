@@ -1,5 +1,6 @@
 <?php
 
+use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\exceptions\DaprException;
 use DI\DependencyException;
 use DI\NotFoundException;
@@ -23,8 +24,8 @@ class SecretTest extends DaprTests
                 new \GuzzleHttp\Psr7\Response(200, body: json_encode(['secret' => 'my_secret']))
             ]
         );
-        $client = $this->getNewClientWithHttp($container->client);
-        $secret = $client->getSecret('store', 'test', ['meta' => 'data']);
+        $handler = $this->getNewSecretsHandler($container->client);
+        $secret = $handler->getSecret('store', 'test', ['meta' => 'data']);
         $this->assertSame(['secret' => 'my_secret'], $secret);
 
         $request = $container->history[0]['request'];
@@ -49,8 +50,8 @@ class SecretTest extends DaprTests
                 )
             ]
         );
-        $client = $this->getNewClientWithHttp($container->client);
-        $secrets = $client->getBulkSecret('store', ['meta' => 'data']);
+        $handler = $this->getNewSecretsHandler($container->client);
+        $secrets = $handler->getBulkSecret('store', ['meta' => 'data']);
         $this->assertSame(['secret1' => ['key1' => 'value1'], 'secret2' => ['key2' => 'value2']], $secrets);
         $request = $container->history[0]['request'];
         $this->assertRequestQueryString('metadata.meta=data', $request);
@@ -73,8 +74,8 @@ class SecretTest extends DaprTests
                 )
             ]
         );
-        $client = $this->getNewClientWithHttp($container->client);
-        $secret = $client->getSecret('store', 'test', ['meta' => 'data']);
+        $handler = $this->getNewSecretsHandler($container->client);
+        $secret = $handler->getSecret('store', 'test', ['meta' => 'data']);
         $this->assertNull($secret);
         $request = $container->history[0]['request'];
         $this->assertRequestQueryString('metadata.meta=data', $request);

@@ -72,7 +72,7 @@ final class DeserializerTest extends DaprTests
     #[DataProvider('generateDeserializers')]
     public function testDeserializeValues($value, $expected)
     {
-        $deserializer = $this->container->get(Deserializer::class);
+        $deserializer = $this->resolve(Deserializer::class);
         $result       = $deserializer->fromValue($value[0], $value[1]);
         $this->assertEquals($expected, $result);
     }
@@ -83,7 +83,7 @@ final class DeserializerTest extends DaprTests
      */
     public function testDaprException()
     {
-        $deserializer = $this->container->get(Deserializer::class);
+        $deserializer = $this->resolve(Deserializer::class);
         $obj          = [
             'errorCode' => 'ERR_ACTOR_INSTANCE_MISSING',
             'message'   => 'Error getting an actor instance. This means that actor is now hosted in some other service replica.',
@@ -100,7 +100,7 @@ final class DeserializerTest extends DaprTests
      */
     public function testPHPException()
     {
-        $deserializer = $this->container->get(Deserializer::class);
+        $deserializer = $this->resolve(Deserializer::class);
         $obj          = [
             'errorCode' => LogicException::class,
             'message'   => 'should not happen',
@@ -122,7 +122,7 @@ final class DeserializerTest extends DaprTests
      */
     public function testExceptionChain()
     {
-        $deserializer = $this->container->get(Deserializer::class);
+        $deserializer = $this->resolve(Deserializer::class);
         $obj          = [
             'errorCode' => LogicException::class,
             'message'   => 'test message',
@@ -148,7 +148,7 @@ final class DeserializerTest extends DaprTests
             ->getParameters()[$idx];
         $checkDate    = '2020-01-01';
         $expected      = new DateTime($checkDate);
-        $deserializer  = $this->container->get(Deserializer::class);
+        $deserializer  = $this->resolve(Deserializer::class);
         $value         = $deserializer->detectFromParameter($getParameter($isArrayOf), [$checkDate]);
         $this->assertEquals([$expected], $value);
         $value = $deserializer->detectFromParameter($getParameter($isClass), $checkDate);
@@ -157,7 +157,7 @@ final class DeserializerTest extends DaprTests
 
     function testImplementIDeserialize()
     {
-        $deserializer = $this->container->get(Deserializer::class);
+        $deserializer = $this->resolve(Deserializer::class);
         $type         = new class implements IDeserialize {
             public static function deserialize(mixed $value, IDeserializer $deserializer): mixed
             {
@@ -174,7 +174,7 @@ final class DeserializerTest extends DaprTests
     }
 
     function testSimpleClass() {
-        $deserializer = $this->container->get(Deserializer::class);
+        $deserializer = $this->resolve(Deserializer::class);
         $type = new #[\AllowDynamicProperties] class {
             public string $value;
         };
@@ -184,7 +184,7 @@ final class DeserializerTest extends DaprTests
     }
 
     function testMethod() {
-        $deserializer = $this->container->get(Deserializer::class);
+        $deserializer = $this->resolve(Deserializer::class);
         $testClass = new class {
             #[ArrayOf(DateTime::class)]
             public function testArray($value): array {

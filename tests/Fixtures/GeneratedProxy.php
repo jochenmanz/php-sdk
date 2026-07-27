@@ -10,7 +10,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorTrait;
 use Dapr\Actors\Attributes\DaprType;
 use Dapr\Actors\IActor;
-use Dapr\Client\DaprClient;
+use Dapr\Client\Handlers\ActorHandler;
 
 #[DaprType('TestActor')]
 final class dapr_proxy_TestActor implements \Fixtures\ITestActor, IActor
@@ -31,7 +31,7 @@ final class dapr_proxy_TestActor implements \Fixtures\ITestActor, IActor
 		$data = $value;
 		$currentMethod = 'aFunction';
 		$httpMethod = 'POST';
-		$result = $this->client->invokeActorMethod($httpMethod, $this->getActorReference(), $currentMethod, $data ?? null, 'array');
+		$result = $this->actorHandler->invokeActorMethod($httpMethod, $this->getActorReference(), $currentMethod, $data ?? null, 'array');
 		return $result;
 	}
 
@@ -40,7 +40,7 @@ final class dapr_proxy_TestActor implements \Fixtures\ITestActor, IActor
 	{
 		$currentMethod = 'emptyFunc';
 		$httpMethod = 'GET';
-		$result = $this->client->invokeActorMethod($httpMethod, $this->getActorReference(), $currentMethod, $data ?? null, 'array');
+		$result = $this->actorHandler->invokeActorMethod($httpMethod, $this->getActorReference(), $currentMethod, $data ?? null, 'array');
 		return $result;
 	}
 
@@ -82,7 +82,7 @@ final class dapr_proxy_TestActor implements \Fixtures\ITestActor, IActor
 
 
 	public function __construct(
-		private DaprClient $client,
+		private ActorHandler $actorHandler,
 	) {
 	}
 

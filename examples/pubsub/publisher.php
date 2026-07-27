@@ -1,9 +1,11 @@
 <?php
 
-require_once __DIR__.'/vendor/autoload.php';
+require_once __DIR__ . '/../../vendor/autoload.php';
 
-$app = \Dapr\App::create();
-$client = $app->Container->get(\Dapr\Client\DaprClient::class);
+$builder = new \DI\ContainerBuilder();
+$builder->addDefinitions(__DIR__ . '/../../src/config.php');
+$container = $builder->build();
+$handler = $container->get(\Dapr\Client\Handlers\PubSubHandler::class);
 
 $pubsubName = 'orderpubsub';
 $topic = 'orders';
@@ -18,7 +20,7 @@ for ($i = 1; $i <= 10; $i++) {
         'timestamp' => date('c')
     ];
 
-    $client->publishEvent($pubsubName, $topic, $order);
+    $handler->publishEvent($pubsubName, $topic, $order);
     echo "Published data: " . json_encode($order) . "\n";
 
     sleep(1);

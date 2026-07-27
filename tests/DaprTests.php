@@ -4,20 +4,23 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../vendor/autoload.php';
 
-use Dapr\Client\DaprClient;
+use Dapr\Actors\Generators\FileGenerator;
+use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Client\Handlers\PromiseHandler;
+use Dapr\Client\Handlers\StateHandler;
+use Dapr\Deserialization\IDeserializer;
 use Dapr\Mocks\MockedHttpClientContainer;
+use Dapr\Serialization\ISerializer;
 use DI\Container;
 use DI\ContainerBuilder;
 use DI\DependencyException;
 use DI\NotFoundException;
+use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
-use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
-
-use function DI\autowire;
 
 /**
  * Class DaprTests
@@ -25,7 +28,7 @@ use function DI\autowire;
 // @mago-expect lint:too-many-methods — test base class with assertion helpers
 abstract class DaprTests extends TestCase
 {
-    protected Container $container;
+    private Container $container;
 
     /**
      * @throws Exception
@@ -88,19 +91,9 @@ abstract class DaprTests extends TestCase
         $this->assertSame($body, $request->getBody()->getContents());
     }
 
-    protected function getNewClient(): DaprClient
+    protected function deserialize(string $json): mixed
     {
-        return $this->createStub(DaprClient::class);
-    }
-
-    protected function getNewClientWithHttp(\GuzzleHttp\Client|MockObject $mock): DaprClient
-    {
-        $reflection = new ReflectionClass(\Dapr\Client\DaprHttpClient::class);
-        $property = $reflection->getProperty('httpClient');
-
-        $client = \Dapr\Client\DaprClient::clientBuilder()->build();
-        $property->setValue($client, $mock);
-        return $client;
+        return json_decode($json, true);
     }
 
     protected function getHttpClientStack(
@@ -128,8 +121,105 @@ abstract class DaprTests extends TestCase
         return $request;
     }
 
-    protected function deserialize(string $json): mixed
+    protected function getNewActorHandler(Client $httpClient): ActorHandler
     {
-        return json_decode($json, true);
+        return new ActorHandler(
+            $httpClient,
+            $this->container->get(ISerializer::class),
+            $this->container->get(IDeserializer::class),
+            new PromiseHandler(),
+        );
+    }
+
+    protected function getNewStateHandler(Client $httpClient): StateHandler
+    {
+        return new StateHandler(
+            $httpClient,
+            $this->container->get(ISerializer::class),
+            $this->container->get(IDeserializer::class),
+            new PromiseHandler(),
+        );
+    }
+
+    protected function getNewPubSubHandler(Client $httpClient): \Dapr\Client\Handlers\PubSubHandler
+    {
+        return new \Dapr\Client\Handlers\PubSubHandler(
+            $httpClient,
+            $this->container->get(ISerializer::class),
+            $this->container->get(IDeserializer::class),
+            new PromiseHandler(),
+        );
+    }
+
+    protected function getNewSecretsHandler(Client $httpClient): \Dapr\Client\Handlers\SecretsHandler
+    {
+        return new \Dapr\Client\Handlers\SecretsHandler(
+            $httpClient,
+            $this->container->get(ISerializer::class),
+            $this->container->get(IDeserializer::class),
+            new PromiseHandler(),
+        );
+    }
+
+    protected function getNewWorkflowHandler(Client $httpClient): \Dapr\Client\Handlers\WorkflowHandler
+    {
+        return new \Dapr\Client\Handlers\WorkflowHandler(
+            $httpClient,
+            $this->container->get(ISerializer::class),
+            $this->container->get(IDeserializer::class),
+            new PromiseHandler(),
+        );
+    }
+
+    protected function getNewSidecarHandler(Client $httpClient): \Dapr\Client\Handlers\SidecarHandler
+    {
+        return new \Dapr\Client\Handlers\SidecarHandler($httpClient);
+    }
+
+    /**
+     * Resolve a service from the container.
+     *
+     * @template T
+     *
+     * @param class-string<T> $id
+     *
+     * @return T
+     */
+    protected function resolve(string $id): mixed
+    {
+        return $this->container->get($id);
+    }
+
+    /**
+     * Create an instance without registering it in the container.
+     *
+     * @template T
+     *
+     * @param class-string<T> $id
+     *
+     * @return T
+     */
+    protected function make(string $id, array $parameters = []): mixed
+    {
+        return $this->container->make($id, $parameters);
+    }
+
+    /**
+     * Override a binding in the container.
+     *
+     * @param string $id
+     * @param mixed  $definition
+     */
+    protected function setOverride(string $id, mixed $definition): void
+    {
+        $this->container->set($id, $definition);
+    }
+
+    /**
+     * Generate a proxy file for the given actor interface.
+     */
+    protected function generateActorProxyFile(string $interface, ?string $overrideType = null): \Nette\PhpGenerator\PhpFile
+    {
+        return FileGenerator::generate($interface, $this->container, $overrideType);
     }
 }

@@ -5,7 +5,6 @@ declare(strict_types=1);
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
-use Dapr\Actors\ActorRuntimeConfiguration;
 use Dapr\Actors\Generators\ProxyFactory;
 use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\App;
@@ -89,7 +88,7 @@ return [
         subscriptions: get('dapr.subscriptions'),
     ),
     // SDK wiring
-    ActorRuntimeConfiguration::class => create(ActorRuntimeConfiguration::class)->constructor(
+    ActorConfig::class => create(ActorConfig::class)->constructor(
         actors: get('dapr.actors'),
         idleTimeout: get('dapr.actors.idle_timeout'),
         scanInterval: get('dapr.actors.scan_interval'),
@@ -98,15 +97,6 @@ return [
         reentrantConfig: get('dapr.actors.reentrant_config'),
         remindersStoragePartitions: get('dapr.actors.reminders_storage_partitions'),
         cacheClass: get('dapr.actors.cache'),
-    ),
-    ActorConfig::class => fn(ActorRuntimeConfiguration $config): ActorConfig => new ActorConfig(
-        actorNameToType: $config->actors,
-        idleTimeout: $config->idleTimeout,
-        scanInterval: $config->scanInterval,
-        drainTimeout: $config->drainTimeout,
-        drainEnabled: $config->drainEnabled,
-        reentrantConfig: $config->reentrantConfig,
-        remindersStoragePartitions: $config->remindersStoragePartitions,
     ),
     ActorRuntime::class => autowire()
         ->constructorParameter('actorHandler', get(ActorHandler::class))

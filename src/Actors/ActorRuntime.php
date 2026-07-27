@@ -10,6 +10,7 @@ use Dapr\Client\Handlers\ActorHandler;
 use Dapr\exceptions\DaprException;
 use Dapr\exceptions\Http\NotFound;
 use Dapr\exceptions\SaveStateFailure;
+use Dapr\Helpers\Hydrator;
 use DI\DependencyException;
 use DI\FactoryInterface;
 use DI\NotFoundException;
@@ -33,7 +34,6 @@ class ActorRuntime
 {
     public function __construct(
         private ActorConfig $actorConfig,
-        private ActorRuntimeConfiguration $actorRuntimeConfiguration,
         private FactoryInterface $factory,
         private ContainerInterface $container,
         private ActorHandler $actorHandler,
@@ -64,7 +64,7 @@ class ActorRuntime
         }
 
         return $method->invokeArgs($actor, [
-            $parameter->getName() => self::resolveFromParameter($parameter, $arg),
+            $parameter->getName() => Hydrator::resolveFromParameter($parameter, $arg),
         ]);
     }
 
@@ -101,12 +101,12 @@ class ActorRuntime
             $this->validateActor($reflection);
             $states = $this->getStates($reflection, $reference);
             $actor = $this->getActor($reflection, $reference, $states);
-
-            // @codeCoverageIgnoreStart
-        } catch (Exception $exception) {
+        } catch (NotFound $e) {
+            throw $e;
+        } catch (\Throwable $exception) {
+            $this->logger->critical('Failed to resolve actor: {message}', ['message' => $exception->getMessage()]);
             throw new NotFound('Actor could not be located', previous: $exception);
         }
-        // @codeCoverageIgnoreEnd
         $result = $loan($actor);
 
         try {
@@ -236,7 +236,7 @@ class ActorRuntime
 
     private function getCacheForActor(ActorReference $reference, string $typeName): CacheInterface
     {
-        return $this->factory->make($this->actorRuntimeConfiguration->cacheClass, [
+        return $this->factory->make($this->actorConfig->getCacheClass(), [
             'reference' => $reference,
             'stateName' => $typeName,
         ]);
@@ -289,37 +289,5 @@ class ActorRuntime
         foreach ($states as $state) {
             $state->saveState();
         }
-    }
-
-    /**
-     * Resolve a parameter value from raw data using reflection.
-     */
-    private static function resolveFromParameter(\ReflectionParameter $parameter, mixed $data): mixed
-    {
-        $type = $parameter->getType();
-
-        if ($type === null || !($type instanceof ReflectionNamedType) || $type->isBuiltin()) {
-            return $data;
-        }
-
-        $className = $type->getName();
-
-        if (!class_exists($className) || !is_array($data)) {
-            return $data;
-        }
-
-        if (method_exists($className, 'fromArray')) {
-            return $className::fromArray($data);
-        }
-
-        $obj = (new ReflectionClass($className))->newInstanceWithoutConstructor();
-
-        foreach ($data as $propName => $propValue) {
-            if (property_exists($obj, $propName)) {
-                $obj->$propName = $propValue;
-            }
-        }
-
-        return $obj;
     }
 }

@@ -19,10 +19,10 @@ class StateStore
 {
     /**
      * @param string $name The state store name
-     * @param class-string<Consistency> $consistency The consistency class to use
+     * @param string $consistency The consistency level (Consistency backed enum value)
      */
     public function __construct(
         public string $name,
-        public string $consistency,
+        public string $consistency = '',
     ) {}
 }

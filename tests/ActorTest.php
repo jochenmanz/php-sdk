@@ -82,9 +82,9 @@ class ActorTest extends DaprTests
             ActorConfig::class,
             new class($config) extends ActorConfig {
                 #[Pure] public function __construct(
-                    array $actorNameToType = [],
+                    array $actors = [],
                 ) {
-                    parent::__construct($actorNameToType);
+                    parent::__construct($actors);
                 }
             }
         );

@@ -18,6 +18,6 @@ class DeleteTransactionRequest extends StateTransactionRequest
         public string $key,
         public string $etag = '',
         public array $metadata = [],
-        public null|Consistency $consistency = null,
+        public ?Consistency $consistency = null,
     ) {}
 }

@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Dapr\Actors;
 
 use Dapr\Actors\Attributes\DaprType;
+use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\Helpers\IntervalHelper;
 use DateInterval;
+use InvalidArgumentException;
 use JetBrains\PhpStorm\ArrayShape;
 use LogicException;
 use ReflectionClass;
@@ -16,40 +18,65 @@ class ActorConfig implements \JsonSerializable
 {
     // @mago-expect lint:excessive-parameter-list — actor configuration VO
     public function __construct(
-        private array $actorNameToType = [],
+        private array $actors = [],
         private DateInterval|null $idleTimeout = null,
         private DateInterval|null $scanInterval = null,
         private DateInterval|null $drainTimeout = null,
         private bool|null $drainEnabled = null,
         private ReentrantConfig|null $reentrantConfig = null,
         private int|null $remindersStoragePartitions = null,
-    ) {}
+        private string $cacheClass = FileCache::class,
+    ) {
+        $this->validate();
+    }
+
+    private function validate(): void
+    {
+        foreach ($this->actors as $key => $class) {
+            if (!is_string($class)) {
+                throw new InvalidArgumentException(
+                    'Actor class must be a string, got ' . get_debug_type($class) . " for key '{$key}'",
+                );
+            }
+            if (!class_exists($class) && !interface_exists($class)) {
+                throw new InvalidArgumentException("Actor class '{$class}' does not exist");
+            }
+        }
+
+        if (!class_exists($this->cacheClass)) {
+            throw new InvalidArgumentException("Cache class '{$this->cacheClass}' does not exist");
+        }
+
+        if ($this->remindersStoragePartitions !== null && $this->remindersStoragePartitions < 1) {
+            throw new InvalidArgumentException(
+                "Reminders storage partitions must be >= 1, got {$this->remindersStoragePartitions}",
+            );
+        }
+    }
 
     public function getActorTypeFromDaprType(string $daprType): string|null
     {
-        if ($this->actorNameToType[$daprType] ?? false) {
-            return $this->actorNameToType[$daprType];
+        if ($this->actors[$daprType] ?? false) {
+            return $this->actors[$daprType];
         }
 
-        $actors = array_combine($this->getSupportedActors(), $this->actorNameToType);
+        $map = array_combine($this->getSupportedActors(), $this->actors);
 
-        return $actors[$daprType] ?? null;
+        return $map[$daprType] ?? null;
     }
 
     /**
-     * @return array An array of dapr types
-     * @throws ReflectionException | LogicException
+     * @return array<string> An array of dapr type names
+     * @throws ReflectionException|LogicException
      * @codeCoverageIgnore
      */
     public function getSupportedActors(): array
     {
-        $actors = array_map(
+        return array_map(
             fn(string $type): string => (new ReflectionClass($type)->getAttributes(DaprType::class)
             ?: throw new LogicException("{$type} is missing DaprType attribute"))[0]->newInstance()->type,
-            $this->actorNameToType,
+            $this->actors,
         );
-
-        return $actors;
     }
 
     public function getIdleTimeout(): DateInterval|null
@@ -70,6 +97,11 @@ class ActorConfig implements \JsonSerializable
     public function drainEnabled(): bool|null
     {
         return $this->drainEnabled ?? null;
+    }
+
+    public function getCacheClass(): string
+    {
+        return $this->cacheClass;
     }
 
     #[\Override]

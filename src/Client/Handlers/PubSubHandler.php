@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\exceptions\DaprException;
+use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 
@@ -35,7 +36,7 @@ class PubSubHandler
         array $metadata = [],
         string $contentType = 'application/json',
     ): PromiseInterface {
-        $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        $json = JsonHelper::encode($data);
         $options = [
             'query' => $metadata !== [] ? array_merge(...array_map(
                 fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Helpers\JsonHelper;
 use Dapr\Workflow\WorkflowState;
 use Dapr\Workflow\WorkflowStatus;
 use GuzzleHttp\Client;
@@ -34,7 +35,7 @@ class WorkflowHandler
 
         $options = [
             'query' => $queryParams,
-            'body' => $input !== null ? json_encode($input, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : null,
+            'body' => $input !== null ? JsonHelper::encode($input) : null,
         ];
 
         $workflowName = rawurlencode($workflowName);
@@ -46,7 +47,7 @@ class WorkflowHandler
 
     private function parseStartWorkflowResponse(ResponseInterface $response): string
     {
-        $result = json_decode($response->getBody()->getContents(), true, 512, JSON_THROW_ON_ERROR);
+        $result = JsonHelper::decode($response->getBody()->getContents());
         return $result['instanceID'];
     }
 
@@ -66,7 +67,7 @@ class WorkflowHandler
 
     private function parseWorkflowStateResponse(ResponseInterface $response): WorkflowState
     {
-        $data = json_decode($response->getBody()->getContents(), true, 512, JSON_THROW_ON_ERROR);
+        $data = JsonHelper::decode($response->getBody()->getContents());
 
         return new WorkflowState(
             instanceId: $data['instanceID'],
@@ -136,7 +137,7 @@ class WorkflowHandler
         $eventName = rawurlencode($eventName);
 
         $options = [
-            'body' => $eventData !== null ? json_encode($eventData, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : null,
+            'body' => $eventData !== null ? JsonHelper::encode($eventData) : null,
         ];
 
         return $this->promiseHandler->handle($this->httpClient->postAsync(

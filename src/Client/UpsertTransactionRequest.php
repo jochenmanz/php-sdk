@@ -19,6 +19,6 @@ class UpsertTransactionRequest extends StateTransactionRequest
         public array|string|null $value,
         public string $etag = '',
         public array $metadata = [],
-        public null|Consistency $consistency = null,
+        public ?Consistency $consistency = null,
     ) {}
 }

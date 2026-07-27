@@ -13,8 +13,7 @@ use Dapr\App;
 use Dapr\Client\AppId;
 use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\PubSubHandler;
-use Dapr\Consistency\StrongFirstWrite;
-use Dapr\Consistency\StrongLastWrite;
+use Dapr\Consistency\Consistency;
 use Dapr\PubSub\Subscription;
 use Dapr\PubSub\Topic;
 use Dapr\State\Attributes\StateStore;
@@ -89,7 +88,7 @@ class SimpleActor extends Actor
     }
 }
 
-#[StateStore('store', StrongLastWrite::class)]
+#[StateStore('store', Consistency::StrongLastWrite->value)]
 class TState extends TransactionalState
 {
     public string $with_initial = 'initial';
@@ -175,11 +174,11 @@ $app->get('/test/state/concurrency', function (\Dapr\Client\Handlers\StateHandle
     $tests = [];
     $key = 'concurrency-test-' . uniqid('', true);
 
-    $stateHandler->saveState('store', $key, 'first', new StrongFirstWrite());
+    $stateHandler->saveState('store', $key, 'first', Consistency::StrongFirstWrite);
     $item = $stateHandler->getState('store', $key);
     $tests[] = assert_test('firstWrite', $item === 'first', "Expected 'first', got '{$item}'");
 
-    $stateHandler->saveState('store', $key, 'last', new StrongLastWrite());
+    $stateHandler->saveState('store', $key, 'last', Consistency::StrongLastWrite);
     $item = $stateHandler->getState('store', $key);
     $tests[] = assert_test('lastWrite', $item === 'last', "Expected 'last', got '{$item}'");
 

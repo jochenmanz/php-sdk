@@ -49,14 +49,14 @@ abstract class ActorState
     public function saveState(): void
     {
         $this->logger->debug('Committing transaction for {t}||{i}', [
-            't' => $this->dapr_type,
-            'i' => $this->actor_id,
+            't' => $this->reference->getActorType(),
+            'i' => $this->reference->getActorId(),
         ]);
 
         $this->actorHandler->saveActorState($this->reference, $this->transaction);
         $this->cache->flushCache();
 
-        $this->beginTransaction($this->reference, $this->cache);
+        $this->resetTransaction();
     }
 
     /**
@@ -78,11 +78,23 @@ abstract class ActorState
         }
         $this->transaction = new Transaction();
         $this->logger->debug('Starting a new transaction for {t}||{i}', [
-            't' => $this->dapr_type,
-            'i' => $this->actor_id,
+            't' => $reference->getActorType(),
+            'i' => $reference->getActorId(),
         ]);
 
         $this->cache = $cache;
+    }
+
+    private function resetTransaction(): void
+    {
+        foreach ($this->reflection->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
+            unset($this->{$property->name});
+        }
+        $this->transaction = new Transaction();
+        $this->logger->debug('Starting a new transaction for {t}||{i}', [
+            't' => $this->reference->getActorType(),
+            'i' => $this->reference->getActorId(),
+        ]);
     }
 
     /**

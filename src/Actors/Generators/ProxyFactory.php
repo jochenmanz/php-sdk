@@ -43,8 +43,6 @@ class ProxyFactory
      */
     public function getGenerator(string $interface, string $daprType): IGenerateProxy
     {
-        $params = ['interface' => $interface, 'dapr_type' => $daprType];
-
         return match ($this->mode) {
             ProxyFactory::DYNAMIC => new DynamicGenerator($interface, $daprType, $this->actorHandler),
             ProxyFactory::GENERATED_CACHED => new CachedGenerator($interface, $daprType, $this->actorHandler),

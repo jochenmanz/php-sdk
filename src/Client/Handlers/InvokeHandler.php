@@ -6,6 +6,7 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\AppId;
 use Dapr\exceptions\DaprException;
+use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 
@@ -44,7 +45,7 @@ class InvokeHandler
     ): PromiseInterface {
         $options = [];
         if ($data !== null && $data !== '' && $data !== false) {
-            $options['body'] = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            $options['body'] = JsonHelper::encode($data);
         }
         $options['headers'] = $metadata;
         $appId = rawurlencode($appId->getAddress());

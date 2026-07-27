@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use GuzzleHttp\Client;
+use Psr\Log\LoggerInterface;
 
 class SidecarHandler
 {
     public function __construct(
         private Client $httpClient,
+        private LoggerInterface $logger,
     ) {}
 
     public function isHealthy(): bool
@@ -17,7 +19,8 @@ class SidecarHandler
         try {
             $result = $this->httpClient->get('/v1.0/healthz');
             return $result->getStatusCode() === 204;
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $this->logger->debug('Sidecar health check failed: {message}', ['message' => $e->getMessage()]);
             return false;
         }
     }
@@ -27,7 +30,8 @@ class SidecarHandler
         try {
             $result = $this->httpClient->get('/v1.0/metadata');
             return json_decode($result->getBody()->getContents());
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $this->logger->debug('Sidecar metadata request failed: {message}', ['message' => $e->getMessage()]);
             return null;
         }
     }

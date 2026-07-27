@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr;
 
-use Dapr\Deserialization\IDeserializer;
+use Dapr\Client\DaprResponse;
 use Dapr\Deserialization\InvokerParameterResolver;
 use Dapr\exceptions\Http\NotFound;
 use Dapr\Http\SapiEmitter;
@@ -15,7 +15,6 @@ use Dapr\Routes\ActorRouteHandler;
 use Dapr\Routes\ConfigRouteHandler;
 use Dapr\Routes\HealthRouteHandler;
 use Dapr\Routes\SubscriptionRouteHandler;
-use Dapr\Serialization\ISerializer;
 use DI\ContainerBuilder;
 use DI\DependencyException;
 use DI\NotFoundException;
@@ -58,8 +57,6 @@ class App implements MiddlewareInterface
 
     /**
      * @param ContainerInterface $container Used only by Invoker for route callback DI
-     * @param ISerializer $serializer
-     * @param IDeserializer $deserializer
      * @param HttpFactory $psr17Factory
      * @param LoggerInterface $logger
      * @param RouteCollector $routeCollector
@@ -72,8 +69,6 @@ class App implements MiddlewareInterface
     // @mago-expect lint:excessive-parameter-list — DI wiring constructor
     public function __construct(
         private ContainerInterface $container,
-        private ISerializer $serializer,
-        private IDeserializer $deserializer,
         private HttpFactory $psr17Factory,
         private LoggerInterface $logger,
         private RouteCollector $routeCollector,
@@ -184,7 +179,7 @@ class App implements MiddlewareInterface
         } catch (Throwable $exception) {
             $response = $this->psr17Factory
                 ->createResponse(500)
-                ->withBody($this->psr17Factory->createStream($this->serializer->asJson($exception)))
+                ->withBody($this->psr17Factory->createStream(self::encodeJson($exception)))
                 ->withHeader('Content-Type', 'application/json');
             $this->logger->critical('Failed due to {exception}', ['exception' => $exception]);
         }
@@ -243,7 +238,7 @@ class App implements MiddlewareInterface
      */
     private function serializeAsStream(mixed $data): StreamInterface
     {
-        return $this->psr17Factory->createStream($this->serializer->asJson($data));
+        return $this->psr17Factory->createStream(self::encodeJson($data));
     }
 
     public function get(string $route, callable $callback): void
@@ -336,7 +331,7 @@ class App implements MiddlewareInterface
     public function run(RequestInterface $request, callable $callback, array $parameters = []): mixed
     {
         $resolvers = [
-            new InvokerParameterResolver($this->deserializer, $request),
+            new InvokerParameterResolver($request),
             new AssociativeArrayResolver(),
             new TypeHintResolver(),
             new TypeHintContainerResolver($this->container),
@@ -384,7 +379,7 @@ class App implements MiddlewareInterface
         } catch (Throwable $exception) {
             $response = $this->psr17Factory
                 ->createResponse(500)
-                ->withBody($this->psr17Factory->createStream($this->serializer->asJson($exception)))
+                ->withBody($this->psr17Factory->createStream(self::encodeJson($exception)))
                 ->withHeader('Content-Type', 'application/json');
             $this->logger->critical('Failed due to {exception}', ['exception' => $exception]);
         }
@@ -394,5 +389,10 @@ class App implements MiddlewareInterface
         }
 
         return $this->applyResponseMiddleware($response);
+    }
+
+    private static function encodeJson(mixed $value): string
+    {
+        return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
     }
 }

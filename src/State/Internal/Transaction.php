@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\State\Internal;
 
-use Dapr\Deserialization\IDeserializer;
-use Dapr\Serialization\ISerializer;
-
 /**
  * Class Transaction
  * @package Dapr\State\Internal
@@ -26,11 +23,6 @@ class Transaction
      */
     private int $counter = 0;
 
-    public function __construct(
-        private readonly ISerializer $serializer,
-        private readonly IDeserializer $deserializer,
-    ) {}
-
     /**
      * Get the ordered transaction to commit
      *
@@ -44,7 +36,12 @@ class Transaction
         return array_map(function (array $a): array {
             unset($a['order']);
             if (isset($a['request']['value'])) {
-                $a['request']['value'] = $this->serializer->asArray($a['request']['value']);
+                $a['request']['value'] = json_decode(
+                    json_encode($a['request']['value'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                    true,
+                    512,
+                    JSON_THROW_ON_ERROR,
+                );
             }
 
             return $a;

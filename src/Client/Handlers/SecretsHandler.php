@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
-use Dapr\Deserialization\IDeserializer;
-use Dapr\Serialization\ISerializer;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -14,8 +12,6 @@ class SecretsHandler
 {
     public function __construct(
         private Client $httpClient,
-        private ISerializer $serializer,
-        private IDeserializer $deserializer,
         private PromiseHandler $promiseHandler,
     ) {}
 
@@ -31,13 +27,12 @@ class SecretsHandler
         return $this->promiseHandler->handle(
             $this->httpClient->getAsync("/v1.0/secrets/{$storeName}/{$key}", [
                 'query' => $metadata !== [] ? array_merge(...array_map(
-                    fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                    static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
                     array_keys($metadata),
                     $metadata,
                 )) : [],
             ]),
-            fn(ResponseInterface $response): ?array => $this->deserializer->fromJson(
-                'array',
+            static fn(ResponseInterface $response): ?array => self::decodeJson(
                 $response->getBody()->getContents(),
             ),
         );
@@ -54,15 +49,24 @@ class SecretsHandler
         return $this->promiseHandler->handle(
             $this->httpClient->getAsync("/v1.0/secrets/{$storeName}/bulk", [
                 'query' => $metadata !== [] ? array_merge(...array_map(
-                    fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                    static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
                     array_keys($metadata),
                     $metadata,
                 )) : [],
             ]),
-            fn(ResponseInterface $response): ?array => $this->deserializer->fromJson(
-                'array',
+            static fn(ResponseInterface $response): ?array => self::decodeJson(
                 $response->getBody()->getContents(),
             ),
         );
+    }
+
+    private static function decodeJson(string $json): ?array
+    {
+        $trimmed = trim($json);
+        if ($trimmed === '' || $trimmed === 'null') {
+            return null;
+        }
+
+        return json_decode($trimmed, true, 512, JSON_THROW_ON_ERROR);
     }
 }

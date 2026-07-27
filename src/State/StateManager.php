@@ -6,7 +6,6 @@ namespace Dapr\State;
 
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Consistency\Consistency;
-use Dapr\Deserialization\IDeserializer;
 use Dapr\State\Internal\StateHelpers;
 
 /**
@@ -21,7 +20,6 @@ class StateManager implements IManageState
 
     public function __construct(
         private StateHandler $state,
-        private IDeserializer $deserializer,
     ) {
         self::$objMap ??= new \WeakMap();
     }
@@ -112,7 +110,7 @@ class StateManager implements IManageState
         foreach ($results as $key => $item) {
             $etags[$key] = $item['etag'];
             $property = str_replace($prefix, '', $key);
-            $value = $this->deserializer->detectFromProperty(
+            $value = self::resolvePropertyValue(
                 $reflection->getProperty($property),
                 $item['value'],
             );
@@ -128,5 +126,37 @@ class StateManager implements IManageState
     public function getEtagsForObject(object $obj): array
     {
         return self::$objMap[$obj] ?? [];
+    }
+
+    /**
+     * Resolve a property value from raw data using type information.
+     */
+    private static function resolvePropertyValue(\ReflectionProperty $property, mixed $data): mixed
+    {
+        $type = $property->getType();
+
+        if ($type === null || !($type instanceof \ReflectionNamedType) || $type->isBuiltin()) {
+            return $data;
+        }
+
+        $className = $type->getName();
+
+        if (!class_exists($className) || !is_array($data)) {
+            return $data;
+        }
+
+        if (method_exists($className, 'fromArray')) {
+            return $className::fromArray($data);
+        }
+
+        $obj = (new \ReflectionClass($className))->newInstanceWithoutConstructor();
+
+        foreach ($data as $propName => $propValue) {
+            if (property_exists($obj, $propName)) {
+                $obj->$propName = $propValue;
+            }
+        }
+
+        return $obj;
     }
 }

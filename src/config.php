@@ -9,7 +9,6 @@ use Dapr\Actors\ActorRuntimeConfiguration;
 use Dapr\Actors\Generators\ProxyFactory;
 use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\App;
-use Dapr\AppConfiguration;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Client\Handlers\InvokeHandler;
@@ -20,9 +19,7 @@ use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\ReentrancyTokenContext;
-use Dapr\Deserialization\DeserializationConfig;
-use Dapr\Deserialization\Deserializer;
-use Dapr\Deserialization\IDeserializer;
+use Dapr\Helpers\FormatsHelper;
 use Dapr\Middleware\Defaults\Response\ApplicationJson;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
@@ -33,11 +30,7 @@ use Dapr\Routes\ActorRouteHandler;
 use Dapr\Routes\ConfigRouteHandler;
 use Dapr\Routes\HealthRouteHandler;
 use Dapr\Routes\SubscriptionRouteHandler;
-use Dapr\Serialization\ISerializer;
-use Dapr\Serialization\SerializationConfig;
-use Dapr\Serialization\Serializer;
 use Dapr\State\IManageState;
-use Dapr\State\Internal\Transaction;
 use Dapr\State\StateManager;
 use FastRoute\DataGenerator\GroupCountBased;
 use FastRoute\RouteCollector;
@@ -70,9 +63,6 @@ return [
         get('dapr.log.handler'),
         get('dapr.log.processor'),
     ),
-    // internal functionality
-    'dapr.internal.serializer' => autowire(Serializer::class)->constructorParameter('logger', get('dapr.logger')),
-    'dapr.internal.deserializer' => autowire(Deserializer::class)->constructorParameter('logger', get('dapr.logger')),
     // HTTP client
     Client::class => fn(ContainerInterface $container): Client => new Client([
         'base_uri' => 'http://localhost:' . $container->get('dapr.port'),
@@ -93,11 +83,7 @@ return [
     InvokeHandler::class => autowire(),
     SidecarHandler::class => autowire(),
     WorkflowHandler::class => autowire(),
-    // typed configuration value objects
-    AppConfiguration::class => create(AppConfiguration::class)->constructor(
-        port: get('dapr.port'),
-        logLevel: get('dapr.log.level'),
-    ),
+    FormatsHelper::class => autowire(),
     HttpMiddlewareConfiguration::class => create(HttpMiddlewareConfiguration::class)->constructor(
         requestMiddleware: get('dapr.http.middleware.request'),
         responseMiddleware: get('dapr.http.middleware.response'),
@@ -131,8 +117,7 @@ return [
         })($container->get(ActorRuntimeConfiguration::class)),
     ActorRuntime::class => autowire()
         ->constructorParameter('actorHandler', get(ActorHandler::class))
-        ->constructorParameter('logger', get('dapr.logger'))
-        ->constructorParameter('deserializer', get(IDeserializer::class)),
+        ->constructorParameter('logger', get('dapr.logger')),
     ActorProxy::class => autowire()->constructorParameter('logger', get('dapr.logger')),
     ApplicationJson::class => autowire(),
     ActorRouteHandler::class => autowire(),
@@ -142,8 +127,6 @@ return [
     App::class => fn(ContainerInterface $container): App => (function () use ($container): App {
         $app = new App(
             container: $container,
-            serializer: $container->get('dapr.internal.serializer'),
-            deserializer: $container->get(IDeserializer::class),
             psr17Factory: $container->get(HttpFactory::class),
             logger: $container->get('dapr.logger'),
             routeCollector: $container->get(RouteCollector::class),
@@ -157,10 +140,7 @@ return [
 
         return $app;
     })(),
-    DeserializationConfig::class => autowire()->constructorParameter('deserializers', get('dapr.deserializers.custom')),
-    IDeserializer::class => autowire(Deserializer::class)->constructorParameter('logger', get('dapr.logger')),
     IManageState::class => autowire(StateManager::class),
-    ISerializer::class => autowire(Serializer::class)->constructorParameter('logger', get('dapr.logger')),
     ProxyFactory::class => autowire()
         ->constructorParameter('mode', get('dapr.actors.proxy.generation'))
         ->constructorParameter('actorHandler', get(ActorHandler::class)),
@@ -168,13 +148,10 @@ return [
     RouteCollector::class => autowire()
         ->constructorParameter('routeParser', create(Std::class))
         ->constructorParameter('dataGenerator', create(GroupCountBased::class)),
-    SerializationConfig::class => autowire()->constructorParameter('serializers', get('dapr.serializers.custom')),
-    StateManager::class => autowire()->constructorParameter('deserializer', get(IDeserializer::class)),
     Subscriptions::class => fn(PubSubConfiguration $config): Subscriptions => new Subscriptions($config->subscriptions),
     ReentrancyTokenContext::class => autowire(),
     TokenAuth::class => autowire(),
     Tracing::class => autowire(),
-    Transaction::class => autowire(),
     // default application settings
     'dapr.pubsub.default' => 'pubsub',
     'dapr.actors.proxy.generation' => ProxyFactory::GENERATED,
@@ -190,6 +167,4 @@ return [
     'dapr.http.middleware.request' => [get(Tracing::class), get(TokenAuth::class)],
     'dapr.http.middleware.response' => [get(ApplicationJson::class), get(Tracing::class)],
     'dapr.port' => env('DAPR_HTTP_PORT', '3500'),
-    'dapr.serializers.custom' => [],
-    'dapr.deserializers.custom' => [],
 ];

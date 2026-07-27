@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-use Dapr\Deserialization\Attributes\ArrayOf;
-
 /**
  * Class MetadataResponse
  * @package Dapr\Client
@@ -22,10 +20,8 @@ class MetadataResponse
      */
     public function __construct(
         public string $id,
-        #[ArrayOf(RegisteredActor::class)]
         public array $actors,
         public array $extended,
-        #[ArrayOf(RegisteredComponent::class)]
         public array $components,
     ) {}
 }

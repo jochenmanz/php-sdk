@@ -17,7 +17,6 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\App;
-use Dapr\AppConfiguration;
 use DI\ContainerBuilder;
 use Psr\Log\LogLevel;
 
@@ -29,10 +28,10 @@ $builder->addDefinitions(__DIR__ . '/../../src/config.php');
 $container = $builder->build();
 
 // 2. Process-level error handling (host concern, not library)
-/** @var AppConfiguration $config */
-$config = $container->get(AppConfiguration::class);
+/** @var string $logLevel */
+$logLevel = $container->get('dapr.log.level');
 
-$errorLevel = match ($config->logLevel) {
+$errorLevel = match ($logLevel) {
     LogLevel::DEBUG, LogLevel::INFO, LogLevel::NOTICE => E_ALL,
     LogLevel::WARNING => E_ALL ^ E_NOTICE ^ E_USER_NOTICE,
     default => E_ERROR | E_USER_ERROR,

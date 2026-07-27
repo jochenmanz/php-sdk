@@ -4,20 +4,11 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Formats;
-use Dapr\Serialization\ISerializer;
-use Dapr\Serialization\Serializers\ISerialize;
+use Dapr\Helpers\FormatsHelper;
 use DateInterval;
 use JetBrains\PhpStorm\ArrayShape;
 
-/**
- * Class Timer
- *
- * Abstracts actor timers.
- *
- * @package Dapr\Actors
- */
-class Timer implements ISerialize
+class Timer implements \JsonSerializable
 {
     public function __construct(
         public string $name,
@@ -27,18 +18,12 @@ class Timer implements ISerialize
         public mixed $data = null,
     ) {}
 
-    #[\Override]
-    public function serialize(mixed $value, ISerializer $serializer): mixed
-    {
-        return $this->toArray();
-    }
-
-    #[ArrayShape(['dueTime' => 'string', 'period' => 'string', 'callback' => 'string', 'data' => 'array|null'])]
-    public function toArray(): array
+    #[ArrayShape(['dueTime' => 'string', 'period' => 'string', 'callback' => 'string', 'data' => 'mixed'])]
+    public function jsonSerialize(): array
     {
         return [
-            'dueTime' => Formats::normalizeInterval($this->dueTime),
-            'period' => Formats::normalizeInterval($this->period),
+            'dueTime' => FormatsHelper::normalizeInterval($this->dueTime),
+            'period' => FormatsHelper::normalizeInterval($this->period),
             'callback' => $this->callback,
             'data' => $this->data,
         ];

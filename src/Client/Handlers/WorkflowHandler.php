@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
-use Dapr\Deserialization\IDeserializer;
-use Dapr\Serialization\ISerializer;
 use Dapr\Workflow\WorkflowState;
 use Dapr\Workflow\WorkflowStatus;
 use GuzzleHttp\Client;
@@ -16,8 +14,6 @@ class WorkflowHandler
 {
     public function __construct(
         private Client $httpClient,
-        private ISerializer $serializer,
-        private IDeserializer $deserializer,
         private PromiseHandler $promiseHandler,
     ) {}
 
@@ -38,7 +34,7 @@ class WorkflowHandler
 
         $options = [
             'query' => $queryParams,
-            'body' => $input !== null ? $this->serializer->asJson($input) : null,
+            'body' => $input !== null ? json_encode($input, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : null,
         ];
 
         $workflowName = rawurlencode($workflowName);
@@ -50,7 +46,7 @@ class WorkflowHandler
 
     private function parseStartWorkflowResponse(ResponseInterface $response): string
     {
-        $result = json_decode($response->getBody()->getContents(), true);
+        $result = json_decode($response->getBody()->getContents(), true, 512, JSON_THROW_ON_ERROR);
         return $result['instanceID'];
     }
 
@@ -70,7 +66,7 @@ class WorkflowHandler
 
     private function parseWorkflowStateResponse(ResponseInterface $response): WorkflowState
     {
-        $data = json_decode($response->getBody()->getContents(), true);
+        $data = json_decode($response->getBody()->getContents(), true, 512, JSON_THROW_ON_ERROR);
 
         return new WorkflowState(
             instanceId: $data['instanceID'],
@@ -140,7 +136,7 @@ class WorkflowHandler
         $eventName = rawurlencode($eventName);
 
         $options = [
-            'body' => $eventData !== null ? $this->serializer->asJson($eventData) : null,
+            'body' => $eventData !== null ? json_encode($eventData, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : null,
         ];
 
         return $this->promiseHandler->handle($this->httpClient->postAsync(

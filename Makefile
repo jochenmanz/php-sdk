@@ -24,7 +24,7 @@ integration-tests-all:
 	cat /tmp/test-results.json | jq .
 
 .PHONY: stop
-	docker-compose down -v
+	docker compose -f .devcontainer/docker-compose.yml down -v
 
 composer.lock: composer.json
 	composer update
@@ -32,17 +32,6 @@ composer.lock: composer.json
 vendor/autoload.php: composer.lock
 	composer install
 	touch vendor/autoload.php
-
-.PHONY: build
-build: build-caddy build-tests
-
-.PHONY: build-tests
-build-tests: vendor/autoload.php
-	docker build -t tests:latest -f images/tests.Dockerfile .
-
-.PHONY: build-caddy
-build-caddy: vendor/autoload.php
-	docker build -t caddy:latest -f images/caddy.Dockerfile .
 
 $(PHIVE):
 	wget -O phive.phar "https://phar.io/releases/phive.phar"

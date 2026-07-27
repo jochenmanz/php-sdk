@@ -8,6 +8,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\IActor;
 use Dapr\Actors\Reminder;
+use Dapr\Helpers\FormatsHelper;
 use GuzzleHttp\Psr7\Utils;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;

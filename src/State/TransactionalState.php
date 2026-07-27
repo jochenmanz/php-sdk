@@ -10,9 +10,7 @@ use Dapr\Actors\Internal\Caches\MemoryCache;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\UpsertTransactionRequest;
-use Dapr\Deserialization\IDeserializer;
 use Dapr\exceptions\StateAlreadyCommitted;
-use Dapr\Serialization\ISerializer;
 use Dapr\State\Internal\StateHelpers;
 use Dapr\State\Internal\Transaction;
 use InvalidArgumentException;
@@ -34,10 +32,8 @@ abstract class TransactionalState
     public function __construct(
         private StateHandler $state,
         private LoggerInterface $logger,
-        private ISerializer $serializer,
-        private IDeserializer $deserializer,
     ) {
-        $this->stateManager = new StateManager($this->state, $this->deserializer);
+        $this->stateManager = new StateManager($this->state);
         $this->reflectionClass = new \ReflectionClass($this);
         $this->cache = new MemoryCache(new ActorReference('', ''), '');
     }
@@ -51,7 +47,7 @@ abstract class TransactionalState
      */
     public function begin(int $parallelism = 10, null|array $metadata = null, string $prefix = ''): void
     {
-        $this->transaction = new Transaction($this->serializer, $this->deserializer);
+        $this->transaction = new Transaction();
         $this->stateManager->loadObject($this, $prefix, $parallelism, $metadata ?? []);
 
         foreach ($this->reflectionClass->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {

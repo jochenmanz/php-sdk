@@ -7,11 +7,7 @@ namespace Dapr\State;
 use Dapr\Consistency\Consistency;
 use Dapr\Consistency\StrongLastWrite;
 
-/**
- * Class StateItem
- * @package Dapr\State
- */
-class StateItem
+class StateItem implements \JsonSerializable
 {
     public function __construct(
         public string $key,
@@ -23,5 +19,27 @@ class StateItem
         if ($this->consistency === null) {
             $this->consistency = StrongLastWrite::instance();
         }
+    }
+
+    public function jsonSerialize(): array
+    {
+        $item = [
+            'key' => $this->key,
+            'value' => $this->value,
+        ];
+
+        if ($this->etag !== null) {
+            $item['etag'] = $this->etag;
+            $item['options'] = [
+                'consistency' => $this->consistency->getConsistency(),
+                'concurrency' => $this->consistency->getConcurrency(),
+            ];
+        }
+
+        if ($this->metadata !== []) {
+            $item['metadata'] = $this->metadata;
+        }
+
+        return $item;
     }
 }

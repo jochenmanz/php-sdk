@@ -36,7 +36,7 @@ class Topic
 
         if ($event instanceof CloudEvent) {
             $contentType = 'application/cloudevents+json';
-            $event = $event->toArray();
+            // CloudEvent implements JsonSerializable — PubSubHandler will encode it
         }
 
         try {

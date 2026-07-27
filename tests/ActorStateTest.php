@@ -55,15 +55,11 @@ class ActorStateTest extends DaprTests
     {
         return new class(
             $this->resolve(\Psr\Log\LoggerInterface::class),
-            $this->resolve(\Dapr\Serialization\ISerializer::class),
-            $this->resolve(\Dapr\Deserialization\IDeserializer::class),
         ) extends ActorState {
             public function __construct(
                 \Psr\Log\LoggerInterface $logger,
-                \Dapr\Serialization\ISerializer $serializer,
-                \Dapr\Deserialization\IDeserializer $deserializer,
             ) {
-                parent::__construct($logger, $serializer, $deserializer);
+                parent::__construct($logger);
             }
 
             public string $state = 'initial';

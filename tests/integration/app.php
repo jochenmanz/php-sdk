@@ -191,19 +191,15 @@ $app->get('/test/state/concurrency', function (\Dapr\Client\Handlers\StateHandle
 $app->get('/test/state/transactions', function (
     \Dapr\Client\Handlers\StateHandler $stateHandler,
     \Psr\Log\LoggerInterface $logger,
-    \Dapr\Serialization\ISerializer $serializer,
-    \Dapr\Deserialization\IDeserializer $deserializer,
 ): array {
     $tests = [];
 
-    $state = new class($stateHandler, $logger, $serializer, $deserializer) extends TState {
+    $state = new class($stateHandler, $logger) extends TState {
         public function __construct(
             \Dapr\Client\Handlers\StateHandler $stateHandler,
             \Psr\Log\LoggerInterface $logger,
-            \Dapr\Serialization\ISerializer $serializer,
-            \Dapr\Deserialization\IDeserializer $deserializer,
         ) {
-            parent::__construct($stateHandler, $logger, $serializer, $deserializer);
+            parent::__construct($stateHandler, $logger);
         }
     };
 
@@ -212,14 +208,12 @@ $app->get('/test/state/transactions', function (
     $state->without_initial = 'new_value';
     $state->commit();
 
-    $state2 = new class($stateHandler, $logger, $serializer, $deserializer) extends TState {
+    $state2 = new class($stateHandler, $logger) extends TState {
         public function __construct(
             \Dapr\Client\Handlers\StateHandler $stateHandler,
             \Psr\Log\LoggerInterface $logger,
-            \Dapr\Serialization\ISerializer $serializer,
-            \Dapr\Deserialization\IDeserializer $deserializer,
         ) {
-            parent::__construct($stateHandler, $logger, $serializer, $deserializer);
+            parent::__construct($stateHandler, $logger);
         }
     };
     $state2->begin();

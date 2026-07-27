@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Dapr\Helpers;
 
 use DateInterval;
-use DateTime;
+use DateTimeImmutable;
 use LogicException;
 
-class FormatsHelper
+class IntervalHelper
 {
     public const string FROM_INTERVAL = '%hh%im%ss%fus';
     private const int DAY_IN_HOURS = 24;
@@ -33,9 +33,8 @@ class FormatsHelper
 
     private static function coalesce(DateInterval $interval): DateInterval
     {
-        $from = new DateTime();
-        $to = clone $from;
-        $to = $to->add($interval);
+        $from = new DateTimeImmutable();
+        $to = $from->add($interval);
         $diff = $to->diff($from, true);
         $diff->h += $diff->d * self::DAY_IN_HOURS;
         $diff->d = 0;

@@ -12,14 +12,12 @@ use Dapr\App;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Client\Handlers\InvokeHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\ReentrancyTokenContext;
-use Dapr\Helpers\FormatsHelper;
 use Dapr\Middleware\Defaults\Response\ApplicationJson;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
@@ -73,7 +71,6 @@ return [
             'Content-Type' => 'application/json',
         ],
     ]),
-    PromiseHandler::class => create(),
     // handlers
     StateHandler::class => autowire(),
     ActorHandler::class => autowire(),
@@ -83,7 +80,6 @@ return [
     InvokeHandler::class => autowire(),
     SidecarHandler::class => autowire(),
     WorkflowHandler::class => autowire(),
-    FormatsHelper::class => autowire(),
     HttpMiddlewareConfiguration::class => create(HttpMiddlewareConfiguration::class)->constructor(
         requestMiddleware: get('dapr.http.middleware.request'),
         responseMiddleware: get('dapr.http.middleware.response'),
@@ -103,18 +99,15 @@ return [
         remindersStoragePartitions: get('dapr.actors.reminders_storage_partitions'),
         cacheClass: get('dapr.actors.cache'),
     ),
-    ActorConfig::class =>
-        fn(ContainerInterface $container): ActorConfig => (function (ActorRuntimeConfiguration $config): ActorConfig {
-            return new ActorConfig(
-                actorNameToType: $config->actors,
-                idleTimeout: $config->idleTimeout,
-                scanInterval: $config->scanInterval,
-                drainTimeout: $config->drainTimeout,
-                drainEnabled: $config->drainEnabled,
-                reentrantConfig: $config->reentrantConfig,
-                remindersStoragePartitions: $config->remindersStoragePartitions,
-            );
-        })($container->get(ActorRuntimeConfiguration::class)),
+    ActorConfig::class => fn(ActorRuntimeConfiguration $config): ActorConfig => new ActorConfig(
+        actorNameToType: $config->actors,
+        idleTimeout: $config->idleTimeout,
+        scanInterval: $config->scanInterval,
+        drainTimeout: $config->drainTimeout,
+        drainEnabled: $config->drainEnabled,
+        reentrantConfig: $config->reentrantConfig,
+        remindersStoragePartitions: $config->remindersStoragePartitions,
+    ),
     ActorRuntime::class => autowire()
         ->constructorParameter('actorHandler', get(ActorHandler::class))
         ->constructorParameter('logger', get('dapr.logger')),

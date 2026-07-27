@@ -1,10 +1,10 @@
 <?php
 
-use Dapr\Client\DaprClient;
+use Dapr\Client\Handlers\SecretsHandler;
 
 $app->get(
     '/run',
-    function (DaprClient $client) {
-        return $client->getSecret('kubernetes', 'list-secrets');
+    function (SecretsHandler $handler) {
+        return $handler->getSecret('kubernetes', 'list-secrets');
     }
 );

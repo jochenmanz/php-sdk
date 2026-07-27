@@ -1,5 +1,6 @@
 <?php
 
+use Dapr\Client\Handlers\StateHandler;
 use Dapr\exceptions\DaprException;
 use Dapr\exceptions\StateAlreadyCommitted;
 use DI\DependencyException;
@@ -19,7 +20,7 @@ class TransactionalStateTest extends DaprTests
     public function testBegin()
     {
         $stack = $this->setupInitialLoad();
-        $state = $this->container->make(TestState::class);
+        $state = $this->make(TestState::class);
         $state->begin();
         $this->assertSame('initial', $state->with_initial);
         $this->assertInitialLoad($stack);
@@ -42,8 +43,8 @@ class TransactionalStateTest extends DaprTests
                 ] :
                 $initial
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $this->container->set(\Dapr\Client\DaprClient::class, $client);
+        $stateHandler = $this->getNewStateHandler($stack->client);
+        $this->setOverride(StateHandler::class, $stateHandler);
         return $stack;
     }
 
@@ -75,7 +76,7 @@ class TransactionalStateTest extends DaprTests
     public function testEmptyCommit()
     {
         $stack = $this->setupInitialLoad();
-        $state = $this->container->get(TestState::class);
+        $state = $this->resolve(TestState::class);
         $state->begin();
         $state->commit();
         $this->assertInitialLoad($stack);
@@ -88,7 +89,7 @@ class TransactionalStateTest extends DaprTests
     public function testInvalidKey()
     {
         $stack = $this->setupInitialLoad([]);
-        $state = $this->container->get(TestState::class);
+        $state = $this->resolve(TestState::class);
         $state->begin();
         $this->assertInitialLoad($stack);
 
@@ -105,7 +106,7 @@ class TransactionalStateTest extends DaprTests
     public function testIsSet()
     {
         $stack = $this->setupInitialLoad([]);
-        $state = $this->container->get(TestState::class);
+        $state = $this->resolve(TestState::class);
         $state->begin();
 
         $this->assertInitialLoad($stack);
@@ -140,7 +141,7 @@ class TransactionalStateTest extends DaprTests
             ]
         );
 
-        $state = $this->container->get(TestState::class);
+        $state = $this->resolve(TestState::class);
         $state->begin();
 
         $request = $stack->history[0]['request'];

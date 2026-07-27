@@ -18,9 +18,9 @@ class WorkflowTest extends DaprTests
                 new Response(200, body: json_encode(['instanceID' => 'test-instance-123']))
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
+        $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $instanceId = $client->startWorkflow(
+        $instanceId = $handler->startWorkflow(
             workflowName: 'OrderProcessingWorkflow',
             input: ['orderId' => 123],
             instanceId: 'test-instance-123'
@@ -42,9 +42,9 @@ class WorkflowTest extends DaprTests
                 new Response(200, body: json_encode(['instanceID' => 'auto-generated-id']))
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
+        $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $instanceId = $client->startWorkflow(
+        $instanceId = $handler->startWorkflow(
             workflowName: 'SimpleWorkflow'
         );
 
@@ -70,9 +70,9 @@ class WorkflowTest extends DaprTests
                 ]))
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
+        $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $state = $client->getWorkflowState('test-instance-123');
+        $state = $handler->getWorkflowState('test-instance-123');
 
         $this->assertInstanceOf(WorkflowState::class, $state);
         $this->assertSame('test-instance-123', $state->instanceId);
@@ -92,9 +92,9 @@ class WorkflowTest extends DaprTests
                 new Response(202)
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
+        $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $client->terminateWorkflow('test-instance-123');
+        $handler->terminateWorkflow('test-instance-123');
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -108,9 +108,9 @@ class WorkflowTest extends DaprTests
                 new Response(202)
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
+        $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $client->pauseWorkflow('test-instance-123');
+        $handler->pauseWorkflow('test-instance-123');
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -124,9 +124,9 @@ class WorkflowTest extends DaprTests
                 new Response(202)
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
+        $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $client->resumeWorkflow('test-instance-123');
+        $handler->resumeWorkflow('test-instance-123');
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -140,9 +140,9 @@ class WorkflowTest extends DaprTests
                 new Response(202)
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
+        $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $client->purgeWorkflow('test-instance-123');
+        $handler->purgeWorkflow('test-instance-123');
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -156,9 +156,9 @@ class WorkflowTest extends DaprTests
                 new Response(202)
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
+        $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $client->raiseWorkflowEvent(
+        $handler->raiseWorkflowEvent(
             instanceId: 'test-instance-123',
             eventName: 'approval_received',
             eventData: ['approved' => true]
@@ -177,9 +177,9 @@ class WorkflowTest extends DaprTests
                 new Response(202)
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
+        $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $client->raiseWorkflowEvent(
+        $handler->raiseWorkflowEvent(
             instanceId: 'test-instance-123',
             eventName: 'approval_received'
         );

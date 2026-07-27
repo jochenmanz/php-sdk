@@ -23,8 +23,8 @@ class PublishTest extends DaprTests
                 new \GuzzleHttp\Psr7\Response(204)
             ]
         );
-        $client = $this->getNewClientWithHttp($container->client);
-        $topic = new Topic('pubsub', 'topic', $client, $this->container->get(\Psr\Log\LoggerInterface::class));
+        $handler = $this->getNewPubSubHandler($container->client);
+        $topic = new Topic('pubsub', 'topic', $handler, $this->resolve(\Psr\Log\LoggerInterface::class));
         $topic->publish(['my' => 'event'], ['test' => 'meta']);
 
         $request = $container->history[0]['request'];
@@ -42,8 +42,8 @@ class PublishTest extends DaprTests
                 new \GuzzleHttp\Psr7\Response(204),
             ]
         );
-        $client = $this->getNewClientWithHttp($container->client);
-        $topic = new Topic('pubsub', 'test', $client, $this->container->get(\Psr\Log\LoggerInterface::class));
+        $handler = $this->getNewPubSubHandler($container->client);
+        $topic = new Topic('pubsub', 'test', $handler, $this->resolve(\Psr\Log\LoggerInterface::class));
         $topic->publish('data', contentType: 'application/octet-stream');
 
         $request = $container->history[0]['request'];
@@ -61,7 +61,7 @@ class PublishTest extends DaprTests
     public function testCloudEventPublish()
     {
         $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204)]);
-        $client = $this->getNewClientWithHttp($container->client);
+        $handler = $this->getNewPubSubHandler($container->client);
 
         $event = new CloudEvent();
         $event->data = ['my' => 'event'];
@@ -72,7 +72,7 @@ class PublishTest extends DaprTests
         $event->source = 'source';
         $event->time = new DateTime('2020-12-12T20:47:00+00:00Z');
 
-        $topic = new Topic('pubsub', 'test', $client, $this->container->get(\Psr\Log\LoggerInterface::class));
+        $topic = new Topic('pubsub', 'test', $handler, $this->resolve(\Psr\Log\LoggerInterface::class));
         $topic->publish($event);
 
         $request = $container->history[0]['request'];

@@ -5,12 +5,12 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\Attributes\DaprType;
 use Dapr\Actors\Generators\CachedGenerator;
-use Dapr\Actors\Generators\FileGenerator;
 use Dapr\Actors\Generators\IGenerateProxy;
 use Dapr\Actors\Generators\ProxyFactory;
 use Dapr\Actors\IActor;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
+use Dapr\Client\Handlers\ActorHandler;
 use Dapr\exceptions\DaprException;
 use Dapr\exceptions\Http\NotFound;
 use Dapr\exceptions\SaveStateFailure;
@@ -51,7 +51,7 @@ class ActorTest extends DaprTests
             ],
             $id
         );
-        $runtime = $this->container->get(ActorRuntime::class);
+        $runtime = $this->resolve(ActorRuntime::class);
         $result = $runtime->resolveActor(
             new ActorReference(
                 $id,
@@ -78,7 +78,7 @@ class ActorTest extends DaprTests
             $name = $attr->newInstance()->type;
         }
         $config = [$name => $implementation];
-        $this->container->set(
+        $this->setOverride(
             ActorConfig::class,
             new class($config) extends ActorConfig {
                 #[Pure] public function __construct(
@@ -117,8 +117,8 @@ class ActorTest extends DaprTests
                 new Response(201)
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $this->container->set(\Dapr\Client\DaprClient::class, $client);
+        $handler = $this->getNewActorHandler($stack->client);
+        $this->setOverride(ActorHandler::class, $handler);
         return function () use ($stack, $id, $return) {
             $request = $this->getLastRequest($stack);
             $this->assertRequestUri("/v1.0/actors/TestActor/$id/state", $request);
@@ -143,7 +143,7 @@ class ActorTest extends DaprTests
             ],
             $id
         );
-        $runtime = $this->container->get(ActorRuntime::class);
+        $runtime = $this->resolve(ActorRuntime::class);
         $result = $runtime->resolveActor(
             new ActorReference($id, 'TestActor'),
             fn($actor) => $runtime->doMethod($actor, 'aFunction', 'new value')
@@ -191,7 +191,7 @@ class ActorTest extends DaprTests
                 ProxyFactory::GENERATED_CACHED,
                 ITestActor::class,
                 $type,
-                $this->getNewClient()
+                $this->createStub(ActorHandler::class)
             )->getProxy($id);
         }
         $stack = $this->getHttpClientStack(
@@ -213,7 +213,7 @@ class ActorTest extends DaprTests
                 new Response(200, body: '["true"]'),
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
+        $handler = $this->getNewActorHandler($stack->client);
 
         $getLastRequest = function () use ($stack) {
             static $id = 0;
@@ -223,7 +223,7 @@ class ActorTest extends DaprTests
         /**
          * @var ITestActor|IActor $proxy
          */
-        $proxy = $this->getActorGenerator($mode, ITestActor::class, $type, $client)->getProxy($id);
+        $proxy = $this->getActorGenerator($mode, ITestActor::class, $type, $handler)->getProxy($id);
         $this->assertSame($id, $proxy->getId());
 
         $reminder = $proxy->getReminder('reminder');
@@ -311,9 +311,9 @@ class ActorTest extends DaprTests
         int $mode,
         string $interface,
         string $type,
-        \Dapr\Client\DaprClient $client
+        ActorHandler $handler
     ): IGenerateProxy {
-        $factory = new ProxyFactory($mode, $client);
+        $factory = new ProxyFactory($mode, $handler);
 
         return $factory->getGenerator($interface, $type);
     }
@@ -332,7 +332,7 @@ class ActorTest extends DaprTests
         /**
          * @var ITestActor $proxy
          */
-        $proxy = $this->getActorGenerator($mode, ITestActor::class, 'TestActor', $this->getNewClient())->getProxy(
+        $proxy = $this->getActorGenerator($mode, ITestActor::class, 'TestActor', $this->createStub(ActorHandler::class))->getProxy(
             $id
         );
         $this->expectException(LogicException::class);
@@ -353,7 +353,7 @@ class ActorTest extends DaprTests
         /**
          * @var ITestActor $proxy
          */
-        $proxy = $this->getActorGenerator($mode, ITestActor::class, 'TestActor', $this->getNewClient())->getProxy(
+        $proxy = $this->getActorGenerator($mode, ITestActor::class, 'TestActor', $this->createStub(ActorHandler::class))->getProxy(
             $id
         );
         $this->expectException(LogicException::class);
@@ -375,7 +375,7 @@ class ActorTest extends DaprTests
         /**
          * @var ITestActor|IActor $proxy
          */
-        $proxy = $this->getActorGenerator($mode, ITestActor::class, 'TestActor', $this->getNewClient())->getProxy(
+        $proxy = $this->getActorGenerator($mode, ITestActor::class, 'TestActor', $this->createStub(ActorHandler::class))->getProxy(
             $id
         );
         $this->expectException(LogicException::class);
@@ -391,7 +391,7 @@ class ActorTest extends DaprTests
      */
     public function testGeneratedClassIsCorrect()
     {
-        $generatedClass = (string)FileGenerator::generate(ITestActor::class, $this->container);
+        $generatedClass = (string)$this->generateActorProxyFile(ITestActor::class);
         $takeSnapshot = false;
         if ($takeSnapshot) {
             FileWriter::write(__DIR__ . '/Fixtures/GeneratedProxy.php', $generatedClass);

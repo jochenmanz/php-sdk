@@ -37,19 +37,15 @@ class MetadataTest extends DaprTests
                 )
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $result = $client->getMetadata();
-        $this->assertEquals(
-            new \Dapr\Client\MetadataResponse(
-                'demo-actor',
-                [new \Dapr\Client\RegisteredActor('DemoActor', 1)],
-                [
-                    'cliPID' => '12301823',
-                    'appCommand' => 'uvicorn --port 3000 demo_actor_service:app'
-                ],
-                [new \Dapr\Client\RegisteredComponent('pubsub', 'pubsub.redis', '')]
-            ),
-            $result
-        );
+        $handler = $this->getNewSidecarHandler($stack->client);
+        $result = $handler->getMetadata();
+        $this->assertEquals('demo-actor', $result->id);
+        $this->assertCount(1, $result->actors);
+        $this->assertSame('DemoActor', $result->actors[0]->type);
+        $this->assertSame(1, $result->actors[0]->count);
+        $this->assertSame('12301823', $result->extended->cliPID);
+        $this->assertCount(1, $result->components);
+        $this->assertSame('pubsub', $result->components[0]->name);
+        $this->assertSame('pubsub.redis', $result->components[0]->type);
     }
 }

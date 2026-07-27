@@ -42,7 +42,7 @@
   },
   "autoload": {
     "psr-4": {
-      "Dapr\\": "src/lib",
+      "Dapr\\": "src",
       "Dapr\\TestActors\\": "test/actors"
     }
   },

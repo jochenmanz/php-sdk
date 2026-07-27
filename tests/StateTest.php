@@ -41,9 +41,9 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $state = $this->container->get(TestState::class);
-        $stateManager = new StateManager($client);
+        $handler = $this->getNewStateHandler($stack->client);
+        $state = $this->resolve(TestState::class);
+        $stateManager = new StateManager($handler, $this->resolve(\Dapr\Deserialization\IDeserializer::class));
         $stateManager->loadObject($state, metadata: ['test' => 'meta']);
         $this->assertSame('initial', $state->with_initial);
 
@@ -61,7 +61,7 @@ class StateTest extends DaprTests
         $this->assertRequestMethod('POST', $request);
         $this->assertRequestQueryString('metadata.test=meta', $request);
 
-        $state = $this->container->get(TestState::class);
+        $state = $this->resolve(TestState::class);
         $stateManager->loadObject($state, 'ok_');
         $this->assertSame('hello world', $state->with_initial);
 
@@ -91,8 +91,8 @@ class StateTest extends DaprTests
                 new Response(204, body: '1')
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $stateManager = new StateManager($client);
+        $handler = $this->getNewStateHandler($stack->client);
+        $stateManager = new StateManager($handler, $this->resolve(\Dapr\Deserialization\IDeserializer::class));
         $data = $stateManager->getState('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta']);
         $this->assertEquals(
             new StateItem('a-key', 'data', new StrongLastWrite(), 'abc', ['test' => 'meta']),
@@ -120,7 +120,7 @@ class StateTest extends DaprTests
      */
     public function testSaveObject()
     {
-        $state = $this->container->get(TestState::class);
+        $state = $this->resolve(TestState::class);
         $stack = $this->getHttpClientStack(
             [
                 new Response(
@@ -135,8 +135,8 @@ class StateTest extends DaprTests
                 new Response(204)
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $stateManager = new StateManager($client);
+        $handler = $this->getNewStateHandler($stack->client);
+        $stateManager = new StateManager($handler, $this->resolve(\Dapr\Deserialization\IDeserializer::class));
 
         $stateManager->loadObject($state);
 
@@ -192,8 +192,8 @@ class StateTest extends DaprTests
                 new Response(200)
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $stateManager = new StateManager($client);
+        $handler = $this->getNewStateHandler($stack->client);
+        $stateManager = new StateManager($handler, $this->resolve(\Dapr\Deserialization\IDeserializer::class));
         $stateManager->saveState(
             'store',
             new StateItem('a-key', 'a-value', new StrongLastWrite(), '123', ['ok' => 'test'])
@@ -230,7 +230,7 @@ class StateTest extends DaprTests
         $state = new class {
             public $never;
         };
-        $stateManager = $this->container->get(IManageState::class);
+        $stateManager = $this->resolve(IManageState::class);
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('Tried to load state without a Dapr\State\Attributes\StateStore attribute');
@@ -258,8 +258,8 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $stateManager = new StateManager($client);
+        $handler = $this->getNewStateHandler($stack->client);
+        $stateManager = new StateManager($handler, $this->resolve(\Dapr\Deserialization\IDeserializer::class));
         $stateManager->loadObject($state, parallelism: 12);
 
         $request = $stack->history[0]['request'];
@@ -282,8 +282,8 @@ class StateTest extends DaprTests
                 new Response(204)
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $stateManager = new StateManager($client);
+        $handler = $this->getNewStateHandler($stack->client);
+        $stateManager = new StateManager($handler, $this->resolve(\Dapr\Deserialization\IDeserializer::class));
         $stateManager->deleteKeys('store', ['key1']);
         $request = $stack->history[0]['request'];
         $this->assertRequestUri('/v1.0/state/store/key1', $request);
@@ -303,10 +303,10 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $stateManager = new StateManager($client);
+        $handler = $this->getNewStateHandler($stack->client);
+        $stateManager = new StateManager($handler, $this->resolve(\Dapr\Deserialization\IDeserializer::class));
 
-        $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
+        $state = $this->make(\Fixtures\TypedTestState::class);
         $stateManager->loadObject($state);
 
         $this->assertSame(42, $state->count);
@@ -326,10 +326,10 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $stateManager = new StateManager($client);
+        $handler = $this->getNewStateHandler($stack->client);
+        $stateManager = new StateManager($handler, $this->resolve(\Dapr\Deserialization\IDeserializer::class));
 
-        $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
+        $state = $this->make(\Fixtures\TypedTestState::class);
         $stateManager->loadObject($state);
 
         $this->assertTrue($state->flag);
@@ -349,10 +349,10 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $stateManager = new StateManager($client);
+        $handler = $this->getNewStateHandler($stack->client);
+        $stateManager = new StateManager($handler, $this->resolve(\Dapr\Deserialization\IDeserializer::class));
 
-        $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
+        $state = $this->make(\Fixtures\TypedTestState::class);
         $stateManager->loadObject($state);
 
         $this->assertSame([1, 2, 'three'], $state->items);
@@ -372,10 +372,10 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $stateManager = new StateManager($client);
+        $handler = $this->getNewStateHandler($stack->client);
+        $stateManager = new StateManager($handler, $this->resolve(\Dapr\Deserialization\IDeserializer::class));
 
-        $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
+        $state = $this->make(\Fixtures\TypedTestState::class);
         $stateManager->loadObject($state);
 
         $this->assertInstanceOf(\Fixtures\TestObj::class, $state->obj);
@@ -398,10 +398,10 @@ class StateTest extends DaprTests
                 )
             ]
         );
-        $client = $this->getNewClientWithHttp($stack->client);
-        $stateManager = new StateManager($client);
+        $handler = $this->getNewStateHandler($stack->client);
+        $stateManager = new StateManager($handler, $this->resolve(\Dapr\Deserialization\IDeserializer::class));
 
-        $state = new \Fixtures\TypedTestState($this->container, $this->container->get(\DI\FactoryInterface::class));
+        $state = $this->make(\Fixtures\TypedTestState::class);
         $stateManager->loadObject($state);
 
         $this->assertSame(99, $state->count);

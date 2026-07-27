@@ -13,7 +13,7 @@ class ActorConfigTest extends DaprTests
 {
     public function testSerialization()
     {
-        $serializer = $this->container->get(ISerializer::class);
+        $serializer = $this->resolve(ISerializer::class);
         $config = new ActorConfig(
             [ITestActor::class],
             new DateInterval('PT1S'),
@@ -35,7 +35,7 @@ class ActorConfigTest extends DaprTests
 
     public function testReentrancy()
     {
-        $serializer = $this->container->get(ISerializer::class);
+        $serializer = $this->resolve(ISerializer::class);
         $config = new ActorConfig(
             [ITestActor::class],
             reentrantConfig: new \Dapr\Actors\ReentrantConfig(12),

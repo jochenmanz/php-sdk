@@ -3,6 +3,7 @@
 use Dapr\Actors\ActorAddress;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Generators\ProxyFactory;
+use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Deserialization\IDeserializer;
 use Dapr\Serialization\ISerializer;
 use Fixtures\ITestActor;
@@ -18,12 +19,12 @@ class ActorReferenceTest extends DaprTests
     {
         $this->expectException(ReflectionException::class);
         $reference = new ActorReference('id', 'type');
-        $reference->bind('no_exist_interface', new ProxyFactory(ProxyFactory::GENERATED, $this->getNewClient()));
+        $reference->bind('no_exist_interface', new ProxyFactory(ProxyFactory::GENERATED, $this->createStub(ActorHandler::class)));
     }
 
     public function testExtractActorFromDynamicProxy()
     {
-        $factory   = new ProxyFactory(ProxyFactory::DYNAMIC, $this->getNewClient());
+        $factory   = new ProxyFactory(ProxyFactory::DYNAMIC, $this->createStub(ActorHandler::class));
         $actor     = $factory->getGenerator(ITestActor::class, 'TestActor')->getProxy('id');
         $reference = ActorReference::get($actor);
         $this->assertEquals(
@@ -34,7 +35,7 @@ class ActorReferenceTest extends DaprTests
 
     public function testExtractActorFromGeneratedProxy()
     {
-        $factory   = new ProxyFactory(ProxyFactory::GENERATED, $this->getNewClient());
+        $factory   = new ProxyFactory(ProxyFactory::GENERATED, $this->createStub(ActorHandler::class));
         $actor     = $factory->getGenerator(ITestActor::class, 'TestActor')->getProxy('id');
         $reference = ActorReference::get($actor);
         $this->assertEquals(
@@ -48,7 +49,7 @@ class ActorReferenceTest extends DaprTests
         $reference     = new ActorReference('id', 'TestActor');
         $actor         = $reference->bind(
             ITestActor::class,
-            new ProxyFactory(ProxyFactory::GENERATED, $this->getNewClient())
+            new ProxyFactory(ProxyFactory::GENERATED, $this->createStub(ActorHandler::class))
         );
         $newReference = ActorReference::get($actor);
         $this->assertEquals($reference, $newReference);
@@ -64,7 +65,7 @@ class ActorReferenceTest extends DaprTests
     public function testSerialization()
     {
         $reference  = new ActorReference('id', 'TestActor');
-        $serializer = $this->container->get(ISerializer::class);
+        $serializer = $this->resolve(ISerializer::class);
         $this->assertSame(
             json_encode(['ActorId' => 'id', 'ActorType' => 'TestActor']),
             $serializer->asJson($reference)
@@ -74,7 +75,7 @@ class ActorReferenceTest extends DaprTests
     public function testDeserialization()
     {
         $reference    = new ActorReference('id', 'TestActor');
-        $deserializer = $this->container->get(IDeserializer::class);
+        $deserializer = $this->resolve(IDeserializer::class);
         $this->assertEquals(
             $reference,
             $deserializer->fromJson(

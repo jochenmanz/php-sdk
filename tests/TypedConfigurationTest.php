@@ -63,9 +63,9 @@ class TypedConfigurationTest extends DaprTests
 
     public function testTypedConfigsAreWiredInContainer()
     {
-        $appConfig = $this->container->get(AppConfiguration::class);
-        $middlewareConfig = $this->container->get(HttpMiddlewareConfiguration::class);
-        $pubsubConfig = $this->container->get(PubSubConfiguration::class);
+        $appConfig = $this->resolve(AppConfiguration::class);
+        $middlewareConfig = $this->resolve(HttpMiddlewareConfiguration::class);
+        $pubsubConfig = $this->resolve(PubSubConfiguration::class);
 
         $this->assertInstanceOf(AppConfiguration::class, $appConfig);
         $this->assertInstanceOf(HttpMiddlewareConfiguration::class, $middlewareConfig);

@@ -7,7 +7,6 @@ namespace Dapr\Actors;
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Deserialization\IDeserializer;
 use Dapr\exceptions\DaprException;
 use Dapr\exceptions\Http\NotFound;
 use Dapr\exceptions\SaveStateFailure;
@@ -39,7 +38,6 @@ class ActorRuntime
         private ContainerInterface $container,
         private ActorHandler $actorHandler,
         private LoggerInterface $logger,
-        private IDeserializer $deserializer,
     ) {}
 
     /**
@@ -66,7 +64,7 @@ class ActorRuntime
         }
 
         return $method->invokeArgs($actor, [
-            $parameter->getName() => $this->deserializer->detectFromParameter($parameter, $arg),
+            $parameter->getName() => self::resolveFromParameter($parameter, $arg),
         ]);
     }
 
@@ -291,5 +289,37 @@ class ActorRuntime
         foreach ($states as $state) {
             $state->saveState();
         }
+    }
+
+    /**
+     * Resolve a parameter value from raw data using reflection.
+     */
+    private static function resolveFromParameter(\ReflectionParameter $parameter, mixed $data): mixed
+    {
+        $type = $parameter->getType();
+
+        if ($type === null || !($type instanceof ReflectionNamedType) || $type->isBuiltin()) {
+            return $data;
+        }
+
+        $className = $type->getName();
+
+        if (!class_exists($className) || !is_array($data)) {
+            return $data;
+        }
+
+        if (method_exists($className, 'fromArray')) {
+            return $className::fromArray($data);
+        }
+
+        $obj = (new ReflectionClass($className))->newInstanceWithoutConstructor();
+
+        foreach ($data as $propName => $propValue) {
+            if (property_exists($obj, $propName)) {
+                $obj->$propName = $propValue;
+            }
+        }
+
+        return $obj;
     }
 }

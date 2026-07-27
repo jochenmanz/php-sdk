@@ -4,11 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
-use Dapr\Consistency\Consistency;
-use Dapr\Consistency\EventualFirstWrite;
-use Dapr\Consistency\EventualLastWrite;
-use Dapr\Deserialization\IDeserializer;
-use Dapr\Serialization\ISerializer;
 use Dapr\State\StateItem;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -18,8 +13,6 @@ class StateHandler
 {
     public function __construct(
         private Client $httpClient,
-        private ISerializer $serializer,
-        private IDeserializer $deserializer,
         private PromiseHandler $promiseHandler,
     ) {}
 
@@ -27,7 +20,7 @@ class StateHandler
         string $storeName,
         string $key,
         string $asType = 'array',
-        Consistency|null $consistency = null,
+        \Dapr\Consistency\Consistency|null $consistency = null,
         array $metadata = [],
     ): mixed {
         return $this->getStateAsync($storeName, $key, $asType, $consistency, $metadata)->wait();
@@ -37,7 +30,7 @@ class StateHandler
         string $storeName,
         string $key,
         string $asType = 'array',
-        Consistency|null $consistency = null,
+        \Dapr\Consistency\Consistency|null $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
         return $this->promiseHandler->handle(
@@ -50,7 +43,7 @@ class StateHandler
         string $storeName,
         string $key,
         string $asType = 'array',
-        null|Consistency $consistency = null,
+        null|\Dapr\Consistency\Consistency $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
         $options = [];
@@ -65,7 +58,6 @@ class StateHandler
             $options['consistency'] = $consistency->getConsistency();
             $options['concurrency'] = $consistency->getConcurrency();
         }
-        $options = array_merge($options, $metadata);
         $storeName = rawurlencode($storeName);
         $key = rawurlencode($key);
         return $this->promiseHandler->handle(
@@ -73,7 +65,7 @@ class StateHandler
                 'query' => $options,
             ]),
             fn(ResponseInterface $response): array => [
-                'value' => $this->deserializer->fromJson($asType, $response->getBody()->getContents()),
+                'value' => self::decodeJson($response->getBody()->getContents(), $asType),
                 'etag' => $response->getHeader('Etag')[0] ?? '',
             ],
         );
@@ -83,7 +75,7 @@ class StateHandler
         string $storeName,
         string $key,
         mixed $value,
-        null|Consistency $consistency = null,
+        null|\Dapr\Consistency\Consistency $consistency = null,
         array $metadata = [],
     ): void {
         $this->saveStateAsync($storeName, $key, $value, $consistency, $metadata)->wait();
@@ -93,13 +85,13 @@ class StateHandler
         string $storeName,
         string $key,
         mixed $value,
-        null|Consistency $consistency = null,
+        null|\Dapr\Consistency\Consistency $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
         $item = new StateItem($key, $value, $consistency, null, $metadata);
         $storeName = rawurlencode($storeName);
         return $this->promiseHandler->handle($this->httpClient->postAsync("/v1.0/state/{$storeName}", [
-            'body' => $this->serializer->asJson([$item]),
+            'body' => self::encodeJson([$item]),
         ]));
     }
 
@@ -112,7 +104,7 @@ class StateHandler
     {
         $storeName = rawurlencode($storeName);
         return $this->promiseHandler->handle(
-            $this->httpClient->postAsync("/v1.0/state/{$storeName}", ['body' => $this->serializer->asJson($stateItems)]),
+            $this->httpClient->postAsync("/v1.0/state/{$storeName}", ['body' => self::encodeJson($stateItems)]),
             fn(ResponseInterface $response): bool => $response->getStatusCode() === 200,
             fn(\Throwable $ex): bool => false,
         );
@@ -124,7 +116,7 @@ class StateHandler
         string $key,
         mixed $value,
         string $etag,
-        null|Consistency $consistency = null,
+        null|\Dapr\Consistency\Consistency $consistency = null,
         array $metadata = [],
     ): bool {
         return $this->trySaveStateAsync($storeName, $key, $value, $etag, $consistency, $metadata)->wait();
@@ -136,13 +128,13 @@ class StateHandler
         string $key,
         mixed $value,
         string $etag,
-        null|Consistency $consistency = null,
+        null|\Dapr\Consistency\Consistency $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
-        $item = new StateItem($key, $value, $consistency ?? new EventualFirstWrite(), $etag, $metadata);
+        $item = new StateItem($key, $value, $consistency ?? new \Dapr\Consistency\EventualFirstWrite(), $etag, $metadata);
         $storeName = rawurlencode($storeName);
         return $this->promiseHandler->handle($this->httpClient->postAsync("/v1.0/state/{$storeName}", [
-            'body' => $this->serializer->asJson([$item]),
+            'body' => self::encodeJson([$item]),
         ]), fn(ResponseInterface $response): bool => true, fn(\Throwable $exception): bool => false);
     }
 
@@ -150,7 +142,7 @@ class StateHandler
         string $storeName,
         string $key,
         string $asType = 'array',
-        null|Consistency $consistency = null,
+        null|\Dapr\Consistency\Consistency $consistency = null,
         array $metadata = [],
     ): array {
         return $this->getStateAndEtagAsync($storeName, $key, $asType, $consistency, $metadata)->wait();
@@ -173,7 +165,7 @@ class StateHandler
         array $metadata = [],
     ): PromiseInterface {
         $options = [
-            'body' => $this->serializer->asJson([
+            'body' => self::encodeJson([
                 'operations' => array_map(fn(object $operation): array => [
                     'operation' => $operation->operationType,
                     'request' => array_merge(
@@ -203,7 +195,7 @@ class StateHandler
     public function deleteState(
         string $storeName,
         string $key,
-        Consistency|null $consistency = null,
+        \Dapr\Consistency\Consistency|null $consistency = null,
         array $metadata = [],
     ): void {
         $this->deleteStateAsync($storeName, $key, $consistency, $metadata)->wait();
@@ -212,20 +204,20 @@ class StateHandler
     public function deleteStateAsync(
         string $storeName,
         string $key,
-        Consistency|null $consistency = null,
+        \Dapr\Consistency\Consistency|null $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
-        return $this->tryDeleteStateAsync($storeName, $key, null, $consistency ?? new EventualLastWrite(), $metadata);
+        return $this->tryDeleteStateAsync($storeName, $key, null, $consistency ?? new \Dapr\Consistency\EventualLastWrite(), $metadata);
     }
 
     public function tryDeleteStateAsync(
         string $storeName,
         string $key,
         string $etag,
-        Consistency|null $consistency = null,
+        \Dapr\Consistency\Consistency|null $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
-        $consistency ??= new EventualFirstWrite();
+        $consistency ??= new \Dapr\Consistency\EventualFirstWrite();
         $storeName = rawurlencode($storeName);
         $key = rawurlencode($key);
         return $this->promiseHandler->handle(
@@ -258,7 +250,7 @@ class StateHandler
         string $storeName,
         string $key,
         string $etag,
-        Consistency|null $consistency = null,
+        \Dapr\Consistency\Consistency|null $consistency = null,
         array $metadata = [],
     ): bool {
         return $this->tryDeleteStateAsync($storeName, $key, $etag, $consistency, $metadata)->wait();
@@ -278,7 +270,7 @@ class StateHandler
         $storeName = rawurlencode($storeName);
         return $this->promiseHandler->handle(
             $this->httpClient->postAsync("/v1.0/state/{$storeName}/bulk", [
-                'body' => $this->serializer->asJson([
+                'body' => self::encodeJson([
                     'keys' => $keys,
                     'parallelism' => $parallelism,
                 ]),
@@ -295,8 +287,18 @@ class StateHandler
                         'etag' => $result['etag'] ?? null,
                     ],
                 ],
-                $this->deserializer->fromJson('array', $response->getBody()->getContents()),
+                self::decodeJson($response->getBody()->getContents()),
             )),
         );
+    }
+
+    private static function encodeJson(mixed $value): string
+    {
+        return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+    }
+
+    private static function decodeJson(string $json, string $type = 'array'): mixed
+    {
+        return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
     }
 }

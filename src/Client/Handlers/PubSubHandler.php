@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
-use Dapr\Deserialization\IDeserializer;
 use Dapr\exceptions\DaprException;
-use Dapr\Serialization\ISerializer;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 
@@ -14,8 +12,6 @@ class PubSubHandler
 {
     public function __construct(
         private Client $httpClient,
-        private ISerializer $serializer,
-        private IDeserializer $deserializer,
         private PromiseHandler $promiseHandler,
     ) {}
 
@@ -39,13 +35,14 @@ class PubSubHandler
         array $metadata = [],
         string $contentType = 'application/json',
     ): PromiseInterface {
+        $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         $options = [
             'query' => $metadata !== [] ? array_merge(...array_map(
                 fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
                 array_keys($metadata),
                 $metadata,
             )) : [],
-            'body' => $this->serializer->asJson($data),
+            'body' => $json,
             'headers' => [
                 'Content-Type' => $contentType,
             ],

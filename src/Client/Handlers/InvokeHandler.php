@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\Client\AppId;
-use Dapr\Deserialization\IDeserializer;
 use Dapr\exceptions\DaprException;
-use Dapr\Serialization\ISerializer;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 
@@ -15,8 +13,6 @@ class InvokeHandler
 {
     public function __construct(
         private Client $httpClient,
-        private ISerializer $serializer,
-        private IDeserializer $deserializer,
         private PromiseHandler $promiseHandler,
     ) {}
 
@@ -48,7 +44,7 @@ class InvokeHandler
     ): PromiseInterface {
         $options = [];
         if ($data !== null && $data !== '' && $data !== false) {
-            $options['body'] = $this->serializer->asJson($data);
+            $options['body'] = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         }
         $options['headers'] = $metadata;
         $appId = rawurlencode($appId->getAddress());

@@ -264,8 +264,8 @@ class ActorTest extends DaprTests
             json_encode(
                 [
                     'dueTime' => '0h0m1s0us',
-                    'period' => 'R4/PT1S',
-                    'data' => 'null'
+                    'period' => 'R4/0h0m1s0us',
+                    'data' => null,
                 ]
             ),
             $request

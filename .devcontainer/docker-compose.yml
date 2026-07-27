@@ -39,7 +39,7 @@ services:
       - "-scheduler-host-address"
       - "scheduler:50006"
     volumes:
-      - ../components:/components
+      - ./components:/components
     depends_on:
       - app
     network_mode: service:app

@@ -2,19 +2,19 @@
 php-version = "8.5"
 
 [source]
-paths = ["src/lib"]
+paths = ["src"]
 includes = [
   "vendor",
 ]
 excludes = [
-  "src/lib/Workflow/Runtime",
-  "src/lib/GPBMetadata",
+  "src/Workflow/Runtime",
+  "src/GPBMetadata",
 ]
 
 [linter]
 excludes = [
-  "src/lib/Workflow/Runtime",
-  "src/lib/GPBMetadata",
+  "src/Workflow/Runtime",
+  "src/GPBMetadata",
 ]
 
 [linter.rules]

@@ -1,7 +1,6 @@
 <?php
 
 use Dapr\Actors\ActorConfig;
-use Dapr\Serialization\ISerializer;
 use Fixtures\ITestActor;
 
 require_once __DIR__ . '/DaprTests.php';
@@ -13,7 +12,6 @@ class ActorConfigTest extends DaprTests
 {
     public function testSerialization()
     {
-        $serializer = $this->resolve(ISerializer::class);
         $config = new ActorConfig(
             [ITestActor::class],
             new DateInterval('PT1S'),
@@ -29,13 +27,12 @@ class ActorConfigTest extends DaprTests
                 'drainOngoingCallTimeout' => '0h0m3s0us',
                 'drainRebalancedActors' => true,
             ],
-            $serializer->asArray($config)
+            json_decode(json_encode($config), true)
         );
     }
 
     public function testReentrancy()
     {
-        $serializer = $this->resolve(ISerializer::class);
         $config = new ActorConfig(
             [ITestActor::class],
             reentrantConfig: new \Dapr\Actors\ReentrantConfig(12),
@@ -50,7 +47,7 @@ class ActorConfigTest extends DaprTests
                 ],
                 'remindersStoragePartitions' => 1
             ],
-            $serializer->asArray($config)
+            json_decode(json_encode($config), true)
         );
     }
 }

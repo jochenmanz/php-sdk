@@ -4,31 +4,12 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Deserialization\Deserializers\IDeserialize;
-use Dapr\Deserialization\IDeserializer;
-use Dapr\Formats;
-use Dapr\Serialization\ISerializer;
-use Dapr\Serialization\Serializers\ISerialize;
+use Dapr\Helpers\FormatsHelper;
 use DateInterval;
 use JetBrains\PhpStorm\ArrayShape;
 
-/**
- * Class Reminder
- *
- * Abstracts actor reminders
- *
- * @package Dapr\Actors
- */
-class Reminder implements ISerialize, IDeserialize
+class Reminder implements \JsonSerializable
 {
-    /**
-     * Reminder constructor.
-     *
-     * @param string $name The name of the reminder
-     * @param DateInterval $dueTime The due time of the reminder
-     * @param mixed $data The data to pass to the reminder
-     * @param DateInterval|null $period The period of the reminder
-     */
     public function __construct(
         public string $name,
         public DateInterval $dueTime,
@@ -37,62 +18,47 @@ class Reminder implements ISerialize, IDeserialize
         public int $repetitions = -1,
     ) {}
 
-    /**
-     * @param string $name The name of the reminder
-     * @param array|null $api
-     *
-     * @return Reminder|null
-     */
-    public static function fromApi(string $name, null|array $api): null|Reminder
+    public static function fromApi(string $name, null|array $api): ?Reminder
     {
         if ($api === null) {
             return null;
         }
 
-        return new Reminder(
-            $name,
-            Formats::fromDaprInterval($api['dueTime']),
-            json_decode($api['data'], true) ?? [],
-            Formats::fromDaprInterval($api['period'] ?? ''),
+        return self::fromArray([
+            'name' => $name,
+            'dueTime' => $api['dueTime'],
+            'data' => $api['data'] ?? '[]',
+            'period' => $api['period'] ?? '',
+            'repetitions' => $api['repetitions'] ?? -1,
+        ]);
+    }
+
+    public static function fromArray(array $data): self
+    {
+        return new self(
+            name: $data['name'] ?? '',
+            dueTime: FormatsHelper::fromDaprInterval($data['dueTime']),
+            data: is_string($data['data'] ?? null) ? json_decode($data['data'], true) ?? [] : ($data['data'] ?? []),
+            period: FormatsHelper::fromDaprInterval($data['period'] ?? ''),
+            repetitions: $data['repetitions'] ?? -1,
         );
     }
 
-    #[\Override]
-    public static function deserialize(mixed $value, IDeserializer $deserializer): mixed
-    {
-        return new Reminder(
-            '',
-            Formats::fromDaprInterval($value['dueTime']),
-            json_decode($value['data'] ?? []),
-            Formats::fromDaprInterval($value['period'] ?? ''),
-        );
-    }
-
-    #[ArrayShape(['dueTime' => 'string', 'period' => 'string', 'data' => 'false|string'])]
-    public function toArray(): array
-    {
-        return [
-            'dueTime' => Formats::normalizeInterval($this->dueTime),
-            'period' => Formats::normalizeInterval($this->period),
-            'data' => json_encode($this->data),
-        ];
-    }
-
-    #[\Override]
-    public function serialize(mixed $value, ISerializer $serializer): mixed
+    #[ArrayShape(['dueTime' => 'string', 'period' => 'string', 'data' => 'mixed'])]
+    public function jsonSerialize(): array
     {
         if ($this->repetitions >= 0) {
             return [
-                'dueTime' => Formats::normalizeInterval($this->dueTime),
-                'period' => "R{$this->repetitions}/" . $serializer->asArray($this->period),
-                'data' => $serializer->asJson($this->data),
+                'dueTime' => FormatsHelper::normalizeInterval($this->dueTime),
+                'period' => "R{$this->repetitions}/" . FormatsHelper::normalizeInterval($this->period),
+                'data' => $this->data,
             ];
         }
 
         return [
-            'dueTime' => Formats::normalizeInterval($this->dueTime),
-            'period' => Formats::normalizeInterval($this->period),
-            'data' => $serializer->asJson($this->data),
+            'dueTime' => FormatsHelper::normalizeInterval($this->dueTime),
+            'period' => FormatsHelper::normalizeInterval($this->period),
+            'data' => $this->data,
         ];
     }
 }

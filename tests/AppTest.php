@@ -142,7 +142,7 @@ class AppTest extends DaprTests
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $this->setRequest('PUT', '/actors/Test/123/method/remind/reminder');
         $factory  = $this->resolve(HttpFactory::class);
-        $reminder = json_encode((new Reminder('reminder', new DateInterval('PT1S'), 'test'))->toArray());
+        $reminder = json_encode(new Reminder('reminder', new DateInterval('PT1S'), 'test'));
         $request  = $factory->createServerRequest('PUT', '/actors/Test/123/method/remind/reminder')->withBody(
             $factory->createStream($reminder)
         );
@@ -158,9 +158,7 @@ class AppTest extends DaprTests
         $app->setEmitter($emitter);
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $factory  = $this->resolve(HttpFactory::class);
-        $reminder = json_encode(
-            (new Timer('reminder', new DateInterval('PT1S'), new DateInterval('PT1S'), 'emptyFunc'))->toArray()
-        );
+        $reminder = json_encode(new Timer('reminder', new DateInterval('PT1S'), new DateInterval('PT1S'), 'emptyFunc'));
         $request  = $factory->createServerRequest('PUT', '/actors/Test/123/method/timer/a-timer')->withBody(
             $factory->createStream($reminder)
         );
@@ -194,7 +192,7 @@ class AppTest extends DaprTests
         $emitter->expects($spy = $this->atLeastOnce())->method('emit');
         $app = $this->resolve(App::class);
         $app->setEmitter($emitter);
-        $app->get('/test', fn() => new \Dapr\DaprResponse(204, 'some data', headers: ['custom' => 'header']));
+        $app->get('/test', fn() => new \Dapr\Client\DaprResponse(204, 'some data', headers: ['custom' => 'header']));
         $this->setRequest('GET', '/test');
         $app->start();
         $this->assertBody(

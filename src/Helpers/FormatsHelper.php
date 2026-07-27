@@ -2,18 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Dapr;
+namespace Dapr\Helpers;
 
 use DateInterval;
 use DateTime;
-use Exception;
 use LogicException;
 
-/**
- * Class Formats
- * @package Dapr
- */
-abstract class Formats
+class FormatsHelper
 {
     public const string FROM_INTERVAL = '%hh%im%ss%fus';
     private const int DAY_IN_HOURS = 24;
@@ -21,13 +16,6 @@ abstract class Formats
     private const float MICROSECOND_TO_SECOND = 0.000001;
     private const float MILLISECOND_TO_SECOND = 0.001;
 
-    /**
-     * Dapr cannot accept days, so they need to be converted to hours.
-     *
-     * @param DateInterval|null $interval The interval to normalize.
-     *
-     * @return string The normalized interval.
-     */
     public static function normalizeInterval(null|DateInterval $interval): string
     {
         if ($interval === null) {
@@ -43,7 +31,7 @@ abstract class Formats
         return $diff->format(self::FROM_INTERVAL);
     }
 
-    public static function coalesce(DateInterval $interval): bool|DateInterval
+    private static function coalesce(DateInterval $interval): DateInterval
     {
         $from = new DateTime();
         $to = clone $from;
@@ -55,16 +43,8 @@ abstract class Formats
         return $diff;
     }
 
-    /**
-     * @param string $dapr_interval
-     *
-     * @return DateInterval|null
-     * @throws Exception
-     */
     public static function fromDaprInterval(string $daprInterval): null|DateInterval
     {
-        // since we always use intervals ...
-        // TODO(#1) we should probably make this better...
         $daprInterval = str_replace('@every ', '', $daprInterval);
 
         if ($daprInterval === '') {

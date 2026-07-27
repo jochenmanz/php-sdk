@@ -1,6 +1,5 @@
 <?php
 
-use Dapr\AppConfiguration;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
 use Psr\Log\LogLevel;
@@ -9,20 +8,6 @@ require_once __DIR__ . '/DaprTests.php';
 
 class TypedConfigurationTest extends DaprTests
 {
-    public function testAppConfigurationDefaults()
-    {
-        $config = new AppConfiguration();
-        $this->assertSame('3500', $config->port);
-        $this->assertSame(LogLevel::WARNING, $config->logLevel);
-    }
-
-    public function testAppConfigurationCustom()
-    {
-        $config = new AppConfiguration(port: '4000', logLevel: LogLevel::DEBUG);
-        $this->assertSame('4000', $config->port);
-        $this->assertSame(LogLevel::DEBUG, $config->logLevel);
-    }
-
     public function testHttpMiddlewareConfigurationDefaults()
     {
         $config = new HttpMiddlewareConfiguration();
@@ -63,15 +48,12 @@ class TypedConfigurationTest extends DaprTests
 
     public function testTypedConfigsAreWiredInContainer()
     {
-        $appConfig = $this->resolve(AppConfiguration::class);
         $middlewareConfig = $this->resolve(HttpMiddlewareConfiguration::class);
         $pubsubConfig = $this->resolve(PubSubConfiguration::class);
 
-        $this->assertInstanceOf(AppConfiguration::class, $appConfig);
         $this->assertInstanceOf(HttpMiddlewareConfiguration::class, $middlewareConfig);
         $this->assertInstanceOf(PubSubConfiguration::class, $pubsubConfig);
 
-        $this->assertSame(LogLevel::EMERGENCY, $appConfig->logLevel);
         $this->assertCount(2, $middlewareConfig->requestMiddleware);
         $this->assertCount(2, $middlewareConfig->responseMiddleware);
         $this->assertSame('pubsub', $pubsubConfig->default);

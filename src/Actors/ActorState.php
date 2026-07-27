@@ -7,9 +7,7 @@ namespace Dapr\Actors;
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Deserialization\IDeserializer;
 use Dapr\exceptions\DaprException;
-use Dapr\Serialization\ISerializer;
 use Dapr\State\Internal\Transaction;
 use DI\DependencyException;
 use DI\NotFoundException;
@@ -34,17 +32,11 @@ abstract class ActorState
     private ActorReference $reference;
     private CacheInterface $cache;
     private LoggerInterface $logger;
-    private ISerializer $serializer;
-    private IDeserializer $deserializer;
 
     public function __construct(
         LoggerInterface $logger,
-        ISerializer $serializer,
-        IDeserializer $deserializer,
     ) {
         $this->logger = $logger;
-        $this->serializer = $serializer;
-        $this->deserializer = $deserializer;
     }
 
     /**
@@ -84,7 +76,7 @@ abstract class ActorState
         foreach ($this->reflection->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
             unset($this->{$property->name});
         }
-        $this->transaction = new Transaction($this->serializer, $this->deserializer);
+        $this->transaction = new Transaction();
         $this->logger->debug('Starting a new transaction for {t}||{i}', [
             't' => $this->dapr_type,
             'i' => $this->actor_id,
@@ -101,7 +93,7 @@ abstract class ActorState
         // have to reset the cache, since we don't know the state because the transaction was rolled back
         $this->cache->reset();
         $this->logger->debug('Rolled back transaction');
-        $this->transaction = new Transaction($this->serializer, $this->deserializer);
+        $this->transaction = new Transaction();
     }
 
     /**
@@ -154,10 +146,9 @@ abstract class ActorState
     private function loadKey(string $key): mixed
     {
         $property = $this->reflection->getProperty($key);
-        $as = $this->deserializer->detectTypeNameFromProperty($property);
 
         try {
-            $state = $this->actorHandler->getActorState($this->reference, $key, $as);
+            $state = $this->actorHandler->getActorState($this->reference, $key);
         } catch (KeyNotFound) {
             $state = $property->hasDefaultValue() ? $property->getDefaultValue() : null;
         }

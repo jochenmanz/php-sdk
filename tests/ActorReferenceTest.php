@@ -4,8 +4,6 @@ use Dapr\Actors\ActorAddress;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Generators\ProxyFactory;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Deserialization\IDeserializer;
-use Dapr\Serialization\ISerializer;
 use Fixtures\ITestActor;
 
 /**
@@ -64,23 +62,20 @@ class ActorReferenceTest extends DaprTests
 
     public function testSerialization()
     {
-        $reference  = new ActorReference('id', 'TestActor');
-        $serializer = $this->resolve(ISerializer::class);
+        $reference = new ActorReference('id', 'TestActor');
         $this->assertSame(
             json_encode(['ActorId' => 'id', 'ActorType' => 'TestActor']),
-            $serializer->asJson($reference)
+            json_encode($reference)
         );
     }
 
     public function testDeserialization()
     {
-        $reference    = new ActorReference('id', 'TestActor');
-        $deserializer = $this->resolve(IDeserializer::class);
+        $reference = new ActorReference('id', 'TestActor');
         $this->assertEquals(
             $reference,
-            $deserializer->fromJson(
-                ActorReference::class,
-                json_encode(['ActorId' => 'id', 'ActorType' => 'TestActor'])
+            ActorReference::fromArray(
+                json_decode(json_encode(['ActorId' => 'id', 'ActorType' => 'TestActor']), true)
             )
         );
     }

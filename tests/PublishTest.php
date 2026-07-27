@@ -70,7 +70,7 @@ class PublishTest extends DaprTests
         $event->id = 'id';
         $event->data_content_type = 'application/json';
         $event->source = 'source';
-        $event->time = new DateTime('2020-12-12T20:47:00+00:00Z');
+        $event->time = new DateTimeImmutable('2020-12-12T20:47:00+00:00Z');
 
         $topic = new Topic('pubsub', 'test', $handler, $this->resolve(\Psr\Log\LoggerInterface::class));
         $topic->publish($event);

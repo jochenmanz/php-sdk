@@ -8,9 +8,7 @@ use Dapr\Actors\Generators\FileGenerator;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Deserialization\IDeserializer;
 use Dapr\Mocks\MockedHttpClientContainer;
-use Dapr\Serialization\ISerializer;
 use DI\Container;
 use DI\ContainerBuilder;
 use DI\DependencyException;
@@ -125,8 +123,6 @@ abstract class DaprTests extends TestCase
     {
         return new ActorHandler(
             $httpClient,
-            $this->container->get(ISerializer::class),
-            $this->container->get(IDeserializer::class),
             new PromiseHandler(),
         );
     }
@@ -135,8 +131,6 @@ abstract class DaprTests extends TestCase
     {
         return new StateHandler(
             $httpClient,
-            $this->container->get(ISerializer::class),
-            $this->container->get(IDeserializer::class),
             new PromiseHandler(),
         );
     }
@@ -145,8 +139,6 @@ abstract class DaprTests extends TestCase
     {
         return new \Dapr\Client\Handlers\PubSubHandler(
             $httpClient,
-            $this->container->get(ISerializer::class),
-            $this->container->get(IDeserializer::class),
             new PromiseHandler(),
         );
     }
@@ -155,8 +147,6 @@ abstract class DaprTests extends TestCase
     {
         return new \Dapr\Client\Handlers\SecretsHandler(
             $httpClient,
-            $this->container->get(ISerializer::class),
-            $this->container->get(IDeserializer::class),
             new PromiseHandler(),
         );
     }
@@ -165,8 +155,6 @@ abstract class DaprTests extends TestCase
     {
         return new \Dapr\Client\Handlers\WorkflowHandler(
             $httpClient,
-            $this->container->get(ISerializer::class),
-            $this->container->get(IDeserializer::class),
             new PromiseHandler(),
         );
     }

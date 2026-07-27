@@ -1,0 +1,31 @@
+name: Integration Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  integration-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start integration environment
+        run: docker compose -f .devcontainer/docker-compose.yml up -d --build
+
+      - name: Wait for environment stabilization
+        run: sleep 15
+
+      - name: Run integration tests
+        run: docker compose -f .devcontainer/docker-compose.yml exec app vendor/bin/phpunit -c tests/integration/phpunit.xml
+
+      - name: Dump logs on failure
+        if: failure()
+        run: docker compose -f .devcontainer/docker-compose.yml logs app daprd
+
+      - name: Cleanup
+        if: always()
+        run: docker compose -f .devcontainer/docker-compose.yml down -v

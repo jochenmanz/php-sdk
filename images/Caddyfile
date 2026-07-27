@@ -1,8 +1,8 @@
 :80
 
-root * /tests/src
+root * /tests
+try_files {path} /tests/integration/app.php
 php_fastcgi localhost:9000
-file_server
 encode gzip
 
 handle_errors {

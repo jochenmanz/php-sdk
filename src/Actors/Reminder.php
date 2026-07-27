@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Helpers\FormatsHelper;
+use Dapr\Helpers\IntervalHelper;
 use DateInterval;
 use JetBrains\PhpStorm\ArrayShape;
 
@@ -37,9 +37,9 @@ class Reminder implements \JsonSerializable
     {
         return new self(
             name: $data['name'] ?? '',
-            dueTime: FormatsHelper::fromDaprInterval($data['dueTime']),
+            dueTime: IntervalHelper::fromDaprInterval($data['dueTime']),
             data: is_string($data['data'] ?? null) ? json_decode($data['data'], true) ?? [] : ($data['data'] ?? []),
-            period: FormatsHelper::fromDaprInterval($data['period'] ?? ''),
+            period: IntervalHelper::fromDaprInterval($data['period'] ?? ''),
             repetitions: $data['repetitions'] ?? -1,
         );
     }
@@ -49,15 +49,15 @@ class Reminder implements \JsonSerializable
     {
         if ($this->repetitions >= 0) {
             return [
-                'dueTime' => FormatsHelper::normalizeInterval($this->dueTime),
-                'period' => "R{$this->repetitions}/" . FormatsHelper::normalizeInterval($this->period),
+                'dueTime' => IntervalHelper::normalizeInterval($this->dueTime),
+                'period' => "R{$this->repetitions}/" . IntervalHelper::normalizeInterval($this->period),
                 'data' => $this->data,
             ];
         }
 
         return [
-            'dueTime' => FormatsHelper::normalizeInterval($this->dueTime),
-            'period' => FormatsHelper::normalizeInterval($this->period),
+            'dueTime' => IntervalHelper::normalizeInterval($this->dueTime),
+            'period' => IntervalHelper::normalizeInterval($this->period),
             'data' => $this->data,
         ];
     }

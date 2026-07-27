@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Helpers\FormatsHelper;
+use Dapr\Helpers\IntervalHelper;
 use DateInterval;
 use JetBrains\PhpStorm\ArrayShape;
 
@@ -22,8 +22,8 @@ class Timer implements \JsonSerializable
     public function jsonSerialize(): array
     {
         return [
-            'dueTime' => FormatsHelper::normalizeInterval($this->dueTime),
-            'period' => FormatsHelper::normalizeInterval($this->period),
+            'dueTime' => IntervalHelper::normalizeInterval($this->dueTime),
+            'period' => IntervalHelper::normalizeInterval($this->period),
             'callback' => $this->callback,
             'data' => $this->data,
         ];

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Actors;
 
 use Dapr\Actors\Attributes\DaprType;
-use Dapr\Helpers\FormatsHelper;
+use Dapr\Helpers\IntervalHelper;
 use DateInterval;
 use JetBrains\PhpStorm\ArrayShape;
 use LogicException;
@@ -86,11 +86,11 @@ class ActorConfig implements \JsonSerializable
             [
                 'entities' => $this->getSupportedActors(),
             ],
-            $this->idleTimeout ? ['actorIdleTimeout' => FormatsHelper::normalizeInterval($this->idleTimeout)] : [],
-            $this->scanInterval ? ['actorScanInterval' => FormatsHelper::normalizeInterval($this->scanInterval)] : [],
+            $this->idleTimeout ? ['actorIdleTimeout' => IntervalHelper::normalizeInterval($this->idleTimeout)] : [],
+            $this->scanInterval ? ['actorScanInterval' => IntervalHelper::normalizeInterval($this->scanInterval)] : [],
             $this->drainTimeout
                 ? [
-                    'drainOngoingCallTimeout' => FormatsHelper::normalizeInterval($this->drainTimeout),
+                    'drainOngoingCallTimeout' => IntervalHelper::normalizeInterval($this->drainTimeout),
                 ] : [],
             $this->drainEnabled !== null ? ['drainRebalancedActors' => $this->drainEnabled] : [],
             $this->reentrantConfig

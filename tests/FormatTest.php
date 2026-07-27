@@ -1,6 +1,6 @@
 <?php
 
-use Dapr\Helpers\FormatsHelper;
+use Dapr\Helpers\IntervalHelper;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -19,25 +19,25 @@ class FormatTest extends TestCase
     #[DataProvider('getDateIntervals')]
     public function testNormalizeInterval($actual, $expected)
     {
-        $this->assertSame($expected, FormatsHelper::normalizeInterval($actual));
+        $this->assertSame($expected, IntervalHelper::normalizeInterval($actual));
     }
 
     public function testYears()
     {
         $this->expectException(LogicException::class);
-        FormatsHelper::normalizeInterval(new DateInterval('P1Y'));
+        IntervalHelper::normalizeInterval(new DateInterval('P1Y'));
     }
 
     public function testMonths()
     {
         $this->expectException(LogicException::class);
-        FormatsHelper::normalizeInterval(new DateInterval('P1M'));
+        IntervalHelper::normalizeInterval(new DateInterval('P1M'));
     }
 
     #[DataProvider('getDateIntervals')]
     public function testFromDapr(?DateInterval $expected, $actual)
     {
-        $converted = FormatsHelper::fromDaprInterval($actual);
+        $converted = IntervalHelper::fromDaprInterval($actual);
         if ($expected && $converted->h === 72) {
             $this->assertSame(3, $expected->d);
         } else {

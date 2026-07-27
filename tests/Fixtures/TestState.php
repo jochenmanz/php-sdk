@@ -2,11 +2,11 @@
 
 namespace Fixtures;
 
-use Dapr\Consistency\EventualLastWrite;
+use Dapr\Consistency\Consistency;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\TransactionalState;
 
-#[StateStore('store', EventualLastWrite::class)]
+#[StateStore('store', Consistency::EventualLastWrite->value)]
 class TestState extends TransactionalState
 {
     public string $with_initial = "initial";

@@ -12,6 +12,7 @@ use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\UpsertTransactionRequest;
 use Dapr\exceptions\StateAlreadyCommitted;
 use Dapr\State\Internal\StateHelpers;
+use Dapr\Consistency\Consistency;
 use Dapr\State\Internal\Transaction;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
@@ -83,7 +84,7 @@ abstract class TransactionalState
 
     private function throwIfCommitted(): void
     {
-        if ($this->transaction->is_closed) {
+        if ($this->transaction->isClosed()) {
             $this->logger->critical('Attempted to modify state after transaction is committed!');
             throw new StateAlreadyCommitted();
         }
@@ -109,23 +110,24 @@ abstract class TransactionalState
     {
         $this->throwIfCommitted();
         $store = self::getDescription($this->reflectionClass);
+        $consistency = $store->consistency !== '' ? Consistency::from($store->consistency) : null;
         $operations = array_map(fn(array $operation): mixed => match ($operation['operation']) {
             'upsert' => new UpsertTransactionRequest(
                 $operation['request']['key'],
                 $operation['request']['value'],
                 $this->getEtagForKey($operation['request']['key']),
-                consistency: new $store->consistency(),
+                consistency: $consistency,
             ),
             'delete' => new DeleteTransactionRequest(
                 $operation['request']['key'],
                 $this->getEtagForKey($operation['request']['key']),
-                consistency: new $store->consistency(),
+                consistency: $consistency,
             ),
         }, $this->transaction->getTransaction());
         if ($operations !== []) {
             $this->state->executeStateTransaction($store->name, $operations, $metadata ?? []);
         }
-        $this->transaction->is_closed = true;
+        $this->transaction->close();
     }
 
     private function getEtagForKey(string $key): null|string

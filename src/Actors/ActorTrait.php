@@ -39,7 +39,7 @@ trait ActorTrait
      * @return Reminder|null The reminder
      * @throws DaprException
      */
-    public function getReminder(string $name): null|Reminder
+    public function getReminder(string $name): ?Reminder
     {
         return $this->actorHandler->getActorReminder($this->getActorReference(), $name);
     }

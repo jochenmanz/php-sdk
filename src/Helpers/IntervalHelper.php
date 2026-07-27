@@ -16,7 +16,7 @@ class IntervalHelper
     private const float MICROSECOND_TO_SECOND = 0.000001;
     private const float MILLISECOND_TO_SECOND = 0.001;
 
-    public static function normalizeInterval(null|DateInterval $interval): string
+    public static function normalizeInterval(?DateInterval $interval): string
     {
         if ($interval === null) {
             return '';
@@ -42,7 +42,7 @@ class IntervalHelper
         return $diff;
     }
 
-    public static function fromDaprInterval(string $daprInterval): null|DateInterval
+    public static function fromDaprInterval(string $daprInterval): ?DateInterval
     {
         $daprInterval = str_replace('@every ', '', $daprInterval);
 

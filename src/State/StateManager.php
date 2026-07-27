@@ -6,6 +6,8 @@ namespace Dapr\State;
 
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Consistency\Consistency;
+use Dapr\Helpers\Hydrator;
+use Dapr\State\Attributes\StateStore;
 use Dapr\State\Internal\StateHelpers;
 
 /**
@@ -16,12 +18,12 @@ class StateManager implements IManageState
 {
     use StateHelpers;
 
-    private static \WeakMap $objMap;
+    private \WeakMap $objMap;
 
     public function __construct(
         private StateHandler $state,
     ) {
-        self::$objMap ??= new \WeakMap();
+        $this->objMap = new \WeakMap();
     }
 
     #[\Override]
@@ -43,7 +45,7 @@ class StateManager implements IManageState
         string $key,
         mixed $defaultValue = null,
         array $metadata = [],
-        null|Consistency $consistency = null,
+        ?Consistency $consistency = null,
     ): mixed {
         $response = $this->state->getStateAndEtag($storeName, $key, consistency: $consistency, metadata: $metadata);
         return new StateItem(
@@ -68,18 +70,19 @@ class StateManager implements IManageState
         object $item,
         string $prefix = '',
         null|array $metadata = null,
-        null|Consistency $consistency = null,
+        ?Consistency $consistency = null,
     ): void {
         $reflection = new \ReflectionClass($item);
         $store = self::getDescription($reflection);
-        $keys = self::$objMap[$item] ?? [];
+        $consistency = $store->consistency !== '' ? Consistency::from($store->consistency) : null;
+        $keys = $this->objMap[$item] ?? [];
         $items = [];
         foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
             $key = $property->getName();
             $items[] = new StateItem(
                 "{$prefix}{$key}",
                 $property->getValue($item),
-                new $store->consistency(),
+                $consistency,
                 $keys[$key] !== null ? (string) $keys[$key] : null,
                 $metadata ?? [],
             );
@@ -110,53 +113,21 @@ class StateManager implements IManageState
         foreach ($results as $key => $item) {
             $etags[$key] = $item['etag'];
             $property = str_replace($prefix, '', $key);
-            $value = self::resolvePropertyValue(
+            $value = Hydrator::resolveFromProperty(
                 $reflection->getProperty($property),
                 $item['value'],
             );
-            if (isset($value) && $value !== null) {
+            if ($value !== null) {
                 $into->$property = $value;
                 $etags[$property] = $item['etag'];
             }
         }
 
-        self::$objMap[$into] = $etags;
+        $this->objMap[$into] = $etags;
     }
 
     public function getEtagsForObject(object $obj): array
     {
-        return self::$objMap[$obj] ?? [];
-    }
-
-    /**
-     * Resolve a property value from raw data using type information.
-     */
-    private static function resolvePropertyValue(\ReflectionProperty $property, mixed $data): mixed
-    {
-        $type = $property->getType();
-
-        if ($type === null || !($type instanceof \ReflectionNamedType) || $type->isBuiltin()) {
-            return $data;
-        }
-
-        $className = $type->getName();
-
-        if (!class_exists($className) || !is_array($data)) {
-            return $data;
-        }
-
-        if (method_exists($className, 'fromArray')) {
-            return $className::fromArray($data);
-        }
-
-        $obj = (new \ReflectionClass($className))->newInstanceWithoutConstructor();
-
-        foreach ($data as $propName => $propValue) {
-            if (property_exists($obj, $propName)) {
-                $obj->$propName = $propValue;
-            }
-        }
-
-        return $obj;
+        return $this->objMap[$obj] ?? [];
     }
 }

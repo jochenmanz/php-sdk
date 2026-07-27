@@ -112,11 +112,11 @@ class CloudEvent implements \JsonSerializable
             return false;
         }
 
-        if (isset($this->data_content_type) && ($this->data_content_type === null || $this->data_content_type === '')) {
+        if ($this->data_content_type !== null && $this->data_content_type === '') {
             return false;
         }
 
-        if (isset($this->subject) && ($this->subject === null || $this->subject === '')) {
+        if ($this->subject !== null && $this->subject === '') {
             return false;
         }
 

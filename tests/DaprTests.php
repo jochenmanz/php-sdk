@@ -161,7 +161,7 @@ abstract class DaprTests extends TestCase
 
     protected function getNewSidecarHandler(Client $httpClient): \Dapr\Client\Handlers\SidecarHandler
     {
-        return new \Dapr\Client\Handlers\SidecarHandler($httpClient);
+        return new \Dapr\Client\Handlers\SidecarHandler($httpClient, new \Psr\Log\NullLogger());
     }
 
     /**

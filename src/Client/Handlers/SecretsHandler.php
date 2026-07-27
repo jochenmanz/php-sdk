@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -67,6 +68,6 @@ class SecretsHandler
             return null;
         }
 
-        return json_decode($trimmed, true, 512, JSON_THROW_ON_ERROR);
+        return JsonHelper::decode($trimmed);
     }
 }

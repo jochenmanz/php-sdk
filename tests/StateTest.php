@@ -1,7 +1,6 @@
 <?php
 
-use Dapr\Consistency\StrongFirstWrite;
-use Dapr\Consistency\StrongLastWrite;
+use Dapr\Consistency\Consistency;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\IManageState;
 use Dapr\State\StateItem;
@@ -95,7 +94,7 @@ class StateTest extends DaprTests
         $stateManager = new StateManager($handler);
         $data = $stateManager->getState('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta']);
         $this->assertEquals(
-            new StateItem('a-key', 'data', new StrongLastWrite(), 'abc', ['test' => 'meta']),
+            new StateItem('a-key', 'data', Consistency::StrongLastWrite, 'abc', ['test' => 'meta']),
             $data
         );
         $request = $stack->history[0]['request'];
@@ -105,7 +104,7 @@ class StateTest extends DaprTests
         $this->assertRequestBody('', $request);
 
         $this->assertEquals(
-            new StateItem('a-key', 1, new StrongLastWrite(), null, ['test' => 'meta']),
+            new StateItem('a-key', 1, Consistency::StrongLastWrite, null, ['test' => 'meta']),
             $stateManager->getState('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta'])
         );
         $request = $stack->history[1]['request'];
@@ -196,7 +195,7 @@ class StateTest extends DaprTests
         $stateManager = new StateManager($handler);
         $stateManager->saveState(
             'store',
-            new StateItem('a-key', 'a-value', new StrongLastWrite(), '123', ['ok' => 'test'])
+            new StateItem('a-key', 'a-value', Consistency::StrongLastWrite, '123', ['ok' => 'test'])
         );
         $request = $stack->history[0]['request'];
         $this->assertRequestUri('/v1.0/state/store', $request);
@@ -244,7 +243,7 @@ class StateTest extends DaprTests
      */
     public function testSetToNull()
     {
-        $state = new #[StateStore('store', StrongFirstWrite::class)] class {
+        $state = new #[StateStore('store', Consistency::StrongFirstWrite->value)] class {
             public $null = 1;
         };
         $stack = $this->getHttpClientStack(

@@ -9,6 +9,7 @@ use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Actors\Internal\KeyResponse;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
+use Dapr\Helpers\JsonHelper;
 use Dapr\State\Internal\Transaction;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\FulfilledPromise;
@@ -40,7 +41,7 @@ class ActorHandler
         string $as = 'array',
     ): PromiseInterface {
         $uri = "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/method/{$method}";
-        $options = ['body' => self::encodeJson($parameter)];
+        $options = ['body' => JsonHelper::encode($parameter)];
         $request = match ($httpMethod) {
             'GET' => $this->httpClient->getAsync($uri),
             'POST' => $this->httpClient->postAsync($uri, $options),
@@ -51,7 +52,7 @@ class ActorHandler
             ),
         };
 
-        return $this->promiseHandler->handle($request, fn(ResponseInterface $response): mixed => self::decodeJson(
+        return $this->promiseHandler->handle($request, fn(ResponseInterface $response): mixed => JsonHelper::decode(
             $response->getBody()->getContents(),
         ));
     }
@@ -67,7 +68,7 @@ class ActorHandler
             return new FulfilledPromise(true);
         }
 
-        $options = ['body' => self::encodeJson($transaction->getTransaction())];
+        $options = ['body' => JsonHelper::encode($transaction->getTransaction())];
         return $this->promiseHandler->handle(
             $this->httpClient->postAsync(
                 "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/state",
@@ -87,7 +88,7 @@ class ActorHandler
         return $this->promiseHandler->handle(
             $this->httpClient->getAsync("/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/state/{$key}"),
             fn(ResponseInterface $response): mixed => match ($response->getStatusCode()) {
-                KeyResponse::SUCCESS => self::decodeJson($response->getBody()->getContents()),
+                KeyResponse::SUCCESS => JsonHelper::decode($response->getBody()->getContents()),
                 KeyResponse::KEY_NOT_FOUND => throw new KeyNotFound(),
             },
         );
@@ -104,7 +105,7 @@ class ActorHandler
             $this->httpClient->postAsync(
                 "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/reminders/{$reminder->name}",
                 [
-                    'body' => self::encodeJson($reminder),
+                    'body' => JsonHelper::encode($reminder),
                 ],
             ),
             fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
@@ -123,7 +124,7 @@ class ActorHandler
             fn(ResponseInterface $response): Reminder|null => $response->getStatusCode() === 200
                 ? Reminder::fromApi(
                     $name,
-                    self::decodeJson($response->getBody()->getContents()),
+                    JsonHelper::decode($response->getBody()->getContents()),
                 )
                 : null,
         );
@@ -155,7 +156,7 @@ class ActorHandler
             $this->httpClient->postAsync(
                 "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/timers/{$timer->name}",
                 [
-                    'body' => self::encodeJson($timer),
+                    'body' => JsonHelper::encode($timer),
                 ],
             ),
             fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
@@ -175,13 +176,4 @@ class ActorHandler
         );
     }
 
-    private static function encodeJson(mixed $value): string
-    {
-        return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-    }
-
-    private static function decodeJson(string $json): mixed
-    {
-        return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
-    }
 }

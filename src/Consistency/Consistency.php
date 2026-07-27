@@ -4,28 +4,26 @@ declare(strict_types=1);
 
 namespace Dapr\Consistency;
 
-/**
- * Class Consistency
- *
- * Abstract base class
- *
- * @package Dapr\Consistency
- */
-abstract class Consistency
+enum Consistency: string
 {
-    protected const string EVENTUAL = 'eventual';
-    protected const string STRONG = 'strong';
-    protected const string FIRST_WRITE = 'first-write';
-    protected const string LAST_WRITE = 'last-write';
+    case EventualFirstWrite = 'eventual-first-write';
+    case EventualLastWrite = 'eventual-last-write';
+    case StrongFirstWrite = 'strong-first-write';
+    case StrongLastWrite = 'strong-last-write';
 
-    /**
-     * Get the consistency string setting
-     *
-     * @return string
-     */
-    abstract public function getConsistency(): string;
+    public function consistency(): string
+    {
+        return match ($this) {
+            self::EventualFirstWrite, self::EventualLastWrite => 'eventual',
+            self::StrongFirstWrite, self::StrongLastWrite => 'strong',
+        };
+    }
 
-    abstract public function getConcurrency(): string;
-
-    abstract public static function instance(): Consistency;
+    public function concurrency(): string
+    {
+        return match ($this) {
+            self::EventualFirstWrite, self::StrongFirstWrite => 'first-write',
+            self::EventualLastWrite, self::StrongLastWrite => 'last-write',
+        };
+    }
 }

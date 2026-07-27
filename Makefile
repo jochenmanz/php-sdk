@@ -9,12 +9,18 @@ generate-grpc:
 	./generate-grpc.sh
 
 .PHONY: integration-tests
-integration-tests: build tools
-	docker-compose down -v
-	docker-compose up &
+integration-tests:
+	docker compose -f .devcontainer/docker-compose.yml up -d --build
 	sleep 10
-	curl --silent --output /tmp/test-results.json --write-out "%{http_code}" -H 'dapr-api-token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c' http://localhost:9502/do_tests
-	docker-compose down -v
+	docker compose -f .devcontainer/docker-compose.yml exec app vendor/bin/phpunit -c tests/integration/phpunit.xml
+	docker compose -f .devcontainer/docker-compose.yml down -v
+
+.PHONY: integration-tests-all
+integration-tests-all:
+	docker compose -f .devcontainer/docker-compose.yml up -d --build
+	sleep 10
+	curl --silent --output /tmp/test-results.json --write-out "%{http_code}" http://localhost:9502/do_tests
+	docker compose -f .devcontainer/docker-compose.yml down -v
 	cat /tmp/test-results.json | jq .
 
 .PHONY: stop

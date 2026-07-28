@@ -35,6 +35,7 @@ abstract class ActorState
             unset($this->{$property->name});
         }
         $this->transaction = new Transaction();
+        // @infection-ignore-all — logger-only
         $this->logger->debug('Starting a new transaction for {t}||{i}', [
             't' => $reference->getActorType(),
             'i' => $reference->getActorId(),
@@ -45,6 +46,7 @@ abstract class ActorState
 
     public function saveState(): void
     {
+        // @infection-ignore-all — logger-only
         $this->logger->debug('Committing transaction for {t}||{i}', [
             't' => $this->reference->getActorType(),
             'i' => $this->reference->getActorId(),
@@ -62,6 +64,7 @@ abstract class ActorState
             unset($this->{$property->name});
         }
         $this->transaction = new Transaction();
+        // @infection-ignore-all — logger-only
         $this->logger->debug('Starting a new transaction for {t}||{i}', [
             't' => $this->reference->getActorType(),
             'i' => $this->reference->getActorId(),
@@ -71,6 +74,7 @@ abstract class ActorState
     public function rollBack(): void
     {
         $this->cache->reset();
+        // @infection-ignore-all — logger-only
         $this->logger->debug('Rolled back transaction');
         $this->transaction = new Transaction();
     }

@@ -7,6 +7,7 @@ use Dapr\Actors\Internal\Caches\MemoryCache;
 use Dapr\Actors\Internal\KeyResponse;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\exceptions\DaprException;
+use Dapr\State\Internal\Transaction;
 use DI\DependencyException;
 use DI\NotFoundException;
 use GuzzleHttp\Psr7\Response;
@@ -23,6 +24,8 @@ class ActorStateTest extends DaprTests
         $state->saveState();
         $this->assertTrue(true);
     }
+
+
 
     private function getStartedState(string $type, string $id, ActorHandler $handler): ActorState
     {
@@ -128,6 +131,60 @@ class ActorStateTest extends DaprTests
         $request = $this->getLastRequest($stack);
         $this->assertRequestMethod('GET', $request);
         $this->assertRequestUri("/v1.0/actors/type/$id/state/state", $request);
+    }
+
+    public function testSaveActorStateStatus204(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $reference = new ActorReference('id', 'type');
+        $transaction = new Transaction();
+        $transaction->upsert('key', 'value');
+        $this->assertTrue($handler->saveActorState($reference, $transaction));
+    }
+
+    public function testSaveActorStateNon204ReturnsFalse(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $reference = new ActorReference('id', 'type');
+        $transaction = new Transaction();
+        $transaction->upsert('key', 'value');
+        $this->assertFalse($handler->saveActorState($reference, $transaction));
+    }
+
+    public function testCreateActorReminderStatus204(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $reference = new ActorReference('id', 'type');
+        $reminder = new \Dapr\Actors\Reminder('test', new \DateInterval('PT1S'), []);
+        $this->assertTrue($handler->createActorReminder($reference, $reminder));
+    }
+
+    public function testCreateActorTimerStatus204(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $reference = new ActorReference('id', 'type');
+        $timer = new \Dapr\Actors\Timer('test', new \DateInterval('PT1S'), new \DateInterval('PT1S'), 'method');
+        $this->assertTrue($handler->createActorTimer($reference, $timer));
+    }
+
+    public function testDeleteActorReminderStatus204(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $reference = new ActorReference('id', 'type');
+        $this->assertTrue($handler->deleteActorReminder($reference, 'test'));
+    }
+
+    public function testDeleteActorTimerStatus204(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $reference = new ActorReference('id', 'type');
+        $this->assertTrue($handler->deleteActorTimer($reference, 'test'));
     }
 
     public function testLoadingNoActor(): void

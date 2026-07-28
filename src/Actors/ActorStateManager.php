@@ -34,6 +34,7 @@ class ActorStateManager
             $state = $this->factory->make($typeName);
             $state->init($reference, $this->getCacheForActor($reference, $typeName));
             $states[$paramName] = $state;
+            // @infection-ignore-all — logger-only
             $this->logger->debug('Found state {t}', ['t' => $typeName]);
         }
 

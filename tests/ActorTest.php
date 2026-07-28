@@ -11,6 +11,7 @@ use Dapr\exceptions\Http\NotFound;
 use DI\DependencyException;
 use DI\NotFoundException;
 use Fixtures\ActorClass;
+use Fixtures\BrokenActorWithState;
 use Fixtures\ITestActor;
 use GuzzleHttp\Psr7\Response;
 use JetBrains\PhpStorm\Pure;
@@ -129,6 +130,18 @@ class ActorTest extends DaprTests
         $this->expectException(NotFound::class);
         $runtime->resolveActor(
             new ActorReference('1', 'BrokenActor'),
+            fn($actor) => null,
+        );
+    }
+
+    public function testActorStateResolutionFailure(): void
+    {
+        $this->registerActor('BrokenState', BrokenActorWithState::class);
+        $runtime = $this->resolve(ActorRuntime::class);
+        $this->expectException(NotFound::class);
+        $this->expectExceptionMessage('Actor could not be located');
+        $runtime->resolveActor(
+            new ActorReference('1', 'BrokenState'),
             fn($actor) => null,
         );
     }

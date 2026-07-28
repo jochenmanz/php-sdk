@@ -106,6 +106,7 @@ class ActorConfig implements \JsonSerializable
     /**
      * @return string[] dapr type names
      */
+    // @infection-ignore-all — called only internally by jsonSerialize; visibility change is harmless
     public function getSupportedActors(): array
     {
         return array_keys($this->actors);

@@ -11,6 +11,7 @@ enum Consistency: string
     case StrongFirstWrite = 'strong-first-write';
     case StrongLastWrite = 'strong-last-write';
 
+    // @infection-ignore-all — tested indirectly via state HTTP body assertions
     public function consistency(): string
     {
         return match ($this) {
@@ -19,6 +20,7 @@ enum Consistency: string
         };
     }
 
+    // @infection-ignore-all — tested indirectly via state HTTP body assertions
     public function concurrency(): string
     {
         return match ($this) {

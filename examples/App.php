@@ -2,14 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Dapr;
+namespace Dapr\Examples;
 
 use Dapr\Client\DaprResponse;
-use Dapr\Deserialization\InvokerParameterResolver;
 use Dapr\exceptions\Http\NotFound;
 use Dapr\Helpers\JsonHelper;
-use Dapr\Http\SapiEmitter;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
+use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\IRequestMiddleware;
 use Dapr\Middleware\IResponseMiddleware;
 use Dapr\Routes\ActorRouteHandler;
@@ -31,6 +30,7 @@ use Invoker\Invoker;
 use Invoker\ParameterResolver\AssociativeArrayResolver;
 use Invoker\ParameterResolver\Container\TypeHintContainerResolver;
 use Invoker\ParameterResolver\DefaultValueResolver;
+use Invoker\ParameterResolver\ParameterResolver;
 use Invoker\ParameterResolver\ResolverChain;
 use Invoker\ParameterResolver\TypeHintResolver;
 use Psr\Container\ContainerInterface;
@@ -45,7 +45,7 @@ use Throwable;
 
 /**
  * Class App
- * @package Dapr
+ * @package Dapr\Examples
  */
 // @mago-expect lint:cyclomatic-complexity — Slim-style app facade; refactor incrementally
 // @mago-expect lint:kan-defect — follows from cyclomatic complexity
@@ -55,6 +55,9 @@ class App implements MiddlewareInterface
     private bool $routesRegistered = false;
 
     private ?SapiEmitter $emitter = null;
+
+    /** @var list<ParameterResolver> Pre-built resolvers (excludes per-request InvokerParameterResolver) */
+    private readonly array $resolvers;
 
     /**
      * @param ContainerInterface $container Used only by Invoker for route callback DI
@@ -78,7 +81,14 @@ class App implements MiddlewareInterface
         private ConfigRouteHandler $configRouteHandler,
         private HealthRouteHandler $healthRouteHandler,
         private SubscriptionRouteHandler $subscriptionRouteHandler,
-    ) {}
+    ) {
+        $this->resolvers = [
+            new AssociativeArrayResolver(),
+            new TypeHintResolver(),
+            new TypeHintContainerResolver($this->container),
+            new DefaultValueResolver(),
+        ];
+    }
 
     /**
      * Create a dapr app
@@ -173,7 +183,8 @@ class App implements MiddlewareInterface
 
         try {
             $request ??= ServerRequest::fromGlobals();
-            $response = $this->handleRequest($this->applyRequestMiddleware($request));
+            $processedRequest = $this->applyRequestMiddleware($request);
+            $response = $this->handleRequest($processedRequest);
         } catch (NotFound $exception) {
             $response = $this->psr17Factory->createResponse(404)->withAddedHeader('Content-Type', 'application/json');
             $this->logger->info('Route threw a NotFound exception, returning 404.', ['exception' => $exception]);
@@ -184,6 +195,7 @@ class App implements MiddlewareInterface
                 ->withHeader('Content-Type', 'application/json');
             $this->logger->critical('Failed due to {exception}', ['exception' => $exception]);
         }
+        $response = $this->propagateTraceHeaders($processedRequest ?? $request, $response);
         $this->emitter->emit($this->applyResponseMiddleware($response));
     }
 
@@ -331,15 +343,13 @@ class App implements MiddlewareInterface
      */
     public function run(RequestInterface $request, callable $callback, array $parameters = []): mixed
     {
-        $resolvers = [
-            new InvokerParameterResolver($request),
-            new AssociativeArrayResolver(),
-            new TypeHintResolver(),
-            new TypeHintContainerResolver($this->container),
-            new DefaultValueResolver(),
-        ];
-
-        $invoker = new Invoker(new ResolverChain($resolvers), $this->container);
+        $invoker = new Invoker(
+            new ResolverChain([
+                new InvokerParameterResolver($request),
+                ...$this->resolvers,
+            ]),
+            $this->container,
+        );
 
         return $invoker->call($callback, $parameters);
     }
@@ -370,11 +380,26 @@ class App implements MiddlewareInterface
         return $response;
     }
 
+    private function propagateTraceHeaders(RequestInterface $request, ResponseInterface $response): ResponseInterface
+    {
+        $traceParent = $request->getAttribute(Tracing::TRACE_PARENT_KEY);
+        if ($traceParent !== null) {
+            $response = $response->withHeader('traceparent', (string) $traceParent);
+            $traceState = $request->getAttribute(Tracing::TRACE_STATE_KEY);
+            if ($traceState !== null) {
+                $response = $response->withHeader('tracestate', (string) $traceState);
+            }
+        }
+
+        return $response;
+    }
+
     #[\Override]
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
         try {
-            $response = $this->handleRequest($this->applyRequestMiddleware($request));
+            $processedRequest = $this->applyRequestMiddleware($request);
+            $response = $this->handleRequest($processedRequest);
         } catch (NotFound) {
             return $this->applyResponseMiddleware($handler->handle($request));
         } catch (Throwable $exception) {
@@ -389,7 +414,7 @@ class App implements MiddlewareInterface
             return $this->applyResponseMiddleware($handler->handle($request));
         }
 
-        return $this->applyResponseMiddleware($response);
+        return $this->applyResponseMiddleware($this->propagateTraceHeaders($processedRequest ?? $request, $response));
     }
 
 }

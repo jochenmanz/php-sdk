@@ -16,13 +16,13 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use Dapr\App;
+use Dapr\Examples\App;
 use DI\ContainerBuilder;
 use Psr\Log\LogLevel;
 
 // 1. Build the container
 $builder = new ContainerBuilder();
-$builder->addDefinitions(__DIR__ . '/../../src/config.php');
+$builder->addDefinitions(__DIR__ . '/../config.php');
 // Add your own service definitions here:
 // $builder->addDefinitions([...]);
 $container = $builder->build();
@@ -42,12 +42,11 @@ error_reporting($errorLevel);
 ini_set('display_errors', '0');
 set_error_handler(
     function (int $errNo, string $errStr, string $errFile, int $errLine) use ($container): never {
-        $emitter = $container->get(\Dapr\Http\SapiEmitter::class);
+        $emitter = $container->get(\Dapr\Examples\SapiEmitter::class);
         $psr17 = $container->get(\GuzzleHttp\Psr7\HttpFactory::class);
         $middleware = $container->get(\Dapr\Middleware\HttpMiddlewareConfiguration::class);
-        $serializer = $container->get(\Dapr\Serialization\ISerializer::class);
 
-        $body = $psr17->createStream($serializer->asJson([
+        $body = $psr17->createStream(json_encode([
             'errorCode' => 'Exception',
             'message' => match (true) {
                 (bool) (E_WARNING & $errNo) => 'WARNING',
@@ -73,7 +72,7 @@ set_error_handler(
 
 // 3. Get the app and run
 $app = $container->get(App::class);
-$app->setEmitter($container->get(\Dapr\Http\SapiEmitter::class));
+$app->setEmitter($container->get(\Dapr\Examples\SapiEmitter::class));
 
 $app->get('/', fn() => ['status' => 'ok']);
 $app->start();

@@ -2,11 +2,11 @@
 
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
-use Dapr\App;
+use Dapr\Examples\App;
 use Dapr\exceptions\Http\NotFound;
 use FastRoute\RouteCollector;
 use Fixtures\ActorClass;
-use Dapr\Http\SapiEmitter;
+use Dapr\Examples\SapiEmitter;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\MockObject\MockObject;

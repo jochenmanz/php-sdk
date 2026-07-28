@@ -26,9 +26,7 @@ class ActorProxy
         $reference = new ActorReference(id: $id, actorType: $actorType);
 
         $proxy = new InternalProxy();
-        $ref = new \ReflectionClass($proxy);
-        $ref->getProperty('actorHandler')->setValue($proxy, $this->actorHandler);
-        $ref->getProperty('reference')->setValue($proxy, $reference);
+        $proxy->init($this->actorHandler, $reference);
 
         return $proxy;
     }

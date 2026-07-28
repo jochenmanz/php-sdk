@@ -7,7 +7,6 @@ use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Internal\Caches\FileCache;
-use Dapr\App;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Client\Handlers\InvokeHandler;
@@ -17,6 +16,7 @@ use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Examples\App;
 use Dapr\Middleware\Defaults\Response\ApplicationJson;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
@@ -106,22 +106,7 @@ return [
     ConfigRouteHandler::class => autowire(),
     HealthRouteHandler::class => autowire(),
     SubscriptionRouteHandler::class => autowire(),
-    App::class => fn(ContainerInterface $container): App => (function () use ($container): App {
-        $app = new App(
-            container: $container,
-            psr17Factory: $container->get(HttpFactory::class),
-            logger: $container->get('dapr.logger'),
-            routeCollector: $container->get(RouteCollector::class),
-            middleware: $container->get(HttpMiddlewareConfiguration::class),
-            actorRouteHandler: $container->get(ActorRouteHandler::class),
-            configRouteHandler: $container->get(ConfigRouteHandler::class),
-            healthRouteHandler: $container->get(HealthRouteHandler::class),
-            subscriptionRouteHandler: $container->get(SubscriptionRouteHandler::class),
-        );
-        $app->registerDefaultRoutes();
-
-        return $app;
-    })(),
+    App::class => autowire()->method('registerDefaultRoutes'),
     IManageState::class => autowire(StateManager::class),
     HttpFactory::class => autowire(),
     RouteCollector::class => autowire()
@@ -143,6 +128,6 @@ return [
     'dapr.actors.reminders_storage_partitions' => null,
     'dapr.actors.cache' => FileCache::class,
     'dapr.http.middleware.request' => [get(Tracing::class), get(TokenAuth::class)],
-    'dapr.http.middleware.response' => [get(ApplicationJson::class), get(Tracing::class)],
+    'dapr.http.middleware.response' => [get(ApplicationJson::class)],
     'dapr.port' => env('DAPR_HTTP_PORT', '3500'),
 ];

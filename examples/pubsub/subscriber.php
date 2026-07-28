@@ -2,7 +2,7 @@
 
 require_once __DIR__.'/vendor/autoload.php';
 
-$app = \Dapr\App::create(
+$app = \Dapr\Examples\App::create(
     configure: fn(\DI\ContainerBuilder $builder) => $builder->addDefinitions([
         'dapr.subscriptions' => [
             new \Dapr\PubSub\Subscription(

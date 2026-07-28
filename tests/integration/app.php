@@ -8,7 +8,7 @@ use Dapr\Actors\Actor;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
-use Dapr\App;
+use Dapr\Examples\App;
 use Dapr\Client\AppId;
 use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\PubSubHandler;
@@ -361,5 +361,5 @@ $app->get('/do_tests', function (InvokeHandler $invokeHandler): array {
     return ['passed' => $allPassed, 'results' => $results];
 });
 
-$app->setEmitter(new \Dapr\Http\SapiEmitter());
+$app->setEmitter(new \Dapr\Examples\SapiEmitter());
 $app->start();

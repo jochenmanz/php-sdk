@@ -3,7 +3,7 @@
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 $builder = new \DI\ContainerBuilder();
-$builder->addDefinitions(__DIR__ . '/../../src/config.php');
+$builder->addDefinitions(__DIR__ . '/../config.php');
 $container = $builder->build();
 $handler = $container->get(\Dapr\Client\Handlers\PubSubHandler::class);
 

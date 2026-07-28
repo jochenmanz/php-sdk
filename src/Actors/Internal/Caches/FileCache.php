@@ -56,7 +56,8 @@ class FileCache extends MemoryCache implements CacheInterface
         }
     }
 
-    public static function clearActor(string $daprType, string $actorId): void
+    #[\Override]
+    public function clearActor(string $daprType, string $actorId): void
     {
         $path = self::getBasePath($daprType, $actorId);
         if (!file_exists($path)) {

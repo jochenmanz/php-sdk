@@ -12,6 +12,9 @@ use JetBrains\PhpStorm\ArrayShape;
 
 class ActorConfig implements \JsonSerializable
 {
+    /** @var array<string, array<string, string>> className → [paramName → stateClass] */
+    private array $stateTypesCache = [];
+
     /**
      * @param array<string, class-string> $actors daprType → className
      */
@@ -40,6 +43,10 @@ class ActorConfig implements \JsonSerializable
             if (!class_exists($class) && !interface_exists($class)) {
                 throw new InvalidArgumentException("Actor class '{$class}' does not exist");
             }
+
+            if (class_exists($class)) {
+                $this->cacheStateTypes($class);
+            }
         }
 
         if (!class_exists($this->cacheClass)) {
@@ -51,6 +58,44 @@ class ActorConfig implements \JsonSerializable
                 "Reminders storage partitions must be >= 1, got {$this->remindersStoragePartitions}",
             );
         }
+    }
+
+    private function cacheStateTypes(string $className): void
+    {
+        $reflection = new \ReflectionClass($className);
+        if (!$reflection->isInstantiable()) {
+            return;
+        }
+
+        if (!$reflection->hasMethod('__construct')) {
+            return;
+        }
+
+        $constructor = $reflection->getMethod('__construct');
+        foreach ($constructor->getParameters() as $parameter) {
+            $type = $parameter->getType();
+            if (!$type instanceof \ReflectionNamedType) {
+                continue;
+            }
+
+            $typeName = $type->getName();
+            if (!class_exists($typeName)) {
+                continue;
+            }
+
+            $reflectedType = new \ReflectionClass($typeName);
+            if ($reflectedType->isSubclassOf(ActorState::class)) {
+                $this->stateTypesCache[$className][$parameter->name] = $typeName;
+            }
+        }
+    }
+
+    /**
+     * @return array<string, string> paramName → stateClass
+     */
+    public function getStateTypes(string $className): array
+    {
+        return $this->stateTypesCache[$className] ?? [];
     }
 
     public function getActorClass(string $daprType): string|null

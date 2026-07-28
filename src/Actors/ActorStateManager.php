@@ -11,8 +11,6 @@ use DI\DependencyException;
 use DI\FactoryInterface;
 use DI\NotFoundException;
 use Psr\Log\LoggerInterface;
-use ReflectionClass;
-use ReflectionNamedType;
 
 class ActorStateManager
 {
@@ -28,24 +26,15 @@ class ActorStateManager
      * @throws DependencyException
      * @throws NotFoundException
      */
-    public function resolveStates(ReflectionClass $reflection, ActorReference $reference): array
+    public function resolveStates(string $className, ActorReference $reference): array
     {
-        $constructor = $reflection->getMethod('__construct');
+        $stateTypes = $this->actorConfig->getStateTypes($className);
         $states = [];
-        foreach ($constructor->getParameters() as $parameter) {
-            $type = $parameter->getType();
-            if ($type instanceof ReflectionNamedType) {
-                $typeName = $type->getName();
-                if (class_exists($typeName)) {
-                    $reflectedType = new ReflectionClass($typeName);
-                    if ($reflectedType->isSubclassOf(ActorState::class)) {
-                        $state = $this->factory->make($typeName);
-                        $state->init($reference, $this->getCacheForActor($reference, $reflectedType->name));
-                        $states[$parameter->name] = $state;
-                        $this->logger->debug('Found state {t}', ['t' => $typeName]);
-                    }
-                }
-            }
+        foreach ($stateTypes as $paramName => $typeName) {
+            $state = $this->factory->make($typeName);
+            $state->init($reference, $this->getCacheForActor($reference, $typeName));
+            $states[$paramName] = $state;
+            $this->logger->debug('Found state {t}', ['t' => $typeName]);
         }
 
         return $states;

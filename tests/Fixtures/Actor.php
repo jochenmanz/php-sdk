@@ -4,13 +4,11 @@ namespace Fixtures;
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\Attributes\DaprType;
 use Dapr\Deserialization\Attributes\ArrayOf;
 use Dapr\Deserialization\Attributes\AsClass;
 use JetBrains\PhpStorm\Pure;
 use SimpleObject;
 
-#[DaprType('TestActor')]
 interface ITestActor
 {
     #[ArrayOf('string')]
@@ -23,21 +21,26 @@ interface ITestActor
 
 class TestActorState extends ActorState
 {
+    public function __construct(
+        \Dapr\Client\Handlers\ActorHandler $actorHandler,
+        \Psr\Log\LoggerInterface $logger,
+    ) {
+        parent::__construct($actorHandler, $logger);
+    }
+
     public string $value = "";
 }
 
-#[DaprType('TestActor')]
 class ActorClass extends Actor implements ITestActor
 {
-    /**
-     * ActorClass constructor.
-     *
-     * @param string $id
-     * @param TestActorState $state
-     */
     #[Pure] public function __construct(protected string $id, private readonly TestActorState $state)
     {
         parent::__construct($id);
+    }
+
+    public function getType(): string
+    {
+        return 'TestActor';
     }
 
     public function aFunction($value): array

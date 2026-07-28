@@ -6,7 +6,6 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\Attributes\DaprType;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\App;
@@ -21,7 +20,6 @@ use Dapr\State\StateItem;
 use Dapr\State\TransactionalState;
 use Psr\Http\Message\ServerRequestInterface;
 
-#[DaprType('SimpleActor')]
 interface ISimpleActor
 {
     public function increment(int $amount = 1): void;
@@ -48,7 +46,6 @@ class SimpleActorState extends ActorState
     public ?SimpleObject $complex_object = null;
 }
 
-#[DaprType('SimpleActor')]
 class SimpleActor extends Actor
 {
     public function __construct(
@@ -56,6 +53,11 @@ class SimpleActor extends Actor
         private readonly SimpleActorState $state,
     ) {
         parent::__construct($id);
+    }
+
+    public function getType(): string
+    {
+        return 'SimpleActor';
     }
 
     public function remind(string $name, Reminder $data): void
@@ -103,19 +105,19 @@ function assert_test(string $name, bool $passed, string $message = ''): array
 
 $app = App::create(configure: function (\DI\ContainerBuilder $builder): void {
     $builder->addDefinitions([
-        'dapr.actors' => [SimpleActor::class],
+        'dapr.actors' => ['SimpleActor' => SimpleActor::class],
         'dapr.subscriptions' => [
             new Subscription('pubsub', 'test_topic', '/testsub'),
         ],
     ]);
 });
 
-$app->get('/test/actors', function (\Dapr\Actors\Generators\ProxyFactory $proxyFactory): array {
+$app->get('/test/actors', function (Dapr\Actors\ActorProxy $actorProxy): array {
     $tests = [];
     $actorId = 'test-actor-' . uniqid('', true);
 
     /** @var ISimpleActor $proxy */
-    $proxy = $proxyFactory->getGenerator(ISimpleActor::class, 'SimpleActor')->getProxy($actorId);
+    $proxy = $actorProxy->get(ISimpleActor::class, $actorId, 'SimpleActor');
 
     $proxy->increment(1);
     $proxy->increment(2);

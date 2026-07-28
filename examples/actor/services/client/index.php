@@ -20,5 +20,5 @@ $app->get(
 $app->get(
     '/method/{actor_id}/{method}',
     fn(string $actor_id, string $method, ActorProxy $actorProxy) => $actorProxy
-        ->get(ICounter::class, $actor_id)->$method()
+        ->get(ICounter::class, $actor_id, 'Counter')->$method()
 );

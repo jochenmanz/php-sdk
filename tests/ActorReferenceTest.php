@@ -1,82 +1,64 @@
 <?php
 
-use Dapr\Actors\ActorAddress;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\Generators\ProxyFactory;
-use Dapr\Client\Handlers\ActorHandler;
-use Fixtures\ITestActor;
+use Fixtures\ActorClass;
 
-/**
- * Class ActorReferenceTest
- */
 class ActorReferenceTest extends DaprTests
 {
-    private readonly ProxyFactory $proxy_factory;
-
-    public function testInvalidInterface()
+    public function testGetFromActor(): void
     {
-        $this->expectException(ReflectionException::class);
-        $reference = new ActorReference('id', 'type');
-        $reference->bind('no_exist_interface', new ProxyFactory(ProxyFactory::GENERATED, $this->createStub(ActorHandler::class)));
-    }
-
-    public function testExtractActorFromDynamicProxy()
-    {
-        $factory   = new ProxyFactory(ProxyFactory::DYNAMIC, $this->createStub(ActorHandler::class));
-        $actor     = $factory->getGenerator(ITestActor::class, 'TestActor')->getProxy('id');
+        $actor = new ActorClass(
+            'my-id',
+            new \Fixtures\TestActorState(
+                $this->createStub(\Dapr\Client\Handlers\ActorHandler::class),
+                new \Psr\Log\NullLogger(),
+            ),
+        );
         $reference = ActorReference::get($actor);
         $this->assertEquals(
-            new ActorReference('id', 'TestActor'),
-            $reference
+            new ActorReference('my-id', 'TestActor'),
+            $reference,
         );
     }
 
-    public function testExtractActorFromGeneratedProxy()
+    public function testGetRequiresIActor(): void
     {
-        $factory   = new ProxyFactory(ProxyFactory::GENERATED, $this->createStub(ActorHandler::class));
-        $actor     = $factory->getGenerator(ITestActor::class, 'TestActor')->getProxy('id');
-        $reference = ActorReference::get($actor);
-        $this->assertEquals(
-            new ActorReference('id', 'TestActor'),
-            $reference
-        );
+        $this->expectException(\LogicException::class);
+        ActorReference::get(new \stdClass());
     }
 
-    public function testBind()
+    public function testGetRequiresId(): void
     {
-        $reference     = new ActorReference('id', 'TestActor');
-        $actor         = $reference->bind(
-            ITestActor::class,
-            new ProxyFactory(ProxyFactory::GENERATED, $this->createStub(ActorHandler::class))
-        );
-        $newReference = ActorReference::get($actor);
-        $this->assertEquals($reference, $newReference);
+        $actor = $this->createStub(\Dapr\Actors\IActor::class);
+        $actor->method('getId')->willReturn(null);
+        $this->expectException(\LogicException::class);
+        ActorReference::get($actor);
     }
 
-    public function testGetters()
+    public function testGetters(): void
     {
         $reference = new ActorReference('id', 'TestActor');
         $this->assertSame('id', $reference->getActorId());
         $this->assertSame('TestActor', $reference->getActorType());
     }
 
-    public function testSerialization()
+    public function testSerialization(): void
     {
         $reference = new ActorReference('id', 'TestActor');
         $this->assertSame(
             json_encode(['ActorId' => 'id', 'ActorType' => 'TestActor']),
-            json_encode($reference)
+            json_encode($reference),
         );
     }
 
-    public function testDeserialization()
+    public function testDeserialization(): void
     {
         $reference = new ActorReference('id', 'TestActor');
         $this->assertEquals(
             $reference,
             ActorReference::fromArray(
-                json_decode(json_encode(['ActorId' => 'id', 'ActorType' => 'TestActor']), true)
-            )
+                json_decode(json_encode(['ActorId' => 'id', 'ActorType' => 'TestActor']), true),
+            ),
         );
     }
 }

@@ -4,18 +4,17 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Actors\Attributes\DaprType;
 use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\Helpers\IntervalHelper;
 use DateInterval;
 use InvalidArgumentException;
 use JetBrains\PhpStorm\ArrayShape;
-use LogicException;
-use ReflectionClass;
-use ReflectionException;
 
 class ActorConfig implements \JsonSerializable
 {
+    /**
+     * @param array<string, class-string> $actors daprType → className
+     */
     // @mago-expect lint:excessive-parameter-list — actor configuration VO
     public function __construct(
         private array $actors = [],
@@ -32,10 +31,10 @@ class ActorConfig implements \JsonSerializable
 
     private function validate(): void
     {
-        foreach ($this->actors as $key => $class) {
+        foreach ($this->actors as $daprType => $class) {
             if (!is_string($class)) {
                 throw new InvalidArgumentException(
-                    'Actor class must be a string, got ' . get_debug_type($class) . " for key '{$key}'",
+                    "Actor class must be a string, got " . get_debug_type($class) . " for key '{$daprType}'",
                 );
             }
             if (!class_exists($class) && !interface_exists($class)) {
@@ -54,49 +53,37 @@ class ActorConfig implements \JsonSerializable
         }
     }
 
-    public function getActorTypeFromDaprType(string $daprType): string|null
+    public function getActorClass(string $daprType): string|null
     {
-        if ($this->actors[$daprType] ?? false) {
-            return $this->actors[$daprType];
-        }
-
-        $map = array_combine($this->getSupportedActors(), $this->actors);
-
-        return $map[$daprType] ?? null;
+        return $this->actors[$daprType] ?? null;
     }
 
     /**
-     * @return array<string> An array of dapr type names
-     * @throws ReflectionException|LogicException
-     * @codeCoverageIgnore
+     * @return string[] dapr type names
      */
     public function getSupportedActors(): array
     {
-        return array_map(
-            fn(string $type): string => (new ReflectionClass($type)->getAttributes(DaprType::class)
-            ?: throw new LogicException("{$type} is missing DaprType attribute"))[0]->newInstance()->type,
-            $this->actors,
-        );
+        return array_keys($this->actors);
     }
 
     public function getIdleTimeout(): DateInterval|null
     {
-        return $this->idleTimeout ?? null;
+        return $this->idleTimeout;
     }
 
     public function getScanInterval(): DateInterval|null
     {
-        return $this->scanInterval ?? null;
+        return $this->scanInterval;
     }
 
     public function getDrainTimeout(): DateInterval|null
     {
-        return $this->drainTimeout ?? null;
+        return $this->drainTimeout;
     }
 
     public function drainEnabled(): bool|null
     {
-        return $this->drainEnabled ?? null;
+        return $this->drainEnabled;
     }
 
     public function getCacheClass(): string

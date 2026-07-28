@@ -9,66 +9,24 @@ use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\exceptions\DaprException;
 use Dapr\State\Internal\Transaction;
-use DI\DependencyException;
-use DI\NotFoundException;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
-use ReflectionException;
 use ReflectionProperty;
 
-/**
- * Class ActorState
- *
- * Handles actor state transactions.
- *
- * @package Dapr\Actors
- */
 abstract class ActorState
 {
     private Transaction $transaction;
     private ReflectionClass $reflection;
-    private ActorHandler $actorHandler;
     private ActorReference $reference;
     private CacheInterface $cache;
-    private LoggerInterface $logger;
 
     public function __construct(
-        LoggerInterface $logger,
-    ) {
-        $this->logger = $logger;
-    }
+        private ActorHandler $actorHandler,
+        private LoggerInterface $logger,
+    ) {}
 
-    /**
-     * Commits the current transaction
-     *
-     * @throws DaprException
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
-    public function saveState(): void
-    {
-        $this->logger->debug('Committing transaction for {t}||{i}', [
-            't' => $this->reference->getActorType(),
-            'i' => $this->reference->getActorId(),
-        ]);
-
-        $this->actorHandler->saveActorState($this->reference, $this->transaction);
-        $this->cache->flushCache();
-
-        $this->resetTransaction();
-    }
-
-    /**
-     * Begins a transaction
-     *
-     * @param string $dapr_type
-     * @param string $actor_id
-     *
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
-    private function beginTransaction(ActorReference $reference, CacheInterface $cache): void
+    public function init(ActorReference $reference, CacheInterface $cache): void
     {
         $this->reference = $reference;
         $this->reflection = new ReflectionClass($this);
@@ -85,6 +43,19 @@ abstract class ActorState
         $this->cache = $cache;
     }
 
+    public function saveState(): void
+    {
+        $this->logger->debug('Committing transaction for {t}||{i}', [
+            't' => $this->reference->getActorType(),
+            'i' => $this->reference->getActorId(),
+        ]);
+
+        $this->actorHandler->saveActorState($this->reference, $this->transaction);
+        $this->cache->flushCache();
+
+        $this->resetTransaction();
+    }
+
     private function resetTransaction(): void
     {
         foreach ($this->reflection->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
@@ -97,26 +68,13 @@ abstract class ActorState
         ]);
     }
 
-    /**
-     * Rolls back all uncommitted state
-     */
     public function rollBack(): void
     {
-        // have to reset the cache, since we don't know the state because the transaction was rolled back
         $this->cache->reset();
         $this->logger->debug('Rolled back transaction');
         $this->transaction = new Transaction();
     }
 
-    /**
-     * Get a key from the store
-     *
-     * @param string $key
-     *
-     * @return mixed
-     * @throws DaprException
-     * @throws ReflectionException
-     */
     public function __get(string $key): mixed
     {
         if ($this->reflection->hasProperty($key)) {
@@ -130,12 +88,6 @@ abstract class ActorState
         return null;
     }
 
-    /**
-     * Sets a value given a key
-     *
-     * @param string $key
-     * @param mixed $value
-     */
     public function __set(string $key, mixed $value): void
     {
         if (!$this->reflection->hasProperty($key)) {
@@ -147,14 +99,6 @@ abstract class ActorState
         $this->transaction->upsert($key, $value);
     }
 
-    /**
-     * Loads a key from the actor store
-     *
-     * @param string $key The key to load
-     *
-     * @throws DaprException
-     * @throws ReflectionException
-     */
     private function loadKey(string $key): mixed
     {
         $property = $this->reflection->getProperty($key);
@@ -170,15 +114,6 @@ abstract class ActorState
         return $state;
     }
 
-    /**
-     * Determine if a key exists
-     *
-     * @param string $key
-     *
-     * @return bool
-     * @throws DaprException
-     * @throws ReflectionException
-     */
     public function __isset(string $key): bool
     {
         try {
@@ -188,11 +123,6 @@ abstract class ActorState
         }
     }
 
-    /**
-     * Delete a key
-     *
-     * @param string $key
-     */
     public function __unset(string $key): void
     {
         $this->transaction?->delete($key);

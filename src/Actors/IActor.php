@@ -14,10 +14,14 @@ namespace Dapr\Actors;
 interface IActor
 {
     /**
-     * Return the ID of the actor, passed via the constructor.
-     * @return mixed
+     * Return the Dapr actor type name (e.g. 'SimpleActor').
      */
-    function getId(): mixed;
+    public function getType(): string;
+
+    /**
+     * Return the ID of the actor, passed via the constructor.
+     */
+    public function getId(): mixed;
 
     /**
      * Handle a reminder

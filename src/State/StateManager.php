@@ -126,6 +126,11 @@ class StateManager implements IManageState
         $this->objMap[$into] = $etags;
     }
 
+    public function executeTransaction(string $storeName, array $operations, array $metadata = []): void
+    {
+        $this->state->executeStateTransaction($storeName, $operations, $metadata);
+    }
+
     public function getEtagsForObject(object $obj): array
     {
         return $this->objMap[$obj] ?? [];

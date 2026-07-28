@@ -7,7 +7,6 @@ namespace Dapr\State;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Actors\Internal\Caches\MemoryCache;
-use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\UpsertTransactionRequest;
 use Dapr\exceptions\StateAlreadyCommitted;
@@ -17,35 +16,22 @@ use Dapr\State\Internal\Transaction;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 
-/**
- * Class TransactionalState
- * @package Dapr\State
- */
 abstract class TransactionalState
 {
     use StateHelpers;
 
     private Transaction $transaction;
-    private StateManager $stateManager;
     private \ReflectionClass $reflectionClass;
     private MemoryCache $cache;
 
     public function __construct(
-        private StateHandler $state,
+        private StateManager $stateManager,
         private LoggerInterface $logger,
     ) {
-        $this->stateManager = new StateManager($this->state);
         $this->reflectionClass = new \ReflectionClass($this);
         $this->cache = new MemoryCache(new ActorReference('', ''), '');
     }
 
-    /**
-     * Begin a transaction
-     *
-     * @param int $parallelism The parallelism for the initial loading of state
-     * @param array|null $metadata Metadata for initial loading
-     * @param string $prefix The key prefix
-     */
     public function begin(int $parallelism = 10, null|array $metadata = null, string $prefix = ''): void
     {
         $this->transaction = new Transaction();
@@ -125,7 +111,7 @@ abstract class TransactionalState
             ),
         }, $this->transaction->getTransaction());
         if ($operations !== []) {
-            $this->state->executeStateTransaction($store->name, $operations, $metadata ?? []);
+            $this->stateManager->executeTransaction($store->name, $operations, $metadata ?? []);
         }
         $this->transaction->close();
     }

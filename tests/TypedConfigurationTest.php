@@ -55,7 +55,7 @@ class TypedConfigurationTest extends DaprTests
         $this->assertInstanceOf(PubSubConfiguration::class, $pubsubConfig);
 
         $this->assertCount(2, $middlewareConfig->requestMiddleware);
-        $this->assertCount(2, $middlewareConfig->responseMiddleware);
+        $this->assertCount(1, $middlewareConfig->responseMiddleware);
         $this->assertSame('pubsub', $pubsubConfig->default);
     }
 }

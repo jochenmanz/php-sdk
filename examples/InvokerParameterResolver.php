@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Deserialization;
+namespace Dapr\Examples;
 
 use Dapr\Attributes\FromBody;
 use Dapr\Helpers\Hydrator;
@@ -18,7 +18,7 @@ use ReflectionNamedType;
  *
  * Injects FromBody attributes into parameters
  *
- * @package Dapr\Deserialization
+ * @package Dapr\Examples
  * @codeCoverageIgnore Via integration tests
  */
 class InvokerParameterResolver implements ParameterResolver

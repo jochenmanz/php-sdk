@@ -18,6 +18,12 @@ trait ActorTrait
     private \Dapr\Client\Handlers\ActorHandler $actorHandler;
     private ActorReference $reference;
 
+    public function init(ActorHandler $actorHandler, ActorReference $reference): void
+    {
+        $this->actorHandler = $actorHandler;
+        $this->reference = $reference;
+    }
+
     /**
      * Creates a reminder. These are persisted.
      *

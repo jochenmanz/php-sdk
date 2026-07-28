@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Http;
+namespace Dapr\Examples;
 
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;

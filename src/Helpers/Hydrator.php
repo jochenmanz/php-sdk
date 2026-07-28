@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Helpers;
 
-use ReflectionClass;
 use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionProperty;
@@ -17,15 +16,9 @@ class Hydrator
             return $className::fromArray($data);
         }
 
-        $obj = (new ReflectionClass($className))->newInstanceWithoutConstructor();
-
-        foreach ($data as $propName => $propValue) {
-            if (property_exists($obj, $propName)) {
-                $obj->$propName = $propValue;
-            }
-        }
-
-        return $obj;
+        throw new \InvalidArgumentException(
+            sprintf('Class %s must implement a static fromArray() method to be hydrated.', $className),
+        );
     }
 
     public static function resolveFromParameter(ReflectionParameter $parameter, mixed $data): mixed

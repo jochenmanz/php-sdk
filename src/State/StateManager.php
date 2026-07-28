@@ -92,15 +92,12 @@ class StateManager implements IManageState
 
     #[\Override]
     public function loadObject(
-        object|string $into,
+        object $into,
         string $prefix = '',
         int $parallelism = 10,
         array $metadata = [],
     ): void {
         $reflection = new \ReflectionClass($into);
-        if (is_string($into)) {
-            $into = $reflection->newInstanceWithoutConstructor();
-        }
         $store = self::getDescription($reflection);
         $properties = $reflection->getProperties(\ReflectionProperty::IS_PUBLIC);
         $etags = [];
@@ -112,7 +109,7 @@ class StateManager implements IManageState
         );
         foreach ($results as $key => $item) {
             $etags[$key] = $item['etag'];
-            $property = str_replace($prefix, '', $key);
+            $property = $prefix !== '' ? substr($key, strlen($prefix)) : $key;
             $value = Hydrator::resolveFromProperty(
                 $reflection->getProperty($property),
                 $item['value'],

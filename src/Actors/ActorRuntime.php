@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Actors\Internal\Caches\FileCache;
+use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\exceptions\DaprException;
 use Dapr\exceptions\Http\NotFound;
 use Dapr\exceptions\SaveStateFailure;
@@ -38,7 +38,7 @@ class ActorRuntime
                 throw new NotFound("Actor class '{$class}' is not a valid actor implementation");
             }
 
-            $states = $this->stateManager->resolveStates($reflection, $reference);
+            $states = $this->stateManager->resolveStates($class, $reference);
             $actor = $this->factory->make($reflection->getName(), [...$states, 'id' => $reference->getActorId()]);
             $actor->onActivation();
         } catch (NotFound $e) {
@@ -79,7 +79,11 @@ class ActorRuntime
 
     public function deactivateActor(IActor $actor, string $daprType): void
     {
-        FileCache::clearActor($daprType, $actor->getId());
+        $cache = $this->factory->make($this->actorConfig->getCacheClass(), [
+            'reference' => new ActorReference($actor->getId(), $daprType),
+            'stateName' => '',
+        ]);
+        $cache->clearActor($daprType, $actor->getId());
         $actor->onDeactivation();
     }
 }

@@ -71,4 +71,9 @@ class MemoryCache implements CacheInterface
     {
         return array_key_exists($key, $this->data);
     }
+
+    #[\Override]
+    public function clearActor(string $daprType, string $actorId): void
+    {
+    }
 }

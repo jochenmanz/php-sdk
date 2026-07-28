@@ -62,4 +62,9 @@ interface CacheInterface
      * @return bool True if the item is in the cache
      */
     public function hasKey(string $key): bool;
+
+    /**
+     * Clear all cached data for a given actor.
+     */
+    public function clearActor(string $daprType, string $actorId): void;
 }

@@ -1,0 +1,50 @@
+<?php
+
+use Dapr\Client\BindingRequest;
+use Dapr\Client\BindingResponse;
+use Dapr\Client\Handlers\BindingHandler;
+use GuzzleHttp\Psr7\Response;
+
+require_once __DIR__ . '/DaprTests.php';
+
+class BindingHandlerTest extends DaprTests
+{
+    public function testInvokeBindingSendsRequest(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, ['X-Custom' => 'value'], json_encode(['result' => 'ok'])),
+        ]);
+        $handler = new BindingHandler($stack->client, new \Dapr\Client\Handlers\PromiseHandler());
+        $request = new BindingRequest('my-binding', 'create', '{"data":"hello"}', ['key' => 'val']);
+        $response = $handler->invokeBinding($request);
+
+        $this->assertInstanceOf(BindingResponse::class, $response);
+        $this->assertSame($request, $response->request);
+        $this->assertSame(['result' => 'ok'], $response->data);
+        $this->assertArrayHasKey('X-Custom', $response->metadata);
+
+        $httpRequest = $stack->history[0]['request'];
+        $this->assertRequestMethod('PUT', $httpRequest);
+        $this->assertRequestUri('/v1.0/bindings/my-binding', $httpRequest);
+        $this->assertRequestBody(
+            json_encode(['data' => '{"data":"hello"}', 'metadata' => ['key' => 'val'], 'operation' => 'create']),
+            $httpRequest,
+        );
+    }
+
+    public function testInvokeBindingWithMinimalRequest(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, [], json_encode([])),
+        ]);
+        $handler = new BindingHandler($stack->client, new \Dapr\Client\Handlers\PromiseHandler());
+        $request = new BindingRequest('simple-binding', 'read');
+        $response = $handler->invokeBinding($request);
+
+        $this->assertSame([], $response->data);
+
+        $httpRequest = $stack->history[0]['request'];
+        $this->assertRequestMethod('PUT', $httpRequest);
+        $this->assertRequestUri('/v1.0/bindings/simple-binding', $httpRequest);
+    }
+}

@@ -3,45 +3,23 @@
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorRuntime;
-use Dapr\Actors\Attributes\DaprType;
-use Dapr\Actors\Generators\CachedGenerator;
-use Dapr\Actors\Generators\IGenerateProxy;
-use Dapr\Actors\Generators\ProxyFactory;
 use Dapr\Actors\IActor;
 use Dapr\Actors\Reminder;
-use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\exceptions\DaprException;
-use Dapr\exceptions\Http\NotFound;
 use Dapr\exceptions\SaveStateFailure;
-use Dapr\State\FileWriter;
+use Dapr\exceptions\Http\NotFound;
 use DI\DependencyException;
 use DI\NotFoundException;
 use Fixtures\ActorClass;
 use Fixtures\ITestActor;
 use GuzzleHttp\Psr7\Response;
-use JetBrains\PhpStorm\ArrayShape;
 use JetBrains\PhpStorm\Pure;
-
-use PHPUnit\Framework\Attributes\DataProvider;
-
-use function DI\autowire;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/**
- * Class ActorTest
- */
 class ActorTest extends DaprTests
 {
-    /**
-     * @throws ReflectionException
-     * @throws DependencyException
-     * @throws NotFoundException
-     * @throws NotFound
-     * @throws SaveStateFailure
-     */
-    public function testActorInvoke()
+    public function testActorInvoke(): void
     {
         $id = uniqid();
         $this->registerActor('TestActor', ActorClass::class);
@@ -49,55 +27,33 @@ class ActorTest extends DaprTests
             [
                 ['upsert' => ['value', 'new value']],
             ],
-            $id
+            $id,
         );
         $runtime = $this->resolve(ActorRuntime::class);
         $result = $runtime->resolveActor(
-            new ActorReference(
-                $id,
-                'TestActor'
-            ),
-            fn($actor) => $runtime->doMethod($actor, 'aFunction', 'new value')
+            new ActorReference($id, 'TestActor'),
+            fn($actor) => $runtime->doMethod($actor, 'aFunction', 'new value'),
         );
         $this->assertSame(['new value'], $result);
         $assert();
     }
 
-    /**
-     * @param string $name
-     * @param string|null $implementation
-     *
-     * @throws ReflectionException
-     */
-    private function registerActor(string $name, ?string $implementation = null)
+    private function registerActor(string $name, string $implementation): void
     {
-        if ($implementation === null) {
-            $reflection = new ReflectionClass($name);
-            $attr = $reflection->getAttributes(DaprType::class)[0];
-            $implementation = $name;
-            $name = $attr->newInstance()->type;
-        }
         $config = [$name => $implementation];
         $this->setOverride(
             ActorConfig::class,
             new class($config) extends ActorConfig {
-                #[Pure] public function __construct(
-                    array $actors = [],
-                ) {
+                #[Pure]
+                public function __construct(array $actors = [])
+                {
                     parent::__construct($actors);
                 }
-            }
+            },
         );
     }
 
-    /**
-     * @param $transactions
-     * @param $id
-     *
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
-    private function assertState($transactions, $id)
+    private function assertState(array $transactions, string $id): callable
     {
         $return = [];
         foreach ($transactions as $transaction) {
@@ -112,13 +68,10 @@ class ActorTest extends DaprTests
                 ];
             }
         }
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(201)
-            ]
-        );
+        $stack = $this->getHttpClientStack([new Response(201)]);
         $handler = $this->getNewActorHandler($stack->client);
         $this->setOverride(ActorHandler::class, $handler);
+
         return function () use ($stack, $id, $return) {
             $request = $this->getLastRequest($stack);
             $this->assertRequestUri("/v1.0/actors/TestActor/$id/state", $request);
@@ -126,277 +79,57 @@ class ActorTest extends DaprTests
         };
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFound
-     * @throws NotFoundException
-     * @throws ReflectionException
-     * @throws SaveStateFailure
-     */
-    public function testActorRuntime()
+    public function testActorRuntime(): void
     {
         $id = uniqid();
-        $this->registerActor(ActorClass::class);
+        $this->registerActor('TestActor', ActorClass::class);
         $assert = $this->assertState(
             [
                 ['upsert' => ['value', 'new value']],
             ],
-            $id
+            $id,
         );
         $runtime = $this->resolve(ActorRuntime::class);
         $result = $runtime->resolveActor(
             new ActorReference($id, 'TestActor'),
-            fn($actor) => $runtime->doMethod($actor, 'aFunction', 'new value')
+            fn($actor) => $runtime->doMethod($actor, 'aFunction', 'new value'),
         );
         $this->assertSame(['new value'], $result);
-        $runtime->resolveActor(new ActorReference($id, 'TestActor'), fn($actor) => $runtime->deactivateActor($actor, 'TestActor'));
+        $runtime->resolveActor(
+            new ActorReference($id, 'TestActor'),
+            fn($actor) => $runtime->deactivateActor($actor, 'TestActor'),
+        );
         $assert();
     }
 
-    #[ArrayShape([
-        'Dynamic Mode' => "array",
-        'Generated Mode' => "array",
-        'Cached Mode' => "array",
-        'Only Existing' => "array",
-    ])] public static function getModes(): array
+    public function testActorNotFound(): void
     {
-        return [
-            'Dynamic Mode' => [ProxyFactory::DYNAMIC],
-            'Generated Mode' => [ProxyFactory::GENERATED],
-            'Cached Mode' => [ProxyFactory::GENERATED_CACHED],
-            'Only Existing' => [ProxyFactory::ONLY_EXISTING],
-        ];
+        $this->registerActor('TestActor', ActorClass::class);
+        $runtime = $this->resolve(ActorRuntime::class);
+        $this->expectException(NotFound::class);
+        $runtime->resolveActor(
+            new ActorReference('1', 'NonExistent'),
+            fn($actor) => null,
+        );
     }
 
-    /**
-     *
-     * @param int $mode
-     *
-     * @throws DaprException
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
-    #[DataProvider('getModes')]
-    public function testActorProxy(int $mode)
+    public function testActorNotInstantiable(): void
     {
-        $id = uniqid();
-
-        $cacheDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . uniqid('dapr_test_cache_') . DIRECTORY_SEPARATOR;
-        $this->createBuilder([CachedGenerator::class => autowire()->method('setCacheDir', $cacheDir)]);
-        $type = uniqid('TestActor_');
-
-        if ($mode === ProxyFactory::ONLY_EXISTING) {
-            // make sure the actor has been loaded
-            $this->getActorGenerator(
-                ProxyFactory::GENERATED_CACHED,
-                ITestActor::class,
-                $type,
-                $this->createStub(ActorHandler::class)
-            )->getProxy($id);
-        }
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(
-                    200, body: json_encode(
-                           [
-                               'dueTime' => '1s',
-                               'period' => '10s',
-                               'data' => '[0]'
-                           ]
-                       )
-                ),
-                new Response(200),
-                new Response(200),
-                new Response(204),
-                new Response(204),
-                new Response(200, body: '["true"]'),
-                new Response(200, body: '["true"]'),
-            ]
+        $this->setOverride(
+            ActorConfig::class,
+            new class() extends ActorConfig {
+                #[Pure]
+                public function __construct()
+                {
+                    parent::__construct(['BrokenActor' => \Fixtures\IBrokenActor::class]);
+                }
+            },
         );
-        $handler = $this->getNewActorHandler($stack->client);
-
-        $getLastRequest = function () use ($stack) {
-            static $id = 0;
-            return $stack->history[$id++]['request'];
-        };
-
-        /**
-         * @var ITestActor|IActor $proxy
-         */
-        $proxy = $this->getActorGenerator($mode, ITestActor::class, $type, $handler)->getProxy($id);
-        $this->assertSame($id, $proxy->getId());
-
-        $reminder = $proxy->getReminder('reminder');
-        $this->assertEquals(
-            new Reminder('reminder', new DateInterval('PT1S'), [0], new DateInterval('PT10S')),
-            $reminder
+        $runtime = $this->resolve(ActorRuntime::class);
+        $this->expectException(NotFound::class);
+        $runtime->resolveActor(
+            new ActorReference('1', 'BrokenActor'),
+            fn($actor) => null,
         );
-        $request = $getLastRequest();
-        $this->assertRequestBody('', $request);
-        $this->assertRequestUri("/v1.0/actors/{$type}/{$id}/reminders/reminder", $request);
-        $this->assertRequestMethod('GET', $request);
-
-        $proxy->createTimer(
-            new Timer('timer', new DateInterval('PT1S'), new DateInterval('PT1S'), 'callback')
-        );
-        $request = $getLastRequest();
-        $this->assertRequestBody(
-            json_encode(
-                [
-                    'dueTime' => '0h0m1s0us',
-                    'period' => '0h0m1s0us',
-                    'callback' => 'callback',
-                    'data' => null
-                ]
-            ),
-            $request
-        );
-        $this->assertRequestUri("/v1.0/actors/{$type}/{$id}/timers/timer", $request);
-        $this->assertRequestMethod('POST', $request);
-
-        $proxy->createReminder(
-            new Reminder(
-                'reminder', new DateInterval('PT1S'), data: null, period: new DateInterval('PT1S'), repetitions: 4
-            )
-        );
-        $request = $getLastRequest();
-        $this->assertRequestBody(
-            json_encode(
-                [
-                    'dueTime' => '0h0m1s0us',
-                    'period' => 'R4/0h0m1s0us',
-                    'data' => null,
-                ]
-            ),
-            $request
-        );
-        $this->assertRequestUri("/v1.0/actors/{$type}/{$id}/reminders/reminder", $request);
-        $this->assertRequestMethod('POST', $request);
-
-        $proxy->deleteTimer('timer');
-        $request = $getLastRequest();
-        $this->assertRequestUri("/v1.0/actors/$type/$id/timers/timer", $request);
-        $this->assertRequestMethod('DELETE', $request);
-
-        $proxy->deleteReminder('reminder');
-        $request = $getLastRequest();
-        $this->assertRequestUri("/v1.0/actors/$type/$id/reminders/reminder", $request);
-        $this->assertRequestMethod('DELETE', $request);
-
-        $result = $proxy->aFunction(null);
-        $this->assertSame(['true'], $result);
-        $request = $getLastRequest();
-        $this->assertRequestUri("/v1.0/actors/$type/$id/method/aFunction", $request);
-        $this->assertRequestBody('null', $request);
-        $this->assertRequestMethod('POST', $request);
-
-        $result = $proxy->aFunction('ok');
-        $this->assertSame(['true'], $result);
-        $request = $getLastRequest();
-        $this->assertRequestUri("/v1.0/actors/$type/$id/method/aFunction", $request);
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestBody('"ok"', $request);
-    }
-
-    /**
-     * @param int $mode
-     * @param string $interface
-     * @param string $type
-     *
-     * @return IGenerateProxy
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
-    private function getActorGenerator(
-        int $mode,
-        string $interface,
-        string $type,
-        ActorHandler $handler
-    ): IGenerateProxy {
-        $factory = new ProxyFactory($mode, $handler);
-
-        return $factory->getGenerator($interface, $type);
-    }
-
-    /**
-     * @param $mode
-     *
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
-    #[DataProvider('getModes')]
-    public function testCannotManuallyActivate($mode)
-    {
-        $id = uniqid();
-
-        /**
-         * @var ITestActor $proxy
-         */
-        $proxy = $this->getActorGenerator($mode, ITestActor::class, 'TestActor', $this->createStub(ActorHandler::class))->getProxy(
-            $id
-        );
-        $this->expectException(LogicException::class);
-        $proxy->onActivation();
-    }
-
-    /**
-     * @param $mode
-     *
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
-    #[DataProvider('getModes')]
-    public function testCannotManuallyDeactivate($mode)
-    {
-        $id = uniqid();
-
-        /**
-         * @var ITestActor $proxy
-         */
-        $proxy = $this->getActorGenerator($mode, ITestActor::class, 'TestActor', $this->createStub(ActorHandler::class))->getProxy(
-            $id
-        );
-        $this->expectException(LogicException::class);
-        $proxy->onDeactivation();
-    }
-
-    /**
-     *
-     * @param $mode
-     *
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
-    #[DataProvider('getModes')]
-    public function testCannotManuallyRemind($mode)
-    {
-        $id = uniqid();
-
-        /**
-         * @var ITestActor|IActor $proxy
-         */
-        $proxy = $this->getActorGenerator($mode, ITestActor::class, 'TestActor', $this->createStub(ActorHandler::class))->getProxy(
-            $id
-        );
-        $this->expectException(LogicException::class);
-        $proxy->remind('', new Reminder('', new DateInterval('PT10S'), ''));
-    }
-
-    /**
-     * Take a snapshot of the generated class
-     *
-     * @throws DependencyException
-     * @throws NotFoundException
-     * @throws ReflectionException
-     */
-    public function testGeneratedClassIsCorrect()
-    {
-        $generatedClass = (string)$this->generateActorProxyFile(ITestActor::class);
-        $takeSnapshot = false;
-        if ($takeSnapshot) {
-            FileWriter::write(__DIR__ . '/Fixtures/GeneratedProxy.php', $generatedClass);
-        }
-        $expectedProxy = file_get_contents(__DIR__ . '/Fixtures/GeneratedProxy.php');
-        $this->assertSame($expectedProxy, $generatedClass);
     }
 }

@@ -1,23 +1,20 @@
 <?php
 
 use Dapr\Actors\ActorConfig;
-use Fixtures\ITestActor;
+use Fixtures\ActorClass;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/**
- * Class ActorConfigTest
- */
 class ActorConfigTest extends DaprTests
 {
-    public function testSerialization()
+    public function testSerialization(): void
     {
         $config = new ActorConfig(
-            [ITestActor::class],
+            ['TestActor' => ActorClass::class],
             new DateInterval('PT1S'),
             new DateInterval('PT2S'),
             new DateInterval('PT3S'),
-            true
+            true,
         );
         $this->assertSame(
             [
@@ -27,27 +24,27 @@ class ActorConfigTest extends DaprTests
                 'drainOngoingCallTimeout' => '0h0m3s0us',
                 'drainRebalancedActors' => true,
             ],
-            json_decode(json_encode($config), true)
+            json_decode(json_encode($config), true),
         );
     }
 
-    public function testReentrancy()
+    public function testReentrancy(): void
     {
         $config = new ActorConfig(
-            [ITestActor::class],
+            ['TestActor' => ActorClass::class],
             reentrantConfig: new \Dapr\Actors\ReentrantConfig(12),
-            remindersStoragePartitions: 1
+            remindersStoragePartitions: 1,
         );
         $this->assertSame(
             [
                 'entities' => ['TestActor'],
                 'reentrancy' => [
                     'enabled' => true,
-                    'maxStackDepth' => 12
+                    'maxStackDepth' => 12,
                 ],
-                'remindersStoragePartitions' => 1
+                'remindersStoragePartitions' => 1,
             ],
-            json_decode(json_encode($config), true)
+            json_decode(json_encode($config), true),
         );
     }
 }

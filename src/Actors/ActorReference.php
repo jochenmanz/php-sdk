@@ -4,10 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Actors\Attributes\DaprType;
-use Dapr\Actors\Generators\ProxyFactory;
 use LogicException;
-use ReflectionClass;
 
 final readonly class ActorReference implements IActorReference, \JsonSerializable
 {
@@ -19,33 +16,19 @@ final readonly class ActorReference implements IActorReference, \JsonSerializabl
     #[\Override]
     public static function get(mixed $actor): IActorReference
     {
-        $id = $actor?->getId();
-
-        if ($id === null) {
-            throw new LogicException('actor(proxy) must implement getId()');
+        if (!$actor instanceof IActor) {
+            throw new LogicException('Actor must implement IActor');
         }
 
-        $detectedDaprType = self::getDaprType($actor);
-
-        $daprType = $actor->DAPR_TYPE ?? $detectedDaprType?->type;
-
-        if ($daprType === null) {
-            throw new LogicException('Missing DaprType attribute on ' . $actor::class);
+        $id = $actor->getId();
+        if ($id === null) {
+            throw new LogicException('Actor must have an id');
         }
 
         return new self(
-            id: $id,
-            actorType: $daprType,
+            id: (string) $id,
+            actorType: $actor->getType(),
         );
-    }
-
-    private static function getDaprType(object|string $type): DaprType|null
-    {
-        $reflector = new ReflectionClass($type);
-        /** @var DaprType|null $type_attribute */
-        $typeAttribute = ($reflector->getAttributes(DaprType::class)[0] ?? null)?->newInstance();
-
-        return $typeAttribute;
     }
 
     public static function fromArray(array $data): self
@@ -54,12 +37,6 @@ final readonly class ActorReference implements IActorReference, \JsonSerializabl
             id: $data['ActorId'],
             actorType: $data['ActorType'],
         );
-    }
-
-    #[\Override]
-    public function bind(string $interface, ProxyFactory $proxyFactory): mixed
-    {
-        return $proxyFactory->getGenerator($interface, $this->actorType)->getProxy($this->id);
     }
 
     #[\Override]

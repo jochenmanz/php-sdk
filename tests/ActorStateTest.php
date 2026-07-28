@@ -5,6 +5,7 @@ use Dapr\Actors\ActorState;
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\MemoryCache;
 use Dapr\Actors\Internal\KeyResponse;
+use Dapr\Client\Handlers\ActorHandler;
 use Dapr\exceptions\DaprException;
 use DI\DependencyException;
 use DI\NotFoundException;
@@ -12,88 +13,46 @@ use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/**
- * Class ActorStateTest
- */
 class ActorStateTest extends DaprTests
 {
-    /**
-     * @throws DaprException
-     * @throws DependencyException
-     * @throws NotFoundException|ReflectionException
-     */
-    public function testSaveEmptyTransaction()
+    public function testSaveEmptyTransaction(): void
     {
         $stack = $this->getHttpClientStack([]);
         $handler = $this->getNewActorHandler($stack->client);
         $state = $this->getStartedState('type', uniqid(), $handler);
         $state->saveState();
-        $this->assertTrue(true); // no exception thrown
+        $this->assertTrue(true);
     }
 
-    /**
-     * @param string $type
-     * @param string $id
-     *
-     * @return ActorState
-     * @throws ReflectionException
-     */
-    private function getStartedState(string $type, string $id, \Dapr\Client\Handlers\ActorHandler $handler): ActorState
+    private function getStartedState(string $type, string $id, ActorHandler $handler): ActorState
     {
-        $state = $this->getState();
-        $this->beginTransaction(
-            $state,
+        $state = $this->getState($handler);
+        $state->init(
             new ActorReference($id, $type),
-            $handler,
-            new MemoryCache(new ActorReference($type, $id), 'test')
+            new MemoryCache(new ActorReference($type, $id), 'test'),
         );
 
         return $state;
     }
 
-    private function getState(): ActorState
+    private function getState(ActorHandler $handler): ActorState
     {
         return new class(
+            $handler,
             $this->resolve(\Psr\Log\LoggerInterface::class),
         ) extends ActorState {
             public function __construct(
+                ActorHandler $actorHandler,
                 \Psr\Log\LoggerInterface $logger,
             ) {
-                parent::__construct($logger);
+                parent::__construct($actorHandler, $logger);
             }
 
             public string $state = 'initial';
         };
     }
 
-    /**
-     * @param ActorState $state
-     * @param string $type
-     * @param string $id
-     *
-     * @throws ReflectionException
-     */
-    private function beginTransaction(
-        ActorState $state,
-        ActorReference $reference,
-        \Dapr\Client\Handlers\ActorHandler $handler,
-        CacheInterface $cache
-    ) {
-        $reflection = new ReflectionClass($state);
-        $reflection = $reflection->getParentClass();
-        $property = $reflection->getProperty('actorHandler');
-        $property->setValue($state, $handler);
-        $method = $reflection->getMethod('beginTransaction');
-        $method->invoke($state, $reference, $cache);
-    }
-
-    /**
-     * @throws DaprException
-     * @throws DependencyException
-     * @throws NotFoundException
-     * @throws ReflectionException
-     */
-    public function testSave()
+    public function testSave(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
         $handler = $this->getNewActorHandler($stack->client);
@@ -104,18 +63,16 @@ class ActorStateTest extends DaprTests
         $request = $this->getLastRequest($stack);
         $this->assertRequestUri('/v1.0/actors/actor/id/state', $request);
         $this->assertRequestBody(
-            json_encode(
+            json_encode([
                 [
-                    [
-                        'operation' => 'upsert',
-                        'request' => [
-                            'key' => 'state',
-                            'value' => 'ok',
-                        ],
+                    'operation' => 'upsert',
+                    'request' => [
+                        'key' => 'state',
+                        'value' => 'ok',
                     ],
-                ]
-            ),
-            $request
+                ],
+            ]),
+            $request,
         );
 
         unset($state->state);
@@ -124,35 +81,27 @@ class ActorStateTest extends DaprTests
         $request = $this->getLastRequest($stack);
         $this->assertRequestUri('/v1.0/actors/actor/id/state', $request);
         $this->assertRequestBody(
-            json_encode(
+            json_encode([
                 [
-                    [
-                        'operation' => 'delete',
-                        'request' => [
-                            'key' => 'state',
-                        ],
+                    'operation' => 'delete',
+                    'request' => [
+                        'key' => 'state',
                     ],
-                ]
-            ),
-            $request
+                ],
+            ]),
+            $request,
         );
     }
 
-    /**
-     * @throws ReflectionException
-     */
-    public function testSaveInvalidProp()
+    public function testSaveInvalidProp(): void
     {
-        $handler = $this->createStub(\Dapr\Client\Handlers\ActorHandler::class);
+        $handler = $this->createStub(ActorHandler::class);
         $state = $this->getStartedState('type', uniqid(), $handler);
         $this->expectException(InvalidArgumentException::class);
         $state->no_prop = true;
     }
 
-    /**
-     * @throws ReflectionException
-     */
-    public function testLoadingValue()
+    public function testLoadingValue(): void
     {
         $stack = $this->getHttpClientStack([new Response(KeyResponse::SUCCESS, body: '"hello world"')]);
         $handler = $this->getNewActorHandler($stack->client);
@@ -167,10 +116,7 @@ class ActorStateTest extends DaprTests
         $this->assertRequestMethod('GET', $request);
     }
 
-    /**
-     * @throws ReflectionException
-     */
-    public function testLoadingNoValue()
+    public function testLoadingNoValue(): void
     {
         $stack = $this->getHttpClientStack([new Response(KeyResponse::KEY_NOT_FOUND)]);
         $handler = $this->getNewActorHandler($stack->client);
@@ -184,10 +130,7 @@ class ActorStateTest extends DaprTests
         $this->assertRequestUri("/v1.0/actors/type/$id/state/state", $request);
     }
 
-    /**
-     * @throws ReflectionException
-     */
-    public function testLoadingNoActor()
+    public function testLoadingNoActor(): void
     {
         $stack = $this->getHttpClientStack([new Response(KeyResponse::ACTOR_NOT_FOUND)]);
         $handler = $this->getNewActorHandler($stack->client);
@@ -199,10 +142,7 @@ class ActorStateTest extends DaprTests
         $state->state;
     }
 
-    /**
-     * @throws ReflectionException
-     */
-    public function testIsSet()
+    public function testIsSet(): void
     {
         $stack = $this->getHttpClientStack(
             [new Response(KeyResponse::SUCCESS, body: '"test"'), new Response(KeyResponse::SUCCESS, body: 'null')]

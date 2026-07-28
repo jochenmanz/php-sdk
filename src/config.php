@@ -5,7 +5,7 @@ declare(strict_types=1);
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
-use Dapr\Actors\Generators\ProxyFactory;
+use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\App;
 use Dapr\Client\Handlers\ActorHandler;
@@ -98,10 +98,9 @@ return [
         remindersStoragePartitions: get('dapr.actors.reminders_storage_partitions'),
         cacheClass: get('dapr.actors.cache'),
     ),
-    ActorRuntime::class => autowire()
-        ->constructorParameter('actorHandler', get(ActorHandler::class))
-        ->constructorParameter('logger', get('dapr.logger')),
-    ActorProxy::class => autowire()->constructorParameter('logger', get('dapr.logger')),
+    ActorStateManager::class => autowire(),
+    ActorRuntime::class => autowire(),
+    ActorProxy::class => autowire(),
     ApplicationJson::class => autowire(),
     ActorRouteHandler::class => autowire(),
     ConfigRouteHandler::class => autowire(),
@@ -124,9 +123,6 @@ return [
         return $app;
     })(),
     IManageState::class => autowire(StateManager::class),
-    ProxyFactory::class => autowire()
-        ->constructorParameter('mode', get('dapr.actors.proxy.generation'))
-        ->constructorParameter('actorHandler', get(ActorHandler::class)),
     HttpFactory::class => autowire(),
     RouteCollector::class => autowire()
         ->constructorParameter('routeParser', create(Std::class))
@@ -137,7 +133,6 @@ return [
     Tracing::class => autowire(),
     // default application settings
     'dapr.pubsub.default' => 'pubsub',
-    'dapr.actors.proxy.generation' => ProxyFactory::GENERATED,
     'dapr.subscriptions' => [],
     'dapr.actors' => [],
     'dapr.actors.idle_timeout' => null,

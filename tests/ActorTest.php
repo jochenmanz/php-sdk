@@ -98,7 +98,7 @@ class ActorTest extends DaprTests
         $this->assertSame(['new value'], $result);
         $runtime->resolveActor(
             new ActorReference($id, 'TestActor'),
-            fn($actor) => $runtime->deactivateActor($actor, 'TestActor'),
+            fn($actor) => $runtime->deactivateActor($actor),
         );
         $assert();
     }

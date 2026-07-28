@@ -44,6 +44,7 @@ class ActorRuntime
         } catch (NotFound $e) {
             throw $e;
         } catch (\Throwable $exception) {
+            // @infection-ignore-all — logger-only
             $this->logger->critical('Failed to resolve actor: {message}', ['message' => $exception->getMessage()]);
             throw new NotFound('Actor could not be located', previous: $exception);
         }

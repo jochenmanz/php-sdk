@@ -289,6 +289,24 @@ class StateTest extends DaprTests
         $this->assertRequestMethod('DELETE', $request);
     }
 
+    public function testSaveBulkStateReturnsTrueOn200(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200)]);
+        $handler = $this->getNewStateHandler($stack->client);
+        $item = new \Dapr\State\StateItem('key', 'value');
+        $result = $handler->saveBulkState('store', [$item]);
+        $this->assertTrue($result);
+    }
+
+    public function testSaveBulkStateReturnsFalseOnNon200(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(201)]);
+        $handler = $this->getNewStateHandler($stack->client);
+        $item = new \Dapr\State\StateItem('key', 'value');
+        $result = $handler->saveBulkState('store', [$item]);
+        $this->assertFalse($result);
+    }
+
     public function testLoadIntRoundTrip()
     {
         $stack = $this->getHttpClientStack(

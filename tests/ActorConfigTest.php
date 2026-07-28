@@ -47,4 +47,32 @@ class ActorConfigTest extends DaprTests
             json_decode(json_encode($config), true),
         );
     }
+
+    public function testInvalidActorClassType(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Actor class must be a string');
+        new ActorConfig(['TestActor' => 123]);
+    }
+
+    public function testNonExistentActorClass(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage("Actor class 'NonExistentClass' does not exist");
+        new ActorConfig(['TestActor' => 'NonExistentClass']);
+    }
+
+    public function testRemindersStoragePartitionsValidation(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Reminders storage partitions must be >= 1');
+        new ActorConfig(remindersStoragePartitions: 0);
+    }
+
+    public function testNonExistentCacheClass(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage("Cache class 'NonExistentCache' does not exist");
+        new ActorConfig(cacheClass: 'NonExistentCache');
+    }
 }

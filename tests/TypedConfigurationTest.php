@@ -46,6 +46,34 @@ class TypedConfigurationTest extends DaprTests
         $this->assertSame($sub, $config->subscriptions[0]);
     }
 
+    public function testInvalidRequestMiddleware(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Request middleware at index 0 must implement');
+        new HttpMiddlewareConfiguration(requestMiddleware: [new \stdClass()]);
+    }
+
+    public function testInvalidResponseMiddleware(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Response middleware at index 0 must implement');
+        new HttpMiddlewareConfiguration(responseMiddleware: [new \stdClass()]);
+    }
+
+    public function testEmptyDefaultPubsub(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Default pubsub name cannot be empty');
+        new PubSubConfiguration(default: '');
+    }
+
+    public function testInvalidSubscription(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Subscription at index 0 must be an instance of');
+        new PubSubConfiguration(subscriptions: [new \stdClass()]);
+    }
+
     public function testTypedConfigsAreWiredInContainer()
     {
         $middlewareConfig = $this->resolve(HttpMiddlewareConfiguration::class);

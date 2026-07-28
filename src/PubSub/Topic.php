@@ -32,6 +32,7 @@ class Topic
      */
     public function publish(mixed $event, null|array $metadata = null, string $contentType = 'application/json'): bool
     {
+        // @infection-ignore-all — logger-only
         $this->logger->debug('Sending {event} to {topic}', ['event' => $event, 'topic' => $this->topic]);
 
         if ($event instanceof CloudEvent) {

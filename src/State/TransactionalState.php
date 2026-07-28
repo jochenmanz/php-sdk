@@ -57,6 +57,7 @@ abstract class TransactionalState
     {
         $this->throwIfCommitted();
         if (!$this->reflectionClass->hasProperty($key)) {
+            // @infection-ignore-all — logger-only
             $this->logger->critical('{key} is not defined on transactional class and is not stored', [
                 'key' => $key,
             ]);
@@ -71,6 +72,7 @@ abstract class TransactionalState
     private function throwIfCommitted(): void
     {
         if ($this->transaction->isClosed()) {
+            // @infection-ignore-all — logger-only
             $this->logger->critical('Attempted to modify state after transaction is committed!');
             throw new StateAlreadyCommitted();
         }

@@ -78,13 +78,14 @@ class ActorRuntime
         ]);
     }
 
-    public function deactivateActor(IActor $actor, string $daprType): void
+    public function deactivateActor(IActor $actor): void
     {
+        $reference = ActorReference::get($actor);
         $cache = $this->factory->make($this->actorConfig->getCacheClass(), [
-            'reference' => new ActorReference($actor->getId(), $daprType),
+            'reference' => $reference,
             'stateName' => '',
         ]);
-        $cache->clearActor($daprType, $actor->getId());
+        $cache->clearActor($reference->getActorType(), $actor->getId());
         $actor->onDeactivation();
     }
 }

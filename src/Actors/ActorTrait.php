@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
+use Dapr\Client\Handlers\ActorHandler;
 use Dapr\exceptions\DaprException;
 
 /**
@@ -22,6 +23,11 @@ trait ActorTrait
     {
         $this->actorHandler = $actorHandler;
         $this->reference = $reference;
+    }
+
+    protected function getActorReference(): ActorReference
+    {
+        return $this->reference;
     }
 
     /**

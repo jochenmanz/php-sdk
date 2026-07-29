@@ -1,0 +1,132 @@
+<?php
+
+declare(strict_types=1);
+
+use Dapr\Bridge\Symfony\Cache\DaprCacheItem;
+use Dapr\Bridge\Symfony\Cache\DaprCachePool;
+use Dapr\Client\Handlers\StateHandler;
+use PHPUnit\Framework\TestCase;
+
+class DaprCachePoolTest extends TestCase
+{
+    private StateHandler $state;
+    private DaprCachePool $pool;
+
+    protected function setUp(): void
+    {
+        $this->state = $this->createMock(StateHandler::class);
+        $this->pool = new DaprCachePool($this->state, 'statestore', 'cache:');
+    }
+
+    public function testGetItemMiss(): void
+    {
+        $this->state->expects($this->once())
+            ->method('getState')
+            ->with('statestore', 'cache:my-key')
+            ->willReturn(null);
+
+        $item = $this->pool->getItem('my-key');
+
+        $this->assertFalse($item->isHit());
+        $this->assertNull($item->get());
+        $this->assertSame('my-key', $item->getKey());
+    }
+
+    public function testGetItemHit(): void
+    {
+        $payload = ['value' => 'stored-value', 'expiration' => null];
+
+        $this->state->expects($this->once())
+            ->method('getState')
+            ->willReturn($payload);
+
+        $item = $this->pool->getItem('my-key');
+
+        $this->assertTrue($item->isHit());
+        $this->assertSame('stored-value', $item->get());
+    }
+
+    public function testSaveStoresValue(): void
+    {
+        $this->state->expects($this->once())
+            ->method('saveState')
+            ->with('statestore', 'cache:my-key', ['value' => 'hello', 'expiration' => null], null, []);
+
+        $item = new DaprCacheItem('my-key');
+        $item->set('hello');
+
+        $this->assertTrue($this->pool->save($item));
+    }
+
+    public function testSaveWithTtl(): void
+    {
+        $this->state->expects($this->once())
+            ->method('saveState')
+            ->with('statestore', 'cache:my-key', $this->anything(), null, ['ttlInSeconds' => '60']);
+
+        $item = new DaprCacheItem('my-key');
+        $item->set('hello');
+        $item->expiresAfter(60);
+
+        $this->pool->save($item);
+    }
+
+    public function testSaveRejectsForeignItem(): void
+    {
+        $foreign = $this->createMock(\Psr\Cache\CacheItemInterface::class);
+        $this->assertFalse($this->pool->save($foreign));
+    }
+
+    public function testHasItemDelegatesToGetItem(): void
+    {
+        $this->state->method('getState')->willReturn(null);
+
+        $this->assertFalse($this->pool->hasItem('missing'));
+    }
+
+    public function testDeleteItemDeletesFromStore(): void
+    {
+        $this->state->expects($this->once())
+            ->method('deleteState')
+            ->with('statestore', 'cache:my-key');
+
+        $this->assertTrue($this->pool->deleteItem('my-key'));
+    }
+
+    public function testDeleteItemsDeletesMultiple(): void
+    {
+        $this->state->expects($this->exactly(2))
+            ->method('deleteState');
+
+        $this->assertTrue($this->pool->deleteItems(['a', 'b']));
+    }
+
+    public function testSaveDeferredAndCommit(): void
+    {
+        $this->state->expects($this->once())
+            ->method('saveState')
+            ->with('statestore', 'cache:deferred-key', ['value' => 'later', 'expiration' => null], null, []);
+
+        $item = new DaprCacheItem('deferred-key');
+        $item->set('later');
+        $this->pool->saveDeferred($item);
+        $this->pool->commit();
+    }
+
+    public function testClearEmptiesDeferred(): void
+    {
+        $item = new DaprCacheItem('k');
+        $item->set('v');
+        $this->pool->saveDeferred($item);
+        $this->pool->clear();
+
+        $this->state->expects($this->never())->method('saveState');
+        $this->pool->commit();
+    }
+
+    public function testRejectsInvalidKey(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->pool->getItem('key with spaces');
+    }
+}

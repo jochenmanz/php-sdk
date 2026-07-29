@@ -294,4 +294,25 @@ class StateHandler
         );
     }
 
+    public function query(string $storeName, array $query, array $metadata = []): array
+    {
+        return $this->queryAsync($storeName, $query, $metadata)->wait(true);
+    }
+
+    public function queryAsync(string $storeName, array $query, array $metadata = []): PromiseInterface
+    {
+        $storeName = rawurlencode($storeName);
+        $options = ['body' => JsonHelper::encode($query)];
+        if ($metadata !== []) {
+            $options['query'] = array_merge(...array_map(
+                fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                array_keys($metadata),
+                $metadata,
+            ));
+        }
+        return $this->promiseHandler->handle(
+            $this->httpClient->postAsync("/v1.0-alpha1/state/{$storeName}/query", $options),
+            fn(ResponseInterface $response): array => JsonHelper::decode($response->getBody()->getContents()),
+        );
+    }
 }

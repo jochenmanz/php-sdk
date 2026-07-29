@@ -8,6 +8,7 @@ use Dapr\exceptions\DaprException;
 use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
+use Psr\Http\Message\ResponseInterface;
 
 class PubSubHandler
 {
@@ -16,9 +17,6 @@ class PubSubHandler
         private PromiseHandler $promiseHandler,
     ) {}
 
-    /**
-     * @throws DaprException
-     */
     public function publishEvent(
         string $pubsubName,
         string $topicName,
@@ -51,5 +49,44 @@ class PubSubHandler
         $pubsubName = rawurlencode($pubsubName);
         $topicName = rawurlencode($topicName);
         return $this->promiseHandler->handle($this->httpClient->postAsync("/v1.0/publish/{$pubsubName}/{$topicName}", $options));
+    }
+
+    public function publishBulk(
+        string $pubsubName,
+        string $topicName,
+        array $messages,
+        array $metadata = [],
+    ): void {
+        $this->publishBulkAsync($pubsubName, $topicName, $messages, $metadata)->wait(true);
+    }
+
+    public function publishBulkAsync(
+        string $pubsubName,
+        string $topicName,
+        array $messages,
+        array $metadata = [],
+    ): PromiseInterface {
+        $pubsubName = rawurlencode($pubsubName);
+        $topicName = rawurlencode($topicName);
+        $options = [
+            'body' => JsonHelper::encode([
+                'entries' => array_map(fn(array $message): array => [
+                    'event' => $message['event'] ?? $message,
+                    'contentType' => $message['contentType'] ?? 'application/json',
+                    'metadata' => $message['metadata'] ?? [],
+                ], $messages),
+            ]),
+        ];
+        if ($metadata !== []) {
+            $options['query'] = array_merge(...array_map(
+                fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                array_keys($metadata),
+                $metadata,
+            ));
+        }
+        return $this->promiseHandler->handle($this->httpClient->postAsync(
+            "/v1.0/publish/bulk/{$pubsubName}/{$topicName}",
+            $options,
+        ));
     }
 }

@@ -108,6 +108,47 @@ JSON;
         $this->assertSame('https://example.com/message', $event->source);
     }
 
+    public function testPublishBulk(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(204),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $handler->publishBulk('pubsub', 'topic', [
+            ['event' => ['id' => 1], 'contentType' => 'application/json'],
+            ['event' => ['id' => 2]],
+        ]);
+
+        $request = $container->history[0]['request'];
+        $this->assertRequestMethod('POST', $request);
+        $this->assertRequestUri('/v1.0/publish/bulk/pubsub/topic', $request);
+        $this->assertRequestBody(
+            json_encode([
+                'entries' => [
+                    ['event' => ['id' => 1], 'contentType' => 'application/json', 'metadata' => []],
+                    ['event' => ['id' => 2], 'contentType' => 'application/json', 'metadata' => []],
+                ],
+            ]),
+            $request,
+        );
+    }
+
+    public function testPublishBulkWithMetadata(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(204),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $handler->publishBulk('pubsub', 'topic', [
+            ['event' => ['id' => 1]],
+        ], metadata: ['source' => 'test']);
+
+        $request = $container->history[0]['request'];
+        $this->assertRequestQueryString('metadata.source=test', $request);
+    }
+
     public function testParsingBinaryEvent()
     {
         $eventjson = <<<JSON

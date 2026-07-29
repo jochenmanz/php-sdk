@@ -5,6 +5,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Client\Handlers\ConfigurationHandler;
+use Dapr\Client\Handlers\LockHandler;
+use Dapr\Client\Handlers\MetadataHandler;
 use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Mocks\MockedHttpClientContainer;
@@ -132,6 +135,21 @@ abstract class DaprTests extends TestCase
     protected function getNewSidecarHandler(Client $httpClient): \Dapr\Client\Handlers\SidecarHandler
     {
         return new \Dapr\Client\Handlers\SidecarHandler($httpClient, new \Psr\Log\NullLogger());
+    }
+
+    protected function getNewConfigurationHandler(Client $httpClient): ConfigurationHandler
+    {
+        return new ConfigurationHandler($httpClient, new PromiseHandler());
+    }
+
+    protected function getNewLockHandler(Client $httpClient): LockHandler
+    {
+        return new LockHandler($httpClient, new PromiseHandler());
+    }
+
+    protected function getNewMetadataHandler(Client $httpClient): MetadataHandler
+    {
+        return new MetadataHandler($httpClient, new PromiseHandler());
     }
 
     /**

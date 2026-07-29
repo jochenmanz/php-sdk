@@ -32,8 +32,10 @@
     "grpc/grpc": "^1.82"
   },
   "suggest": {
-    "ext-grpc": "Required for workflow runtime ( FrankenPHP worker mode)",
-    "google/protobuf": "Required for workflow runtime"
+    "ext-grpc": "Required for workflow runtime (FrankenPHP worker mode)",
+    "google/protobuf": "Required for workflow runtime",
+    "symfony/lock": "Use Dapr distributed lock as a Symfony Lock store",
+    "symfony/messenger": "Use Dapr Pub/Sub as a Symfony Messenger transport"
   },
   "require-dev": {
     "ext-xdebug": "*",
@@ -41,7 +43,10 @@
     "jetbrains/phpstorm-attributes": "1.2",
     "phpunit/phpunit": "^12.2.7",
     "rector/rector": "^2.5",
-    "infection/infection": "^0.29"
+    "infection/infection": "^0.29",
+    "symfony/messenger": "^8.1",
+    "symfony/lock": "^8.1",
+    "psr/cache": "^3.0"
   },
   "autoload": {
     "psr-4": {

@@ -2,9 +2,6 @@
 
 require_once __DIR__ . '/DaprTests.php';
 
-/**
- * Class MetadataTest
- */
 class MetadataTest extends DaprTests
 {
     public function testSuccessfulMetadata()
@@ -37,13 +34,14 @@ class MetadataTest extends DaprTests
                 )
             ]
         );
-        $handler = $this->getNewSidecarHandler($stack->client);
+        $handler = $this->getNewMetadataHandler($stack->client);
         $result = $handler->getMetadata();
+        $this->assertInstanceOf(\Dapr\Client\MetadataResponse::class, $result);
         $this->assertEquals('demo-actor', $result->id);
         $this->assertCount(1, $result->actors);
         $this->assertSame('DemoActor', $result->actors[0]->type);
         $this->assertSame(1, $result->actors[0]->count);
-        $this->assertSame('12301823', $result->extended->cliPID);
+        $this->assertSame(['cliPID' => '12301823', 'appCommand' => 'uvicorn --port 3000 demo_actor_service:app'], $result->extended);
         $this->assertCount(1, $result->components);
         $this->assertSame('pubsub', $result->components[0]->name);
         $this->assertSame('pubsub.redis', $result->components[0]->type);

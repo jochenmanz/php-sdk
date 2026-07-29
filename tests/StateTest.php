@@ -399,6 +399,45 @@ class StateTest extends DaprTests
         $this->assertSame('bar', $state->obj->foo);
     }
 
+    public function testStateQuery(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: json_encode([
+                'results' => [['key' => 'item1', 'data' => 'value1']],
+                'token' => 'next-page',
+            ])),
+        ]);
+        $handler = $this->getNewStateHandler($stack->client);
+
+        $result = $handler->query('store', [
+            'filter' => ['EQ' => ['key' => 'value']],
+            'page' => ['limit' => 10],
+        ]);
+
+        $this->assertSame('value1', $result['results'][0]['data']);
+
+        $request = $stack->history[0]['request'];
+        $this->assertRequestMethod('POST', $request);
+        $this->assertRequestUri('/v1.0-alpha1/state/store/query', $request);
+        $this->assertRequestBody(
+            json_encode(['filter' => ['EQ' => ['key' => 'value']], 'page' => ['limit' => 10]]),
+            $request,
+        );
+    }
+
+    public function testStateQueryWithMetadata(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: json_encode(['results' => []])),
+        ]);
+        $handler = $this->getNewStateHandler($stack->client);
+
+        $handler->query('store', ['page' => ['limit' => 5]], metadata: ['zone' => 'east']);
+
+        $request = $stack->history[0]['request'];
+        $this->assertRequestQueryString('metadata.zone=east', $request);
+    }
+
     public function testLoadMixedTypesRoundTrip()
     {
         $stack = $this->getHttpClientStack(

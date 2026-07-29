@@ -7,9 +7,13 @@ use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Internal\Caches\FileCache;
+use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
+use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Handlers\InvokeHandler;
+use Dapr\Client\Handlers\LockHandler;
+use Dapr\Client\Handlers\MetadataHandler;
 use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
@@ -77,8 +81,12 @@ return [
     SecretsHandler::class => autowire(),
     BindingHandler::class => autowire(),
     InvokeHandler::class => autowire(),
+    ConfigurationHandler::class => autowire(),
+    LockHandler::class => autowire(),
+    MetadataHandler::class => autowire(),
     SidecarHandler::class => autowire(),
     WorkflowHandler::class => autowire(),
+    DaprClient::class => autowire(),
     HttpMiddlewareConfiguration::class => create(HttpMiddlewareConfiguration::class)->constructor(
         requestMiddleware: get('dapr.http.middleware.request'),
         responseMiddleware: get('dapr.http.middleware.response'),

@@ -25,15 +25,18 @@ class SidecarHandler
         }
     }
 
-    public function getMetadata(): ?\stdClass
+    public function awaitSidecarStarted(int $retryIntervalMs = 500, int $maxRetries = 10): void
     {
-        try {
-            $result = $this->httpClient->get('/v1.0/metadata');
-            return json_decode($result->getBody()->getContents());
-        } catch (\Throwable $e) {
-            $this->logger->debug('Sidecar metadata request failed: {message}', ['message' => $e->getMessage()]);
-            return null;
+        for ($i = 0; $i < $maxRetries; $i++) {
+            if ($this->isHealthy()) {
+                return;
+            }
+            usleep($retryIntervalMs * 1000);
         }
+
+        throw new \RuntimeException(
+            "Sidecar did not become healthy after {$maxRetries} retries (interval: {$retryIntervalMs}ms)",
+        );
     }
 
     public function createShutdownHandler(): callable

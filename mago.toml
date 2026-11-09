@@ -5,16 +5,13 @@ php-version = "8.5"
 paths = ["src"]
 includes = [
   "vendor",
+  "src/Workflow/Proto",
 ]
-excludes = [
-  "src/Workflow/Runtime",
-  "src/GPBMetadata",
-]
+excludes = []
 
 [linter]
 excludes = [
-  "src/Workflow/Runtime",
-  "src/GPBMetadata",
+  "src/Workflow/Proto",
 ]
 
 [linter.rules]

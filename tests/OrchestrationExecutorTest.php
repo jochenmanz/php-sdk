@@ -2,6 +2,7 @@
 
 use Dapr\Workflow\Runtime\ActivityContext;
 use Dapr\Workflow\Runtime\ContinueAsNewException;
+use Dapr\Workflow\Runtime\ExternalEventTimeoutException;
 use Dapr\Workflow\Runtime\OrchestrationExecutor;
 use Dapr\Workflow\Runtime\OrchestrationResult;
 use Dapr\Workflow\Runtime\Registry;
@@ -119,6 +120,76 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertCount(1, $result->actions);
         $this->assertArrayHasKey(2, $result->actions);
         $this->assertSame('Step2', $result->actions[2]['name']);
+    }
+
+    public function testChildWorkflowIsScheduledWithDeterministicInstanceId()
+    {
+        $executor = new OrchestrationExecutor('parent-1');
+
+        $result = $executor->execute(
+            function (WorkflowContext $ctx) {
+                yield $ctx->callChildWorkflow('ChildWorkflow', ['value' => 42]);
+            },
+            null,
+            [],
+            [],
+        );
+
+        $this->assertCount(1, $result->actions);
+        $this->assertSame('createChildWorkflow', $result->actions[1]['type']);
+        $this->assertSame('ChildWorkflow', $result->actions[1]['name']);
+        $this->assertSame(['value' => 42], $result->actions[1]['input']);
+        $this->assertSame(
+            'child-' . substr(hash('sha256', 'parent-1-1'), 0, 32),
+            $result->actions[1]['instanceId'],
+        );
+        $this->assertNull($result->actions[1]['version']);
+    }
+
+    public function testCompletedChildWorkflowIsReplayed()
+    {
+        $executor = new OrchestrationExecutor('parent-1');
+        $pastEvents = [
+            ['type' => 'childWorkflowInstanceCreated', 'taskId' => 1],
+            ['type' => 'childWorkflowInstanceCompleted', 'taskId' => 1, 'result' => ['value' => 42]],
+        ];
+
+        $result = $executor->execute(
+            function (WorkflowContext $ctx) {
+                $childResult = yield $ctx->callChildWorkflow('ChildWorkflow', ['value' => 42]);
+                return ['childResult' => $childResult];
+            },
+            null,
+            $pastEvents,
+            [],
+        );
+
+        $this->assertSame('completeOrchestration', $result->actions[2]['type']);
+        $this->assertSame(['childResult' => ['value' => 42]], $result->actions[2]['result']);
+    }
+
+    public function testFailedChildWorkflowIsThrownIntoOrchestrator()
+    {
+        $executor = new OrchestrationExecutor('parent-1');
+        $pastEvents = [
+            ['type' => 'childWorkflowInstanceCreated', 'taskId' => 1],
+            ['type' => 'childWorkflowInstanceFailed', 'taskId' => 1, 'failureDetails' => [
+                'errorType' => 'ChildError',
+                'errorMessage' => 'Child workflow failed',
+            ]],
+        ];
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('ChildError: Child workflow failed');
+
+        $executor->execute(
+            function (WorkflowContext $ctx) {
+                yield $ctx->callChildWorkflow('ChildWorkflow');
+            },
+            null,
+            $pastEvents,
+            [],
+        );
     }
 
     public function testNewEventCompletesTaskAndProducesSubsequentActions()
@@ -322,9 +393,230 @@ class OrchestrationExecutorTest extends DaprTests
 
         $result2 = $executor->execute($orchestrator, null, $pastEvents, []);
 
-        // With all tasks completed, orchestrator finishes with completion action
-        $this->assertArrayHasKey(0, $result2->actions);
-        $this->assertSame('completeOrchestration', $result2->actions[0]['type']);
+        // With all tasks completed, orchestrator finishes with a completion action in the next sequence slot
+        $this->assertArrayHasKey(2, $result2->actions);
+        $this->assertSame('completeOrchestration', $result2->actions[2]['type']);
+    }
+
+    public function testScheduledButIncompleteTaskStaysPendingWithoutDuplicateAction()
+    {
+        $executor = new OrchestrationExecutor('test-1');
+
+        $result = $executor->execute(
+            function (WorkflowContext $ctx) {
+                yield $ctx->callActivity('Step1');
+                yield $ctx->callActivity('Step2');
+            },
+            null,
+            [['type' => 'taskScheduled', 'taskId' => 1, 'name' => 'Step1']],
+            [],
+        );
+
+        $this->assertSame([], $result->actions);
+    }
+
+    public function testEveryYieldIsResolvedInOrder()
+    {
+        $executor = new OrchestrationExecutor('test-1');
+
+        $result = $executor->execute(
+            function (WorkflowContext $ctx) {
+                $a = yield $ctx->callActivity('A');
+                $b = yield $ctx->callActivity('B');
+                $c = yield $ctx->callActivity('C');
+                return [$a, $b, $c];
+            },
+            null,
+            [
+                ['type' => 'taskScheduled', 'taskId' => 1],
+                ['type' => 'taskCompleted', 'taskId' => 1, 'result' => 'a'],
+                ['type' => 'taskScheduled', 'taskId' => 2],
+                ['type' => 'taskCompleted', 'taskId' => 2, 'result' => 'b'],
+                ['type' => 'taskScheduled', 'taskId' => 3],
+                ['type' => 'taskCompleted', 'taskId' => 3, 'result' => 'c'],
+            ],
+            [],
+        );
+
+        $this->assertSame(['completeOrchestration'], array_column($result->actions, 'type'));
+        $this->assertSame(['a', 'b', 'c'], $result->actions[4]['result']);
+    }
+
+    public function testExternalEventsDoNotConsumeSequenceIds()
+    {
+        $executor = new OrchestrationExecutor('test-1');
+
+        $result = $executor->execute(
+            function (WorkflowContext $ctx) {
+                $approval = yield $ctx->waitForExternalEvent('approve');
+                return yield $ctx->callActivity('Ship', $approval);
+            },
+            null,
+            [],
+            [['type' => 'eventRaised', 'eventName' => 'approve', 'data' => ['by' => 'me']]],
+        );
+
+        $this->assertSame('Ship', $result->actions[1]['name']);
+        $this->assertSame(['by' => 'me'], $result->actions[1]['input']);
+    }
+
+    public function testExternalEventTimeoutSchedulesExternalEventTimer()
+    {
+        $executor = new OrchestrationExecutor('test-1');
+
+        $result = $executor->execute(
+            static function (WorkflowContext $ctx): \Generator {
+                yield $ctx->waitForExternalEvent('approve', timeoutSeconds: 30);
+            },
+            null,
+            [[
+                'type' => 'workflowStarted',
+                'timestamp' => new \DateTimeImmutable('2026-01-01T00:00:00+00:00'),
+            ]],
+            [],
+        );
+
+        $this->assertSame('createEventTimeout', $result->actions[1]['type']);
+        $this->assertSame('approve', $result->actions[1]['eventName']);
+        $this->assertSame(1, $result->actions[1]['taskId']);
+        $this->assertSame('2026-01-01T00:00:30.000+00:00', $result->actions[1]['fireAt']);
+    }
+
+    public function testExternalEventReceivedBeforeTimeoutResolvesWait()
+    {
+        $executor = new OrchestrationExecutor('test-1');
+
+        $result = $executor->execute(
+            static function (WorkflowContext $ctx): \Generator {
+                $event = yield $ctx->waitForExternalEvent('approve', timeoutSeconds: 30);
+                return ['event' => $event];
+            },
+            null,
+            [['type' => 'timerCreated', 'taskId' => 1]],
+            [['type' => 'eventRaised', 'eventName' => 'approve', 'data' => ['ok' => true]]],
+        );
+
+        $this->assertSame('completeOrchestration', $result->actions[2]['type']);
+        $this->assertSame(['event' => ['ok' => true]], $result->actions[2]['result']);
+    }
+
+    public function testExternalEventTimeoutIsThrownAndLaterEventRemainsAvailable()
+    {
+        $executor = new OrchestrationExecutor('test-1');
+
+        $result = $executor->execute(
+            static function (WorkflowContext $ctx): \Generator {
+                try {
+                    yield $ctx->waitForExternalEvent('approve', timeoutSeconds: 30);
+                    return 'event received before timeout';
+                } catch (ExternalEventTimeoutException $exception) {
+                    $timedOutEvent = $exception->eventName;
+                }
+
+                $laterEvent = yield $ctx->waitForExternalEvent('approve');
+                return [$timedOutEvent, $laterEvent];
+            },
+            null,
+            [
+                ['type' => 'timerCreated', 'taskId' => 1],
+                ['type' => 'timerFired', 'taskId' => 1],
+            ],
+            [['type' => 'eventRaised', 'eventName' => 'approve', 'data' => 'late']],
+        );
+
+        $this->assertSame('completeOrchestration', $result->actions[2]['type']);
+        $this->assertSame(['approve', 'late'], $result->actions[2]['result']);
+    }
+
+    public function testExternalEventReceivedBeforeWaitDoesNotConsumeTaskId()
+    {
+        $executor = new OrchestrationExecutor('test-1');
+
+        $result = $executor->execute(
+            static function (WorkflowContext $ctx): \Generator {
+                yield $ctx->waitForExternalEvent('approve', timeoutSeconds: 30);
+                yield $ctx->callActivity('Ship');
+            },
+            null,
+            [],
+            [['type' => 'eventRaised', 'eventName' => 'approve', 'data' => 'ready']],
+        );
+
+        $this->assertSame('scheduleTask', $result->actions[1]['type']);
+        $this->assertSame('Ship', $result->actions[1]['name']);
+    }
+
+    public function testExternalEventTimeoutRejectsNegativeDuration()
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('non-negative');
+
+        (new OrchestrationExecutor('test-1'))->execute(
+            static function (WorkflowContext $ctx): \Generator {
+                yield $ctx->waitForExternalEvent('approve', timeoutSeconds: -1);
+            },
+            null,
+            [],
+            [],
+        );
+    }
+
+    public function testTerminationCompletesAsTerminated()
+    {
+        $executor = new OrchestrationExecutor('test-1');
+
+        $result = $executor->execute(
+            function (WorkflowContext $ctx) {
+                yield $ctx->callActivity('Never');
+            },
+            null,
+            [['type' => 'taskScheduled', 'taskId' => 1]],
+            [['type' => 'executionTerminated', 'output' => 'stopped']],
+        );
+
+        $this->assertSame('terminated', $result->actions[0]['status']);
+        $this->assertSame('stopped', $result->actions[0]['result']);
+    }
+
+    public function testSuspendedWorkflowBuffersEventsUntilResumed()
+    {
+        $orchestrator = function (WorkflowContext $ctx) {
+            yield $ctx->callActivity('Step1');
+            yield $ctx->callActivity('Step2');
+        };
+        $past = [['type' => 'taskScheduled', 'taskId' => 1], ['type' => 'executionSuspended']];
+        $completion = ['type' => 'taskCompleted', 'taskId' => 1, 'result' => null];
+
+        $suspended = new OrchestrationExecutor('test-1')->execute($orchestrator, null, $past, [$completion]);
+        $this->assertSame([], $suspended->actions);
+
+        $resumed = new OrchestrationExecutor('test-1')->execute(
+            $orchestrator,
+            null,
+            [...$past, $completion],
+            [['type' => 'executionResumed']],
+        );
+        $this->assertSame('Step2', $resumed->actions[2]['name']);
+    }
+
+    public function testCurrentTimeFollowsTheTurnInWhichATaskCompleted()
+    {
+        $times = [];
+        $orchestrator = function (WorkflowContext $ctx) use (&$times) {
+            $times[] = $ctx->getCurrentDateTime()->format('H:i');
+            yield $ctx->callActivity('Step1');
+            $times[] = $ctx->getCurrentDateTime()->format('H:i');
+            yield $ctx->callActivity('Step2');
+        };
+
+        new OrchestrationExecutor('test-1')->execute($orchestrator, null, [
+            ['type' => 'workflowStarted', 'timestamp' => new \DateTimeImmutable('2026-01-01T10:00:00Z')],
+            ['type' => 'taskScheduled', 'taskId' => 1],
+            ['type' => 'workflowStarted', 'timestamp' => new \DateTimeImmutable('2026-01-01T10:05:00Z')],
+            ['type' => 'taskCompleted', 'taskId' => 1, 'result' => null],
+        ], []);
+
+        $this->assertSame(['10:00', '10:05'], $times);
     }
 
     public function testNonDeterministicOrchestratorProducesDifferentResults()
@@ -363,6 +655,7 @@ class OrchestrationExecutorTest extends DaprTests
 
         $scheduledTime = '2025-06-15T14:30:00+00:00';
         $pastEvents = [
+            ['type' => 'workflowStarted', 'timestamp' => new \DateTimeImmutable('2025-06-15T14:00:00+00:00')],
             ['type' => 'executionStarted', 'scheduledTime' => $scheduledTime],
         ];
 

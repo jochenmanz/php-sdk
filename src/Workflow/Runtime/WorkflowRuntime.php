@@ -108,9 +108,7 @@ class WorkflowRuntime
             $missing[] = 'ext-grpc';
         }
 
-        if (!extension_loaded('protobuf')) {
-            $missing[] = 'ext-protobuf';
-        }
+        // ext-protobuf is optional: google/protobuf ships a pure-PHP fallback
 
         if ($missing !== []) {
             throw new \RuntimeException(

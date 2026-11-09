@@ -52,7 +52,6 @@
     "psr-4": {
       "Dapr\\": "src",
       "Dapr\\Examples\\": "examples",
-      "GPBMetadata\\": "src/GPBMetadata",
       "Dapr\\TestActors\\": "test/actors"
     }
   },

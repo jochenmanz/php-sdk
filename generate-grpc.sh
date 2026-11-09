@@ -18,67 +18,43 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROTO_DIR="${SCRIPT_DIR}/proto"
-# PSR-4: Dapr\ -> src/lib/
-# protoc creates Dapr/Workflow/Runtime/ under output dir
-# So output to src/lib/ and files land at src/lib/Dapr/Workflow/Runtime/
-# Then we move them to src/lib/Workflow/Runtime/ to match PSR-4 resolution
-OUTPUT_DIR="${SCRIPT_DIR}/src/lib"
-PSR4_TARGET="${SCRIPT_DIR}/src/lib/Workflow/Runtime"
+# Protos are vendored from https://github.com/dapr/durabletask-protobuf (the
+# protocol daprd speaks), pinned to the commit below. To update, re-download
+# proto/dapr/*.proto at the new commit and re-run this script.
+DAPR_PROTO_COMMIT="09606654b1f06009d12cfad1515ed874bd4a27af"
 
-# Check dependencies
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROTO_SRC="${SCRIPT_DIR}/proto/dapr"
+TARGET="${SCRIPT_DIR}/src/Workflow/Proto"
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "${WORK_DIR}"' EXIT
+
 for cmd in protoc grpc_php_plugin; do
     if ! command -v "$cmd" &>/dev/null; then
-        echo "Error: $cmd is not installed." >&2
-        echo "Install protoc: brew install protobuf (macOS) or see https://grpc.io/docs/protoc-installation/" >&2
-        echo "Install grpc_php_plugin: see https://github.com/grpc/grpc/blob/master/src/php/README.md" >&2
+        echo "Error: $cmd is not installed (macOS: brew install protobuf grpc)." >&2
         exit 1
     fi
 done
 
-echo "Generating PHP protobuf stubs..."
-mkdir -p "${OUTPUT_DIR}"
+echo "Generating from dapr/durabletask-protobuf@${DAPR_PROTO_COMMIT:0:10}..."
 
-# Remove previously generated files from both locations
-rm -rf "${OUTPUT_DIR}/Dapr/Workflow/Runtime" "${OUTPUT_DIR}/GPBMetadata"
-rm -rf "${PSR4_TARGET}" "${OUTPUT_DIR}/GPBMetadata"
+# Upstream protos carry no PHP options; inject them so output lands in Dapr\Workflow\Proto.
+mkdir -p "${WORK_DIR}/protos" "${WORK_DIR}/out"
+for proto in "${PROTO_SRC}"/*.proto; do
+    sed -e '/^syntax = /a\
+option php_namespace = "Dapr\\\\Workflow\\\\Proto";\
+option php_metadata_namespace = "Dapr\\\\Workflow\\\\Proto\\\\GPBMetadata";' \
+        "${proto}" > "${WORK_DIR}/protos/$(basename "${proto}")"
+done
 
-# Generate PHP protobuf message classes
 protoc \
-    --proto_path="${PROTO_DIR}" \
-    --php_out="${OUTPUT_DIR}" \
-    "${PROTO_DIR}/orchestrator_service.proto"
+    --proto_path="${WORK_DIR}/protos" \
+    --php_out="${WORK_DIR}/out" \
+    --grpc_out="${WORK_DIR}/out" \
+    --plugin=protoc-gen-grpc="$(command -v grpc_php_plugin)" \
+    "${WORK_DIR}"/protos/*.proto
 
-echo "Generating PHP gRPC service stubs..."
-protoc \
-    --proto_path="${PROTO_DIR}" \
-    --grpc_out="${OUTPUT_DIR}" \
-    --plugin=protoc-gen-grpc="$(which grpc_php_plugin)" \
-    "${PROTO_DIR}/orchestrator_service.proto"
+rm -rf "${TARGET}"
+mv "${WORK_DIR}/out/Dapr/Workflow/Proto" "${TARGET}"
 
-echo "Post-processing generated files..."
-
-# Fix PHPDoc syntax that mago cannot parse
-if [ -f "${SCRIPT_DIR}/fix-generated-docblocks.php" ]; then
-    php "${SCRIPT_DIR}/fix-generated-docblocks.php"
-fi
-
-# Format generated files to match project coding style
-if command -v mago &>/dev/null; then
-    mago fmt --quiet "${OUTPUT_DIR}/Dapr/Workflow/Runtime/" "${OUTPUT_DIR}/GPBMetadata/" 2>/dev/null || true
-elif [ -f "${SCRIPT_DIR}/vendor/bin/mago" ]; then
-    php "${SCRIPT_DIR}/vendor/bin/mago" fmt --quiet "${OUTPUT_DIR}/Dapr/Workflow/Runtime/" "${OUTPUT_DIR}/GPBMetadata/" 2>/dev/null || true
-fi
-
-# Move generated files to correct PSR-4 location
-# protoc puts them at src/lib/Dapr/Workflow/Runtime/ but PSR-4 expects src/lib/Workflow/Runtime/
-if [ -d "${OUTPUT_DIR}/Dapr/Workflow/Runtime" ]; then
-    echo "Moving generated files to PSR-4 target..."
-    rm -rf "${PSR4_TARGET}"
-    mv "${OUTPUT_DIR}/Dapr/Workflow/Runtime" "${PSR4_TARGET}"
-    rm -rf "${OUTPUT_DIR}/Dapr"
-fi
-
-echo "Done! Generated files:"
-find "${PSR4_TARGET}" -name "*.php" -type f | sort
+echo "Generated $(find "${TARGET}" -name '*.php' | wc -l | tr -d ' ') files in ${TARGET}"

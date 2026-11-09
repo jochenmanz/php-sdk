@@ -28,7 +28,7 @@ This example demonstrates how to run Dapr workflow orchestrators and activities 
 ## Prerequisites
 
 - Docker and Docker Compose
-- PHP 8.4+ with gRPC extension (for local development)
+- PHP 8.5+ with gRPC extension (for local development)
 - Dapr CLI (optional, for local development)
 
 ## Quick Start
@@ -54,6 +54,11 @@ dapr run --app-id workflow-worker --app-protocol grpc --dapr-grpc-port 50001
 # Start the worker (in a separate terminal)
 frankenphp worker ./worker.php
 ```
+
+`worker.php` starts the SDK workflow runtime and blocks while it serves work from
+the sidecar. The `worker-simple.php` variant is a standalone HTTP demonstration;
+it executes registered PHP callbacks directly and does not provide Dapr's durable
+workflow guarantees.
 
 ## Workflows
 
@@ -170,6 +175,8 @@ curl -X POST http://localhost:3500/v1.0/workflows/dapr/{instanceId}/raiseEvent/a
 | `DAPR_HOST` | localhost | Dapr sidecar hostname |
 | `DAPR_GRPC_PORT` | 50001 | Dapr sidecar gRPC port |
 | `APP_ENV` | production | Application environment |
+
+The workflow worker uses gRPC and does not currently propagate `DAPR_API_TOKEN`.
 
 ### gRPC Configuration
 

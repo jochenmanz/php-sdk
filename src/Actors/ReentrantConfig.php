@@ -11,6 +11,6 @@ namespace Dapr\Actors;
 class ReentrantConfig
 {
     public function __construct(
-        public int|null $maxStackDepth = null,
+        public ?int $maxStackDepth = null,
     ) {}
 }

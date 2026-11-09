@@ -362,6 +362,41 @@ $client = $container->get(\Dapr\Client\DaprClient::class);
 
 # Development
 
+## Serialization and typed responses
+
+State, actor, and binding handlers hydrate requested DTO and scalar-backed date
+types through the shared hydrator. Constructor arguments and remaining writable
+public DTO properties are populated recursively. Dates use ISO-8601 strings with
+six fractional digits; intervals preserve sign and fractional seconds. Backed
+enums retain their native scalar JSON format. Cyclic values and values exceeding
+the normalization limit of 128 levels throw `JsonException`.
+
+## Actor activation lifetime
+
+An `ActorRuntime` retains each activated actor and its state until deactivation
+or a failed turn. Keep the runtime alive across requests in a long-lived worker
+to preserve activation-local fields. A fresh runtime (including ordinary
+per-request PHP) creates a fresh local activation; hooks must therefore be
+idempotent across process restarts and must not promise a once-only external
+side effect over the distributed actor's lifetime.
+
+## Deterministic workflow ID migration
+
+`WorkflowContext::getRandomId()` defaults to the legacy task-position algorithm
+so previously recorded workflow histories replay unchanged. This legacy mode
+can repeat IDs when called more than once without scheduling another task.
+For new workflows, select version 2 to obtain a distinct replay-stable ID on
+every call, and persist the choice in the workflow input:
+
+```php
+// Start new executions with ['randomIdVersion' => 2] as part of their input.
+$id = $context->getRandomId('entity', version: $input['randomIdVersion'] ?? 1);
+```
+
+Do not change the version for an execution already in progress. Executions
+started with the short-lived unversioned call-counter implementation must be
+drained before deploying this change or explicitly migrated to version 2.
+
 ## Tests
 
 Simply run `composer test` to run the unit tests. You can lint using `composer lint`.

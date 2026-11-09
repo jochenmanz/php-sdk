@@ -30,13 +30,14 @@ class Topic
      *
      * @return bool Whether the event was successfully dispatched
      */
-    public function publish(mixed $event, null|array $metadata = null, string $contentType = 'application/json'): bool
+    public function publish(mixed $event, ?array $metadata = null, string $contentType = 'application/json'): bool
     {
         // @infection-ignore-all — logger-only
         $this->logger->debug('Sending {event} to {topic}', ['event' => $event, 'topic' => $this->topic]);
 
         if ($event instanceof CloudEvent) {
             $contentType = 'application/cloudevents+json';
+
             // CloudEvent implements JsonSerializable — PubSubHandler will encode it
         }
 

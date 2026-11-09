@@ -16,7 +16,7 @@ class SecretsHandler
         private PromiseHandler $promiseHandler,
     ) {}
 
-    public function getSecret(string $storeName, string $key, array $metadata = []): array|null
+    public function getSecret(string $storeName, string $key, array $metadata = []): ?array
     {
         return $this->getSecretAsync($storeName, $key, $metadata)->wait();
     }
@@ -27,15 +27,15 @@ class SecretsHandler
         $key = rawurlencode($key);
         return $this->promiseHandler->handle(
             $this->httpClient->getAsync("/v1.0/secrets/{$storeName}/{$key}", [
-                'query' => $metadata !== [] ? array_merge(...array_map(
-                    static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
-                    array_keys($metadata),
-                    $metadata,
-                )) : [],
+                'query' => $metadata !== []
+                    ? array_merge(...array_map(
+                        static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                        array_keys($metadata),
+                        $metadata,
+                    ))
+                    : [],
             ]),
-            static fn(ResponseInterface $response): ?array => self::decodeJson(
-                $response->getBody()->getContents(),
-            ),
+            static fn(ResponseInterface $response): ?array => self::decodeJson($response->getBody()->getContents()),
         );
     }
 
@@ -49,15 +49,15 @@ class SecretsHandler
         $storeName = rawurlencode($storeName);
         return $this->promiseHandler->handle(
             $this->httpClient->getAsync("/v1.0/secrets/{$storeName}/bulk", [
-                'query' => $metadata !== [] ? array_merge(...array_map(
-                    static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
-                    array_keys($metadata),
-                    $metadata,
-                )) : [],
+                'query' => $metadata !== []
+                    ? array_merge(...array_map(
+                        static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                        array_keys($metadata),
+                        $metadata,
+                    ))
+                    : [],
             ]),
-            static fn(ResponseInterface $response): ?array => self::decodeJson(
-                $response->getBody()->getContents(),
-            ),
+            static fn(ResponseInterface $response): ?array => self::decodeJson($response->getBody()->getContents()),
         );
     }
 

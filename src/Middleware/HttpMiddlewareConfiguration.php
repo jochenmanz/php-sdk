@@ -29,10 +29,8 @@ class HttpMiddlewareConfiguration
         foreach ($this->requestMiddleware as $index => $middleware) {
             if (!$middleware instanceof IRequestMiddleware) {
                 throw new InvalidArgumentException(
-                    "Request middleware at index {$index} must implement "
-                    . IRequestMiddleware::class
-                    . ', got '
-                    . get_debug_type($middleware),
+                    "Request middleware at index {$index} must implement " . IRequestMiddleware::class . ', got '
+                        . get_debug_type($middleware),
                 );
             }
         }
@@ -40,10 +38,8 @@ class HttpMiddlewareConfiguration
         foreach ($this->responseMiddleware as $index => $middleware) {
             if (!$middleware instanceof IResponseMiddleware) {
                 throw new InvalidArgumentException(
-                    "Response middleware at index {$index} must implement "
-                    . IResponseMiddleware::class
-                    . ', got '
-                    . get_debug_type($middleware),
+                    "Response middleware at index {$index} must implement " . IResponseMiddleware::class . ', got '
+                        . get_debug_type($middleware),
                 );
             }
         }

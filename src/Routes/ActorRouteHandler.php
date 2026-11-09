@@ -32,7 +32,7 @@ class ActorRouteHandler
         if ($methodName === 'remind') {
             $this->runtime->resolveActor(
                 new ActorReference($actorId, $actorType),
-                fn(IActor $actor) => $actor->remind($reminderName, Reminder::fromApi($reminderName, $arg)),
+                static fn(IActor $actor) => $actor->remind($reminderName, Reminder::fromApi($reminderName, $arg)),
             );
 
             return $response;
@@ -41,17 +41,21 @@ class ActorRouteHandler
         if ($methodName === 'timer') {
             return $this->runtime->resolveActor(
                 new ActorReference($actorId, $actorType),
-                fn(IActor $actor) => $response->withBody(
-                    Utils::streamFor(json_encode($this->runtime->doMethod($actor, $arg['callback'], $arg['data']))),
-                ),
+                fn(IActor $actor) => $response->withBody(Utils::streamFor(json_encode($this->runtime->doMethod(
+                    $actor,
+                    $arg['callback'],
+                    $arg['data'],
+                )))),
             );
         }
 
         return $this->runtime->resolveActor(
             new ActorReference($actorId, $actorType),
-            fn(IActor $actor) => $response->withBody(
-                Utils::streamFor(json_encode($this->runtime->doMethod($actor, $methodName, $arg))),
-            ),
+            fn(IActor $actor) => $response->withBody(Utils::streamFor(json_encode($this->runtime->doMethod(
+                $actor,
+                $methodName,
+                $arg,
+            )))),
         );
     }
 

@@ -14,11 +14,11 @@ class Reminder implements \JsonSerializable
         public string $name,
         public DateInterval $dueTime,
         public mixed $data,
-        public null|DateInterval $period = null,
+        public ?DateInterval $period = null,
         public int $repetitions = -1,
     ) {}
 
-    public static function fromApi(string $name, null|array $api): ?Reminder
+    public static function fromApi(string $name, ?array $api): ?Reminder
     {
         if ($api === null) {
             return null;
@@ -39,7 +39,7 @@ class Reminder implements \JsonSerializable
             name: $data['name'] ?? '',
             // Dapr sends an empty dueTime when invoking an already-due reminder
             dueTime: IntervalHelper::fromDaprInterval($data['dueTime'] ?? '') ?? new DateInterval('PT0S'),
-            data: is_string($data['data'] ?? null) ? json_decode($data['data'], true) ?? [] : ($data['data'] ?? []),
+            data: is_string($data['data'] ?? null) ? json_decode($data['data'], true) ?? [] : $data['data'] ?? [],
             period: IntervalHelper::fromDaprInterval($data['period'] ?? ''),
             repetitions: $data['repetitions'] ?? -1,
         );

@@ -43,12 +43,12 @@ class OrchestrationExecutor
     private mixed $customStatus = null;
     private bool $isReplaying = false;
     private bool $isSuspended = false;
-    private null|array $terminatedWith = null;
+    private ?array $terminatedWith = null;
     private int $nextTaskId = 1;
     private int $nextHistoryOrder = 0;
     private int $randomIdSequence = 0;
-    private null|\DateTimeImmutable $currentDateTime = null;
-    private null|\DateTimeImmutable $turnTime = null;
+    private ?\DateTimeImmutable $currentDateTime = null;
+    private ?\DateTimeImmutable $turnTime = null;
 
     public function __construct(
         private readonly string $instanceId,
@@ -223,9 +223,7 @@ class OrchestrationExecutor
             if ($task->type === 'event') {
                 $events = $this->receivedEvents[$task->name] ?? [];
                 $received = $events[0] ?? null;
-                $timeout = $task->taskId >= 0
-                    ? ($this->completedTaskResults[$task->taskId] ?? null)
-                    : null;
+                $timeout = $task->taskId >= 0 ? $this->completedTaskResults[$task->taskId] ?? null : null;
 
                 if ($received !== null && ($timeout === null || $received['order'] < $timeout['order'])) {
                     array_shift($this->receivedEvents[$task->name]);
@@ -349,8 +347,7 @@ class OrchestrationExecutor
         }
 
         $taskId = $this->nextTaskId;
-        if (($this->receivedEvents[$eventName] ?? []) !== []
-            && !array_key_exists($taskId, $this->scheduledIds)) {
+        if (($this->receivedEvents[$eventName] ?? []) !== [] && !array_key_exists($taskId, $this->scheduledIds)) {
             return new Task(taskId: -1, type: 'event', name: $eventName);
         }
 
@@ -360,7 +357,8 @@ class OrchestrationExecutor
                 'type' => 'createEventTimeout',
                 'taskId' => $taskId,
                 'eventName' => $eventName,
-                'fireAt' => $this->getCurrentDateTime()
+                'fireAt' => $this
+                    ->getCurrentDateTime()
                     ->modify("+{$timeoutSeconds} seconds")
                     ->format(DATE_RFC3339_EXTENDED),
             ];
@@ -394,14 +392,20 @@ class OrchestrationExecutor
     }
 
     /**
-     * Generate a deterministic random ID based on instance ID and sequence position.
+     * Version 1 preserves task-position IDs for existing histories.
+     * Version 2 uses a distinct call ordinal; pin the version in workflow input.
      */
-    public function getRandomId(string $purpose = ''): string
+    public function getRandomId(string $purpose = '', int $version = 1): string
     {
-        return hash('sha256', $this->instanceId . '-' . $purpose . '-' . $this->randomIdSequence++);
+        $position = match ($version) {
+            1 => $this->nextTaskId,
+            2 => $this->randomIdSequence++,
+            default => throw new \InvalidArgumentException("Unsupported random ID version: {$version}"),
+        };
+        return hash('sha256', $this->instanceId . '-' . $purpose . '-' . $position);
     }
 
-    private function extractStartTime(array $pastEvents, array $newEvents): null|\DateTimeImmutable
+    private function extractStartTime(array $pastEvents, array $newEvents): ?\DateTimeImmutable
     {
         $events = array_merge($pastEvents, $newEvents);
         foreach ($events as $event) {
@@ -419,7 +423,10 @@ class OrchestrationExecutor
             }
         }
         foreach ($events as $event) {
-            if (($event['type'] ?? '') === 'workflowStarted' && ($event['timestamp'] ?? null) instanceof \DateTimeImmutable) {
+            if (
+                ($event['type'] ?? '') === 'workflowStarted'
+                && ($event['timestamp'] ?? null) instanceof \DateTimeImmutable
+            ) {
                 return $event['timestamp'];
             }
         }

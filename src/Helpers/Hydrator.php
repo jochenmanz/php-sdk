@@ -22,9 +22,11 @@ class Hydrator
         }
 
         $constructor = $reflection->getConstructor();
+        $constructorProperties = [];
         if ($constructor !== null && $constructor->getNumberOfParameters() > 0) {
             $arguments = [];
             foreach ($constructor->getParameters() as $parameter) {
+                $constructorProperties[] = $parameter->getName();
                 if (array_key_exists($parameter->getName(), $data)) {
                     $arguments[] = self::resolveFromParameter($parameter, $data[$parameter->getName()]);
                 } elseif ($parameter->isDefaultValueAvailable()) {
@@ -38,10 +40,11 @@ class Hydrator
                 }
             }
 
-            return $reflection->newInstanceArgs($arguments);
+            $object = $reflection->newInstanceArgs($arguments);
+        } else {
+            $object = $reflection->newInstance();
         }
 
-        $object = $reflection->newInstance();
         if ($object instanceof \stdClass) {
             foreach ($data as $key => $value) {
                 $object->{$key} = $value;
@@ -49,7 +52,12 @@ class Hydrator
             return $object;
         }
         foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
-            if ($property->isReadOnly() || !array_key_exists($property->getName(), $data)) {
+            if (
+                $property->isStatic()
+                || in_array($property->getName(), $constructorProperties, true)
+                || $property->isReadOnly() && $property->isInitialized($object)
+                || !array_key_exists($property->getName(), $data)
+            ) {
                 continue;
             }
             $property->setValue($object, self::resolveFromProperty($property, $data[$property->getName()]));
@@ -62,7 +70,7 @@ class Hydrator
     {
         $type = $parameter->getType();
 
-        if (!($type instanceof ReflectionNamedType) || $type->isBuiltin()) {
+        if (!$type instanceof ReflectionNamedType || $type->isBuiltin()) {
             return $data;
         }
 
@@ -79,7 +87,7 @@ class Hydrator
     {
         $type = $property->getType();
 
-        if (!($type instanceof ReflectionNamedType) || $type->isBuiltin()) {
+        if (!$type instanceof ReflectionNamedType || $type->isBuiltin()) {
             return $data;
         }
 
@@ -92,18 +100,34 @@ class Hydrator
         return self::resolveClassValue($className, $data);
     }
 
+    public static function hydrate(string $type, mixed $data): mixed
+    {
+        if (!class_exists($type) && !interface_exists($type)) {
+            return $data;
+        }
+        return self::resolveClassValue($type, $data);
+    }
+
     private static function resolveClassValue(string $className, mixed $data): mixed
     {
         if ($data === null) {
             return null;
         }
         if (is_a($className, \DateTimeInterface::class, true) && is_string($data)) {
-            return $className === \DateTime::class
-                ? new \DateTime($data)
-                : new \DateTimeImmutable($data);
+            return $className === \DateTime::class ? new \DateTime($data) : new \DateTimeImmutable($data);
         }
         if (is_a($className, \DateInterval::class, true) && is_string($data)) {
-            return new \DateInterval($data);
+            $negative = str_starts_with($data, '-');
+            $duration = $negative ? substr($data, 1) : $data;
+            $fraction = 0.0;
+            if (preg_match('/(\d+)\.(\d{1,6})S$/D', $duration, $match) === 1) {
+                $fraction = (float) ('0.' . $match[2]);
+                $duration = substr($duration, 0, -strlen($match[0])) . $match[1] . 'S';
+            }
+            $interval = new \DateInterval($duration);
+            $interval->f = $fraction;
+            $interval->invert = $negative ? 1 : 0;
+            return $interval;
         }
         if ($data instanceof $className) {
             return $data;
@@ -115,10 +139,6 @@ class Hydrator
             return self::hydrateFromArray($className, $data);
         }
 
-        throw new \InvalidArgumentException(sprintf(
-            'Cannot hydrate %s from %s.',
-            $className,
-            get_debug_type($data),
-        ));
+        throw new \InvalidArgumentException(sprintf('Cannot hydrate %s from %s.', $className, get_debug_type($data)));
     }
 }

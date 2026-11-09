@@ -25,7 +25,7 @@ class TaskHubGrpcWorker
     private const int MAX_CONCURRENT_WORK_ITEMS = 10;
     private const int MAX_QUEUE_SIZE = 100;
     private const int RETRY_BASE_DELAY_MS = 1000;
-    private const int RETRY_MAX_DELAY_MS = 30000;
+    private const int RETRY_MAX_DELAY_MS = 30_000;
 
     private bool $stopWorker = false;
     private int $concurrentWorkItems = 0;
@@ -33,14 +33,14 @@ class TaskHubGrpcWorker
     private array $workQueue = [];
 
     protected mixed $channel = null;
-    protected null|Proto\TaskHubSidecarServiceClient $client = null;
-    protected null|LoggerInterface $logger = null;
+    protected ?Proto\TaskHubSidecarServiceClient $client = null;
+    protected ?LoggerInterface $logger = null;
 
     public function __construct(
         private readonly string $daprHost = 'localhost',
         private readonly string $daprPort = '50001',
         private readonly bool $useTls = false,
-        null|LoggerInterface $logger = null,
+        ?LoggerInterface $logger = null,
     ) {
         $this->logger = $logger ?? new NullLogger();
     }
@@ -86,10 +86,7 @@ class TaskHubGrpcWorker
 
     protected function retryDelayMs(int $retryCount): int
     {
-        return min(
-            (self::RETRY_BASE_DELAY_MS * (2 ** $retryCount)) + random_int(0, 1000),
-            self::RETRY_MAX_DELAY_MS,
-        );
+        return min((self::RETRY_BASE_DELAY_MS * (2 ** $retryCount)) + random_int(0, 1000), self::RETRY_MAX_DELAY_MS);
     }
 
     protected function initializeClient(): void
@@ -102,7 +99,11 @@ class TaskHubGrpcWorker
         $this->channel = $this->createChannel();
         $this->client = new Proto\TaskHubSidecarServiceClient(
             $this->daprHost . ':' . $this->daprPort,
-            ['credentials' => $this->useTls ? \Grpc\ChannelCredentials::createSsl() : \Grpc\ChannelCredentials::createInsecure()],
+            [
+                'credentials' => $this->useTls
+                    ? \Grpc\ChannelCredentials::createSsl()
+                    : \Grpc\ChannelCredentials::createInsecure(),
+            ],
             $this->channel,
         );
     }
@@ -119,7 +120,7 @@ class TaskHubGrpcWorker
         $start = time();
 
         while ($this->concurrentWorkItems > 0 && (time() - $start) < $timeout) {
-            usleep(100000);
+            usleep(100_000);
         }
 
         if ($this->channel !== null) {
@@ -135,8 +136,8 @@ class TaskHubGrpcWorker
         $target = $this->daprHost . ':' . $this->daprPort;
 
         $opts = [
-            'grpc.keepalive_time_ms' => 60000,
-            'grpc.keepalive_timeout_ms' => 20000,
+            'grpc.keepalive_time_ms' => 60_000,
+            'grpc.keepalive_timeout_ms' => 20_000,
             'grpc.max_receive_message_length' => 128 * 1024 * 1024,
             'grpc.max_send_message_length' => 128 * 1024 * 1024,
             'grpc.primary_user_agent' => 'dapr-php-sdk/workflow',
@@ -253,7 +254,7 @@ class TaskHubGrpcWorker
             $orchestratorName = $this->extractOrchestratorName($pastEvents, $newEvents);
 
             if (!$registry->hasOrchestrator($orchestratorName)) {
-                throw new \RuntimeException("Orchestrator '$orchestratorName' is not registered.");
+                throw new \RuntimeException("Orchestrator '{$orchestratorName}' is not registered.");
             }
 
             $orchestrator = $registry->getOrchestrator($orchestratorName);
@@ -294,7 +295,7 @@ class TaskHubGrpcWorker
 
         try {
             if (!$registry->hasActivity($name)) {
-                throw new \RuntimeException("Activity '$name' is not registered.");
+                throw new \RuntimeException("Activity '{$name}' is not registered.");
             }
 
             $activity = $registry->getActivity($name);
@@ -322,9 +323,10 @@ class TaskHubGrpcWorker
 
     private function completeOrchestratorTask(
         string $instanceId,
-        #[\SensitiveParameter] string $completionToken,
-        null|OrchestrationResult $result,
-        null|\Throwable $error = null,
+        #[\SensitiveParameter]
+        string $completionToken,
+        ?OrchestrationResult $result,
+        ?\Throwable $error = null,
     ): void {
         $this->logger->debug('Completing orchestrator task', [
             'instanceId' => $instanceId,
@@ -348,13 +350,15 @@ class TaskHubGrpcWorker
                             ->setInput($this->encodeJsonValue($action['input'])),
                     ),
                     'createChildWorkflow' => $protoAction->setCreateChildWorkflow(
-                        (new Proto\CreateChildWorkflowAction())
+                        new Proto\CreateChildWorkflowAction()
                             ->setInstanceId($action['instanceId'])
                             ->setName($action['name'])
                             ->setInput($this->encodeJsonValue($action['input']))
-                            ->setVersion($action['version'] !== null
-                                ? new \Google\Protobuf\StringValue()->setValue($action['version'])
-                                : null),
+                            ->setVersion(
+                                $action['version'] !== null
+                                    ? new \Google\Protobuf\StringValue()->setValue($action['version'])
+                                    : null,
+                            ),
                     ),
                     'createTimer' => $protoAction->setCreateTimer(
                         new Proto\CreateTimerAction()
@@ -432,10 +436,10 @@ class TaskHubGrpcWorker
 
     private function handleContinueAsNew(
         string $instanceId,
-        #[\SensitiveParameter] string $completionToken,
+        #[\SensitiveParameter]
+        string $completionToken,
         ContinueAsNewException $e,
-    ): void
-    {
+    ): void {
         $this->logger->info('Workflow continuing as new instance', [
             'instanceId' => $instanceId,
         ]);
@@ -461,9 +465,10 @@ class TaskHubGrpcWorker
     private function completeActivityTask(
         string $instanceId,
         int $taskId,
-        #[\SensitiveParameter] string $completionToken,
+        #[\SensitiveParameter]
+        string $completionToken,
         mixed $result,
-        null|\Throwable $error = null,
+        ?\Throwable $error = null,
     ): void {
         $this->logger->debug('Completing activity task', [
             'instanceId' => $instanceId,
@@ -534,7 +539,11 @@ class TaskHubGrpcWorker
                 ...$data,
                 'output' => $this->decodeJsonValue($event->getExecutionTerminated()->getInputUnwrapped()),
             ],
-            'taskScheduled' => [...$data, 'taskId' => $event->getEventId(), 'name' => $event->getTaskScheduled()->getName()],
+            'taskScheduled' => [
+                ...$data,
+                'taskId' => $event->getEventId(),
+                'name' => $event->getTaskScheduled()->getName(),
+            ],
             'taskCompleted' => [
                 ...$data,
                 'taskId' => $event->getTaskCompleted()->getTaskScheduledId(),
@@ -553,9 +562,7 @@ class TaskHubGrpcWorker
             'childWorkflowInstanceCompleted' => [
                 ...$data,
                 'taskId' => $event->getChildWorkflowInstanceCompleted()->getTaskScheduledId(),
-                'result' => $this->decodeJsonValue(
-                    $event->getChildWorkflowInstanceCompleted()->getResultUnwrapped(),
-                ),
+                'result' => $this->decodeJsonValue($event->getChildWorkflowInstanceCompleted()->getResultUnwrapped()),
             ],
             'childWorkflowInstanceFailed' => [
                 ...$data,
@@ -575,7 +582,7 @@ class TaskHubGrpcWorker
         };
     }
 
-    private function convertFailureDetails(null|Proto\TaskFailureDetails $details): array
+    private function convertFailureDetails(?Proto\TaskFailureDetails $details): array
     {
         return [
             'errorType' => $details?->getErrorType() ?? 'ActivityFailed',
@@ -584,7 +591,7 @@ class TaskHubGrpcWorker
         ];
     }
 
-    private function decodeJsonValue(null|string $json): mixed
+    private function decodeJsonValue(?string $json): mixed
     {
         if ($json === null || $json === '') {
             return null;
@@ -593,7 +600,7 @@ class TaskHubGrpcWorker
         return json_last_error() === JSON_ERROR_NONE ? $decoded : $json;
     }
 
-    private function encodeJsonValue(mixed $value): null|\Google\Protobuf\StringValue
+    private function encodeJsonValue(mixed $value): ?\Google\Protobuf\StringValue
     {
         if ($value === null) {
             return null;

@@ -27,7 +27,9 @@ class JobsHandler
         ?bool $overwrite = null,
         ?array $failurePolicy = null,
     ): void {
-        $this->scheduleJobAsync($name, $data, $schedule, $dueTime, $repeats, $ttl, $overwrite, $failurePolicy)->wait(true);
+        $this->scheduleJobAsync($name, $data, $schedule, $dueTime, $repeats, $ttl, $overwrite, $failurePolicy)->wait(
+            true,
+        );
     }
 
     public function scheduleJobAsync(
@@ -63,12 +65,9 @@ class JobsHandler
             $body['failure_policy'] = $failurePolicy;
         }
 
-        return $this->promiseHandler->handle(
-            $this->httpClient->postAsync('/v1.0/jobs/' . rawurlencode($name), [
-                'body' => JsonHelper::encode($body),
-            ]),
-            fn(ResponseInterface $response): null => null,
-        );
+        return $this->promiseHandler->handle($this->httpClient->postAsync('/v1.0/jobs/' . rawurlencode($name), [
+            'body' => JsonHelper::encode($body),
+        ]), static fn(ResponseInterface $response): null => null);
     }
 
     public function getJob(string $name): ?array
@@ -80,7 +79,7 @@ class JobsHandler
     {
         return $this->promiseHandler->handle(
             $this->httpClient->getAsync('/v1.0/jobs/' . rawurlencode($name)),
-            fn(ResponseInterface $response): ?array => $response->getStatusCode() === 200
+            static fn(ResponseInterface $response): ?array => $response->getStatusCode() === 200
                 ? JsonHelper::decode($response->getBody()->getContents())
                 : null,
         );
@@ -95,7 +94,7 @@ class JobsHandler
     {
         return $this->promiseHandler->handle(
             $this->httpClient->deleteAsync('/v1.0/jobs/' . rawurlencode($name)),
-            fn(ResponseInterface $response): null => null,
+            static fn(ResponseInterface $response): null => null,
         );
     }
 }

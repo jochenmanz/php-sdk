@@ -25,7 +25,7 @@ class DaprPubSubTransport implements TransportInterface
         $this->pubsub->publishEvent(
             pubsubName: $this->pubsubName,
             topicName: $this->topic,
-            data: $encoded['body'] ?? $encoded,
+            data: $encoded['body'],
             metadata: $encoded['headers'] ?? [],
         );
 

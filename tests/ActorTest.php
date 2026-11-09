@@ -178,15 +178,39 @@ class ActorTest extends DaprTests
         $runtime = $this->resolve(ActorRuntime::class);
         $reference = new ActorReference('activation-test', 'TestActor');
 
-        $runtime->resolveActor($reference, fn() => null);
-        $runtime->resolveActor($reference, fn() => null);
+        $first = $runtime->resolveActor($reference, fn($actor) => $actor);
+        $second = $runtime->resolveActor($reference, fn($actor) => $actor);
 
         self::assertSame(1, \Fixtures\ActivationCountingActor::$activationCount);
+        self::assertSame($first, $second);
+        self::assertSame('ready', $second->initialized);
 
         $runtime->resolveActor($reference, fn($actor) => $runtime->deactivateActor($actor));
-        $runtime->resolveActor($reference, fn() => null);
+        $third = $runtime->resolveActor($reference, fn($actor) => $actor);
 
         self::assertSame(2, \Fixtures\ActivationCountingActor::$activationCount);
+        self::assertNotSame($first, $third);
+    }
+
+    public function testFailedActorTurnDoesNotRetainDirtyInstance(): void
+    {
+        class_exists(ActorClass::class);
+        $this->registerActor('TestActor', \Fixtures\ActivationCountingActor::class);
+        $runtime = $this->resolve(ActorRuntime::class);
+        $reference = new ActorReference('failed-turn', 'TestActor');
+        $first = $runtime->resolveActor($reference, fn($actor) => $actor);
+        try {
+            $runtime->resolveActor($reference, static function ($actor): void {
+                $actor->initialized = 'dirty';
+                throw new \RuntimeException('failed turn');
+            });
+            self::fail('Actor failure must propagate');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('failed turn', $exception->getMessage());
+        }
+        $replacement = $runtime->resolveActor($reference, fn($actor) => $actor);
+        self::assertNotSame($first, $replacement);
+        self::assertSame('ready', $replacement->initialized);
     }
 
     public function testActorNotFound(): void

@@ -8,8 +8,8 @@ use Dapr\Client\StateQuery;
 use Dapr\Client\StateQueryResponse;
 use Dapr\Client\StateQueryResult;
 use Dapr\Consistency\Consistency;
-use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\Hydrator;
+use Dapr\Helpers\JsonHelper;
 use Dapr\State\StateItem;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -28,7 +28,7 @@ class StateHandler
         string $storeName,
         string $key,
         string $asType = 'array',
-        Consistency|null $consistency = null,
+        ?Consistency $consistency = null,
         array $metadata = [],
     ): mixed {
         return $this->getStateAsync($storeName, $key, $asType, $consistency, $metadata)->wait();
@@ -38,12 +38,12 @@ class StateHandler
         string $storeName,
         string $key,
         string $asType = 'array',
-        Consistency|null $consistency = null,
+        ?Consistency $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
         return $this->promiseHandler->handle(
             $this->getStateAndEtagAsync($storeName, $key, $asType, $consistency, $metadata),
-            fn(array $result): mixed => $result['value'],
+            static fn(array $result): mixed => $result['value'],
         );
     }
 
@@ -51,13 +51,13 @@ class StateHandler
         string $storeName,
         string $key,
         string $asType = 'array',
-        null|Consistency $consistency = null,
+        ?Consistency $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
         $options = [];
         if ($metadata !== []) {
             $options = array_merge(...array_map(
-                fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
                 array_keys($metadata),
                 $metadata,
             ));
@@ -72,14 +72,12 @@ class StateHandler
             $this->httpClient->getAsync("/v1.0/state/{$storeName}/{$key}", [
                 'query' => $options,
             ]),
-            function (ResponseInterface $response) use ($asType): array {
+            static function (ResponseInterface $response) use ($asType): array {
                 // Dapr answers a missing key with 204 and an empty body
                 $value = $response->getStatusCode() === 204
                     ? null
                     : JsonHelper::decode($response->getBody()->getContents());
-                if ($asType !== 'array' && is_array($value)) {
-                    $value = Hydrator::hydrateFromArray($asType, $value);
-                }
+                $value = Hydrator::hydrate($asType, $value);
 
                 return ['value' => $value, 'etag' => $response->getHeader('Etag')[0] ?? ''];
             },
@@ -90,7 +88,7 @@ class StateHandler
         string $storeName,
         string $key,
         mixed $value,
-        null|Consistency $consistency = null,
+        ?Consistency $consistency = null,
         array $metadata = [],
     ): void {
         $this->saveStateAsync($storeName, $key, $value, $consistency, $metadata)->wait();
@@ -100,7 +98,7 @@ class StateHandler
         string $storeName,
         string $key,
         mixed $value,
-        null|Consistency $consistency = null,
+        ?Consistency $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
         $item = new StateItem($key, $value, $consistency, null, $metadata);
@@ -118,11 +116,9 @@ class StateHandler
     public function saveBulkStateAsync(string $storeName, array $stateItems): PromiseInterface
     {
         $storeName = rawurlencode($storeName);
-        return $this->promiseHandler->handle(
-            $this->httpClient->postAsync("/v1.0/state/{$storeName}", ['body' => JsonHelper::encode($stateItems)]),
-            fn(ResponseInterface $response): bool => $response->getStatusCode() >= 200 && $response->getStatusCode() < 300,
-            fn(\Throwable $ex): bool => false,
-        );
+        return $this->promiseHandler->handle($this->httpClient->postAsync("/v1.0/state/{$storeName}", [
+            'body' => JsonHelper::encode($stateItems),
+        ]), static fn(ResponseInterface $response): bool => $response->getStatusCode() >= 200 && $response->getStatusCode() < 300, static fn(\Throwable $ex): bool => false);
     }
 
     // @mago-expect lint:excessive-parameter-list — Dapr state API contract
@@ -131,7 +127,7 @@ class StateHandler
         string $key,
         mixed $value,
         string $etag,
-        null|Consistency $consistency = null,
+        ?Consistency $consistency = null,
         array $metadata = [],
     ): bool {
         return $this->trySaveStateAsync($storeName, $key, $value, $etag, $consistency, $metadata)->wait();
@@ -143,21 +139,21 @@ class StateHandler
         string $key,
         mixed $value,
         string $etag,
-        null|Consistency $consistency = null,
+        ?Consistency $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
         $item = new StateItem($key, $value, $consistency ?? Consistency::EventualFirstWrite, $etag, $metadata);
         $storeName = rawurlencode($storeName);
         return $this->promiseHandler->handle($this->httpClient->postAsync("/v1.0/state/{$storeName}", [
             'body' => JsonHelper::encode([$item]),
-        ]), fn(ResponseInterface $response): bool => true, fn(\Throwable $exception): bool => false);
+        ]), static fn(ResponseInterface $response): bool => true, static fn(\Throwable $exception): bool => false);
     }
 
     public function getStateAndEtag(
         string $storeName,
         string $key,
         string $asType = 'array',
-        null|Consistency $consistency = null,
+        ?Consistency $consistency = null,
         array $metadata = [],
     ): array {
         return $this->getStateAndEtagAsync($storeName, $key, $asType, $consistency, $metadata)->wait();
@@ -180,7 +176,7 @@ class StateHandler
         array $metadata = [],
     ): PromiseInterface {
         $body = [
-            'operations' => array_map(fn(object $operation): array => [
+            'operations' => array_map(static fn(object $operation): array => [
                 'operation' => $operation->operationType,
                 'request' => array_merge(
                     [
@@ -213,7 +209,7 @@ class StateHandler
     public function deleteState(
         string $storeName,
         string $key,
-        Consistency|null $consistency = null,
+        ?Consistency $consistency = null,
         array $metadata = [],
     ): void {
         $this->deleteStateAsync($storeName, $key, $consistency, $metadata)->wait();
@@ -222,7 +218,7 @@ class StateHandler
     public function deleteStateAsync(
         string $storeName,
         string $key,
-        Consistency|null $consistency = null,
+        ?Consistency $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
         return $this->promiseHandler->handle($this->deleteRequest(
@@ -238,13 +234,13 @@ class StateHandler
         string $storeName,
         string $key,
         string $etag,
-        Consistency|null $consistency = null,
+        ?Consistency $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
         return $this->promiseHandler->handle(
             $this->deleteRequest($storeName, $key, $etag, $consistency ?? Consistency::EventualFirstWrite, $metadata),
-            fn(ResponseInterface $response): bool => true,
-            fn(\Throwable $error): bool => false,
+            static fn(ResponseInterface $response): bool => true,
+            static fn(\Throwable $error): bool => false,
         );
     }
 
@@ -275,7 +271,7 @@ class StateHandler
         string $storeName,
         string $key,
         string $etag,
-        Consistency|null $consistency = null,
+        ?Consistency $consistency = null,
         array $metadata = [],
     ): bool {
         return $this->tryDeleteStateAsync($storeName, $key, $etag, $consistency, $metadata)->wait();
@@ -299,14 +295,16 @@ class StateHandler
                     'keys' => $keys,
                     'parallelism' => $parallelism,
                 ]),
-                'query' => $metadata !== [] ? array_merge(...array_map(
-                    fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
-                    array_keys($metadata),
-                    $metadata,
-                )) : [],
+                'query' => $metadata !== []
+                    ? array_merge(...array_map(
+                        static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                        array_keys($metadata),
+                        $metadata,
+                    ))
+                    : [],
             ]),
-            fn(ResponseInterface $response): array => array_merge(...array_map(
-                fn(array $result): array => [
+            static fn(ResponseInterface $response): array => array_merge(...array_map(
+                static fn(array $result): array => [
                     $result['key'] => [
                         'value' => $result['data'] ?? null,
                         'etag' => $result['etag'] ?? null,
@@ -333,13 +331,9 @@ class StateHandler
         return $this->queryTypedAsync($storeName, $query, $metadata)->wait(true);
     }
 
-    public function queryTypedAsync(
-        string $storeName,
-        array|StateQuery $query,
-        array $metadata = [],
-    ): PromiseInterface {
-        return $this->sendQueryAsync($storeName, $query, $metadata)
-            ->then(fn(array $data): StateQueryResponse => $this->parseQueryResponse($data));
+    public function queryTypedAsync(string $storeName, array|StateQuery $query, array $metadata = []): PromiseInterface
+    {
+        return $this->sendQueryAsync($storeName, $query, $metadata)->then($this->parseQueryResponse(...));
     }
 
     private function sendQueryAsync(string $storeName, array|StateQuery $query, array $metadata): PromiseInterface
@@ -348,21 +342,21 @@ class StateHandler
         $options = ['body' => JsonHelper::encode($query)];
         if ($metadata !== []) {
             $options['query'] = array_merge(...array_map(
-                fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
                 array_keys($metadata),
                 $metadata,
             ));
         }
         return $this->promiseHandler->handle(
             $this->httpClient->postAsync("/v1.0-alpha1/state/{$storeName}/query", $options),
-            fn(ResponseInterface $response): array => JsonHelper::decode($response->getBody()->getContents()),
+            static fn(ResponseInterface $response): array => JsonHelper::decode($response->getBody()->getContents()),
         );
     }
 
     private function parseQueryResponse(array $data): StateQueryResponse
     {
         $results = array_map(
-            fn(array $item): StateQueryResult => new StateQueryResult(
+            static fn(array $item): StateQueryResult => new StateQueryResult(
                 key: $item['key'] ?? '',
                 data: $item['data'] ?? null,
                 etag: $item['etag'] ?? null,
@@ -370,9 +364,6 @@ class StateHandler
             ),
             $data['results'] ?? [],
         );
-        return new StateQueryResponse(
-            results: $results,
-            token: $data['token'] ?? null,
-        );
+        return new StateQueryResponse(results: $results, token: $data['token'] ?? null);
     }
 }

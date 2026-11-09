@@ -17,7 +17,7 @@ abstract class StateTransactionRequest
         mixed $value,
         string $etag = '',
         array $metadata = [],
-        Consistency|null $consistency = null,
+        ?Consistency $consistency = null,
     ): UpsertTransactionRequest {
         return new UpsertTransactionRequest(
             key: $key,
@@ -32,13 +32,8 @@ abstract class StateTransactionRequest
         string $key,
         string $etag = '',
         array $metadata = [],
-        Consistency|null $consistency = null,
+        ?Consistency $consistency = null,
     ): DeleteTransactionRequest {
-        return new DeleteTransactionRequest(
-            key: $key,
-            etag: $etag,
-            metadata: $metadata,
-            consistency: $consistency,
-        );
+        return new DeleteTransactionRequest(key: $key, etag: $etag, metadata: $metadata, consistency: $consistency);
     }
 }

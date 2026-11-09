@@ -17,7 +17,6 @@ class ConversationHandler
         private PromiseHandler $promiseHandler,
     ) {}
 
-    // @mago-expect lint:no-boolean-flag-parameter — Dapr API scrubPii is a bool
     public function converse(
         string $componentName,
         array $inputs,
@@ -29,10 +28,19 @@ class ConversationHandler
         ?array $tools = null,
         ?string $toolChoice = null,
     ): array {
-        return $this->converseAsync($componentName, $inputs, $contextId, $temperature, $scrubPii, $parameters, $metadata, $tools, $toolChoice)->wait(true);
+        return $this->converseAsync(
+            $componentName,
+            $inputs,
+            $contextId,
+            $temperature,
+            $scrubPii,
+            $parameters,
+            $metadata,
+            $tools,
+            $toolChoice,
+        )->wait(true);
     }
 
-    // @mago-expect lint:no-boolean-flag-parameter — Dapr API scrubPii is a bool
     public function converseAsync(
         string $componentName,
         array $inputs,
@@ -72,7 +80,7 @@ class ConversationHandler
             $this->httpClient->postAsync('/v1.0-alpha2/conversation/' . rawurlencode($componentName) . '/converse', [
                 'body' => JsonHelper::encode($body),
             ]),
-            fn(ResponseInterface $response): array => JsonHelper::decode($response->getBody()->getContents()),
+            static fn(ResponseInterface $response): array => JsonHelper::decode($response->getBody()->getContents()),
         );
     }
 }

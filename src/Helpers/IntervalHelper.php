@@ -13,7 +13,7 @@ class IntervalHelper
     public const string FROM_INTERVAL = '%hh%im%ss%fus';
     private const int DAY_IN_HOURS = 24;
     private const float NANOSECOND_TO_SECOND = 1.0000E-9;
-    private const float MICROSECOND_TO_SECOND = 0.000001;
+    private const float MICROSECOND_TO_SECOND = 0.000_001;
     private const float MILLISECOND_TO_SECOND = 0.001;
 
     public static function normalizeInterval(?DateInterval $interval): string

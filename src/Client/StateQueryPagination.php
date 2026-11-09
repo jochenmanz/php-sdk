@@ -8,7 +8,8 @@ readonly class StateQueryPagination implements \JsonSerializable
 {
     public function __construct(
         public int $limit,
-        #[\SensitiveParameter] public ?string $token = null,
+        #[\SensitiveParameter]
+        public ?string $token = null,
     ) {}
 
     public function jsonSerialize(): array

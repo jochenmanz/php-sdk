@@ -62,9 +62,7 @@ class MemoryCache implements CacheInterface
      * @inheritDoc
      */
     #[\Override]
-    public function flushCache(): void
-    {
-    }
+    public function flushCache(): void {}
 
     #[\Override]
     public function hasKey(string $key): bool
@@ -73,7 +71,5 @@ class MemoryCache implements CacheInterface
     }
 
     #[\Override]
-    public function clearActor(string $daprType, string $actorId): void
-    {
-    }
+    public function clearActor(string $daprType, string $actorId): void {}
 }

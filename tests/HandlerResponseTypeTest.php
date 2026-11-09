@@ -23,6 +23,27 @@ class HandlerResponseDto
 
 class HandlerResponseTypeTest extends DaprTests
 {
+    public function testHandlersHydrateScalarDateResponses(): void
+    {
+        $date = '2026-11-09T10:00:00.123456+00:00';
+        $stack = $this->getHttpClientStack(array_map(
+            static fn(): Response => new Response(200, body: json_encode($date)),
+            range(1, 4),
+        ));
+        $actor = $this->getNewActorHandler($stack->client);
+        $reference = new ActorReference('id', 'Actor');
+        $results = [
+            (new StateHandler($stack->client, new PromiseHandler()))->getState('store', 'key', \DateTimeImmutable::class),
+            $actor->invokeActorMethod('POST', $reference, 'method', as: \DateTimeImmutable::class),
+            $actor->getActorState($reference, 'key', \DateTimeImmutable::class),
+            (new BindingHandler($stack->client, new PromiseHandler()))
+                ->invokeBinding(new BindingRequest('binding', 'get'), \DateTimeImmutable::class)->data,
+        ];
+        foreach ($results as $result) {
+            self::assertEquals(new \DateTimeImmutable($date), $result);
+        }
+    }
+
     public function testActorInvocationHonorsRequestedResponseType(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '{"name":"actor"}')]);

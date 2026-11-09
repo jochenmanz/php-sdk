@@ -56,9 +56,7 @@ class DaprLockStore implements PersistingStoreInterface
         );
 
         if ($response !== 'SUCCESS') {
-            throw new LockReleasingException(
-                "Failed to release Dapr lock for resource {$key}: status {$response}",
-            );
+            throw new LockReleasingException("Failed to release Dapr lock for resource {$key}: status {$response}");
         }
     }
 
@@ -80,6 +78,8 @@ class DaprLockStore implements PersistingStoreInterface
 
     public function exists(Key $key): bool
     {
-        throw new LockAcquiringException('Dapr lock store does not support checking existence independently of acquisition.');
+        throw new LockAcquiringException(
+            'Dapr lock store does not support checking existence independently of acquisition.',
+        );
     }
 }

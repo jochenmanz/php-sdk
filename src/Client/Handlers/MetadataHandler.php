@@ -26,8 +26,10 @@ class MetadataHandler
     {
         return $this->promiseHandler->handle(
             $this->httpClient->getAsync('/v1.0/metadata'),
-            fn(ResponseInterface $response): MetadataResponse => $this->parseMetadata($response->getBody()->getContents()),
-            fn(\Throwable $exception): null => null,
+            fn(ResponseInterface $response): MetadataResponse => $this->parseMetadata(
+                $response->getBody()->getContents(),
+            ),
+            static fn(\Throwable $exception): null => null,
         );
     }
 
@@ -39,14 +41,10 @@ class MetadataHandler
     public function setMetadataAsync(string $key, string $value): PromiseInterface
     {
         $key = rawurlencode($key);
-        return $this->promiseHandler->handle(
-            $this->httpClient->putAsync("/v1.0/metadata/{$key}", [
-                'body' => $value,
-                'headers' => ['Content-Type' => 'text/plain'],
-            ]),
-            fn(ResponseInterface $response): bool => true,
-            fn(\Throwable $exception): bool => false,
-        );
+        return $this->promiseHandler->handle($this->httpClient->putAsync("/v1.0/metadata/{$key}", [
+            'body' => $value,
+            'headers' => ['Content-Type' => 'text/plain'],
+        ]), static fn(ResponseInterface $response): bool => true, static fn(\Throwable $exception): bool => false);
     }
 
     private function parseMetadata(string $json): MetadataResponse
@@ -57,7 +55,7 @@ class MetadataHandler
         return new MetadataResponse(
             id: $data['id'] ?? '',
             actors: array_map(
-                fn(array $actor): \Dapr\Client\RegisteredActor => new \Dapr\Client\RegisteredActor(
+                static fn(array $actor): \Dapr\Client\RegisteredActor => new \Dapr\Client\RegisteredActor(
                     type: $actor['type'],
                     count: $actor['count'] ?? 0,
                 ),
@@ -65,7 +63,7 @@ class MetadataHandler
             ),
             extended: $data['extended'] ?? [],
             components: array_map(
-                fn(array $component): \Dapr\Client\RegisteredComponent => new \Dapr\Client\RegisteredComponent(
+                static fn(array $component): \Dapr\Client\RegisteredComponent => new \Dapr\Client\RegisteredComponent(
                     name: $component['name'],
                     type: $component['type'],
                     version: $component['version'] ?? '',

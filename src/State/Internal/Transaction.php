@@ -26,14 +26,12 @@ class Transaction
     {
         // @infection-ignore-all — array operations verified via HTTP body assertions
         $transaction = array_values($this->transaction);
-        usort($transaction, fn(array $a, array $b): int => $a['order'] <=> $b['order']);
+        usort($transaction, static fn(array $a, array $b): int => $a['order'] <=> $b['order']);
 
-        return array_map(function (array $a): array {
+        return array_map(static function (array $a): array {
             unset($a['order']);
             if (isset($a['request']['value'])) {
-                $a['request']['value'] = JsonHelper::decode(
-                    JsonHelper::encode($a['request']['value']),
-                );
+                $a['request']['value'] = JsonHelper::decode(JsonHelper::encode($a['request']['value']));
             }
 
             return $a;

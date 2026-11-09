@@ -11,6 +11,4 @@ use Exception;
  * @package Dapr\exceptions
  * @codeCoverageIgnore via integration tests
  */
-class StateAlreadyCommitted extends Exception
-{
-}
+class StateAlreadyCommitted extends Exception {}

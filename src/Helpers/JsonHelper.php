@@ -8,7 +8,10 @@ class JsonHelper
 {
     public static function encode(mixed $value): string
     {
-        return json_encode(self::normalize($value), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        return json_encode(
+            self::normalize($value, new \SplObjectStorage()),
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE,
+        );
     }
 
     public static function decode(string $json): mixed
@@ -16,10 +19,13 @@ class JsonHelper
         return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
     }
 
-    private static function normalize(mixed $value): mixed
+    private static function normalize(mixed $value, \SplObjectStorage $ancestors, int $depth = 0): mixed
     {
+        if ($depth > 128) {
+            throw new \JsonException('Maximum normalization depth exceeded', JSON_ERROR_DEPTH);
+        }
         if ($value instanceof \DateTimeInterface) {
-            return $value->format(DATE_RFC3339_EXTENDED);
+            return $value->format('Y-m-d\TH:i:s.uP');
         }
         if ($value instanceof \DateInterval) {
             $duration = $value->format('P%yY%mM%dDT%hH%iM%sS');
@@ -27,16 +33,31 @@ class JsonHelper
             if ($fraction !== '' && $fraction !== '0') {
                 $duration = substr($duration, 0, -1) . substr($fraction, 1) . 'S';
             }
-            return $duration;
+            return ($value->invert === 1 ? '-' : '') . $duration;
         }
         if (is_array($value)) {
-            return array_map(self::normalize(...), $value);
+            $result = [];
+            foreach ($value as $key => $entry) {
+                $result[$key] = self::normalize($entry, $ancestors, $depth + 1);
+            }
+            return $result;
         }
-        if (is_object($value) && !$value instanceof \JsonSerializable) {
-            return (object) self::normalize(get_object_vars($value));
+        if ($value instanceof \UnitEnum && !$value instanceof \JsonSerializable) {
+            return $value;
         }
-        if ($value instanceof \JsonSerializable) {
-            return self::normalize($value->jsonSerialize());
+        if (is_object($value)) {
+            if (isset($ancestors[$value])) {
+                throw new \JsonException('Recursion detected', JSON_ERROR_RECURSION);
+            }
+            $ancestors[$value] = true;
+            try {
+                if ($value instanceof \JsonSerializable) {
+                    return self::normalize($value->jsonSerialize(), $ancestors, $depth + 1);
+                }
+                return (object) self::normalize(get_object_vars($value), $ancestors, $depth + 1);
+            } finally {
+                unset($ancestors[$value]);
+            }
         }
 
         return $value;

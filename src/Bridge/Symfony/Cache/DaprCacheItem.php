@@ -43,9 +43,7 @@ class DaprCacheItem implements CacheItemInterface
 
     public function expiresAt(?DateTimeInterface $expiration): static
     {
-        $this->expiration = $expiration !== null
-            ? DateTimeImmutable::createFromInterface($expiration)
-            : null;
+        $this->expiration = $expiration !== null ? DateTimeImmutable::createFromInterface($expiration) : null;
 
         return $this;
     }
@@ -54,14 +52,15 @@ class DaprCacheItem implements CacheItemInterface
     {
         $this->expiration = match (true) {
             $time === null => null,
-            $time instanceof DateInterval => new DateTimeImmutable('now + ' . $this->intervalToSeconds($time) . ' seconds'),
+            $time instanceof DateInterval => new DateTimeImmutable(
+                'now + ' . $this->intervalToSeconds($time) . ' seconds',
+            ),
             default => new DateTimeImmutable("now + {$time} seconds"),
         };
 
         return $this;
     }
 
-    // @mago-expect lint:no-boolean-flag-parameter — internal helper for DaprCachePool
     public function setHit(bool $isHit): static
     {
         $this->isHit = $isHit;

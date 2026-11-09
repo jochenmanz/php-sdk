@@ -28,7 +28,7 @@ class ConfigurationHandler
         $storeName = rawurlencode($storeName);
         return $this->promiseHandler->handle(
             $this->httpClient->getAsync("/v1.0/configuration/{$storeName}", ['query' => $query]),
-            fn(ResponseInterface $response): array => JsonHelper::decode($response->getBody()->getContents()),
+            static fn(ResponseInterface $response): array => JsonHelper::decode($response->getBody()->getContents()),
         );
     }
 
@@ -57,20 +57,14 @@ class ConfigurationHandler
     ): PromiseInterface {
         $query = $this->buildQuery($keys, $metadata);
         $storeName = rawurlencode($storeName);
-        return $this->promiseHandler->handle(
-            $this->httpClient->getAsync("/v1.0/configuration/{$storeName}/subscribe", [
-                'query' => $query,
-                'stream' => true,
-            ]),
-            fn(ResponseInterface $response): SubscribeConfigurationStream => new SubscribeConfigurationStream($response->getBody(), $callback(...)),
-        );
+        return $this->promiseHandler->handle($this->httpClient->getAsync("/v1.0/configuration/{$storeName}/subscribe", [
+            'query' => $query,
+            'stream' => true,
+        ]), static fn(ResponseInterface $response): SubscribeConfigurationStream => new SubscribeConfigurationStream($response->getBody(), $callback(...)));
     }
 
-    public function subscribeWithKeys(
-        string $storeName,
-        array $keys,
-        callable $callback,
-    ): SubscribeConfigurationStream {
+    public function subscribeWithKeys(string $storeName, array $keys, callable $callback): SubscribeConfigurationStream
+    {
         return $this->subscribe($storeName, $callback, keys: $keys);
     }
 
@@ -87,10 +81,10 @@ class ConfigurationHandler
     {
         $parts = [];
         foreach ($keys as $key) {
-            $parts[] = 'key=' . rawurlencode((string)$key);
+            $parts[] = 'key=' . rawurlencode((string) $key);
         }
         foreach ($metadata as $mk => $mv) {
-            $parts[] = 'metadata.' . rawurlencode((string)$mk) . '=' . rawurlencode((string)$mv);
+            $parts[] = 'metadata.' . rawurlencode((string) $mk) . '=' . rawurlencode((string) $mv);
         }
         return implode('&', $parts);
     }

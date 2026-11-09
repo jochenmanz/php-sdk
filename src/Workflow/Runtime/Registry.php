@@ -37,7 +37,7 @@ class Registry
         $this->assertNotRunning();
 
         if (isset($this->orchestrators[$name])) {
-            throw new \RuntimeException("Orchestrator '$name' is already registered.");
+            throw new \RuntimeException("Orchestrator '{$name}' is already registered.");
         }
 
         $this->orchestrators[$name] = $fn;
@@ -63,7 +63,7 @@ class Registry
         $this->assertNotRunning();
 
         if (isset($this->activities[$name])) {
-            throw new \RuntimeException("Activity '$name' is already registered.");
+            throw new \RuntimeException("Activity '{$name}' is already registered.");
         }
 
         $this->activities[$name] = $fn;
@@ -75,7 +75,7 @@ class Registry
     public function getOrchestrator(string $name): callable
     {
         if (!isset($this->orchestrators[$name])) {
-            throw new \RuntimeException("Orchestrator '$name' is not registered.");
+            throw new \RuntimeException("Orchestrator '{$name}' is not registered.");
         }
 
         return $this->orchestrators[$name];
@@ -87,7 +87,7 @@ class Registry
     public function getActivity(string $name): callable
     {
         if (!isset($this->activities[$name])) {
-            throw new \RuntimeException("Activity '$name' is not registered.");
+            throw new \RuntimeException("Activity '{$name}' is not registered.");
         }
 
         return $this->activities[$name];

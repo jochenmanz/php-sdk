@@ -6,7 +6,6 @@ namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\InternalProxy;
 use Dapr\Client\Handlers\ActorHandler;
-use LogicException;
 use Psr\Log\LoggerInterface;
 
 class ActorProxy

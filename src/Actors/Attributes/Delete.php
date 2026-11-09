@@ -9,6 +9,4 @@ namespace Dapr\Actors\Attributes;
  * @package Dapr\Actors\Attributes
  */
 #[\Attribute(\Attribute::TARGET_METHOD)]
-class Delete
-{
-}
+class Delete {}

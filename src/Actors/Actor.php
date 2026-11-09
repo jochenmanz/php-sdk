@@ -19,17 +19,11 @@ abstract class Actor implements IActor
     }
 
     #[\Override]
-    public function remind(string $name, Reminder $data): void
-    {
-    }
+    public function remind(string $name, Reminder $data): void {}
 
     #[\Override]
-    public function onActivation(): void
-    {
-    }
+    public function onActivation(): void {}
 
     #[\Override]
-    public function onDeactivation(): void
-    {
-    }
+    public function onDeactivation(): void {}
 }

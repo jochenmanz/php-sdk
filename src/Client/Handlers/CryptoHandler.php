@@ -25,7 +25,15 @@ class CryptoHandler
         ?string $decryptionKeyName = null,
         ?bool $omitDecryptionKeyName = null,
     ): string {
-        return $this->encryptAsync($storeName, $keyName, $data, $keyWrapAlgorithm, $cipher, $decryptionKeyName, $omitDecryptionKeyName)->wait(true);
+        return $this->encryptAsync(
+            $storeName,
+            $keyName,
+            $data,
+            $keyWrapAlgorithm,
+            $cipher,
+            $decryptionKeyName,
+            $omitDecryptionKeyName,
+        )->wait(true);
     }
 
     public function encryptAsync(
@@ -57,7 +65,7 @@ class CryptoHandler
                 'headers' => $headers,
                 'body' => $data,
             ]),
-            fn(ResponseInterface $response): string => $response->getBody()->getContents(),
+            static fn(ResponseInterface $response): string => $response->getBody()->getContents(),
         );
     }
 
@@ -76,7 +84,7 @@ class CryptoHandler
                 ],
                 'body' => $data,
             ]),
-            fn(ResponseInterface $response): string => $response->getBody()->getContents(),
+            static fn(ResponseInterface $response): string => $response->getBody()->getContents(),
         );
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\exceptions\DaprException;
+use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -35,11 +36,18 @@ class BindingHandler
                     'operation' => $bindingRequest->operation,
                 ]),
             ]),
-            fn(ResponseInterface $response): \Dapr\Client\BindingResponse => new \Dapr\Client\BindingResponse(
-                $bindingRequest,
-                JsonHelper::decode($response->getBody()->getContents()),
-                $response->getHeaders(),
-            ),
+            function (ResponseInterface $response) use ($bindingRequest, $dataType): \Dapr\Client\BindingResponse {
+                $data = JsonHelper::decode($response->getBody()->getContents());
+                if ($dataType !== 'array' && is_array($data)) {
+                    $data = Hydrator::hydrateFromArray($dataType, $data);
+                }
+
+                return new \Dapr\Client\BindingResponse(
+                    $bindingRequest,
+                    $data,
+                    $response->getHeaders(),
+                );
+            },
         );
     }
 }

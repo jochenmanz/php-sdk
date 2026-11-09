@@ -1,6 +1,6 @@
 <?php
 
-require_once __DIR__.'/vendor/autoload.php';
+require_once __DIR__ . '/../../vendor/autoload.php';
 
 $app = \Dapr\Examples\App::create(
     configure: fn(\DI\ContainerBuilder $builder) => $builder->addDefinitions([
@@ -16,11 +16,9 @@ $app = \Dapr\Examples\App::create(
 
 $app->post('/orders', function (\Psr\Http\Message\RequestInterface $request) {
     $data = json_decode($request->getBody()->getContents(), true);
-    echo "Subscriber received: " . json_encode($data) . "\n";
+    error_log("Subscriber received: " . json_encode($data));
     return ['success' => true];
 });
 
-echo "=== Dapr Pub/Sub Subscriber Example ===\n";
-echo "Listening for messages on topic 'orders'...\n\n";
-
+$app->setEmitter(new \Dapr\Examples\SapiEmitter());
 $app->start();

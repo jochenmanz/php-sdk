@@ -10,6 +10,7 @@ use Dapr\Actors\Internal\KeyResponse;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
 use Dapr\State\Internal\Transaction;
 use GuzzleHttp\Client;
@@ -60,9 +61,13 @@ class ActorHandler
             ),
         };
 
-        return $this->promiseHandler->handle($request, fn(ResponseInterface $response): mixed => JsonHelper::decode(
-            $response->getBody()->getContents(),
-        ));
+        return $this->promiseHandler->handle($request, function (ResponseInterface $response) use ($as): mixed {
+            $value = JsonHelper::decode($response->getBody()->getContents());
+
+            return $as !== 'array' && is_array($value)
+                ? Hydrator::hydrateFromArray($as, $value)
+                : $value;
+        });
     }
 
     public function saveActorState(IActorReference $actor, Transaction $transaction): bool
@@ -96,10 +101,20 @@ class ActorHandler
         return $this->promiseHandler->handle(
             $this->httpClient->getAsync("/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/state/{$key}"),
             fn(ResponseInterface $response): mixed => match ($response->getStatusCode()) {
-                KeyResponse::SUCCESS => JsonHelper::decode($response->getBody()->getContents()),
+                KeyResponse::SUCCESS => $this->decodeAs(
+                    JsonHelper::decode($response->getBody()->getContents()),
+                    $as,
+                ),
                 KeyResponse::KEY_NOT_FOUND => throw new KeyNotFound(),
             },
         );
+    }
+
+    private function decodeAs(mixed $value, string $type): mixed
+    {
+        return $type !== 'array' && is_array($value)
+            ? Hydrator::hydrateFromArray($type, $value)
+            : $value;
     }
 
     public function createActorReminder(IActorReference $actor, Reminder $reminder): bool

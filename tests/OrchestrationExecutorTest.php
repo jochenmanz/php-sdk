@@ -665,24 +665,31 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertSame($scheduledTime, $result->actions[1]['input']['time']);
     }
 
-    public function testGetRandomIdIsDeterministic()
+    public function testGetRandomIdIsDistinctAndReplayable()
     {
         $executor = new OrchestrationExecutor('test-random');
 
-        $id1 = $executor->getRandomId('purpose');
-        $id2 = $executor->getRandomId('purpose');
+        $orchestrator = static function (WorkflowContext $context): \Generator {
+            yield $context->callActivity('Capture', [
+                'ids' => [
+                    $context->getRandomId('purpose'),
+                    $context->getRandomId('purpose'),
+                ],
+            ]);
+        };
 
-        // Same executor, same purpose, same ID
-        $this->assertSame($id1, $id2);
+        $firstRun = $executor->execute($orchestrator, null, [], []);
+        $firstIds = array_values($firstRun->actions)[0]['input']['ids'];
+        self::assertCount(2, array_unique($firstIds));
 
-        // Different purpose produces different ID
-        $id3 = $executor->getRandomId('other');
-        $this->assertNotSame($id1, $id3);
+        $replay = $executor->execute($orchestrator, null, [], []);
+        $replayedIds = array_values($replay->actions)[0]['input']['ids'];
+        self::assertSame($firstIds, $replayedIds);
 
-        // Different instance produces different ID
         $otherExecutor = new OrchestrationExecutor('test-random-other');
-        $id4 = $otherExecutor->getRandomId('purpose');
-        $this->assertNotSame($id1, $id4);
+        $otherRun = $otherExecutor->execute($orchestrator, null, [], []);
+        $otherIds = array_values($otherRun->actions)[0]['input']['ids'];
+        self::assertNotSame($firstIds, $otherIds);
     }
 
     public function testIsReplayingFlag()

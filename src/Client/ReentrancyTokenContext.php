@@ -11,7 +11,15 @@ namespace Dapr\Client;
  */
 class ReentrancyTokenContext
 {
-    private array $token = [];
+    /** @var \WeakMap<\Fiber, array<string>> */
+    private \WeakMap $fiberTokens;
+    /** @var array<string> */
+    private array $mainToken = [];
+
+    public function __construct()
+    {
+        $this->fiberTokens = new \WeakMap();
+    }
 
     /**
      * Get the current reentrancy token.
@@ -20,7 +28,8 @@ class ReentrancyTokenContext
      */
     public function getToken(): array
     {
-        return $this->token;
+        $fiber = \Fiber::getCurrent();
+        return $fiber === null ? $this->mainToken : ($this->fiberTokens[$fiber] ?? []);
     }
 
     /**
@@ -30,7 +39,12 @@ class ReentrancyTokenContext
      */
     public function setToken(#[\SensitiveParameter] array $token): void
     {
-        $this->token = $token;
+        $fiber = \Fiber::getCurrent();
+        if ($fiber === null) {
+            $this->mainToken = $token;
+            return;
+        }
+        $this->fiberTokens[$fiber] = $token;
     }
 
     /**
@@ -38,7 +52,12 @@ class ReentrancyTokenContext
      */
     public function clearToken(): void
     {
-        $this->token = [];
+        $fiber = \Fiber::getCurrent();
+        if ($fiber === null) {
+            $this->mainToken = [];
+            return;
+        }
+        unset($this->fiberTokens[$fiber]);
     }
 
     /**
@@ -46,6 +65,6 @@ class ReentrancyTokenContext
      */
     public function hasToken(): bool
     {
-        return count($this->token) > 0;
+        return $this->getToken() !== [];
     }
 }

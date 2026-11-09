@@ -550,6 +550,22 @@ class StateTest extends DaprTests
         $this->assertSame('baz', $state->obj->foo);
     }
 
+    public function testLoadObjectAssignsPersistedNullValues(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: json_encode([
+                ['key' => 'optional', 'data' => null, 'etag' => 'null-etag'],
+            ])),
+        ]);
+        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
+        $state = $this->make(\Fixtures\TypedTestState::class);
+
+        $stateManager->loadObject($state);
+
+        self::assertNull($state->optional);
+        self::assertSame('null-etag', $stateManager->getEtagsForObject($state)['optional']);
+    }
+
     public function testStateQueryWithTypedObject(): void
     {
         $stack = $this->getHttpClientStack([

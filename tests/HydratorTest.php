@@ -1,6 +1,7 @@
 <?php
 
 use Dapr\Helpers\Hydrator;
+use Dapr\Helpers\JsonHelper;
 use PHPUnit\Framework\TestCase;
 
 class HydratorTest extends TestCase
@@ -12,11 +13,12 @@ class HydratorTest extends TestCase
         $this->assertSame('test', $result->name);
     }
 
-    public function testHydrateFromArrayWithoutFromArrayThrows(): void
+    public function testHydrateFromArrayWithoutFromArrayUsesPublicProperties(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('must implement a static fromArray() method');
-        Hydrator::hydrateFromArray(\stdClass::class, []);
+        $result = Hydrator::hydrateFromArray(\stdClass::class, ['name' => 'hydrated']);
+
+        self::assertInstanceOf(\stdClass::class, $result);
+        self::assertSame('hydrated', $result->name);
     }
 
     public function testResolveFromParameterWithBuiltinType(): void
@@ -50,7 +52,8 @@ class HydratorTest extends TestCase
         $type->method('getName')->willReturn(HydratableClass::class);
         $param->method('getType')->willReturn($type);
 
-        $this->assertSame('string-data', Hydrator::resolveFromParameter($param, 'string-data'));
+        $this->expectException(\InvalidArgumentException::class);
+        Hydrator::resolveFromParameter($param, 'string-data');
     }
 
     public function testResolveFromPropertyWithBuiltinType(): void
@@ -84,7 +87,48 @@ class HydratorTest extends TestCase
         $type->method('getName')->willReturn(HydratableClass::class);
         $prop->method('getType')->willReturn($type);
 
-        $this->assertSame('string-data', Hydrator::resolveFromProperty($prop, 'string-data'));
+        $this->expectException(\InvalidArgumentException::class);
+        Hydrator::resolveFromProperty($prop, 'string-data');
+    }
+
+    public function testHydrateFromArraySupportsConstructorBasedDto(): void
+    {
+        $result = Hydrator::hydrateFromArray(ConstructorHydratableClass::class, [
+            'name' => 'nested',
+            'child' => ['value' => 'hydrated'],
+        ]);
+
+        self::assertInstanceOf(ConstructorHydratableClass::class, $result);
+        self::assertSame('nested', $result->name);
+        self::assertSame('hydrated', $result->child->value);
+    }
+
+    public function testResolveFromPropertyConvertsDateTimeAndDateIntervalScalars(): void
+    {
+        $dateProperty = new \ReflectionProperty(DateHydrationFixture::class, 'date');
+        $intervalProperty = new \ReflectionProperty(DateHydrationFixture::class, 'interval');
+
+        self::assertEquals(
+            new \DateTimeImmutable('2026-11-09T10:00:00+00:00'),
+            Hydrator::resolveFromProperty($dateProperty, '2026-11-09T10:00:00+00:00'),
+        );
+        self::assertEquals(
+            new \DateInterval('P2DT3H'),
+            Hydrator::resolveFromProperty($intervalProperty, 'P2DT3H'),
+        );
+    }
+
+    public function testJsonHelperSerializesDateValuesInStableFormats(): void
+    {
+        $json = JsonHelper::encode([
+            'date' => new \DateTimeImmutable('2026-11-09T10:00:00+00:00'),
+            'interval' => new \DateInterval('P2DT3H'),
+        ]);
+
+        self::assertSame(
+            '{"date":"2026-11-09T10:00:00.000+00:00","interval":"P0Y0M2DT3H0M0S"}',
+            $json,
+        );
     }
 }
 
@@ -98,4 +142,23 @@ class HydratableClass
         $obj->name = $data['name'] ?? '';
         return $obj;
     }
+}
+
+class ConstructorHydratableClass
+{
+    public function __construct(
+        public readonly string $name,
+        public readonly NestedHydratableClass $child,
+    ) {}
+}
+
+class NestedHydratableClass
+{
+    public function __construct(public readonly string $value) {}
+}
+
+class DateHydrationFixture
+{
+    public \DateTimeImmutable $date;
+    public \DateInterval $interval;
 }

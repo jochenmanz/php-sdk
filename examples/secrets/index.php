@@ -14,4 +14,5 @@ $app = \Dapr\Examples\App::create(
 
 include SERVICE_ROOT.'/index.php';
 
+$app->setEmitter(new \Dapr\Examples\SapiEmitter());
 $app->start();

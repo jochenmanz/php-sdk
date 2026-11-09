@@ -23,6 +23,12 @@ interface IMultiArgumentActor
     public function withTwoArguments(string $first, string $second): void;
 }
 
+interface INoArgumentPostActor
+{
+    #[\Dapr\Actors\Attributes\Post]
+    public function write(): int;
+}
+
 class ActorTest extends DaprTests
 {
     public function testActorProxyInvokesRemoteMethod(): void
@@ -48,6 +54,16 @@ class ActorTest extends DaprTests
         $proxy->emptyFunc();
 
         $this->assertRequestMethod('GET', $stack->history[0]['request']);
+    }
+
+    public function testActorProxyUsesPostForAnnotatedNoArgumentMutator(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '1')]);
+        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger()))
+            ->get(INoArgumentPostActor::class, 'id-1', 'TestActor');
+
+        self::assertSame(1, $proxy->write());
+        $this->assertRequestMethod('POST', $stack->history[0]['request']);
     }
 
     public function testActorProxyRejectsUnknownMethod(): void
@@ -152,6 +168,25 @@ class ActorTest extends DaprTests
             fn($actor) => $runtime->deactivateActor($actor),
         );
         $assert();
+    }
+
+    public function testActivationHookRunsOncePerActorActivation(): void
+    {
+        class_exists(ActorClass::class);
+        \Fixtures\ActivationCountingActor::$activationCount = 0;
+        $this->registerActor('TestActor', \Fixtures\ActivationCountingActor::class);
+        $runtime = $this->resolve(ActorRuntime::class);
+        $reference = new ActorReference('activation-test', 'TestActor');
+
+        $runtime->resolveActor($reference, fn() => null);
+        $runtime->resolveActor($reference, fn() => null);
+
+        self::assertSame(1, \Fixtures\ActivationCountingActor::$activationCount);
+
+        $runtime->resolveActor($reference, fn($actor) => $runtime->deactivateActor($actor));
+        $runtime->resolveActor($reference, fn() => null);
+
+        self::assertSame(2, \Fixtures\ActivationCountingActor::$activationCount);
     }
 
     public function testActorNotFound(): void

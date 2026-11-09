@@ -510,6 +510,7 @@ class TaskHubGrpcWorker
     protected function convertHistoryEvent(Proto\HistoryEvent $event): array
     {
         $type = $event->getEventType();
+        // DateTimeImmutable preserves protobuf timestamps at microsecond precision.
         $data = [
             'type' => $type,
             'eventId' => $event->getEventId(),

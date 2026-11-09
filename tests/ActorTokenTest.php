@@ -107,4 +107,25 @@ class ActorTokenTest extends TestCase
         }
         self::assertSame(['nested-token'], $response->getHeader('Dapr-Reentrancy-Id'));
     }
+
+    public function testOverlappingFibersKeepReentrancyTokensIsolated(): void
+    {
+        $context = new ReentrancyTokenContext();
+        $first = new \Fiber(function () use ($context): array {
+            $context->setToken(['first-token']);
+            \Fiber::suspend();
+            return $context->getToken();
+        });
+        $second = new \Fiber(function () use ($context): array {
+            $context->setToken(['second-token']);
+            return $context->getToken();
+        });
+
+        $first->start();
+        $second->start();
+
+        self::assertSame(['second-token'], $second->getReturn());
+        $first->resume();
+        self::assertSame(['first-token'], $first->getReturn());
+    }
 }

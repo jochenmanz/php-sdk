@@ -401,7 +401,9 @@ class App implements MiddlewareInterface
             $processedRequest = $this->applyRequestMiddleware($request);
             $response = $this->handleRequest($processedRequest);
         } catch (NotFound) {
-            return $this->applyResponseMiddleware($handler->handle($request));
+            return $this->applyResponseMiddleware(
+                $this->propagateTraceHeaders($processedRequest ?? $request, $handler->handle($request)),
+            );
         } catch (Throwable $exception) {
             $response = $this->psr17Factory
                 ->createResponse(500)
@@ -411,7 +413,9 @@ class App implements MiddlewareInterface
         }
 
         if ($response->getStatusCode() === 404) {
-            return $this->applyResponseMiddleware($handler->handle($request));
+            return $this->applyResponseMiddleware(
+                $this->propagateTraceHeaders($processedRequest ?? $request, $handler->handle($request)),
+            );
         }
 
         return $this->applyResponseMiddleware($this->propagateTraceHeaders($processedRequest ?? $request, $response));

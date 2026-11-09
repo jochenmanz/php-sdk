@@ -82,8 +82,11 @@ class TypedConfigurationTest extends DaprTests
         $this->assertInstanceOf(HttpMiddlewareConfiguration::class, $middlewareConfig);
         $this->assertInstanceOf(PubSubConfiguration::class, $pubsubConfig);
 
-        $this->assertCount(2, $middlewareConfig->requestMiddleware);
-        $this->assertCount(1, $middlewareConfig->responseMiddleware);
+        $this->assertCount(3, $middlewareConfig->requestMiddleware);
+        $this->assertCount(2, $middlewareConfig->responseMiddleware);
+        $actorToken = $this->resolve(\Dapr\Middleware\Defaults\ActorToken::class);
+        $this->assertContains($actorToken, $middlewareConfig->requestMiddleware);
+        $this->assertContains($actorToken, $middlewareConfig->responseMiddleware);
         $this->assertSame('pubsub', $pubsubConfig->default);
     }
 }

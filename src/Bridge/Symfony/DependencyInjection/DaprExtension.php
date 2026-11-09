@@ -15,10 +15,14 @@ use Dapr\Bridge\Symfony\DaprBundle;
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory;
 use Dapr\Client\DaprClient;
+use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
+use Dapr\Client\Handlers\ConversationHandler;
+use Dapr\Client\Handlers\CryptoHandler;
 use Dapr\Client\Handlers\InvokeHandler;
+use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
 use Dapr\Client\Handlers\PromiseHandler;
@@ -63,6 +67,7 @@ class DaprExtension extends Extension
         $loader->load('services.php');
 
         $container->getDefinition(Client::class)
+            ->setFactory([DaprHttpClient::class, 'create'])
             ->setArgument('$config', [
                 'base_uri' => 'http://localhost:' . ($config['http_port'] ?? '3500'),
                 'allow_redirects' => false,

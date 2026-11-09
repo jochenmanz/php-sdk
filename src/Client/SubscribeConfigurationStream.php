@@ -1,0 +1,75 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Client;
+
+use Psr\Http\Message\StreamInterface;
+
+class SubscribeConfigurationStream
+{
+    private bool $stopped = false;
+
+    private string $buffer = '';
+
+    public function __construct(
+        private readonly StreamInterface $stream,
+        private readonly \Closure $callback,
+    ) {}
+
+    public function stop(): void
+    {
+        $this->stopped = true;
+        $this->stream->close();
+    }
+
+    public function isStopped(): bool
+    {
+        return $this->stopped || $this->stream->eof();
+    }
+
+    // @mago-expect lint:cyclomatic-complexity — SSE event-stream parsing requires the branching
+    public function process(): void
+    {
+        while (!$this->isStopped() && ($line = $this->readLine()) !== null) {
+            if (str_starts_with($line, 'data: ')) {
+                $this->buffer .= substr($line, 6);
+            } elseif ($line === '' && $this->buffer !== '') {
+                $data = json_decode($this->buffer, true);
+                $items = [];
+                foreach ($data['items'] ?? [] as $key => $item) {
+                    $items[$key] = new ConfigurationItem(
+                        value: $item['value'] ?? '',
+                        version: (string)($item['version'] ?? ''),
+                        metadata: $item['metadata'] ?? [],
+                    );
+                }
+                $event = new SubscribeConfigurationResponse(
+                    id: $data['id'] ?? '',
+                    items: $items,
+                );
+                ($this->callback)($event, $this);
+                $this->buffer = '';
+            }
+        }
+    }
+
+    private function readLine(): ?string
+    {
+        $line = '';
+        while (!$this->stream->eof()) {
+            $char = $this->stream->read(1);
+            if ($char === false || $char === '') {
+                break;
+            }
+            if ($char === "\r") {
+                continue;
+            }
+            if ($char === "\n") {
+                return $line;
+            }
+            $line .= $char;
+        }
+        return $line === '' && $this->stream->eof() ? null : $line;
+    }
+}

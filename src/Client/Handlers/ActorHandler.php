@@ -9,6 +9,7 @@ use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Actors\Internal\KeyResponse;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
+use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Helpers\JsonHelper;
 use Dapr\State\Internal\Transaction;
 use GuzzleHttp\Client;
@@ -21,6 +22,7 @@ class ActorHandler
     public function __construct(
         private Client $httpClient,
         private PromiseHandler $promiseHandler,
+        private null|ReentrancyTokenContext $reentrancyTokenContext = null,
     ) {}
 
     public function invokeActorMethod(
@@ -41,12 +43,18 @@ class ActorHandler
         string $as = 'array',
     ): PromiseInterface {
         $uri = "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/method/{$method}";
-        $options = ['body' => JsonHelper::encode($parameter)];
+        $options = [];
+        if ($this->reentrancyTokenContext?->hasToken()) {
+            $options['headers']['Dapr-Reentrancy-Id'] = $this->reentrancyTokenContext->getToken();
+        }
+        if ($httpMethod === 'POST' || $httpMethod === 'PUT') {
+            $options['body'] = JsonHelper::encode($parameter);
+        }
         $request = match ($httpMethod) {
-            'GET' => $this->httpClient->getAsync($uri),
+            'GET' => $this->httpClient->getAsync($uri, $options),
             'POST' => $this->httpClient->postAsync($uri, $options),
             'PUT' => $this->httpClient->putAsync($uri, $options),
-            'DELETE' => $this->httpClient->deleteAsync($uri),
+            'DELETE' => $this->httpClient->deleteAsync($uri, $options),
             default => throw new \InvalidArgumentException(
                 "{$httpMethod} is not a supported actor invocation method. Must be GET/POST/PUT/DELETE",
             ),

@@ -12,7 +12,10 @@ use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
+use Dapr\Client\Handlers\ConversationHandler;
+use Dapr\Client\Handlers\CryptoHandler;
 use Dapr\Client\Handlers\InvokeHandler;
+use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
 use Dapr\Client\Handlers\PromiseHandler;
@@ -23,6 +26,7 @@ use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Middleware\Defaults\Response\ApplicationJson;
+use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
@@ -55,7 +59,8 @@ return static function (ContainerConfigurator $configurator): void {
 
     // Handlers
     $services->set(StateHandler::class);
-    $services->set(ActorHandler::class);
+    $services->set(ActorHandler::class)
+        ->arg('$reentrancyTokenContext', service(ReentrancyTokenContext::class));
     $services->set(PubSubHandler::class);
     $services->set(SecretsHandler::class);
     $services->set(BindingHandler::class);
@@ -63,6 +68,9 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(SidecarHandler::class);
     $services->set(WorkflowHandler::class);
     $services->set(ConfigurationHandler::class);
+    $services->set(ConversationHandler::class);
+    $services->set(CryptoHandler::class);
+    $services->set(JobsHandler::class);
     $services->set(LockHandler::class);
     $services->set(MetadataHandler::class);
     $services->set(PromiseHandler::class);
@@ -97,11 +105,12 @@ return static function (ContainerConfigurator $configurator): void {
 
     // Middleware
     $services->set(ApplicationJson::class);
+    $services->set(ActorToken::class);
     $services->set(TokenAuth::class);
     $services->set(Tracing::class);
     $services->set(HttpMiddlewareConfiguration::class)
-        ->arg('$requestMiddleware', [service(Tracing::class), service(TokenAuth::class)])
-        ->arg('$responseMiddleware', [service(ApplicationJson::class)]);
+        ->arg('$requestMiddleware', [service(Tracing::class), service(TokenAuth::class), service(ActorToken::class)])
+        ->arg('$responseMiddleware', [service(ApplicationJson::class), service(ActorToken::class)]);
 
     // Pub/Sub
     $services->set(PubSubConfiguration::class)

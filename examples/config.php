@@ -8,10 +8,14 @@ use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\Client\DaprClient;
+use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
+use Dapr\Client\Handlers\ConversationHandler;
+use Dapr\Client\Handlers\CryptoHandler;
 use Dapr\Client\Handlers\InvokeHandler;
+use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
 use Dapr\Client\Handlers\PubSubHandler;
@@ -22,6 +26,7 @@ use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Examples\App;
 use Dapr\Middleware\Defaults\Response\ApplicationJson;
+use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
@@ -65,7 +70,7 @@ return [
         get('dapr.log.processor'),
     ),
     // HTTP client
-    Client::class => fn(ContainerInterface $container): Client => new Client([
+    Client::class => fn(ContainerInterface $container): Client => DaprHttpClient::create([
         'base_uri' => 'http://localhost:' . $container->get('dapr.port'),
         'allow_redirects' => false,
         'headers' => [
@@ -76,17 +81,26 @@ return [
     ]),
     // handlers
     StateHandler::class => autowire(),
-    ActorHandler::class => autowire(),
+    ActorHandler::class => autowire()->constructorParameter(
+        'reentrancyTokenContext',
+        get(ReentrancyTokenContext::class),
+    ),
     PubSubHandler::class => autowire(),
     SecretsHandler::class => autowire(),
     BindingHandler::class => autowire(),
     InvokeHandler::class => autowire(),
     ConfigurationHandler::class => autowire(),
+    ConversationHandler::class => autowire(),
+    CryptoHandler::class => autowire(),
+    JobsHandler::class => autowire(),
     LockHandler::class => autowire(),
     MetadataHandler::class => autowire(),
     SidecarHandler::class => autowire(),
     WorkflowHandler::class => autowire(),
-    DaprClient::class => autowire(),
+    DaprClient::class => autowire()
+        ->constructorParameter('jobs', get(JobsHandler::class))
+        ->constructorParameter('crypto', get(CryptoHandler::class))
+        ->constructorParameter('conversation', get(ConversationHandler::class)),
     HttpMiddlewareConfiguration::class => create(HttpMiddlewareConfiguration::class)->constructor(
         requestMiddleware: get('dapr.http.middleware.request'),
         responseMiddleware: get('dapr.http.middleware.response'),
@@ -123,6 +137,7 @@ return [
     Subscriptions::class => fn(PubSubConfiguration $config): Subscriptions => new Subscriptions($config->subscriptions),
     ReentrancyTokenContext::class => autowire(),
     TokenAuth::class => autowire(),
+    ActorToken::class => autowire(),
     Tracing::class => autowire(),
     // default application settings
     'dapr.pubsub.default' => 'pubsub',
@@ -135,7 +150,7 @@ return [
     'dapr.actors.reentrant_config' => null,
     'dapr.actors.reminders_storage_partitions' => null,
     'dapr.actors.cache' => FileCache::class,
-    'dapr.http.middleware.request' => [get(Tracing::class), get(TokenAuth::class)],
-    'dapr.http.middleware.response' => [get(ApplicationJson::class)],
+    'dapr.http.middleware.request' => [get(Tracing::class), get(TokenAuth::class), get(ActorToken::class)],
+    'dapr.http.middleware.response' => [get(ApplicationJson::class), get(ActorToken::class)],
     'dapr.port' => env('DAPR_HTTP_PORT', '3500'),
 ];

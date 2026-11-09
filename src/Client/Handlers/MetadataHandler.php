@@ -31,16 +31,35 @@ class MetadataHandler
         );
     }
 
+    public function setMetadata(string $key, string $value): bool
+    {
+        return $this->setMetadataAsync($key, $value)->wait(true);
+    }
+
+    public function setMetadataAsync(string $key, string $value): PromiseInterface
+    {
+        $key = rawurlencode($key);
+        return $this->promiseHandler->handle(
+            $this->httpClient->putAsync("/v1.0/metadata/{$key}", [
+                'body' => $value,
+                'headers' => ['Content-Type' => 'text/plain'],
+            ]),
+            fn(ResponseInterface $response): bool => true,
+            fn(\Throwable $exception): bool => false,
+        );
+    }
+
     private function parseMetadata(string $json): MetadataResponse
     {
         $data = JsonHelper::decode($json);
 
+        // Dapr omits zero-valued fields such as an actor count of 0
         return new MetadataResponse(
             id: $data['id'] ?? '',
             actors: array_map(
                 fn(array $actor): \Dapr\Client\RegisteredActor => new \Dapr\Client\RegisteredActor(
                     type: $actor['type'],
-                    count: $actor['count'],
+                    count: $actor['count'] ?? 0,
                 ),
                 $data['actors'] ?? [],
             ),
@@ -49,7 +68,7 @@ class MetadataHandler
                 fn(array $component): \Dapr\Client\RegisteredComponent => new \Dapr\Client\RegisteredComponent(
                     name: $component['name'],
                     type: $component['type'],
-                    version: $component['version'],
+                    version: $component['version'] ?? '',
                 ),
                 $data['components'] ?? [],
             ),

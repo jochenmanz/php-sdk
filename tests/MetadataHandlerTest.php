@@ -43,6 +43,21 @@ class MetadataHandlerTest extends DaprTests
         $this->assertRequestUri('/v1.0/metadata', $request);
     }
 
+    public function testGetMetadataHandlesOmittedZeroValues(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: json_encode([
+                'id' => 'my-app',
+                'actors' => [['type' => 'MyActor']],
+                'components' => [['name' => 'echo', 'type' => 'conversation.echo']],
+            ])),
+        ]);
+        $metadata = $this->getNewMetadataHandler($stack->client)->getMetadata();
+
+        $this->assertSame(0, $metadata->actors[0]->count);
+        $this->assertSame('', $metadata->components[0]->version);
+    }
+
     public function testGetMetadataReturnsNullOnFailure(): void
     {
         $stack = $this->getHttpClientStack([
@@ -52,6 +67,46 @@ class MetadataHandlerTest extends DaprTests
         $metadata = $handler->getMetadata();
 
         $this->assertNull($metadata);
+    }
+
+    public function testSetMetadataReturnsTrueOnSuccess(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200),
+        ]);
+        $handler = $this->getNewMetadataHandler($stack->client);
+        $result = $handler->setMetadata('deploy-version', '1.2.3');
+
+        $this->assertTrue($result);
+
+        $request = $stack->history[0]['request'];
+        $this->assertRequestMethod('PUT', $request);
+        $this->assertRequestUri('/v1.0/metadata/deploy-version', $request);
+        $this->assertRequestHasHeaders(['Content-Type' => 'text/plain'], $request);
+        $this->assertRequestBody('1.2.3', $request);
+    }
+
+    public function testSetMetadataReturnsFalseOnFailure(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(500),
+        ]);
+        $handler = $this->getNewMetadataHandler($stack->client);
+        $result = $handler->setMetadata('deploy-version', '1.2.3');
+
+        $this->assertFalse($result);
+    }
+
+    public function testSetMetadataUrlEncodesKey(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200),
+        ]);
+        $handler = $this->getNewMetadataHandler($stack->client);
+        $handler->setMetadata('my/key', 'value');
+
+        $request = $stack->history[0]['request'];
+        $this->assertRequestUri('/v1.0/metadata/my%2Fkey', $request);
     }
 
     public function testGetMetadataHandlesEmptyArrays(): void

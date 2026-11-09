@@ -69,12 +69,13 @@ class WorkflowHandler
     {
         $data = JsonHelper::decode($response->getBody()->getContents());
 
+        // Dapr omits empty fields (e.g. workflowName while an instance is still PENDING)
         return new WorkflowState(
             instanceId: $data['instanceID'],
-            workflowName: $data['workflowName'],
+            workflowName: $data['workflowName'] ?? '',
             runtimeStatus: WorkflowStatus::from($data['runtimeStatus']),
-            createdAt: new \DateTimeImmutable($data['createdAt']),
-            lastUpdatedAt: new \DateTimeImmutable($data['lastUpdatedAt']),
+            createdAt: new \DateTimeImmutable($data['createdAt'] ?? '@0'),
+            lastUpdatedAt: new \DateTimeImmutable($data['lastUpdatedAt'] ?? '@0'),
             properties: $data['properties'] ?? [],
         );
     }

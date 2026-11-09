@@ -19,10 +19,9 @@ class LockHandlerTest extends DaprTests
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0-alpha1/lock/try-lock', $request);
+        $this->assertRequestUri('/v1.0-alpha1/lock/lockstore', $request);
         $this->assertRequestBody(
             json_encode([
-                'storeName' => 'lockstore',
                 'resourceId' => 'resource-1',
                 'lockOwner' => 'owner-1',
                 'expiryInSeconds' => 60,
@@ -43,23 +42,22 @@ class LockHandlerTest extends DaprTests
         $this->assertFalse($result);
     }
 
-    public function testUnlockReturnsStatus(): void
+    public function testUnlockReturnsStatusString(): void
     {
         $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode(['status' => 'SUCCESS'])),
+            new Response(200, body: json_encode(['status' => 0])),
         ]);
         $handler = $this->getNewLockHandler($stack->client);
 
-        $status = $handler->unlock('lockstore', 'resource-1', 'owner-1');
+        $result = $handler->unlock('lockstore', 'resource-1', 'owner-1');
 
-        $this->assertSame('SUCCESS', $status);
+        $this->assertSame('SUCCESS', $result);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0-alpha1/lock/unlock', $request);
+        $this->assertRequestUri('/v1.0-alpha1/unlock/lockstore', $request);
         $this->assertRequestBody(
             json_encode([
-                'storeName' => 'lockstore',
                 'resourceId' => 'resource-1',
                 'lockOwner' => 'owner-1',
             ]),
@@ -67,15 +65,27 @@ class LockHandlerTest extends DaprTests
         );
     }
 
-    public function testUnlockReturnsUnknownOnMissingStatus(): void
+    public function testUnlockParsesStringStatus(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: json_encode(['status' => 'SUCCESS'])),
+        ]);
+        $handler = $this->getNewLockHandler($stack->client);
+
+        $result = $handler->unlock('lockstore', 'resource-1', 'owner-1');
+
+        $this->assertSame('SUCCESS', $result);
+    }
+
+    public function testUnlockReturnsInternalErrorOnMissingStatus(): void
     {
         $stack = $this->getHttpClientStack([
             new Response(200, body: json_encode([])),
         ]);
         $handler = $this->getNewLockHandler($stack->client);
 
-        $status = $handler->unlock('lockstore', 'resource-1', 'owner-1');
+        $result = $handler->unlock('lockstore', 'resource-1', 'owner-1');
 
-        $this->assertSame('UNKNOWN', $status);
+        $this->assertSame('UNKNOWN', $result);
     }
 }

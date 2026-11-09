@@ -28,15 +28,14 @@ class LockHandler
         int $expiryInSeconds,
     ): PromiseInterface {
         return $this->promiseHandler->handle(
-            $this->httpClient->postAsync('/v1.0-alpha1/lock/try-lock', [
+            $this->httpClient->postAsync('/v1.0-alpha1/lock/' . rawurlencode($storeName), [
                 'body' => JsonHelper::encode([
-                    'storeName' => $storeName,
                     'resourceId' => $resourceId,
                     'lockOwner' => $lockOwner,
                     'expiryInSeconds' => $expiryInSeconds,
                 ]),
             ]),
-            fn(ResponseInterface $response): bool => JsonHelper::decode($response->getBody()->getContents())['success'] ?? false,
+            static fn(ResponseInterface $response): bool => JsonHelper::decode($response->getBody()->getContents())['success'] ?? false,
         );
     }
 
@@ -48,14 +47,26 @@ class LockHandler
     public function unlockAsync(string $storeName, string $resourceId, string $lockOwner): PromiseInterface
     {
         return $this->promiseHandler->handle(
-            $this->httpClient->postAsync('/v1.0-alpha1/lock/unlock', [
+            $this->httpClient->postAsync('/v1.0-alpha1/unlock/' . rawurlencode($storeName), [
                 'body' => JsonHelper::encode([
-                    'storeName' => $storeName,
                     'resourceId' => $resourceId,
                     'lockOwner' => $lockOwner,
                 ]),
             ]),
-            fn(ResponseInterface $response): string => JsonHelper::decode($response->getBody()->getContents())['status'] ?? 'UNKNOWN',
+            fn(ResponseInterface $response): string => $this->parseLockStatus(
+                JsonHelper::decode($response->getBody()->getContents())['status'] ?? null,
+            ),
         );
+    }
+
+    private function parseLockStatus(mixed $status): string
+    {
+        return match (true) {
+            $status === 0 => 'SUCCESS',
+            $status === 1 => 'LOCK_DOES_NOT_EXIST',
+            $status === 2 => 'LOCK_BELONGS_TO_OTHERS',
+            is_string($status) => $status,
+            default => 'UNKNOWN',
+        };
     }
 }

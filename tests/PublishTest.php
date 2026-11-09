@@ -108,30 +108,46 @@ JSON;
         $this->assertSame('https://example.com/message', $event->source);
     }
 
-    public function testPublishBulk(): void
+    public function testPublishBulkReturnsResponseOnSuccess(): void
     {
         $container = $this->getHttpClientStack([
             new \GuzzleHttp\Psr7\Response(204),
         ]);
         $handler = $this->getNewPubSubHandler($container->client);
 
-        $handler->publishBulk('pubsub', 'topic', [
-            ['event' => ['id' => 1], 'contentType' => 'application/json'],
-            ['event' => ['id' => 2]],
+        $response = $handler->publishBulk('pubsub', 'topic', [
+            ['entryId' => 'a', 'event' => ['id' => 1], 'contentType' => 'application/json'],
+            ['entryId' => 'b', 'event' => ['id' => 2]],
         ]);
+
+        $this->assertInstanceOf(\Dapr\Client\BulkPublishResponse::class, $response);
+        $this->assertFalse($response->hasFailedMessages());
+        $this->assertSame([], $response->failedMessages);
 
         $request = $container->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
         $this->assertRequestUri('/v1.0/publish/bulk/pubsub/topic', $request);
         $this->assertRequestBody(
             json_encode([
-                'entries' => [
-                    ['event' => ['id' => 1], 'contentType' => 'application/json', 'metadata' => []],
-                    ['event' => ['id' => 2], 'contentType' => 'application/json', 'metadata' => []],
-                ],
+                ['entryId' => 'a', 'event' => ['id' => 1], 'contentType' => 'application/json', 'metadata' => (object) []],
+                ['entryId' => 'b', 'event' => ['id' => 2], 'contentType' => 'application/json', 'metadata' => (object) []],
             ]),
             $request,
         );
+    }
+
+    public function testPublishBulkGeneratesUniqueEntryIds(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(204),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $handler->publishBulk('pubsub', 'topic', [['id' => 1], ['id' => 2]]);
+
+        $entries = json_decode((string) $container->history[0]['request']->getBody(), true);
+        $this->assertNotSame('', $entries[0]['entryId']);
+        $this->assertNotSame($entries[0]['entryId'], $entries[1]['entryId']);
     }
 
     public function testPublishBulkWithMetadata(): void
@@ -147,6 +163,46 @@ JSON;
 
         $request = $container->history[0]['request'];
         $this->assertRequestQueryString('metadata.source=test', $request);
+    }
+
+    public function testPublishBulkReturnsFailedMessages(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(500, body: json_encode([
+                'failedEntries' => [
+                    ['entryId' => 'msg-1', 'error' => 'Delivery failed'],
+                ],
+                'errorCode' => 'ERR_PUBSUB_PUBLISH_MESSAGE',
+            ])),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $response = $handler->publishBulk('pubsub', 'topic', [
+            ['entryId' => 'msg-1', 'event' => ['id' => 1]],
+            ['entryId' => 'msg-2', 'event' => ['id' => 2]],
+        ]);
+
+        $this->assertTrue($response->hasFailedMessages());
+        $this->assertCount(1, $response->failedMessages);
+        $this->assertInstanceOf(\Dapr\Client\BulkPublishFailedEntry::class, $response->failedMessages[0]);
+        $this->assertSame('msg-1', $response->failedMessages[0]->entryId);
+        $this->assertSame('Delivery failed', $response->failedMessages[0]->error);
+    }
+
+    public function testPublishBulkReturnsAllFailedOnError(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(500, body: json_encode(['error' => 'Internal error'])),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $response = $handler->publishBulk('pubsub', 'topic', [
+            ['entryId' => 'msg-1', 'event' => ['id' => 1]],
+            ['entryId' => 'msg-2', 'event' => ['id' => 2]],
+        ]);
+
+        $this->assertTrue($response->hasFailedMessages());
+        $this->assertCount(2, $response->failedMessages);
     }
 
     public function testParsingBinaryEvent()

@@ -17,6 +17,9 @@ use Psr\Log\NullLogger;
  * - Executing registered workflows/activities
  * - Returning results to the sidecar via unary RPCs
  */
+// @mago-expect lint:cyclomatic-complexity — worker maps the Dapr task protocol and completion actions
+// @mago-expect lint:kan-defect — follows from the required workflow protocol branches
+// @mago-expect lint:too-many-methods — one method per protocol operation and processing phase
 class TaskHubGrpcWorker
 {
     private const int MAX_CONCURRENT_WORK_ITEMS = 10;

@@ -28,7 +28,7 @@ class ReentrancyTokenContext
      *
      * @param array<string> $token Token from Dapr-Reentrancy-Id header
      */
-    public function setToken(array $token): void
+    public function setToken(#[\SensitiveParameter] array $token): void
     {
         $this->token = $token;
     }

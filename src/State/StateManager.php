@@ -29,6 +29,10 @@ class StateManager implements IManageState
     #[\Override]
     public function saveState(string $storeName, StateItem $item): void
     {
+        if ($item->etag === null) {
+            $this->state->saveState($storeName, $item->key, $item->value, $item->consistency, $item->metadata);
+            return;
+        }
         $this->state->trySaveState(
             $storeName,
             $item->key,
@@ -83,7 +87,7 @@ class StateManager implements IManageState
                 "{$prefix}{$key}",
                 $property->getValue($item),
                 $consistency,
-                $keys[$key] !== null ? (string) $keys[$key] : null,
+                isset($keys[$key]) ? (string) $keys[$key] : null,
                 $metadata ?? [],
             );
         }

@@ -1,5 +1,11 @@
 <?php
 
+use Dapr\Client\StateQuery;
+use Dapr\Client\StateQueryFilter;
+use Dapr\Client\StateQueryPagination;
+use Dapr\Client\StateQueryResponse;
+use Dapr\Client\StateQueryResult;
+use Dapr\Client\StateQuerySort;
 use Dapr\Consistency\Consistency;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\IManageState;
@@ -298,9 +304,80 @@ class StateTest extends DaprTests
         $this->assertTrue($result);
     }
 
-    public function testSaveBulkStateReturnsFalseOnNon200(): void
+    public function testGetStateReturnsNullForMissingKey(): void
     {
-        $stack = $this->getHttpClientStack([new Response(201)]);
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewStateHandler($stack->client);
+
+        $this->assertNull($handler->getState('store', 'missing'));
+    }
+
+    public function testDeleteStateThrowsOnError(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(500, body: '{"errorCode":"ERR_STATE_DELETE"}')]);
+        $handler = $this->getNewStateHandler($stack->client);
+
+        $this->expectException(\Dapr\exceptions\DaprException::class);
+        $handler->deleteState('store', 'key');
+    }
+
+    public function testTryDeleteStateSendsEtagAndMetadata(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewStateHandler($stack->client);
+
+        $this->assertTrue($handler->tryDeleteState('store', 'key', '7', metadata: ['partitionKey' => 'p']));
+
+        $request = $stack->history[0]['request'];
+        $this->assertRequestHasHeaders(['If-Match' => '7'], $request);
+        $this->assertRequestQueryString('consistency=eventual&concurrency=first-write&metadata.partitionKey=p', $request);
+    }
+
+    public function testTransactionOmitsEmptyMetadata(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewStateHandler($stack->client);
+
+        $handler->executeStateTransaction('store', [new \Dapr\Client\UpsertTransactionRequest('k', 42)]);
+
+        $this->assertRequestBody(
+            json_encode(['operations' => [['operation' => 'upsert', 'request' => ['key' => 'k', 'value' => 42]]]]),
+            $stack->history[0]['request'],
+        );
+    }
+
+    public function testStateManagerSaveStateWithoutEtag(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
+
+        $stateManager->saveState('store', new StateItem('key', 'value'));
+
+        $this->assertRequestBody(json_encode([['key' => 'key', 'value' => 'value']]), $stack->history[0]['request']);
+    }
+
+    public function testStateStoreAttributeIsInherited(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '[]')]);
+        $state = new class(new StateManager($this->getNewStateHandler($stack->client)), new \Psr\Log\NullLogger()) extends TestState {};
+
+        $state->begin();
+
+        $this->assertRequestUri('/v1.0/state/store/bulk', $stack->history[0]['request']);
+    }
+
+    public function testSaveBulkStateReturnsTrueOn204(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewStateHandler($stack->client);
+        $item = new \Dapr\State\StateItem('key', 'value');
+        $result = $handler->saveBulkState('store', [$item]);
+        $this->assertTrue($result);
+    }
+
+    public function testSaveBulkStateReturnsFalseOnError(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(500)]);
         $handler = $this->getNewStateHandler($stack->client);
         $item = new \Dapr\State\StateItem('key', 'value');
         $result = $handler->saveBulkState('store', [$item]);
@@ -414,7 +491,10 @@ class StateTest extends DaprTests
             'page' => ['limit' => 10],
         ]);
 
+        $this->assertIsArray($result);
+        $this->assertCount(1, $result['results']);
         $this->assertSame('value1', $result['results'][0]['data']);
+        $this->assertSame('next-page', $result['token']);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -468,5 +548,66 @@ class StateTest extends DaprTests
         $this->assertIsArray($state->items);
         $this->assertInstanceOf(\Fixtures\TestObj::class, $state->obj);
         $this->assertSame('baz', $state->obj->foo);
+    }
+
+    public function testStateQueryWithTypedObject(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: json_encode([
+                'results' => [
+                    ['key' => 'item1', 'data' => ['name' => 'test'], 'etag' => 'abc'],
+                ],
+                'token' => 'next-token',
+            ])),
+        ]);
+        $handler = $this->getNewStateHandler($stack->client);
+
+        $query = new StateQuery(
+            filter: new StateQueryFilter(EQ: ['status' => 'active']),
+            sort: [new StateQuerySort(key: 'date', order: 'DESC')],
+            page: new StateQueryPagination(limit: 10),
+        );
+
+        $result = $handler->queryTyped('store', $query);
+
+        $this->assertInstanceOf(StateQueryResponse::class, $result);
+        $this->assertCount(1, $result->results);
+        $this->assertSame('item1', $result->results[0]->key);
+        $this->assertSame(['name' => 'test'], $result->results[0]->data);
+        $this->assertSame('abc', $result->results[0]->etag);
+        $this->assertNull($result->results[0]->error);
+        $this->assertSame('next-token', $result->token);
+    }
+
+    public function testStateQueryJsonSerialization(): void
+    {
+        $query = new StateQuery(
+            filter: new StateQueryFilter(EQ: ['status' => 'active']),
+            sort: [new StateQuerySort(key: 'date', order: 'DESC')],
+            page: new StateQueryPagination(limit: 10, token: 'page-2'),
+        );
+
+        $encoded = json_encode($query);
+        $expected = json_encode([
+            'filter' => ['EQ' => ['status' => 'active']],
+            'sort' => [['key' => 'date', 'order' => 'DESC']],
+            'page' => ['limit' => 10, 'token' => 'page-2'],
+        ]);
+
+        $this->assertJsonStringEqualsJsonString($expected, $encoded);
+    }
+
+    public function testStateQueryFilterSerialization(): void
+    {
+        $filter = new StateQueryFilter(
+            EQ: ['key' => 'value'],
+            IN: ['key' => ['a', 'b']],
+        );
+
+        $encoded = json_encode($filter);
+        $this->assertJsonStringEqualsJsonString(
+            json_encode(['EQ' => ['key' => 'value'], 'IN' => ['key' => ['a', 'b']]]),
+            $encoded,
+        );
     }
 }

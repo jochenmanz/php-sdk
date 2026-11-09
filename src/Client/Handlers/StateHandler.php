@@ -14,6 +14,8 @@ use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
+// @mago-expect lint:cyclomatic-complexity — Dapr state operations form one cohesive building block
+// @mago-expect lint:too-many-methods — expose the complete Dapr state API through this handler
 class StateHandler
 {
     public function __construct(

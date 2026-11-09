@@ -6,6 +6,7 @@ namespace Dapr\Client;
 
 use Psr\Http\Message\StreamInterface;
 
+// @mago-expect lint:cyclomatic-complexity — Server-Sent Events require branching by line and event type
 class SubscribeConfigurationStream
 {
     private bool $stopped = false;
@@ -28,7 +29,6 @@ class SubscribeConfigurationStream
         return $this->stopped || $this->stream->eof();
     }
 
-    // @mago-expect lint:cyclomatic-complexity — SSE event-stream parsing requires the branching
     public function process(): void
     {
         while (!$this->isStopped() && ($line = $this->readLine()) !== null) {

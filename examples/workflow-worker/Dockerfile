@@ -1,4 +1,4 @@
-FROM dunglas/frankenphp:1-php8.3-alpine
+FROM dunglas/frankenphp:1-php8.5-alpine
 
 # Install system dependencies
 RUN apk add --no-cache \

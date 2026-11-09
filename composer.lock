@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "575791390973bf71a12ac0bf20c4f5f9",
+    "content-hash": "2f972142303b546d097d07b4f5ba1931",
     "packages": [
         {
             "name": "google/protobuf",
@@ -5829,7 +5829,7 @@
         "ext-curl": "*",
         "ext-json": "*",
         "ext-mbstring": "*",
-        "php": "^8.4"
+        "php": "^8.5"
     },
     "platform-dev": {
         "ext-xdebug": "*"

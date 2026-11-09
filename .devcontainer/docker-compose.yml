@@ -1,6 +1,6 @@
 services:
   placement:
-    image: daprio/dapr:1.15.0
+    image: daprio/dapr:1.19.0
     command: ["./placement", "-port", "50006"]
 
   redis:
@@ -25,7 +25,7 @@ services:
       - app
 
   daprd:
-    image: daprio/daprd:1.15.0
+    image: daprio/daprd:1.19.0
     command:
       - "./daprd"
       - "-app-id"
@@ -45,6 +45,6 @@ services:
     network_mode: service:app
 
   scheduler:
-    image: daprio/scheduler:1.15.0
-    command: ["./scheduler"]
+    image: daprio/scheduler:1.19.0
+    command: ["./scheduler", "--etcd-data-dir=/var/run/dapr/etcd"]
     user: "0"

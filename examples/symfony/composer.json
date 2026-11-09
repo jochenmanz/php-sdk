@@ -2,7 +2,7 @@
     "name": "dapr/symfony-example",
     "type": "project",
     "require": {
-        "php": "^8.4",
+        "php": "^8.5",
         "symfony/framework-bundle": "^7.2",
         "symfony/runtime": "^7.2",
         "symfony/http-client": "^7.2",

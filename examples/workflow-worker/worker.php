@@ -144,12 +144,4 @@ $logger->info('Workflow worker ready', [
     'registeredActivities' => $runtime->getRegistry()->getActivityNames(),
 ]);
 
-// Start the runtime
-// Note: In a real implementation, this would connect to Dapr via gRPC
-// For this example, we'll just log that we're ready
-$logger->info('Workflow worker started and ready to process workflows');
-
-// Keep the worker running
-while (true) {
-    sleep(1);
-}
+$runtime->start();

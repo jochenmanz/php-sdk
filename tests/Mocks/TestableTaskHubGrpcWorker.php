@@ -39,10 +39,21 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
         return $this->helloCallCount;
     }
 
+    public function convertHistoryEventForTest(\Dapr\Workflow\Proto\HistoryEvent $event): array
+    {
+        return $this->convertHistoryEvent($event);
+    }
+
     #[\Override]
     protected function initializeClient(): void
     {
         // Skip gRPC client initialization in tests
+    }
+
+    #[\Override]
+    protected function retryDelayMs(int $retryCount): int
+    {
+        return 0;
     }
 
     #[\Override]

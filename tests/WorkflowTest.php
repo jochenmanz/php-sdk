@@ -262,4 +262,21 @@ class WorkflowTest extends DaprTests
         $this->expectExceptionMessage('Simulated hello failure #5');
         $worker->start($registry);
     }
+
+    public function testExecutionStartedHistoryPreservesScheduledStartTimestamp(): void
+    {
+        $scheduledStart = new \DateTimeImmutable('2025-06-15T14:30:00+00:00');
+        $timestamp = new \Google\Protobuf\Timestamp();
+        $timestamp->setSeconds($scheduledStart->getTimestamp());
+        $event = (new \Dapr\Workflow\Proto\HistoryEvent())->setExecutionStarted(
+            (new \Dapr\Workflow\Proto\ExecutionStartedEvent())
+                ->setName('ScheduledWorkflow')
+                ->setScheduledStartTimestamp($timestamp),
+        );
+
+        $converted = (new \Dapr\Mocks\TestableTaskHubGrpcWorker())
+            ->convertHistoryEventForTest($event);
+
+        $this->assertEquals($scheduledStart, $converted['scheduledTime']);
+    }
 }

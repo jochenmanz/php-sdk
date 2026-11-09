@@ -18,9 +18,10 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use Dapr\Workflow\Runtime\TaskHubSidecarServiceClient;
-use Dapr\Workflow\Runtime\CreateInstanceRequest;
-use Dapr\Workflow\Runtime\GetInstanceRequest;
+use Dapr\Workflow\Proto\CreateInstanceRequest;
+use Dapr\Workflow\Proto\GetInstanceRequest;
+use Dapr\Workflow\Proto\TaskHubSidecarServiceClient;
+use Dapr\Workflow\Proto\OrchestrationStatus;
 use Google\Protobuf\StringValue;
 
 $daprHost = getenv('DAPR_HOST') ?: 'localhost';
@@ -102,7 +103,7 @@ try {
         $logger->info('Workflow state', [
             'instanceId' => $state->getInstanceId(),
             'name' => $state->getName(),
-            'status' => \Dapr\Workflow\Runtime\OrchestrationStatus::name($state->getOrchestrationStatus()),
+            'status' => OrchestrationStatus::name($state->getWorkflowStatus()),
             'input' => $state->getInputUnwrapped(),
             'output' => $state->getOutputUnwrapped(),
             'customStatus' => $state->getCustomStatusUnwrapped(),

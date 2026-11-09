@@ -20,25 +20,13 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use GuzzleHttp\Client;
-
-$daprHost = getenv('DAPR_HOST') ?: 'localhost';
-$daprHttpPort = getenv('DAPR_HTTP_PORT') ?: '3500';
 $workerPort = getenv('WORKER_PORT') ?: '8080';
 
 $logger = new \Monolog\Logger('workflow-worker');
 $logger->pushHandler(new \Monolog\Handler\StreamHandler('php://stdout', \Monolog\Logger::INFO));
 
 $logger->info('Simple workflow worker starting', [
-    'daprHost' => $daprHost,
-    'daprHttpPort' => $daprHttpPort,
     'workerPort' => $workerPort,
-]);
-
-// Create HTTP client for Dapr communication
-$daprClient = new Client([
-    'base_uri' => "http://{$daprHost}:{$daprHttpPort}",
-    'timeout' => 30,
 ]);
 
 // Simple workflow registry

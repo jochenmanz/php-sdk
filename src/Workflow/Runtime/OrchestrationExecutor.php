@@ -22,29 +22,32 @@ namespace Dapr\Workflow\Runtime;
 // @mago-expect lint:too-many-properties — stateful replay engine
 class OrchestrationExecutor
 {
-    /** @var array<int, Task> Pending tasks (keyed by task ID) */
-    private array $pendingTasks = [];
+    /** @var array<int, true> Sequence IDs already recorded in history as scheduled */
+    private array $scheduledIds = [];
 
-    /** @var array<int, array{type: string, taskId: int, name?: string, input?: mixed, fireAt?: string}> Pending actions keyed by task ID */
-    private array $pendingActions = [];
-
-    /** @var array<string, Task> Pending events (keyed by event name) */
-    private array $pendingEvents = [];
-
-    /** @var array<int, mixed> Completed task results (keyed by task ID) */
+    /** @var array<int, array{value: mixed, time: ?\DateTimeImmutable, replay: bool, order: int}> */
     private array $completedTaskResults = [];
 
-    /** @var array<int, array{errorType: string, errorMessage: string}> Completed task failures (keyed by task ID) */
+    /** @var array<int, array{errorType: string, errorMessage: string, time: ?\DateTimeImmutable, replay: bool, order: int}> */
     private array $completedTaskFailures = [];
 
-    /** @var array<string, mixed> Completed event results (keyed by event name) */
-    private array $completedEventResults = [];
+    /** @var array<string, list<array{value: mixed, time: ?\DateTimeImmutable, replay: bool, order: int}>> FIFO per event name */
+    private array $receivedEvents = [];
+
+    /** @var array<int, array{type: string, taskId: int, ...}> */
+    private array $pendingActions = [];
+
+    /** @var list<array> Events received while suspended, applied on resume */
+    private array $suspendedEvents = [];
 
     private mixed $customStatus = null;
     private bool $isReplaying = false;
+    private bool $isSuspended = false;
+    private null|array $terminatedWith = null;
     private int $nextTaskId = 1;
-    private null|\DateTimeImmutable $scheduledTime = null;
+    private int $nextHistoryOrder = 0;
     private null|\DateTimeImmutable $currentDateTime = null;
+    private null|\DateTimeImmutable $turnTime = null;
 
     public function __construct(
         private readonly string $instanceId,
@@ -57,7 +60,6 @@ class OrchestrationExecutor
      * @param mixed    $input        Workflow input
      * @param array    $pastEvents   History events to replay
      * @param array    $newEvents    New events to process
-     * @return OrchestrationResult Execution result
      */
     public function execute(
         callable $orchestrator,
@@ -65,170 +67,211 @@ class OrchestrationExecutor
         array $pastEvents = [],
         array $newEvents = [],
     ): OrchestrationResult {
-        // Extract scheduled time from history for deterministic time tracking.
-        $this->scheduledTime = $this->extractScheduledTime($pastEvents, $newEvents);
-        $this->currentDateTime = $this->scheduledTime ?? new \DateTimeImmutable('now');
+        $this->reset();
+        $this->currentDateTime = $this->extractStartTime($pastEvents, $newEvents);
 
-        // Phase 1: Replay past events to rebuild completed task state
-        $this->isReplaying = true;
         foreach ($pastEvents as $event) {
-            $this->replayEvent($event);
+            $this->applyEvent($event, replay: true);
         }
-        $this->isReplaying = false;
-
-        // Phase 2: Process new events to update completed task state
         foreach ($newEvents as $event) {
-            $this->replayEvent($event);
+            $this->applyEvent($event, replay: false);
         }
 
-        // Phase 3: Re-execute the orchestrator with all known completed state.
-        // Reset task counter so the generator produces deterministic task IDs.
-        $this->nextTaskId = 1;
-        $this->pendingTasks = [];
-        $this->pendingEvents = [];
-        $this->pendingActions = [];
+        if ($this->terminatedWith !== null) {
+            return new OrchestrationResult(actions: [0 => [
+                'type' => 'completeOrchestration',
+                'status' => 'terminated',
+                'result' => $this->terminatedWith['output'],
+            ]]);
+        }
 
-        // Mark as replaying if we have past events (orchestrator is being re-executed)
-        $this->isReplaying = count($pastEvents) > 0;
-
+        $this->isReplaying = $pastEvents !== [];
         $context = new WorkflowContext($this->instanceId, $this);
-        $generatorCompleted = $this->executeOrchestrator($context, $orchestrator, $input);
-
-        // Clear replaying flag after orchestrator execution
+        [$completed, $output] = $this->run($orchestrator, $context, $input);
         $this->isReplaying = false;
 
-        // If the generator finished with no pending actions, the orchestrator completed.
-        if ($generatorCompleted && $this->pendingActions === []) {
-            $this->pendingActions[0] = [
+        if ($completed) {
+            $id = $this->nextTaskId++;
+            $this->pendingActions[$id] = [
                 'type' => 'completeOrchestration',
+                'taskId' => $id,
                 'status' => 'completed',
-                'result' => null,
+                'result' => $output,
             ];
         }
 
         return new OrchestrationResult(
-            actions: $this->pendingActions,
+            actions: $this->isSuspended ? [] : $this->pendingActions,
             customStatus: $this->customStatus,
         );
     }
 
-    /**
-     * Replay a history event to rebuild state without executing the orchestrator.
-     */
-    private function replayEvent(array $event): void
+    private function reset(): void
     {
-        $eventType = $event['type'] ?? '';
+        $this->scheduledIds = [];
+        $this->completedTaskResults = [];
+        $this->completedTaskFailures = [];
+        $this->receivedEvents = [];
+        $this->pendingActions = [];
+        $this->suspendedEvents = [];
+        $this->isSuspended = false;
+        $this->terminatedWith = null;
+        $this->nextTaskId = 1;
+        $this->nextHistoryOrder = 0;
+        $this->turnTime = null;
+    }
 
-        switch ($eventType) {
-            case 'executionStarted':
-                if (isset($event['scheduledTime'])) {
-                    try {
-                        $this->currentDateTime = new \DateTimeImmutable($event['scheduledTime']);
-                    } catch (\Throwable) {
-                        // @mago-expect lint:no-empty-catch-clause — malformed scheduledTime falls back to current time
-                    }
-                }
-                break;
+    /**
+     * Fold one history event into the replay state.
+     */
+    private function applyEvent(array $event, bool $replay): void
+    {
+        $type = $event['type'] ?? '';
+        $timestamp = $event['timestamp'] ?? null;
 
+        if ($type === 'workflowStarted' && $timestamp instanceof \DateTimeImmutable) {
+            $this->turnTime = $timestamp;
+            return;
+        }
+
+        if ($this->isSuspended && !in_array($type, ['executionResumed', 'executionTerminated'], true)) {
+            $this->suspendedEvents[] = [$event, $replay];
+            return;
+        }
+
+        $order = $this->nextHistoryOrder++;
+        $time = $this->turnTime ?? ($timestamp instanceof \DateTimeImmutable ? $timestamp : null);
+
+        switch ($type) {
             case 'taskScheduled':
-                $taskId = $event['taskId'];
-                $this->completedTaskResults[$taskId] = null;
+            case 'timerCreated':
+            case 'childWorkflowInstanceCreated':
+                $this->scheduledIds[$event['taskId']] = true;
                 break;
 
             case 'taskCompleted':
-                $taskId = $event['taskId'];
-                $this->completedTaskResults[$taskId] = $event['result'];
-                $this->nextTaskId = max($this->nextTaskId, $taskId + 1);
+            case 'timerFired':
+            case 'childWorkflowInstanceCompleted':
+                $this->completedTaskResults[$event['taskId']] = [
+                    'value' => $event['result'] ?? null,
+                    'time' => $time,
+                    'replay' => $replay,
+                    'order' => $order,
+                ];
                 break;
 
             case 'taskFailed':
-                $taskId = $event['taskId'];
+            case 'childWorkflowInstanceFailed':
                 $failureDetails = $event['failureDetails'] ?? [];
-                $this->completedTaskFailures[$taskId] = [
+                $this->completedTaskFailures[$event['taskId']] = [
                     'errorType' => $failureDetails['errorType'] ?? 'ActivityFailed',
                     'errorMessage' => $failureDetails['errorMessage'] ?? 'Activity failed',
+                    'time' => $time,
+                    'replay' => $replay,
+                    'order' => $order,
                 ];
-                $this->nextTaskId = max($this->nextTaskId, $taskId + 1);
-                break;
-
-            case 'timerCreated':
-                $taskId = $event['taskId'];
-                $this->completedTaskResults[$taskId] = null;
-                $this->nextTaskId = max($this->nextTaskId, $taskId + 1);
-                break;
-
-            case 'timerFired':
-                $taskId = $event['taskId'];
-                $this->completedTaskResults[$taskId] = null;
-                $this->nextTaskId = max($this->nextTaskId, $taskId + 1);
                 break;
 
             case 'eventRaised':
-                $eventName = $event['eventName'];
-                $this->completedEventResults[$eventName] = $event['data'] ?? null;
+                $this->receivedEvents[$event['eventName']][] = [
+                    'value' => $event['data'] ?? null,
+                    'time' => $time,
+                    'replay' => $replay,
+                    'order' => $order,
+                ];
                 break;
 
-            case 'executionCompleted':
-            case 'executionTerminated':
             case 'executionSuspended':
+                $this->isSuspended = true;
+                break;
+
             case 'executionResumed':
+                $this->isSuspended = false;
+                $buffered = $this->suspendedEvents;
+                $this->suspendedEvents = [];
+                foreach ($buffered as [$bufferedEvent, $bufferedReplay]) {
+                    $this->applyEvent($bufferedEvent, $bufferedReplay);
+                }
+                break;
+
+            case 'executionTerminated':
+                $this->terminatedWith = ['output' => $event['output'] ?? null];
                 break;
         }
     }
 
     /**
-     * Execute the orchestrator generator, resolving completed tasks inline.
-     *
-     * @return bool True if the generator completed (no more pending tasks)
+     * @return array{0: bool, 1: mixed} [completed, output]
      */
-    private function executeOrchestrator(WorkflowContext $context, callable $orchestrator, mixed $input): bool
+    private function run(callable $orchestrator, WorkflowContext $context, mixed $input): array
     {
         $generator = $orchestrator($context, $input);
 
         if (!$generator instanceof \Generator) {
-            return true;
+            return [true, $generator];
         }
 
-        return $this->drainGenerator($generator);
-    }
-
-    /**
-     * Advance a generator, resolving completed tasks and stopping at pending ones.
-     *
-     * @return bool True if the generator completed (no more pending tasks)
-     */
-    private function drainGenerator(\Generator $generator): bool
-    {
-        foreach ($generator as $key => $task) {
+        // send()/throw() advance the generator themselves, so foreach would skip yields
+        while ($generator->valid()) {
+            $task = $generator->current();
             if (!$task instanceof Task) {
-                continue;
+                throw new \LogicException('Orchestrators must only yield tasks returned by the WorkflowContext.');
             }
 
-            $taskId = $task->taskId;
+            if ($task->type === 'event') {
+                $events = $this->receivedEvents[$task->name] ?? [];
+                $received = $events[0] ?? null;
+                $timeout = $task->taskId >= 0
+                    ? ($this->completedTaskResults[$task->taskId] ?? null)
+                    : null;
 
-            // Check if this task was completed during replay
-            if (isset($this->completedTaskFailures[$taskId])) {
-                $failure = $this->completedTaskFailures[$taskId];
+                if ($received !== null && ($timeout === null || $received['order'] < $timeout['order'])) {
+                    array_shift($this->receivedEvents[$task->name]);
+                    $this->advanceClock($received);
+                    $generator->send($received['value']);
+                    continue;
+                }
+
+                if ($timeout !== null) {
+                    $this->advanceClock($timeout);
+                    $generator->throw(new ExternalEventTimeoutException($task->name));
+                    continue;
+                }
+
+                return [false, null];
+            }
+
+            if (isset($this->completedTaskFailures[$task->taskId])) {
+                $failure = $this->completedTaskFailures[$task->taskId];
+                $this->advanceClock($failure);
                 $generator->throw(new \RuntimeException($failure['errorType'] . ': ' . $failure['errorMessage']));
                 continue;
             }
 
-            if (array_key_exists($taskId, $this->completedTaskResults)) {
-                $generator->send($this->completedTaskResults[$taskId]);
+            if (isset($this->completedTaskResults[$task->taskId])) {
+                $completed = $this->completedTaskResults[$task->taskId];
+                $this->advanceClock($completed);
+                $generator->send($completed['value']);
                 continue;
             }
 
-            // Check if this task was completed via an event
-            if ($task->type === 'event' && isset($this->completedEventResults[$task->name])) {
-                $generator->send($this->completedEventResults[$task->name]);
-                continue;
-            }
-
-            // Task is still pending - stop execution
-            return false;
+            return [false, null];
         }
 
-        return true;
+        return [true, $generator->getReturn()];
+    }
+
+    /**
+     * Resume orchestrator time and replay flag at the turn the completion was delivered.
+     *
+     * @param array{time: ?\DateTimeImmutable, replay: bool} $completion
+     */
+    private function advanceClock(array $completion): void
+    {
+        if ($completion['time'] !== null) {
+            $this->currentDateTime = $completion['time'];
+        }
+        $this->isReplaying = $completion['replay'];
     }
 
     /**
@@ -238,16 +281,7 @@ class OrchestrationExecutor
     {
         $taskId = $this->nextTaskId++;
 
-        $task = new Task(
-            taskId: $taskId,
-            type: 'activity',
-            name: $name,
-        );
-
-        $this->pendingTasks[$taskId] = $task;
-
-        // Only add to pending actions if this task is not already completed
-        if (!isset($this->completedTaskResults[$taskId]) && !isset($this->completedTaskFailures[$taskId])) {
+        if (!isset($this->scheduledIds[$taskId])) {
             $this->pendingActions[$taskId] = [
                 'type' => 'scheduleTask',
                 'taskId' => $taskId,
@@ -256,7 +290,30 @@ class OrchestrationExecutor
             ];
         }
 
-        return $task;
+        return new Task(taskId: $taskId, type: 'activity', name: $name);
+    }
+
+    public function scheduleChildWorkflow(
+        string $name,
+        mixed $input,
+        ?string $instanceId = null,
+        ?string $version = null,
+    ): Task {
+        $taskId = $this->nextTaskId++;
+
+        if (!array_key_exists($taskId, $this->scheduledIds)) {
+            $instanceId ??= 'child-' . substr(hash('sha256', "{$this->instanceId}-{$taskId}"), 0, 32);
+            $this->pendingActions[$taskId] = [
+                'type' => 'createChildWorkflow',
+                'taskId' => $taskId,
+                'instanceId' => $instanceId,
+                'name' => $name,
+                'input' => $input,
+                'version' => $version,
+            ];
+        }
+
+        return new Task(taskId: $taskId, type: 'childWorkflow', name: $name);
     }
 
     /**
@@ -265,114 +322,109 @@ class OrchestrationExecutor
     public function createTimer(int $seconds): Task
     {
         $taskId = $this->nextTaskId++;
-        $fireAt = $this->currentDateTime->modify('+' . $seconds . ' seconds')->format('c');
 
-        $task = new Task(
-            taskId: $taskId,
-            type: 'timer',
-            name: 'timer',
-        );
-
-        $this->pendingTasks[$taskId] = $task;
-
-        // Only add to pending actions if this timer is not already completed
-        if (!isset($this->completedTaskResults[$taskId]) && !isset($this->completedTaskFailures[$taskId])) {
+        if (!isset($this->scheduledIds[$taskId])) {
             $this->pendingActions[$taskId] = [
                 'type' => 'createTimer',
                 'taskId' => $taskId,
-                'fireAt' => $fireAt,
+                'fireAt' => $this->getCurrentDateTime()->modify("+{$seconds} seconds")->format(DATE_RFC3339_EXTENDED),
             ];
         }
 
-        return $task;
+        return new Task(taskId: $taskId, type: 'timer', name: 'timer');
     }
 
     /**
-     * Wait for an external event.
+     * Wait for an external event, optionally scheduling a timer to bound the wait.
      */
-    public function waitForEvent(string $eventName): Task
+    public function waitForEvent(string $eventName, ?int $timeoutSeconds = null): Task
     {
-        $task = new Task(
-            taskId: $this->nextTaskId++,
-            type: 'event',
-            name: $eventName,
-        );
+        if ($timeoutSeconds === null) {
+            return new Task(taskId: -1, type: 'event', name: $eventName);
+        }
+        if ($timeoutSeconds < 0) {
+            throw new \InvalidArgumentException('Event timeout must be a non-negative number of seconds.');
+        }
 
-        $this->pendingEvents[$eventName] = $task;
+        $taskId = $this->nextTaskId;
+        if (($this->receivedEvents[$eventName] ?? []) !== []
+            && !array_key_exists($taskId, $this->scheduledIds)) {
+            return new Task(taskId: -1, type: 'event', name: $eventName);
+        }
 
-        return $task;
+        $this->nextTaskId++;
+        if (!array_key_exists($taskId, $this->scheduledIds) && ($this->receivedEvents[$eventName] ?? []) === []) {
+            $this->pendingActions[$taskId] = [
+                'type' => 'createEventTimeout',
+                'taskId' => $taskId,
+                'eventName' => $eventName,
+                'fireAt' => $this->getCurrentDateTime()
+                    ->modify("+{$timeoutSeconds} seconds")
+                    ->format(DATE_RFC3339_EXTENDED),
+            ];
+        }
+
+        return new Task(taskId: $taskId, type: 'event', name: $eventName);
     }
 
-    /**
-     * Set the custom status.
-     */
     public function setCustomStatus(mixed $status): void
     {
         $this->customStatus = $status;
     }
 
-    /**
-     * Get the custom status.
-     */
     public function getCustomStatus(): mixed
     {
         return $this->customStatus;
     }
 
-    /**
-     * Check if the executor is replaying.
-     */
     public function isReplaying(): bool
     {
         return $this->isReplaying;
     }
 
     /**
-     * Get the current deterministic datetime for the orchestrator.
-     *
-     * Returns the scheduled time of the workflow start event during replay,
-     * or the current time during initial execution. This is deterministic
-     * across replays because the sidecar provides the same scheduled time.
+     * Deterministic orchestrator time: the time of the turn in which the latest
+     * resumed task completed, or the workflow start time before any task.
      */
     public function getCurrentDateTime(): \DateTimeImmutable
     {
-        return $this->currentDateTime ?? new \DateTimeImmutable('now');
+        return $this->currentDateTime ??= new \DateTimeImmutable('now');
     }
 
     /**
-     * Generate a deterministic random ID based on instance and task IDs.
-     *
-     * @param string $purpose A label for the random ID (e.g., 'correlation')
+     * Generate a deterministic random ID based on instance ID and sequence position.
      */
     public function getRandomId(string $purpose = ''): string
     {
         return hash('sha256', $this->instanceId . '-' . $purpose . '-' . $this->nextTaskId);
     }
 
-    /**
-     * Extract the scheduled time from execution history events.
-     */
-    private function extractScheduledTime(array $pastEvents, array $newEvents): null|\DateTimeImmutable
+    private function extractStartTime(array $pastEvents, array $newEvents): null|\DateTimeImmutable
     {
-        foreach (array_merge($pastEvents, $newEvents) as $event) {
-            if (($event['type'] ?? '') === 'executionStarted' && isset($event['scheduledTime'])) {
-                $time = $event['scheduledTime'];
-                if ($time instanceof \DateTimeImmutable) {
-                    return $time;
-                }
-                try {
-                    return new \DateTimeImmutable($time);
-                } catch (\Throwable) {
-                    // @mago-expect lint:no-empty-catch-clause — malformed time string falls through
-                }
+        $events = array_merge($pastEvents, $newEvents);
+        foreach ($events as $event) {
+            if (($event['type'] ?? '') !== 'executionStarted' || ($event['scheduledTime'] ?? null) === null) {
+                continue;
+            }
+            $time = $event['scheduledTime'];
+            if ($time instanceof \DateTimeImmutable) {
+                return $time;
+            }
+            try {
+                return new \DateTimeImmutable($time);
+            } catch (\Throwable) {
+                // @mago-expect lint:no-empty-catch-clause — malformed time string falls through
+            }
+        }
+        foreach ($events as $event) {
+            if (($event['type'] ?? '') === 'workflowStarted' && ($event['timestamp'] ?? null) instanceof \DateTimeImmutable) {
+                return $event['timestamp'];
             }
         }
         return null;
     }
 
     /**
-     * Get pending actions.
-     *
      * @return array<int, array{type: string, taskId: int, ...}>
      */
     public function getPendingActions(): array
@@ -380,9 +432,6 @@ class OrchestrationExecutor
         return $this->pendingActions;
     }
 
-    /**
-     * Clear pending actions after they've been sent to the sidecar.
-     */
     public function clearPendingActions(): void
     {
         $this->pendingActions = [];

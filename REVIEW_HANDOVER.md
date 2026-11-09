@@ -144,10 +144,10 @@ This branch delivers a comprehensive modernization of the Dapr PHP SDK, introduc
 
 ### Workflow Runtime
 
-4. **No Event Timeout Support**
-   - Sidecar protocol does not natively support event timeouts
-   - Timers must race events (implemented as pattern, not native)
-   - **Reviewer note**: Future Dapr versions may add native timeout support
+4. **External Event Timeouts**
+   - Dapr's workflow protocol supports timeout timers through `TimerOriginExternalEvent`
+   - `WorkflowContext::waitForExternalEvent()` accepts an optional timeout in seconds
+   - The timeout is delivered as `ExternalEventTimeoutException`; the orchestrator can catch it
 
 5. **`OrchestrationExecutor` Single-Task-Id Per Timer/Activity**
    - Location: `src/lib/Workflow/Runtime/OrchestrationExecutor.php:235-286`

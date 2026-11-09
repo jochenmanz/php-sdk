@@ -22,6 +22,7 @@ namespace Dapr\Workflow\Runtime;
  * - Use getRandomId() instead of random_int(), uniqid(), or rand()
  * - Never call non-deterministic PHP functions directly in orchestrator code
  */
+// @mago-expect lint:too-many-methods — workflow authoring APIs are exposed through this context
 class WorkflowContext
 {
     public function __construct(
@@ -89,6 +90,20 @@ class WorkflowContext
     }
 
     /**
+     * Call a child workflow and wait for its result.
+     *
+     * The child instance ID is generated deterministically when omitted.
+     */
+    public function callChildWorkflow(
+        string $name,
+        mixed $input = null,
+        ?string $instanceId = null,
+        ?string $version = null,
+    ): mixed {
+        return $this->executor->scheduleChildWorkflow($name, $input, $instanceId, $version);
+    }
+
+    /**
      * Create a timer that fires after the specified delay.
      *
      * @param int $seconds Number of seconds to wait
@@ -102,11 +117,15 @@ class WorkflowContext
      * Wait for an external event.
      *
      * @param string $eventName Event name to wait for
+     * @param int|null $timeoutSeconds Optional timeout in seconds. A timeout throws
+     *                                  ExternalEventTimeoutException into the orchestrator.
      * @return mixed Event data
+     * @throws ExternalEventTimeoutException When the timeout expires before the event is raised.
+     * @throws \InvalidArgumentException When the timeout is negative.
      */
-    public function waitForExternalEvent(string $eventName): mixed
+    public function waitForExternalEvent(string $eventName, ?int $timeoutSeconds = null): mixed
     {
-        return $this->executor->waitForEvent($eventName);
+        return $this->executor->waitForEvent($eventName, $timeoutSeconds);
     }
 
     /**

@@ -2,23 +2,17 @@ FROM php:8.5-cli
 
 WORKDIR /app
 
-# Install required extensions
-RUN apt-get update && apt-get install -y \
-    git \
-    unzip \
-    && docker-php-ext-install pdo pdo_mysql \
-    && rm -rf /var/lib/apt/lists/*
+COPY --from=mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
+RUN apt-get update && apt-get install -y git unzip && rm -rf /var/lib/apt/lists/*
+RUN install-php-extensions curl mbstring
 
 # Install Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
-# Copy composer files
 COPY composer.json composer.lock ./
+COPY src ./src
+COPY examples ./examples
 
-# Install dependencies
-RUN composer install --no-dev --optimize-autoloader
+RUN composer install --no-dev --optimize-autoloader --no-interaction
 
-# Copy application code
-COPY . .
-
-CMD ["php", "index.php"]
+CMD ["php", "examples/pubsub/publisher.php"]

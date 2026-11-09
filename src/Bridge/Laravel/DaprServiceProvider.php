@@ -141,10 +141,9 @@ class DaprServiceProvider extends ServiceProvider
             default: $app['config']->get('dapr.pubsub.default', 'pubsub'),
             subscriptions: array_map(
                 fn(array $sub): Subscription => new Subscription(
-                    pubsubName: $sub['pubsub_name'],
+                    pubsubname: $sub['pubsub_name'],
                     topic: $sub['topic'],
-                    route: $sub['route'] ?? null,
-                    metadata: $sub['metadata'] ?? [],
+                    route: $sub['route'] ?? $sub['topic'],
                 ),
                 $app['config']->get('dapr.subscriptions', []),
             ),

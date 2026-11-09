@@ -1,40 +1,51 @@
-version: '3'
-
 services:
+  redis:
+    image: redis:7-alpine
+
   publisher:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: examples/pubsub/Dockerfile
+    command: ["php", "examples/pubsub/publisher.php"]
     environment:
       - DAPR_HTTP_PORT=3500
       - DAPR_GRPC_PORT=50001
     depends_on:
-      - dapr-sidecar-publisher
-    volumes:
-      - ./components:/components
+      subscriber:
+        condition: service_healthy
 
   subscriber:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: examples/pubsub/Dockerfile
+    command: ["php", "-S", "0.0.0.0:5002", "examples/pubsub/subscriber.php"]
     environment:
       - DAPR_HTTP_PORT=3501
       - DAPR_GRPC_PORT=50002
     ports:
       - "5002:5002"
-    depends_on:
-      - dapr-sidecar-subscriber
-    volumes:
-      - ./components:/components
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://localhost:5002/dapr/subscribe') === false ? 1 : 0);"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
 
   dapr-sidecar-publisher:
     image: daprio/daprd:latest
     command: ["./daprd", "--app-id=publisher", "--dapr-http-port=3500", "--dapr-grpc-port=50001", "--components-path=/components"]
     volumes:
       - ./components:/components
+    network_mode: service:publisher
+    depends_on:
+      - publisher
+      - redis
 
   dapr-sidecar-subscriber:
     image: daprio/daprd:latest
     command: ["./daprd", "--app-id=subscriber", "--app-port=5002", "--dapr-http-port=3501", "--dapr-grpc-port=50002", "--components-path=/components"]
     volumes:
       - ./components:/components
+    network_mode: service:subscriber
+    depends_on:
+      - subscriber
+      - redis

@@ -98,7 +98,7 @@ class SimpleActor extends Actor
     }
 }
 
-#[StateStore('store', Consistency::StrongLastWrite->value)]
+#[StateStore('statestore', Consistency::StrongLastWrite->value)]
 class TState extends TransactionalState
 {
     public string $with_initial = 'initial';
@@ -167,12 +167,12 @@ $app->get('/test/state', function (\Dapr\State\StateManager $stateManager): arra
     $tests = [];
     $key = 'test-key-' . uniqid('', true);
 
-    $stateManager->saveState('store', new StateItem($key, 'hello'));
-    $item = $stateManager->getState('store', $key);
+    $stateManager->saveState('statestore', new StateItem($key, 'hello'));
+    $item = $stateManager->getState('statestore', $key);
     $tests[] = assert_test('save/get', $item->value === 'hello', "Expected 'hello', got '{$item->value}'");
 
-    $stateManager->deleteKeys('store', [$key]);
-    $item = $stateManager->getState('store', $key);
+    $stateManager->deleteKeys('statestore', [$key]);
+    $item = $stateManager->getState('statestore', $key);
     $tests[] = assert_test('delete', $item->value === null, 'State not deleted');
 
     $allPassed = !in_array(false, array_column($tests, 'passed'), true);
@@ -184,12 +184,12 @@ $app->get('/test/state/concurrency', function (\Dapr\Client\Handlers\StateHandle
     $tests = [];
     $key = 'concurrency-test-' . uniqid('', true);
 
-    $stateHandler->saveState('store', $key, 'first', Consistency::StrongFirstWrite);
-    $item = $stateHandler->getState('store', $key);
+    $stateHandler->saveState('statestore', $key, 'first', Consistency::StrongFirstWrite);
+    $item = $stateHandler->getState('statestore', $key);
     $tests[] = assert_test('firstWrite', $item === 'first', "Expected 'first', got '{$item}'");
 
-    $stateHandler->saveState('store', $key, 'last', Consistency::StrongLastWrite);
-    $item = $stateHandler->getState('store', $key);
+    $stateHandler->saveState('statestore', $key, 'last', Consistency::StrongLastWrite);
+    $item = $stateHandler->getState('statestore', $key);
     $tests[] = assert_test('lastWrite', $item === 'last', "Expected 'last', got '{$item}'");
 
     $allPassed = !in_array(false, array_column($tests, 'passed'), true);

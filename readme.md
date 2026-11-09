@@ -19,6 +19,15 @@ your code to use the new client.
 There shouldn't be many changes to your code to upgrade to 1.2+ from a prior version. Namely, there are some
 deprecations:
 
+### State manager method and parameter names (current API)
+
+The state-management API now uses camelCase method and parameter names. Calls using
+`save_state`, `get_state`, `delete_keys`, `save_object`, or `load_object` must be
+updated to `saveState`, `getState`, `deleteKeys`, `saveObject`, or `loadObject`.
+Named arguments such as `store_name:` must likewise be changed to `storeName:`.
+Custom implementations of `IManageState` must update their method declarations
+to the current interface. This is a source-compatibility break.
+
 ## Deprecations
 
 The following have been deprecated and will be removed in 1.4+.
@@ -50,7 +59,9 @@ behavior can be utilized with `\Dapr\State\TransactionalStateOld`.
 # Creating a Dapr Client
 
 ```php
-$client = \Dapr\Client\DaprClient::clientBuilder()->build();
+$builder = new \DI\ContainerBuilder();
+$builder->addDefinitions('vendor/dapr/php-sdk/examples/config.php');
+$client = $builder->build()->get(\Dapr\Client\DaprClient::class);
 ```
 
 ## Sidecar Shutdown Lifecycle
@@ -84,10 +95,10 @@ You can access secrets easily:
 <?php
 
 // retrieve a single secret
-$client->getSecret(storeName: 'kubernetes', key: 'test');
+$client->secret->getSecret(storeName: 'kubernetes', key: 'test');
 
 // retrieve all secrets
-$client->getBulkSecret(storeName: 'kubernetes');
+$client->secret->getBulkSecret(storeName: 'kubernetes');
 ```
 
 # Accessing State
@@ -97,8 +108,8 @@ There are several ways to access state. You can access state directly via the cl
 ## Accessing State Directly
 
 ```php
-['value' => $value, 'etag' => $etag] = $client->getStateAndEtag(storeName: 'statestore', key: 'key', asType: SomeClass::class, consistency: \Dapr\Consistency\EventualLastWrite::instance());
-$value = $client->getState(storeName: 'statestore', key: 'key', asType: 'string',consistency: \Dapr\Consistency\StrongFirstWrite::instance())
+['value' => $value, 'etag' => $etag] = $client->state->getStateAndEtag(storeName: 'statestore', key: 'key', asType: SomeClass::class, consistency: \Dapr\Consistency\EventualLastWrite::instance());
+$value = $client->state->getState(storeName: 'statestore', key: 'key', asType: 'string', consistency: \Dapr\Consistency\StrongFirstWrite::instance())
 ```
 
 ## Abstract via Object
@@ -142,11 +153,11 @@ $app->post('/my-state/{key}', function (
     string $key, 
     #[\Dapr\Attributes\FromBody] string $body, 
     \Dapr\State\StateManager $stateManager) {
-        $stateManager->saveState(store_name: 'store', item: new \Dapr\State\StateItem(key: $key, value: $body));
+        $stateManager->saveState(storeName: 'store', item: new \Dapr\State\StateItem(key: $key, value: $body));
         $stateManager->saveObject(new MyState);
 });
 $app->get('/my-state/{key}', function(string $key, \Dapr\State\StateManager $stateManager) {
-    return $stateManager->getState(store_name: 'store', key: $key);
+    return $stateManager->getState(storeName: 'store', key: $key);
 });
 $app->start();
 ```
@@ -343,10 +354,10 @@ $app->start();
 ## Using the new client
 
 ```php
-$client = \Dapr\Client\DaprClient::clientBuilder()
-    ->withDeserializationConfig($configuration)
-    ->withSerializationConfig($configuration)
-    ->build()
+$builder = new \DI\ContainerBuilder();
+$builder->addDefinitions('vendor/dapr/php-sdk/examples/config.php');
+$container = $builder->build();
+$client = $container->get(\Dapr\Client\DaprClient::class);
 ```
 
 # Development

@@ -9,6 +9,7 @@ use Dapr\Client\StateQueryResponse;
 use Dapr\Client\StateQueryResult;
 use Dapr\Consistency\Consistency;
 use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Hydrator;
 use Dapr\State\StateItem;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -71,13 +72,17 @@ class StateHandler
             $this->httpClient->getAsync("/v1.0/state/{$storeName}/{$key}", [
                 'query' => $options,
             ]),
-            fn(ResponseInterface $response): array => [
+            function (ResponseInterface $response) use ($asType): array {
                 // Dapr answers a missing key with 204 and an empty body
-                'value' => $response->getStatusCode() === 204
+                $value = $response->getStatusCode() === 204
                     ? null
-                    : JsonHelper::decode($response->getBody()->getContents()),
-                'etag' => $response->getHeader('Etag')[0] ?? '',
-            ],
+                    : JsonHelper::decode($response->getBody()->getContents());
+                if ($asType !== 'array' && is_array($value)) {
+                    $value = Hydrator::hydrateFromArray($asType, $value);
+                }
+
+                return ['value' => $value, 'etag' => $response->getHeader('Etag')[0] ?? ''];
+            },
         );
     }
 
@@ -305,6 +310,7 @@ class StateHandler
                     $result['key'] => [
                         'value' => $result['data'] ?? null,
                         'etag' => $result['etag'] ?? null,
+                        'found' => array_key_exists('data', $result),
                     ],
                 ],
                 JsonHelper::decode($response->getBody()->getContents()),

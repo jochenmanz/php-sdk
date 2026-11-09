@@ -113,14 +113,14 @@ class DaprCachePoolTest extends TestCase
         $this->pool->commit();
     }
 
-    public function testClearEmptiesDeferred(): void
+    public function testClearReportsFailureWhenPersistedEntriesCannotBeEnumerated(): void
     {
         $item = new DaprCacheItem('k');
         $item->set('v');
         $this->pool->saveDeferred($item);
-        $this->pool->clear();
 
         $this->state->expects($this->never())->method('saveState');
+        self::assertFalse($this->pool->clear());
         $this->pool->commit();
     }
 

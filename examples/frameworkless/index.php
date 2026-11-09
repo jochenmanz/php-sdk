@@ -41,7 +41,11 @@ error_reporting($errorLevel);
 // @mago-expect lint:no-ini-set
 ini_set('display_errors', '0');
 set_error_handler(
-    function (int $errNo, string $errStr, string $errFile, int $errLine) use ($container): never {
+    function (int $errNo, string $errStr, string $errFile, int $errLine) use ($container): false {
+        if (!(error_reporting() & $errNo)) {
+            return false;
+        }
+
         $emitter = $container->get(\Dapr\Examples\SapiEmitter::class);
         $psr17 = $container->get(\GuzzleHttp\Psr7\HttpFactory::class);
         $middleware = $container->get(\Dapr\Middleware\HttpMiddlewareConfiguration::class);

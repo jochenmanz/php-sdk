@@ -11,6 +11,7 @@ class TypedTestState extends TransactionalState
 {
     public int $count = 0;
     public bool $flag = false;
+    public ?string $optional = 'old';
     public array $items = [];
     public ?TestObj $obj = null;
 }

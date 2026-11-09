@@ -7,6 +7,19 @@ $builder->addDefinitions(__DIR__ . '/../config.php');
 $container = $builder->build();
 $handler = $container->get(\Dapr\Client\Handlers\PubSubHandler::class);
 
+$http = $container->get(\GuzzleHttp\Client::class);
+for ($attempt = 0; $attempt < 30; $attempt++) {
+    try {
+        $http->get('/v1.0/healthz/outbound', ['timeout' => 1]);
+        break;
+    } catch (\GuzzleHttp\Exception\GuzzleException $exception) {
+        if ($attempt === 29) {
+            throw $exception;
+        }
+        sleep(1);
+    }
+}
+
 $pubsubName = 'orderpubsub';
 $topic = 'orders';
 

@@ -15,7 +15,7 @@ return [
     'actors' => [
         // ['class' => App\Actors\MyActor::class, 'type' => 'my-actor'],
     ],
-    'subscripptions' => [
+    'subscriptions' => [
         // ['pubsub_name' => 'pubsub', 'topic' => 'orders', 'route' => '/api/orders/handle'],
     ],
     'actors_config' => [

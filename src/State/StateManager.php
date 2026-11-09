@@ -112,16 +112,16 @@ class StateManager implements IManageState
             $metadata,
         );
         foreach ($results as $key => $item) {
-            $etags[$key] = $item['etag'];
+            if (!($item['found'] ?? true)) {
+                continue;
+            }
             $property = $prefix !== '' ? substr($key, strlen($prefix)) : $key;
             $value = Hydrator::resolveFromProperty(
                 $reflection->getProperty($property),
                 $item['value'],
             );
-            if ($value !== null) {
-                $into->$property = $value;
-                $etags[$property] = $item['etag'];
-            }
+            $into->$property = $value;
+            $etags[$property] = $item['etag'];
         }
 
         $this->objMap[$into] = $etags;

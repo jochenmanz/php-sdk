@@ -15,6 +15,7 @@ abstract class IntegrationTestCase extends TestCase
 
     protected function setUp(): void
     {
+        $this->baseUrl = getenv('DAPR_TEST_BASE_URL') ?: $this->baseUrl;
         $this->httpClient = new Client([
             'base_uri' => $this->baseUrl,
             'timeout' => 30.0,

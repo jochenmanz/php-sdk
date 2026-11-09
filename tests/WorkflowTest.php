@@ -279,4 +279,17 @@ class WorkflowTest extends DaprTests
 
         $this->assertEquals($scheduledStart, $converted['scheduledTime']);
     }
+
+    public function testHistoryTimestampUsesPhpMicrosecondPrecision(): void
+    {
+        $timestamp = (new \Google\Protobuf\Timestamp())
+            ->setSeconds(1_750_000_000)
+            ->setNanos(123_456_789);
+        $event = (new \Dapr\Workflow\Proto\HistoryEvent())->setTimestamp($timestamp);
+
+        $converted = (new \Dapr\Mocks\TestableTaskHubGrpcWorker())
+            ->convertHistoryEventForTest($event);
+
+        self::assertSame('123456', $converted['timestamp']->format('u'));
+    }
 }

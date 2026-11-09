@@ -12,7 +12,7 @@ generate-grpc:
 integration-tests:
 	docker compose -f .devcontainer/docker-compose.yml up -d --build
 	sleep 10
-	docker compose -f .devcontainer/docker-compose.yml exec app vendor/bin/phpunit -c tests/integration/phpunit.xml
+	docker compose -f .devcontainer/docker-compose.yml exec -T -e DAPR_TEST_BASE_URL=http://localhost:80 app vendor/bin/phpunit -c tests/integration/phpunit.xml
 	docker compose -f .devcontainer/docker-compose.yml down -v
 
 .PHONY: integration-tests-all

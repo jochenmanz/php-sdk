@@ -61,3 +61,14 @@ class ActorClass extends Actor implements ITestActor
         return true;
     }
 }
+
+class ActivationCountingActor extends ActorClass
+{
+    public static int $activationCount = 0;
+
+    #[\Override]
+    public function onActivation(): void
+    {
+        self::$activationCount++;
+    }
+}

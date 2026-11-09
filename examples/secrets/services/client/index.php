@@ -1,10 +1,11 @@
 <?php
 
-use Dapr\Client\Handlers\SecretsHandler;
+use Dapr\Client\AppId;
+use Dapr\Client\Handlers\InvokeHandler;
 
 $app->get(
     '/run',
-    function (SecretsHandler $handler) {
-        return $handler->getSecret('kubernetes', 'list-secrets');
+    function (InvokeHandler $handler) {
+        return $handler->invokeMethod('GET', new AppId('secrets'), 'list-secrets');
     }
 );

@@ -59,7 +59,8 @@ class DaprCachePool implements CacheItemPoolInterface
     {
         $this->deferred = [];
 
-        return true;
+        // Dapr state stores do not provide portable key enumeration for a pool namespace.
+        return false;
     }
 
     public function deleteItem(string $key): bool

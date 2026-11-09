@@ -46,6 +46,7 @@ class OrchestrationExecutor
     private null|array $terminatedWith = null;
     private int $nextTaskId = 1;
     private int $nextHistoryOrder = 0;
+    private int $randomIdSequence = 0;
     private null|\DateTimeImmutable $currentDateTime = null;
     private null|\DateTimeImmutable $turnTime = null;
 
@@ -118,6 +119,7 @@ class OrchestrationExecutor
         $this->terminatedWith = null;
         $this->nextTaskId = 1;
         $this->nextHistoryOrder = 0;
+        $this->randomIdSequence = 0;
         $this->turnTime = null;
     }
 
@@ -396,7 +398,7 @@ class OrchestrationExecutor
      */
     public function getRandomId(string $purpose = ''): string
     {
-        return hash('sha256', $this->instanceId . '-' . $purpose . '-' . $this->nextTaskId);
+        return hash('sha256', $this->instanceId . '-' . $purpose . '-' . $this->randomIdSequence++);
     }
 
     private function extractStartTime(array $pastEvents, array $newEvents): null|\DateTimeImmutable

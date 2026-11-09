@@ -18,6 +18,9 @@ use ReflectionException;
 
 class ActorRuntime
 {
+    /** @var array<string, true> */
+    private array $activeActors = [];
+
     public function __construct(
         private ActorConfig $actorConfig,
         private ActorStateManager $stateManager,
@@ -40,7 +43,11 @@ class ActorRuntime
 
             $states = $this->stateManager->resolveStates($class, $reference);
             $actor = $this->factory->make($reflection->getName(), [...$states, 'id' => $reference->getActorId()]);
-            $actor->onActivation();
+            $activationKey = $this->activationKey($reference);
+            if (!isset($this->activeActors[$activationKey])) {
+                $actor->onActivation();
+                $this->activeActors[$activationKey] = true;
+            }
         } catch (NotFound $e) {
             throw $e;
         } catch (\Throwable $exception) {
@@ -78,7 +85,7 @@ class ActorRuntime
         ]);
     }
 
-    public function deactivateActor(IActor $actor): void
+    public function deactivateActor(IActor $actor, ?string $actorType = null): void
     {
         $reference = ActorReference::get($actor);
         $cache = $this->factory->make($this->actorConfig->getCacheClass(), [
@@ -87,5 +94,13 @@ class ActorRuntime
         ]);
         $cache->clearActor($reference->getActorType(), $actor->getId());
         $actor->onDeactivation();
+        unset($this->activeActors[$this->activationKey(
+            new ActorReference((string) $actor->getId(), $actorType ?? $reference->getActorType()),
+        )]);
+    }
+
+    private function activationKey(ActorReference $reference): string
+    {
+        return $reference->getActorType() . ':' . $reference->getActorId();
     }
 }

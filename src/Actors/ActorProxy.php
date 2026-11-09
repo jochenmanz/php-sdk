@@ -25,7 +25,7 @@ class ActorProxy
 
         $reference = new ActorReference(id: $id, actorType: $actorType);
 
-        $proxy = new InternalProxy();
+        $proxy = new InternalProxy($interface);
         $proxy->init($this->actorHandler, $reference);
 
         return $proxy;

@@ -3,7 +3,6 @@
 /**
  * Interface ICounter
  */
-#[\Dapr\Actors\Attributes\DaprType('Counter')]
 interface ICounter
 {
     /**

@@ -7,12 +7,16 @@ use Dapr\Actors\Attributes\Post;
 /**
  * Class Counter
  */
-#[\Dapr\Actors\Attributes\DaprType('Counter')]
 class Counter extends Actor implements ICounter
 {
 	public function __construct(string $id, private State $state)
 	{
 		parent::__construct($id);
+	}
+
+	public function getType(): string
+	{
+		return 'Counter';
 	}
 	
 	#[Get]

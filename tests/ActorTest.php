@@ -18,8 +18,59 @@ use JetBrains\PhpStorm\Pure;
 
 require_once __DIR__ . '/DaprTests.php';
 
+interface IMultiArgumentActor
+{
+    public function withTwoArguments(string $first, string $second): void;
+}
+
 class ActorTest extends DaprTests
 {
+    public function testActorProxyInvokesRemoteMethod(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '["ok"]')]);
+        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger()))
+            ->get(ITestActor::class, 'id-1', 'TestActor');
+
+        $this->assertSame(['ok'], $proxy->aFunction(['foo' => 'bar']));
+
+        $request = $stack->history[0]['request'];
+        $this->assertRequestMethod('POST', $request);
+        $this->assertRequestUri('/v1.0/actors/TestActor/id-1/method/aFunction', $request);
+        $this->assertRequestBody('{"foo":"bar"}', $request);
+    }
+
+    public function testActorProxyUsesGetWithoutArguments(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: 'null')]);
+        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger()))
+            ->get(ITestActor::class, 'id-1', 'TestActor');
+
+        $proxy->emptyFunc();
+
+        $this->assertRequestMethod('GET', $stack->history[0]['request']);
+    }
+
+    public function testActorProxyRejectsUnknownMethod(): void
+    {
+        $stack = $this->getHttpClientStack([]);
+        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger()))
+            ->get(ITestActor::class, 'id-1', 'TestActor');
+
+        $this->expectException(\BadMethodCallException::class);
+        $proxy->notOnInterface();
+    }
+
+    public function testActorProxyRejectsMethodsWithMultipleArguments(): void
+    {
+        $stack = $this->getHttpClientStack([]);
+        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger()))
+            ->get(IMultiArgumentActor::class, 'id-1', 'TestActor');
+
+        $this->expectException(\BadMethodCallException::class);
+        $this->expectExceptionMessage('Dapr actor calls support only one argument');
+        $proxy->withTwoArguments('first', 'second');
+    }
+
     public function testActorInvoke(): void
     {
         $id = uniqid();

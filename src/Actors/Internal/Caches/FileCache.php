@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal\Caches;
 
 use Dapr\Actors\ActorReference;
+use Dapr\Helpers\JsonHelper;
 use Dapr\State\FileWriter;
 
 /**
@@ -53,7 +54,11 @@ class FileCache extends MemoryCache implements CacheInterface
     private function unserializeCache(): void
     {
         if (file_exists($this->cache_file)) {
-            $this->data = unserialize(file_get_contents($this->cache_file), ['allowed_classes' => false]);
+            try {
+                $this->data = JsonHelper::decode((string) file_get_contents($this->cache_file));
+            } catch (\JsonException) {
+                $this->data = [];
+            }
         }
     }
 
@@ -97,6 +102,7 @@ class FileCache extends MemoryCache implements CacheInterface
             return;
         }
 
-        FileWriter::write($this->cache_file, serialize($this->data));
+        // Same JSON representation Dapr stores; typed values are re-hydrated by ActorState
+        FileWriter::write($this->cache_file, JsonHelper::encode($this->data));
     }
 }

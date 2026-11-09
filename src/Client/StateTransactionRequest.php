@@ -14,7 +14,7 @@ abstract class StateTransactionRequest
 {
     public static function upsert(
         string $key,
-        array|string|null $value,
+        mixed $value,
         string $etag = '',
         array $metadata = [],
         Consistency|null $consistency = null,

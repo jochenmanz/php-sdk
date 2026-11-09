@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\StateQuery;
+use Dapr\Client\StateQueryResponse;
+use Dapr\Client\StateQueryResult;
 use Dapr\Consistency\Consistency;
 use Dapr\Helpers\JsonHelper;
 use Dapr\State\StateItem;
@@ -67,7 +70,10 @@ class StateHandler
                 'query' => $options,
             ]),
             fn(ResponseInterface $response): array => [
-                'value' => JsonHelper::decode($response->getBody()->getContents(), $asType),
+                // Dapr answers a missing key with 204 and an empty body
+                'value' => $response->getStatusCode() === 204
+                    ? null
+                    : JsonHelper::decode($response->getBody()->getContents()),
                 'etag' => $response->getHeader('Etag')[0] ?? '',
             ],
         );
@@ -107,7 +113,7 @@ class StateHandler
         $storeName = rawurlencode($storeName);
         return $this->promiseHandler->handle(
             $this->httpClient->postAsync("/v1.0/state/{$storeName}", ['body' => JsonHelper::encode($stateItems)]),
-            fn(ResponseInterface $response): bool => $response->getStatusCode() === 200,
+            fn(ResponseInterface $response): bool => $response->getStatusCode() >= 200 && $response->getStatusCode() < 300,
             fn(\Throwable $ex): bool => false,
         );
     }
@@ -166,32 +172,35 @@ class StateHandler
         array $operations,
         array $metadata = [],
     ): PromiseInterface {
-        $options = [
-            'body' => JsonHelper::encode([
-                'operations' => array_map(fn(object $operation): array => [
-                    'operation' => $operation->operationType,
-                    'request' => array_merge(
-                        [
-                            'key' => $operation->key,
-                        ],
-                        $operation instanceof \Dapr\Client\UpsertTransactionRequest ? ['value' => $operation->value] : [],
-                        $operation->etag === null || $operation->etag === '' ? [] : ['etag' => $operation->etag],
-                        $operation->metadata === [] ? [] : ['metadata' => $operation->metadata],
-                        $operation->consistency === null || ($operation->etag === null || $operation->etag === '')
-                            ? []
-                            : [
-                                'options' => [
-                                    'consistency' => $operation->consistency->consistency(),
-                                    'concurrency' => $operation->consistency->concurrency(),
-                                ],
+        $body = [
+            'operations' => array_map(fn(object $operation): array => [
+                'operation' => $operation->operationType,
+                'request' => array_merge(
+                    [
+                        'key' => $operation->key,
+                    ],
+                    $operation instanceof \Dapr\Client\UpsertTransactionRequest ? ['value' => $operation->value] : [],
+                    $operation->etag === null || $operation->etag === '' ? [] : ['etag' => $operation->etag],
+                    $operation->metadata === [] ? [] : ['metadata' => $operation->metadata],
+                    $operation->consistency === null || ($operation->etag === null || $operation->etag === '')
+                        ? []
+                        : [
+                            'options' => [
+                                'consistency' => $operation->consistency->consistency(),
+                                'concurrency' => $operation->consistency->concurrency(),
                             ],
-                    ),
-                ], $operations),
-                'metadata' => $metadata,
-            ]),
+                        ],
+                ),
+            ], $operations),
         ];
+        // An empty PHP array would encode as a JSON list, but Dapr expects an object
+        if ($metadata !== []) {
+            $body['metadata'] = $metadata;
+        }
         $storeName = rawurlencode($storeName);
-        return $this->promiseHandler->handle($this->httpClient->postAsync("/v1.0/state/{$storeName}/transaction", $options));
+        return $this->promiseHandler->handle($this->httpClient->postAsync("/v1.0/state/{$storeName}/transaction", [
+            'body' => JsonHelper::encode($body),
+        ]));
     }
 
     public function deleteState(
@@ -209,7 +218,13 @@ class StateHandler
         Consistency|null $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
-        return $this->tryDeleteStateAsync($storeName, $key, null, $consistency ?? Consistency::EventualLastWrite, $metadata);
+        return $this->promiseHandler->handle($this->deleteRequest(
+            $storeName,
+            $key,
+            '',
+            $consistency ?? Consistency::EventualLastWrite,
+            $metadata,
+        ));
     }
 
     public function tryDeleteStateAsync(
@@ -219,33 +234,34 @@ class StateHandler
         Consistency|null $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
-        $consistency ??= Consistency::EventualFirstWrite;
-        $storeName = rawurlencode($storeName);
-        $key = rawurlencode($key);
         return $this->promiseHandler->handle(
-            $this->httpClient->deleteAsync(
-                "/v1.0/state/{$storeName}/{$key}",
-                array_merge(
-                    [
-                        'query' => $consistency === null
-                            ? []
-                            : [
-                                'consistency' => $consistency->consistency(),
-                                'concurrency' => $consistency->concurrency(),
-                            ],
-                    ],
-                    $etag === ''
-                        ? []
-                        : [
-                            'headers' => [
-                                'If-Match' => $etag,
-                            ],
-                        ],
-                ),
-            ),
+            $this->deleteRequest($storeName, $key, $etag, $consistency ?? Consistency::EventualFirstWrite, $metadata),
             fn(ResponseInterface $response): bool => true,
             fn(\Throwable $error): bool => false,
         );
+    }
+
+    private function deleteRequest(
+        string $storeName,
+        string $key,
+        string $etag,
+        Consistency $consistency,
+        array $metadata,
+    ): PromiseInterface {
+        $query = [
+            'consistency' => $consistency->consistency(),
+            'concurrency' => $consistency->concurrency(),
+        ];
+        foreach ($metadata as $metadataKey => $value) {
+            $query["metadata.{$metadataKey}"] = $value;
+        }
+        $options = ['query' => $query];
+        if ($etag !== '') {
+            $options['headers'] = ['If-Match' => $etag];
+        }
+        $storeName = rawurlencode($storeName);
+        $key = rawurlencode($key);
+        return $this->httpClient->deleteAsync("/v1.0/state/{$storeName}/{$key}", $options);
     }
 
     public function tryDeleteState(
@@ -301,6 +317,25 @@ class StateHandler
 
     public function queryAsync(string $storeName, array $query, array $metadata = []): PromiseInterface
     {
+        return $this->sendQueryAsync($storeName, $query, $metadata);
+    }
+
+    public function queryTyped(string $storeName, array|StateQuery $query, array $metadata = []): StateQueryResponse
+    {
+        return $this->queryTypedAsync($storeName, $query, $metadata)->wait(true);
+    }
+
+    public function queryTypedAsync(
+        string $storeName,
+        array|StateQuery $query,
+        array $metadata = [],
+    ): PromiseInterface {
+        return $this->sendQueryAsync($storeName, $query, $metadata)
+            ->then(fn(array $data): StateQueryResponse => $this->parseQueryResponse($data));
+    }
+
+    private function sendQueryAsync(string $storeName, array|StateQuery $query, array $metadata): PromiseInterface
+    {
         $storeName = rawurlencode($storeName);
         $options = ['body' => JsonHelper::encode($query)];
         if ($metadata !== []) {
@@ -313,6 +348,23 @@ class StateHandler
         return $this->promiseHandler->handle(
             $this->httpClient->postAsync("/v1.0-alpha1/state/{$storeName}/query", $options),
             fn(ResponseInterface $response): array => JsonHelper::decode($response->getBody()->getContents()),
+        );
+    }
+
+    private function parseQueryResponse(array $data): StateQueryResponse
+    {
+        $results = array_map(
+            fn(array $item): StateQueryResult => new StateQueryResult(
+                key: $item['key'] ?? '',
+                data: $item['data'] ?? null,
+                etag: $item['etag'] ?? null,
+                error: $item['error'] ?? null,
+            ),
+            $data['results'] ?? [],
+        );
+        return new StateQueryResponse(
+            results: $results,
+            token: $data['token'] ?? null,
         );
     }
 }

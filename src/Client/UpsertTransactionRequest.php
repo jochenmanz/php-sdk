@@ -16,7 +16,7 @@ class UpsertTransactionRequest extends StateTransactionRequest
 
     public function __construct(
         public string $key,
-        public array|string|null $value,
+        public mixed $value,
         public string $etag = '',
         public array $metadata = [],
         public ?Consistency $consistency = null,

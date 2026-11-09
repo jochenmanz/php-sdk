@@ -23,9 +23,11 @@ trait StateHelpers
      */
     private static function getDescription(ReflectionClass $reflection): StateStore
     {
-        $attributes = $reflection->getAttributes(StateStore::class);
-        if (count($attributes) > 0) {
-            return $attributes[0]->newInstance();
+        for ($class = $reflection; $class !== false; $class = $class->getParentClass()) {
+            $attributes = $class->getAttributes(StateStore::class);
+            if (count($attributes) > 0) {
+                return $attributes[0]->newInstance();
+            }
         }
         throw new LogicException('Tried to load state without a Dapr\State\Attributes\StateStore attribute');
     }

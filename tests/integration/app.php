@@ -38,6 +38,14 @@ class SimpleObject
     public string $foo = '';
     /** @var array */
     public array $bar = [];
+
+    public static function fromArray(array $data): self
+    {
+        $object = new self();
+        $object->foo = $data['foo'] ?? '';
+        $object->bar = $data['bar'] ?? [];
+        return $object;
+    }
 }
 
 class SimpleActorState extends ActorState
@@ -143,7 +151,7 @@ $app->get('/test/actors', function (Dapr\Actors\ActorProxy $actorProxy): array {
         'test-timer',
         new \DateInterval('PT1S'),
         new \DateInterval('PT1S'),
-        'callback',
+        'aFunction',
     ));
     $tests[] = assert_test('createTimer', $timerResult === true, 'Failed to create timer');
 
@@ -190,33 +198,19 @@ $app->get('/test/state/concurrency', function (\Dapr\Client\Handlers\StateHandle
 });
 
 $app->get('/test/state/transactions', function (
-    \Dapr\Client\Handlers\StateHandler $stateHandler,
+    \Dapr\State\StateManager $stateManager,
     \Psr\Log\LoggerInterface $logger,
 ): array {
     $tests = [];
 
-    $state = new class($stateHandler, $logger) extends TState {
-        public function __construct(
-            \Dapr\Client\Handlers\StateHandler $stateHandler,
-            \Psr\Log\LoggerInterface $logger,
-        ) {
-            parent::__construct($stateHandler, $logger);
-        }
-    };
+    $state = new class($stateManager, $logger) extends TState {};
 
     $state->begin();
     $state->with_initial = 'modified';
     $state->without_initial = 'new_value';
     $state->commit();
 
-    $state2 = new class($stateHandler, $logger) extends TState {
-        public function __construct(
-            \Dapr\Client\Handlers\StateHandler $stateHandler,
-            \Psr\Log\LoggerInterface $logger,
-        ) {
-            parent::__construct($stateHandler, $logger);
-        }
-    };
+    $state2 = new class($stateManager, $logger) extends TState {};
     $state2->begin();
     $tests[] = assert_test('transaction_upsert', $state2->with_initial === 'modified', "Expected 'modified', got '{$state2->with_initial}'");
     $tests[] = assert_test('transaction_new_field', $state2->without_initial === 'new_value', "Expected 'new_value', got '{$state2->without_initial}'");
@@ -325,7 +319,7 @@ $app->post('/testsub', function (ServerRequestInterface $request): array {
 
     file_put_contents(sys_get_temp_dir() . '/pubsub_received.json', json_encode($data));
 
-    return ['status' => 'ok'];
+    return ['status' => 'SUCCESS'];
 });
 
 $app->get('/do_tests', function (InvokeHandler $invokeHandler): array {

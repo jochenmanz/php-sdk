@@ -4,7 +4,10 @@ use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
+use Dapr\Client\Handlers\ConversationHandler;
+use Dapr\Client\Handlers\CryptoHandler;
 use Dapr\Client\Handlers\InvokeHandler;
+use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
 use Dapr\Client\Handlers\PromiseHandler;
@@ -13,6 +16,7 @@ use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
+use DI\ContainerBuilder;
 use PHPUnit\Framework\TestCase;
 
 class DaprClientTest extends TestCase
@@ -30,6 +34,9 @@ class DaprClientTest extends TestCase
         $configuration = $this->createMock(ConfigurationHandler::class);
         $lock = $this->createMock(LockHandler::class);
         $metadata = $this->createMock(MetadataHandler::class);
+        $jobs = $this->createMock(JobsHandler::class);
+        $crypto = $this->createMock(CryptoHandler::class);
+        $conversation = $this->createMock(ConversationHandler::class);
         $promiseHandler = $this->createMock(PromiseHandler::class);
 
         $client = new DaprClient(
@@ -44,6 +51,9 @@ class DaprClientTest extends TestCase
             configuration: $configuration,
             lock: $lock,
             metadata: $metadata,
+            jobs: $jobs,
+            crypto: $crypto,
+            conversation: $conversation,
             promiseHandler: $promiseHandler,
         );
 
@@ -58,6 +68,39 @@ class DaprClientTest extends TestCase
         $this->assertSame($configuration, $client->configuration);
         $this->assertSame($lock, $client->lock);
         $this->assertSame($metadata, $client->metadata);
+        $this->assertSame($jobs, $client->jobs);
+        $this->assertSame($crypto, $client->crypto);
+        $this->assertSame($conversation, $client->conversation);
         $this->assertSame($promiseHandler, $client->promiseHandler);
+
+        $legacyClient = new DaprClient(
+            $state,
+            $actor,
+            $pubsub,
+            $secret,
+            $binding,
+            $invoke,
+            $sidecar,
+            $workflow,
+            $configuration,
+            $lock,
+            $metadata,
+            $promiseHandler,
+        );
+        $this->assertSame($promiseHandler, $legacyClient->promiseHandler);
+        $this->assertNull($legacyClient->jobs);
+        $this->assertNull($legacyClient->crypto);
+        $this->assertNull($legacyClient->conversation);
+    }
+
+    public function testDefaultContainerProvidesNewBuildingBlocksOnFacade(): void
+    {
+        $builder = new ContainerBuilder();
+        $builder->addDefinitions(__DIR__ . '/../examples/config.php');
+        $client = $builder->build()->get(DaprClient::class);
+
+        $this->assertInstanceOf(JobsHandler::class, $client->jobs);
+        $this->assertInstanceOf(CryptoHandler::class, $client->crypto);
+        $this->assertInstanceOf(ConversationHandler::class, $client->conversation);
     }
 }

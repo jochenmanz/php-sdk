@@ -10,6 +10,7 @@ use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
 use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Mocks\MockedHttpClientContainer;
 use DI\Container;
 use DI\ContainerBuilder;
@@ -109,7 +110,7 @@ abstract class DaprTests extends TestCase
 
     protected function getNewActorHandler(Client $httpClient): ActorHandler
     {
-        return new ActorHandler($httpClient, new PromiseHandler());
+        return new ActorHandler($httpClient, new PromiseHandler(), new ReentrancyTokenContext());
     }
 
     protected function getNewStateHandler(Client $httpClient): StateHandler

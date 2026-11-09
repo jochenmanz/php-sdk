@@ -1,0 +1,110 @@
+<?php
+
+declare(strict_types=1);
+
+use Dapr\Actors\ActorReference;
+use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Client\Handlers\PromiseHandler;
+use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Middleware\Defaults\ActorToken;
+use Dapr\Middleware\HttpMiddlewareConfiguration;
+use DI\ContainerBuilder;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\TestCase;
+
+class ActorTokenTest extends TestCase
+{
+    public function testIncomingTokenIsPropagatedToOutgoingActorCallAndResponse(): void
+    {
+        $context = new ReentrancyTokenContext();
+        $middleware = new ActorToken($context);
+        $request = $middleware->request(new Request(
+            'POST',
+            '/actors/ActorType/actor-id/method/nestedCall',
+            ['Dapr-Reentrancy-Id' => ['token-one', 'token-two']],
+        ));
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([new Response(200, body: 'null')]));
+        $stack->push(Middleware::history($history));
+
+        $handler = new ActorHandler(new Client(['handler' => $stack]), new PromiseHandler(), $context);
+        $handler->invokeActorMethod('POST', new ActorReference('actor-id', 'ActorType'), 'nestedCall');
+
+        self::assertSame(
+            ['token-one', 'token-two'],
+            $history[0]['request']->getHeader('Dapr-Reentrancy-Id'),
+        );
+        self::assertSame(
+            ['token-one', 'token-two'],
+            $middleware->response(new Response())->getHeader('Dapr-Reentrancy-Id'),
+        );
+        self::assertTrue($request->hasHeader('Dapr-Reentrancy-Id'));
+    }
+
+    public function testRequestWithoutTokenClearsPreviouslyCapturedToken(): void
+    {
+        $context = new ReentrancyTokenContext();
+        $context->setToken(['previous-token']);
+
+        (new ActorToken($context))->request(new Request('GET', '/healthz'));
+
+        self::assertFalse($context->hasToken());
+    }
+
+    public function testOutgoingActorCallOmitsHeaderWithoutToken(): void
+    {
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([new Response(200, body: 'null')]));
+        $stack->push(Middleware::history($history));
+
+        $handler = new ActorHandler(
+            new Client(['handler' => $stack]),
+            new PromiseHandler(),
+            new ReentrancyTokenContext(),
+        );
+        $handler->invokeActorMethod('GET', new ActorReference('actor-id', 'ActorType'), 'nestedCall');
+
+        self::assertFalse($history[0]['request']->hasHeader('Dapr-Reentrancy-Id'));
+    }
+
+    public function testDefaultContainerInjectsTheSharedTokenContextIntoActorHandler(): void
+    {
+        $context = new ReentrancyTokenContext();
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([new Response(200, body: 'null')]));
+        $stack->push(Middleware::history($history));
+
+        $builder = new ContainerBuilder();
+        $builder->addDefinitions(__DIR__ . '/../examples/config.php');
+        $builder->addDefinitions([
+            Client::class => new Client(['handler' => $stack]),
+            ReentrancyTokenContext::class => $context,
+        ]);
+        $container = $builder->build();
+        $middlewareConfiguration = $container->get(HttpMiddlewareConfiguration::class);
+        $incomingRequest = new Request(
+            'POST',
+            '/actors/ActorType/actor-id/method/nestedCall',
+            ['Dapr-Reentrancy-Id' => 'nested-token'],
+        );
+        foreach ($middlewareConfiguration->requestMiddleware as $middleware) {
+            $incomingRequest = $middleware->request($incomingRequest);
+        }
+
+        $handler = $container->get(ActorHandler::class);
+        $handler->invokeActorMethod('GET', new ActorReference('actor-id', 'ActorType'), 'nestedCall');
+
+        self::assertSame(['nested-token'], $history[0]['request']->getHeader('Dapr-Reentrancy-Id'));
+
+        $response = new Response();
+        foreach ($middlewareConfiguration->responseMiddleware as $middleware) {
+            $response = $middleware->response($response);
+        }
+        self::assertSame(['nested-token'], $response->getHeader('Dapr-Reentrancy-Id'));
+    }
+}

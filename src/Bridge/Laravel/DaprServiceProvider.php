@@ -11,10 +11,14 @@ use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\Client\DaprClient;
+use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
+use Dapr\Client\Handlers\ConversationHandler;
+use Dapr\Client\Handlers\CryptoHandler;
 use Dapr\Client\Handlers\InvokeHandler;
+use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
 use Dapr\Client\Handlers\PromiseHandler;
@@ -25,6 +29,7 @@ use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Middleware\Defaults\Response\ApplicationJson;
+use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
@@ -70,7 +75,7 @@ class DaprServiceProvider extends ServiceProvider
 
     private function registerHttpClient(): void
     {
-        $this->app->singleton(Client::class, fn(Container $app): Client => new Client([
+        $this->app->singleton(Client::class, fn(Container $app): Client => DaprHttpClient::create([
             'base_uri' => 'http://localhost:' . $app['config']->get('dapr.http_port', '3500'),
             'allow_redirects' => false,
             'headers' => [
@@ -85,7 +90,11 @@ class DaprServiceProvider extends ServiceProvider
     {
         $this->app->singleton(PromiseHandler::class);
         $this->app->singleton(StateHandler::class);
-        $this->app->singleton(ActorHandler::class);
+        $this->app->singleton(ActorHandler::class, fn(Container $app): ActorHandler => new ActorHandler(
+            $app->make(Client::class),
+            $app->make(PromiseHandler::class),
+            $app->make(ReentrancyTokenContext::class),
+        ));
         $this->app->singleton(PubSubHandler::class);
         $this->app->singleton(SecretsHandler::class);
         $this->app->singleton(BindingHandler::class);
@@ -93,6 +102,9 @@ class DaprServiceProvider extends ServiceProvider
         $this->app->singleton(SidecarHandler::class);
         $this->app->singleton(WorkflowHandler::class);
         $this->app->singleton(ConfigurationHandler::class);
+        $this->app->singleton(ConversationHandler::class);
+        $this->app->singleton(CryptoHandler::class);
+        $this->app->singleton(JobsHandler::class);
         $this->app->singleton(LockHandler::class);
         $this->app->singleton(MetadataHandler::class);
     }
@@ -160,10 +172,11 @@ class DaprServiceProvider extends ServiceProvider
     {
         $this->app->singleton(ApplicationJson::class);
         $this->app->singleton(TokenAuth::class);
+        $this->app->singleton(ActorToken::class);
         $this->app->singleton(Tracing::class);
         $this->app->singleton(HttpMiddlewareConfiguration::class, fn(Container $app): HttpMiddlewareConfiguration => new HttpMiddlewareConfiguration(
-            requestMiddleware: [new Tracing(), new TokenAuth()],
-            responseMiddleware: [new ApplicationJson()],
+            requestMiddleware: [new Tracing(), new TokenAuth(), $this->app->make(ActorToken::class)],
+            responseMiddleware: [new ApplicationJson(), $this->app->make(ActorToken::class)],
         ));
     }
 

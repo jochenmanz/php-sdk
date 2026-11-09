@@ -7,7 +7,10 @@ namespace Dapr\Client;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
+use Dapr\Client\Handlers\ConversationHandler;
+use Dapr\Client\Handlers\CryptoHandler;
 use Dapr\Client\Handlers\InvokeHandler;
+use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
 use Dapr\Client\Handlers\PromiseHandler;
@@ -33,5 +36,8 @@ class DaprClient
         public readonly LockHandler $lock,
         public readonly MetadataHandler $metadata,
         public readonly PromiseHandler $promiseHandler,
+        public readonly ?JobsHandler $jobs = null,
+        public readonly ?CryptoHandler $crypto = null,
+        public readonly ?ConversationHandler $conversation = null,
     ) {}
 }

@@ -8,6 +8,7 @@ use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\exceptions\DaprException;
+use Dapr\Helpers\Hydrator;
 use Dapr\State\Internal\Transaction;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
@@ -83,10 +84,12 @@ abstract class ActorState
     {
         if ($this->reflection->hasProperty($key)) {
             try {
-                return $this->cache->getKey($key);
+                $value = $this->cache->getKey($key);
             } catch (KeyNotFound) {
-                return $this->loadKey($key);
+                $value = $this->loadKey($key);
             }
+
+            return Hydrator::resolveFromProperty($this->reflection->getProperty($key), $value);
         }
 
         return null;

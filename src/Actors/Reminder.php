@@ -26,7 +26,7 @@ class Reminder implements \JsonSerializable
 
         return self::fromArray([
             'name' => $name,
-            'dueTime' => $api['dueTime'],
+            'dueTime' => $api['dueTime'] ?? '',
             'data' => $api['data'] ?? '[]',
             'period' => $api['period'] ?? '',
             'repetitions' => $api['repetitions'] ?? -1,
@@ -37,7 +37,8 @@ class Reminder implements \JsonSerializable
     {
         return new self(
             name: $data['name'] ?? '',
-            dueTime: IntervalHelper::fromDaprInterval($data['dueTime']),
+            // Dapr sends an empty dueTime when invoking an already-due reminder
+            dueTime: IntervalHelper::fromDaprInterval($data['dueTime'] ?? '') ?? new DateInterval('PT0S'),
             data: is_string($data['data'] ?? null) ? json_decode($data['data'], true) ?? [] : ($data['data'] ?? []),
             period: IntervalHelper::fromDaprInterval($data['period'] ?? ''),
             repetitions: $data['repetitions'] ?? -1,

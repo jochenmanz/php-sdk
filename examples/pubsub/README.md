@@ -10,7 +10,7 @@ This example demonstrates how to use the Dapr PHP SDK for publish/subscribe mess
 
 ## Prerequisites
 
-- PHP 8.4+
+- PHP 8.5+
 - Dapr CLI
 - Docker
 

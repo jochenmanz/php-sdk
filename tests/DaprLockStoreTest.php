@@ -53,9 +53,10 @@ class DaprLockStoreTest extends TestCase
     public function testDeleteThrowsOnUnlockFailure(): void
     {
         $lockHandler = $this->createMock(LockHandler::class);
-        $lockHandler->method('unlock')->willReturn('LOCK_UNEXISTS');
+        $lockHandler->method('unlock')->willReturn('LOCK_BELONGS_TO_OTHERS');
 
         $this->expectException(LockReleasingException::class);
+        $this->expectExceptionMessage('status LOCK_BELONGS_TO_OTHERS');
 
         $store = new DaprLockStore($lockHandler);
         $store->delete(new Key('test-resource'));

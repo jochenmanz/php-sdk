@@ -28,14 +28,14 @@ class DaprLockStore implements PersistingStoreInterface
     public function save(Key $key): void
     {
         $ttl = $key->getRemainingLifetime() ?? self::DEFAULT_TTL;
-        $acquired = $this->lockHandler->tryLock(
+        $response = $this->lockHandler->tryLock(
             storeName: $this->storeName,
             resourceId: $key->__toString(),
             lockOwner: $this->owner,
             expiryInSeconds: (int) ceil($ttl),
         );
 
-        if (!$acquired) {
+        if (!$response) {
             throw new LockConflictedException('Failed to acquire Dapr lock for resource: ' . $key);
         }
 
@@ -49,27 +49,29 @@ class DaprLockStore implements PersistingStoreInterface
 
     public function delete(Key $key): void
     {
-        $status = $this->lockHandler->unlock(
+        $response = $this->lockHandler->unlock(
             storeName: $this->storeName,
             resourceId: $key->__toString(),
             lockOwner: $this->owner,
         );
 
-        if ($status !== 'SUCCESS') {
-            throw new LockReleasingException("Failed to release Dapr lock for resource {$key}: status {$status}");
+        if ($response !== 'SUCCESS') {
+            throw new LockReleasingException(
+                "Failed to release Dapr lock for resource {$key}: status {$response}",
+            );
         }
     }
 
     public function putOffExpiration(Key $key, float $ttl): void
     {
-        $acquired = $this->lockHandler->tryLock(
+        $response = $this->lockHandler->tryLock(
             storeName: $this->storeName,
             resourceId: $key->__toString(),
             lockOwner: $this->owner,
             expiryInSeconds: (int) ceil($ttl),
         );
 
-        if (!$acquired) {
+        if (!$response) {
             throw new LockAcquiringException('Failed to refresh Dapr lock for resource: ' . $key);
         }
 

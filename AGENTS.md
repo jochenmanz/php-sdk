@@ -43,7 +43,7 @@ The `DaprHttpClient` uses traits for modular functionality:
 
 - **Namespace**: `Dapr\` maps to `src/lib/`
 - **PSR-4 Autoloading**: Standard PHP autoloading
-- **PHP 8.4+ Features**: Uses attributes (#[\Override]), named arguments, union types
+- **PHP 8.5+**: Uses attributes (#[\Override]), named arguments, union types
 - **Visibility**: Uses `protected` properties with constructor promotion
 - **Return Types**: Explicit return types on all methods
 - **Immutability**: Preference for immutable state where possible
@@ -144,8 +144,8 @@ $value = $stateManager->getState('store', 'key');
 
 ## Version Requirements
 
-- PHP: ^8.4
-- Dapr Runtime: 1.15.0+ (for integration tests)
+- PHP: ^8.5
+- Dapr Runtime: 1.19.0+ (for integration tests)
 
 <!-- CODEGRAPH_START -->
 ## CodeGraph

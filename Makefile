@@ -1,6 +1,6 @@
 
 export GITHUB_SHA=latest
-export DAPR_VERSION=1.15.0
+export DAPR_VERSION=1.19.0
 
 PHIVE=$(shell which phive || echo .phive/phive)
 

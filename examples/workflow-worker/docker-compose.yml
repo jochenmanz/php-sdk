@@ -1,6 +1,15 @@
 services:
+  placement:
+    image: daprio/dapr:1.19.0
+    command: ["./placement", "-port", "50006"]
+
+  scheduler:
+    image: daprio/scheduler:1.19.0
+    command: ["./scheduler", "--etcd-data-dir=/var/run/dapr/etcd"]
+    user: "0"
+
   dapr-sidecar:
-    image: daprio/daprd:1.15.0
+    image: daprio/daprd:1.19.0
     command: [
       "./daprd",
       "--app-id=workflow-worker",
@@ -9,7 +18,8 @@ services:
       "--dapr-http-port=3500",
       "--resources-path=/components",
       "--log-level=info",
-      "--placement-host-address=placement:50006"
+      "--placement-host-address=placement:50006",
+      "--scheduler-host-address=scheduler:50006"
     ]
     ports:
       - "3500:3500"
@@ -18,6 +28,9 @@ services:
       - ./components:/components
     networks:
       - dapr-network
+    depends_on:
+      - placement
+      - scheduler
 
   workflow-worker:
     build:
@@ -30,8 +43,9 @@ services:
     depends_on:
       - dapr-sidecar
     volumes:
-      - ./src:/app/src:ro
-      - ./vendor:/app/vendor:ro
+      - ../../src:/app/src:ro
+      - ../../vendor:/app/vendor:ro
+      - .:/app/examples/workflow-worker:ro
     networks:
       - dapr-network
 
@@ -45,9 +59,9 @@ services:
     depends_on:
       - dapr-sidecar
     volumes:
-      - ./src:/app/src:ro
-      - ./vendor:/app/vendor:ro
-      - ./examples/workflow-worker:/app/examples/workflow-worker:ro
+      - ../../src:/app/src:ro
+      - ../../vendor:/app/vendor:ro
+      - .:/app/examples/workflow-worker:ro
     networks:
       - dapr-network
     command: ["php", "/app/examples/workflow-worker/start-workflow.php"]

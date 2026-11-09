@@ -18,7 +18,7 @@ class WorkflowHandler
         private PromiseHandler $promiseHandler,
     ) {}
 
-    public function startWorkflow(string $workflowName, mixed $input = null, null|string $instanceId = null): string
+    public function startWorkflow(string $workflowName, mixed $input = null, ?string $instanceId = null): string
     {
         return $this->startWorkflowAsync($workflowName, $input, $instanceId)->wait(true);
     }
@@ -26,7 +26,7 @@ class WorkflowHandler
     public function startWorkflowAsync(
         string $workflowName,
         mixed $input = null,
-        null|string $instanceId = null,
+        ?string $instanceId = null,
     ): PromiseInterface {
         $queryParams = [];
         if ($instanceId !== null) {
@@ -88,7 +88,9 @@ class WorkflowHandler
     public function terminateWorkflowAsync(string $instanceId): PromiseInterface
     {
         $instanceId = rawurlencode($instanceId);
-        return $this->promiseHandler->handle($this->httpClient->postAsync("/v1.0/workflows/dapr/{$instanceId}/terminate"));
+        return $this->promiseHandler->handle($this->httpClient->postAsync(
+            "/v1.0/workflows/dapr/{$instanceId}/terminate",
+        ));
     }
 
     public function pauseWorkflow(string $instanceId): void

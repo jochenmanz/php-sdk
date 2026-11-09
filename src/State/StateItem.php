@@ -11,8 +11,8 @@ class StateItem implements \JsonSerializable
     public function __construct(
         public string $key,
         public mixed $value,
-        public Consistency|null $consistency = null,
-        public string|null $etag = null,
+        public ?Consistency $consistency = null,
+        public ?string $etag = null,
         public array $metadata = [],
     ) {
         $this->consistency ??= Consistency::StrongLastWrite;

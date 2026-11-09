@@ -40,14 +40,11 @@ class SubscribeConfigurationStream
                 foreach ($data['items'] ?? [] as $key => $item) {
                     $items[$key] = new ConfigurationItem(
                         value: $item['value'] ?? '',
-                        version: (string)($item['version'] ?? ''),
+                        version: (string) ($item['version'] ?? ''),
                         metadata: $item['metadata'] ?? [],
                     );
                 }
-                $event = new SubscribeConfigurationResponse(
-                    id: $data['id'] ?? '',
-                    items: $items,
-                );
+                $event = new SubscribeConfigurationResponse(id: $data['id'] ?? '', items: $items);
                 ($this->callback)($event, $this);
                 $this->buffer = '';
             }
@@ -59,7 +56,7 @@ class SubscribeConfigurationStream
         $line = '';
         while (!$this->stream->eof()) {
             $char = $this->stream->read(1);
-            if ($char === false || $char === '') {
+            if ($char === '') {
                 break;
             }
             if ($char === "\r") {

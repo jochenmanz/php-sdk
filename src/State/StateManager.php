@@ -7,7 +7,6 @@ namespace Dapr\State;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Consistency\Consistency;
 use Dapr\Helpers\Hydrator;
-use Dapr\State\Attributes\StateStore;
 use Dapr\State\Internal\StateHelpers;
 
 /**
@@ -73,7 +72,7 @@ class StateManager implements IManageState
     public function saveObject(
         object $item,
         string $prefix = '',
-        null|array $metadata = null,
+        ?array $metadata = null,
         ?Consistency $consistency = null,
     ): void {
         $reflection = new \ReflectionClass($item);
@@ -95,19 +94,15 @@ class StateManager implements IManageState
     }
 
     #[\Override]
-    public function loadObject(
-        object $into,
-        string $prefix = '',
-        int $parallelism = 10,
-        array $metadata = [],
-    ): void {
+    public function loadObject(object $into, string $prefix = '', int $parallelism = 10, array $metadata = []): void
+    {
         $reflection = new \ReflectionClass($into);
         $store = self::getDescription($reflection);
         $properties = $reflection->getProperties(\ReflectionProperty::IS_PUBLIC);
         $etags = [];
         $results = $this->state->getBulkState(
             $store->name,
-            array_map(fn(string $key): string => $prefix . $key, array_column($properties, 'name')),
+            array_map(static fn(string $key): string => $prefix . $key, array_column($properties, 'name')),
             $parallelism,
             $metadata,
         );
@@ -116,10 +111,7 @@ class StateManager implements IManageState
                 continue;
             }
             $property = $prefix !== '' ? substr($key, strlen($prefix)) : $key;
-            $value = Hydrator::resolveFromProperty(
-                $reflection->getProperty($property),
-                $item['value'],
-            );
+            $value = Hydrator::resolveFromProperty($reflection->getProperty($property), $item['value']);
             $into->$property = $value;
             $etags[$property] = $item['etag'];
         }

@@ -21,13 +21,17 @@ class BindingHandler
     /**
      * @throws DaprException
      */
-    public function invokeBinding(\Dapr\Client\BindingRequest $bindingRequest, string $dataType = 'array'): \Dapr\Client\BindingResponse
-    {
+    public function invokeBinding(
+        \Dapr\Client\BindingRequest $bindingRequest,
+        string $dataType = 'array',
+    ): \Dapr\Client\BindingResponse {
         return $this->invokeBindingAsync($bindingRequest, $dataType)->wait();
     }
 
-    public function invokeBindingAsync(\Dapr\Client\BindingRequest $bindingRequest, string $dataType = 'array'): PromiseInterface
-    {
+    public function invokeBindingAsync(
+        \Dapr\Client\BindingRequest $bindingRequest,
+        string $dataType = 'array',
+    ): PromiseInterface {
         return $this->promiseHandler->handle(
             $this->httpClient->putAsync('/v1.0/bindings/' . rawurlencode($bindingRequest->bindingName), [
                 'body' => JsonHelper::encode([
@@ -36,17 +40,14 @@ class BindingHandler
                     'operation' => $bindingRequest->operation,
                 ]),
             ]),
-            function (ResponseInterface $response) use ($bindingRequest, $dataType): \Dapr\Client\BindingResponse {
+            static function (ResponseInterface $response) use (
+                $bindingRequest,
+                $dataType,
+            ): \Dapr\Client\BindingResponse {
                 $data = JsonHelper::decode($response->getBody()->getContents());
-                if ($dataType !== 'array' && is_array($data)) {
-                    $data = Hydrator::hydrateFromArray($dataType, $data);
-                }
+                $data = Hydrator::hydrate($dataType, $data);
 
-                return new \Dapr\Client\BindingResponse(
-                    $bindingRequest,
-                    $data,
-                    $response->getHeaders(),
-                );
+                return new \Dapr\Client\BindingResponse($bindingRequest, $data, $response->getHeaders());
             },
         );
     }

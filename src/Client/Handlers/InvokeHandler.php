@@ -27,13 +27,9 @@ class InvokeHandler
         mixed $data = null,
         array $metadata = [],
     ): \Psr\Http\Message\ResponseInterface {
-        return $this->promiseHandler->handle($this->invokeMethodAsync(
-            $httpMethod,
-            $appId,
-            $methodName,
-            $data,
-            $metadata,
-        ))->wait();
+        return $this->promiseHandler
+            ->handle($this->invokeMethodAsync($httpMethod, $appId, $methodName, $data, $metadata))
+            ->wait();
     }
 
     public function invokeMethodAsync(

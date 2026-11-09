@@ -13,7 +13,7 @@ class BindingRequest
     public function __construct(
         public string $bindingName,
         public string $operation,
-        public string|null $data = null,
+        public ?string $data = null,
         public array $metadata = [],
     ) {}
 }

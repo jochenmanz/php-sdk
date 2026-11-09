@@ -4,21 +4,16 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Actors\Internal\Caches\CacheInterface;
-use Dapr\exceptions\DaprException;
 use Dapr\exceptions\Http\NotFound;
-use Dapr\exceptions\SaveStateFailure;
 use Dapr\Helpers\Hydrator;
-use DI\DependencyException;
 use DI\FactoryInterface;
-use DI\NotFoundException;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionException;
 
 class ActorRuntime
 {
-    /** @var array<string, true> */
+    /** @var array<string, array{actor: IActor, states: array<string, ActorState>}> */
     private array $activeActors = [];
 
     public function __construct(
@@ -41,13 +36,14 @@ class ActorRuntime
                 throw new NotFound("Actor class '{$class}' is not a valid actor implementation");
             }
 
-            $states = $this->stateManager->resolveStates($class, $reference);
-            $actor = $this->factory->make($reflection->getName(), [...$states, 'id' => $reference->getActorId()]);
             $activationKey = $this->activationKey($reference);
             if (!isset($this->activeActors[$activationKey])) {
+                $states = $this->stateManager->resolveStates($class, $reference);
+                $actor = $this->factory->make($reflection->getName(), [...$states, 'id' => $reference->getActorId()]);
                 $actor->onActivation();
-                $this->activeActors[$activationKey] = true;
+                $this->activeActors[$activationKey] = ['actor' => $actor, 'states' => $states];
             }
+            ['actor' => $actor, 'states' => $states] = $this->activeActors[$activationKey];
         } catch (NotFound $e) {
             throw $e;
         } catch (\Throwable $exception) {
@@ -56,9 +52,16 @@ class ActorRuntime
             throw new NotFound('Actor could not be located', previous: $exception);
         }
 
-        $result = $loan($actor);
-
-        $this->stateManager->commit($states);
+        try {
+            $result = $loan($actor);
+            $this->stateManager->commit($states);
+        } catch (\Throwable $exception) {
+            unset($this->activeActors[$activationKey]);
+            foreach ($states as $state) {
+                $state->rollBack();
+            }
+            throw $exception;
+        }
 
         return $result;
     }
@@ -94,13 +97,15 @@ class ActorRuntime
         ]);
         $cache->clearActor($reference->getActorType(), $actor->getId());
         $actor->onDeactivation();
-        unset($this->activeActors[$this->activationKey(
-            new ActorReference((string) $actor->getId(), $actorType ?? $reference->getActorType()),
-        )]);
+        unset(
+            $this->activeActors[$this->activationKey(
+                new ActorReference((string) $actor->getId(), $actorType ?? $reference->getActorType()),
+            )],
+        );
     }
 
     private function activationKey(ActorReference $reference): string
     {
-        return $reference->getActorType() . ':' . $reference->getActorId();
+        return json_encode([$reference->getActorType(), $reference->getActorId()], JSON_THROW_ON_ERROR);
     }
 }

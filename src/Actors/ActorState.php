@@ -7,7 +7,6 @@ namespace Dapr\Actors;
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\exceptions\DaprException;
 use Dapr\Helpers\Hydrator;
 use Dapr\State\Internal\Transaction;
 use InvalidArgumentException;

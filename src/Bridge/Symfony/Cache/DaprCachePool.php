@@ -26,10 +26,7 @@ class DaprCachePool implements CacheItemPoolInterface
     {
         $this->assertValidKey($key);
 
-        $payload = $this->state->getState(
-            storeName: $this->storeName,
-            key: $this->prefix . $key,
-        );
+        $payload = $this->state->getState(storeName: $this->storeName, key: $this->prefix . $key);
 
         if ($payload === null) {
             return new DaprCacheItem($key);
@@ -69,10 +66,7 @@ class DaprCachePool implements CacheItemPoolInterface
 
         unset($this->deferred[$key]);
 
-        $this->state->deleteState(
-            storeName: $this->storeName,
-            key: $this->prefix . $key,
-        );
+        $this->state->deleteState(storeName: $this->storeName, key: $this->prefix . $key);
 
         return true;
     }

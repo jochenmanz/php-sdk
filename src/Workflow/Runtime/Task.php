@@ -12,8 +12,8 @@ class Task
     private mixed $result = null;
     private bool $completed = false;
     private bool $failed = false;
-    private null|string $failureType = null;
-    private null|string $failureMessage = null;
+    private ?string $failureType = null;
+    private ?string $failureMessage = null;
 
     public function __construct(
         public readonly int $taskId,
@@ -49,12 +49,12 @@ class Task
         return $this->result;
     }
 
-    public function getFailureType(): null|string
+    public function getFailureType(): ?string
     {
         return $this->failureType;
     }
 
-    public function getFailureMessage(): null|string
+    public function getFailureMessage(): ?string
     {
         return $this->failureMessage;
     }

@@ -15,14 +15,14 @@ class CloudEvent implements \JsonSerializable
     public string $id;
     public string $source;
     public string $type;
-    public null|string $data_content_type = null;
-    public null|string $subject = null;
-    public null|DateTimeImmutable $time = null;
+    public ?string $data_content_type = null;
+    public ?string $subject = null;
+    public ?DateTimeImmutable $time = null;
     public string $spec_version = '1.0';
     public mixed $data;
-    public null|string $trace_id = null;
-    public null|string $topic = null;
-    public null|string $pubsub_name = null;
+    public ?string $trace_id = null;
+    public ?string $topic = null;
+    public ?string $pubsub_name = null;
 
     public function __construct() {}
 
@@ -56,8 +56,7 @@ class CloudEvent implements \JsonSerializable
 
         $time = $raw['time'] ?? null;
         if ($time !== null && $time !== '') {
-            $event->time = DateTimeImmutable::createFromFormat(DateTimeImmutable::ATOM, $time)
-                ?? new DateTimeImmutable($time);
+            $event->time = DateTimeImmutable::createFromFormat(DateTimeImmutable::ATOM, $time);
         }
 
         if (isset($raw['data_base64'])) {

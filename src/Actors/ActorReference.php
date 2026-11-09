@@ -25,18 +25,12 @@ final readonly class ActorReference implements IActorReference, \JsonSerializabl
             throw new LogicException('Actor must have an id');
         }
 
-        return new self(
-            id: (string) $id,
-            actorType: $actor->getType(),
-        );
+        return new self(id: (string) $id, actorType: $actor->getType());
     }
 
     public static function fromArray(array $data): self
     {
-        return new self(
-            id: $data['ActorId'],
-            actorType: $data['ActorType'],
-        );
+        return new self(id: $data['ActorId'], actorType: $data['ActorType']);
     }
 
     #[\Override]

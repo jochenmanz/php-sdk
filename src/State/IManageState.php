@@ -36,7 +36,7 @@ interface IManageState
         string $key,
         mixed $defaultValue = null,
         array $metadata = [],
-        null|Consistency $consistency = null,
+        ?Consistency $consistency = null,
     ): mixed;
 
     /**
@@ -56,7 +56,12 @@ interface IManageState
      * @param array|null $metadata Metadata
      * @param Consistency|null $consistency Consistency level
      */
-    public function saveObject(object $item, string $prefix = '', array|null $metadata = null, null|Consistency $consistency = null): void;
+    public function saveObject(
+        object $item,
+        string $prefix = '',
+        ?array $metadata = null,
+        ?Consistency $consistency = null,
+    ): void;
 
     /**
      * Load keys into an object

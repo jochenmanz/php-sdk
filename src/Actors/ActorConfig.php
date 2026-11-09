@@ -21,12 +21,12 @@ class ActorConfig implements \JsonSerializable
     // @mago-expect lint:excessive-parameter-list — actor configuration VO
     public function __construct(
         private array $actors = [],
-        private DateInterval|null $idleTimeout = null,
-        private DateInterval|null $scanInterval = null,
-        private DateInterval|null $drainTimeout = null,
-        private bool|null $drainEnabled = null,
-        private ReentrantConfig|null $reentrantConfig = null,
-        private int|null $remindersStoragePartitions = null,
+        private ?DateInterval $idleTimeout = null,
+        private ?DateInterval $scanInterval = null,
+        private ?DateInterval $drainTimeout = null,
+        private ?bool $drainEnabled = null,
+        private ?ReentrantConfig $reentrantConfig = null,
+        private ?int $remindersStoragePartitions = null,
         private string $cacheClass = FileCache::class,
     ) {
         $this->validate();
@@ -37,7 +37,7 @@ class ActorConfig implements \JsonSerializable
         foreach ($this->actors as $daprType => $class) {
             if (!is_string($class)) {
                 throw new InvalidArgumentException(
-                    "Actor class must be a string, got " . get_debug_type($class) . " for key '{$daprType}'",
+                    'Actor class must be a string, got ' . get_debug_type($class) . " for key '{$daprType}'",
                 );
             }
             if (!class_exists($class) && !interface_exists($class)) {
@@ -98,7 +98,7 @@ class ActorConfig implements \JsonSerializable
         return $this->stateTypesCache[$className] ?? [];
     }
 
-    public function getActorClass(string $daprType): string|null
+    public function getActorClass(string $daprType): ?string
     {
         return $this->actors[$daprType] ?? null;
     }
@@ -112,22 +112,22 @@ class ActorConfig implements \JsonSerializable
         return array_keys($this->actors);
     }
 
-    public function getIdleTimeout(): DateInterval|null
+    public function getIdleTimeout(): ?DateInterval
     {
         return $this->idleTimeout;
     }
 
-    public function getScanInterval(): DateInterval|null
+    public function getScanInterval(): ?DateInterval
     {
         return $this->scanInterval;
     }
 
-    public function getDrainTimeout(): DateInterval|null
+    public function getDrainTimeout(): ?DateInterval
     {
         return $this->drainTimeout;
     }
 
-    public function drainEnabled(): bool|null
+    public function drainEnabled(): ?bool
     {
         return $this->drainEnabled;
     }

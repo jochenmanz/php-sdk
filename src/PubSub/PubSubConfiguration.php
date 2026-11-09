@@ -33,10 +33,8 @@ class PubSubConfiguration
         foreach ($this->subscriptions as $index => $subscription) {
             if (!$subscription instanceof Subscription) {
                 throw new InvalidArgumentException(
-                    "Subscription at index {$index} must be an instance of "
-                    . Subscription::class
-                    . ', got '
-                    . get_debug_type($subscription),
+                    "Subscription at index {$index} must be an instance of " . Subscription::class . ', got '
+                        . get_debug_type($subscription),
                 );
             }
         }

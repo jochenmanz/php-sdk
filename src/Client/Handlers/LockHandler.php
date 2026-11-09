@@ -35,7 +35,9 @@ class LockHandler
                     'expiryInSeconds' => $expiryInSeconds,
                 ]),
             ]),
-            static fn(ResponseInterface $response): bool => JsonHelper::decode($response->getBody()->getContents())['success'] ?? false,
+            static fn(ResponseInterface $response): bool => (
+                JsonHelper::decode($response->getBody()->getContents())['success'] ?? false
+            ),
         );
     }
 

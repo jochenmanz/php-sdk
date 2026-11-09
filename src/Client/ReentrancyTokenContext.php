@@ -29,7 +29,7 @@ class ReentrancyTokenContext
     public function getToken(): array
     {
         $fiber = \Fiber::getCurrent();
-        return $fiber === null ? $this->mainToken : ($this->fiberTokens[$fiber] ?? []);
+        return $fiber === null ? $this->mainToken : $this->fiberTokens[$fiber] ?? [];
     }
 
     /**

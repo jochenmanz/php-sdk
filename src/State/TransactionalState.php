@@ -9,9 +9,9 @@ use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Actors\Internal\Caches\MemoryCache;
 use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\UpsertTransactionRequest;
+use Dapr\Consistency\Consistency;
 use Dapr\exceptions\StateAlreadyCommitted;
 use Dapr\State\Internal\StateHelpers;
-use Dapr\Consistency\Consistency;
 use Dapr\State\Internal\Transaction;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
@@ -32,7 +32,7 @@ abstract class TransactionalState
         $this->cache = new MemoryCache(new ActorReference('', ''), '');
     }
 
-    public function begin(int $parallelism = 10, null|array $metadata = null, string $prefix = ''): void
+    public function begin(int $parallelism = 10, ?array $metadata = null, string $prefix = ''): void
     {
         $this->transaction = new Transaction();
         $this->stateManager->loadObject($this, $prefix, $parallelism, $metadata ?? []);
@@ -94,7 +94,7 @@ abstract class TransactionalState
         $this->cache->evict($key);
     }
 
-    public function commit(array|null $metadata = null): void
+    public function commit(?array $metadata = null): void
     {
         $this->throwIfCommitted();
         $store = self::getDescription($this->reflectionClass);
@@ -118,7 +118,7 @@ abstract class TransactionalState
         $this->transaction->close();
     }
 
-    private function getEtagForKey(string $key): null|string
+    private function getEtagForKey(string $key): ?string
     {
         return $this->stateManager->getEtagsForObject($this)[$key] ?? '';
     }

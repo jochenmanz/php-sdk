@@ -43,10 +43,10 @@ class WorkflowRuntime
     private bool $running = false;
 
     public function __construct(
-        private readonly string $daprHost = 'localhost',
-        private readonly string $daprPort = '50001',
-        private readonly bool $useTls = false,
-        null|LoggerInterface $logger = null,
+        private readonly string $_daprHost = 'localhost',
+        private readonly string $_daprPort = '50001',
+        private readonly bool $_useTls = false,
+        ?LoggerInterface $logger = null,
     ) {
         $logger ??= new NullLogger();
         $this->registry = new Registry();
@@ -112,11 +112,8 @@ class WorkflowRuntime
 
         if ($missing !== []) {
             throw new \RuntimeException(
-                'Workflow runtime requires: '
-                . implode(', ', $missing)
-                . '. '
-                . 'Install with: '
-                . implode(' && ', array_map(fn($ext) => "pecl install {$ext}", $missing)),
+                'Workflow runtime requires: ' . implode(', ', $missing) . '. Install with: '
+                    . implode(' && ', array_map(static fn($ext) => "pecl install {$ext}", $missing)),
             );
         }
     }
@@ -163,9 +160,9 @@ class WorkflowRuntime
     public static function create(array $options = []): self
     {
         return new self(
-            daprHost: $options['daprHost'] ?? 'localhost',
-            daprPort: $options['daprPort'] ?? '50001',
-            useTls: $options['useTls'] ?? false,
+            daprHost: $options['daprHost'],
+            daprPort: $options['daprPort'],
+            useTls: $options['useTls'],
             logger: $options['logger'] ?? null,
         );
     }

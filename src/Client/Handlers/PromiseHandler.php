@@ -14,22 +14,22 @@ class PromiseHandler
 {
     public function handle(
         PromiseInterface $closure,
-        callable|null $transformResult = null,
-        callable|null $errorTransformer = null,
+        ?callable $transformResult = null,
+        ?callable $errorTransformer = null,
     ): PromiseInterface {
         if ($transformResult === null) {
             $transformResult =
-                fn(ResponseInterface|DaprException $response): \Psr\Http\Message\ResponseInterface => $response
-                instanceof DaprException
-                    ? throw $response
-                    : $response;
+                static fn(ResponseInterface|DaprException $response): \Psr\Http\Message\ResponseInterface => $response
+                    instanceof DaprException
+                        ? throw $response
+                        : $response;
         }
         if ($errorTransformer === null) {
             $errorTransformer =
                 /**
                  * @return never
                  */
-                fn(\Throwable $exception): never => match ($exception::class) {
+                static fn(\Throwable $exception): never => match ($exception::class) {
                     ServerException::class, ClientException::class => throw new DaprException(
                         $exception->getResponse()->getBody()->getContents(),
                         $exception->getResponse()->getStatusCode(),

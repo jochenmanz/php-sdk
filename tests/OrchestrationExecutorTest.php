@@ -672,8 +672,8 @@ class OrchestrationExecutorTest extends DaprTests
         $orchestrator = static function (WorkflowContext $context): \Generator {
             yield $context->callActivity('Capture', [
                 'ids' => [
-                    $context->getRandomId('purpose'),
-                    $context->getRandomId('purpose'),
+                    $context->getRandomId('purpose', version: 2),
+                    $context->getRandomId('purpose', version: 2),
                 ],
             ]);
         };
@@ -690,6 +690,35 @@ class OrchestrationExecutorTest extends DaprTests
         $otherRun = $otherExecutor->execute($orchestrator, null, [], []);
         $otherIds = array_values($otherRun->actions)[0]['input']['ids'];
         self::assertNotSame($firstIds, $otherIds);
+    }
+
+    public function testRandomIdsPreserveLegacyIdsAcrossCompletedTasks(): void
+    {
+        $executor = new OrchestrationExecutor('legacy');
+        $orchestrator = static function (WorkflowContext $context): \Generator {
+            $id = $context->getRandomId('entity');
+            yield $context->callActivity('Create', $id);
+            yield $context->callActivity('Update', $id);
+        };
+        $result = $executor->execute($orchestrator, null, [
+            ['type' => 'taskScheduled', 'taskId' => 1],
+            ['type' => 'taskCompleted', 'taskId' => 1, 'result' => null],
+        ]);
+        self::assertSame(hash('sha256', 'legacy-entity-1'), $result->actions[2]['input']);
+    }
+
+    public function testLegacyRandomIdSequenceStillUsesTaskPositions(): void
+    {
+        $executor = new OrchestrationExecutor('legacy');
+        $orchestrator = static function (WorkflowContext $context): \Generator {
+            yield $context->callActivity('First', $context->getRandomId('entity'));
+            yield $context->callActivity('Second', $context->getRandomId('entity'));
+        };
+        $result = $executor->execute($orchestrator, null, [
+            ['type' => 'taskScheduled', 'taskId' => 1],
+            ['type' => 'taskCompleted', 'taskId' => 1, 'result' => null],
+        ]);
+        self::assertSame(hash('sha256', 'legacy-entity-2'), $result->actions[2]['input']);
     }
 
     public function testIsReplayingFlag()

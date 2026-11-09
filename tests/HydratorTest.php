@@ -126,9 +126,85 @@ class HydratorTest extends TestCase
         ]);
 
         self::assertSame(
-            '{"date":"2026-11-09T10:00:00.000+00:00","interval":"P0Y0M2DT3H0M0S"}',
+            '{"date":"2026-11-09T10:00:00.000000+00:00","interval":"P0Y0M2DT3H0M0S"}',
             $json,
         );
+    }
+
+    public function testConstructorDtoAlsoHydratesRemainingProperties(): void
+    {
+        $result = Hydrator::hydrateFromArray(MixedConstructorDto::class, [
+            'name' => 'saved',
+            'description' => 'persisted',
+            'child' => ['value' => 'nested'],
+        ]);
+        self::assertSame('saved', $result->name);
+        self::assertSame('persisted', $result->description);
+        self::assertSame('nested', $result->child->value);
+    }
+
+    public function testJsonPreservesNativeEnumRepresentation(): void
+    {
+        self::assertSame('"RUNNING"', JsonHelper::encode(\Dapr\Workflow\WorkflowStatus::RUNNING));
+    }
+
+    public function testJsonRejectsObjectCycles(): void
+    {
+        $value = new \stdClass();
+        $value->self = $value;
+        $this->expectException(\JsonException::class);
+        JsonHelper::encode($value);
+    }
+
+    public function testJsonRejectsArrayCycles(): void
+    {
+        $value = [];
+        $value['self'] = &$value;
+        $this->expectException(\JsonException::class);
+        JsonHelper::encode($value);
+    }
+
+    public function testJsonAllowsSharedNonCyclicObjects(): void
+    {
+        $value = (object) ['name' => 'shared'];
+        self::assertSame('[{"name":"shared"},{"name":"shared"}]', JsonHelper::encode([$value, $value]));
+    }
+
+    public function testJsonRejectsSerializableCycles(): void
+    {
+        $value = new class implements \JsonSerializable {
+            public function jsonSerialize(): mixed
+            {
+                return ['self' => $this];
+            }
+        };
+        $this->expectException(\JsonException::class);
+        JsonHelper::encode($value);
+    }
+
+    public function testJsonRejectsExcessiveDepth(): void
+    {
+        $value = 'leaf';
+        for ($i = 0; $i < 130; $i++) {
+            $value = [$value];
+        }
+        $this->expectException(\JsonException::class);
+        JsonHelper::encode($value);
+    }
+
+    public function testTemporalValuesRoundTripWithoutLosingPrecisionOrSign(): void
+    {
+        $date = new \DateTimeImmutable('2026-11-09T10:00:00.123456+05:30');
+        $interval = new \DateInterval('P2DT1S');
+        $interval->f = 0.25;
+        $interval->invert = 1;
+        $decoded = JsonHelper::decode(JsonHelper::encode(['date' => $date, 'interval' => $interval]));
+        $result = Hydrator::hydrateFromArray(DateHydrationFixture::class, $decoded);
+        self::assertEquals($date, $result->date);
+        self::assertSame(1, $result->interval->invert);
+        self::assertSame(0.25, $result->interval->f);
+        self::assertSame(2, $result->interval->d);
+        self::assertSame(1, $result->interval->s);
     }
 }
 
@@ -161,4 +237,12 @@ class DateHydrationFixture
 {
     public \DateTimeImmutable $date;
     public \DateInterval $interval;
+}
+
+class MixedConstructorDto
+{
+    public string $description = 'default';
+    public NestedHydratableClass $child;
+
+    public function __construct(public readonly string $name) {}
 }

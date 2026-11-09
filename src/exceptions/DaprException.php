@@ -47,7 +47,7 @@ class DaprException extends Exception
      */
     public static function serializeToArray(?Exception $exception): ?array
     {
-        if ($exception === null || !$exception instanceof Exception) {
+        if ($exception === null) {
             return null;
         }
 

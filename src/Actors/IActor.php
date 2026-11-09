@@ -75,7 +75,7 @@ interface IActor
      *
      * @return Reminder|null Information about the reminder
      */
-    function getReminder(string $name): Reminder|null;
+    function getReminder(string $name): ?Reminder;
 
     /**
      * Create a new reminder that will wake up the actor.

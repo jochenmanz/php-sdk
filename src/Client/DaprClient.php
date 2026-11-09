@@ -27,6 +27,7 @@ class DaprClient
         public readonly StateHandler $state,
         public readonly ActorHandler $actor,
         public readonly PubSubHandler $pubsub,
+        #[\SensitiveParameter]
         public readonly SecretsHandler $secret,
         public readonly BindingHandler $binding,
         public readonly InvokeHandler $invoke,

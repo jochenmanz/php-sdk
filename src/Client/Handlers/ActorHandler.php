@@ -23,7 +23,7 @@ class ActorHandler
     public function __construct(
         private Client $httpClient,
         private PromiseHandler $promiseHandler,
-        private null|ReentrancyTokenContext $reentrancyTokenContext = null,
+        private ?ReentrancyTokenContext $reentrancyTokenContext = null,
     ) {}
 
     public function invokeActorMethod(
@@ -61,12 +61,10 @@ class ActorHandler
             ),
         };
 
-        return $this->promiseHandler->handle($request, function (ResponseInterface $response) use ($as): mixed {
+        return $this->promiseHandler->handle($request, static function (ResponseInterface $response) use ($as): mixed {
             $value = JsonHelper::decode($response->getBody()->getContents());
 
-            return $as !== 'array' && is_array($value)
-                ? Hydrator::hydrateFromArray($as, $value)
-                : $value;
+            return Hydrator::hydrate($as, $value);
         });
     }
 
@@ -87,7 +85,7 @@ class ActorHandler
                 "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/state",
                 $options,
             ),
-            fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
+            static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
         );
     }
 
@@ -101,10 +99,7 @@ class ActorHandler
         return $this->promiseHandler->handle(
             $this->httpClient->getAsync("/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/state/{$key}"),
             fn(ResponseInterface $response): mixed => match ($response->getStatusCode()) {
-                KeyResponse::SUCCESS => $this->decodeAs(
-                    JsonHelper::decode($response->getBody()->getContents()),
-                    $as,
-                ),
+                KeyResponse::SUCCESS => $this->decodeAs(JsonHelper::decode($response->getBody()->getContents()), $as),
                 KeyResponse::KEY_NOT_FOUND => throw new KeyNotFound(),
             },
         );
@@ -112,9 +107,7 @@ class ActorHandler
 
     private function decodeAs(mixed $value, string $type): mixed
     {
-        return $type !== 'array' && is_array($value)
-            ? Hydrator::hydrateFromArray($type, $value)
-            : $value;
+        return Hydrator::hydrate($type, $value);
     }
 
     public function createActorReminder(IActorReference $actor, Reminder $reminder): bool
@@ -131,11 +124,11 @@ class ActorHandler
                     'body' => JsonHelper::encode($reminder),
                 ],
             ),
-            fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
+            static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
         );
     }
 
-    public function getActorReminder(IActorReference $actor, string $name): null|Reminder
+    public function getActorReminder(IActorReference $actor, string $name): ?Reminder
     {
         return $this->getActorReminderAsync($actor, $name)->wait(true);
     }
@@ -143,12 +136,11 @@ class ActorHandler
     public function getActorReminderAsync(IActorReference $actor, string $name): PromiseInterface
     {
         return $this->promiseHandler->handle(
-            $this->httpClient->getAsync("/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/reminders/{$name}"),
-            fn(ResponseInterface $response): Reminder|null => $response->getStatusCode() === 200
-                ? Reminder::fromApi(
-                    $name,
-                    JsonHelper::decode($response->getBody()->getContents()),
-                )
+            $this->httpClient->getAsync(
+                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/reminders/{$name}",
+            ),
+            static fn(ResponseInterface $response): ?Reminder => $response->getStatusCode() === 200
+                ? Reminder::fromApi($name, JsonHelper::decode($response->getBody()->getContents()))
                 : null,
         );
     }
@@ -164,7 +156,7 @@ class ActorHandler
             $this->httpClient->deleteAsync(
                 "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/reminders/{$name}",
             ),
-            fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
+            static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
         );
     }
 
@@ -182,7 +174,7 @@ class ActorHandler
                     'body' => JsonHelper::encode($timer),
                 ],
             ),
-            fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
+            static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
         );
     }
 
@@ -194,9 +186,10 @@ class ActorHandler
     public function deleteActorTimerAsync(IActorReference $actor, string $name): PromiseInterface
     {
         return $this->promiseHandler->handle(
-            $this->httpClient->deleteAsync("/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/timers/{$name}"),
-            fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
+            $this->httpClient->deleteAsync(
+                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/timers/{$name}",
+            ),
+            static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
         );
     }
-
 }

@@ -19,10 +19,8 @@ class DaprPubSubTransportFactory implements TransportFactoryInterface
     {
         $parsed = parse_url($dsn);
 
-        $pubsubName = $options['pubsub_name']
-            ?? ($parsed['host'] ?? 'pubsub');
-        $topic = $options['topic']
-            ?? (trim($parsed['path'] ?? '', '/') ?: 'messages');
+        $pubsubName = $options['pubsub_name'] ?? $parsed['host'] ?? 'pubsub';
+        $topic = $options['topic'] ?? (trim($parsed['path'] ?? '', '/') ?: 'messages');
 
         return new DaprPubSubTransport(
             pubsub: $this->pubsub,

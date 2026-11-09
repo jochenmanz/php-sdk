@@ -25,8 +25,8 @@ use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\ReentrancyTokenContext;
-use Dapr\Middleware\Defaults\Response\ApplicationJson;
 use Dapr\Middleware\Defaults\ActorToken;
+use Dapr\Middleware\Defaults\Response\ApplicationJson;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
@@ -40,7 +40,6 @@ use Dapr\State\IManageState;
 use Dapr\State\StateManager;
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\HttpFactory;
-use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
@@ -48,19 +47,14 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 return static function (ContainerConfigurator $configurator): void {
     $services = $configurator->services();
 
-    $services->defaults()
-        ->autowire()
-        ->autoconfigure()
-        ->private();
+    $services->defaults()->autowire()->autoconfigure()->private();
 
     // HTTP client
-    $services->set(Client::class)
-        ->arg('$config', []);
+    $services->set(Client::class)->arg('$config', []);
 
     // Handlers
     $services->set(StateHandler::class);
-    $services->set(ActorHandler::class)
-        ->arg('$reentrancyTokenContext', service(ReentrancyTokenContext::class));
+    $services->set(ActorHandler::class)->arg('$reentrancyTokenContext', service(ReentrancyTokenContext::class));
     $services->set(PubSubHandler::class);
     $services->set(SecretsHandler::class);
     $services->set(BindingHandler::class);
@@ -85,7 +79,8 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(SubscriptionRouteHandler::class);
 
     // Actors
-    $services->set(ActorConfig::class)
+    $services
+        ->set(ActorConfig::class)
         ->arg('$actors', [])
         ->arg('$idleTimeout', null)
         ->arg('$scanInterval', null)
@@ -108,14 +103,14 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(ActorToken::class);
     $services->set(TokenAuth::class);
     $services->set(Tracing::class);
-    $services->set(HttpMiddlewareConfiguration::class)
-        ->arg('$requestMiddleware', [service(Tracing::class), service(TokenAuth::class), service(ActorToken::class)])
-        ->arg('$responseMiddleware', [service(ApplicationJson::class), service(ActorToken::class)]);
+    $services->set(HttpMiddlewareConfiguration::class)->arg('$requestMiddleware', [
+        service(Tracing::class),
+        service(TokenAuth::class),
+        service(ActorToken::class),
+    ])->arg('$responseMiddleware', [service(ApplicationJson::class), service(ActorToken::class)]);
 
     // Pub/Sub
-    $services->set(PubSubConfiguration::class)
-        ->arg('$default', 'pubsub')
-        ->arg('$subscriptions', []);
+    $services->set(PubSubConfiguration::class)->arg('$default', 'pubsub')->arg('$subscriptions', []);
 
     $services->set(Subscriptions::class);
 

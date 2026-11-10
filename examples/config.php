@@ -7,6 +7,8 @@ use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Internal\Caches\FileCache;
+use Dapr\Actors\ObjectFactory;
+use Dapr\Bridge\PhpDi\PhpDiObjectFactory;
 use Dapr\Client\DaprClient;
 use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ActorHandler;
@@ -120,6 +122,8 @@ return [
         remindersStoragePartitions: get('dapr.actors.reminders_storage_partitions'),
         cacheClass: get('dapr.actors.cache'),
     ),
+    // php-di builds actors, states and caches, so they can type-hint any service in the container
+    ObjectFactory::class => autowire(PhpDiObjectFactory::class),
     ActorStateManager::class => autowire(),
     ActorRuntime::class => autowire(),
     ActorProxy::class => autowire(),

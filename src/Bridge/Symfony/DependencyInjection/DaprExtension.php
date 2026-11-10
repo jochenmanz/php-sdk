@@ -6,6 +6,7 @@ namespace Dapr\Bridge\Symfony\DependencyInjection;
 
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\Internal\Caches\FileCache;
+use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory;
@@ -15,6 +16,7 @@ use Dapr\PubSub\Subscription;
 use Dapr\PubSub\Subscriptions;
 use GuzzleHttp\Client;
 use Symfony\Component\Config\FileLocator;
+use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
 use Symfony\Component\DependencyInjection\Reference;
@@ -72,6 +74,17 @@ class DaprExtension extends Extension
             ->setArgument('$reentrantConfig', $actorConfig['reentrant_config'] ?? null)
             ->setArgument('$remindersStoragePartitions', $actorConfig['reminders_storage_partitions'] ?? null)
             ->setArgument('$cacheClass', $actorConfig['cache_class'] ?? FileCache::class);
+
+        // A Symfony service cannot take the runtime arguments of an actor, so the factory builds actors, states
+        // and caches itself and takes only their typed dependencies from this locator. The locator also reaches
+        // private services.
+        $dependencies = ActorDependencyReferences::forClasses([
+            ...$actorClasses,
+            $actorConfig['cache_class'] ?? FileCache::class,
+        ]);
+        $container
+            ->getDefinition(Psr11ObjectFactory::class)
+            ->setArgument('$container', ServiceLocatorTagPass::register($container, $dependencies));
     }
 
     private function configurePubSub(array $config, ContainerBuilder $container): void

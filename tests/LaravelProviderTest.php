@@ -2,16 +2,6 @@
 
 declare(strict_types=1);
 
-namespace Illuminate\Contracts\Container {
-    // Laravel is optional; these narrow doubles exercise provider registration without installing the framework.
-    if (!interface_exists(Container::class)) {
-        interface Container extends \ArrayAccess
-        {
-            public function make($abstract);
-        }
-    }
-}
-
 namespace Illuminate\Support {
     if (!class_exists(ServiceProvider::class)) {
         // @mago-expect lint:single-class-per-file
@@ -55,7 +45,7 @@ namespace {
                 'pubsub_name' => 'orders-bus',
                 'topic' => 'returns',
             ];
-            $app = $this->createMock(\Illuminate\Contracts\Container\Container::class);
+            $app = new \Illuminate\Container\Container();
             $repository = new class($config) {
                 public function __construct(private array $config) {}
 
@@ -71,7 +61,7 @@ namespace {
                     return $value;
                 }
             };
-            $app->method('offsetGet')->with('config')->willReturn($repository);
+            $app->instance('config', $repository);
             $bindings = [];
             $registrar = new class($app, $bindings) implements \ArrayAccess {
                 public function __construct(private $app, public array &$bindings) {}
@@ -89,7 +79,7 @@ namespace {
             $provider = new DaprServiceProvider($registrar);
             (new \ReflectionMethod($provider, 'registerPubSub'))->invoke($provider);
             $pubsub = $bindings[PubSubConfiguration::class]($app);
-            $app->method('make')->with(PubSubConfiguration::class)->willReturn($pubsub);
+            $app->instance(PubSubConfiguration::class, $pubsub);
             $subscriptions = $bindings[Subscriptions::class]($app);
             self::assertSame('orders-bus', $subscriptions->subscriptions[0]->pubsubname);
             self::assertSame('orders', $subscriptions->subscriptions[0]->topic);

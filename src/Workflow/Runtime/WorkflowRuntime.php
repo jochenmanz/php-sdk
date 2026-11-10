@@ -43,9 +43,9 @@ class WorkflowRuntime
     private bool $running = false;
 
     public function __construct(
-        private readonly string $_daprHost = 'localhost',
-        private readonly string $_daprPort = '50001',
-        private readonly bool $_useTls = false,
+        string $daprHost = 'localhost',
+        string $daprPort = '50001',
+        bool $useTls = false,
         ?LoggerInterface $logger = null,
     ) {
         $logger ??= new NullLogger();
@@ -148,21 +148,22 @@ class WorkflowRuntime
     }
 
     /**
-     * Create a workflow runtime with default settings.
+     * Create a workflow runtime; omitted options use the constructor defaults
+     * (localhost, 50001, no TLS, no logging).
      *
      * @param array{
-     *     daprHost: string,
-     *     daprPort: string,
-     *     useTls: bool,
-     *     logger: LoggerInterface|null
+     *     daprHost?: string,
+     *     daprPort?: string,
+     *     useTls?: bool,
+     *     logger?: LoggerInterface|null
      * } $options Configuration options
      */
     public static function create(array $options = []): self
     {
         return new self(
-            daprHost: $options['daprHost'],
-            daprPort: $options['daprPort'],
-            useTls: $options['useTls'],
+            daprHost: $options['daprHost'] ?? 'localhost',
+            daprPort: $options['daprPort'] ?? '50001',
+            useTls: $options['useTls'] ?? false,
             logger: $options['logger'] ?? null,
         );
     }

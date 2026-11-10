@@ -258,6 +258,61 @@ the method call using transactional state.
 The `Actor` base class gives you access to some helper functions and saves you from writing some boiler-plate. You may
 also implement `IActor` and use the `ActorTrait` as well.
 
+## Building actors without a container
+
+The actor runtime creates actors, their state objects and the cache through `Dapr\Actors\ObjectFactory`. The core
+default, `ConstructorObjectFactory`, calls constructors directly, so it needs no container. It fills each constructor
+parameter from the runtime arguments (the state objects and `id`), then from the services you register by class or
+interface name, then from the parameter's default value. It does not autowire recursively.
+
+```php
+<?php
+
+$factory = new \Dapr\Actors\ConstructorObjectFactory([
+    \Dapr\Client\Handlers\ActorHandler::class => $actorHandler,
+    \Psr\Log\LoggerInterface::class => $logger, // needed by every ActorState
+    Mailer::class => $mailer, // an extra service that your actor or state type-hints
+]);
+$config = new \Dapr\Actors\ActorConfig(['Counter' => Counter::class]);
+$runtime = new \Dapr\Actors\ActorRuntime(
+    $config,
+    new \Dapr\Actors\ActorStateManager($config, $factory, $logger),
+    $factory,
+    $logger,
+);
+```
+
+Hosts with a container bind `ObjectFactory` to an adapter, so actors can type-hint their own services:
+
+| Host | Adapter | How actor dependencies resolve |
+| --- | --- | --- |
+| php-di (`examples/config.php`) | `Dapr\Bridge\PhpDi\PhpDiObjectFactory` | php-di autowires the actor, state and cache classes. |
+| Laravel (`DaprServiceProvider`) | `Dapr\Bridge\Laravel\LaravelObjectFactory` | The Laravel container autowires them. |
+| Symfony (`DaprBundle`) | `Dapr\Bridge\Psr11\Psr11ObjectFactory` | The SDK builds them. A service locator supplies their type-hinted services, including private ones. |
+
+On Symfony, a runtime-built object cannot be a service, so actor and state constructors may only type-hint classes or
+interfaces that exist as services, plus the runtime arguments. Scalar parameters need a default value.
+
+### Migrating from `DI\FactoryInterface`
+
+`ActorRuntime` and `ActorStateManager` used to take a `DI\FactoryInterface`. They now take an `ObjectFactory`. If you
+construct them yourself and have a php-di container, wrap it in `PhpDiObjectFactory`:
+
+```php
+<?php
+
+// before
+$runtime = new \Dapr\Actors\ActorRuntime($config, new \Dapr\Actors\ActorStateManager($config, $container, $logger), $container, $logger);
+
+// after
+$factory = new \Dapr\Bridge\PhpDi\PhpDiObjectFactory($container);
+$runtime = new \Dapr\Actors\ActorRuntime($config, new \Dapr\Actors\ActorStateManager($config, $factory, $logger), $factory, $logger);
+```
+
+If you build the container from `examples/config.php`, it already binds `ObjectFactory` to `PhpDiObjectFactory`, so no
+change is needed. Custom definitions that autowire `ActorRuntime` or `ActorStateManager` need the same `ObjectFactory`
+binding.
+
 ## Calling an Actor
 
 In order to call an actor, simply call the `ActorProxy` and get a proxy object:

@@ -10,6 +10,7 @@ use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\FileCache;
+use Dapr\Actors\ObjectFactory;
 use Dapr\Client\DaprClient;
 use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ActorHandler;
@@ -130,6 +131,11 @@ class DaprServiceProvider extends ServiceProvider
                 remindersStoragePartitions: $app['config']->get('dapr.actors_config.reminders_storage_partitions'),
                 cacheClass: $app['config']->get('dapr.actors_config.cache_class', FileCache::class),
             ),
+        );
+        // The Laravel container autowires actors and states, so they can type-hint any bound service.
+        $this->app->singleton(
+            ObjectFactory::class,
+            static fn(Container $app): ObjectFactory => new LaravelObjectFactory($app),
         );
         $this->app->singleton(ActorStateManager::class);
         $this->app->singleton(ActorRuntime::class);

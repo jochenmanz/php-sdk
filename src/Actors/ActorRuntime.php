@@ -6,7 +6,6 @@ namespace Dapr\Actors;
 
 use Dapr\exceptions\Http\NotFound;
 use Dapr\Helpers\Hydrator;
-use DI\FactoryInterface;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionException;
@@ -19,7 +18,7 @@ class ActorRuntime
     public function __construct(
         private ActorConfig $actorConfig,
         private ActorStateManager $stateManager,
-        private FactoryInterface $factory,
+        private ObjectFactory $factory,
         private LoggerInterface $logger,
     ) {}
 
@@ -31,15 +30,14 @@ class ActorRuntime
                 throw new NotFound("No actor registered for type '{$reference->getActorType()}'");
             }
 
-            $reflection = new ReflectionClass($class);
-            if (!$reflection->implementsInterface(IActor::class) || !$reflection->isInstantiable()) {
+            if (!is_subclass_of($class, IActor::class) || !new ReflectionClass($class)->isInstantiable()) {
                 throw new NotFound("Actor class '{$class}' is not a valid actor implementation");
             }
 
             $activationKey = $this->activationKey($reference);
             if (!isset($this->activeActors[$activationKey])) {
                 $states = $this->stateManager->resolveStates($class, $reference);
-                $actor = $this->factory->make($reflection->getName(), [...$states, 'id' => $reference->getActorId()]);
+                $actor = $this->factory->make($class, [...$states, 'id' => $reference->getActorId()]);
                 $actor->onActivation();
                 $this->activeActors[$activationKey] = ['actor' => $actor, 'states' => $states];
             }

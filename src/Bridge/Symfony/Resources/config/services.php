@@ -8,6 +8,8 @@ use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\FileCache;
+use Dapr\Actors\ObjectFactory;
+use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
@@ -90,6 +92,9 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$remindersStoragePartitions', null)
         ->arg('$cacheClass', FileCache::class);
 
+    // DaprExtension gives the factory a service locator holding the dependencies of the configured actors
+    $services->alias(ObjectFactory::class, Psr11ObjectFactory::class);
+    $services->set(Psr11ObjectFactory::class);
     $services->set(ActorStateManager::class);
     $services->set(ActorRuntime::class);
     $services->set(ActorProxy::class);

@@ -12,7 +12,7 @@ use JetBrains\PhpStorm\ArrayShape;
 
 class ActorConfig implements \JsonSerializable
 {
-    /** @var array<string, array<string, string>> className → [paramName → stateClass] */
+    /** @var array<string, array<string, class-string<ActorState>>> className → [paramName → stateClass] */
     private array $stateTypesCache = [];
 
     /**
@@ -83,15 +83,14 @@ class ActorConfig implements \JsonSerializable
                 continue;
             }
 
-            $reflectedType = new \ReflectionClass($typeName);
-            if ($reflectedType->isSubclassOf(ActorState::class)) {
+            if (is_subclass_of($typeName, ActorState::class)) {
                 $this->stateTypesCache[$className][$parameter->name] = $typeName;
             }
         }
     }
 
     /**
-     * @return array<string, string> paramName → stateClass
+     * @return array<string, class-string<ActorState>> paramName → stateClass
      */
     public function getStateTypes(string $className): array
     {
@@ -132,6 +131,9 @@ class ActorConfig implements \JsonSerializable
         return $this->drainEnabled;
     }
 
+    /**
+     * @return class-string
+     */
     public function getCacheClass(): string
     {
         return $this->cacheClass;

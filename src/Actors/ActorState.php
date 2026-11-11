@@ -32,6 +32,7 @@ abstract class ActorState
         $this->reflection = new ReflectionClass($this);
 
         foreach ($this->reflection->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
+            // @mago-expect analysis:string-member-selector — unset the reflected public property to enable magic access
             unset($this->{$property->name});
         }
         $this->transaction = new Transaction();
@@ -61,6 +62,7 @@ abstract class ActorState
     private function resetTransaction(): void
     {
         foreach ($this->reflection->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
+            // @mago-expect analysis:string-member-selector — unset the reflected public property to enable magic access
             unset($this->{$property->name});
         }
         $this->transaction = new Transaction();
@@ -83,8 +85,10 @@ abstract class ActorState
     {
         if ($this->reflection->hasProperty($key)) {
             try {
+                // @mago-expect analysis:mixed-assignment — cached actor state values are intentionally untyped payloads
                 $value = $this->cache->getKey($key);
             } catch (KeyNotFound) {
+                // @mago-expect analysis:mixed-assignment — loaded actor state values are intentionally untyped payloads
                 $value = $this->loadKey($key);
             }
 
@@ -110,8 +114,10 @@ abstract class ActorState
         $property = $this->reflection->getProperty($key);
 
         try {
+            // @mago-expect analysis:mixed-assignment — actor state values are intentionally untyped payloads
             $state = $this->actorHandler->getActorState($this->reference, $key);
         } catch (KeyNotFound) {
+            // @mago-expect analysis:mixed-assignment — reflected state defaults may have any declared type
             $state = $property->hasDefaultValue() ? $property->getDefaultValue() : null;
         }
 

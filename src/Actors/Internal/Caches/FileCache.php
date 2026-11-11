@@ -29,8 +29,8 @@ class FileCache extends MemoryCache implements CacheInterface
         if (!file_exists($baseDir)) {
             mkdir($baseDir, recursive: true);
         }
-        $this->stateName = mb_ereg_replace('([^\w\s\d\-_~,;\[\]\(\).])', '', $this->stateName) . '';
-        $this->stateName = mb_ereg_replace('([\.]{2,})', '', $this->stateName) . '';
+        $this->stateName = (string) mb_ereg_replace('([^\w\s\d\-_~,;\[\]\(\).])', '', $this->stateName);
+        $this->stateName = (string) mb_ereg_replace('([\.]{2,})', '', $this->stateName);
         $this->cache_file = $baseDir . DIRECTORY_SEPARATOR . $this->stateName . '.actor';
         $this->unserializeCache();
     }
@@ -55,7 +55,11 @@ class FileCache extends MemoryCache implements CacheInterface
     {
         if (file_exists($this->cache_file)) {
             try {
-                $this->data = JsonHelper::decode((string) file_get_contents($this->cache_file));
+                $decoded = JsonHelper::decode((string) file_get_contents($this->cache_file));
+                if (!is_array($decoded)) {
+                    throw new \TypeError('Actor cache data must be a JSON object or array.');
+                }
+                $this->data = $decoded;
             } catch (\JsonException) {
                 $this->data = [];
             }
@@ -69,7 +73,8 @@ class FileCache extends MemoryCache implements CacheInterface
         if (!file_exists($path)) {
             return;
         }
-        foreach (scandir($path) as $file) {
+        $files = scandir($path);
+        foreach ($files === false ? [] : $files as $file) {
             if ($file === '.' || $file === '..') {
                 continue;
             }

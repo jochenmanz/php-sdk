@@ -32,6 +32,7 @@ final readonly class ActorSettingsReader
      */
     public function actors(): array
     {
+        // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; the value is checked below.
         $entries = $this->config['actors'] ?? [];
         if (!is_array($entries)) {
             throw new InvalidArgumentException(
@@ -40,6 +41,7 @@ final readonly class ActorSettingsReader
         }
 
         $actors = [];
+        // @mago-expect analysis:mixed-assignment — Laravel config entries are untyped; each entry is checked below.
         foreach ($entries as $index => $entry) {
             if (!is_int($index) || !is_array($entry)) {
                 throw new InvalidArgumentException(
@@ -78,6 +80,7 @@ final readonly class ActorSettingsReader
      */
     public function interval(string $key): ?DateInterval
     {
+        // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; the value is parsed below.
         $value = $this->actorsConfig()[$key] ?? null;
         if ($value === null) {
             return null;
@@ -103,6 +106,7 @@ final readonly class ActorSettingsReader
             );
         }
 
+        // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; the value is checked below.
         $reentrancy = $actorsConfig['reentrancy'] ?? null;
         if ($reentrancy === null) {
             return null;
@@ -133,6 +137,7 @@ final readonly class ActorSettingsReader
      */
     private function actorsConfig(): array
     {
+        // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; the value is checked below.
         $actorsConfig = $this->config['actors_config'] ?? [];
 
         return is_array($actorsConfig)
@@ -142,6 +147,7 @@ final readonly class ActorSettingsReader
 
     private static function parseInterval(mixed $value): ?DateInterval
     {
+        // @mago-expect analysis:mixed-assignment — the input may be an untyped Laravel config value; it is narrowed below.
         $seconds = is_string($value) && ctype_digit($value) ? (int) $value : $value;
         if (is_int($seconds)) {
             return $seconds > 0 ? new DateInterval("PT{$seconds}S") : null;

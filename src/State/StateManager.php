@@ -8,6 +8,8 @@ use Dapr\Client\Handlers\StateHandler;
 use Dapr\Consistency\Consistency;
 use Dapr\Helpers\Hydrator;
 use Dapr\State\Internal\StateHelpers;
+use Dapr\Client\DeleteTransactionRequest;
+use Dapr\Client\UpsertTransactionRequest;
 
 /**
  * Class StateManager
@@ -17,6 +19,7 @@ class StateManager implements IManageState
 {
     use StateHelpers;
 
+    /** @var \WeakMap<object, array<string, int|string|null>> */
     private \WeakMap $objMap;
 
     public function __construct(
@@ -50,6 +53,7 @@ class StateManager implements IManageState
         array $metadata = [],
         ?Consistency $consistency = null,
     ): mixed {
+        /** @var array{value?: mixed, etag?: string|null} $response */
         $response = $this->state->getStateAndEtag($storeName, $key, consistency: $consistency, metadata: $metadata);
         return new StateItem(
             $key,
@@ -78,6 +82,7 @@ class StateManager implements IManageState
         $reflection = new \ReflectionClass($item);
         $store = self::getDescription($reflection);
         $consistency = $store->consistency !== '' ? Consistency::from($store->consistency) : null;
+        /** @var array<string, int|string|null> $keys */
         $keys = $this->objMap[$item] ?? [];
         $items = [];
         foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
@@ -100,6 +105,7 @@ class StateManager implements IManageState
         $store = self::getDescription($reflection);
         $properties = $reflection->getProperties(\ReflectionProperty::IS_PUBLIC);
         $etags = [];
+        /** @var array<string, array{value: mixed, etag: int|string|null, found?: bool}> $results */
         $results = $this->state->getBulkState(
             $store->name,
             array_map(static fn(string $key): string => $prefix . $key, array_column($properties, 'name')),
@@ -111,7 +117,10 @@ class StateManager implements IManageState
                 continue;
             }
             $property = $prefix !== '' ? substr($key, strlen($prefix)) : $key;
+            // @mago-expect analysis:mixed-assignment — Hydrator returns the property's runtime value type
             $value = Hydrator::resolveFromProperty($reflection->getProperty($property), $item['value']);
+            // @mago-expect analysis:string-member-selector — Hydration targets reflected public properties
+            // @mago-expect analysis:ambiguous-object-property-access — The target class is supplied at runtime
             $into->$property = $value;
             $etags[$property] = $item['etag'];
         }
@@ -119,11 +128,16 @@ class StateManager implements IManageState
         $this->objMap[$into] = $etags;
     }
 
+    /**
+     * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
+     * @param array<array-key, mixed> $metadata
+     */
     public function executeTransaction(string $storeName, array $operations, array $metadata = []): void
     {
         $this->state->executeStateTransaction($storeName, $operations, $metadata);
     }
 
+    /** @return array<string, int|string|null> */
     public function getEtagsForObject(object $obj): array
     {
         return $this->objMap[$obj] ?? [];

@@ -26,7 +26,14 @@ class DaprCacheWireTest extends TestCase
             'base_uri' => 'http://localhost',
         ]), new PromiseHandler());
         $pool = new DaprCachePool($state, serializationKey: 'secret');
-        foreach ([new CachePrivateWireValue(), null, false, 42] as $value) {
+        foreach ([
+            new CachePrivateWireValue(),
+            new DateTime('2000-01-01T00:00:00Z'),
+            new DateTimeImmutable('2000-01-01T00:00:00Z'),
+            null,
+            false,
+            42,
+        ] as $value) {
             $mock->append(new Response(204));
             self::assertTrue($pool->save(new DaprCacheItem('key')->set($value)));
             $request = $history[array_key_last($history)]['request'];
@@ -71,9 +78,119 @@ class DaprCacheWireTest extends TestCase
         $pool = new DaprCachePool($state, serializationKey: 'secret');
         self::assertFalse($pool->save(new DaprCacheItem('key')->set($container)));
     }
+
+    public function testAuthenticatedExpiredAndCorruptEntriesAreMisses(): void
+    {
+        $mock = new MockHandler();
+        $pool = new DaprCachePool(new StateHandler(new Client([
+            'handler' => HandlerStack::create($mock),
+        ]), new PromiseHandler()), serializationKey: 'secret');
+        foreach ([
+            [serialize('expired'),          946684800],
+            ['invalid serialized bytes',       null],
+            ['O:17:"MissingWireClassXx":0:{}', null],
+        ] as [$bytes, $expiration]) {
+            $envelope = [
+                'codec' => 1,
+                'value' => base64_encode($bytes),
+                'expiration' => $expiration,
+                'signature' => hash_hmac(
+                    'sha256',
+                    serialize(['statestore', 'cache:', 'key', $expiration, $bytes]),
+                    'secret',
+                ),
+            ];
+            $mock->append(new Response(200, body: json_encode($envelope, JSON_THROW_ON_ERROR)));
+            self::assertFalse($pool->getItem('key')->isHit());
+        }
+    }
+
+    public function testLegacyReadIsRewrittenWithVersionedEnvelope(): void
+    {
+        $mock = new MockHandler([
+            new Response(200, body: '{"value":{"legacy":true},"expiration":null}'),
+            new Response(204),
+        ]);
+        $history = [];
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::history($history));
+        $pool = new DaprCachePool(new StateHandler(new Client([
+            'handler' => $stack,
+        ]), new PromiseHandler()), serializationKey: 'secret');
+        $item = $pool->getItem('key');
+        self::assertTrue($item->isHit());
+        self::assertSame(['legacy' => true], $item->get());
+        self::assertTrue($pool->save($item));
+        $posted = json_decode((string) $history[1]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(1, $posted[0]['value']['codec']);
+        self::assertSame(base64_encode(serialize(['legacy' => true])), $posted[0]['value']['value']);
+        self::assertSame(
+            hash_hmac(
+                'sha256',
+                serialize(['statestore', 'cache:', 'key', null, serialize(['legacy' => true])]),
+                'secret',
+            ),
+            $posted[0]['value']['signature'],
+        );
+    }
+
+    public function testDeferredExceptionRetainsFailingAndLaterEntriesForRetry(): void
+    {
+        $mock = new MockHandler([new Response(204), new Response(500), new Response(204), new Response(204)]);
+        $history = [];
+        $stack = HandlerStack::create($mock);
+        $stack->push(Middleware::history($history));
+        $pool = new DaprCachePool(new StateHandler(new Client(['handler' => $stack]), new PromiseHandler()));
+        foreach (['first', 'failing', 'later'] as $key) {
+            self::assertTrue($pool->saveDeferred(new DaprCacheItem($key)->set($key)));
+        }
+        try {
+            $pool->commit();
+            self::fail('Expected the state save to throw');
+        } catch (\Dapr\exceptions\DaprException) {
+            self::assertCount(2, $history);
+        }
+        self::assertTrue($pool->commit());
+        self::assertTrue($pool->commit());
+        self::assertSame(
+            ['cache:first', 'cache:failing', 'cache:failing', 'cache:later'],
+            array_map(
+                static fn(array $entry): string => json_decode(
+                    (string) $entry['request']->getBody(),
+                    true,
+                    flags: JSON_THROW_ON_ERROR,
+                )[0]['key'],
+                $history,
+            ),
+        );
+    }
+
+    public function testUserSerializationHookIsNeverInvoked(): void
+    {
+        CacheWireHook::$calls = 0;
+        $pool = new DaprCachePool(new StateHandler(new Client([
+            'handler' => HandlerStack::create(new MockHandler()),
+        ]), new PromiseHandler()), serializationKey: 'secret');
+        self::assertFalse($pool->save(new DaprCacheItem('key')->set(new CacheWireHook())));
+        self::assertSame(0, CacheWireHook::$calls);
+        self::assertFalse($pool->save(new DaprCacheItem('key')->set(new CacheWireDate())));
+    }
 }
 
 class CachePrivateWireValue
 {
     private string $value = 'private state';
 }
+
+class CacheWireHook
+{
+    public static int $calls = 0;
+
+    public function __serialize(): array
+    {
+        self::$calls++;
+        throw new RuntimeException('Serialization hooks must not run');
+    }
+}
+
+class CacheWireDate extends DateTimeImmutable {}

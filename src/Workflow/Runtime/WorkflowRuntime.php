@@ -42,19 +42,24 @@ class WorkflowRuntime
     private readonly TaskHubGrpcWorker $worker;
     private bool $running = false;
 
+    /**
+     * @param ?TaskHubGrpcWorker $worker The worker that serves the sidecar. Pass one to customize how it connects
+     *                                   (a subclass); `$daprHost`, `$daprPort`, `$useTls` and `$logger` then
+     *                                   configure nothing, because they only build the default worker.
+     */
     public function __construct(
         string $daprHost = 'localhost',
         string $daprPort = '50001',
         bool $useTls = false,
         ?LoggerInterface $logger = null,
+        ?TaskHubGrpcWorker $worker = null,
     ) {
-        $logger ??= new NullLogger();
         $this->registry = new Registry();
-        $this->worker = new TaskHubGrpcWorker(
+        $this->worker = $worker ?? new TaskHubGrpcWorker(
             daprHost: $daprHost,
             daprPort: $daprPort,
             useTls: $useTls,
-            logger: $logger,
+            logger: $logger ?? new NullLogger(),
         );
     }
 
@@ -84,37 +89,46 @@ class WorkflowRuntime
      * Start the runtime and begin processing work items.
      *
      * This method blocks and processes workflow/activity requests from the
-     * Dapr sidecar via gRPC.
+     * Dapr sidecar via gRPC. It returns after `stop()`, or throws when the worker gives up reconnecting.
      *
-     * @throws \RuntimeException If ext-grpc, grpc/grpc or google/protobuf is missing
+     * A runtime serves once. The worker stays stopped after `stop()` and the registry stays closed to new
+     * registrations once the worker has started, so a second `start()` throws instead of returning without
+     * serving. Create a new runtime to serve again. A start that fails before the worker connected (such as
+     * missing gRPC support) does not use the runtime up.
+     *
+     * @throws \RuntimeException If ext-grpc, grpc/grpc or google/protobuf is missing, or the runtime is
+     *                           running or has already run
      */
     public function start(): void
     {
         if ($this->running) {
             throw new \RuntimeException('Runtime is already running.');
         }
-
-        TaskHubGrpcWorker::assertGrpcAvailable();
+        if ($this->registry->isRunning()) {
+            throw new \RuntimeException('A runtime that has run cannot be restarted. Create a new WorkflowRuntime.');
+        }
 
         $this->running = true;
-        $this->worker->start($this->registry);
+        try {
+            $this->worker->start($this->registry);
+        } finally {
+            $this->running = false;
+        }
     }
 
     /**
-     * Stop the runtime gracefully.
+     * Ask the running worker to stop. It finishes the work item in progress, so `start()` returns, and
+     * `isRunning()` turns false, only afterwards. Does nothing when the runtime is not running.
      */
     public function stop(): void
     {
-        if (!$this->running) {
-            return;
+        if ($this->running) {
+            $this->worker->stop();
         }
-
-        $this->running = false;
-        $this->worker->stop();
     }
 
     /**
-     * Check if the runtime is running.
+     * Whether `start()` is serving work items: true from the call until it returns or throws.
      */
     public function isRunning(): bool
     {

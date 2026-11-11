@@ -185,6 +185,14 @@ including the `Subscription` positional constructor, stays source-compatible.
   - `Registry::addOrchestrator()` and `addActivity()` no longer name a closure after its first parameter's type, which
     gave every workflow that takes a `WorkflowContext` the same name. Register closures with `addNamedOrchestrator()`
     or `addNamedActivity()`. Array callables still register as `Class.method`.
+  - `WorkflowRuntime` serves once. `isRunning()` is true only while `start()` runs and is false again after it
+    returns or throws (it stayed true before). `stop()` now only requests the stop; it no longer clears the flag
+    itself. A second `start()` on a runtime that has run throws, because the worker stays stopped and the registry stays
+    closed to registrations; it used to return at once without serving. `WorkflowRuntime::__construct()` takes an
+    optional `?TaskHubGrpcWorker $worker`.
+  - The worker decides a work item's outcome first and sends the completion once. A completion RPC that fails
+    (a lost connection) used to be answered with a second completion that reported the workflow or activity as failed
+    although it had succeeded. The failed send now escapes to the reconnect loop and the sidecar redelivers the item.
   - Workflow actions are typed. `OrchestrationResult::$actions` holds `Dapr\Workflow\Runtime\Action\OrchestrationAction`
     objects keyed by sequence ID instead of arrays with a `type` key (`ScheduleTask`, `CreateChildWorkflow`,
     `CreateTimer`, `CreateEventTimeout`, `CreateActivityRetryTimer`, `CreateChildWorkflowRetryTimer`,
@@ -771,8 +779,11 @@ $runtime->registerWorkflow('Checkout', static function (WorkflowContext $ctx, ar
 });
 $runtime->registerActivity('Charge', static fn(ActivityContext $ctx, array $order): string => 'receipt-1');
 
-$runtime->start(); // blocks and serves work items
+$runtime->start(); // blocks and serves work items until stop() or a fatal connection error
 ```
+
+A runtime serves once: `stop()` asks it to finish the work item in progress, and after `start()` returns you create a
+new `WorkflowRuntime` to serve again.
 
 `examples/workflow-worker` is a complete worker with a Docker setup and a script that starts workflows.
 

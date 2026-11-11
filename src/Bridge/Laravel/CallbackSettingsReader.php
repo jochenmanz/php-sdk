@@ -124,6 +124,7 @@ final readonly class CallbackSettingsReader
         }
 
         $strings = [];
+        // @mago-expect analysis:mixed-assignment — Laravel config metadata crosses an unvalidated config boundary; each value is checked below.
         foreach ($metadata as $name => $value) {
             $strings[(string) $name] = match (true) {
                 $value === true => 'true',

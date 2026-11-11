@@ -7,11 +7,12 @@ includes = [
   "vendor",
   "src/Workflow/Proto",
 ]
-excludes = []
+excludes = ["src/Actors/.phpstorm.meta.php"]
 
 [linter]
 excludes = [
   "src/Workflow/Proto",
+  "src/Actors/.phpstorm.meta.php",
 ]
 
 [linter.rules]

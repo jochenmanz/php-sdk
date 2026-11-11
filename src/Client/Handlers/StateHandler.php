@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\StateQuery;
 use Dapr\Client\StateQueryResponse;
 use Dapr\Client\StateQueryResult;
-use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\UpsertTransactionRequest;
 use Dapr\Consistency\Consistency;
 use Dapr\Helpers\Hydrator;
@@ -186,25 +186,30 @@ class StateHandler
         array $metadata = [],
     ): PromiseInterface {
         $body = [
-            'operations' => array_map(static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): array => [
-                'operation' => $operation->operationType,
-                'request' => array_merge(
-                    [
-                        'key' => $operation->key,
-                    ],
-                    $operation instanceof \Dapr\Client\UpsertTransactionRequest ? ['value' => $operation->value] : [],
-                    $operation->etag === '' ? [] : ['etag' => $operation->etag],
-                    $operation->metadata === [] ? [] : ['metadata' => $operation->metadata],
-                    $operation->consistency === null || $operation->etag === ''
-                        ? []
-                        : [
-                            'options' => [
-                                'consistency' => $operation->consistency->consistency(),
-                                'concurrency' => $operation->consistency->concurrency(),
-                            ],
+            'operations' => array_map(
+                static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): array => [
+                    'operation' => $operation->operationType,
+                    'request' => array_merge(
+                        [
+                            'key' => $operation->key,
                         ],
-                ),
-            ], $operations),
+                        $operation instanceof \Dapr\Client\UpsertTransactionRequest
+                            ? ['value' => $operation->value]
+                            : [],
+                        $operation->etag === '' ? [] : ['etag' => $operation->etag],
+                        $operation->metadata === [] ? [] : ['metadata' => $operation->metadata],
+                        $operation->consistency === null || $operation->etag === ''
+                            ? []
+                            : [
+                                'options' => [
+                                    'consistency' => $operation->consistency->consistency(),
+                                    'concurrency' => $operation->consistency->concurrency(),
+                                ],
+                            ],
+                    ),
+                ],
+                $operations,
+            ),
         ];
         // An empty PHP array would encode as a JSON list, but Dapr expects an object
         if ($metadata !== []) {
@@ -318,16 +323,15 @@ class StateHandler
             static function (ResponseInterface $response): array {
                 /** @var list<array{key: string, data?: mixed, etag?: string|null}> $items */
                 $items = JsonHelper::decode($response->getBody()->getContents());
-                return array_merge(...array_map(
-                static fn(array $result): array => [
-                    $result['key'] => [
+                $results = [];
+                foreach ($items as $result) {
+                    $results[$result['key']] = [
                         'value' => $result['data'] ?? null,
                         'etag' => $result['etag'] ?? null,
                         'found' => array_key_exists('data', $result),
-                    ],
-                ],
-                $items,
-                ));
+                    ];
+                }
+                return $results;
             },
         );
     }

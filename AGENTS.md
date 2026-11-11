@@ -150,7 +150,8 @@ $handler = (new \Dapr\AppCallback\DaprAppBuilder())
 ### State Management
 ```php
 $stateManager->saveState('store', new StateItem('key', $value, $consistency));
-$value = $stateManager->getState('store', 'key');
+$item = $stateManager->getState('store', 'key');
+$value = $item->value;
 ```
 
 ## Version Requirements

@@ -29,9 +29,11 @@ class InvokeHandler
         mixed $data = null,
         array $metadata = [],
     ): \Psr\Http\Message\ResponseInterface {
-        return $this->responseFromPromise($this->promiseHandler
-            ->handle($this->invokeMethodAsync($httpMethod, $appId, $methodName, $data, $metadata))
-            ->wait());
+        return $this->responseFromPromise(
+            $this->promiseHandler
+                ->handle($this->invokeMethodAsync($httpMethod, $appId, $methodName, $data, $metadata))
+                ->wait(),
+        );
     }
 
     /**
@@ -45,7 +47,7 @@ class InvokeHandler
         array $metadata = [],
     ): PromiseInterface {
         $options = [];
-        if ($data !== null && $data !== '' && $data !== false) {
+        if ($data !== null) {
             $options['body'] = JsonHelper::encode($data);
         }
         $options['headers'] = $metadata;

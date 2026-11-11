@@ -21,7 +21,8 @@ interface IManageState
     public function saveState(string $storeName, StateItem $item): void;
 
     /**
-     * Retrieve a value from the store
+     * Retrieve a StateItem wrapper from the store, including value and etag.
+     * The native mixed return type is retained for external implementor compatibility.
      *
      * @param string $storeName The store name
      * @param string $key The key
@@ -29,7 +30,7 @@ interface IManageState
      * @param array $metadata Metadata to pass on to the store
      * @param Consistency|null $consistency Whether to use strong or eventual consistency
      *
-     * @return mixed The stored value
+     * @return StateItem The wrapper; read its value property for the stored value.
      */
     public function getState(
         string $storeName,

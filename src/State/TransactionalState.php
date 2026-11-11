@@ -38,9 +38,9 @@ abstract class TransactionalState
         $this->stateManager->loadObject($this, $prefix, $parallelism, $metadata ?? []);
 
         foreach ($this->reflectionClass->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
-            $value = $property->getValue($this);
+            $this->cache->setKey($property->getName(), $property->getValue($this));
+            // @mago-expect analysis:string-member-selector — unset the reflected public property to enable magic access
             unset($this->{$property->getName()});
-            $this->cache->setKey($property->getName(), $value);
         }
     }
 
@@ -99,27 +99,39 @@ abstract class TransactionalState
         $this->throwIfCommitted();
         $store = self::getDescription($this->reflectionClass);
         $consistency = $store->consistency !== '' ? Consistency::from($store->consistency) : null;
-        $operations = array_map(fn(array $operation): mixed => match ($operation['operation']) {
-            'upsert' => new UpsertTransactionRequest(
+        /** @var list<array{operation: 'upsert', request: array{key: string, value: mixed}}|array{operation: 'delete', request: array{key: string}}> $transaction */
+        $transaction = $this->transaction->getTransaction();
+        $operations = [];
+        foreach ($transaction as $operation) {
+            if ($operation['operation'] === 'upsert') {
+                /** @var array{key: string, value: mixed} $request */
+                $request = $operation['request'];
+                $operations[] = new UpsertTransactionRequest(
+                    $request['key'],
+                    $request['value'],
+                    $this->getEtagForKey($request['key']),
+                    consistency: $consistency,
+                );
+                continue;
+            }
+
+            $operations[] = new DeleteTransactionRequest(
                 $operation['request']['key'],
-                $operation['request']['value'],
                 $this->getEtagForKey($operation['request']['key']),
                 consistency: $consistency,
-            ),
-            'delete' => new DeleteTransactionRequest(
-                $operation['request']['key'],
-                $this->getEtagForKey($operation['request']['key']),
-                consistency: $consistency,
-            ),
-        }, $this->transaction->getTransaction());
+            );
+        }
         if ($operations !== []) {
             $this->stateManager->executeTransaction($store->name, $operations, $metadata ?? []);
         }
         $this->transaction->close();
     }
 
-    private function getEtagForKey(string $key): ?string
+    private function getEtagForKey(string $key): string
     {
-        return $this->stateManager->getEtagsForObject($this)[$key] ?? '';
+        /** @var array<string, string> $etags */
+        $etags = $this->stateManager->getEtagsForObject($this);
+
+        return $etags[$key] ?? '';
     }
 }

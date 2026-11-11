@@ -41,7 +41,7 @@ class PubSubHandler
         $options = [
             'query' => $metadata !== []
                 ? array_merge(...array_map(
-                    static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                    static fn(int|string $key, mixed $value): array => ["metadata.{$key}" => $value],
                     array_keys($metadata),
                     $metadata,
                 ))
@@ -65,7 +65,11 @@ class PubSubHandler
         array $messages,
         array $metadata = [],
     ): BulkPublishResponse {
-        return $this->publishBulkAsync($pubsubName, $topicName, $messages, $metadata)->wait(true);
+        // @mago-expect lint:inline-variable-return — Guzzle promises expose wait() as mixed
+        /** @var BulkPublishResponse $response */
+        $response = $this->publishBulkAsync($pubsubName, $topicName, $messages, $metadata)->wait(true);
+
+        return $response;
     }
 
     public function publishBulkAsync(
@@ -76,6 +80,7 @@ class PubSubHandler
     ): PromiseInterface {
         $pubsubName = rawurlencode($pubsubName);
         $topicName = rawurlencode($topicName);
+        /** @var array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries */
         $entries = array_map(static fn(array $message): array => [
             'entryId' => $message['entryId'] ?? bin2hex(random_bytes(16)),
             'event' => $message['event'] ?? $message,
@@ -87,7 +92,7 @@ class PubSubHandler
         ];
         if ($metadata !== []) {
             $options['query'] = array_merge(...array_map(
-                static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                static fn(int|string $key, mixed $value): array => ["metadata.{$key}" => $value],
                 array_keys($metadata),
                 $metadata,
             ));
@@ -99,6 +104,9 @@ class PubSubHandler
         );
     }
 
+    /**
+     * @param array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries
+     */
     private function parseBulkResponse(ResponseInterface $response, array $entries): BulkPublishResponse
     {
         $statusCode = $response->getStatusCode();
@@ -106,13 +114,14 @@ class PubSubHandler
             return new BulkPublishResponse();
         }
         $body = $response->getBody()->getContents();
+        /** @var array{failedEntries?: list<array{entryId?: string, error?: string}>} $data */
         $data = JsonHelper::decode($body);
         $failed = [];
         foreach ($data['failedEntries'] ?? [] as $failedEntry) {
             $entryId = $failedEntry['entryId'] ?? '';
             $original = [];
             foreach ($entries as $entry) {
-                if (($entry['entryId'] ?? '') !== $entryId) {
+                if ($entry['entryId'] !== $entryId) {
                     continue;
                 }
 
@@ -128,19 +137,25 @@ class PubSubHandler
         return new BulkPublishResponse($failed);
     }
 
+    /**
+     * @param array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries
+     */
     private function parseBulkError(\Throwable $exception, array $entries): BulkPublishResponse
     {
         $body = $this->extractErrorBody($exception);
 
         try {
+            /** @var array{failedEntries?: list<array{entryId?: string, error?: string}>} $data */
             $data = JsonHelper::decode($body);
             $failedMessages = $data['failedEntries'] ?? null;
             if ($failedMessages !== null) {
                 $failed = [];
                 foreach ($failedMessages as $failedEntry) {
+                    $entryId = $failedEntry['entryId'] ?? '';
+                    $error = $failedEntry['error'] ?? 'Unknown error';
                     $failed[] = new BulkPublishFailedEntry(
-                        entryId: $failedEntry['entryId'] ?? '',
-                        error: $failedEntry['error'] ?? 'Unknown error',
+                        entryId: $entryId,
+                        error: $error,
                     );
                 }
                 return new BulkPublishResponse($failed);
@@ -149,11 +164,15 @@ class PubSubHandler
         }
 
         return new BulkPublishResponse(array_map(
-            static fn(array $entry): BulkPublishFailedEntry => new BulkPublishFailedEntry(
-                entryId: $entry['entryId'] ?? '',
-                error: $body ?: $exception->getMessage(),
-                originalMessage: $entry,
-            ),
+            static function (array $entry) use ($body, $exception): BulkPublishFailedEntry {
+                $entryId = $entry['entryId'];
+
+                return new BulkPublishFailedEntry(
+                    entryId: $entryId,
+                    error: $body ?: $exception->getMessage(),
+                    originalMessage: $entry,
+                );
+            },
             $entries,
         ));
     }

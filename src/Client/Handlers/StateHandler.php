@@ -7,6 +7,8 @@ namespace Dapr\Client\Handlers;
 use Dapr\Client\StateQuery;
 use Dapr\Client\StateQueryResponse;
 use Dapr\Client\StateQueryResult;
+use Dapr\Client\DeleteTransactionRequest;
+use Dapr\Client\UpsertTransactionRequest;
 use Dapr\Consistency\Consistency;
 use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
@@ -57,7 +59,7 @@ class StateHandler
         $options = [];
         if ($metadata !== []) {
             $options = array_merge(...array_map(
-                static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                static fn(string|int $key, mixed $value): array => ["metadata.{$key}" => $value],
                 array_keys($metadata),
                 $metadata,
             ));
@@ -74,9 +76,11 @@ class StateHandler
             ]),
             static function (ResponseInterface $response) use ($asType): array {
                 // Dapr answers a missing key with 204 and an empty body
+                /** @var mixed $value */
                 $value = $response->getStatusCode() === 204
                     ? null
                     : JsonHelper::decode($response->getBody()->getContents());
+                /** @var mixed $value */
                 $value = Hydrator::hydrate($asType, $value);
 
                 return ['value' => $value, 'etag' => $response->getHeader('Etag')[0] ?? ''];
@@ -110,7 +114,10 @@ class StateHandler
 
     public function saveBulkState(string $storeName, array $stateItems): bool
     {
-        return $this->saveBulkStateAsync($storeName, $stateItems)->wait();
+        // @mago-expect lint:inline-variable-return — Guzzle promise wait() results are untyped
+        /** @var bool $result */
+        $result = $this->saveBulkStateAsync($storeName, $stateItems)->wait();
+        return $result;
     }
 
     public function saveBulkStateAsync(string $storeName, array $stateItems): PromiseInterface
@@ -130,7 +137,10 @@ class StateHandler
         ?Consistency $consistency = null,
         array $metadata = [],
     ): bool {
-        return $this->trySaveStateAsync($storeName, $key, $value, $etag, $consistency, $metadata)->wait();
+        // @mago-expect lint:inline-variable-return — Guzzle promise wait() results are untyped
+        /** @var bool $result */
+        $result = $this->trySaveStateAsync($storeName, $key, $value, $etag, $consistency, $metadata)->wait();
+        return $result;
     }
 
     // @mago-expect lint:excessive-parameter-list — Dapr state API contract
@@ -156,9 +166,16 @@ class StateHandler
         ?Consistency $consistency = null,
         array $metadata = [],
     ): array {
-        return $this->getStateAndEtagAsync($storeName, $key, $asType, $consistency, $metadata)->wait();
+        // @mago-expect lint:inline-variable-return — Guzzle promise wait() results are untyped
+        /** @var array{value: mixed, etag: string} $result */
+        $result = $this->getStateAndEtagAsync($storeName, $key, $asType, $consistency, $metadata)->wait();
+        return $result;
     }
 
+    /**
+     * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
+     * @param array<array-key, mixed> $metadata
+     */
     public function executeStateTransaction(string $storeName, array $operations, array $metadata = []): void
     {
         $this->executeStateTransactionAsync($storeName, $operations, $metadata)->wait();
@@ -166,9 +183,8 @@ class StateHandler
 
     /**
      * @param string $storeName
-     * @param \Dapr\Client\StateTransactionRequest[] $operations
-     * @param array<array-key, string> $metadata
-     * @return PromiseInterface<void>
+     * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
+     * @param array<array-key, mixed> $metadata
      */
     public function executeStateTransactionAsync(
         string $storeName,
@@ -176,16 +192,16 @@ class StateHandler
         array $metadata = [],
     ): PromiseInterface {
         $body = [
-            'operations' => array_map(static fn(object $operation): array => [
+            'operations' => array_map(static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): array => [
                 'operation' => $operation->operationType,
                 'request' => array_merge(
                     [
                         'key' => $operation->key,
                     ],
                     $operation instanceof \Dapr\Client\UpsertTransactionRequest ? ['value' => $operation->value] : [],
-                    $operation->etag === null || $operation->etag === '' ? [] : ['etag' => $operation->etag],
+                    $operation->etag === '' ? [] : ['etag' => $operation->etag],
                     $operation->metadata === [] ? [] : ['metadata' => $operation->metadata],
-                    $operation->consistency === null || ($operation->etag === null || $operation->etag === '')
+                    $operation->consistency === null || $operation->etag === ''
                         ? []
                         : [
                             'options' => [
@@ -244,6 +260,9 @@ class StateHandler
         );
     }
 
+    /**
+     * @param array<array-key, mixed> $metadata
+     */
     private function deleteRequest(
         string $storeName,
         string $key,
@@ -255,8 +274,8 @@ class StateHandler
             'consistency' => $consistency->consistency(),
             'concurrency' => $consistency->concurrency(),
         ];
-        foreach ($metadata as $metadataKey => $value) {
-            $query["metadata.{$metadataKey}"] = $value;
+        foreach (array_keys($metadata) as $metadataKey) {
+            $query["metadata.{$metadataKey}"] = $metadata[$metadataKey];
         }
         $options = ['query' => $query];
         if ($etag !== '') {
@@ -274,12 +293,18 @@ class StateHandler
         ?Consistency $consistency = null,
         array $metadata = [],
     ): bool {
-        return $this->tryDeleteStateAsync($storeName, $key, $etag, $consistency, $metadata)->wait();
+        // @mago-expect lint:inline-variable-return — Guzzle promise wait() results are untyped
+        /** @var bool $result */
+        $result = $this->tryDeleteStateAsync($storeName, $key, $etag, $consistency, $metadata)->wait();
+        return $result;
     }
 
     public function getBulkState(string $storeName, array $keys, int $parallelism = 10, array $metadata = []): array
     {
-        return $this->getBulkStateAsync($storeName, $keys, $parallelism, $metadata)->wait();
+        // @mago-expect lint:inline-variable-return — Guzzle promise wait() results are untyped
+        /** @var array<array-key, array{value: mixed, etag: string|null, found: bool}> $result */
+        $result = $this->getBulkStateAsync($storeName, $keys, $parallelism, $metadata)->wait();
+        return $result;
     }
 
     public function getBulkStateAsync(
@@ -297,13 +322,16 @@ class StateHandler
                 ]),
                 'query' => $metadata !== []
                     ? array_merge(...array_map(
-                        static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                        static fn(string|int $key, mixed $value): array => ["metadata.{$key}" => $value],
                         array_keys($metadata),
                         $metadata,
                     ))
                     : [],
             ]),
-            static fn(ResponseInterface $response): array => array_merge(...array_map(
+            static function (ResponseInterface $response): array {
+                /** @var list<array{key: string, data?: mixed, etag?: string|null}> $items */
+                $items = JsonHelper::decode($response->getBody()->getContents());
+                return array_merge(...array_map(
                 static fn(array $result): array => [
                     $result['key'] => [
                         'value' => $result['data'] ?? null,
@@ -311,14 +339,18 @@ class StateHandler
                         'found' => array_key_exists('data', $result),
                     ],
                 ],
-                JsonHelper::decode($response->getBody()->getContents()),
-            )),
+                $items,
+                ));
+            },
         );
     }
 
     public function query(string $storeName, array $query, array $metadata = []): array
     {
-        return $this->queryAsync($storeName, $query, $metadata)->wait(true);
+        // @mago-expect lint:inline-variable-return — Guzzle promise wait() results are untyped
+        /** @var array<string, mixed> $result */
+        $result = $this->queryAsync($storeName, $query, $metadata)->wait(true);
+        return $result;
     }
 
     public function queryAsync(string $storeName, array $query, array $metadata = []): PromiseInterface
@@ -328,7 +360,10 @@ class StateHandler
 
     public function queryTyped(string $storeName, array|StateQuery $query, array $metadata = []): StateQueryResponse
     {
-        return $this->queryTypedAsync($storeName, $query, $metadata)->wait(true);
+        // @mago-expect lint:inline-variable-return — Guzzle promise wait() results are untyped
+        /** @var StateQueryResponse $result */
+        $result = $this->queryTypedAsync($storeName, $query, $metadata)->wait(true);
+        return $result;
     }
 
     public function queryTypedAsync(string $storeName, array|StateQuery $query, array $metadata = []): PromiseInterface
@@ -342,19 +377,29 @@ class StateHandler
         $options = ['body' => JsonHelper::encode($query)];
         if ($metadata !== []) {
             $options['query'] = array_merge(...array_map(
-                static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                static fn(string|int $key, mixed $value): array => ["metadata.{$key}" => $value],
                 array_keys($metadata),
                 $metadata,
             ));
         }
         return $this->promiseHandler->handle(
             $this->httpClient->postAsync("/v1.0-alpha1/state/{$storeName}/query", $options),
-            static fn(ResponseInterface $response): array => JsonHelper::decode($response->getBody()->getContents()),
+            static function (ResponseInterface $response): array {
+                // @mago-expect lint:inline-variable-return — JsonHelper::decode() returns mixed
+                /** @var array<string, mixed> $data */
+                $data = JsonHelper::decode($response->getBody()->getContents());
+                return $data;
+            },
         );
     }
 
+    /**
+     * @param array<string, mixed> $data
+     */
     private function parseQueryResponse(array $data): StateQueryResponse
     {
+        /** @var list<array{key?: string, data?: mixed, etag?: string|null, error?: string|null}> $items */
+        $items = $data['results'] ?? [];
         $results = array_map(
             static fn(array $item): StateQueryResult => new StateQueryResult(
                 key: $item['key'] ?? '',
@@ -362,8 +407,10 @@ class StateHandler
                 etag: $item['etag'] ?? null,
                 error: $item['error'] ?? null,
             ),
-            $data['results'] ?? [],
+            $items,
         );
-        return new StateQueryResponse(results: $results, token: $data['token'] ?? null);
+        /** @var string|null $token */
+        $token = $data['token'] ?? null;
+        return new StateQueryResponse(results: $results, token: $token);
     }
 }

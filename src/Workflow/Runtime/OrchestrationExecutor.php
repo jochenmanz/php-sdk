@@ -43,7 +43,7 @@ class OrchestrationExecutor
     /** @var array<int, array{type: string, taskId: int, ...}> */
     private array $pendingActions = [];
 
-    /** @var list<array> Events received while suspended, applied on resume */
+    /** @var list<array{0: array<array-key, mixed>, 1: bool}> Events received while suspended, applied on resume */
     private array $suspendedEvents = [];
 
     private mixed $customStatus = null;
@@ -70,8 +70,8 @@ class OrchestrationExecutor
      *
      * @param callable $orchestrator The workflow function
      * @param mixed    $input        Workflow input
-     * @param array    $pastEvents   History events to replay
-     * @param array    $newEvents    New events to process
+     * @param list<array<array-key, mixed>> $pastEvents History events to replay
+     * @param list<array<array-key, mixed>> $newEvents New events to process
      */
     public function execute(
         callable $orchestrator,
@@ -175,19 +175,27 @@ class OrchestrationExecutor
             case 'taskCompleted':
             case 'timerFired':
             case 'childWorkflowInstanceCompleted':
-                $this->completedTaskResults[$event['taskId']] = ['value' => $event['result'] ?? null, 'at' => $at];
+                /** @var int $taskId History task IDs are integer sequence numbers. */
+                $taskId = $event['taskId'];
+                $this->completedTaskResults[$taskId] = ['value' => $event['result'] ?? null, 'at' => $at];
                 break;
 
             case 'taskFailed':
             case 'childWorkflowInstanceFailed':
-                $this->completedTaskFailures[$event['taskId']] = [
-                    'failure' => FailureDetails::fromHistory($event['failureDetails'] ?? []),
+                /** @var int $taskId History task IDs are integer sequence numbers. */
+                $taskId = $event['taskId'];
+                /** @var array<array-key, mixed> $failureDetails */
+                $failureDetails = $event['failureDetails'] ?? [];
+                $this->completedTaskFailures[$taskId] = [
+                    'failure' => FailureDetails::fromHistory($failureDetails),
                     'at' => $at,
                 ];
                 break;
 
             case 'eventRaised':
-                $this->receivedEvents[$event['eventName']][] = ['value' => $event['data'] ?? null, 'at' => $at];
+                /** @var string $eventName */
+                $eventName = $event['eventName'];
+                $this->receivedEvents[$eventName][] = ['value' => $event['data'] ?? null, 'at' => $at];
                 break;
 
             case 'executionSuspended':
@@ -307,6 +315,7 @@ class OrchestrationExecutor
      */
     private function leavesOf(Task $root): array
     {
+        /** @var \SplObjectStorage<Task, null> $leaves */
         $leaves = new \SplObjectStorage();
         $collect = static function (Task $task) use (&$collect, $leaves): void {
             if ($task instanceof CompositeTask && !$task->isCompleted()) {
@@ -606,7 +615,9 @@ class OrchestrationExecutor
      */
     private function recordScheduled(array $event, string $kind, TaskResolution $at): void
     {
-        $this->scheduled[$event['taskId']] = [
+        /** @var int $taskId History task IDs are integer sequence numbers. */
+        $taskId = $event['taskId'];
+        $this->scheduled[$taskId] = [
             'kind' => $kind,
             'name' => $kind === 'timer' ? null : ((string) ($event['name'] ?? '') ?: null),
             'order' => $at->order,
@@ -907,11 +918,13 @@ class OrchestrationExecutor
 
     private function extractStartTime(array $pastEvents, array $newEvents): ?\DateTimeImmutable
     {
+        /** @var list<array<array-key, mixed>> $events */
         $events = array_merge($pastEvents, $newEvents);
         foreach ($events as $event) {
             if (($event['type'] ?? '') !== 'executionStarted' || ($event['scheduledTime'] ?? null) === null) {
                 continue;
             }
+            /** @var string|\DateTimeImmutable $time */
             $time = $event['scheduledTime'];
             if ($time instanceof \DateTimeImmutable) {
                 return $time;

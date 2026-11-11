@@ -54,12 +54,14 @@ use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
 use LogicException;
 use Psr\Log\LoggerInterface;
+use TypeError;
 
 /**
  * Registers the Dapr services and, on boot, the routes that host the sidecar's callbacks (actors, subscriptions,
  * input bindings and jobs) through {@see DaprAppHandler}. See the readme for the `config/dapr.php` reference.
  */
 // @mago-expect lint:too-many-methods — one registration method per service group
+// @mago-expect lint:cyclomatic-complexity — configuration values need type checks at the Laravel boundary
 class DaprServiceProvider extends ServiceProvider
 {
     public function boot(): void
@@ -101,6 +103,7 @@ class DaprServiceProvider extends ServiceProvider
             return;
         }
 
+        /** @var mixed $middleware */
         $middleware = $config->get('dapr.routes.middleware', []);
         if (
             !is_array($middleware)
@@ -110,6 +113,8 @@ class DaprServiceProvider extends ServiceProvider
             throw new InvalidArgumentException('dapr.routes.middleware must be a list of middleware names');
         }
 
+        /** @var list<string> $middleware */
+        $middleware = array_values($middleware);
         new DaprRouteRegistrar($this->app->make(DaprAppHandler::class), $middleware)->register($this->app->make(
             Router::class,
         ));
@@ -122,6 +127,7 @@ class DaprServiceProvider extends ServiceProvider
      */
     private static function settings(Container $app): array
     {
+        /** @var mixed $settings */
         $settings = self::config($app)->get('dapr', []);
 
         return is_array($settings) ? $settings : [];
@@ -138,10 +144,44 @@ class DaprServiceProvider extends ServiceProvider
             );
     }
 
+    private static function nullableBoolConfig(Container $app, string $key): ?bool
+    {
+        // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; the value is checked below.
+        $value = self::config($app)->get($key);
+        if ($value === null || is_bool($value)) {
+            return $value;
+        }
+
+        throw new TypeError("Config value '{$key}' must be a boolean or null");
+    }
+
+    private static function nullableIntConfig(Container $app, string $key): ?int
+    {
+        // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; the value is checked below.
+        $value = self::config($app)->get($key);
+        if ($value === null || is_int($value)) {
+            return $value;
+        }
+
+        throw new TypeError("Config value '{$key}' must be an integer or null");
+    }
+
+    private static function stringConfig(Container $app, string $key, string $default): string
+    {
+        // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; the value is checked below.
+        $value = self::config($app)->get($key, $default);
+        if (is_string($value)) {
+            return $value;
+        }
+
+        throw new TypeError("Config value '{$key}' must be a string");
+    }
+
     private function registerHttpClient(): void
     {
         $this->app->singleton(Client::class, static fn(Container $app): Client => DaprHttpClient::create([
-            'base_uri' => 'http://localhost:' . $app['config']->get('dapr.http_port', '3500'),
+            // @mago-expect analysis:mixed-operand — Laravel config values support PHP's normal scalar concatenation.
+            'base_uri' => 'http://localhost:' . self::config($app)->get('dapr.http_port', '3500'),
             'allow_redirects' => false,
             'headers' => [
                 'User-Agent' => 'DaprPHPSDK/v1.2',
@@ -192,10 +232,10 @@ class DaprServiceProvider extends ServiceProvider
                 idleTimeout: $reader->interval('idle_timeout'),
                 scanInterval: $reader->interval('scan_interval'),
                 drainTimeout: $reader->interval('drain_timeout'),
-                drainEnabled: $app['config']->get('dapr.actors_config.drain_enabled'),
+                drainEnabled: self::nullableBoolConfig($app, 'dapr.actors_config.drain_enabled'),
                 reentrantConfig: $reader->reentrantConfig(),
-                remindersStoragePartitions: $app['config']->get('dapr.actors_config.reminders_storage_partitions'),
-                cacheClass: $app['config']->get('dapr.actors_config.cache_class', FileCache::class),
+                remindersStoragePartitions: self::nullableIntConfig($app, 'dapr.actors_config.reminders_storage_partitions'),
+                cacheClass: self::stringConfig($app, 'dapr.actors_config.cache_class', FileCache::class),
             );
         });
         // The Laravel container autowires actors and states, so they can type-hint any bound service.
@@ -207,10 +247,17 @@ class DaprServiceProvider extends ServiceProvider
         $this->app->singleton(ActorRuntime::class);
         $this->app->singleton(ActorProxy::class);
 
-        $this->app->bind(CacheInterface::class, static fn(Container $app): CacheInterface => $app->make($app['config']->get(
-            'dapr.actors_config.cache_class',
-            FileCache::class,
-        )));
+        $this->app->bind(
+            CacheInterface::class,
+            static function (Container $app): CacheInterface {
+                $cache = $app->make(self::stringConfig($app, 'dapr.actors_config.cache_class', FileCache::class));
+                if (!$cache instanceof CacheInterface) {
+                    throw new TypeError('The configured actor cache must implement CacheInterface');
+                }
+
+                return $cache;
+            },
+        );
     }
 
     private function registerPubSub(): void
@@ -218,7 +265,7 @@ class DaprServiceProvider extends ServiceProvider
         $this->app->singleton(
             PubSubConfiguration::class,
             static fn(Container $app): PubSubConfiguration => new PubSubConfiguration(
-                default: $app['config']->get('dapr.pubsub.default', 'pubsub'),
+                default: self::stringConfig($app, 'dapr.pubsub.default', 'pubsub'),
                 subscriptions: array_map(
                     static fn(array $entry): Subscription => $entry[0],
                     new CallbackSettingsReader(self::settings($app))->subscriptions(),

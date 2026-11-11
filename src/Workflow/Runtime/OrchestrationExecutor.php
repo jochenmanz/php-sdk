@@ -25,14 +25,17 @@ class OrchestrationExecutor
     /** @var array<int, array{kind: string, name: ?string}> What history recorded at each scheduled sequence ID */
     private array $scheduled = [];
 
-    /** @var array<int, array{value: mixed, time: ?\DateTimeImmutable, replay: bool, order: int}> */
+    /** @var array<int, array{value: mixed, at: TaskResolution}> */
     private array $completedTaskResults = [];
 
-    /** @var array<int, array{errorType: string, errorMessage: string, time: ?\DateTimeImmutable, replay: bool, order: int}> */
+    /** @var array<int, array{failure: FailureDetails, at: TaskResolution}> */
     private array $completedTaskFailures = [];
 
-    /** @var array<string, list<array{value: mixed, time: ?\DateTimeImmutable, replay: bool, order: int}>> FIFO per event name */
+    /** @var array<string, list<array{value: mixed, at: TaskResolution}>> FIFO per event name */
     private array $receivedEvents = [];
+
+    /** @var list<Task> Event waits that skipped their timeout timer because the event was already there */
+    private array $earlyEventWaits = [];
 
     /** @var array<int, array{type: string, taskId: int, ...}> */
     private array $pendingActions = [];
@@ -46,6 +49,10 @@ class OrchestrationExecutor
     private ?array $terminatedWith = null;
     private int $nextTaskId = 1;
     private int $nextHistoryOrder = 0;
+    private int $historyTurn = 0;
+    private bool $sawTurnStart = false;
+    private int $startTurn = 0;
+    private int $logicalTurn = 0;
     private int $randomIdSequence = 0;
     private ?\DateTimeImmutable $currentDateTime = null;
     private ?\DateTimeImmutable $turnTime = null;
@@ -74,6 +81,10 @@ class OrchestrationExecutor
         foreach ($pastEvents as $event) {
             $this->applyEvent($event, replay: true);
         }
+        if ($pastEvents !== []) {
+            // New events are a later sidecar delivery, even when the history carries no turn markers.
+            $this->historyTurn++;
+        }
         foreach ($newEvents as $event) {
             $this->applyEvent($event, replay: false);
         }
@@ -87,6 +98,7 @@ class OrchestrationExecutor
         }
 
         $this->isReplaying = $pastEvents !== [];
+        $this->logicalTurn = $this->startTurn;
         $context = new WorkflowContext($this->instanceId, $this);
         [$completed, $output] = $this->run($orchestrator, $context, $input);
         $this->isReplaying = false;
@@ -113,12 +125,17 @@ class OrchestrationExecutor
         $this->completedTaskResults = [];
         $this->completedTaskFailures = [];
         $this->receivedEvents = [];
+        $this->earlyEventWaits = [];
         $this->pendingActions = [];
         $this->suspendedEvents = [];
         $this->isSuspended = false;
         $this->terminatedWith = null;
         $this->nextTaskId = 1;
         $this->nextHistoryOrder = 0;
+        $this->historyTurn = 0;
+        $this->sawTurnStart = false;
+        $this->startTurn = 0;
+        $this->logicalTurn = 0;
         $this->randomIdSequence = 0;
         $this->turnTime = null;
     }
@@ -131,6 +148,9 @@ class OrchestrationExecutor
         $type = $event['type'] ?? '';
         $timestamp = $event['timestamp'] ?? null;
 
+        if ($type === 'workflowStarted') {
+            $this->startTurn();
+        }
         if ($type === 'workflowStarted' && $timestamp instanceof \DateTimeImmutable) {
             $this->turnTime = $timestamp;
             return;
@@ -141,10 +161,18 @@ class OrchestrationExecutor
             return;
         }
 
-        $order = $this->nextHistoryOrder++;
-        $time = $this->turnTime ?? ($timestamp instanceof \DateTimeImmutable ? $timestamp : null);
+        $at = new TaskResolution(
+            time: $this->turnTime ?? ($timestamp instanceof \DateTimeImmutable ? $timestamp : null),
+            replay: $replay,
+            order: $this->nextHistoryOrder++,
+            turn: $this->historyTurn,
+        );
 
         switch ($type) {
+            case 'executionStarted':
+                $this->startTurn = $this->historyTurn;
+                break;
+
             case 'taskScheduled':
                 $this->recordScheduled($event, 'activity');
                 break;
@@ -160,33 +188,19 @@ class OrchestrationExecutor
             case 'taskCompleted':
             case 'timerFired':
             case 'childWorkflowInstanceCompleted':
-                $this->completedTaskResults[$event['taskId']] = [
-                    'value' => $event['result'] ?? null,
-                    'time' => $time,
-                    'replay' => $replay,
-                    'order' => $order,
-                ];
+                $this->completedTaskResults[$event['taskId']] = ['value' => $event['result'] ?? null, 'at' => $at];
                 break;
 
             case 'taskFailed':
             case 'childWorkflowInstanceFailed':
-                $failureDetails = $event['failureDetails'] ?? [];
                 $this->completedTaskFailures[$event['taskId']] = [
-                    'errorType' => $failureDetails['errorType'] ?? 'ActivityFailed',
-                    'errorMessage' => $failureDetails['errorMessage'] ?? 'Activity failed',
-                    'time' => $time,
-                    'replay' => $replay,
-                    'order' => $order,
+                    'failure' => FailureDetails::fromHistory($event['failureDetails'] ?? []),
+                    'at' => $at,
                 ];
                 break;
 
             case 'eventRaised':
-                $this->receivedEvents[$event['eventName']][] = [
-                    'value' => $event['data'] ?? null,
-                    'time' => $time,
-                    'replay' => $replay,
-                    'order' => $order,
-                ];
+                $this->receivedEvents[$event['eventName']][] = ['value' => $event['data'] ?? null, 'at' => $at];
                 break;
 
             case 'executionSuspended':
@@ -226,58 +240,204 @@ class OrchestrationExecutor
                 throw new \LogicException('Orchestrators must only yield tasks returned by the WorkflowContext.');
             }
 
-            if ($task->type === 'event') {
-                $events = $this->receivedEvents[$task->name] ?? [];
-                $received = $events[0] ?? null;
-                $timeout = $task->taskId >= 0 ? $this->completedTaskResults[$task->taskId] ?? null : null;
-
-                if ($received !== null && ($timeout === null || $received['order'] < $timeout['order'])) {
-                    array_shift($this->receivedEvents[$task->name]);
-                    $this->advanceClock($received);
-                    $generator->send($received['value']);
-                    continue;
-                }
-
-                if ($timeout !== null) {
-                    $this->advanceClock($timeout);
-                    $generator->throw(new ExternalEventTimeoutException($task->name));
-                    continue;
-                }
-
+            // A task that already has an outcome answers again without touching the clock or history.
+            if (!$task->isCompleted() && !$this->resolve($task)) {
                 return [false, null];
             }
 
-            if (isset($this->completedTaskFailures[$task->taskId])) {
-                $failure = $this->completedTaskFailures[$task->taskId];
-                $this->advanceClock($failure);
-                $generator->throw(new \RuntimeException($failure['errorType'] . ': ' . $failure['errorMessage']));
+            $failure = $task->getException();
+            if ($failure !== null) {
+                $generator->throw($failure);
                 continue;
             }
-
-            if (isset($this->completedTaskResults[$task->taskId])) {
-                $completed = $this->completedTaskResults[$task->taskId];
-                $this->advanceClock($completed);
-                $generator->send($completed['value']);
-                continue;
-            }
-
-            return [false, null];
+            $generator->send($task->getResult());
         }
 
         return [true, $generator->getReturn()];
     }
 
     /**
-     * Resume orchestrator time and replay flag at the turn the completion was delivered.
+     * Resolve the yielded task from history. Returns false when it stays pending.
      *
-     * @param array{time: ?\DateTimeImmutable, replay: bool} $completion
+     * Every transition inside the yielded tree is applied in ascending history position across
+     * all of its leaves, and the walk stops as soon as the root is resolved. Tasks outside the
+     * tree are not advanced. Because the order follows history and never array position, the
+     * sequence IDs a transition allocates (a retry chain's timer and next attempt) come out the
+     * same on every replay.
      */
-    private function advanceClock(array $completion): void
+    private function resolve(Task $root): bool
     {
-        if ($completion['time'] !== null) {
-            $this->currentDateTime = $completion['time'];
+        $cursor = -1;
+
+        while (true) {
+            if ($root instanceof CompositeTask) {
+                $root->evaluate($cursor);
+            }
+            if ($root->isCompleted()) {
+                $this->resumeAt($root->getResolution());
+                return true;
+            }
+
+            $next = $this->nextTransition($root, $cursor);
+            if ($next === null) {
+                return false;
+            }
+
+            ['order' => $order, 'apply' => $apply] = $next;
+            $apply();
+            $cursor = max($cursor, $order);
         }
-        $this->isReplaying = $completion['replay'];
+    }
+
+    /**
+     * The earliest transition of any leaf in the tree under $root.
+     *
+     * A leaf that already has an outcome but lies beyond the cursor counts as a transition that
+     * only moves the cursor, so the composite sees it at its place in history.
+     *
+     * @return ?array{order: int, apply: \Closure(): void}
+     */
+    private function nextTransition(Task $root, int $cursor): ?array
+    {
+        $next = null;
+        $waitingForEvent = [];
+
+        foreach ($this->leavesOf($root) as $leaf) {
+            $candidate = $this->transitionOf($leaf, $cursor, $waitingForEvent);
+            if ($candidate !== null && ($next === null || $candidate['order'] < $next['order'])) {
+                $next = $candidate;
+            }
+        }
+
+        return $next;
+    }
+
+    /**
+     * The tasks under $root that resolve on their own, in depth-first child order. Resolved
+     * composites count as leaves, and a task reachable twice appears once.
+     *
+     * @return list<Task>
+     */
+    private function leavesOf(Task $root): array
+    {
+        $leaves = new \SplObjectStorage();
+        $collect = static function (Task $task) use (&$collect, $leaves): void {
+            if ($task instanceof CompositeTask && !$task->isCompleted()) {
+                foreach ($task->getChildren() as $child) {
+                    $collect($child);
+                }
+                return;
+            }
+            $leaves->offsetSet($task);
+        };
+        $collect($root);
+
+        return iterator_to_array($leaves, preserve_keys: false);
+    }
+
+    /**
+     * @param array<string, true> $waitingForEvent Event names whose first pending wait was already visited
+     * @return ?array{order: int, apply: \Closure(): void}
+     */
+    private function transitionOf(Task $leaf, int $cursor, array &$waitingForEvent): ?array
+    {
+        if ($leaf->isCompleted()) {
+            $order = $leaf->getResolution()?->order ?? -1;
+
+            return $order > $cursor ? ['order' => $order, 'apply' => static function (): void {}] : null;
+        }
+
+        if ($leaf->type === 'event') {
+            return $this->eventTransition($leaf, $waitingForEvent);
+        }
+
+        $failure = $this->completedTaskFailures[$leaf->taskId] ?? null;
+        if ($failure !== null) {
+            $exception = new TaskFailedException($leaf->name, $leaf->type, $failure['failure']);
+
+            return [
+                'order' => $failure['at']->order,
+                'apply' => static fn() => $leaf->fail(
+                    $failure['failure']->errorType,
+                    $failure['failure']->errorMessage,
+                    $exception,
+                    $failure['at'],
+                ),
+            ];
+        }
+
+        $completed = $this->completedTaskResults[$leaf->taskId] ?? null;
+        if ($completed !== null) {
+            return [
+                'order' => $completed['at']->order,
+                'apply' => static fn() => $leaf->complete($completed['value'], $completed['at']),
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * An event wait resolves when its event is raised or its timeout timer fires, whichever has
+     * the earlier history position. The oldest unconsumed event goes to the first pending wait
+     * for that name in child order, so a wait that timed out before the event arrived leaves it
+     * to the next one.
+     *
+     * @param array<string, true> $waitingForEvent
+     * @return ?array{order: int, apply: \Closure(): void}
+     */
+    private function eventTransition(Task $wait, array &$waitingForEvent): ?array
+    {
+        $next = null;
+
+        $event = isset($waitingForEvent[$wait->name]) ? null : $this->receivedEvents[$wait->name][0] ?? null;
+        $waitingForEvent[$wait->name] = true;
+        if ($event !== null) {
+            $next = [
+                'order' => $event['at']->order,
+                'apply' => function () use ($wait, $event): void {
+                    array_shift($this->receivedEvents[$wait->name]);
+                    $wait->complete($event['value'], $event['at']);
+                },
+            ];
+        }
+
+        $timeout = $wait->taskId >= 0 ? $this->completedTaskResults[$wait->taskId] ?? null : null;
+        if ($timeout !== null && ($next === null || $timeout['at']->order < $next['order'])) {
+            $exception = new ExternalEventTimeoutException($wait->name);
+            $next = [
+                'order' => $timeout['at']->order,
+                'apply' => static fn() => $wait->fail($exception::class, $exception->getMessage(), $exception, $timeout['at']),
+            ];
+        }
+
+        return $next;
+    }
+
+    /**
+     * Resume orchestrator time, replay flag and logical turn at the history event that resolved a task.
+     */
+    private function resumeAt(?TaskResolution $at): void
+    {
+        if ($at === null) {
+            return;
+        }
+        if ($at->time !== null) {
+            $this->currentDateTime = $at->time;
+        }
+        $this->isReplaying = $at->replay;
+        $this->logicalTurn = max($this->logicalTurn, $at->turn);
+    }
+
+    /**
+     * Count one more sidecar delivery. The first marker opens the turn the history is already in.
+     */
+    private function startTurn(): void
+    {
+        if ($this->sawTurnStart) {
+            $this->historyTurn++;
+        }
+        $this->sawTurnStart = true;
     }
 
     /**
@@ -388,12 +548,11 @@ class OrchestrationExecutor
             throw new \InvalidArgumentException('Event timeout must be a non-negative number of seconds.');
         }
 
-        $taskId = $this->nextTaskId;
-        if (($this->receivedEvents[$eventName] ?? []) !== [] && !array_key_exists($taskId, $this->scheduled)) {
-            return new Task(taskId: -1, type: 'event', name: $eventName);
+        if ($this->hasEarlyEvent($eventName)) {
+            return $this->earlyEventWaits[] = new Task(taskId: -1, type: 'event', name: $eventName);
         }
 
-        $this->nextTaskId++;
+        $taskId = $this->nextTaskId++;
         if (!$this->isRecorded($taskId, 'timer')) {
             $this->pendingActions[$taskId] = [
                 'type' => 'createEventTimeout',
@@ -407,6 +566,33 @@ class OrchestrationExecutor
         }
 
         return new Task(taskId: $taskId, type: 'event', name: $eventName);
+    }
+
+    /**
+     * Whether an unclaimed event is already in history at the point where the orchestrator reaches
+     * the wait, so the wait needs no timeout timer.
+     *
+     * The decision rests on the turn: an event counts when it was delivered in or before the turn
+     * that resumed the orchestrator, because that is all the first execution could see. Events from
+     * later turns are in the folded history on every later replay and must not change the
+     * decision, and neither may the tasks that now occupy the following sequence IDs.
+     */
+    private function hasEarlyEvent(string $eventName): bool
+    {
+        $available = 0;
+        foreach ($this->receivedEvents[$eventName] ?? [] as $event) {
+            if ($event['at']->turn > $this->logicalTurn) {
+                break;
+            }
+            $available++;
+        }
+
+        $claimed = count(array_filter(
+            $this->earlyEventWaits,
+            static fn(Task $wait): bool => $wait->name === $eventName && !$wait->isCompleted(),
+        ));
+
+        return ($this->receivedEvents[$eventName] ?? []) !== [] && !array_key_exists($this->nextTaskId, $this->scheduled);
     }
 
     public function setCustomStatus(mixed $status): void

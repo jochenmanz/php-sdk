@@ -220,6 +220,8 @@ including the `Subscription` positional constructor, stays source-compatible.
     `Dapr\exceptions\TransactionNotBegun` when a property was assigned before the first `begin()`: such a write is plain
     memory and was never persisted. `StateAlreadyCommitted` extends the new `Dapr\exceptions\IllegalStateTransition`
     (a `LogicException`, so it is still an `Exception`).
+  - `DaprLockStore::exists()` returns whether the Key holds the lock (and has not expired) instead of throwing.
+    Releasing through Symfony's `Lock` unlocked and then threw `LockAcquiringException` before; so did its destructor.
 
 # Creating a Dapr Client
 

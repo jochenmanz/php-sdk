@@ -11,6 +11,8 @@ use Dapr\State\Attributes\StateStore;
 use Dapr\State\IManageState;
 use Dapr\State\StateItem;
 use Dapr\State\StateManager;
+use Dapr\exceptions\DeleteStateFailure;
+use Dapr\exceptions\SaveStateFailure;
 use DI\DependencyException;
 use DI\NotFoundException;
 use Fixtures\TestState;
@@ -474,6 +476,90 @@ class StateTest extends DaprTests
 
         $this->assertInstanceOf(\Fixtures\TestObj::class, $state->obj);
         $this->assertSame('bar', $state->obj->foo);
+    }
+
+    public function testSaveStateWithStaleEtagThrows(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(412)]);
+        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
+
+        $this->expectException(SaveStateFailure::class);
+        $stateManager->saveState('store', new StateItem('key', 'value', etag: 'stale'));
+    }
+
+    public function testDeleteKeysThrowsWhenPersistenceFails(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(500)]);
+        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
+
+        $this->expectException(DeleteStateFailure::class);
+        $this->expectExceptionMessage("'second'");
+        $stateManager->deleteKeys('store', ['first', 'second', 'third']);
+    }
+
+    public function testSaveObjectThrowsWhenBulkSaveFails(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(500)]);
+        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
+
+        $this->expectException(SaveStateFailure::class);
+        $stateManager->saveObject($this->resolve(TestState::class));
+    }
+
+    public function testSaveObjectPrefersExplicitConsistencyOverAttribute(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: json_encode([['key' => 'with_initial', 'data' => 'initial', 'etag' => 24]])),
+            new Response(204),
+        ]);
+        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
+        $state = $this->resolve(TestState::class);
+        $stateManager->loadObject($state);
+
+        $stateManager->saveObject($state, consistency: Consistency::StrongFirstWrite);
+
+        $saved = json_decode($stack->history[1]['request']->getBody()->getContents(), true);
+        $this->assertSame(['consistency' => 'strong', 'concurrency' => 'first-write'], $saved[0]['options']);
+    }
+
+    public function testPrefixedTransactionCommitsUnderPrefixedKeysWithBareNameEtags(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: json_encode([
+                ['key' => 'p_with_initial', 'data' => 'initial', 'etag' => 'e1'],
+                ['key' => 'p_without_initial', 'data' => 'old', 'etag' => 'e2'],
+            ])),
+            new Response(204),
+        ]);
+        $state = new TestState(new StateManager($this->getNewStateHandler($stack->client)), new \Psr\Log\NullLogger());
+
+        $state->begin(prefix: 'p_');
+        $state->with_initial = 'changed';
+        unset($state->without_initial);
+        $state->commit();
+
+        $this->assertSame(
+            json_encode(['operations' => [
+                [
+                    'operation' => 'upsert',
+                    'request' => [
+                        'key' => 'p_with_initial',
+                        'value' => 'changed',
+                        'etag' => 'e1',
+                        'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
+                    ],
+                ],
+                [
+                    'operation' => 'delete',
+                    'request' => [
+                        'key' => 'p_without_initial',
+                        'etag' => 'e2',
+                        'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
+                    ],
+                ],
+            ]]),
+            $stack->history[1]['request']->getBody()->getContents(),
+        );
     }
 
     public function testStateQuery(): void

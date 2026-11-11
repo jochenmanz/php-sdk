@@ -9,7 +9,6 @@ use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Actors\Internal\Caches\MemoryCache;
 use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\UpsertTransactionRequest;
-use Dapr\Consistency\Consistency;
 use Dapr\exceptions\StateAlreadyCommitted;
 use Dapr\State\Internal\StateHelpers;
 use Dapr\State\Internal\Transaction;
@@ -23,6 +22,7 @@ abstract class TransactionalState
     private Transaction $transaction;
     private \ReflectionClass $reflectionClass;
     private MemoryCache $cache;
+    private string $prefix = '';
 
     public function __construct(
         private StateManager $stateManager,
@@ -35,6 +35,7 @@ abstract class TransactionalState
     public function begin(int $parallelism = 10, ?array $metadata = null, string $prefix = ''): void
     {
         $this->transaction = new Transaction();
+        $this->prefix = $prefix;
         $this->stateManager->loadObject($this, $prefix, $parallelism, $metadata ?? []);
 
         foreach ($this->reflectionClass->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
@@ -98,7 +99,7 @@ abstract class TransactionalState
     {
         $this->throwIfCommitted();
         $store = self::getDescription($this->reflectionClass);
-        $consistency = $store->consistency !== '' ? Consistency::from($store->consistency) : null;
+        $consistency = $store->defaultConsistency();
         /** @var list<array{operation: 'upsert', request: array{key: string, value: mixed}}|array{operation: 'delete', request: array{key: string}}> $transaction */
         $transaction = $this->transaction->getTransaction();
         $operations = [];
@@ -107,7 +108,7 @@ abstract class TransactionalState
                 /** @var array{key: string, value: mixed} $request */
                 $request = $operation['request'];
                 $operations[] = new UpsertTransactionRequest(
-                    $request['key'],
+                    $this->prefix . $request['key'],
                     $request['value'],
                     $this->getEtagForKey($request['key']),
                     consistency: $consistency,
@@ -116,7 +117,7 @@ abstract class TransactionalState
             }
 
             $operations[] = new DeleteTransactionRequest(
-                $operation['request']['key'],
+                $this->prefix . $operation['request']['key'],
                 $this->getEtagForKey($operation['request']['key']),
                 consistency: $consistency,
             );
@@ -127,6 +128,7 @@ abstract class TransactionalState
         $this->transaction->close();
     }
 
+    /** ETags are indexed by bare property name, while the store holds the prefixed key. */
     private function getEtagForKey(string $key): string
     {
         /** @var array<string, string> $etags */

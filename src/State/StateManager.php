@@ -7,10 +7,13 @@ namespace Dapr\State;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Consistency\Consistency;
 use Dapr\Helpers\Hydrator;
+use Dapr\exceptions\DeleteStateFailure;
+use Dapr\exceptions\SaveStateFailure;
 use Dapr\State\Internal\StateHelpers;
 use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\UpsertTransactionRequest;
 
+// @mago-expect lint:cyclomatic-complexity — every persistence failure path is reported as an exception here
 /**
  * Class StateManager
  * @package Dapr\State
@@ -35,7 +38,7 @@ class StateManager implements IManageState
             $this->state->saveState($storeName, $item->key, $item->value, $item->consistency, $item->metadata);
             return;
         }
-        $this->state->trySaveState(
+        $saved = $this->state->trySaveState(
             $storeName,
             $item->key,
             $item->value,
@@ -43,6 +46,9 @@ class StateManager implements IManageState
             $item->consistency,
             $item->metadata,
         );
+        if (!$saved) {
+            throw new SaveStateFailure("Failed to save state '{$item->key}' in store '{$storeName}'");
+        }
     }
 
     #[\Override]
@@ -68,7 +74,9 @@ class StateManager implements IManageState
     public function deleteKeys(string $storeName, array $keys, array $metadata = []): void
     {
         foreach ($keys as $key) {
-            $this->state->tryDeleteState($storeName, $key, '', metadata: $metadata);
+            if (!$this->state->tryDeleteState($storeName, $key, '', metadata: $metadata)) {
+                throw new DeleteStateFailure("Failed to delete state '{$key}' in store '{$storeName}'");
+            }
         }
     }
 
@@ -81,7 +89,7 @@ class StateManager implements IManageState
     ): void {
         $reflection = new \ReflectionClass($item);
         $store = self::getDescription($reflection);
-        $consistency = $store->consistency !== '' ? Consistency::from($store->consistency) : null;
+        $consistency ??= $store->defaultConsistency();
         $keys = $this->objMap[$item] ?? [];
         $items = [];
         foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
@@ -94,7 +102,9 @@ class StateManager implements IManageState
                 $metadata ?? [],
             );
         }
-        $this->state->saveBulkState($store->name, $items);
+        if (!$this->state->saveBulkState($store->name, $items)) {
+            throw new SaveStateFailure("Failed to save object state to store '{$store->name}'");
+        }
     }
 
     #[\Override]
@@ -115,7 +125,7 @@ class StateManager implements IManageState
             if (!($item['found'] ?? true)) {
                 continue;
             }
-            $property = $prefix !== '' ? substr($key, strlen($prefix)) : $key;
+            $property = substr($key, strlen($prefix));
             // @mago-expect analysis:mixed-assignment — Hydrator returns the property's runtime value type
             $value = Hydrator::resolveFromProperty($reflection->getProperty($property), $item['value']);
             // @mago-expect analysis:string-member-selector — Hydration targets reflected public properties

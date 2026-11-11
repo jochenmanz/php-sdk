@@ -12,6 +12,12 @@ use Dapr\Workflow\Runtime\RetryPolicy;
 use Dapr\Workflow\Runtime\TaskFailedException;
 use Dapr\Workflow\Runtime\WorkflowContext;
 use PHPUnit\Framework\TestCase;
+use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
+use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
+use Dapr\Workflow\Runtime\Action\CreateTimer;
+use Dapr\Workflow\Runtime\Action\CreateActivityRetryTimer;
+use Dapr\Workflow\Runtime\Action\CreateChildWorkflowRetryTimer;
+use Dapr\Workflow\Runtime\Action\ScheduleTask;
 
 require_once __DIR__ . '/Mocks/ReplayHarness.php';
 
@@ -34,7 +40,7 @@ class WorkflowChildRetryTest extends TestCase
         $this->assertEquals([1 => self::attempt(1)], $harness->turn()->actions);
         $this->assertSame(
             $first,
-            $harness->turn([ReplayHarness::childFailed(1, 'Boom', 'first')])->actions[2]['instanceId'],
+            $harness->turn([ReplayHarness::childFailed(1, 'Boom', 'first')])->actions[2]->instanceId,
         );
 
         $fired = $harness->turn([ReplayHarness::timerFired(2)]);
@@ -42,18 +48,15 @@ class WorkflowChildRetryTest extends TestCase
 
         // Attempt 2 fails at 00:03:00 and the delay doubles. The timer still names the first attempt.
         $failedAgain = $harness->turn([ReplayHarness::childFailed(3, 'Boom', 'second')]);
-        $this->assertEquals([4 => self::retryTimer(4, '2026-01-01T00:03:02.000+00:00', $first)], $failedAgain->actions);
+        $this->assertEquals([4 => self::retryTimer('2026-01-01T00:03:02.000+00:00', $first)], $failedAgain->actions);
 
         // Attempt 3 links to attempt 1, not to attempt 2.
         $firedAgain = $harness->turn([ReplayHarness::timerFired(4)]);
         $this->assertEquals([5 => self::attempt(5, parent: $first)], $firedAgain->actions);
-        $this->assertNotSame(self::derivedId(3), $firedAgain->actions[5]['retryParentInstanceId']);
+        $this->assertNotSame(self::derivedId(3), $firedAgain->actions[5]->retryParentInstanceId);
 
         $done = $harness->turn([ReplayHarness::childCompleted(5, 'shipped')]);
-        $this->assertSame(
-            [6 => ['type' => 'completeOrchestration', 'taskId' => 6, 'status' => 'completed', 'result' => 'shipped']],
-            $done->actions,
-        );
+        $this->assertEquals([6 => new CompleteOrchestration('shipped')], $done->actions);
         $this->assertSame([['result', 'shipped', '2026-01-01T00:05:00.000+00:00']], $harness->observed());
 
         $this->assertCount(3, array_unique([self::derivedId(1), self::derivedId(3), self::derivedId(5)]));
@@ -67,17 +70,7 @@ class WorkflowChildRetryTest extends TestCase
         $harness->turn();
         $timer = $harness->turn([ReplayHarness::childFailed(1)])->actions[2];
 
-        $this->assertSame(
-            [
-                'type' => 'createRetryTimer',
-                'taskId' => 2,
-                'name' => 'Fulfil-retry',
-                'fireAt' => '2026-01-01T00:01:01.500+00:00',
-                'origin' => 'childWorkflowRetry',
-                'instanceId' => self::derivedId(1),
-            ],
-            $timer,
-        );
+        $this->assertEquals(self::retryTimer('2026-01-01T00:01:01.500+00:00', self::derivedId(1)), $timer);
         $harness->assertReplayStable();
     }
 
@@ -91,7 +84,7 @@ class WorkflowChildRetryTest extends TestCase
         $last = $harness->turn([ReplayHarness::childFailed(3, 'Boom', 'second')]);
 
         $this->assertSame([4], array_keys($last->actions));
-        $this->assertSame('gave-up', $last->actions[4]['result']);
+        $this->assertSame('gave-up', $last->actions[4]->result);
         $this->assertSame(
             [['failed', 'childWorkflow', 'Fulfil', 'Boom', 'second', '2026-01-01T00:03:00.000+00:00']],
             $harness->observed(),
@@ -107,7 +100,7 @@ class WorkflowChildRetryTest extends TestCase
         $harness->turn();
         $stopped = $harness->turn([ReplayHarness::childFailed(1, 'App\\Invalid', 'bad', ['isNonRetriable' => true])]);
 
-        $this->assertSame(['completeOrchestration'], array_column($stopped->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($stopped->actions));
         $this->assertSame(
             [['failed', 'childWorkflow', 'Fulfil', 'App\\Invalid', 'bad', '2026-01-01T00:01:00.000+00:00']],
             $harness->observed(),
@@ -126,8 +119,8 @@ class WorkflowChildRetryTest extends TestCase
             'mismatch',
         )]);
 
-        $this->assertSame(['completeOrchestration'], array_column($stopped->actions, 'type'));
-        $this->assertSame('gave-up', $stopped->actions[2]['result']);
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($stopped->actions));
+        $this->assertSame('gave-up', $stopped->actions[2]->result);
         $harness->assertReplayStable();
     }
 
@@ -149,7 +142,7 @@ class WorkflowChildRetryTest extends TestCase
         $harness->turn([ReplayHarness::timerFired(2)]);
         $stopped = $harness->turn([ReplayHarness::childFailed(3, 'E', 'second')]);
 
-        $this->assertSame(['completeOrchestration'], array_column($stopped->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($stopped->actions));
         // Every turn replays the earlier failures, so the predicate asks about each attempt more than once.
         $this->assertSame(
             [
@@ -168,7 +161,7 @@ class WorkflowChildRetryTest extends TestCase
         $this->assertEquals([1 => self::attempt(1, instanceId: 'fulfil-order-7')], $harness->turn()->actions);
 
         $this->assertEquals(
-            [2 => self::retryTimer(2, '2026-01-01T00:01:01.000+00:00', 'fulfil-order-7')],
+            [2 => self::retryTimer('2026-01-01T00:01:01.000+00:00', 'fulfil-order-7')],
             $harness->turn([ReplayHarness::childFailed(1)])->actions,
         );
         $this->assertEquals(
@@ -189,9 +182,9 @@ class WorkflowChildRetryTest extends TestCase
     {
         $harness = new ReplayHarness(self::singleCall(new RetryPolicy(3, 1), version: 'v2'));
 
-        $this->assertSame('v2', $harness->turn()->actions[1]['version']);
+        $this->assertSame('v2', $harness->turn()->actions[1]->version);
         $harness->turn([ReplayHarness::childFailed(1)]);
-        $this->assertSame('v2', $harness->turn([ReplayHarness::timerFired(2)])->actions[3]['version']);
+        $this->assertSame('v2', $harness->turn([ReplayHarness::timerFired(2)])->actions[3]->version);
 
         $harness->assertReplayStable();
     }
@@ -208,23 +201,13 @@ class WorkflowChildRetryTest extends TestCase
         $retrying = new ReplayHarness(self::singleCall(new RetryPolicy(3, 1)));
 
         $action = $plain->turn()->actions[1];
-        $this->assertSame(
-            [
-                'type' => 'createChildWorkflow',
-                'taskId' => 1,
-                'instanceId' => self::derivedId(1),
-                'name' => 'Fulfil',
-                'input' => ['order' => 7],
-                'version' => null,
-            ],
-            $action,
-        );
-        $this->assertSame($action, $retrying->turn()->actions[1]);
+        $this->assertEquals(self::attempt(1), $action);
+        $this->assertEquals($action, $retrying->turn()->actions[1]);
 
         // A failure without a policy is final.
         $done = $plain->turn([ReplayHarness::childFailed(1)]);
-        $this->assertSame(['completeOrchestration'], array_column($done->actions, 'type'));
-        $this->assertSame('failed', $done->actions[2]['result']);
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($done->actions));
+        $this->assertSame('failed', $done->actions[2]->result);
         $plain->assertReplayStable();
     }
 
@@ -257,7 +240,7 @@ class WorkflowChildRetryTest extends TestCase
 
         // After the failure, the timer is still to be created.
         $this->assertEquals(
-            [2 => self::retryTimer(2, '2026-01-01T00:01:01.000+00:00', $first)],
+            [2 => self::retryTimer('2026-01-01T00:01:01.000+00:00', $first)],
             $replay($cutAfter('childWorkflowInstanceFailed', 1)),
         );
         // After timerCreated: nothing to do until the timer fires.
@@ -274,15 +257,15 @@ class WorkflowChildRetryTest extends TestCase
 
         $started = $harness->turn();
         $child = self::derivedId(1);
-        $executionId = $started->actions[2]['taskExecutionId'];
-        $this->assertSame('createChildWorkflow', $started->actions[1]['type']);
+        $executionId = $started->actions[2]->taskExecutionId;
+        $this->assertInstanceOf(CreateChildWorkflow::class, $started->actions[1]);
 
         $this->assertEquals(
-            [3 => self::retryTimer(3, '2026-01-01T00:01:01.000+00:00', $child)],
+            [3 => self::retryTimer('2026-01-01T00:01:01.000+00:00', $child)],
             $harness->turn([ReplayHarness::childFailed(1, 'E', 'c1')])->actions,
         );
         $this->assertEquals(
-            [4 => self::activityTimer(4, '2026-01-01T00:02:01.000+00:00', $executionId)],
+            [4 => self::activityTimer('2026-01-01T00:02:01.000+00:00', $executionId)],
             $harness->turn([ReplayHarness::failed(2, 'E', 'a1')])->actions,
         );
         $this->assertEquals(
@@ -290,12 +273,12 @@ class WorkflowChildRetryTest extends TestCase
             $harness->turn([ReplayHarness::timerFired(3)])->actions,
         );
         $this->assertEquals(
-            [6 => self::activityAttempt(6, $executionId)],
+            [6 => self::activityAttempt($executionId)],
             $harness->turn([ReplayHarness::timerFired(4)])->actions,
         );
 
         $done = $harness->turn([ReplayHarness::completed(6, 'receipt'), ReplayHarness::childCompleted(5, 'shipped')]);
-        $this->assertSame(['child' => 'shipped', 'charge' => 'receipt'], $done->actions[7]['result']);
+        $this->assertSame(['child' => 'shipped', 'charge' => 'receipt'], $done->actions[7]->result);
 
         $harness->assertReplayStable();
     }
@@ -306,15 +289,15 @@ class WorkflowChildRetryTest extends TestCase
 
         $started = $harness->turn();
         $child = self::derivedId(1);
-        $executionId = $started->actions[2]['taskExecutionId'];
+        $executionId = $started->actions[2]->taskExecutionId;
 
         // The activity fails first, so it takes the timer ID 3 even though the child comes first in the array.
         $this->assertEquals(
-            [3 => self::activityTimer(3, '2026-01-01T00:01:01.000+00:00', $executionId)],
+            [3 => self::activityTimer('2026-01-01T00:01:01.000+00:00', $executionId)],
             $harness->turn([ReplayHarness::failed(2, 'E', 'a1')])->actions,
         );
         $this->assertEquals(
-            [4 => self::retryTimer(4, '2026-01-01T00:02:01.000+00:00', $child)],
+            [4 => self::retryTimer('2026-01-01T00:02:01.000+00:00', $child)],
             $harness->turn([ReplayHarness::childFailed(1, 'E', 'c1')])->actions,
         );
         $this->assertEquals(
@@ -322,12 +305,12 @@ class WorkflowChildRetryTest extends TestCase
             $harness->turn([ReplayHarness::timerFired(4)])->actions,
         );
         $this->assertEquals(
-            [6 => self::activityAttempt(6, $executionId)],
+            [6 => self::activityAttempt($executionId)],
             $harness->turn([ReplayHarness::timerFired(3)])->actions,
         );
 
         $done = $harness->turn([ReplayHarness::childCompleted(5, 'shipped'), ReplayHarness::completed(6, 'receipt')]);
-        $this->assertSame(['child' => 'shipped', 'charge' => 'receipt'], $done->actions[7]['result']);
+        $this->assertSame(['child' => 'shipped', 'charge' => 'receipt'], $done->actions[7]->result);
 
         $harness->assertReplayStable();
     }
@@ -338,13 +321,13 @@ class WorkflowChildRetryTest extends TestCase
 
         $started = $harness->turn();
         $child = self::derivedId(1);
-        $executionId = $started->actions[2]['taskExecutionId'];
+        $executionId = $started->actions[2]->taskExecutionId;
 
         $both = $harness->turn([ReplayHarness::failed(2, 'E', 'a1'), ReplayHarness::childFailed(1, 'E', 'c1')]);
         $this->assertEquals(
             [
-                3 => self::activityTimer(3, '2026-01-01T00:01:01.000+00:00', $executionId),
-                4 => self::retryTimer(4, '2026-01-01T00:01:01.000+00:00', $child),
+                3 => self::activityTimer('2026-01-01T00:01:01.000+00:00', $executionId),
+                4 => self::retryTimer('2026-01-01T00:01:01.000+00:00', $child),
             ],
             $both->actions,
         );
@@ -364,11 +347,11 @@ class WorkflowChildRetryTest extends TestCase
         });
 
         $started = $harness->turn();
-        $this->assertSame(['createChildWorkflow', 'createTimer'], array_column($started->actions, 'type'));
+        $this->assertSame([CreateChildWorkflow::class, CreateTimer::class], ReplayHarness::actionClasses($started->actions));
 
         // The deadline is timer 2, so the retry timer takes 3 and the second attempt 4.
         $this->assertEquals(
-            [3 => self::retryTimer(3, '2026-01-01T00:01:01.000+00:00', self::derivedId(1))],
+            [3 => self::retryTimer('2026-01-01T00:01:01.000+00:00', self::derivedId(1))],
             $harness->turn([ReplayHarness::childFailed(1)])->actions,
         );
         $this->assertEquals(
@@ -377,7 +360,7 @@ class WorkflowChildRetryTest extends TestCase
         );
         $done = $harness->turn([ReplayHarness::childCompleted(4, 'shipped')]);
 
-        $this->assertSame('shipped', $done->actions[5]['result']);
+        $this->assertSame('shipped', $done->actions[5]->result);
         $this->assertSame([['child', 'childWorkflow']], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -387,7 +370,7 @@ class WorkflowChildRetryTest extends TestCase
         $generations = [];
         foreach (['execution-1', 'execution-2'] as $execution) {
             $harness = new ReplayHarness(self::singleCall(new RetryPolicy(5, 1)), executionId: $execution);
-            $first = $harness->turn()->actions[1]['instanceId'];
+            $first = $harness->turn()->actions[1]->instanceId;
             $timer = $harness->turn([ReplayHarness::childFailed(1)])->actions[2];
             $second = $harness->turn([ReplayHarness::timerFired(2)])->actions[3];
             $harness->turn([ReplayHarness::childFailed(3)]);
@@ -395,14 +378,14 @@ class WorkflowChildRetryTest extends TestCase
 
             // Within a generation: the attempts differ, and the timers and links name its own first attempt.
             $this->assertSame(self::derivedId(1, execution: $execution), $first);
-            $this->assertSame(self::derivedId(3, execution: $execution), $second['instanceId']);
-            $this->assertSame(self::derivedId(5, execution: $execution), $third['instanceId']);
-            $this->assertSame($first, $timer['instanceId']);
-            $this->assertSame($first, $second['retryParentInstanceId']);
-            $this->assertSame($first, $third['retryParentInstanceId']);
+            $this->assertSame(self::derivedId(3, execution: $execution), $second->instanceId);
+            $this->assertSame(self::derivedId(5, execution: $execution), $third->instanceId);
+            $this->assertSame($first, $timer->instanceId);
+            $this->assertSame($first, $second->retryParentInstanceId);
+            $this->assertSame($first, $third->retryParentInstanceId);
             $harness->assertReplayStable();
 
-            $generations[$execution] = [$first, $second['instanceId'], $third['instanceId']];
+            $generations[$execution] = [$first, $second->instanceId, $third->instanceId];
         }
 
         // Sequence IDs 1, 3 and 5 repeat in the second generation, but no child ID does.
@@ -418,7 +401,7 @@ class WorkflowChildRetryTest extends TestCase
                 static fn(WorkflowContext $ctx) => yield $ctx->callChildWorkflow('Fulfil', ['order' => 7]),
                 executionId: $execution,
             );
-            $ids[] = $harness->turn()->actions[1]['instanceId'];
+            $ids[] = $harness->turn()->actions[1]->instanceId;
             $harness->assertReplayStable();
         }
 
@@ -432,14 +415,14 @@ class WorkflowChildRetryTest extends TestCase
     {
         $harness = new ReplayHarness(self::singleCall(new RetryPolicy(5, 1)), executionId: '');
 
-        $first = $harness->turn()->actions[1]['instanceId'];
+        $first = $harness->turn()->actions[1]->instanceId;
         $timer = $harness->turn([ReplayHarness::childFailed(1)])->actions[2];
         $second = $harness->turn([ReplayHarness::timerFired(2)])->actions[3];
 
         $this->assertSame('child-' . substr(hash('sha256', 'replay-1-1'), 0, 32), $first);
-        $this->assertSame('child-' . substr(hash('sha256', 'replay-1-3'), 0, 32), $second['instanceId']);
-        $this->assertSame($first, $timer['instanceId']);
-        $this->assertSame($first, $second['retryParentInstanceId']);
+        $this->assertSame('child-' . substr(hash('sha256', 'replay-1-3'), 0, 32), $second->instanceId);
+        $this->assertSame($first, $timer->instanceId);
+        $this->assertSame($first, $second->retryParentInstanceId);
         $harness->assertReplayStable();
     }
 
@@ -461,8 +444,8 @@ class WorkflowChildRetryTest extends TestCase
             $history,
         )->actions;
 
-        $this->assertSame(['completeOrchestration'], array_column($actions, 'type'));
-        $this->assertSame('shipped', $actions[2]['result']);
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($actions));
+        $this->assertSame('shipped', $actions[2]->result);
     }
 
     public function testRetryAttemptRecordedAsAnotherKindOfTaskIsAMismatch(): void
@@ -614,64 +597,29 @@ class WorkflowChildRetryTest extends TestCase
         return 'child-' . substr(hash('sha256', $seed), 0, 32);
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private static function attempt(int $taskId, ?string $parent = null, ?string $instanceId = null): array
+    private static function attempt(int $taskId, ?string $parent = null, ?string $instanceId = null): CreateChildWorkflow
     {
-        return [
-            'type' => 'createChildWorkflow',
-            'taskId' => $taskId,
-            'instanceId' => $instanceId ?? self::derivedId($taskId),
-            'name' => 'Fulfil',
-            'input' => ['order' => 7],
-            'version' => null,
-            ...($parent === null ? [] : ['retryParentInstanceId' => $parent]),
-        ];
+        return new CreateChildWorkflow(
+            $instanceId ?? self::derivedId($taskId),
+            'Fulfil',
+            ['order' => 7],
+            retryParentInstanceId: $parent,
+        );
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private static function retryTimer(int $taskId, string $fireAt, string $firstInstanceId): array
+    private static function retryTimer(string $fireAt, string $firstInstanceId): CreateChildWorkflowRetryTimer
     {
-        return [
-            'type' => 'createRetryTimer',
-            'taskId' => $taskId,
-            'name' => 'Fulfil-retry',
-            'fireAt' => $fireAt,
-            'origin' => 'childWorkflowRetry',
-            'instanceId' => $firstInstanceId,
-        ];
+        return new CreateChildWorkflowRetryTimer('Fulfil-retry', new DateTimeImmutable($fireAt), $firstInstanceId);
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private static function activityTimer(int $taskId, string $fireAt, string $executionId): array
+    private static function activityTimer(string $fireAt, string $executionId): CreateActivityRetryTimer
     {
-        return [
-            'type' => 'createRetryTimer',
-            'taskId' => $taskId,
-            'name' => 'Charge-retry',
-            'fireAt' => $fireAt,
-            'origin' => 'activityRetry',
-            'taskExecutionId' => $executionId,
-        ];
+        return new CreateActivityRetryTimer('Charge-retry', new DateTimeImmutable($fireAt), $executionId);
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private static function activityAttempt(int $taskId, string $executionId): array
+    private static function activityAttempt(string $executionId): ScheduleTask
     {
-        return [
-            'type' => 'scheduleTask',
-            'taskId' => $taskId,
-            'name' => 'Charge',
-            'input' => 'c',
-            'taskExecutionId' => $executionId,
-        ];
+        return new ScheduleTask('Charge', 'c', $executionId);
     }
 
     private static function registry(): Registry

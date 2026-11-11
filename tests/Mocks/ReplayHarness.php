@@ -4,6 +4,14 @@ declare(strict_types=1);
 
 namespace Dapr\Mocks;
 
+use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
+use Dapr\Workflow\Runtime\Action\CreateActivityRetryTimer;
+use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
+use Dapr\Workflow\Runtime\Action\CreateChildWorkflowRetryTimer;
+use Dapr\Workflow\Runtime\Action\CreateEventTimeout;
+use Dapr\Workflow\Runtime\Action\CreateTimer;
+use Dapr\Workflow\Runtime\Action\OrchestrationAction;
+use Dapr\Workflow\Runtime\Action\ScheduleTask;
 use Dapr\Workflow\Runtime\OrchestrationExecutor;
 use Dapr\Workflow\Runtime\OrchestrationResult;
 use Dapr\Workflow\Runtime\WorkflowContext;
@@ -44,7 +52,7 @@ final class ReplayHarness
      * events recorded for the turn's actions).
      *
      * @var list<array{
-     *     actions: array<int, array<string, mixed>>,
+     *     actions: array<int, OrchestrationAction>,
      *     observed: list<mixed>,
      *     inputEnd: int,
      *     historyEnd: int,
@@ -89,8 +97,8 @@ final class ReplayHarness
 
         array_push($this->history, ...$newEvents);
         $inputEnd = count($this->history);
-        foreach ($result->actions as $action) {
-            $scheduled = self::scheduledEvent($action);
+        foreach ($result->actions as $taskId => $action) {
+            $scheduled = self::scheduledEvent($taskId, $action);
             if ($scheduled !== null) {
                 $this->history[] = $scheduled;
             }
@@ -252,42 +260,58 @@ final class ReplayHarness
     }
 
     /**
+     * The class of every action, in order, for asserting which kinds of action a turn emitted.
+     *
+     * @param array<int, OrchestrationAction> $actions
+     * @return list<class-string<OrchestrationAction>>
+     */
+    public static function actionClasses(array $actions): array
+    {
+        return array_values(array_map(static fn(OrchestrationAction $action): string => $action::class, $actions));
+    }
+
+    /**
      * The history event the sidecar records for an emitted action, if it records one.
      *
-     * @param array<string, mixed> $action
      * @return ?array<string, mixed>
      */
-    private static function scheduledEvent(array $action): ?array
+    private static function scheduledEvent(int $taskId, OrchestrationAction $action): ?array
     {
-        return match ($action['type']) {
-            'scheduleTask' => [
+        return match (true) {
+            $action instanceof ScheduleTask => [
                 'type' => 'taskScheduled',
-                'taskId' => $action['taskId'],
-                'name' => $action['name'],
-                'input' => $action['input'],
-                'taskExecutionId' => $action['taskExecutionId'] ?? '',
+                'taskId' => $taskId,
+                'name' => $action->name,
+                'input' => $action->input,
+                'taskExecutionId' => $action->taskExecutionId,
             ],
-            'createChildWorkflow' => [
+            $action instanceof CreateChildWorkflow => [
                 'type' => 'childWorkflowInstanceCreated',
-                'taskId' => $action['taskId'],
-                'name' => $action['name'],
-                'instanceId' => $action['instanceId'],
+                'taskId' => $taskId,
+                'name' => $action->name,
+                'instanceId' => $action->instanceId,
             ],
-            'createTimer', 'createEventTimeout', 'createRetryTimer' => [
+            $action instanceof CreateTimer,
+            $action instanceof CreateEventTimeout,
+            $action instanceof CreateActivityRetryTimer,
+            $action instanceof CreateChildWorkflowRetryTimer => [
                 'type' => 'timerCreated',
-                'taskId' => $action['taskId'],
-                'fireAt' => $action['fireAt'],
+                'taskId' => $taskId,
+                'fireAt' => $action->fireAt,
             ],
             default => null,
         };
     }
 
     /**
-     * @param array<int, array<string, mixed>> $actions
-     * @return array<int, array<string, mixed>>
+     * @param array<int, OrchestrationAction> $actions
+     * @return array<int, OrchestrationAction>
      */
     private static function terminalActions(array $actions): array
     {
-        return array_filter($actions, static fn(array $action): bool => $action['type'] === 'completeOrchestration');
+        return array_filter(
+            $actions,
+            static fn(OrchestrationAction $action): bool => $action instanceof CompleteOrchestration,
+        );
     }
 }

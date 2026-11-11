@@ -9,6 +9,10 @@ use Dapr\Workflow\Runtime\NonDeterministicWorkflowException;
 use Dapr\Workflow\Runtime\WorkflowContext;
 use PHPUnit\Framework\ExpectationFailedException;
 use PHPUnit\Framework\TestCase;
+use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
+use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
+use Dapr\Workflow\Runtime\Action\CreateTimer;
+use Dapr\Workflow\Runtime\Action\ScheduleTask;
 
 require_once __DIR__ . '/Mocks/ReplayHarness.php';
 
@@ -33,10 +37,10 @@ class ReplayHarnessTest extends TestCase
         $second = $harness->turn([ReplayHarness::completed(1, 'x')]);
         $third = $harness->turn([ReplayHarness::completed(2, 'y')]);
 
-        $this->assertSame(['scheduleTask', 'A', 'in'], $this->summary($first->actions[1]));
-        $this->assertSame(['scheduleTask', 'B', 'x'], $this->summary($second->actions[2]));
-        $this->assertSame('completeOrchestration', $third->actions[3]['type']);
-        $this->assertSame(['x', 'y'], $third->actions[3]['result']);
+        $this->assertEquals(new ScheduleTask('A', 'in', $first->actions[1]->taskExecutionId), $first->actions[1]);
+        $this->assertEquals(new ScheduleTask('B', 'x', $second->actions[2]->taskExecutionId), $second->actions[2]);
+        $this->assertInstanceOf(CompleteOrchestration::class, $third->actions[3]);
+        $this->assertSame(['x', 'y'], $third->actions[3]->result);
         $this->assertSame([['x', '00:01'], ['y', '00:02']], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -52,7 +56,7 @@ class ReplayHarnessTest extends TestCase
         $first = $harness->turn();
         $harness->turn([ReplayHarness::timerFired(1)]);
 
-        $this->assertSame('2026-01-01T00:00:30.000+00:00', $first->actions[1]['fireAt']);
+        $this->assertEquals(new \DateTimeImmutable('2026-01-01T00:00:30.000+00:00'), $first->actions[1]->fireAt);
         $this->assertSame(['00:01:00'], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -96,7 +100,7 @@ class ReplayHarnessTest extends TestCase
         $resumed = $harness->turn([ReplayHarness::completed(1)]);
 
         $this->assertSame([], $early->actions);
-        $this->assertSame(['completeOrchestration'], array_column($resumed->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($resumed->actions));
         $this->assertSame(['early'], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -122,8 +126,8 @@ class ReplayHarnessTest extends TestCase
         $second->turn([ReplayHarness::timerFired(1)]);
         $finished = $second->turn([ReplayHarness::completed(2, 'ok')]);
 
-        $this->assertSame(['createTimer'], array_column($started->actions, 'type'));
-        $this->assertSame(['carried', 'ok'], $finished->actions[3]['result']);
+        $this->assertSame([CreateTimer::class], ReplayHarness::actionClasses($started->actions));
+        $this->assertSame(['carried', 'ok'], $finished->actions[3]->result);
         $second->assertReplayStable();
     }
 
@@ -138,7 +142,7 @@ class ReplayHarnessTest extends TestCase
         $first = $harness->turn();
         $harness->turn([ReplayHarness::childCompleted(1, 'child-result')]);
 
-        $this->assertSame('createChildWorkflow', $first->actions[1]['type']);
+        $this->assertInstanceOf(CreateChildWorkflow::class, $first->actions[1]);
         $this->assertSame(['child-result'], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -155,7 +159,7 @@ class ReplayHarnessTest extends TestCase
         $resumed = $harness->turn([ReplayHarness::resumed()]);
 
         $this->assertSame([], $suspended->actions);
-        $this->assertSame('B', $resumed->actions[2]['name']);
+        $this->assertSame('B', $resumed->actions[2]->name);
         $this->assertSame(['x'], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -234,14 +238,5 @@ class ReplayHarnessTest extends TestCase
 
             yield $ctx->callActivity('Finish');
         });
-    }
-
-    /**
-     * @param array<string, mixed> $action
-     * @return list<mixed>
-     */
-    private function summary(array $action): array
-    {
-        return [$action['type'], $action['name'], $action['input']];
     }
 }

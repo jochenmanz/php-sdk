@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use Dapr\Mocks\ReplayHarness;
 use Dapr\Workflow\Runtime\ContinueAsNewException;
 use Dapr\Workflow\Runtime\NonDeterministicWorkflowException;
 use Dapr\Workflow\Runtime\OrchestrationExecutor;
 use Dapr\Workflow\Runtime\WorkflowContext;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Dapr\Workflow\Runtime\Action\CreateTimer;
 
 /**
  * Replay mismatch detection: when the orchestrator code allocates a sequence ID that history
@@ -240,8 +242,8 @@ class WorkflowReplayMismatchTest extends TestCase
 
         $result = $executor->execute($orchestrator, ['generation' => 1]);
 
-        $this->assertSame(['createTimer'], array_column($result->actions, 'type'));
-        $this->assertSame(1, $result->actions[1]['taskId']);
+        $this->assertSame([CreateTimer::class], ReplayHarness::actionClasses($result->actions));
+        $this->assertSame([1], array_keys($result->actions));
     }
 
     /**

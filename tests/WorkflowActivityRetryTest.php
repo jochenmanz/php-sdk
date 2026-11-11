@@ -13,6 +13,9 @@ use Dapr\Workflow\Runtime\RetryPolicy;
 use Dapr\Workflow\Runtime\TaskFailedException;
 use Dapr\Workflow\Runtime\WorkflowContext;
 use PHPUnit\Framework\TestCase;
+use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
+use Dapr\Workflow\Runtime\Action\ScheduleTask;
+use Dapr\Workflow\Runtime\Action\CreateActivityRetryTimer;
 
 require_once __DIR__ . '/Mocks/ReplayHarness.php';
 
@@ -34,32 +37,29 @@ class WorkflowActivityRetryTest extends TestCase
         $harness = new ReplayHarness(self::singleCall(new RetryPolicy(5, 1, 2)));
 
         $started = $harness->turn();
-        $executionId = $started->actions[1]['taskExecutionId'];
+        $executionId = $started->actions[1]->taskExecutionId;
         $this->assertMatchesRegularExpression(self::UUID_PATTERN, $executionId);
-        $this->assertEquals([1 => self::attempt(1, $executionId)], $started->actions);
+        $this->assertEquals([1 => self::attempt($executionId)], $started->actions);
 
         // Attempt 1 fails in the turn at 00:01:00: the timer fires one second later.
         $failed = $harness->turn([ReplayHarness::failed(1, 'Boom', 'first')]);
-        $this->assertEquals([2 => self::retryTimer(2, '2026-01-01T00:01:01.000+00:00', $executionId)], $failed->actions);
+        $this->assertEquals([2 => self::retryTimer('2026-01-01T00:01:01.000+00:00', $executionId)], $failed->actions);
 
         $fired = $harness->turn([ReplayHarness::timerFired(2)]);
-        $this->assertEquals([3 => self::attempt(3, $executionId)], $fired->actions);
+        $this->assertEquals([3 => self::attempt($executionId)], $fired->actions);
 
         // Attempt 2 fails at 00:03:00 and the delay doubles.
         $failedAgain = $harness->turn([ReplayHarness::failed(3, 'Boom', 'second')]);
         $this->assertEquals(
-            [4 => self::retryTimer(4, '2026-01-01T00:03:02.000+00:00', $executionId)],
+            [4 => self::retryTimer('2026-01-01T00:03:02.000+00:00', $executionId)],
             $failedAgain->actions,
         );
 
         $firedAgain = $harness->turn([ReplayHarness::timerFired(4)]);
-        $this->assertEquals([5 => self::attempt(5, $executionId)], $firedAgain->actions);
+        $this->assertEquals([5 => self::attempt($executionId)], $firedAgain->actions);
 
         $done = $harness->turn([ReplayHarness::completed(5, 'charged')]);
-        $this->assertSame(
-            [6 => ['type' => 'completeOrchestration', 'taskId' => 6, 'status' => 'completed', 'result' => 'charged']],
-            $done->actions,
-        );
+        $this->assertEquals([6 => new CompleteOrchestration('charged')], $done->actions);
         $this->assertSame([['result', 'charged', '2026-01-01T00:05:00.000+00:00']], $harness->observed());
 
         $harness->assertReplayStable();
@@ -68,7 +68,7 @@ class WorkflowActivityRetryTest extends TestCase
     public function testHistoryCutAtEachPointOfTheChainEmitsExactlyTheNextStep(): void
     {
         $harness = new ReplayHarness(self::singleCall(new RetryPolicy(5, 1, 2)));
-        $executionId = $harness->turn()->actions[1]['taskExecutionId'];
+        $executionId = $harness->turn()->actions[1]->taskExecutionId;
         $harness->turn([ReplayHarness::failed(1)]);
         $harness->turn([ReplayHarness::timerFired(2)]);
         $history = $harness->history();
@@ -95,13 +95,13 @@ class WorkflowActivityRetryTest extends TestCase
 
         // After the failure, the timer is still to be created.
         $this->assertEquals(
-            [2 => self::retryTimer(2, '2026-01-01T00:01:01.000+00:00', $executionId)],
+            [2 => self::retryTimer('2026-01-01T00:01:01.000+00:00', $executionId)],
             $replay($cutAfter('taskFailed', 1)),
         );
         // After timerCreated: nothing to do until the timer fires.
         $this->assertSame([], $replay($cutAfter('timerCreated', 2)));
         // After timerFired, the next attempt is still to be scheduled.
-        $this->assertEquals([3 => self::attempt(3, $executionId)], $replay($cutAfter('timerFired', 2)));
+        $this->assertEquals([3 => self::attempt($executionId)], $replay($cutAfter('timerFired', 2)));
         // After the next taskScheduled: nothing to do until the attempt completes.
         $this->assertSame([], $replay($cutAfter('taskScheduled', 3)));
     }
@@ -117,7 +117,7 @@ class WorkflowActivityRetryTest extends TestCase
 
         // No third attempt and no timer: only the completion, with the second attempt's message.
         $this->assertSame([4], array_keys($last->actions));
-        $this->assertSame('gave-up', $last->actions[4]['result']);
+        $this->assertSame('gave-up', $last->actions[4]->result);
         $this->assertSame([['failed', 'Boom', 'second', '2026-01-01T00:03:00.000+00:00']], $harness->observed());
 
         $harness->assertReplayStable();
@@ -135,7 +135,7 @@ class WorkflowActivityRetryTest extends TestCase
         $harness->turn();
         $failed = $harness->turn([ReplayHarness::failed(1)]);
 
-        $this->assertSame('completeOrchestration', $failed->actions[2]['type']);
+        $this->assertInstanceOf(CompleteOrchestration::class, $failed->actions[2]);
         $this->assertSame(0, $asked);
         $harness->assertReplayStable();
     }
@@ -152,11 +152,11 @@ class WorkflowActivityRetryTest extends TestCase
 
         $harness->turn();
         $retried = $harness->turn([ReplayHarness::failed(1, 'Transient', 'try again')]);
-        $this->assertSame('createRetryTimer', $retried->actions[2]['type']);
+        $this->assertInstanceOf(CreateActivityRetryTimer::class, $retried->actions[2]);
         $harness->turn([ReplayHarness::timerFired(2)]);
         $stopped = $harness->turn([ReplayHarness::failed(3, 'Fatal', 'no')]);
 
-        $this->assertSame(['completeOrchestration'], array_column($stopped->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($stopped->actions));
         $this->assertSame([['failed', 'Fatal', 'no', '2026-01-01T00:03:00.000+00:00']], $harness->observed());
         $this->assertContains(['Charge', 'activity', 'Transient', 'try again'], $seen);
         $this->assertContains(['Charge', 'activity', 'Fatal', 'no'], $seen);
@@ -171,7 +171,7 @@ class WorkflowActivityRetryTest extends TestCase
         $harness->turn();
         $stopped = $harness->turn([ReplayHarness::failed(1, 'App\\Declined', 'card', ['isNonRetriable' => true])]);
 
-        $this->assertSame(['completeOrchestration'], array_column($stopped->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($stopped->actions));
         $this->assertSame([['failed', 'App\\Declined', 'card', '2026-01-01T00:01:00.000+00:00']], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -183,7 +183,7 @@ class WorkflowActivityRetryTest extends TestCase
         $harness->turn();
         $stopped = $harness->turn([ReplayHarness::failed(1, NonDeterministicWorkflowException::class, 'mismatch')]);
 
-        $this->assertSame(['completeOrchestration'], array_column($stopped->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($stopped->actions));
         $harness->assertReplayStable();
     }
 
@@ -195,16 +195,13 @@ class WorkflowActivityRetryTest extends TestCase
         $inside = new ReplayHarness(self::singleCall($policy));
         $inside->turn();
         $retried = $inside->turn([ReplayHarness::failed(1)], at: '2026-01-01T00:00:10.000+00:00');
-        $this->assertSame(
-            '2026-01-01T00:00:11.000+00:00',
-            $retried->actions[2]['fireAt'],
-        );
+        $this->assertEquals(new DateTimeImmutable('2026-01-01T00:00:11.000+00:00'), $retried->actions[2]->fireAt);
         $inside->assertReplayStable();
 
         $outside = new ReplayHarness(self::singleCall($policy));
         $outside->turn();
         $gaveUp = $outside->turn([ReplayHarness::failed(1)], at: '2026-01-01T00:00:10.001+00:00');
-        $this->assertSame(['completeOrchestration'], array_column($gaveUp->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($gaveUp->actions));
         $this->assertSame([['failed', 'Error', 'failed', '2026-01-01T00:00:10.001+00:00']], $outside->observed());
         $outside->assertReplayStable();
     }
@@ -228,8 +225,8 @@ class WorkflowActivityRetryTest extends TestCase
         $this->assertSame([2], array_keys($called->actions));
 
         $retried = $harness->turn([ReplayHarness::failed(2)], at: '2026-01-01T00:06:00.000+00:00');
-        $this->assertSame('createRetryTimer', $retried->actions[3]['type']);
-        $this->assertSame('2026-01-01T00:06:01.000+00:00', $retried->actions[3]['fireAt']);
+        $this->assertInstanceOf(CreateActivityRetryTimer::class, $retried->actions[3]);
+        $this->assertEquals(new \DateTimeImmutable('2026-01-01T00:06:01.000+00:00'), $retried->actions[3]->fireAt);
 
         $harness->assertReplayStable();
     }
@@ -250,7 +247,7 @@ class WorkflowActivityRetryTest extends TestCase
         $attemptId = 1;
         foreach ($failures as $turnAt => $fireAt) {
             $timer = $harness->turn([ReplayHarness::failed($attemptId)], at: $turnAt);
-            $this->assertSame($fireAt, $timer->actions[$attemptId + 1]['fireAt']);
+            $this->assertEquals(new DateTimeImmutable($fireAt), $timer->actions[$attemptId + 1]->fireAt);
             // The timer fires much later than the failure; the next fireAt does not depend on that.
             $firedAt = new DateTimeImmutable($turnAt)->modify('+5 minutes')->format(DATE_RFC3339_EXTENDED);
             $harness->turn([ReplayHarness::timerFired($attemptId + 1)], at: $firedAt);
@@ -289,9 +286,9 @@ class WorkflowActivityRetryTest extends TestCase
         $probe->turn([ReplayHarness::timerFired(2)]);
         $timers[] = $probe->turn([ReplayHarness::failed(3)])->actions[4];
         foreach ($timers as $timer) {
-            $this->assertSame('activityRetry', $timer['origin']);
-            $this->assertSame($firstAttemptId, $timer['taskExecutionId']);
-            $this->assertSame('Charge-retry', $timer['name']);
+            $this->assertInstanceOf(CreateActivityRetryTimer::class, $timer);
+            $this->assertSame($firstAttemptId, $timer->taskExecutionId);
+            $this->assertSame('Charge-retry', $timer->name);
         }
     }
 
@@ -317,19 +314,19 @@ class WorkflowActivityRetryTest extends TestCase
             ->actions;
 
         $timer = $run($history)[2];
-        $this->assertSame('activityRetry', $timer['origin']);
-        $this->assertSame('recorded-by-daprd', $timer['taskExecutionId']);
+        $this->assertInstanceOf(CreateActivityRetryTimer::class, $timer);
+        $this->assertSame('recorded-by-daprd', $timer->taskExecutionId);
 
         $history[] = ['type' => 'timerCreated', 'taskId' => 2];
         $history[] = ['type' => 'timerFired', 'taskId' => 2];
-        $this->assertSame('recorded-by-daprd', $run($history)[3]['taskExecutionId']);
+        $this->assertSame('recorded-by-daprd', $run($history)[3]->taskExecutionId);
 
         // A later attempt that history recorded without an ID still belongs to the first attempt's chain.
         $history[] = ['type' => 'taskScheduled', 'taskId' => 3, 'name' => 'Charge', 'taskExecutionId' => ''];
         $history[] = ['type' => 'taskFailed', 'taskId' => 3, 'failureDetails' => ['errorType' => 'E', 'errorMessage' => 'm']];
         $secondTimer = $run($history)[4];
-        $this->assertSame('activityRetry', $secondTimer['origin']);
-        $this->assertSame('recorded-by-daprd', $secondTimer['taskExecutionId']);
+        $this->assertInstanceOf(CreateActivityRetryTimer::class, $secondTimer);
+        $this->assertSame('recorded-by-daprd', $secondTimer->taskExecutionId);
     }
 
     public function testRetryingActivitiesInsideWhenAllWithTheFailuresInTheOrderAThenB(): void
@@ -337,23 +334,23 @@ class WorkflowActivityRetryTest extends TestCase
         $harness = new ReplayHarness(self::fanOut());
 
         $started = $harness->turn();
-        $idA = $started->actions[1]['taskExecutionId'];
-        $idB = $started->actions[2]['taskExecutionId'];
+        $idA = $started->actions[1]->taskExecutionId;
+        $idB = $started->actions[2]->taskExecutionId;
         $this->assertNotSame($idA, $idB);
 
         $this->assertEquals(
-            [3 => self::retryTimer(3, '2026-01-01T00:01:01.000+00:00', $idA, 'A')],
+            [3 => self::retryTimer('2026-01-01T00:01:01.000+00:00', $idA, 'A')],
             $harness->turn([ReplayHarness::failed(1, 'E', 'a1')])->actions,
         );
         $this->assertEquals(
-            [4 => self::retryTimer(4, '2026-01-01T00:02:01.000+00:00', $idB, 'B')],
+            [4 => self::retryTimer('2026-01-01T00:02:01.000+00:00', $idB, 'B')],
             $harness->turn([ReplayHarness::failed(2, 'E', 'b1')])->actions,
         );
-        $this->assertEquals([5 => self::attempt(5, $idA, 'A', 'a')], $harness->turn([ReplayHarness::timerFired(3)])->actions);
-        $this->assertEquals([6 => self::attempt(6, $idB, 'B', 'b')], $harness->turn([ReplayHarness::timerFired(4)])->actions);
+        $this->assertEquals([5 => self::attempt($idA, 'A', 'a')], $harness->turn([ReplayHarness::timerFired(3)])->actions);
+        $this->assertEquals([6 => self::attempt($idB, 'B', 'b')], $harness->turn([ReplayHarness::timerFired(4)])->actions);
 
         $done = $harness->turn([ReplayHarness::completed(6, 'rb'), ReplayHarness::completed(5, 'ra')]);
-        $this->assertSame(['a' => 'ra', 'b' => 'rb'], $done->actions[7]['result']);
+        $this->assertSame(['a' => 'ra', 'b' => 'rb'], $done->actions[7]->result);
 
         $harness->assertReplayStable();
     }
@@ -363,23 +360,23 @@ class WorkflowActivityRetryTest extends TestCase
         $harness = new ReplayHarness(self::fanOut());
 
         $started = $harness->turn();
-        $idA = $started->actions[1]['taskExecutionId'];
-        $idB = $started->actions[2]['taskExecutionId'];
+        $idA = $started->actions[1]->taskExecutionId;
+        $idB = $started->actions[2]->taskExecutionId;
 
         // B fails first, so B takes the timer ID 3 even though A comes first in the array.
         $this->assertEquals(
-            [3 => self::retryTimer(3, '2026-01-01T00:01:01.000+00:00', $idB, 'B')],
+            [3 => self::retryTimer('2026-01-01T00:01:01.000+00:00', $idB, 'B')],
             $harness->turn([ReplayHarness::failed(2, 'E', 'b1')])->actions,
         );
         $this->assertEquals(
-            [4 => self::retryTimer(4, '2026-01-01T00:02:01.000+00:00', $idA, 'A')],
+            [4 => self::retryTimer('2026-01-01T00:02:01.000+00:00', $idA, 'A')],
             $harness->turn([ReplayHarness::failed(1, 'E', 'a1')])->actions,
         );
-        $this->assertEquals([5 => self::attempt(5, $idA, 'A', 'a')], $harness->turn([ReplayHarness::timerFired(4)])->actions);
-        $this->assertEquals([6 => self::attempt(6, $idB, 'B', 'b')], $harness->turn([ReplayHarness::timerFired(3)])->actions);
+        $this->assertEquals([5 => self::attempt($idA, 'A', 'a')], $harness->turn([ReplayHarness::timerFired(4)])->actions);
+        $this->assertEquals([6 => self::attempt($idB, 'B', 'b')], $harness->turn([ReplayHarness::timerFired(3)])->actions);
 
         $done = $harness->turn([ReplayHarness::completed(5, 'ra'), ReplayHarness::completed(6, 'rb')]);
-        $this->assertSame(['a' => 'ra', 'b' => 'rb'], $done->actions[7]['result']);
+        $this->assertSame(['a' => 'ra', 'b' => 'rb'], $done->actions[7]->result);
 
         $harness->assertReplayStable();
     }
@@ -389,14 +386,14 @@ class WorkflowActivityRetryTest extends TestCase
         $harness = new ReplayHarness(self::fanOut());
 
         $started = $harness->turn();
-        $idA = $started->actions[1]['taskExecutionId'];
-        $idB = $started->actions[2]['taskExecutionId'];
+        $idA = $started->actions[1]->taskExecutionId;
+        $idB = $started->actions[2]->taskExecutionId;
 
         $both = $harness->turn([ReplayHarness::failed(2, 'E', 'b1'), ReplayHarness::failed(1, 'E', 'a1')]);
         $this->assertEquals(
             [
-                3 => self::retryTimer(3, '2026-01-01T00:01:01.000+00:00', $idB, 'B'),
-                4 => self::retryTimer(4, '2026-01-01T00:01:01.000+00:00', $idA, 'A'),
+                3 => self::retryTimer('2026-01-01T00:01:01.000+00:00', $idB, 'B'),
+                4 => self::retryTimer('2026-01-01T00:01:01.000+00:00', $idA, 'A'),
             ],
             $both->actions,
         );
@@ -420,10 +417,10 @@ class WorkflowActivityRetryTest extends TestCase
 
         $harness->turn();
         $retrying = $harness->turn([ReplayHarness::failed(2, 'E', 'b1')]);
-        $this->assertSame(['createRetryTimer'], array_column($retrying->actions, 'type'));
+        $this->assertSame([CreateActivityRetryTimer::class], ReplayHarness::actionClasses($retrying->actions));
         $failed = $harness->turn([ReplayHarness::failed(1, 'E', 'a1')]);
 
-        $this->assertSame(['completeOrchestration'], array_column($failed->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($failed->actions));
         $this->assertSame([['A', 'a1']], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -433,17 +430,17 @@ class WorkflowActivityRetryTest extends TestCase
         $harness = new ReplayHarness(self::raceWithDeadline());
 
         $started = $harness->turn();
-        $executionId = $started->actions[1]['taskExecutionId'];
+        $executionId = $started->actions[1]->taskExecutionId;
         $this->assertSame([1, 2], array_keys($started->actions));
 
         $this->assertEquals(
-            [3 => self::retryTimer(3, '2026-01-01T00:01:01.000+00:00', $executionId, 'A')],
+            [3 => self::retryTimer('2026-01-01T00:01:01.000+00:00', $executionId, 'A')],
             $harness->turn([ReplayHarness::failed(1, 'E', 'a1')])->actions,
         );
-        $this->assertEquals([4 => self::attempt(4, $executionId, 'A', null)], $harness->turn([ReplayHarness::timerFired(3)])->actions);
+        $this->assertEquals([4 => self::attempt($executionId, 'A', null)], $harness->turn([ReplayHarness::timerFired(3)])->actions);
         $done = $harness->turn([ReplayHarness::completed(4, 'ok')]);
 
-        $this->assertSame('ok', $done->actions[5]['result']);
+        $this->assertSame('ok', $done->actions[5]->result);
         $this->assertSame([['winner', 'activity', 'ok']], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -453,20 +450,20 @@ class WorkflowActivityRetryTest extends TestCase
         $harness = new ReplayHarness(self::raceWithDeadline());
 
         $started = $harness->turn();
-        $executionId = $started->actions[1]['taskExecutionId'];
+        $executionId = $started->actions[1]->taskExecutionId;
         $harness->turn([ReplayHarness::failed(1, 'E', 'a1')]);
 
         // The deadline wins while A waits for its retry timer. The cleanup call takes the next ID.
         $deadline = $harness->turn([ReplayHarness::timerFired(2)]);
-        $this->assertSame(['scheduleTask'], array_column($deadline->actions, 'type'));
+        $this->assertSame([ScheduleTask::class], ReplayHarness::actionClasses($deadline->actions));
         $this->assertSame([4], array_keys($deadline->actions));
-        $this->assertSame('Cleanup', $deadline->actions[4]['name']);
+        $this->assertSame('Cleanup', $deadline->actions[4]->name);
 
         // Yielding A later advances its chain: the next attempt follows the cleanup in ID order.
-        $this->assertEquals([5 => self::attempt(5, $executionId, 'A', null)], $harness->turn([ReplayHarness::timerFired(3)])->actions);
+        $this->assertEquals([5 => self::attempt($executionId, 'A', null)], $harness->turn([ReplayHarness::timerFired(3)])->actions);
         $done = $harness->turn([ReplayHarness::completed(5, 'late')]);
 
-        $this->assertSame('late', $done->actions[6]['result']);
+        $this->assertSame('late', $done->actions[6]->result);
         $this->assertSame([['deadline'], ['late', 'late']], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -550,11 +547,11 @@ class WorkflowActivityRetryTest extends TestCase
 
         $harness->turn();
         $first = $harness->turn([ReplayHarness::failed(1, 'Boom', 'first')]);
-        $this->assertSame('2026-01-01T00:01:01.000+00:00', $first->actions[2]['fireAt']);
+        $this->assertEquals(new \DateTimeImmutable('2026-01-01T00:01:01.000+00:00'), $first->actions[2]->fireAt);
         $harness->turn([ReplayHarness::timerFired(2)]);
         $second = $harness->turn([ReplayHarness::failed(3, 'Boom', 'second')]);
 
-        $this->assertSame(['completeOrchestration'], array_column($second->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($second->actions));
         $this->assertSame([['failed', 'Boom', 'second', '2026-01-01T00:03:00.000+00:00']], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -566,13 +563,13 @@ class WorkflowActivityRetryTest extends TestCase
         $fits = new ReplayHarness(self::singleCall(new RetryPolicy(3, 1)));
         $fits->turn();
         $retried = $fits->turn([ReplayHarness::failed(1)], at: $lastSecond);
-        $this->assertSame('9999-12-31T23:59:59.500+00:00', $retried->actions[2]['fireAt']);
+        $this->assertEquals(new \DateTimeImmutable('9999-12-31T23:59:59.500+00:00'), $retried->actions[2]->fireAt);
         $fits->assertReplayStable();
 
         $overflows = new ReplayHarness(self::singleCall(new RetryPolicy(3, 1.5)));
         $overflows->turn();
         $gaveUp = $overflows->turn([ReplayHarness::failed(1)], at: $lastSecond);
-        $this->assertSame(['completeOrchestration'], array_column($gaveUp->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($gaveUp->actions));
         $overflows->assertReplayStable();
     }
 
@@ -754,33 +751,14 @@ class WorkflowActivityRetryTest extends TestCase
         };
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private static function attempt(int $taskId, string $executionId, string $name = 'Charge', mixed $input = ['order' => 7]): array
+    private static function attempt(string $executionId, string $name = 'Charge', mixed $input = ['order' => 7]): ScheduleTask
     {
-        return [
-            'type' => 'scheduleTask',
-            'taskId' => $taskId,
-            'name' => $name,
-            'input' => $input,
-            'taskExecutionId' => $executionId,
-        ];
+        return new ScheduleTask($name, $input, $executionId);
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private static function retryTimer(int $taskId, string $fireAt, string $executionId, string $activity = 'Charge'): array
+    private static function retryTimer(string $fireAt, string $executionId, string $activity = 'Charge'): CreateActivityRetryTimer
     {
-        return [
-            'type' => 'createRetryTimer',
-            'taskId' => $taskId,
-            'name' => $activity . '-retry',
-            'fireAt' => $fireAt,
-            'origin' => 'activityRetry',
-            'taskExecutionId' => $executionId,
-        ];
+        return new CreateActivityRetryTimer($activity . '-retry', new DateTimeImmutable($fireAt), $executionId);
     }
 
     private function checkoutStart(): Proto\WorkItem

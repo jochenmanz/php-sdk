@@ -10,6 +10,12 @@ use Dapr\Workflow\Runtime\OrchestrationResult;
 use Dapr\Workflow\Runtime\TaskFailedException;
 use Dapr\Workflow\Runtime\WorkflowContext;
 use PHPUnit\Framework\TestCase;
+use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
+use Dapr\Workflow\Runtime\Action\OrchestrationAction;
+use Dapr\Workflow\Runtime\Action\CreateEventTimeout;
+use Dapr\Workflow\Runtime\Action\CreateTimer;
+use Dapr\Workflow\Runtime\Action\ScheduleTask;
+use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
 
 require_once __DIR__ . '/Mocks/ReplayHarness.php';
 
@@ -180,9 +186,9 @@ class WorkflowFanOutTest extends TestCase
         $harness->turn();
         $resumed = $harness->turn([ReplayHarness::completed(1, 'r')]);
 
-        $this->assertSame(['scheduleTask'], array_column($resumed->actions, 'type'));
+        $this->assertSame([ScheduleTask::class], ReplayHarness::actionClasses($resumed->actions));
         $this->assertSame([2], array_keys($resumed->actions));
-        $this->assertSame('Next', $resumed->actions[2]['name']);
+        $this->assertSame('Next', $resumed->actions[2]->name);
         $this->assertSame([['r', 'r']], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -245,23 +251,19 @@ class WorkflowFanOutTest extends TestCase
         $third = $harness->turn([ReplayHarness::completed(2, 'ra')]);
         $last = $harness->turn([ReplayHarness::completed(1, 'rb')]);
 
-        $this->assertSame(
+        $this->assertEquals(
             [
-                [1, 'scheduleTask', 'Ship', 'b'],
-                [2, 'scheduleTask', 'Ship', 'a'],
-                [3, 'scheduleTask', 'Ship', 'c'],
+                1 => new ScheduleTask('Ship', 'b', $first->actions[1]->taskExecutionId),
+                2 => new ScheduleTask('Ship', 'a', $first->actions[2]->taskExecutionId),
+                3 => new ScheduleTask('Ship', 'c', $first->actions[3]->taskExecutionId),
             ],
-            array_map(
-                static fn(int $id, array $action): array => [$id, $action['type'], $action['name'], $action['input']],
-                array_keys($first->actions),
-                $first->actions,
-            ),
+            $first->actions,
         );
         $this->assertSame([], $second->actions);
         $this->assertSame([], $third->actions);
         $this->assertSame([4], array_keys($last->actions));
-        $this->assertSame('completeOrchestration', $last->actions[4]['type']);
-        $this->assertSame(['b' => 'rb', 'a' => 'ra', 'c' => 'rc'], $last->actions[4]['result']);
+        $this->assertInstanceOf(CompleteOrchestration::class, $last->actions[4]);
+        $this->assertSame(['b' => 'rb', 'a' => 'ra', 'c' => 'rc'], $last->actions[4]->result);
         $this->assertSame([['b' => 'rb', 'a' => 'ra', 'c' => 'rc']], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -284,7 +286,7 @@ class WorkflowFanOutTest extends TestCase
         $this->assertCount(4, $started->actions);
         $this->assertSame([], $partial->actions);
         $this->assertSame([], $more->actions);
-        $this->assertSame(['completeOrchestration'], array_column($done->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($done->actions));
         $this->assertSame([['a', 'b', 'c', 'd']], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -306,8 +308,8 @@ class WorkflowFanOutTest extends TestCase
         $harness->turn([ReplayHarness::completed(3, 'c')]);
         $failed = $harness->turn([ReplayHarness::failed(2, 'BFailed', 'no')]);
 
-        $this->assertSame(['completeOrchestration'], array_column($failed->actions, 'type'));
-        $this->assertSame('recovered', $failed->actions[4]['result']);
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($failed->actions));
+        $this->assertSame('recovered', $failed->actions[4]->result);
         $this->assertSame([['B', 'BFailed']], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -356,9 +358,9 @@ class WorkflowFanOutTest extends TestCase
         $late = $harness->turn([ReplayHarness::completed(1, 'late')]);
         $done = $harness->turn([ReplayHarness::completed(3, 'recovered')]);
 
-        $this->assertSame('Recover', $failed->actions[3]['name']);
+        $this->assertSame('Recover', $failed->actions[3]->name);
         $this->assertSame([], $late->actions);
-        $this->assertSame(['completeOrchestration'], array_column($done->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($done->actions));
         $this->assertSame(['failed:Bad', 'recovered'], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -376,7 +378,7 @@ class WorkflowFanOutTest extends TestCase
         $started = $harness->turn();
         $harness->turn([ReplayHarness::timerFired(1)]);
 
-        $this->assertSame(['createEventTimeout', 'scheduleTask'], array_column($started->actions, 'type'));
+        $this->assertSame([CreateEventTimeout::class, ScheduleTask::class], ReplayHarness::actionClasses($started->actions));
         $this->assertSame(['go'], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -391,7 +393,7 @@ class WorkflowFanOutTest extends TestCase
 
         $result = $harness->turn();
 
-        $this->assertSame(['completeOrchestration'], array_column($result->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($result->actions));
         $this->assertSame([1], array_keys($result->actions));
         $this->assertSame([[]], $harness->observed());
         $harness->assertReplayStable();
@@ -414,8 +416,8 @@ class WorkflowFanOutTest extends TestCase
         $harness->turn([ReplayHarness::timerFired(3), ReplayHarness::completed(1, 'a')]);
 
         $this->assertSame(
-            ['scheduleTask', 'createChildWorkflow', 'createTimer', 'createEventTimeout'],
-            array_column($started->actions, 'type'),
+            [ScheduleTask::class, CreateChildWorkflow::class, CreateTimer::class, CreateEventTimeout::class],
+            ReplayHarness::actionClasses($started->actions),
         );
         $this->assertSame([['activity' => 'a', 'child' => 'c', 'timer' => null, 'event' => 'e']], $harness->observed());
         $harness->assertReplayStable();
@@ -449,22 +451,8 @@ class WorkflowFanOutTest extends TestCase
             $started = $harness->turn();
             $harness->turn($events);
 
-            $this->assertSame(
-                [
-                    [1, 'createTimer',  '2026-01-01T01:00:00.000+00:00'],
-                    [2, 'scheduleTask', null],
-                ],
-                array_map(
-                    static fn(int $id, array $action): array => [
-                        $id,
-                        $action['type'],
-                        $action['fireAt'] ?? null,
-                    ],
-                    array_keys($started->actions),
-                    $started->actions,
-                ),
-                $winnerKind,
-            );
+            $this->assertSame([CreateTimer::class, ScheduleTask::class], ReplayHarness::actionClasses($started->actions), $winnerKind);
+            $this->assertEquals(new DateTimeImmutable('2026-01-01T01:00:00.000+00:00'), $started->actions[1]->fireAt, $winnerKind);
             $this->assertSame([[$winnerKind, $expected[$winnerKind]]], $harness->observed(), $winnerKind);
             $harness->assertReplayStable();
         }
@@ -489,7 +477,7 @@ class WorkflowFanOutTest extends TestCase
         $harness->turn();
         $result = $harness->turn([ReplayHarness::failed(1, 'AFailed'), ReplayHarness::completed(2, 'b')]);
 
-        $this->assertSame(['completeOrchestration'], array_column($result->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($result->actions));
         $this->assertSame([[true, true], 'AFailed'], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -531,7 +519,7 @@ class WorkflowFanOutTest extends TestCase
         $loserTurn = $harness->turn([ReplayHarness::completed(2, 'late')]);
 
         $this->assertSame([], $winnerTurn->actions);
-        $this->assertSame(['completeOrchestration'], array_column($loserTurn->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($loserTurn->actions));
         $this->assertSame(['late'], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -579,7 +567,7 @@ class WorkflowFanOutTest extends TestCase
         $harness->turn([ReplayHarness::eventRaised('approved', 'early')]);
         $resumed = $harness->turn([ReplayHarness::completed(1)]);
 
-        $this->assertSame(['createTimer', 'completeOrchestration'], array_column($resumed->actions, 'type'));
+        $this->assertSame([CreateTimer::class, CompleteOrchestration::class], ReplayHarness::actionClasses($resumed->actions));
         $this->assertSame([2, 3], array_keys($resumed->actions));
         $this->assertSame([[true, 'early']], $harness->observed());
         $harness->assertReplayStable();
@@ -600,7 +588,7 @@ class WorkflowFanOutTest extends TestCase
         $this->assertSame([], $harness->observed());
 
         $two = $harness->turn([ReplayHarness::eventRaised('go', 'e2')]);
-        $this->assertSame(['completeOrchestration'], array_column($two->actions, 'type'));
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($two->actions));
         $this->assertSame([['first' => 'e1', 'second' => 'e2']], $harness->observed());
         $harness->assertReplayStable();
     }
@@ -879,12 +867,13 @@ class WorkflowFanOutTest extends TestCase
         $reached = $harness->turn([ReplayHarness::completed(1)]);
         $finished = $harness->turn([ReplayHarness::completed(2, 'shipped')]);
 
-        $this->assertSame(['scheduleTask'], array_column($started->actions, 'type'));
+        $this->assertSame([ScheduleTask::class], ReplayHarness::actionClasses($started->actions));
         $this->assertSame([], $early->actions);
         // The event is already in history when the wait is reached: no timeout timer, Finish takes ID 2.
         $this->assertSame([2], array_keys($reached->actions));
-        $this->assertSame(['scheduleTask', 'Finish'], [$reached->actions[2]['type'], $reached->actions[2]['name']]);
-        $this->assertSame(['completeOrchestration'], array_column($finished->actions, 'type'));
+        $this->assertInstanceOf(ScheduleTask::class, $reached->actions[2]);
+        $this->assertSame('Finish', $reached->actions[2]->name);
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($finished->actions));
         $this->assertSame(['yes', 'shipped'], $harness->observed());
         $harness->assertReplayStable();
         $this->assertFullHistoryReplaysWithoutNewActions($orchestrator, $harness);
@@ -900,7 +889,7 @@ class WorkflowFanOutTest extends TestCase
         $harness->turn([ReplayHarness::completed(2, 'shipped')]);
 
         $this->assertSame([2], array_keys($reached->actions));
-        $this->assertSame('Finish', $reached->actions[2]['name']);
+        $this->assertSame('Finish', $reached->actions[2]->name);
         $this->assertSame(['yes', 'shipped'], $harness->observed());
         $harness->assertReplayStable();
         $this->assertFullHistoryReplaysWithoutNewActions($orchestrator, $harness);
@@ -918,7 +907,7 @@ class WorkflowFanOutTest extends TestCase
         $harness->turn([ReplayHarness::completed(1, 'shipped')]);
 
         $this->assertSame([1], array_keys($started->actions));
-        $this->assertSame('Finish', $started->actions[1]['name']);
+        $this->assertSame('Finish', $started->actions[1]->name);
         $this->assertSame(['yes', 'shipped'], $harness->observed());
         $harness->assertReplayStable();
         $this->assertFullHistoryReplaysWithoutNewActions($orchestrator, $harness);
@@ -935,11 +924,11 @@ class WorkflowFanOutTest extends TestCase
         $harness->turn([ReplayHarness::completed(3, 'shipped')]);
 
         $this->assertSame([2], array_keys($reached->actions));
-        $this->assertSame('createEventTimeout', $reached->actions[2]['type']);
+        $this->assertInstanceOf(CreateEventTimeout::class, $reached->actions[2]);
         // Reached in the second turn (00:01), so the 60 second timeout fires at 00:02.
-        $this->assertSame('2026-01-01T00:02:00.000+00:00', $reached->actions[2]['fireAt']);
+        $this->assertEquals(new \DateTimeImmutable('2026-01-01T00:02:00.000+00:00'), $reached->actions[2]->fireAt);
         $this->assertSame([3], array_keys($raised->actions));
-        $this->assertSame('Finish', $raised->actions[3]['name']);
+        $this->assertSame('Finish', $raised->actions[3]->name);
         $this->assertSame(['yes', 'shipped'], $harness->observed());
         $harness->assertReplayStable();
         // The late event sits in the full history, yet the wait must keep the timer it was created with.
@@ -959,11 +948,11 @@ class WorkflowFanOutTest extends TestCase
         $finished = $harness->turn([ReplayHarness::completed(2, 'next')]);
 
         // The wait was reached before the event existed, so it owns timer 1 and Next takes ID 2.
-        $this->assertSame(['createEventTimeout'], array_column($started->actions, 'type'));
+        $this->assertSame([CreateEventTimeout::class], ReplayHarness::actionClasses($started->actions));
         $this->assertSame([1], array_keys($started->actions));
         $this->assertSame([2], array_keys($raised->actions));
-        $this->assertSame('Next', $raised->actions[2]['name']);
-        $this->assertSame(['completeOrchestration'], array_column($finished->actions, 'type'));
+        $this->assertSame('Next', $raised->actions[2]->name);
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($finished->actions));
         $this->assertSame(['now', 'next'], $harness->observed());
         $harness->assertReplayStable();
         // Without delivery markers the three deliveries are indistinguishable, yet the recorded timer settles it.
@@ -987,7 +976,7 @@ class WorkflowFanOutTest extends TestCase
         $harness->turn([ReplayHarness::timerFired(2)]);
 
         $this->assertSame([2], array_keys($reached->actions));
-        $this->assertSame('createTimer', $reached->actions[2]['type']);
+        $this->assertInstanceOf(CreateTimer::class, $reached->actions[2]);
         $this->assertSame(['yes', 'timer fired'], $harness->observed());
         $harness->assertReplayStable();
         $this->assertFullHistoryReplaysWithoutNewActions($orchestrator, $harness);
@@ -1012,7 +1001,7 @@ class WorkflowFanOutTest extends TestCase
         $harness->turn([ReplayHarness::completed(2, 'shipped')]);
 
         $this->assertSame([2], array_keys($reached->actions));
-        $this->assertSame('Finish', $reached->actions[2]['name']);
+        $this->assertSame('Finish', $reached->actions[2]->name);
         $this->assertSame(['yes', 'shipped'], $harness->observed());
         $harness->assertReplayStable();
         $this->assertFullHistoryReplaysWithoutNewActions($orchestrator, $harness);
@@ -1036,9 +1025,9 @@ class WorkflowFanOutTest extends TestCase
         ]);
         $harness->turn([ReplayHarness::completed(3, 'shipped')]);
 
-        $this->assertSame('createEventTimeout', $reached->actions[2]['type']);
+        $this->assertInstanceOf(CreateEventTimeout::class, $reached->actions[2]);
         $this->assertSame([3], array_keys($raised->actions));
-        $this->assertSame('Finish', $raised->actions[3]['name']);
+        $this->assertSame('Finish', $raised->actions[3]->name);
         $this->assertSame(['yes', 'shipped'], $harness->observed());
         $harness->assertReplayStable();
         $this->assertFullHistoryReplaysWithoutNewActions($orchestrator, $harness);
@@ -1052,7 +1041,7 @@ class WorkflowFanOutTest extends TestCase
         $first->turn([ReplayHarness::eventRaised('approved', 'first')]);
         $reached = $first->turn([ReplayHarness::completed(1)]);
         $this->assertSame([2], array_keys($reached->actions));
-        $this->assertSame('Finish', $reached->actions[2]['name']);
+        $this->assertSame('Finish', $reached->actions[2]->name);
         try {
             $first->turn([ReplayHarness::completed(2)]);
             $this->fail('Expected the first generation to continue as new.');
@@ -1071,7 +1060,7 @@ class WorkflowFanOutTest extends TestCase
         $started = $carried->turn([ReplayHarness::eventRaised('approved', 'carried')]);
         $carried->turn([ReplayHarness::completed(1, 'second')]);
         $this->assertSame([1], array_keys($started->actions));
-        $this->assertSame('Second', $started->actions[1]['name']);
+        $this->assertSame('Second', $started->actions[1]->name);
         $this->assertSame(['carried', 'second'], $carried->observed());
         $carried->assertReplayStable();
         $this->assertFullHistoryReplaysWithoutNewActions($orchestrator, $carried, ['generation' => 1]);
@@ -1084,7 +1073,7 @@ class WorkflowFanOutTest extends TestCase
         $timed = $waiting->turn();
         $raised = $waiting->turn([ReplayHarness::eventRaised('approved', 'later')]);
         $waiting->turn([ReplayHarness::completed(2, 'second')]);
-        $this->assertSame(['createEventTimeout'], array_column($timed->actions, 'type'));
+        $this->assertSame([CreateEventTimeout::class], ReplayHarness::actionClasses($timed->actions));
         $this->assertSame([2], array_keys($raised->actions));
         $this->assertSame(['later', 'second'], $waiting->observed());
         $waiting->assertReplayStable();
@@ -1106,7 +1095,7 @@ class WorkflowFanOutTest extends TestCase
         $this->assertSame([], $buffered->actions);
         // The completion and the event were both delivered while suspended, so the wait finds the event.
         $this->assertSame([2], array_keys($resumed->actions));
-        $this->assertSame('Finish', $resumed->actions[2]['name']);
+        $this->assertSame('Finish', $resumed->actions[2]->name);
         $this->assertSame(['yes', 'shipped'], $harness->observed());
         $harness->assertReplayStable();
         $this->assertFullHistoryReplaysWithoutNewActions($orchestrator, $harness);
@@ -1126,9 +1115,9 @@ class WorkflowFanOutTest extends TestCase
         $resumed = $harness->turn([ReplayHarness::resumed()]);
         $harness->turn([ReplayHarness::completed(2, 'shipped')]);
 
-        $this->assertSame(['createEventTimeout'], array_column($started->actions, 'type'));
+        $this->assertSame([CreateEventTimeout::class], ReplayHarness::actionClasses($started->actions));
         $this->assertSame([2], array_keys($resumed->actions));
-        $this->assertSame('Finish', $resumed->actions[2]['name']);
+        $this->assertSame('Finish', $resumed->actions[2]->name);
         $this->assertSame(['yes', 'shipped'], $harness->observed());
         $harness->assertReplayStable();
         $this->assertFullHistoryReplaysWithoutNewActions($orchestrator, $harness);
@@ -1152,7 +1141,7 @@ class WorkflowFanOutTest extends TestCase
         $reached = $harness->turn([ReplayHarness::completed(1)]);
 
         // One event, two waits: the first takes it without a timer, the second gets a timeout timer.
-        $this->assertSame(['createEventTimeout', 'completeOrchestration'], array_column($reached->actions, 'type'));
+        $this->assertSame([CreateEventTimeout::class, CompleteOrchestration::class], ReplayHarness::actionClasses($reached->actions));
         $this->assertSame([2, 3], array_keys($reached->actions));
         $this->assertSame([[true, 'yes']], $harness->observed());
         $harness->assertReplayStable();
@@ -1215,7 +1204,7 @@ class WorkflowFanOutTest extends TestCase
                 [],
                 array_filter(
                     $result->actions,
-                    static fn(array $action): bool => $action['type'] !== 'completeOrchestration',
+                    static fn(OrchestrationAction $action): bool => !$action instanceof CompleteOrchestration,
                 ),
             );
         }

@@ -245,6 +245,10 @@ including the `Subscription` positional constructor, stays source-compatible.
     that reads it is unaffected. `new Task()` takes either, and a string that names no kind throws `\ValueError`.
     `waitForExternalEvent()` returns an `EventWaitTask`, a `Task`, whose `timeoutTaskId` is null for a wait without a
     timeout. A `RetryingTask` of any kind but an activity or child workflow throws `\InvalidArgumentException`.
+  - An orchestration is `Active`, `Suspended` or `Terminated` (`ReplayState::$phase`), never two of those. A termination
+    that arrives while suspended used to leave both flags set. Termination ends the orchestration: a later suspend or
+    resume is ignored and events buffered during the suspension are dropped. `execute()` returns the same actions for
+    every history as before.
 
 # Creating a Dapr Client
 

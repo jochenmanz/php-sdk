@@ -237,6 +237,10 @@ including the `Subscription` positional constructor, stays source-compatible.
     runs before the clearing instead of after it, and its writes are still committed. A turn that fails after
     requesting the deactivation still clears the cache. Turns on one activation can nest (a reentrant call); only the
     outermost commits.
+  - A `Task` keeps the first outcome it was resolved with. `complete()` and `fail()` on a resolved task throw
+    `IllegalStateTransition`; a failed task used to accept a later `complete()` and silently lose the value. A
+    `RetryingTask` also refuses moves it cannot make: a timer while it is resolved, a resolution while its retry timer
+    runs. The executor never made these moves, so only code that drives the handles by hand is affected.
 
 # Creating a Dapr Client
 

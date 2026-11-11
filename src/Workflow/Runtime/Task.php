@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+use Dapr\exceptions\IllegalStateTransition;
+
 /**
  * Handle for a pending task in the workflow: an activity, child workflow, timer, event wait or
  * a whenAll/whenAny composite.
@@ -12,15 +14,11 @@ namespace Dapr\Workflow\Runtime;
  * again returns the same value or throws the same exception instance, and schedules or consumes
  * nothing.
  */
+// @mago-expect lint:too-many-methods — the public handle: two transitions and one reader per part of the outcome
 class Task
 {
-    private mixed $result = null;
-    private bool $completed = false;
-    private bool $failed = false;
-    private ?\Throwable $exception = null;
-    private ?string $failureType = null;
-    private ?string $failureMessage = null;
-    private ?TaskResolution $resolution = null;
+    /** Null while the task is pending. */
+    private ?TaskOutcome $outcome = null;
 
     public function __construct(
         public readonly int $taskId,
@@ -30,26 +28,35 @@ class Task
 
     /**
      * Resolve the task with a value. Called by the executor.
+     *
+     * @throws IllegalStateTransition When the task is already resolved. Its first outcome stays.
      */
     public function complete(mixed $result, ?TaskResolution $at = null): void
     {
-        $this->result = $result;
-        $this->completed = true;
-        $this->resolution = $at;
+        $this->resolve(new TaskSucceeded($result, $at), 'complete');
     }
 
     /**
      * Resolve the task as failed. Without an exception, getResult() throws a RuntimeException
      * with the message `"<type>: <message>"`. Called by the executor.
+     *
+     * @throws IllegalStateTransition When the task is already resolved. Its first outcome stays.
      */
     public function fail(string $type, string $message, ?\Throwable $exception = null, ?TaskResolution $at = null): void
     {
-        $this->exception = $exception ?? new \RuntimeException($type . ': ' . $message);
-        $this->failureType = $type;
-        $this->failureMessage = $message;
-        $this->failed = true;
-        $this->completed = true;
-        $this->resolution = $at;
+        $this->resolve(
+            new TaskFailed($exception ?? new \RuntimeException($type . ': ' . $message), $type, $message, $at),
+            'fail',
+        );
+    }
+
+    private function resolve(TaskOutcome $outcome, string $trigger): void
+    {
+        if ($this->outcome !== null) {
+            throw IllegalStateTransition::of($this, 'resolved', $trigger);
+        }
+
+        $this->outcome = $outcome;
     }
 
     /**
@@ -57,12 +64,12 @@ class Task
      */
     public function isCompleted(): bool
     {
-        return $this->completed;
+        return $this->outcome !== null;
     }
 
     public function isFailed(): bool
     {
-        return $this->failed;
+        return $this->outcome instanceof TaskFailed;
     }
 
     /**
@@ -73,14 +80,13 @@ class Task
      */
     public function getResult(): mixed
     {
-        if (!$this->completed) {
-            throw new \LogicException('The task has no result yet: yield it from the orchestrator first.');
-        }
-        if ($this->exception !== null) {
-            throw $this->exception;
-        }
-
-        return $this->result;
+        return match (true) {
+            $this->outcome === null => throw new \LogicException(
+                'The task has no result yet: yield it from the orchestrator first.',
+            ),
+            $this->outcome instanceof TaskFailed => throw $this->outcome->exception,
+            default => $this->outcome->value,
+        };
     }
 
     /**
@@ -88,17 +94,17 @@ class Task
      */
     public function getException(): ?\Throwable
     {
-        return $this->exception;
+        return $this->outcome instanceof TaskFailed ? $this->outcome->exception : null;
     }
 
     public function getFailureType(): ?string
     {
-        return $this->failureType;
+        return $this->outcome instanceof TaskFailed ? $this->outcome->type : null;
     }
 
     public function getFailureMessage(): ?string
     {
-        return $this->failureMessage;
+        return $this->outcome instanceof TaskFailed ? $this->outcome->message : null;
     }
 
     /**
@@ -106,6 +112,6 @@ class Task
      */
     public function getResolution(): ?TaskResolution
     {
-        return $this->resolution;
+        return $this->outcome?->resolution();
     }
 }

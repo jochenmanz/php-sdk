@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Actors\Internal;
 
-use Dapr\Actors\IActorReference;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\IActor;
+use Dapr\Actors\IActorReference;
 use Dapr\exceptions\IllegalStateTransition;
 
 /**

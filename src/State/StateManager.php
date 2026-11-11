@@ -158,6 +158,8 @@ class StateManager implements IManageState
     /** @return array<string, int|string|null> */
     public function getEtagsForObject(object $obj): array
     {
-        return $this->objMap[$obj]->etags ?? [];
+        $loaded = $this->objMap[$obj] ?? null;
+
+        return $loaded === null ? [] : $loaded->etags;
     }
 }

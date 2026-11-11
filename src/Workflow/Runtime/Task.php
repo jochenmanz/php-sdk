@@ -18,7 +18,7 @@ use Dapr\exceptions\IllegalStateTransition;
 class Task
 {
     /** Null while the task is pending. */
-    private ?TaskOutcome $outcome = null;
+    private TaskSucceeded|TaskFailed|null $outcome = null;
 
     public readonly TaskKind $kind;
 
@@ -62,7 +62,7 @@ class Task
         );
     }
 
-    private function resolve(TaskOutcome $outcome, string $trigger): void
+    private function resolve(TaskSucceeded|TaskFailed $outcome, string $trigger): void
     {
         if ($this->outcome !== null) {
             throw IllegalStateTransition::of($this, 'resolved', $trigger);

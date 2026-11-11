@@ -125,7 +125,7 @@ class TaskHubGrpcWorker
 
     protected function monotonicMs(): int
     {
-        return intdiv(hrtime(true), 1_000_000);
+        return intdiv((int) hrtime(true), 1_000_000);
     }
 
     /**

@@ -7,6 +7,7 @@ namespace Dapr\Client\Handlers;
 use Dapr\Client\BulkPublishFailedEntry;
 use Dapr\Client\BulkPublishResponse;
 use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\MetadataQuery;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -39,13 +40,7 @@ class PubSubHandler
     ): PromiseInterface {
         $json = JsonHelper::encode($data);
         $options = [
-            'query' => $metadata !== []
-                ? array_merge(...array_map(
-                    static fn(int|string $key, mixed $value): array => ["metadata.{$key}" => $value],
-                    array_keys($metadata),
-                    $metadata,
-                ))
-                : [],
+            'query' => MetadataQuery::from($metadata),
             'body' => $json,
             'headers' => [
                 'Content-Type' => $contentType,
@@ -89,14 +84,8 @@ class PubSubHandler
         ], $messages);
         $options = [
             'body' => JsonHelper::encode($entries),
+            'query' => MetadataQuery::from($metadata),
         ];
-        if ($metadata !== []) {
-            $options['query'] = array_merge(...array_map(
-                static fn(int|string $key, mixed $value): array => ["metadata.{$key}" => $value],
-                array_keys($metadata),
-                $metadata,
-            ));
-        }
         return $this->promiseHandler->handle(
             $this->httpClient->postAsync("/v1.0/publish/bulk/{$pubsubName}/{$topicName}", $options),
             fn(ResponseInterface $response): BulkPublishResponse => $this->parseBulkResponse($response, $entries),
@@ -109,32 +98,13 @@ class PubSubHandler
      */
     private function parseBulkResponse(ResponseInterface $response, array $entries): BulkPublishResponse
     {
-        $statusCode = $response->getStatusCode();
-        if ($statusCode === 204) {
+        if ($response->getStatusCode() === 204) {
             return new BulkPublishResponse();
         }
-        $body = $response->getBody()->getContents();
         /** @var array{failedEntries?: list<array{entryId?: string, error?: string}>} $data */
-        $data = JsonHelper::decode($body);
-        $failed = [];
-        foreach ($data['failedEntries'] ?? [] as $failedEntry) {
-            $entryId = $failedEntry['entryId'] ?? '';
-            $original = [];
-            foreach ($entries as $entry) {
-                if ($entry['entryId'] !== $entryId) {
-                    continue;
-                }
+        $data = JsonHelper::decode($response->getBody()->getContents());
 
-                $original = $entry;
-                break;
-            }
-            $failed[] = new BulkPublishFailedEntry(
-                entryId: $entryId,
-                error: $failedEntry['error'] ?? 'Unknown error',
-                originalMessage: $original,
-            );
-        }
-        return new BulkPublishResponse($failed);
+        return new BulkPublishResponse($this->matchFailedEntries($data['failedEntries'] ?? [], $entries));
     }
 
     /**
@@ -145,36 +115,50 @@ class PubSubHandler
         $body = $this->extractErrorBody($exception);
 
         try {
-            /** @var array{failedEntries?: list<array{entryId?: string, error?: string}>} $data */
+            /** @var array{failedEntries?: list<array{entryId?: string, error?: string}>}|null $data */
             $data = JsonHelper::decode($body);
-            $failedMessages = $data['failedEntries'] ?? null;
-            if ($failedMessages !== null) {
-                $failed = [];
-                foreach ($failedMessages as $failedEntry) {
-                    $entryId = $failedEntry['entryId'] ?? '';
-                    $error = $failedEntry['error'] ?? 'Unknown error';
-                    $failed[] = new BulkPublishFailedEntry(
-                        entryId: $entryId,
-                        error: $error,
-                    );
-                }
-                return new BulkPublishResponse($failed);
-            }
-        } catch (\Throwable) { // @mago-expect lint:no-empty-catch-clause — non-JSON body; fall through to treat all entries as failed
+        } catch (\JsonException) {
+            $data = null;
+        }
+        $failedEntries = $data['failedEntries'] ?? null;
+        if ($failedEntries !== null) {
+            return new BulkPublishResponse($this->matchFailedEntries($failedEntries, $entries));
         }
 
+        // No per-entry report: the whole request failed, so every entry may be retried.
         return new BulkPublishResponse(array_map(
-            static function (array $entry) use ($body, $exception): BulkPublishFailedEntry {
-                $entryId = $entry['entryId'];
-
-                return new BulkPublishFailedEntry(
-                    entryId: $entryId,
-                    error: $body ?: $exception->getMessage(),
-                    originalMessage: $entry,
-                );
-            },
+            static fn(array $entry): BulkPublishFailedEntry => new BulkPublishFailedEntry(
+                entryId: $entry['entryId'],
+                error: $body ?: $exception->getMessage(),
+                originalMessage: $entry,
+            ),
             $entries,
         ));
+    }
+
+    /**
+     * Pairs each failure the sidecar reports with the entry it sent, by entry id, so the caller can retry it.
+     * A failure for an id that was not sent keeps an empty original message.
+     *
+     * @param list<array{entryId?: string, error?: string}> $failedEntries
+     * @param array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries
+     * @return list<BulkPublishFailedEntry>
+     */
+    private function matchFailedEntries(array $failedEntries, array $entries): array
+    {
+        $sentById = [];
+        foreach ($entries as $entry) {
+            $sentById[$entry['entryId']] ??= $entry;
+        }
+
+        return array_map(
+            static fn(array $failedEntry): BulkPublishFailedEntry => new BulkPublishFailedEntry(
+                entryId: $failedEntry['entryId'] ?? '',
+                error: $failedEntry['error'] ?? 'Unknown error',
+                originalMessage: $sentById[$failedEntry['entryId'] ?? ''] ?? [],
+            ),
+            $failedEntries,
+        );
     }
 
     private function extractErrorBody(\Throwable $exception): string

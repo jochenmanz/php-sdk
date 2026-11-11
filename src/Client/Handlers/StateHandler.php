@@ -12,6 +12,7 @@ use Dapr\Client\UpsertTransactionRequest;
 use Dapr\Consistency\Consistency;
 use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\MetadataQuery;
 use Dapr\State\StateItem;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -56,14 +57,7 @@ class StateHandler
         ?Consistency $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
-        $options = [];
-        if ($metadata !== []) {
-            $options = array_merge(...array_map(
-                static fn(string|int $key, mixed $value): array => ["metadata.{$key}" => $value],
-                array_keys($metadata),
-                $metadata,
-            ));
-        }
+        $options = MetadataQuery::from($metadata);
         if ($consistency !== null) {
             $options['consistency'] = $consistency->consistency();
             $options['concurrency'] = $consistency->concurrency();
@@ -270,14 +264,13 @@ class StateHandler
         Consistency $consistency,
         array $metadata,
     ): PromiseInterface {
-        $query = [
-            'consistency' => $consistency->consistency(),
-            'concurrency' => $consistency->concurrency(),
+        $options = [
+            'query' => [
+                'consistency' => $consistency->consistency(),
+                'concurrency' => $consistency->concurrency(),
+                ...MetadataQuery::from($metadata),
+            ],
         ];
-        foreach (array_keys($metadata) as $metadataKey) {
-            $query["metadata.{$metadataKey}"] = $metadata[$metadataKey];
-        }
-        $options = ['query' => $query];
         if ($etag !== '') {
             $options['headers'] = ['If-Match' => $etag];
         }
@@ -320,13 +313,7 @@ class StateHandler
                     'keys' => $keys,
                     'parallelism' => $parallelism,
                 ]),
-                'query' => $metadata !== []
-                    ? array_merge(...array_map(
-                        static fn(string|int $key, mixed $value): array => ["metadata.{$key}" => $value],
-                        array_keys($metadata),
-                        $metadata,
-                    ))
-                    : [],
+                'query' => MetadataQuery::from($metadata),
             ]),
             static function (ResponseInterface $response): array {
                 /** @var list<array{key: string, data?: mixed, etag?: string|null}> $items */
@@ -374,14 +361,10 @@ class StateHandler
     private function sendQueryAsync(string $storeName, array|StateQuery $query, array $metadata): PromiseInterface
     {
         $storeName = rawurlencode($storeName);
-        $options = ['body' => JsonHelper::encode($query)];
-        if ($metadata !== []) {
-            $options['query'] = array_merge(...array_map(
-                static fn(string|int $key, mixed $value): array => ["metadata.{$key}" => $value],
-                array_keys($metadata),
-                $metadata,
-            ));
-        }
+        $options = [
+            'body' => JsonHelper::encode($query),
+            'query' => MetadataQuery::from($metadata),
+        ];
         return $this->promiseHandler->handle(
             $this->httpClient->postAsync("/v1.0-alpha1/state/{$storeName}/query", $options),
             static function (ResponseInterface $response): array {

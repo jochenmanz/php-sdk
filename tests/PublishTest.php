@@ -187,6 +187,63 @@ JSON;
         $this->assertInstanceOf(\Dapr\Client\BulkPublishFailedEntry::class, $response->failedMessages[0]);
         $this->assertSame('msg-1', $response->failedMessages[0]->entryId);
         $this->assertSame('Delivery failed', $response->failedMessages[0]->error);
+        $this->assertSame('msg-1', $response->failedMessages[0]->originalMessage['entryId']);
+        $this->assertSame(['id' => 1], $response->failedMessages[0]->originalMessage['event']);
+    }
+
+    public function testPublishBulkPartialFailureOnSuccessStatusKeepsOriginalMessages(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(200, body: json_encode([
+                'failedEntries' => [
+                    ['entryId' => 'msg-2', 'error' => 'Delivery failed'],
+                    ['entryId' => 'never-sent'],
+                ],
+            ])),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $response = $handler->publishBulk('pubsub', 'topic', [
+            ['entryId' => 'msg-1', 'event' => ['id' => 1]],
+            ['entryId' => 'msg-2', 'event' => ['id' => 2]],
+        ]);
+
+        $this->assertCount(2, $response->failedMessages);
+        $this->assertSame(['id' => 2], $response->failedMessages[0]->originalMessage['event']);
+        $this->assertSame('never-sent', $response->failedMessages[1]->entryId);
+        $this->assertSame('Unknown error', $response->failedMessages[1]->error);
+        $this->assertSame([], $response->failedMessages[1]->originalMessage);
+    }
+
+    public function testPublishBulkHttpErrorNamingUnknownEntryHasNoOriginalMessage(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(500, body: json_encode([
+                'failedEntries' => [['entryId' => 'never-sent', 'error' => 'boom']],
+            ])),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $response = $handler->publishBulk('pubsub', 'topic', [['entryId' => 'msg-1', 'event' => ['id' => 1]]]);
+
+        $this->assertCount(1, $response->failedMessages);
+        $this->assertSame('never-sent', $response->failedMessages[0]->entryId);
+        $this->assertSame([], $response->failedMessages[0]->originalMessage);
+    }
+
+    public function testPublishBulkNonJsonErrorFailsEveryEntryWithItsOriginalMessage(): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(503, body: 'upstream unavailable')]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $response = $handler->publishBulk('pubsub', 'topic', [
+            ['entryId' => 'msg-1', 'event' => ['id' => 1]],
+            ['entryId' => 'msg-2', 'event' => ['id' => 2]],
+        ]);
+
+        $this->assertCount(2, $response->failedMessages);
+        $this->assertSame('upstream unavailable', $response->failedMessages[1]->error);
+        $this->assertSame(['id' => 2], $response->failedMessages[1]->originalMessage['event']);
     }
 
     public function testPublishBulkReturnsAllFailedOnError(): void

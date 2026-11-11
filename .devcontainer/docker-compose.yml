@@ -1,10 +1,11 @@
 services:
   placement:
     image: daprio/dapr:1.19.0
-    command: ["./placement", "-port", "50006"]
+    command: ["./placement", "--port", "50006"]
 
   redis:
-    image: redis:latest
+    # The Dapr docs list Redis 6.x and 7.x as tested for the redis pub/sub and state components.
+    image: redis:7-alpine
 
   app:
     build:
@@ -23,25 +24,39 @@ services:
     network_mode: service:app
     depends_on:
       - app
+    # daprd asks the app for /dapr/config, /dapr/subscribe and the binding probes as it starts, so it must not start
+    # before Caddy and PHP-FPM answer.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/healthz"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
 
   daprd:
     image: daprio/daprd:1.19.0
     command:
       - "./daprd"
-      - "-app-id"
+      - "--app-id"
       - "dev"
-      - "-app-port"
+      - "--app-port"
       - "80"
-      - "-placement-host-address"
+      - "--placement-host-address"
       - "placement:50006"
-      - "-components-path"
+      - "--resources-path"
       - "/components"
-      - "-scheduler-host-address"
+      - "--scheduler-host-address"
       - "scheduler:50006"
     volumes:
       - ./components:/components
     depends_on:
-      - app
+      caddy:
+        condition: service_healthy
+      placement:
+        condition: service_started
+      scheduler:
+        condition: service_started
+      redis:
+        condition: service_started
     network_mode: service:app
 
   scheduler:

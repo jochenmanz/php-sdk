@@ -34,7 +34,7 @@ final readonly class RouteTemplate
             '/'
             . implode('/', array_map(static fn(string $segment): string => self::isPlaceholder($segment)
                 ? '{}'
-                : $segment, $this->segments));
+                : self::canonicalLiteral($segment), $this->segments));
         $this->specificity = implode('', array_map(static fn(string $segment): string => self::isPlaceholder($segment)
             ? '1'
             : '0', $this->segments));
@@ -55,6 +55,8 @@ final readonly class RouteTemplate
     }
 
     /**
+     * A literal segment matches when it is equal after percent-decoding, so `a%3Ab` and `a:b` are the same segment.
+     *
      * @param list<string> $requested raw segments from {@see self::splitRequestPath()}
      *
      * @return array<string, string>|null percent-decoded parameters, or null when the path does not fit
@@ -69,7 +71,8 @@ final readonly class RouteTemplate
         foreach ($this->segments as $index => $segment) {
             $actual = $requested[$index];
             if (!self::isPlaceholder($segment)) {
-                if ($segment !== $actual) {
+                // Decoded on both sides: a sidecar or proxy may send `:` where a route was declared as `%3A`.
+                if ($segment !== $actual && rawurldecode($segment) !== rawurldecode($actual)) {
                     return null;
                 }
                 continue;
@@ -107,6 +110,15 @@ final readonly class RouteTemplate
         }
 
         return $segments;
+    }
+
+    /**
+     * One spelling for every encoding of a literal segment, so `/t/a%3Ab` and `/t/a:b` count as the same route. It also
+     * cannot contain braces, so it never collides with the `{}` placeholder mark.
+     */
+    private static function canonicalLiteral(string $segment): string
+    {
+        return rawurlencode(rawurldecode($segment));
     }
 
     private static function isPlaceholder(string $segment): bool

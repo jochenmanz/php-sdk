@@ -28,7 +28,9 @@ list every break.
   file. Check `examples/*/composer.json` for the same packages.
 - The completion criterion 2 grep comes back empty.
 - `readme.md` gets a "Hosting the app callbacks" section for plain PHP, based on the frameworkless example, and an
-  "Upgrading" section listing every break from B11 and its replacement. The bridges' own sections land in 06 and 07.
+  "Upgrading" section listing every break from B11 and its replacement. That includes the route-matching change from
+  ticket 04: literal route segments match percent-decoded, so `/t/a%3Ab` and `/t/a:b` are one route and registering
+  both is a collision; placeholder decoding is unchanged. The bridges' own sections land in 06 and 07.
 - `AGENTS.md`: "Architecture", "Dependency Injection", "Common Patterns" and "Key Dependencies" stop describing
   `src/lib/App.php`/php-di as the core and point to `DaprAppHandler`.
 - `update-examples.php` and the example Dockerfiles still work with the changed files. Check that the example images

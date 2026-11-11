@@ -56,7 +56,10 @@ path template whose placeholders are whole path segments in `{name}` form. Symfo
 the bridges can register routes directly from `routes()`.
 
 - Path parameters are percent-decoded once. Actor IDs and job names may contain encoded characters.
-- Matching is exact. There is no trailing-slash normalisation, and the query string is ignored.
+- Matching is exact. There is no trailing-slash normalisation, and the query string is ignored. The one allowance is
+  percent-encoding: a literal segment matches when it is equal after percent-decoding on both sides, so a route
+  declared as `/t/a%3Ab` matches a request for `/t/a:b` and the reverse. Two registrations that differ only in that
+  spelling are the same route (see the collision rule below).
 - Literal routes such as `/dapr/config` take precedence over templated ones.
 - If a path matches but the method does not, the request goes to the fallback when one exists. Otherwise the response
   is `405` with an `Allow` header. User routes on the same path as a topic route, such as `GET /orders` next to
@@ -288,6 +291,10 @@ break must be listed in a new "Upgrading" section of `readme.md`, with the repla
 - Symfony and Laravel config keys: `reentrant_config` becomes `reentrancy`, the duration semantics change, and
   handler keys are added
 - the status code changes listed in B4: deactivate `200`, unhealthy `503`
+- route matching (B2): literal route segments now match percent-decoded on both sides, so `/t/a%3Ab` and `/t/a:b` are
+  one route, and registering both is a collision (`InvalidArgumentException` when the handler is built). Placeholder
+  decoding is unchanged: a placeholder segment is decoded once. Replacement: none needed. An app that registered two
+  routes differing only in that spelling must drop one.
 
 Everything else stays source-compatible, including the `Subscription` positional constructor. ADR 0004 records the
 app-callback architecture: core-owned PSR-15 handler, built-in routing, registry and resolver, and SapiEmitter in
@@ -462,5 +469,12 @@ including error responses. An exception in request middleware is mapped by the s
   - `pkg/runtime/subscription/postman/http/http.go`: single and bulk delivery and status interpretation
   - `pkg/runtime/pubsub/bulksubscribe_events.go`: bulk envelope and entry fields
   - `pkg/runtime/processor/binding/send.go`: `OPTIONS` probe (2xx or 405) and delivery
+- Readiness and jobs behaviour, from `dapr/dapr` `release-1.19` source (read for ticket 04's integration readiness
+  probe):
+  - `GET /v1.0/healthz` answers `204` only when every health target is ready. With actors enabled that includes
+    `internal-placement-service`, ready after the first dissemination (`pkg/actors/internal/placement/loops/…`), and
+    `scheduler-watch-hosts` (`pkg/runtime/scheduler/internal/watchhosts/watchhosts.go`). The integration readiness
+    probe, which calls `/v1.0/healthz`, therefore gates on placement and scheduler.
+  - The Jobs API blocks for up to 30 seconds waiting for scheduler clients (`pkg/api/universal/jobs.go`).
 - Repository state at 347fff3: `examples/App.php`, `src/Routes/*`, `src/Bridge/Symfony/**`, `src/Bridge/Laravel/**`,
   `vendor/symfony/dependency-injection/Kernel/AbstractBundle.php` (defect d), `adr/0001`–`0003`.

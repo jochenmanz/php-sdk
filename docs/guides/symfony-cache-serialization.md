@@ -21,6 +21,9 @@ The conservative object-token check can also reject strings containing PHP objec
 serialization syntax. This safe default deliberately limits the PSR-6 value
 contract; configure a secret for object support. Closures and other values PHP
 cannot serialize are unsupported. Missing classes, corrupt data, and values
-nested beyond 128 levels are misses. Cyclic object graphs are also treated as
-misses by the bounded compatibility check. Legacy JSON data never invokes PHP
+nested beyond 128 levels are misses. Legacy JSON data never invokes PHP
 unserialization.
+
+# Supported value graphs
+
+Save rejects user-defined `__serialize`, `__sleep`, and `Serializable` hooks without invoking them: hooks can manufacture resources or nesting that property inspection cannot validate. Ordinary trusted objects, including private properties, remain supported. Graph inspection visits each object once and rejects graphs exceeding 10,000 inspected values or 128 levels of nesting. Recursive arrays are rejected by these limits. Rejected saves return false without persistence.

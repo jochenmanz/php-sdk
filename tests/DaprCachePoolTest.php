@@ -29,6 +29,24 @@ class DaprCachePoolTest extends TestCase
         $this->assertSame('my-key', $item->getKey());
     }
 
+    public function testWideArrayExceedsDeterministicWorkBudget(): void
+    {
+        $this->state->expects($this->never())->method('saveState');
+        self::assertFalse($this->pool->save(new DaprCacheItem('wide')->set(array_fill(0, 10_001, 1))));
+    }
+
+    public function testSharedObjectDagAndCycleArePreserved(): void
+    {
+        $value = new stdClass();
+        $value->self = $value;
+        for ($i = 0; $i < 30; ++$i) {
+            $value = (object) ['left' => $value, 'right' => $value];
+        }
+        $this->state->expects($this->once())->method('saveState');
+        $pool = new DaprCachePool($this->state, serializationKey: 'trusted');
+        self::assertTrue($pool->save(new DaprCacheItem('dag')->set($value)));
+    }
+
     public function testCommitRetainsRejectedEntriesAndDoesNotResendSuccessfulEntries(): void
     {
         $this->state->expects($this->exactly(2))->method('saveState');

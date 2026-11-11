@@ -203,8 +203,33 @@ class DaprCachePool implements CacheItemPoolInterface
         return $success;
     }
 
-    private function hasUnsupportedValue(mixed $value, int $depth = 0): bool
-    {
+    private function hasUnsupportedValue(
+        mixed $value,
+        int $depth = 0,
+        ?\SplObjectStorage $seen = null,
+        int &$work = 0,
+    ): bool {
+        $seen ??= new \SplObjectStorage();
+        if (++$work > 10_000) {
+            return true;
+        }
+        if (is_object($value)) {
+            if ($seen->offsetExists($value)) {
+                return false;
+            }
+            $seen->offsetSet($value);
+            // User hooks can manufacture resources or arbitrarily deep data after inspection.
+            if (
+                !new \ReflectionClass($value)->isInternal()
+                && (
+                    method_exists($value, '__serialize')
+                    || method_exists($value, '__sleep')
+                    || $value instanceof \Serializable
+                )
+            ) {
+                return true;
+            }
+        }
         // Bound cyclic graphs without calling serialization hooks or property accessors.
         if ($depth > 128 || is_resource($value) || gettype($value) === 'resource (closed)') {
             return true;
@@ -213,7 +238,7 @@ class DaprCachePool implements CacheItemPoolInterface
             // @mago-expect analysis:invalid-type-cast — Inspect private properties without invoking user methods.
             // @mago-expect analysis:mixed-assignment — Cache values can contain arbitrary nested values.
             foreach ((array) $value as $child) {
-                if ($this->hasUnsupportedValue($child, $depth + 1)) {
+                if ($this->hasUnsupportedValue($child, $depth + 1, $seen, $work)) {
                     return true;
                 }
             }
@@ -244,8 +269,22 @@ class DaprCachePool implements CacheItemPoolInterface
         );
     }
 
-    private function hasIncompleteValue(mixed $value, int $depth = 0): bool
-    {
+    private function hasIncompleteValue(
+        mixed $value,
+        int $depth = 0,
+        ?\SplObjectStorage $seen = null,
+        int &$work = 0,
+    ): bool {
+        $seen ??= new \SplObjectStorage();
+        if (++$work > 10_000) {
+            return true;
+        }
+        if (is_object($value)) {
+            if ($seen->offsetExists($value)) {
+                return false;
+            }
+            $seen->offsetSet($value);
+        }
         if ($depth > 128 || $value instanceof \__PHP_Incomplete_Class) {
             return true;
         }
@@ -253,7 +292,7 @@ class DaprCachePool implements CacheItemPoolInterface
             // @mago-expect analysis:invalid-type-cast — Inspect private properties too, without invoking user methods.
             // @mago-expect analysis:mixed-assignment — Recursively inspect arbitrary serialized values.
             foreach ((array) $value as $child) {
-                if ($this->hasIncompleteValue($child, $depth + 1)) {
+                if ($this->hasIncompleteValue($child, $depth + 1, $seen, $work)) {
                     return true;
                 }
             }

@@ -151,6 +151,9 @@ class DaprCachePool implements CacheItemPoolInterface
         }
 
         $payload = $item->toPayload();
+        if ($this->hasUnsupportedValue($payload['value'])) {
+            return false;
+        }
         try {
             $serialized = serialize($payload['value']);
             if ($this->serializationKey === null && preg_match('/[OC]:\d+:"/', $serialized) === 1) {
@@ -187,13 +190,35 @@ class DaprCachePool implements CacheItemPoolInterface
 
     public function commit(): bool
     {
-        foreach ($this->deferred as $item) {
-            $this->save($item);
+        $success = true;
+        foreach ($this->deferred as $key => $item) {
+            // Remove only acknowledged saves. Exceptions leave this and later entries retryable.
+            if ($this->save($item)) {
+                unset($this->deferred[$key]);
+                continue;
+            }
+            $success = false;
         }
 
-        $this->deferred = [];
+        return $success;
+    }
 
-        return true;
+    private function hasUnsupportedValue(mixed $value, int $depth = 0): bool
+    {
+        // Bound cyclic graphs without calling serialization hooks or property accessors.
+        if ($depth > 128 || is_resource($value) || gettype($value) === 'resource (closed)') {
+            return true;
+        }
+        if (is_array($value) || is_object($value)) {
+            // @mago-expect analysis:invalid-type-cast — Inspect private properties without invoking user methods.
+            // @mago-expect analysis:mixed-assignment — Cache values can contain arbitrary nested values.
+            foreach ((array) $value as $child) {
+                if ($this->hasUnsupportedValue($child, $depth + 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private function resolveTtlMetadata(DaprCacheItem $item): array

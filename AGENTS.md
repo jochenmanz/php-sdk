@@ -22,7 +22,9 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 4. **Bindings** (`src/Client/Handlers/BindingHandler.php`): Input/Output bindings
 5. **Secrets** (`src/Client/Handlers/SecretsHandler.php`): Secret store access
 6. **Workflows** (`src/Workflow/`): `Runtime/` holds the registry, the replaying `OrchestrationExecutor`, the typed
-   `Action/` variants it emits and the gRPC `TaskHubGrpcWorker`; `Proto/` is generated.
+   `Action/` variants it emits, the typed `History/` events it replays (`HistoryEventMapper` reads the sidecar's,
+   `HistoryEventArrays` the legacy array format), its per-call `ReplayState` and the gRPC `TaskHubGrpcWorker`;
+   `Proto/` is generated.
 
 ### Dependency Injection
 

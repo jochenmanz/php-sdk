@@ -36,6 +36,35 @@ class SymfonyBundleTest extends TestCase
         self::assertTrue($container->hasParameter('dapr.http_port'));
     }
 
+    public function testUnsetHttpPortUsesTheSidecarDefault(): void
+    {
+        $previous = getenv('DAPR_HTTP_PORT');
+        $server = $_SERVER['DAPR_HTTP_PORT'] ?? null;
+        $env = $_ENV['DAPR_HTTP_PORT'] ?? null;
+        putenv('DAPR_HTTP_PORT');
+        unset($_SERVER['DAPR_HTTP_PORT'], $_ENV['DAPR_HTTP_PORT']);
+        try {
+            $kernel = new SymfonyBridgeKernel([], static function (ContainerBuilder $container): void {
+                $container->setAlias('test.http_client', \GuzzleHttp\Client::class)->setPublic(true);
+            });
+            $this->kernels[] = $kernel;
+            $kernel->boot();
+
+            self::assertSame(
+                'http://localhost:3500',
+                (string) $kernel->getContainer()->get('test.http_client')->getConfig('base_uri'),
+            );
+        } finally {
+            $previous === false ? putenv('DAPR_HTTP_PORT') : putenv('DAPR_HTTP_PORT=' . $previous);
+            if ($server !== null) {
+                $_SERVER['DAPR_HTTP_PORT'] = $server;
+            }
+            if ($env !== null) {
+                $_ENV['DAPR_HTTP_PORT'] = $env;
+            }
+        }
+    }
+
     public function testKernelDumpsTheContainerWithEveryOptionSet(): void
     {
         $kernel = $this->kernel([
@@ -60,7 +89,10 @@ class SymfonyBundleTest extends TestCase
                 ],
             ],
             'bindings' => [['name' => 'cron', 'handler' => 'app.binding_handler', 'route' => '/tick']],
-            'jobs' => [['name' => 'nightly', 'handler' => 'app.job_handler'], ['name' => '*', 'handler' => 'app.any_job_handler']],
+            'jobs' => [
+                ['name' => 'nightly', 'handler' => 'app.job_handler'],
+                ['name' => '*', 'handler' => 'app.any_job_handler'],
+            ],
         ]);
         $kernel->boot();
 
@@ -96,17 +128,24 @@ class SymfonyBundleTest extends TestCase
         ])->get('test.actor_config');
 
         self::assertSame(
-            ['actorIdleTimeout' => '1h0m0s0us', 'actorScanInterval' => '0h0m30s0us', 'drainOngoingCallTimeout' => '26h0m0s0us'],
-            array_intersect_key($config->jsonSerialize(), array_flip(['actorIdleTimeout', 'actorScanInterval', 'drainOngoingCallTimeout'])),
+            [
+                'actorIdleTimeout' => '1h0m0s0us',
+                'actorScanInterval' => '0h0m30s0us',
+                'drainOngoingCallTimeout' => '26h0m0s0us',
+            ],
+            array_intersect_key(
+                $config->jsonSerialize(),
+                array_flip(['actorIdleTimeout', 'actorScanInterval', 'drainOngoingCallTimeout']),
+            ),
         );
         self::assertSame(3600, $this->seconds($config->getIdleTimeout()));
     }
 
     public function testReentrancyReachesTheDaprConfigDocument(): void
     {
-        $config = $this->boot(['actors_config' => ['reentrancy' => ['enabled' => true, 'max_stack_depth' => 8]]])
-            ->get('test.actor_config')
-            ->jsonSerialize();
+        $config = $this->boot(['actors_config' => ['reentrancy' => ['enabled' => true, 'max_stack_depth' => 8]]])->get(
+            'test.actor_config',
+        )->jsonSerialize();
 
         self::assertSame(['enabled' => true, 'maxStackDepth' => 8], $config['reentrancy']);
     }
@@ -126,13 +165,33 @@ class SymfonyBundleTest extends TestCase
     public static function invalidConfigurations(): iterable
     {
         yield 'zero seconds' => [['actors_config' => ['idle_timeout' => 0]], 'dapr.actors_config.idle_timeout'];
-        yield 'text that is no duration' => [['actors_config' => ['scan_interval' => 'soon']], 'dapr.actors_config.scan_interval'];
-        yield 'months in a duration' => [['actors_config' => ['drain_timeout' => 'P1M']], 'dapr.actors_config.drain_timeout'];
-        yield 'no stack depth' => [['actors_config' => ['reentrancy' => ['enabled' => true, 'max_stack_depth' => 0]]], 'max_stack_depth'];
-        yield 'the removed reentrant_config key' => [['actors_config' => ['reentrant_config' => ['max_retries' => 3]]], 'reentrant_config'];
-        yield 'an actor class that does not exist' => [['actors' => [['class' => 'App\\NoSuchActor']]], 'NoSuchActor" does not exist'];
+        yield 'text that is no duration' => [
+            ['actors_config' => ['scan_interval' => 'soon']],
+            'dapr.actors_config.scan_interval',
+        ];
+        yield 'months in a duration' => [
+            ['actors_config' => ['drain_timeout' => 'P1M']],
+            'dapr.actors_config.drain_timeout',
+        ];
+        yield 'no stack depth' => [
+            ['actors_config' => ['reentrancy' => ['enabled' => true, 'max_stack_depth' => 0]]],
+            'max_stack_depth',
+        ];
+        yield 'the removed reentrant_config key' => [
+            ['actors_config' => ['reentrant_config' => ['max_retries' => 3]]],
+            'reentrant_config',
+        ];
+        yield 'an actor class that does not exist' => [
+            ['actors' => [['class' => 'App\\NoSuchActor']]],
+            'NoSuchActor" does not exist',
+        ];
         yield 'two actors with one type' => [
-            ['actors' => [['class' => SymfonyBridgeActor::class, 'type' => 'A'], ['class' => SymfonyPlainActor::class, 'type' => 'A']]],
+            [
+                'actors' => [
+                    ['class' => SymfonyBridgeActor::class, 'type' => 'A'],
+                    ['class' => SymfonyPlainActor::class, 'type' => 'A'],
+                ],
+            ],
             'A',
         ];
         yield 'a subscription without a pubsub' => [['subscriptions' => [['topic' => 'orders']]], 'pubsub_name'];
@@ -208,7 +267,11 @@ class SymfonyBundleTest extends TestCase
     private function kernel(array $dapr): SymfonyBridgeKernel
     {
         $kernel = new SymfonyBridgeKernel($dapr, static function (ContainerBuilder $container): void {
-            foreach (['client' => DaprClient::class, 'actor_config' => ActorConfig::class, 'pubsub_configuration' => PubSubConfiguration::class] as $alias => $id) {
+            foreach ([
+                'client' => DaprClient::class,
+                'actor_config' => ActorConfig::class,
+                'pubsub_configuration' => PubSubConfiguration::class,
+            ] as $alias => $id) {
                 $container->setAlias("test.{$alias}", $id)->setPublic(true);
             }
         });

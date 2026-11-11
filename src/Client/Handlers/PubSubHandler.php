@@ -117,12 +117,12 @@ class PubSubHandler
         try {
             /** @var array{failedEntries?: list<array{entryId?: string, error?: string}>}|null $data */
             $data = JsonHelper::decode($body);
-        } catch (\JsonException) {
-            $data = null;
-        }
-        $failedEntries = $data['failedEntries'] ?? null;
-        if ($failedEntries !== null) {
-            return new BulkPublishResponse($this->matchFailedEntries($failedEntries, $entries));
+            $failedEntries = $data['failedEntries'] ?? null;
+            if ($failedEntries !== null) {
+                return new BulkPublishResponse($this->matchFailedEntries($failedEntries, $entries));
+            }
+        } catch (\Throwable) { // @mago-expect lint:no-empty-catch-clause — malformed reports use the all-entry fallback below
+            // A malformed error report cannot identify individual failures; retain every original entry below.
         }
 
         // No per-entry report: the whole request failed, so every entry may be retried.

@@ -19,6 +19,17 @@ use PHPUnit\Framework\TestCase;
  */
 class LaravelProviderTest extends TestCase
 {
+    public function testDefaultMiddlewareHonorsContainerBindings(): void
+    {
+        $app = $this->app([]);
+        $tokenAuth = new \Dapr\Middleware\Defaults\TokenAuth();
+        $app->instance(\Dapr\Middleware\Defaults\TokenAuth::class, $tokenAuth);
+
+        $middleware = $app->make(\Dapr\Middleware\HttpMiddlewareConfiguration::class);
+
+        self::assertSame($tokenAuth, $middleware->requestMiddleware[1]);
+    }
+
     public function testActorsAsAListOfClassAndTypeGiveActorConfigByType(): void
     {
         $config = $this->actorConfig([

@@ -76,6 +76,9 @@ class ActorConfig implements \JsonSerializable
     /** @param class-string $className */
     private function cacheStateTypes(string $className): void
     {
+        if (array_key_exists($className, $this->stateTypesCache)) {
+            return;
+        }
         $reflection = new \ReflectionClass($className);
         if (!$reflection->isInstantiable()) {
             return;

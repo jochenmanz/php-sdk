@@ -7,6 +7,15 @@ require_once __DIR__ . '/DaprTests.php';
 
 class ActorConfigTest extends DaprTests
 {
+    public function testActorClassCanBeRegisteredUnderTwoAliases(): void
+    {
+        $config = new ActorConfig(['first' => ActorClass::class, 'second' => ActorClass::class]);
+
+        $this->assertSame(ActorClass::class, $config->getActorClass('first'));
+        $this->assertSame(ActorClass::class, $config->getActorClass('second'));
+        $this->assertNotEmpty($config->getStateTypes(ActorClass::class));
+    }
+
     public function testDuplicateStateTypesAreRejectedBeforeActivation(): void
     {
         $this->expectException(InvalidArgumentException::class);

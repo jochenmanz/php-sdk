@@ -27,9 +27,10 @@ class ActorToken implements IRequestMiddleware, IResponseMiddleware
     {
         if ($request->hasHeader('Dapr-Reentrancy-Id')) {
             $this->tokenContext->setToken($request->getHeader('Dapr-Reentrancy-Id'));
-        } else {
-            $this->tokenContext->clearToken();
+            return $request;
         }
+
+        $this->tokenContext->clearToken();
 
         return $request;
     }

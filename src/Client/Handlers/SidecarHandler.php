@@ -31,6 +31,11 @@ class SidecarHandler
             if ($this->isHealthy()) {
                 return;
             }
+
+            if ($retryIntervalMs < 0) {
+                throw new \ValueError('Retry interval must be non-negative');
+            }
+
             usleep($retryIntervalMs * 1000);
         }
 

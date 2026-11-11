@@ -93,7 +93,7 @@ class DaprCacheItem implements CacheItemInterface
         $item = new self($key);
         $item->value = $payload['value'] ?? null;
 
-        if (isset($payload['expiration'])) {
+        if (array_key_exists('expiration', $payload) && $payload['expiration'] !== null) {
             $item->expiration = new DateTimeImmutable('@' . $payload['expiration']);
         }
 

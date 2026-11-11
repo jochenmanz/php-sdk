@@ -16,7 +16,7 @@ interface CacheInterface
      * CacheInterface constructor.
      *
      * @param ActorReference $reference
-     * @param string $state_name The name of the state type
+     * @param string $stateName The name of the state type
      */
     public function __construct(ActorReference $reference, string $stateName);
 

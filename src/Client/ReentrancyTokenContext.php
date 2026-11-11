@@ -65,6 +65,6 @@ class ReentrancyTokenContext
      */
     public function hasToken(): bool
     {
-        return $this->getToken() !== [];
+        return count($this->getToken()) > 0;
     }
 }

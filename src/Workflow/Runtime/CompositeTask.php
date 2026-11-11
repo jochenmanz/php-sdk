@@ -25,6 +25,7 @@ abstract class CompositeTask extends Task
     {
         $children = [];
         $seen = [];
+        // @mago-expect analysis:mixed-assignment — the public array accepts runtime-invalid values so this loop can preserve its InvalidArgumentException; the value is narrowed immediately below.
         foreach ($tasks as $key => $task) {
             if (!$task instanceof Task) {
                 throw new \InvalidArgumentException(sprintf(

@@ -185,6 +185,26 @@ class DaprAppHandlerTest extends DaprTests
         parent::tearDown();
     }
 
+    public function testZeroApiTokenRequiresAMatchingHeader(): void
+    {
+        $previous = getenv('APP_API_TOKEN');
+        putenv('APP_API_TOKEN=0');
+        try {
+            $handler = $this->handler();
+            foreach ([[], ['dapr-api-token' => 'wrong']] as $headers) {
+                self::assertSame(
+                    401,
+                    $handler->handle($this->request('GET', '/healthz', '', $headers))->getStatusCode(),
+                );
+            }
+            self::assertSame(200, $handler->handle($this->request('GET', '/healthz', '', [
+                'dapr-api-token' => '0',
+            ]))->getStatusCode());
+        } finally {
+            putenv($previous === false ? 'APP_API_TOKEN' : 'APP_API_TOKEN=' . $previous);
+        }
+    }
+
     public function testActorConfigListsTheRegisteredActorTypes(): void
     {
         $response = $this->handler()->handle($this->request('GET', '/dapr/config'));

@@ -879,6 +879,50 @@ class PubSubCallbackTest extends TestCase
         self::assertSame('SUCCESS', $this->json($second)['statuses'][0]['status']);
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function emptyRequiredAttributes(): iterable
+    {
+        yield 'id' => ['id'];
+        yield 'source' => ['source'];
+        yield 'type' => ['type'];
+    }
+
+    #[DataProvider('emptyRequiredAttributes')]
+    public function testEmptyRequiredAttributeDropsSingleDelivery(string $attribute): void
+    {
+        $topic = new RecordingTopicHandler();
+        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
+            $b->topic(new Subscription('ps', 'single', '/single'), $topic);
+            $b->topic(new Subscription('ps', 'bulk', '/bulk', bulkSubscribe: new BulkSubscribe()), $topic);
+        });
+        $event = self::cloudEventData();
+        $event[$attribute] = '';
+
+        $single = $handler->handle($this->request('POST', '/single', json_encode($event, JSON_THROW_ON_ERROR)));
+        self::assertSame(200, $single->getStatusCode());
+        self::assertSame(['status' => 'DROP'], $this->json($single));
+        self::assertSame([], $topic->events);
+    }
+
+    #[DataProvider('emptyRequiredAttributes')]
+    public function testEmptyRequiredAttributeDropsBulkDelivery(string $attribute): void
+    {
+        $topic = new RecordingTopicHandler();
+        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
+            $b->topic(new Subscription('ps', 'bulk', '/bulk', bulkSubscribe: new BulkSubscribe()), $topic);
+        });
+        $event = self::cloudEventData();
+        $event[$attribute] = '';
+        $bulk = $handler->handle($this->request('POST', '/bulk', self::bulkEnvelope([
+            ['entryId' => 'empty', 'event' => $event],
+        ])));
+        self::assertSame(200, $bulk->getStatusCode());
+        self::assertSame(['statuses' => [['entryId' => 'empty', 'status' => 'DROP']]], $this->json($bulk));
+        self::assertSame([], $topic->events);
+    }
+
     // Fixtures
 
     /**

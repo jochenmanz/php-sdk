@@ -223,7 +223,7 @@ class TaskHubGrpcWorker
         $this->assertOk($stream->getStatus(), 'GetWorkItems');
     }
 
-    private function processWorkItem(Proto\WorkItem $workItem, Registry $registry): void
+    protected function processWorkItem(Proto\WorkItem $workItem, Registry $registry): void
     {
         if ($workItem->hasHealthPing()) {
             return;
@@ -433,7 +433,7 @@ class TaskHubGrpcWorker
         $this->logger->debug('Orchestrator task completed', ['instanceId' => $instanceId]);
     }
 
-    private function sendWorkflowResponse(Proto\WorkflowResponse $response): void
+    protected function sendWorkflowResponse(Proto\WorkflowResponse $response): void
     {
         [, $status] = $this->client->CompleteWorkflowTask($response)->wait();
         $this->assertOk($status, 'CompleteWorkflowTask');
@@ -589,6 +589,7 @@ class TaskHubGrpcWorker
                 ...$data,
                 'taskId' => $event->getEventId(),
                 'instanceId' => $event->getChildWorkflowInstanceCreated()->getInstanceId(),
+                'name' => $event->getChildWorkflowInstanceCreated()?->getName(),
             ],
             'childWorkflowInstanceCompleted' => [
                 ...$data,

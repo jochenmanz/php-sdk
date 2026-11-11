@@ -1,7 +1,7 @@
 # 002 Workflow fan-out and retries
 
-Status: proposed design, ready for tickets. The four questions under "Open questions" have a default that this spec
-uses. If a decision changes one of them, update the spec and the affected tickets before starting that ticket.
+Status: design decided, ready for tickets. The four decisions under "Decisions (2026-11-11)" are applied throughout.
+If a decision changes, update the spec and the affected tickets before starting that ticket.
 Base: `dapr/php-sdk@b294b8a` on `feat/php-version-bump`, 2026-11-11.
 
 ## Problem
@@ -212,7 +212,7 @@ retried, whatever the policy says. durabletask-go v0.16.0 ignores the flag and d
 
 - No explicit instance ID: each attempt's ID is derived from that attempt's sequence ID with the existing
   `child-<sha256(instanceId-taskId)[0..32]>` rule. Every attempt gets a distinct, replay-stable ID.
-- Explicit `$instanceId` with a retry policy: every attempt reuses that ID, as durabletask-go does (Open question 1).
+- Explicit `$instanceId` with a retry policy: every attempt reuses that ID, as durabletask-go does (Decision 1).
 
 ### B8. Replay mismatch detection
 
@@ -301,20 +301,39 @@ These rules are normative. The readme's Workflows section and the `WorkflowConte
 ## Completion criteria
 
 1. Unit suite green: `vendor/bin/phpunit -c phpunit.xml --no-coverage`. The 705 existing tests pass unchanged, except
-   assertions on the exception class, which may tighten from `\RuntimeException` to `TaskFailedException`. `composer
-   lint` and `composer analyze` report no new findings.
+   assertions on the exception class, which may tighten from `\RuntimeException` to `TaskFailedException`.
+   `composer lint` and `composer analyze` report no new findings.
 2. **Replay harness.** A test helper drives the executor turn by turn like a sidecar:
    - it converts emitted actions into `taskScheduled`, `timerCreated` and `childWorkflowInstanceCreated` events;
    - it appends scripted completions, failures, timer fires and raised events with explicit `workflowStarted`
      timestamps.
 
-   For every scenario below, at every turn boundary, re-executing the accumulated history with no new events must:
-   - emit no actions other than the turn's pending ones;
-   - raise no `NonDeterministicWorkflowException`;
-   - produce the same orchestrator-visible values (results, exceptions, `getCurrentDateTime()`).
+   **Turn and prefix definitions.** Turn *k* runs the executor with `pastEvents` = the history after turn *k*−1 and
+   `newEvents` = a `workflowStarted` event plus the scripted events *E<sub>k</sub>* (for turn 1, also
+   `executionStarted`). It emits the actions *A<sub>k</sub>*. The harness then appends *E<sub>k</sub>* to the
+   history, followed by the scheduled events *S<sub>k</sub>* that the sidecar records for the actions in
+   *A<sub>k</sub>* (`taskScheduled`, `timerCreated`, `childWorkflowInstanceCreated`). A terminal
+   `completeOrchestration` action has no scheduled event, so *S<sub>k</sub>* never contains one. Two prefixes of the
+   accumulated history matter for each turn:
+   - the **input prefix** *I<sub>k</sub>* = history after turn *k*−1 + *E<sub>k</sub>*. It holds every scheduled
+     event of earlier turns and none of *S<sub>k</sub>*;
+   - the **history prefix** *H<sub>k</sub>* = *I<sub>k</sub>* + *S<sub>k</sub>*. It is the history the sidecar holds
+     when turn *k*+1 starts.
 
-   Also, re-executing the full history from scratch reproduces each turn's action set (IDs, kinds, payloads,
-   `fireAt`) when truncated to that turn.
+   For every scenario below, at every turn *k*, the harness executes the prefix as `pastEvents` with no new events
+   and requires:
+   - **History prefix.** Executing *H<sub>k</sub>* emits no actions except the terminal `completeOrchestration` of
+     *A<sub>k</sub>*, if there is one. Every action it would otherwise emit is already recorded in *S<sub>k</sub>*
+     or an earlier turn.
+   - **Input prefix.** Executing *I<sub>k</sub>* emits exactly *A<sub>k</sub>*: the same IDs, kinds, payloads and
+     `fireAt`, and the terminal action when there is one.
+   - Both executions raise no `NonDeterministicWorkflowException`.
+   - The history-prefix execution produces the same orchestrator-visible values as turn *k* (results, exceptions,
+     `getCurrentDateTime()`). `isReplaying()` is excluded, because it legitimately differs.
+
+   The input prefix deliberately excludes events from later turns. A later event can change what the orchestrator
+   allocates (for example, an external event that has already arrived), so a replay with future events is not
+   comparable to turn *k*.
 3. Scenarios covered by 2:
    - fan-out of N activities with completions in reverse order;
    - whenAll fail-fast with a sibling pending, and with a later sibling completion arriving afterwards;
@@ -362,17 +381,12 @@ These rules are normative. The readme's Workflows section and the `WorkflowConte
   - that daprd accepts a fresh child instance per attempt;
   - that real event ordering matches the scripted histories.
 
-## Open questions (defaults applied)
+## Decisions (2026-11-11)
 
-1. **Explicit child instance ID with retries.** Default: reuse it for every attempt, as durabletask-go does.
-   Alternative: suffix the attempt number (`<id>-<n>`). Whether daprd lets a new child reuse the ID of a failed one
-   is unproven locally. The ticket's CI test covers only derived IDs.
-2. **Replay mismatch detection (B8) fails in-flight orchestrations** whose code changed incompatibly. Today they run
-   on with silently wrong results. Default: ship it, listed in Upgrading. Alternative: log a warning only.
-3. **Duration type.** Default: `int|float|DateInterval` with numbers in seconds, matching `createTimer(int $seconds)`
-   and the actor config's `DateInterval`.
-4. **`whenAny([])` throws** (default), as Go `Select` errors. durabletask-python returns `[]`, which has a different
-   type from a `Task`.
+1. An explicit child instance ID is reused on every retry attempt, matching Go. CI covers only generated IDs.
+2. Replay mismatch detection ships, failing the orchestration with `NonDeterministicWorkflowException`.
+3. `RetryPolicy` durations are `int|float|DateInterval`, with numbers in seconds.
+4. `whenAny([])` throws.
 
 ## Decisions and rationale
 

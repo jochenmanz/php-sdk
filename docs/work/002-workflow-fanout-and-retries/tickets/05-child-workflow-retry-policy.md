@@ -1,8 +1,8 @@
 # 05 Child-workflow retry policies
 
 Spec: [B5](../spec.md#b5-retry-policies) for child workflows, [B7](../spec.md#b7-child-workflow-attempt-instance-ids),
-and the child-workflow parts of completion criteria 3, 5 and 6. Open question 1 applies. If the decision differs
-from the spec's default, update B7 first.
+and the child-workflow parts of completion criteria 3, 5 and 6. Decision 1 applies. If it changes, update B7
+first.
 
 Depends on: 04 (retry chain, `RetryPolicy`, `NonRetriableException` mapping).
 
@@ -36,7 +36,7 @@ attempt, with the same policy semantics as activities.
 - The readme retry subsection mentions child workflows and the instance-ID rule.
 - Integration fixture: the child's first attempt fails (a non-retrying activity inside it fails on the first call,
   counted per input token in the worker process) and the parent's policy retries it to success. The test asserts the
-  result. Use derived IDs only (open question 1).
+  result. Use derived IDs only (Decision 1).
 
 ## Verification
 

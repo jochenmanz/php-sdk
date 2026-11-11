@@ -24,9 +24,13 @@ Two things land together:
 - The harness API, location and naming are the author's choice. It must be able to:
   - turn the executor's actions into the matching scheduled history events;
   - append scripted completions, failures, timer fires, raised events and `workflowStarted` timestamps per turn;
-  - assert, for every turn prefix, that re-execution without new events emits only that turn's pending actions and
-    the same orchestrator-visible values;
-  - assert that a full replay, truncated at each turn, reproduces each turn's action set.
+  - assert, for every turn *k*, the two replay properties defined under "Turn and prefix definitions" in spec
+    completion criterion 2:
+    - the history prefix *H<sub>k</sub>* (history after the turn, including the scheduled events recorded for its
+      actions), executed with no new events, emits nothing except the turn's terminal `completeOrchestration` and
+      produces the same orchestrator-visible values;
+    - the input prefix *I<sub>k</sub>* (the same history without the scheduled events of turn *k*, and without any
+      later turn), executed with no new events, emits exactly the turn's actions.
 
 ## Acceptance
 

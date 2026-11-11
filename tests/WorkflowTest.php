@@ -292,4 +292,100 @@ class WorkflowTest extends DaprTests
 
         self::assertSame('123456', $converted['timestamp']->format('u'));
     }
+
+    public function testChildWorkflowInstanceCreatedHistoryCarriesTheChildName(): void
+    {
+        $event = (new \Dapr\Workflow\Proto\HistoryEvent())
+            ->setEventId(3)
+            ->setChildWorkflowInstanceCreated(
+                (new \Dapr\Workflow\Proto\ChildWorkflowInstanceCreatedEvent())
+                    ->setInstanceId('child-1')
+                    ->setName('Fulfil'),
+            );
+
+        $converted = (new \Dapr\Mocks\TestableTaskHubGrpcWorker())->convertHistoryEventForTest($event);
+
+        $this->assertSame('childWorkflowInstanceCreated', $converted['type']);
+        $this->assertSame(3, $converted['taskId']);
+        $this->assertSame('child-1', $converted['instanceId']);
+        $this->assertSame('Fulfil', $converted['name']);
+    }
+
+    public function testReplayMismatchFailsTheOrchestrationWithTheMismatchErrorType(): void
+    {
+        $registry = new \Dapr\Workflow\Runtime\Registry();
+        $registry->addNamedOrchestrator('Checkout', static function (\Dapr\Workflow\Runtime\WorkflowContext $ctx) {
+            yield $ctx->callActivity('Charge');
+        });
+        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker();
+
+        // The history recorded a timer at sequence ID 1; the code now calls an activity first.
+        $worker->processWorkItemForTest($this->checkoutWorkItem(timerAtSequenceId: 1), $registry);
+
+        $complete = $this->singleFailedCompletion($worker);
+        $this->assertSame(
+            \Dapr\Workflow\Runtime\NonDeterministicWorkflowException::class,
+            $complete->getFailureDetails()->getErrorType(),
+        );
+        $this->assertStringContainsString('sequence ID 1', $complete->getFailureDetails()->getErrorMessage());
+    }
+
+    public function testReplayMismatchMidTurnDropsTheActionsAlreadyEmittedInThatTurn(): void
+    {
+        $registry = new \Dapr\Workflow\Runtime\Registry();
+        $registry->addNamedOrchestrator('Checkout', static function (\Dapr\Workflow\Runtime\WorkflowContext $ctx) {
+            $ctx->setCustomStatus('reserving');
+            $ctx->callActivity('Reserve');
+            // Sequence ID 2 is a timer in history: the mismatch is thrown after Reserve was queued.
+            yield $ctx->callActivity('Charge');
+        });
+        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker();
+
+        $worker->processWorkItemForTest($this->checkoutWorkItem(timerAtSequenceId: 2), $registry);
+
+        $complete = $this->singleFailedCompletion($worker);
+        $this->assertSame(
+            \Dapr\Workflow\Runtime\NonDeterministicWorkflowException::class,
+            $complete->getFailureDetails()->getErrorType(),
+        );
+        $this->assertNull($worker->getWorkflowResponses()[0]->getCustomStatus());
+    }
+
+    private function checkoutWorkItem(int $timerAtSequenceId): \Dapr\Workflow\Proto\WorkItem
+    {
+        $request = (new \Dapr\Workflow\Proto\WorkflowRequest())
+            ->setInstanceId('checkout-1')
+            ->setPastEvents([
+                (new \Dapr\Workflow\Proto\HistoryEvent())->setExecutionStarted(
+                    (new \Dapr\Workflow\Proto\ExecutionStartedEvent())->setName('Checkout'),
+                ),
+                (new \Dapr\Workflow\Proto\HistoryEvent())
+                    ->setEventId($timerAtSequenceId)
+                    ->setTimerCreated(new \Dapr\Workflow\Proto\TimerCreatedEvent()),
+            ]);
+
+        return (new \Dapr\Workflow\Proto\WorkItem())->setWorkflowRequest($request)->setCompletionToken('token');
+    }
+
+    /**
+     * Assert the worker sent exactly one response holding exactly one action, a FAILED completion.
+     */
+    private function singleFailedCompletion(
+        \Dapr\Mocks\TestableTaskHubGrpcWorker $worker,
+    ): \Dapr\Workflow\Proto\CompleteWorkflowAction {
+        $responses = $worker->getWorkflowResponses();
+        $this->assertCount(1, $responses);
+        $this->assertSame('token', $responses[0]->getCompletionToken());
+        $this->assertCount(1, $responses[0]->getActions());
+
+        $action = $responses[0]->getActions()[0];
+        $this->assertTrue($action->hasCompleteWorkflow());
+        $complete = $action->getCompleteWorkflow();
+        $this->assertSame(
+            \Dapr\Workflow\Proto\OrchestrationStatus::ORCHESTRATION_STATUS_FAILED,
+            $complete->getWorkflowStatus(),
+        );
+
+        return $complete;
+    }
 }

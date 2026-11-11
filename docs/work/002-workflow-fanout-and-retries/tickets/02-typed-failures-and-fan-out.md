@@ -35,7 +35,13 @@ Task handles memoise their outcome.
 - B4 event claiming:
   - two waits for one name in one composite;
   - a whenAny event loser leaves its event for a later `waitForExternalEvent`;
-  - an event that arrived before the composite was created.
+  - an event that arrived before the composite was created;
+  - an event that arrived in an earlier turn than a `waitForExternalEvent` with a timeout, followed by another
+    scheduled task. Known defect: the wait skips its timer only while the next sequence ID is unrecorded. On the next
+    replay that ID holds the follow-up task, the wait allocates a timer there, and ticket 01's detector fails the
+    orchestration with a false `NonDeterministicWorkflowException`. Before ticket 01 the same replay scheduled the
+    follow-up task a second time. The fix must make the skip decision replay-stable, for example by comparing the
+    turn of the event with the turn that resumed the orchestrator.
 - B2:
   - re-yielding a resolved task returns the memoised value or exception and consumes no second event;
   - `getResult()` before resolution throws `\LogicException`;

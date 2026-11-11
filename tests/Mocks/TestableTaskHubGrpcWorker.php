@@ -15,6 +15,9 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
     private int $helloFailCount = 0;
     private bool $shouldStopAfterHello = false;
 
+    /** @var list<\Dapr\Workflow\Proto\WorkflowResponse> Orchestrator responses that would go to the sidecar */
+    private array $workflowResponses = [];
+
     public function __construct(
         string $daprHost = 'localhost',
         string $daprPort = '50001',
@@ -42,6 +45,25 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
     public function convertHistoryEventForTest(\Dapr\Workflow\Proto\HistoryEvent $event): array
     {
         return $this->convertHistoryEvent($event);
+    }
+
+    public function processWorkItemForTest(\Dapr\Workflow\Proto\WorkItem $workItem, Registry $registry): void
+    {
+        $this->processWorkItem($workItem, $registry);
+    }
+
+    /**
+     * @return list<\Dapr\Workflow\Proto\WorkflowResponse>
+     */
+    public function getWorkflowResponses(): array
+    {
+        return $this->workflowResponses;
+    }
+
+    #[\Override]
+    protected function sendWorkflowResponse(\Dapr\Workflow\Proto\WorkflowResponse $response): void
+    {
+        $this->workflowResponses[] = $response;
     }
 
     #[\Override]

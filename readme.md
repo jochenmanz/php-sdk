@@ -110,6 +110,13 @@ including the `Subscription` positional constructor, stays source-compatible.
     topic name before.
   - `actors_config.reentrant_config` fails with a message that names `reentrancy`. A published config that still has
     `'reentrant_config' => null` keeps working.
+- Workflows: replay mismatch detection. The executor records the kind of every scheduled history event (activity,
+  child workflow or timer) and the activity or child-workflow name. When orchestrator code allocates a sequence ID
+  that history already holds as another kind or name, it throws
+  `Dapr\Workflow\Runtime\NonDeterministicWorkflowException` and the orchestration fails. In-flight instances whose
+  code changed incompatibly, such as a renamed activity or a timer added before an existing call, now fail instead
+  of continuing with wrong results. Finish or terminate such instances before deploying the change, or version the
+  workflow.
 
 # Creating a Dapr Client
 

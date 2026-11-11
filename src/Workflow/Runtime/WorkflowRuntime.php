@@ -104,7 +104,7 @@ class WorkflowRuntime
         if ($this->running) {
             throw new \RuntimeException('Runtime is already running.');
         }
-        if ($this->registry->isRunning()) {
+        if ($this->registry->isFrozen()) {
             throw new \RuntimeException('A runtime that has run cannot be restarted. Create a new WorkflowRuntime.');
         }
 

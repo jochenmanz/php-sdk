@@ -15,6 +15,11 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
     private int $helloCallCount = 0;
     private int $helloFailCount = 0;
     private bool $shouldStopAfterHello = false;
+    private int $releaseClientCallCount = 0;
+    private bool $stopCalled = false;
+
+    /** @var list<\Dapr\Workflow\Proto\WorkItem> Work items the next stream would deliver, in order */
+    private array $queuedWorkItems = [];
 
     /** @var list<\Dapr\Workflow\Proto\WorkflowResponse> Orchestrator responses that would go to the sidecar */
     private array $workflowResponses = [];
@@ -44,6 +49,16 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
     public function getHelloCallCount(): int
     {
         return $this->helloCallCount;
+    }
+
+    public function getReleaseClientCallCount(): int
+    {
+        return $this->releaseClientCallCount;
+    }
+
+    public function queueWorkItem(\Dapr\Workflow\Proto\WorkItem $workItem): void
+    {
+        $this->queuedWorkItems[] = $workItem;
     }
 
     public function convertHistoryEventForTest(\Dapr\Workflow\Proto\HistoryEvent $event): array
@@ -107,10 +122,34 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
     }
 
     #[\Override]
+    public function stop(): void
+    {
+        $this->stopCalled = true;
+        parent::stop();
+    }
+
+    #[\Override]
+    protected function releaseClient(): void
+    {
+        $this->releaseClientCallCount++;
+        parent::releaseClient();
+    }
+
+    /**
+     * Delivers the queued work items like the real stream does: the worker stops after the item that requested it.
+     */
+    #[\Override]
     protected function getWorkItems(Registry $registry): void
     {
         if ($this->shouldStopAfterHello) {
             $this->stop();
+        }
+
+        while ($this->queuedWorkItems !== []) {
+            $this->processWorkItem(array_shift($this->queuedWorkItems), $registry);
+            if ($this->stopCalled) {
+                return;
+            }
         }
     }
 }

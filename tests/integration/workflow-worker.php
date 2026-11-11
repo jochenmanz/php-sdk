@@ -90,4 +90,14 @@ $runtime->registerWorkflow(
     },
 );
 
+$runtime->registerActivity(
+    'IntegrationTaskExecutionId',
+    static fn(ActivityContext $context, mixed $input): string => $context->getTaskExecutionId(),
+);
+
+$runtime->registerWorkflow(
+    'IntegrationTaskExecutionId',
+    static fn(WorkflowContext $context): \Generator => yield $context->callActivity('IntegrationTaskExecutionId'),
+);
+
 $runtime->start();

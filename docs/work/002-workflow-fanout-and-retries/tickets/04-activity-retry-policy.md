@@ -23,6 +23,20 @@ exactly as B5 specifies. Every replay of every partial history allocates the sam
   an orchestrator does (for ticket 05's child workflows).
 - Without a policy, the emitted actions are unchanged.
 
+## Implementation warnings (from the ticket 03 review)
+
+- **Chain ID.** Every attempt and the `activityRetry` timer origin must use
+  `OrchestrationExecutor::taskExecutionId($firstAttemptTaskId)`, never the attempt's own sequence ID. The method
+  already prefers the value history recorded on the first attempt.
+- **In-flight cache.** dapr v1.19.1 keys its in-flight activity cache by activity actor ID plus `taskExecutionId`
+  (`pkg/actors/targets/workflow/activity/inflight/key.go`). The actor ID is built from the instance ID and the task
+  ID (`common.ActivityActorID`), so attempts that share the ID but have different task IDs should stay separate. I
+  have not confirmed that. The CI case must prove that each attempt really executes, not only that the final result
+  is right.
+- **Empty execution ID.** When `WorkflowRequest.executionId` is empty, the derivation falls back to the instance ID
+  and the sequence ID. Continue-as-new generations then get the same IDs for the same sequence IDs. dapr v1.19.1
+  normally sends one (`backend/executor.go` `executionID`), so do not rely on the fallback in tests.
+
 ## Acceptance
 
 - `RetryPolicy`:

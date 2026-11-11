@@ -12,6 +12,7 @@ use Dapr\Workflow\WorkflowStatus;
 use GuzzleHttp\Client;
 use PHPUnit\Framework\TestCase;
 
+// @mago-expect lint:too-many-methods — one test per workflow scenario run against daprd
 class WorkflowIntegrationTest extends TestCase
 {
     private mixed $workerProcess = null;
@@ -219,6 +220,25 @@ class WorkflowIntegrationTest extends TestCase
                 flags: JSON_THROW_ON_ERROR,
             );
             self::assertSame(['winner' => 'timer'], $output);
+        } finally {
+            $this->workflowHandler->purgeWorkflow($instanceId);
+        }
+    }
+
+    public function testActivityReceivesTheTaskExecutionIdFromDaprd(): void
+    {
+        $instanceId = 'integration-' . bin2hex(random_bytes(8));
+
+        $this->workflowHandler->startWorkflow('IntegrationTaskExecutionId', instanceId: $instanceId);
+        try {
+            $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
+            $output = (string) ($completed->properties['dapr.workflow.output'] ?? '');
+            // A non-empty, UUID-shaped value proves that daprd stored the ID from ScheduleTaskAction
+            // and forwarded it in ActivityRequest. The output is the JSON encoding of the string.
+            self::assertMatchesRegularExpression(
+                '/^"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"$/',
+                $output,
+            );
         } finally {
             $this->workflowHandler->purgeWorkflow($instanceId);
         }

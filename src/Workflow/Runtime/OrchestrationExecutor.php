@@ -22,7 +22,7 @@ namespace Dapr\Workflow\Runtime;
 // @mago-expect lint:too-many-properties — stateful replay engine
 class OrchestrationExecutor
 {
-    /** @var array<int, array{kind: string, name: ?string, order: int}> What history recorded at each scheduled sequence ID, and its position */
+    /** @var array<int, array{kind: string, name: ?string, order: int, taskExecutionId: ?string}> What history recorded at each scheduled sequence ID, and its position */
     private array $scheduled = [];
 
     /** @var array<int, array{value: mixed, at: TaskResolution}> */
@@ -53,8 +53,13 @@ class OrchestrationExecutor
     private ?\DateTimeImmutable $currentDateTime = null;
     private ?\DateTimeImmutable $turnTime = null;
 
+    /**
+     * @param string $executionId `WorkflowRequest.executionId`. It changes on every continue-as-new
+     *                            generation, which keeps the generations' task execution IDs apart.
+     */
     public function __construct(
         private readonly string $instanceId,
+        private readonly string $executionId = '',
     ) {}
 
     /**
@@ -415,6 +420,7 @@ class OrchestrationExecutor
     /**
      * Remember what history recorded at a sequence ID, and where. Timers of every origin are one
      * kind and carry no name; an activity or child workflow without a name matches on kind only.
+     * An activity also keeps the task execution ID the sidecar recorded for it, if any.
      */
     private function recordScheduled(array $event, string $kind, TaskResolution $at): void
     {
@@ -422,7 +428,19 @@ class OrchestrationExecutor
             'kind' => $kind,
             'name' => $kind === 'timer' ? null : ((string) ($event['name'] ?? '') ?: null),
             'order' => $at->order,
+            'taskExecutionId' => $kind === 'activity' ? self::recordedTaskExecutionId($event) : null,
         ];
+    }
+
+    /**
+     * The task execution ID a `taskScheduled` event carries, or null when it carries none. Only an
+     * empty string counts as none; every other value, "0" included, is preserved.
+     */
+    private static function recordedTaskExecutionId(array $event): ?string
+    {
+        $recorded = (string) ($event['taskExecutionId'] ?? '');
+
+        return $recorded === '' ? null : $recorded;
     }
 
     /**
@@ -462,10 +480,47 @@ class OrchestrationExecutor
                 'taskId' => $taskId,
                 'name' => $name,
                 'input' => $input,
+                'taskExecutionId' => $this->taskExecutionId($taskId),
             ];
         }
 
         return new Task(taskId: $taskId, type: 'activity', name: $name);
+    }
+
+    /**
+     * The task execution ID of the activity call whose first attempt has this sequence ID.
+     *
+     * The ID belongs to the logical call, so every attempt of a retrying call must pass the first
+     * attempt's sequence ID here, never its own. The value the sidecar recorded on that attempt's
+     * `taskScheduled` event wins (durabletask-go refreshes it from history the same way, which
+     * keeps reruns and old histories consistent). Otherwise the ID is derived from the instance
+     * ID, the execution ID and the sequence ID alone, so every replay computes the same value and
+     * continue-as-new generations, which restart the sequence IDs, get different ones. Nothing
+     * random or time-based goes into it.
+     *
+     * @internal Called by the retry chain; orchestrator code cannot reach it.
+     */
+    public function taskExecutionId(int $firstAttemptTaskId): string
+    {
+        $recorded = $this->scheduled[$firstAttemptTaskId]['taskExecutionId'] ?? null;
+        if ($recorded !== null) {
+            return $recorded;
+        }
+
+        $bytes = substr(
+            hash(
+                'sha256',
+                implode("\0", ['task-execution-id', $this->instanceId, $this->executionId, $firstAttemptTaskId]),
+                binary: true,
+            ),
+            0,
+            16,
+        );
+        // UUIDv8 (RFC 9562): custom data with the version and variant bits set.
+        $bytes[6] = chr((ord($bytes[6]) & 0x0F) | 0x80);
+        $bytes[8] = chr((ord($bytes[8]) & 0x3F) | 0x80);
+
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
     }
 
     public function scheduleChildWorkflow(

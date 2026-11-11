@@ -19,6 +19,7 @@ use Dapr\State\Internal\TransactionPhase;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 
+// @mago-expect lint:too-many-methods — the magic accessors, the lifecycle guards and commit share one phase
 abstract class TransactionalState
 {
     use StateHelpers;
@@ -103,7 +104,8 @@ abstract class TransactionalState
         $written = DeclaredProperties::written($this, $this->reflectionClass);
         if ($written !== []) {
             throw new TransactionNotBegun(
-                static::class . ' was written before begin(), which would never be persisted: ' . implode(', ', $written),
+                static::class . ' was written before begin(), which would never be persisted: '
+                    . implode(', ', $written),
             );
         }
     }

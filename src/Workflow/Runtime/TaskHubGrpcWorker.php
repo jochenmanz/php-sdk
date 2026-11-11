@@ -24,15 +24,10 @@ use Psr\Log\NullLogger;
 // @mago-expect lint:too-many-methods — one method per protocol operation and processing phase
 class TaskHubGrpcWorker
 {
-    private const int MAX_CONCURRENT_WORK_ITEMS = 10;
-    private const int MAX_QUEUE_SIZE = 100;
     private const int RETRY_BASE_DELAY_MS = 1000;
     private const int RETRY_MAX_DELAY_MS = 30_000;
 
     private bool $stopWorker = false;
-    private int $concurrentWorkItems = 0;
-    /** @var array<Proto\WorkItem> */
-    private array $workQueue = [];
 
     protected mixed $channel = null;
     protected ?Proto\TaskHubSidecarServiceClient $client = null;
@@ -57,30 +52,34 @@ class TaskHubGrpcWorker
             'port' => $this->daprPort,
         ]);
 
-        $this->initializeClient();
-        $registry->markRunning();
+        try {
+            $this->initializeClient();
+            $registry->markRunning();
 
-        $retryCount = 0;
+            $retryCount = 0;
 
-        while (!$this->stopWorker) {
-            try {
-                $this->hello();
-                $this->getWorkItems($registry);
-                $retryCount = 0;
-            } catch (\Throwable $e) {
-                $this->logger->error('Worker error', [
-                    'error' => $e->getMessage(),
-                    'retryCount' => $retryCount,
-                ]);
+            while (!$this->stopWorker) {
+                try {
+                    $this->hello();
+                    $this->getWorkItems($registry);
+                    $retryCount = 0;
+                } catch (\Throwable $e) {
+                    $this->logger->error('Worker error', [
+                        'error' => $e->getMessage(),
+                        'retryCount' => $retryCount,
+                    ]);
 
-                $retryCount++;
+                    $retryCount++;
 
-                if ($retryCount >= 5) {
-                    throw $e;
+                    if ($retryCount >= 5) {
+                        throw $e;
+                    }
+
+                    usleep(max(0, $this->retryDelayMs($retryCount)) * 1000);
                 }
-
-                usleep(max(0, $this->retryDelayMs($retryCount)) * 1000);
             }
+        } finally {
+            $this->releaseClient();
         }
 
         $this->logger->info('Worker stopped');
@@ -142,25 +141,23 @@ class TaskHubGrpcWorker
     }
 
     /**
-     * Stop the worker gracefully.
+     * Ask the worker to stop. Work is processed on the caller's stack, so this may run from inside a work item
+     * (or a signal handler): it only raises a flag. The loop in `start()` ends after the current item and then
+     * closes the channel, so the item in flight can still report its result.
      */
     public function stop(): void
     {
         $this->logger->info('Stopping worker...');
         $this->stopWorker = true;
+    }
 
-        $timeout = 30;
-        $start = time();
-
-        while ($this->concurrentWorkItems > 0 && (time() - $start) < $timeout) {
-            usleep(100_000);
-        }
-
+    protected function releaseClient(): void
+    {
         if ($this->channel instanceof \Grpc\Channel) {
             $this->channel->close();
-            $this->channel = null;
         }
 
+        $this->channel = null;
         $this->client = null;
     }
 
@@ -224,11 +221,13 @@ class TaskHubGrpcWorker
         $stream = $this->client()->GetWorkItems($request);
 
         foreach ($this->workItems($stream) as $workItem) {
+            $this->processWorkItem($workItem, $registry);
+
+            // A cancelled stream reports a non-OK status, which is the expected end of a requested stop.
             if ($this->stopWorker) {
                 $stream->cancel();
-                break;
+                return;
             }
-            $this->processWorkItem($workItem, $registry);
         }
 
         $this->assertOk($stream->getStatus(), 'GetWorkItems');
@@ -266,46 +265,21 @@ class TaskHubGrpcWorker
             return;
         }
 
-        if ($this->concurrentWorkItems >= self::MAX_CONCURRENT_WORK_ITEMS) {
-            if (count($this->workQueue) >= self::MAX_QUEUE_SIZE) {
-                $this->logger->warning('Work queue is full, dropping work item');
-                return;
-            }
-
-            $this->workQueue[] = $workItem;
+        $workflowRequest = $workItem->getWorkflowRequest();
+        if ($workflowRequest !== null) {
+            $this->executeOrchestrator($workflowRequest, $workItem->getCompletionToken(), $registry);
             return;
         }
 
-        $this->concurrentWorkItems++;
-
-        try {
-            $workflowRequest = $workItem->getWorkflowRequest();
-            if ($workflowRequest !== null) {
-                $this->executeOrchestrator($workflowRequest, $workItem->getCompletionToken(), $registry);
-                return;
-            }
-
-            $activityRequest = $workItem->getActivityRequest();
-            if ($activityRequest !== null) {
-                $this->executeActivity($activityRequest, $workItem->getCompletionToken(), $registry);
-                return;
-            }
-
-            $this->logger->debug('Ignoring unsupported work item', [
-                'type' => $workItem->getRequest(),
-            ]);
-        } finally {
-            $this->concurrentWorkItems--;
-            $this->drainQueue($registry);
+        $activityRequest = $workItem->getActivityRequest();
+        if ($activityRequest !== null) {
+            $this->executeActivity($activityRequest, $workItem->getCompletionToken(), $registry);
+            return;
         }
-    }
 
-    private function drainQueue(Registry $registry): void
-    {
-        while ($this->concurrentWorkItems < self::MAX_CONCURRENT_WORK_ITEMS && $this->workQueue !== []) {
-            $workItem = array_shift($this->workQueue);
-            $this->processWorkItem($workItem, $registry);
-        }
+        $this->logger->debug('Ignoring unsupported work item', [
+            'type' => $workItem->getRequest(),
+        ]);
     }
 
     private function executeOrchestrator(

@@ -263,6 +263,46 @@ class WorkflowTest extends DaprTests
         $worker->start($registry);
     }
 
+    public function testWorkerReleasesItsClientOnceWhenStartFails()
+    {
+        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker();
+        $worker->setHelloFailCount(5);
+
+        try {
+            $worker->start(new \Dapr\Workflow\Runtime\Registry());
+            $this->fail('start() must give up after repeated failures.');
+        } catch (\RuntimeException) {
+            $this->assertSame(1, $worker->getReleaseClientCallCount());
+        }
+    }
+
+    public function testStopRequestedByAnActivityLetsItReportThenEndsStartWithoutWaiting()
+    {
+        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker();
+        $registry = new \Dapr\Workflow\Runtime\Registry();
+        $releasedWhenActivityFinished = null;
+        $registry->addNamedActivity('Stop', static function () use ($worker, &$releasedWhenActivityFinished): string {
+            $worker->stop();
+            $releasedWhenActivityFinished = $worker->getReleaseClientCallCount();
+
+            return 'done';
+        });
+        $worker->queueWorkItem(
+            (new \Dapr\Workflow\Proto\WorkItem())
+                ->setActivityRequest((new \Dapr\Workflow\Proto\ActivityRequest())->setName('Stop')->setTaskId(1))
+                ->setCompletionToken('token'),
+        );
+
+        $startedAt = microtime(true);
+        $worker->start($registry);
+
+        $this->assertLessThan(5.0, microtime(true) - $startedAt, 'stop() must not wait for the item that called it.');
+        $this->assertSame(0, $releasedWhenActivityFinished, 'The client must outlive the item that requested the stop.');
+        $this->assertSame('"done"', $worker->getActivityResponses()[0]->getResult()->getValue());
+        $this->assertSame(1, $worker->getReleaseClientCallCount());
+        $this->assertSame(1, $worker->getHelloCallCount());
+    }
+
     public function testExecutionStartedHistoryPreservesScheduledStartTimestamp(): void
     {
         $scheduledStart = new \DateTimeImmutable('2025-06-15T14:30:00+00:00');

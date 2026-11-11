@@ -367,6 +367,27 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $this->assertCount(1, $worker->getActivityResponses());
     }
 
+    public function testStopRequestedByAWorkItemCancelsTheStreamWithoutTakingTheNextItem(): void
+    {
+        $registry = new Registry();
+        $worker = new StreamingTestWorker();
+        $registry->addNamedActivity('Stop', static function () use ($worker): string {
+            $worker->stop();
+
+            return 'stopped';
+        });
+        $item = static fn(int $taskId): Proto\WorkItem => new Proto\WorkItem()
+            ->setActivityRequest(new Proto\ActivityRequest()->setName('Stop')->setTaskId($taskId))
+            ->setCompletionToken('token');
+        // 1 is gRPC's CANCELLED: a requested stop must not surface the cancelled stream as a failure.
+        $stream = $worker->useStream([$item(1), $item(2)], code: 1);
+
+        $worker->pull($registry);
+
+        $this->assertCount(1, $worker->getActivityResponses());
+        $this->assertTrue($stream->cancelled);
+    }
+
     public function testStreamMessageThatIsNotAWorkItemSurfaces(): void
     {
         $worker = new StreamingTestWorker();
@@ -512,13 +533,16 @@ class StreamingTestWorker extends TaskHubGrpcWorker
     /**
      * @param mixed $messages What the stream's `responses()` returns
      */
-    public function useStream(mixed $messages, int $code, string $details = ''): void
+    public function useStream(mixed $messages, int $code, string $details = ''): CannedStream
     {
         if (!defined('Grpc\STATUS_OK')) {
             define('Grpc\STATUS_OK', 0);
         }
 
-        $this->client = new CannedSidecarClientFactory()->create(new CannedStream($messages, $code, $details));
+        $stream = new CannedStream($messages, $code, $details);
+        $this->client = new CannedSidecarClientFactory()->create($stream);
+
+        return $stream;
     }
 
     public function pull(Dapr\Workflow\Runtime\Registry $registry): void
@@ -563,6 +587,8 @@ class CannedSidecarClient extends Proto\TaskHubSidecarServiceClient
 
 class CannedStream extends Grpc\ServerStreamingCall
 {
+    public bool $cancelled = false;
+
     public function __construct(
         private readonly mixed $messages,
         private readonly int $code,
@@ -576,7 +602,10 @@ class CannedStream extends Grpc\ServerStreamingCall
     }
 
     #[\Override]
-    public function cancel(): void {}
+    public function cancel(): void
+    {
+        $this->cancelled = true;
+    }
 
     #[\Override]
     public function getStatus()

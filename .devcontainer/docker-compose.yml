@@ -23,6 +23,9 @@ services:
     image: caddy:2-alpine
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # network_mode shares only the network namespace. Caddy's try_files and php_fastcgi resolve the script
+      # against its own filesystem before handing SCRIPT_FILENAME to PHP-FPM, so it needs the same /workspace.
+      - ..:/workspace:ro
     network_mode: service:app
     depends_on:
       - app

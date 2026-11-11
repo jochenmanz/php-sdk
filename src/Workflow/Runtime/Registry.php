@@ -25,7 +25,7 @@ class Registry
      */
     public function addOrchestrator(callable $fn): void
     {
-        $this->assertNotRunning();
+        $this->assertNotFrozen();
         $name = $this->getFunctionName($fn, 'addNamedOrchestrator');
         $this->addNamedOrchestrator($name, $fn);
     }
@@ -35,7 +35,7 @@ class Registry
      */
     public function addNamedOrchestrator(string $name, callable $fn): void
     {
-        $this->assertNotRunning();
+        $this->assertNotFrozen();
 
         if (array_key_exists($name, $this->orchestrators)) {
             throw new \RuntimeException("Orchestrator '{$name}' is already registered.");
@@ -51,7 +51,7 @@ class Registry
      */
     public function addActivity(callable $fn): void
     {
-        $this->assertNotRunning();
+        $this->assertNotFrozen();
         $name = $this->getFunctionName($fn, 'addNamedActivity');
         $this->addNamedActivity($name, $fn);
     }
@@ -61,7 +61,7 @@ class Registry
      */
     public function addNamedActivity(string $name, callable $fn): void
     {
-        $this->assertNotRunning();
+        $this->assertNotFrozen();
 
         if (array_key_exists($name, $this->activities)) {
             throw new \RuntimeException("Activity '{$name}' is already registered.");
@@ -160,10 +160,12 @@ class Registry
         return $this->isFrozen();
     }
 
-    private function assertNotRunning(): void
+    private function assertNotFrozen(): void
     {
         if ($this->frozen) {
-            throw new \RuntimeException('Cannot register workflows or activities while the worker is running.');
+            throw new \RuntimeException(
+                'Cannot register workflows or activities once the worker has started running: the registry is frozen.',
+            );
         }
     }
 

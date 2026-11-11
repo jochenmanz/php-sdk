@@ -24,6 +24,7 @@ final class LifecycleState extends ActorState
 final class LifecycleActor extends Actor
 {
     public static bool $writeOnDeactivation = false;
+    public static bool $throwOnDeactivation = false;
     public static int $activations = 0;
 
     public function __construct(
@@ -48,6 +49,9 @@ final class LifecycleActor extends Actor
     #[\Override]
     public function onDeactivation(): void
     {
+        if (self::$throwOnDeactivation) {
+            throw new RuntimeException('onDeactivation failed');
+        }
         if (self::$writeOnDeactivation) {
             $this->state->value = 'goodbye';
         }
@@ -56,6 +60,11 @@ final class LifecycleActor extends Actor
     public function put(string $value): void
     {
         $this->state->value = $value;
+    }
+
+    public function fail(): void
+    {
+        throw new RuntimeException('the call failed');
     }
 }
 
@@ -72,6 +81,7 @@ class ActorLifecycleTest extends DaprTests
     {
         parent::setUp();
         LifecycleActor::$writeOnDeactivation = false;
+        LifecycleActor::$throwOnDeactivation = false;
         LifecycleActor::$activations = 0;
     }
 
@@ -145,6 +155,63 @@ class ActorLifecycleTest extends DaprTests
         }
 
         self::assertSame([], $this->cacheFiles($reference));
+    }
+
+    public function testOuterTurnThatSurvivesAFailedNestedTurnCommitsWhatItWritesAfterwards(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        [$runtime, $reference] = $this->runtimeWith(stack: $stack);
+
+        $runtime->resolveActor($reference, static function ($outer) use ($runtime, $reference): void {
+            $runtime->doMethod($outer, 'put', 'before');
+            try {
+                $runtime->resolveActor($reference, fn($inner) => $runtime->doMethod($inner, 'fail', null));
+            } catch (RuntimeException) {
+            }
+            $runtime->doMethod($outer, 'put', 'after');
+        });
+
+        // The failed nested turn rolled back the whole activation, "before" included. What the outer turn writes
+        // after that is its own to keep, and it must reach the sidecar instead of being dropped with the turn.
+        $this->assertRequestBody(
+            '[{"operation":"upsert","request":{"key":"value","value":"after"}}]',
+            $this->getLastRequest($stack),
+        );
+    }
+
+    public function testThrowingOnDeactivationInsideATurnStillClearsTheCache(): void
+    {
+        [$runtime, $reference] = $this->runtimeWith([new Response(204)]);
+        $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
+        LifecycleActor::$throwOnDeactivation = true;
+
+        try {
+            $runtime->resolveActor($reference, fn($actor) => $runtime->deactivateActor($actor));
+            self::fail('The hook failure must propagate');
+        } catch (RuntimeException $exception) {
+            self::assertSame('onDeactivation failed', $exception->getMessage());
+        }
+
+        self::assertSame([], $this->cacheFiles($reference));
+    }
+
+    public function testThrowingOnDeactivationOutsideATurnStillDropsTheActorAndClearsTheCache(): void
+    {
+        [$runtime, $reference] = $this->runtimeWith([new Response(204)]);
+        $actor = $runtime->resolveActor($reference, fn($actor) => $actor);
+        $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
+        LifecycleActor::$throwOnDeactivation = true;
+
+        try {
+            $runtime->deactivateActor($actor);
+            self::fail('The hook failure must propagate');
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame([], $this->cacheFiles($reference));
+        LifecycleActor::$throwOnDeactivation = false;
+        $runtime->resolveActor($reference, fn($actor) => $actor);
+        self::assertSame(2, LifecycleActor::$activations, 'the next turn activates a fresh instance');
     }
 
     public function testNestedTurnCommitsOnceAtTheOutermostTurn(): void

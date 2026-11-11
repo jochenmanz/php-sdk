@@ -60,20 +60,38 @@ class ActorRuntime
         try {
             // @mago-expect analysis:mixed-assignment — callbacks may return any value, which resolveActor returns unchanged.
             $result = $loan($activation->actor);
-            if ($activation->leaveTurn()) {
-                $this->stateManager->commit($activation->states);
-                $this->endOutermostTurn($activationKey, $activation);
-            }
         } catch (\Throwable $exception) {
-            foreach ($activation->states as $state) {
-                $state->rollBack();
-            }
-            // A deactivation that was requested still happens when its turn fails; the instance is discarded either way.
-            $this->forget($activationKey, $activation->cacheOwner);
+            // The turn ends even though it failed: an enclosing turn that survives this failure is the outermost again.
+            $activation->leaveTurn();
+            $this->abandon($activationKey, $activation);
             throw $exception;
         }
 
+        if ($activation->leaveTurn()) {
+            try {
+                $this->stateManager->commit($activation->states);
+                $this->endOutermostTurn($activationKey, $activation);
+            } catch (\Throwable $exception) {
+                $this->abandon($activationKey, $activation);
+                throw $exception;
+            }
+        }
+
         return $result;
+    }
+
+    /**
+     * A failed turn discards the activation: every state rolls back, the instance is dropped, and a deactivation that
+     * was requested still happens. States are shared by all turns on the activation, so a failed nested turn also rolls
+     * back what its enclosing turn wrote before it. If the enclosing turn catches the failure and carries on, it
+     * commits only what it writes afterwards.
+     */
+    private function abandon(string $activationKey, ActorActivation $activation): void
+    {
+        foreach ($activation->states as $state) {
+            $state->rollBack();
+        }
+        $this->forget($activationKey, $activation->cacheOwner);
     }
 
     private function endOutermostTurn(string $activationKey, ActorActivation $activation): void
@@ -144,6 +162,9 @@ class ActorRuntime
      * Called from inside a turn (the deactivate callback is one), the cache is cleared after that turn committed, so
      * the writes of `onDeactivation()` are saved and no flush can bring the cache files back. Called outside a turn,
      * the actor is dropped and its cache cleared at once.
+     *
+     * An `onDeactivation()` that throws does not keep the actor or its cache alive: the deactivation was already
+     * requested, so the failed turn still clears the cache, and outside a turn the actor is dropped all the same.
      */
     public function deactivateActor(IActor $actor, ?string $actorType = null): void
     {
@@ -152,16 +173,19 @@ class ActorRuntime
             new ActorReference((string) $actor->getId(), $actorType ?? $reference->getActorType()),
         );
 
-        $actor->onDeactivation();
-
         $activation = $this->activeActors[$activationKey] ?? null;
         if ($activation !== null && $activation->phase !== ActivationPhase::Idle) {
             $activation->requestDeactivation($reference);
+            $actor->onDeactivation();
 
             return;
         }
 
-        $this->forget($activationKey, $reference);
+        try {
+            $actor->onDeactivation();
+        } finally {
+            $this->forget($activationKey, $reference);
+        }
     }
 
     private function activationKey(ActorReference $reference): string

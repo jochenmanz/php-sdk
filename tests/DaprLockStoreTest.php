@@ -169,10 +169,10 @@ class DaprLockStoreTest extends TestCase
         $lockHandler->method('tryLock')->willReturn(true);
         $store = new DaprLockStore($lockHandler);
         $key = new Key('test-resource');
-        $key->reduceLifetime(0.01);
         $store->save($key);
+        self::assertTrue($store->exists($key));
 
-        usleep(20_000);
+        $key->reduceLifetime(-1);
 
         self::assertFalse($store->exists($key));
     }

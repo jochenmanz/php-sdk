@@ -51,3 +51,11 @@ examples until ticket 05.
 
 Both hosts run on the library handler, the local suite is green, and the new integration tests exist and are wired
 into `/do_tests`. The CI run is the coordinator's follow-up.
+
+## Notes
+
+- The integration readiness probe asks the fixture, which calls the sidecar's `/v1.0/healthz` with a short timeout.
+  Per the dapr `release-1.19` source, that endpoint answers `204` only once placement and the scheduler watch are
+  ready, and the Jobs API waits up to 30 seconds for scheduler clients. Sources are listed in the spec's Sources.
+- This ticket changed `RouteTemplate`: literal segments match percent-decoded. The break is listed in spec B11 and
+  carried into the readme Upgrading section by ticket 05.

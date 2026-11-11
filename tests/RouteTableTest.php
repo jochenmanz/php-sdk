@@ -53,6 +53,31 @@ class RouteTableTest extends TestCase
         self::assertNull($table->match('GET', '/Healthz'));
     }
 
+    public function testLiteralSegmentsMatchWhetherOrNotThePathIsPercentEncoded(): void
+    {
+        $table = new RouteTable();
+        $table->add(new CallbackRoute(['POST'], '/dapr/pubsub/pubsub/test%3Aencoded'), self::target());
+        $table->add(new CallbackRoute(['POST'], '/dapr/pubsub/pubsub/plain:colon'), self::target());
+
+        self::assertNotNull($table->match('POST', '/dapr/pubsub/pubsub/test%3Aencoded'));
+        self::assertNotNull($table->match('POST', '/dapr/pubsub/pubsub/test%3aencoded'));
+        self::assertNotNull($table->match('POST', '/dapr/pubsub/pubsub/test:encoded'));
+        self::assertNotNull($table->match('POST', '/dapr/pubsub/pubsub/plain%3Acolon'));
+        self::assertSame(['POST'], $table->allowedMethods('/dapr/pubsub/pubsub/test:encoded'));
+        self::assertNull($table->match('POST', '/dapr/pubsub/pubsub/test%253Aencoded'));
+        self::assertNull($table->match('POST', '/dapr/pubsub/pubsub/test:encoded/'));
+    }
+
+    public function testEncodedAndDecodedSpellingsOfOneLiteralPathCollide(): void
+    {
+        $table = new RouteTable();
+        $table->add(new CallbackRoute(['POST'], '/topics/a%3Ab'), self::target());
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $table->add(new CallbackRoute(['POST'], '/topics/a:b'), self::target());
+    }
+
     public function testMethodMismatchDoesNotMatchButReportsTheAllowedMethods(): void
     {
         $table = new RouteTable();

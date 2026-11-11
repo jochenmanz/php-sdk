@@ -78,7 +78,7 @@ class TaskHubGrpcWorker
         $this->phase = WorkerPhase::Running;
         try {
             $this->initializeClient();
-            $registry->markRunning();
+            $registry->freeze();
             $this->serve($registry);
         } finally {
             $this->releaseClient();

@@ -131,7 +131,7 @@ class WorkerLifecycleTest extends TestCase
 
         self::assertSame(0, $worker->connects);
         self::assertSame(0, $worker->streams);
-        self::assertFalse($registry->isRunning());
+        self::assertFalse($registry->isFrozen());
     }
 
     public function testThePendingStopCancelsOnlyOneStart(): void
@@ -197,7 +197,7 @@ class WorkerLifecycleTest extends TestCase
         $second->start();
 
         self::assertSame(2, $worker->streams);
-        self::assertTrue($second->getRegistry()->isRunning());
+        self::assertTrue($second->getRegistry()->isFrozen());
     }
 
     public function testBackoffCountsFailuresUntilTheLimit(): void

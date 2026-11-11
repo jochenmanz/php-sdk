@@ -213,6 +213,50 @@ including the `Subscription` positional constructor, stays source-compatible.
     default middleware stack; `DaprAppBuilder`, the Laravel provider, the Symfony bundle and `examples/config.php` use
     them. `examples/config.php` no longer defines `dapr.http.middleware.request` and `dapr.http.middleware.response`.
     The Symfony bundle used to build `http://localhost:` with no port when `DAPR_HTTP_PORT` was unset; it now uses `3500`.
+- Lifecycles that were implicit are explicit states (state fixes):
+  - `TransactionalState::begin()` on a state that is already open or committed reloads every key and starts a new
+    transaction. It used to record a delete for every loaded key, so an empty `commit()` after a second `begin()` wiped
+    the data. Operations still pending at that second `begin()` are discarded with a warning. `begin()` throws
+    `Dapr\exceptions\TransactionNotBegun` when a property was assigned before the first `begin()`: such a write is plain
+    memory and was never persisted. `StateAlreadyCommitted` extends the new `Dapr\exceptions\IllegalStateTransition`
+    (a `LogicException`, so it is still an `Exception`).
+  - `DaprLockStore::exists()` returns whether the Key holds the lock (and has not expired) instead of throwing.
+    Releasing through Symfony's `Lock` unlocked and then threw `LockAcquiringException` before; so did its destructor.
+  - `TaskHubGrpcWorker` gives up after five connection failures in a row, but a connection that stayed up for 60 seconds
+    (`stableConnectionMs()`) before it failed starts a new count. The count used to reset only when a stream ended
+    cleanly, so a worker died at its fifth dropped stream however long it served in between.
+  - A `TaskHubGrpcWorker` can serve again after `start()` returns; the stop flag used to stay set for good, so a worker
+    handed to a second `WorkflowRuntime` served nothing and still used that runtime up. `start()` on a worker that is
+    already serving throws `IllegalStateTransition`. `stop()` on an idle worker cancels the next `start()` once, without
+    connecting or closing the registry; it used to make `start()` return at once after closing the registry. The new
+    protected seams `isStopRequested()`, `monotonicMs()` and `stableConnectionMs()` can collide with a method of the same
+    name in a subclass. `WorkflowRuntime` still serves once.
+  - Deactivating an actor no longer brings its file cache back. The deactivate callback is a turn, and the turn's commit
+    flushed the in-memory cache over the directory `deactivateActor()` had just deleted, so the next activation could
+    read state another host had since changed. The cache is now cleared after the turn committed. `onDeactivation()`
+    runs before the clearing instead of after it, and its writes are still committed. A turn that fails after
+    requesting the deactivation still clears the cache. Turns on one activation can nest (a reentrant call); only the
+    outermost commits.
+  - A `Task` keeps the first outcome it was resolved with. `complete()` and `fail()` on a resolved task throw
+    `IllegalStateTransition`; a failed task used to accept a later `complete()` and silently lose the value. A
+    `RetryingTask` also refuses moves it cannot make: a timer while it is resolved, a resolution while its retry timer
+    runs. The executor never made these moves, so only code that drives the handles by hand is affected.
+  - A task's kind is `Dapr\Workflow\Runtime\TaskKind` (`$task->kind`); `$task->type` stays the same string, so code
+    that reads it is unaffected. `new Task()` takes either, and a string that names no kind throws `\ValueError`.
+    `waitForExternalEvent()` returns an `EventWaitTask`, a `Task`, whose `timeoutTaskId` is null for a wait without a
+    timeout. A `RetryingTask` of any kind but an activity or child workflow throws `\InvalidArgumentException`.
+  - An orchestration is `Active`, `Suspended` or `Terminated` (`ReplayState::$phase`), never two of those. A termination
+    that arrives while suspended used to leave both flags set. Termination ends the orchestration: a later suspend or
+    resume is ignored and events buffered during the suspension are dropped. `execute()` returns the same actions for
+    every history as before.
+  - `StateManager::saveObject()` fails with `Dapr\exceptions\StaleObjectEtags` (a `SaveStateFailure`) before any request
+    when an object is saved a second time with first-write consistency without being loaded again: the first save spent
+    the ETags it loaded and Dapr returns no new ones, so the store used to reject the second save as a concurrent
+    modification. Load the object again to save it again. Last-write saves, and a failed save, are unchanged.
+  - `ActorState::init()` throws `IllegalStateTransition` when a property was assigned before it (that write is plain
+    memory and `init()` used to discard it silently) or when the state is already initialized (a second `init()` recorded
+    a delete for every key). Reading or writing an undeclared key, or saving, before `init()` throws the same
+    exception instead of a PHP `Error`.
 
 # Creating a Dapr Client
 

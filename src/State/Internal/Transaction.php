@@ -9,8 +9,6 @@ use InvalidArgumentException;
 
 class Transaction
 {
-    private bool $is_closed = false;
-
     /**
      * @var array<string, array{
      *     order: int,
@@ -48,16 +46,6 @@ class Transaction
         }
 
         return $merged;
-    }
-
-    public function close(): void
-    {
-        $this->is_closed = true;
-    }
-
-    public function isClosed(): bool
-    {
-        return $this->is_closed;
     }
 
     /**

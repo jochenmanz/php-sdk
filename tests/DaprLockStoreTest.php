@@ -9,6 +9,7 @@ use Symfony\Component\Lock\Exception\LockAcquiringException;
 use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\Key;
+use Symfony\Component\Lock\LockFactory;
 
 class DaprLockStoreTest extends TestCase
 {
@@ -147,12 +148,67 @@ class DaprLockStoreTest extends TestCase
         $this->assertTrue(true);
     }
 
-    public function testExistsThrows(): void
+    public function testExistsReflectsLocalOwnership(): void
     {
         $lockHandler = $this->createMock(LockHandler::class);
+        $lockHandler->method('tryLock')->willReturn(true);
+        $lockHandler->method('unlock')->willReturn('SUCCESS');
         $store = new DaprLockStore($lockHandler);
+        $key = new Key('test-resource');
 
-        $this->expectException(LockAcquiringException::class);
-        $store->exists(new Key('test-resource'));
+        self::assertFalse($store->exists($key), 'a key that never acquired owns nothing');
+        $store->save($key);
+        self::assertTrue($store->exists($key));
+        $store->delete($key);
+        self::assertFalse($store->exists($key), 'a released key owns nothing');
+    }
+
+    public function testExistsIsFalseOnceTheKeyLifetimeRanOut(): void
+    {
+        $lockHandler = $this->createMock(LockHandler::class);
+        $lockHandler->method('tryLock')->willReturn(true);
+        $store = new DaprLockStore($lockHandler);
+        $key = new Key('test-resource');
+        $key->reduceLifetime(0.01);
+        $store->save($key);
+
+        usleep(20_000);
+
+        self::assertFalse($store->exists($key));
+    }
+
+    public function testReleaseThroughSymfonyLockSucceeds(): void
+    {
+        $lockHandler = $this->createMock(LockHandler::class);
+        $lockHandler->method('tryLock')->willReturn(true);
+        $lockHandler->expects($this->once())->method('unlock')->willReturn('SUCCESS');
+        $lock = new LockFactory(new DaprLockStore($lockHandler))->createLock('test-resource', autoRelease: false);
+
+        self::assertTrue($lock->acquire());
+        $lock->release();
+
+        self::assertFalse($lock->isAcquired());
+    }
+
+    public function testFailedReacquireKeepsOwnershipBecauseTheOwnerMayStillHoldTheLock(): void
+    {
+        $answers = [true, false];
+        $lockHandler = $this->createMock(LockHandler::class);
+        $lockHandler
+            ->method('tryLock')
+            ->willReturnCallback(static function () use (&$answers): bool {
+                return array_shift($answers);
+            });
+        $store = new DaprLockStore($lockHandler);
+        $key = new Key('test-resource');
+        $store->save($key);
+
+        try {
+            $store->save($key);
+            self::fail('The second save must conflict');
+        } catch (LockConflictedException) {
+        }
+
+        self::assertTrue($store->exists($key));
     }
 }

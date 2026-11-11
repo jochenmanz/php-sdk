@@ -13,6 +13,7 @@ use Dapr\State\StateItem;
 use Dapr\State\StateManager;
 use Dapr\exceptions\DeleteStateFailure;
 use Dapr\exceptions\SaveStateFailure;
+use Dapr\exceptions\StaleObjectEtags;
 use DI\DependencyException;
 use DI\NotFoundException;
 use Fixtures\TestState;
@@ -697,6 +698,89 @@ class StateTest extends DaprTests
         ]);
 
         $this->assertJsonStringEqualsJsonString($expected, $encoded);
+    }
+
+    public function testSecondFirstWriteSaveFailsFastWithoutARequest(): void
+    {
+        $stack = $this->loadedObjectStack([new Response(204)]);
+        [$manager, $state] = $this->loadedObject($stack);
+        $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
+
+        try {
+            $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
+            self::fail('The ETags were spent by the first save');
+        } catch (StaleObjectEtags $stale) {
+            self::assertInstanceOf(SaveStateFailure::class, $stale, 'existing catch blocks still match');
+            self::assertStringContainsString('loadObject()', $stale->getMessage());
+        }
+
+        self::assertCount(2, $stack->history, 'one load and one save: the second save never reached the sidecar');
+    }
+
+    public function testSecondLastWriteSaveBehavesAsBefore(): void
+    {
+        $stack = $this->loadedObjectStack([new Response(204), new Response(204)]);
+        [$manager, $state] = $this->loadedObject($stack);
+
+        $manager->saveObject($state, consistency: Consistency::StrongLastWrite);
+        $manager->saveObject($state, consistency: Consistency::StrongLastWrite);
+
+        self::assertCount(3, $stack->history);
+        $saved = json_decode((string) $stack->history[2]['request']->getBody(), true);
+        self::assertSame('24', $saved[0]['etag'], 'last-write still sends the ETags it loaded');
+    }
+
+    public function testReloadAfterSaveRearmsTheEtags(): void
+    {
+        $stack = $this->loadedObjectStack([new Response(204), $this->loadResponse('25'), new Response(204)]);
+        [$manager, $state] = $this->loadedObject($stack);
+        $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
+
+        $manager->loadObject($state);
+        $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
+
+        $saved = json_decode((string) $stack->history[3]['request']->getBody(), true);
+        self::assertSame('25', $saved[0]['etag']);
+    }
+
+    public function testFailedSaveKeepsTheEtagsUsable(): void
+    {
+        $stack = $this->loadedObjectStack([new Response(500), new Response(204)]);
+        [$manager, $state] = $this->loadedObject($stack);
+
+        try {
+            $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
+            self::fail('The sidecar rejected the save');
+        } catch (SaveStateFailure) {
+        }
+        $manager->saveObject($state, consistency: Consistency::StrongFirstWrite);
+
+        self::assertCount(3, $stack->history, 'the retry reached the sidecar with the ETags still valid');
+    }
+
+    /**
+     * @param list<Response> $afterLoad
+     */
+    private function loadedObjectStack(array $afterLoad): \Dapr\Mocks\MockedHttpClientContainer
+    {
+        return $this->getHttpClientStack([$this->loadResponse('24'), ...$afterLoad]);
+    }
+
+    private function loadResponse(string $etag): Response
+    {
+        return new Response(200, body: json_encode([['key' => 'with_initial', 'data' => 'initial', 'etag' => $etag]]));
+    }
+
+    /**
+     * @return array{StateManager, TestState}
+     */
+    private function loadedObject(\Dapr\Mocks\MockedHttpClientContainer $stack): array
+    {
+        $manager = new StateManager($this->getNewStateHandler($stack->client));
+        $state = $this->resolve(TestState::class);
+        $manager->loadObject($state);
+
+        return [$manager, $state];
     }
 
     public function testStateQueryFilterSerialization(): void

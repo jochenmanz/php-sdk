@@ -16,7 +16,7 @@ class Registry
     /** @var array<string, callable> */
     private array $activities = [];
 
-    private bool $isRunning = false;
+    private bool $frozen = false;
 
     /**
      * Register a workflow orchestrator.
@@ -131,24 +131,38 @@ class Registry
     }
 
     /**
-     * Mark the registry as running (prevents further registration).
+     * Close the registry to further registration. A worker does this once it has connected, and the registry stays
+     * closed for good: it is the mark of a runtime that has run.
      */
-    public function markRunning(): void
+    public function freeze(): void
     {
-        $this->isRunning = true;
+        $this->frozen = true;
+    }
+
+    public function isFrozen(): bool
+    {
+        return $this->frozen;
     }
 
     /**
-     * Check if the registry is running.
+     * @deprecated Use freeze()
+     */
+    public function markRunning(): void
+    {
+        $this->freeze();
+    }
+
+    /**
+     * @deprecated Use isFrozen(). It never meant that a worker is serving right now, only that one connected once.
      */
     public function isRunning(): bool
     {
-        return $this->isRunning;
+        return $this->isFrozen();
     }
 
     private function assertNotRunning(): void
     {
-        if ($this->isRunning) {
+        if ($this->frozen) {
             throw new \RuntimeException('Cannot register workflows or activities while the worker is running.');
         }
     }

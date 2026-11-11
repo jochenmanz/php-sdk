@@ -15,6 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver;
 use Symfony\Component\HttpKernel\Controller\ContainerControllerResolver;
 use Symfony\Component\HttpKernel\EventListener\RouterListener;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\HttpKernel;
 use Symfony\Component\Routing\Matcher\UrlMatcher;
 use Symfony\Component\Routing\RequestContext;
@@ -218,6 +219,119 @@ class SymfonyBridgeTest extends TestCase
         self::assertSame('app actors', $this->send('GET', '/actors/Foo/x/y')->getContent());
         // A templated route of the application's own keeps Symfony's default placeholder, so it cannot swallow `1/items`.
         self::assertSame('app hook items', $this->send('POST', '/hooks/1/items')->getContent());
+    }
+
+    /**
+     * The default route of a subscription holds the `rawurlencode`d names, but Symfony matches the decoded path.
+     */
+    public function testTopicDeliveryWithASpaceAndAColonInTheNamesReachesTheHandlerService(): void
+    {
+        $this->http = $this->boot([
+            'subscriptions' => [
+                ['pubsub_name' => 'my bus', 'topic' => 'orders:eu', 'handler' => 'app.topic_handler'],
+            ],
+        ]);
+
+        $response = $this->send(
+            'POST',
+            '/dapr/pubsub/my%20bus/orders%3Aeu',
+            self::CLOUD_EVENT,
+            'application/cloudevents+json',
+        );
+
+        self::assertSame('{"status":"SUCCESS"}', $response->getContent());
+        $received = $this->container->get('test.topic')->received;
+        self::assertCount(1, $received);
+        self::assertSame(['my bus', 'orders:eu'], [$received[0]->pubsubName, $received[0]->topic]);
+    }
+
+    public function testACustomBindingRouteWithAnEncodedCharacterReachesTheHandlerService(): void
+    {
+        $this->http = $this->boot([
+            'bindings' => [['name' => 'ledger', 'handler' => 'app.binding_handler', 'route' => '/ledger%3Aentries']],
+        ]);
+
+        self::assertSame(200, $this->send('OPTIONS', '/ledger%3Aentries')->getStatusCode());
+        $this->send('POST', '/ledger%3Aentries', '{"tick":1}', 'application/json');
+
+        $received = $this->container->get('test.binding')->received;
+        self::assertCount(1, $received);
+        self::assertSame('{"tick":1}', $received[0]->body);
+    }
+
+    /**
+     * Names whose decoded form Symfony would read as route syntax or normalise away: braces become a placeholder, a
+     * trailing space is trimmed from the path, a trailing `$` is stripped from a requirement, and a slash adds a
+     * segment.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function topicNames(): iterable
+    {
+        yield 'braces' => ['a{b}'];
+        yield 'one brace' => ['a{b'];
+        yield 'trailing space' => ['orders '];
+        yield 'trailing dollar' => ['cost$'];
+        yield 'leading caret' => ['^cost'];
+        yield 'slash' => ['eu/orders'];
+        yield 'dot' => ['orders.v1'];
+        yield 'percent' => ['100%'];
+        yield 'plus' => ['a+b'];
+        yield 'question mark' => ['why?'];
+        yield 'non-ascii' => ['bestellungen-ü'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('topicNames')]
+    public function testTopicDeliveryWorksForNamesThatNeedCareInASymfonyPath(string $topic): void
+    {
+        $this->http = $this->boot([
+            'subscriptions' => [['pubsub_name' => 'bus', 'topic' => $topic, 'handler' => 'app.topic_handler']],
+        ]);
+
+        $response = $this->send(
+            'POST',
+            '/dapr/pubsub/bus/' . rawurlencode($topic),
+            self::CLOUD_EVENT,
+            'application/cloudevents+json',
+        );
+
+        self::assertSame('{"status":"SUCCESS"}', $response->getContent());
+        self::assertSame([$topic], array_map(static fn($e) => $e->topic, $this->container->get('test.topic')->received));
+    }
+
+    /**
+     * Symfony cannot tell `a%2Fb` from `a/b`, so the route of a name with a slash also takes the split path. The
+     * controller then hands the request to the core, which matches the encoded path and answers its own 404.
+     */
+    public function testASplitPathNextToATopicWithAnEncodedSlashGetsTheCoreNotFound(): void
+    {
+        $this->http = $this->boot([
+            'subscriptions' => [['pubsub_name' => 'bus', 'topic' => 'eu/orders', 'handler' => 'app.topic_handler']],
+        ]);
+
+        $split = $this->send('POST', '/dapr/pubsub/bus/eu/orders', self::CLOUD_EVENT, 'application/cloudevents+json');
+
+        self::assertSame(404, $split->getStatusCode());
+        self::assertStringContainsString('ERR_NOT_FOUND', (string) $split->getContent());
+        self::assertSame([], $this->container->get('test.topic')->received);
+    }
+
+    /**
+     * A decoded literal stays literal: the route of a topic named `a{b}` must not read the braces as a placeholder
+     * and take the path of another topic.
+     */
+    public function testALiteralWithBracesDoesNotMatchOtherPaths(): void
+    {
+        $this->http = $this->boot([
+            'subscriptions' => [['pubsub_name' => 'bus', 'topic' => 'a{b}', 'handler' => 'app.topic_handler']],
+        ]);
+
+        try {
+            $this->send('POST', '/dapr/pubsub/bus/axb', self::CLOUD_EVENT, 'application/cloudevents+json');
+            self::fail('Symfony should not have found a route for the other topic');
+        } catch (NotFoundHttpException) {
+            self::assertSame([], $this->container->get('test.topic')->received);
+        }
     }
 
     /**

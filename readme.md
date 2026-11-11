@@ -255,6 +255,8 @@ dapr:
     - { name: '*', handler: App\Handler\AnyJobHandler } # every job without a handler of its own
 ```
 
+Escape literal `%` as `%%` in Symfony `dapr:` configuration values; for example, topic `%name%` is written `%%name%%`.
+
 ```php
 // config/routes/dapr.php
 return static function (Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator $routes): void {
@@ -282,6 +284,10 @@ Four things to know:
   loader lets those placeholders accept slashes and the handler decodes actor IDs and job names itself. A `{placeholder}`
   that you put in the `route` of a binding or subscription keeps Symfony's default, so it does not match `%2F`. Use
   literal routes, which is what the sidecar calls.
+- Symfony matches the decoded path, so the loader registers literal segments decoded. A pubsub, topic or custom route
+  with a space, `:` or other encoded character is reached. A name containing `%2F` is also reached by the same path
+  with a real `/`, which the handler answers with its own `404`, and an application route with that exact decoded path
+  is shadowed.
 - Symfony's routing runs before the handler, so it can answer a request the handler never sees. A wrong method on a
   Dapr path, such as `GET /dapr/subscribe` sent as `POST`, gets Symfony's `405` and not the handler's.
 

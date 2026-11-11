@@ -53,7 +53,7 @@ class ActorHandler
         mixed $parameter = null,
         string $as = 'array',
     ): PromiseInterface {
-        $uri = "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/method/{$method}";
+        $uri = $this->actorPath($actor, 'method', $method);
         $options = [];
         if ($this->reentrancyTokenContext?->hasToken()) {
             /** @var non-empty-array<string> $token */
@@ -81,6 +81,15 @@ class ActorHandler
         });
     }
 
+    /** Builds an actor endpoint path; actor type, id and every trailing name are user data, so each is one encoded segment. */
+    private function actorPath(IActorReference $actor, string ...$segments): string
+    {
+        return '/v1.0/actors/' . implode('/', array_map(
+            rawurlencode(...),
+            [$actor->getActorType(), $actor->getActorId(), ...$segments],
+        ));
+    }
+
     public function saveActorState(IActorReference $actor, Transaction $transaction): bool
     {
         // @mago-expect analysis:mixed-return-statement — Guzzle promises erase the callback result type
@@ -96,7 +105,7 @@ class ActorHandler
         $options = ['body' => JsonHelper::encode($transaction->getTransaction())];
         return $this->promiseHandler->handle(
             $this->httpClient->postAsync(
-                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/state",
+                $this->actorPath($actor, 'state'),
                 $options,
             ),
             static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
@@ -111,7 +120,7 @@ class ActorHandler
     public function getActorStateAsync(IActorReference $actor, string $key, string $as = 'array'): PromiseInterface
     {
         return $this->promiseHandler->handle(
-            $this->httpClient->getAsync("/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/state/{$key}"),
+            $this->httpClient->getAsync($this->actorPath($actor, 'state', $key)),
             fn(ResponseInterface $response): mixed => match ($response->getStatusCode()) {
                 KeyResponse::SUCCESS => $this->decodeAs(JsonHelper::decode($response->getBody()->getContents()), $as),
                 KeyResponse::KEY_NOT_FOUND => throw new KeyNotFound(),
@@ -135,7 +144,7 @@ class ActorHandler
     {
         return $this->promiseHandler->handle(
             $this->httpClient->postAsync(
-                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/reminders/{$reminder->name}",
+                $this->actorPath($actor, 'reminders', $reminder->name),
                 [
                     'body' => JsonHelper::encode($reminder),
                 ],
@@ -154,7 +163,7 @@ class ActorHandler
     {
         return $this->promiseHandler->handle(
             $this->httpClient->getAsync(
-                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/reminders/{$name}",
+                $this->actorPath($actor, 'reminders', $name),
             ),
             static fn(ResponseInterface $response): ?Reminder => $response->getStatusCode() === 200
                 ? Reminder::fromApi(
@@ -182,7 +191,7 @@ class ActorHandler
     {
         return $this->promiseHandler->handle(
             $this->httpClient->deleteAsync(
-                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/reminders/{$name}",
+                $this->actorPath($actor, 'reminders', $name),
             ),
             static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
         );
@@ -198,7 +207,7 @@ class ActorHandler
     {
         return $this->promiseHandler->handle(
             $this->httpClient->postAsync(
-                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/timers/{$timer->name}",
+                $this->actorPath($actor, 'timers', $timer->name),
                 [
                     'body' => JsonHelper::encode($timer),
                 ],
@@ -217,7 +226,7 @@ class ActorHandler
     {
         return $this->promiseHandler->handle(
             $this->httpClient->deleteAsync(
-                "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/timers/{$name}",
+                $this->actorPath($actor, 'timers', $name),
             ),
             static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
         );

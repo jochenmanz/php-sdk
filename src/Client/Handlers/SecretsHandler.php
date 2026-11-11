@@ -18,6 +18,7 @@ class SecretsHandler
 
     public function getSecret(string $storeName, string $key, array $metadata = []): ?array
     {
+        // @mago-expect analysis:mixed-return-statement — PromiseInterface has no result type; the transform returns ?array.
         return $this->getSecretAsync($storeName, $key, $metadata)->wait();
     }
 
@@ -29,7 +30,7 @@ class SecretsHandler
             $this->httpClient->getAsync("/v1.0/secrets/{$storeName}/{$key}", [
                 'query' => $metadata !== []
                     ? array_merge(...array_map(
-                        static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                        static fn(int|string $key, mixed $value): array => ["metadata.{$key}" => $value],
                         array_keys($metadata),
                         $metadata,
                     ))
@@ -41,6 +42,7 @@ class SecretsHandler
 
     public function getBulkSecret(string $storeName, array $metadata = []): array
     {
+        // @mago-expect analysis:mixed-return-statement — PromiseInterface has no result type; the public method requires array.
         return $this->getBulkSecretAsync($storeName, $metadata)->wait();
     }
 
@@ -51,7 +53,7 @@ class SecretsHandler
             $this->httpClient->getAsync("/v1.0/secrets/{$storeName}/bulk", [
                 'query' => $metadata !== []
                     ? array_merge(...array_map(
-                        static fn(string $key, mixed $value): array => ["metadata.{$key}" => $value],
+                        static fn(int|string $key, mixed $value): array => ["metadata.{$key}" => $value],
                         array_keys($metadata),
                         $metadata,
                     ))
@@ -69,6 +71,12 @@ class SecretsHandler
             return null;
         }
 
-        return JsonHelper::decode($trimmed);
+        /** @var array<array-key, mixed>|int|float|string|bool|null $decoded json_decode(..., true) return types. */
+        $decoded = JsonHelper::decode($trimmed);
+        if (is_array($decoded) || $decoded === null) {
+            return $decoded;
+        }
+
+        throw new \TypeError('Decoded secret response must be an array or null.');
     }
 }

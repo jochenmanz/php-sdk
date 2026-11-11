@@ -18,7 +18,14 @@ class LockHandler
 
     public function tryLock(string $storeName, string $resourceId, string $lockOwner, int $expiryInSeconds): bool
     {
-        return $this->tryLockAsync($storeName, $resourceId, $lockOwner, $expiryInSeconds)->wait(true);
+        // @mago-expect analysis:mixed-assignment — Guzzle wait() is untyped; the result is narrowed immediately below.
+        $result = $this->tryLockAsync($storeName, $resourceId, $lockOwner, $expiryInSeconds)->wait(true);
+
+        if (!is_bool($result)) {
+            throw new \TypeError('Lock result must be a bool.');
+        }
+
+        return $result;
     }
 
     public function tryLockAsync(
@@ -35,15 +42,29 @@ class LockHandler
                     'expiryInSeconds' => $expiryInSeconds,
                 ]),
             ]),
-            static fn(ResponseInterface $response): bool => (
-                JsonHelper::decode($response->getBody()->getContents())['success'] ?? false
-            ),
+            static function (ResponseInterface $response): bool {
+                // @mago-expect analysis:mixed-assignment — decoded JSON has no schema; validate the success field below.
+                $success = JsonHelper::decode($response->getBody()->getContents())['success'] ?? false;
+
+                if (!is_bool($success)) {
+                    throw new \TypeError('Lock success status must be a bool.');
+                }
+
+                return $success;
+            },
         );
     }
 
     public function unlock(string $storeName, string $resourceId, string $lockOwner): string
     {
-        return $this->unlockAsync($storeName, $resourceId, $lockOwner)->wait(true);
+        // @mago-expect analysis:mixed-assignment — Guzzle wait() is untyped; the result is narrowed immediately below.
+        $result = $this->unlockAsync($storeName, $resourceId, $lockOwner)->wait(true);
+
+        if (!is_string($result)) {
+            throw new \TypeError('Unlock result must be a string.');
+        }
+
+        return $result;
     }
 
     public function unlockAsync(string $storeName, string $resourceId, string $lockOwner): PromiseInterface

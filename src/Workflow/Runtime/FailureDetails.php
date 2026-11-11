@@ -26,15 +26,16 @@ final readonly class FailureDetails
      */
     public static function fromHistory(array $details): self
     {
-        $inner = $details['innerFailure'] ?? null;
-        $stackTrace = $details['stackTrace'] ?? null;
-
         return new self(
             errorType: (string) ($details['errorType'] ?? 'ActivityFailed'),
             errorMessage: (string) ($details['errorMessage'] ?? 'Activity failed'),
-            stackTrace: $stackTrace !== null ? (string) $stackTrace : null,
+            stackTrace: ($details['stackTrace'] ?? null) !== null ? (string) $details['stackTrace'] : null,
+            // Preserve PHP's protocol-value coercion for this optional history field.
+            // @mago-expect analysis:mixed-operand — History data is decoded dynamically; preserve its existing boolean cast.
             isNonRetriable: (bool) ($details['isNonRetriable'] ?? false),
-            innerFailure: is_array($inner) ? self::fromHistory($inner) : null,
+            innerFailure: is_array($details['innerFailure'] ?? null)
+                ? self::fromHistory($details['innerFailure'])
+                : null,
         );
     }
 }

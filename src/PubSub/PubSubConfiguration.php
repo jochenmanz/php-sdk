@@ -13,7 +13,7 @@ class PubSubConfiguration
 {
     /**
      * @param string $default Default pubsub component name.
-     * @param Subscription[] $subscriptions Explicit subscription declarations.
+     * @param array<array-key, mixed> $subscriptions Explicit subscription declarations.
      *
      * @throws InvalidArgumentException If validation fails
      */
@@ -30,6 +30,7 @@ class PubSubConfiguration
             throw new InvalidArgumentException('Default pubsub name cannot be empty');
         }
 
+        // @mago-expect analysis:mixed-assignment — subscription values are untrusted until the instance check below.
         foreach ($this->subscriptions as $index => $subscription) {
             if (!$subscription instanceof Subscription) {
                 throw new InvalidArgumentException(

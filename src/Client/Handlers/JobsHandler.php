@@ -72,6 +72,7 @@ class JobsHandler
 
     public function getJob(string $name): ?array
     {
+        // @mago-expect analysis:mixed-return-statement — Guzzle PromiseInterface::wait() is typed as mixed.
         return $this->getJobAsync($name)->wait(true);
     }
 
@@ -80,9 +81,24 @@ class JobsHandler
         return $this->promiseHandler->handle(
             $this->httpClient->getAsync('/v1.0/jobs/' . rawurlencode($name)),
             static fn(ResponseInterface $response): ?array => $response->getStatusCode() === 200
-                ? JsonHelper::decode($response->getBody()->getContents())
+                ? self::decodeJob($response->getBody()->getContents())
                 : null,
         );
+    }
+
+    /**
+     * @return array<array-key, mixed>|null
+     */
+    private static function decodeJob(string $json): ?array
+    {
+        // @mago-expect analysis:mixed-assignment — JSON decoding is mixed by contract; the result is narrowed below.
+        $job = JsonHelper::decode($json);
+
+        if (!is_array($job) && $job !== null) {
+            throw new \TypeError('A decoded job must be an array or null.');
+        }
+
+        return $job;
     }
 
     public function deleteJob(string $name): void

@@ -60,6 +60,7 @@ final class SharedTokenContext
         ReentrancyTokenContext $context,
     ): void {
         $all = [...($middleware->requestMiddleware ?? []), ...($middleware->responseMiddleware ?? [])];
+        // @mago-expect analysis:mixed-assignment — Middleware arrays accept mixed entries; narrow each value with instanceof.
         foreach ($all as $candidate) {
             if ($candidate instanceof ActorToken && $candidate->tokenContext !== $context) {
                 throw new LogicException(

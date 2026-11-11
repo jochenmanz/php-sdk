@@ -28,6 +28,7 @@ class CloudEvent implements \JsonSerializable
 
     public static function parse(string $json): CloudEvent
     {
+        // @mago-expect analysis:mixed-assignment — json_decode() returns mixed; the array guard narrows decoded objects below.
         $raw = json_decode($json, true);
 
         if (!is_array($raw)) {
@@ -158,6 +159,7 @@ class CloudEvent implements \JsonSerializable
         if ($this->time !== null) {
             $json['time'] = self::formatTime($this->time);
         }
+        // @mago-expect lint:no-isset — data may be uninitialized; isset also preserves null omission in serialization.
         if (isset($this->data)) {
             $json['data'] = $this->data;
         }

@@ -10,7 +10,7 @@ namespace Dapr\Workflow\Runtime;
 class OrchestrationResult
 {
     public function __construct(
-        /** @var array<int, array{type: string, taskId: int, ...}> */
+        /** @var array<int, array{type: string, taskId: int, ...}|array{type: 'completeOrchestration', status: 'terminated', result: mixed}> */
         public readonly array $actions = [],
         public readonly mixed $customStatus = null,
     ) {}

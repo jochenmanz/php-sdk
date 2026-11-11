@@ -248,7 +248,9 @@ class DaprAppBuilder
      */
     public function pubSubConfiguration(PubSubConfiguration $configuration): static
     {
-        foreach ($configuration->subscriptions as $subscription) {
+        /** @var array<array-key, Subscription> $subscriptions Constructor validation guarantees the readonly collection's elements. */
+        $subscriptions = $configuration->subscriptions;
+        foreach ($subscriptions as $subscription) {
             $this->topic($subscription);
         }
 

@@ -99,6 +99,7 @@ class OrchestrationExecutor
 
         $this->isReplaying = $pastEvents !== [];
         $context = new WorkflowContext($this->instanceId, $this);
+        // @mago-expect analysis:mixed-assignment — workflow outputs intentionally accept arbitrary application values
         [$completed, $output] = $this->run($orchestrator, $context, $input);
         $this->isReplaying = false;
 
@@ -140,7 +141,9 @@ class OrchestrationExecutor
      */
     private function applyEvent(array $event, bool $replay): void
     {
+        // @mago-expect analysis:mixed-assignment — history discriminators are compared below without coercion
         $type = $event['type'] ?? '';
+        // @mago-expect analysis:mixed-assignment — history timestamps are narrowed with instanceof before use
         $timestamp = $event['timestamp'] ?? null;
 
         if ($type === 'workflowStarted' && $timestamp instanceof \DateTimeImmutable) {
@@ -222,6 +225,7 @@ class OrchestrationExecutor
      */
     private function run(callable $orchestrator, WorkflowContext $context, mixed $input): array
     {
+        // @mago-expect analysis:mixed-assignment — orchestrators may return arbitrary output or a generator, distinguished below
         $generator = $orchestrator($context, $input);
 
         if (!$generator instanceof \Generator) {
@@ -230,6 +234,7 @@ class OrchestrationExecutor
 
         // send()/throw() advance the generator themselves, so foreach would skip yields
         while ($generator->valid()) {
+            // @mago-expect analysis:mixed-assignment — generator yields are validated as Task immediately below
             $task = $generator->current();
             if (!$task instanceof Task) {
                 throw new \LogicException('Orchestrators must only yield tasks returned by the WorkflowContext.');
@@ -338,7 +343,7 @@ class OrchestrationExecutor
     private function transitionOf(Task $leaf, int $cursor, array &$waitingForEvent): ?array
     {
         if ($leaf->isCompleted()) {
-            $order = $leaf->getResolution()?->order ?? -1;
+            $order = $leaf->getResolution()->order ?? -1;
 
             return $order > $cursor ? ['order' => $order, 'apply' => static function (): void {}] : null;
         }
@@ -565,7 +570,7 @@ class OrchestrationExecutor
     {
         $next = null;
 
-        $event = isset($waitingForEvent[$wait->name]) ? null : $this->receivedEvents[$wait->name][0] ?? null;
+        $event = ($waitingForEvent[$wait->name] ?? null) !== null ? null : $this->receivedEvents[$wait->name][0] ?? null;
         $waitingForEvent[$wait->name] = true;
         if ($event !== null) {
             $next = [
@@ -940,6 +945,7 @@ class OrchestrationExecutor
                 ($event['type'] ?? '') === 'workflowStarted'
                 && ($event['timestamp'] ?? null) instanceof \DateTimeImmutable
             ) {
+                // @mago-expect analysis:mixed-return-statement — the same history timestamp was checked with instanceof above
                 return $event['timestamp'];
             }
         }

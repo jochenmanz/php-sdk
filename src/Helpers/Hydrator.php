@@ -8,6 +8,8 @@ use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionProperty;
 
+// @mago-expect lint:cyclomatic-complexity — hydration centralizes reflection and scalar/date dispatch to preserve one conversion contract
+// @mago-expect lint:kan-defect — branches implement distinct supported hydration forms; splitting would obscure the shared conversion contract
 class Hydrator
 {
     /** @template T of object
@@ -53,6 +55,7 @@ class Hydrator
             }
 
             $object = $reflection->newInstanceArgs($arguments);
+        // @mago-expect lint:no-else-clause — both constructor branches converge on the same property hydration pass
         } else {
             $object = $reflection->newInstance();
         }

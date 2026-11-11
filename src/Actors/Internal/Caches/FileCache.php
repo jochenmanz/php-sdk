@@ -55,6 +55,7 @@ class FileCache extends MemoryCache implements CacheInterface
     {
         if (file_exists($this->cache_file)) {
             try {
+                // @mago-expect analysis:mixed-assignment — JSON can decode to any value; the array boundary is checked immediately below
                 $decoded = JsonHelper::decode((string) file_get_contents($this->cache_file));
                 if (!is_array($decoded)) {
                     throw new \TypeError('Actor cache data must be a JSON object or array.');

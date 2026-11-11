@@ -16,6 +16,8 @@ use Psr\Log\NullLogger;
  * - Receiving orchestrator and activity requests
  * - Executing registered workflows/activities
  * - Returning results to the sidecar via unary RPCs
+ *
+ * @psalm-import-type HistoryEventArray from HistoryEventMapper
  */
 // @mago-expect lint:cyclomatic-complexity — worker maps the Dapr task protocol and completion actions
 // @mago-expect lint:kan-defect — follows from the required workflow protocol branches
@@ -184,7 +186,15 @@ class TaskHubGrpcWorker
         return new \Grpc\Channel($target, $opts);
     }
 
-    private function assertOk(mixed $status, string $call): void
+    /**
+     * The client that `initializeClient()` builds. Every sidecar call goes through it.
+     */
+    private function client(): Proto\TaskHubSidecarServiceClient
+    {
+        return $this->client ?? throw new \LogicException('The sidecar client is not initialized. Call start() first.');
+    }
+
+    private function assertOk(\stdClass $status, string $call): void
     {
         if (($status->code ?? \Grpc\STATUS_OK) !== \Grpc\STATUS_OK) {
             throw new \RuntimeException("{$call} failed: [{$status->code}] {$status->details}");
@@ -195,8 +205,10 @@ class TaskHubGrpcWorker
     {
         $this->logger->debug('Sending Hello to sidecar');
 
-        $call = $this->client->Hello(new \Google\Protobuf\GPBEmpty());
-        [, $status] = $call->wait();
+        [, $status] = $this
+            ->client()
+            ->Hello(new \Google\Protobuf\GPBEmpty())
+            ->wait();
         $this->assertOk($status, 'Hello');
 
         $this->logger->debug('Hello response received');
@@ -209,18 +221,43 @@ class TaskHubGrpcWorker
         $request = new Proto\GetWorkItemsRequest();
         $request->setCapabilities([Proto\WorkerCapability::WORKER_CAPABILITY_HEALTH_PING]);
 
-        $stream = $this->client->GetWorkItems($request);
+        $stream = $this->client()->GetWorkItems($request);
 
-        foreach ($stream->responses() as $response) {
+        foreach ($this->workItems($stream) as $workItem) {
             if ($this->stopWorker) {
                 $stream->cancel();
                 break;
             }
-            /** @var Proto\WorkItem $response */
-            $this->processWorkItem($response, $registry);
+            $this->processWorkItem($workItem, $registry);
         }
 
         $this->assertOk($stream->getStatus(), 'GetWorkItems');
+    }
+
+    /**
+     * The stream's messages, checked to be work items. `ServerStreamingCall` types them as mixed.
+     *
+     * @return \Generator<int, Proto\WorkItem>
+     * @throws InvalidSidecarMessageException When the stream yields anything but a `WorkItem`
+     */
+    private function workItems(\Grpc\ServerStreamingCall $stream): \Generator
+    {
+        // @mago-expect analysis:mixed-assignment — Grpc\ServerStreamingCall::responses() is documented as mixed
+        $responses = $stream->responses();
+        if (!is_iterable($responses)) {
+            throw new InvalidSidecarMessageException('The GetWorkItems stream is not iterable.');
+        }
+
+        // @mago-expect analysis:mixed-assignment — the stream's messages are untyped until checked below
+        foreach ($responses as $response) {
+            if (!$response instanceof Proto\WorkItem) {
+                throw new InvalidSidecarMessageException(
+                    'The GetWorkItems stream yielded ' . get_debug_type($response) . ' instead of a WorkItem.',
+                );
+            }
+
+            yield $response;
+        }
     }
 
     protected function processWorkItem(Proto\WorkItem $workItem, Registry $registry): void
@@ -242,13 +279,15 @@ class TaskHubGrpcWorker
         $this->concurrentWorkItems++;
 
         try {
-            if ($workItem->hasWorkflowRequest()) {
-                $this->executeOrchestrator($workItem, $registry);
+            $workflowRequest = $workItem->getWorkflowRequest();
+            if ($workflowRequest !== null) {
+                $this->executeOrchestrator($workflowRequest, $workItem->getCompletionToken(), $registry);
                 return;
             }
 
-            if ($workItem->hasActivityRequest()) {
-                $this->executeActivity($workItem, $registry);
+            $activityRequest = $workItem->getActivityRequest();
+            if ($activityRequest !== null) {
+                $this->executeActivity($activityRequest, $workItem->getCompletionToken(), $registry);
                 return;
             }
 
@@ -269,23 +308,26 @@ class TaskHubGrpcWorker
         }
     }
 
-    private function executeOrchestrator(Proto\WorkItem $workItem, Registry $registry): void
-    {
-        $orchestratorRequest = $workItem->getWorkflowRequest();
-        $instanceId = $orchestratorRequest->getInstanceId();
-        $executionId = $orchestratorRequest->getExecutionIdUnwrapped() ?? '';
-        $completionToken = $workItem->getCompletionToken();
-        $pastEvents = $this->convertHistoryEvents($orchestratorRequest->getPastEvents());
-        $newEvents = $this->convertHistoryEvents($orchestratorRequest->getNewEvents());
+    private function executeOrchestrator(
+        Proto\WorkflowRequest $request,
+        #[\SensitiveParameter]
+        string $completionToken,
+        Registry $registry,
+    ): void {
+        $instanceId = $request->getInstanceId();
+        $executionId = $request->getExecutionIdUnwrapped() ?? '';
 
         $this->logger->info('Executing orchestrator', [
             'instanceId' => $instanceId,
             'executionId' => $executionId,
-            'pastEventsCount' => count($pastEvents),
-            'newEventsCount' => count($newEvents),
+            'pastEventsCount' => count($request->getPastEvents()),
+            'newEventsCount' => count($request->getNewEvents()),
         ]);
 
+        // A history that cannot be read fails the work item like any other execution error.
         try {
+            $pastEvents = $this->convertHistoryEvents($request->getPastEvents());
+            $newEvents = $this->convertHistoryEvents($request->getNewEvents());
             $orchestratorName = $this->extractOrchestratorName($pastEvents, $newEvents);
 
             if (!$registry->hasOrchestrator($orchestratorName)) {
@@ -294,9 +336,13 @@ class TaskHubGrpcWorker
 
             $orchestrator = $registry->getOrchestrator($orchestratorName);
             $executor = new OrchestrationExecutor($instanceId, $executionId);
-            $input = $this->extractInput($pastEvents, $newEvents);
             try {
-                $result = $executor->execute($orchestrator, $input, $pastEvents, $newEvents);
+                $result = $executor->execute(
+                    $orchestrator,
+                    $this->extractInput($pastEvents, $newEvents),
+                    $pastEvents,
+                    $newEvents,
+                );
             } catch (ContinueAsNewException $e) {
                 $this->handleContinueAsNew($instanceId, $completionToken, $e);
                 return;
@@ -313,14 +359,16 @@ class TaskHubGrpcWorker
         }
     }
 
-    private function executeActivity(Proto\WorkItem $workItem, Registry $registry): void
-    {
-        $activityRequest = $workItem->getActivityRequest();
-        $name = $activityRequest->getName();
-        $instanceId = $activityRequest->getWorkflowInstance()?->getInstanceId() ?? '';
-        $taskId = $activityRequest->getTaskId();
-        $completionToken = $workItem->getCompletionToken();
-        $input = $this->decodeJsonValue($activityRequest->getInputUnwrapped());
+    private function executeActivity(
+        Proto\ActivityRequest $request,
+        #[\SensitiveParameter]
+        string $completionToken,
+        Registry $registry,
+    ): void {
+        $name = $request->getName();
+        $instanceId = $request->getWorkflowInstance()?->getInstanceId() ?? '';
+        $taskId = $request->getTaskId();
+        $input = JsonPayload::decode($request->getInputUnwrapped());
 
         $this->logger->info('Executing activity', [
             'name' => $name,
@@ -340,12 +388,10 @@ class TaskHubGrpcWorker
                 instanceId: $instanceId,
                 taskId: $taskId,
                 input: $input,
-                taskExecutionId: $activityRequest?->getTaskExecutionId() ?? '',
+                taskExecutionId: $request->getTaskExecutionId(),
             );
 
-            $result = $activity($context, $input);
-
-            $this->completeActivityTask($instanceId, $taskId, $completionToken, $result);
+            $this->completeActivityTask($instanceId, $taskId, $completionToken, $activity($context, $input));
         } catch (\Throwable $e) {
             $this->logger->error('Activity execution failed', [
                 'name' => $name,
@@ -376,52 +422,11 @@ class TaskHubGrpcWorker
 
         if ($result !== null) {
             foreach ($result->actions as $taskId => $action) {
-                $protoAction = new Proto\WorkflowAction();
-                $protoAction->setId($taskId);
-
-                match ($action['type']) {
-                    'scheduleTask' => $protoAction->setScheduleTask(
-                        new Proto\ScheduleTaskAction()
-                            ->setName($action['name'])
-                            ->setInput($this->encodeJsonValue($action['input']))
-                            ->setTaskExecutionId((string) $action['taskExecutionId']),
-                    ),
-                    'createChildWorkflow' => $protoAction->setCreateChildWorkflow(
-                        new Proto\CreateChildWorkflowAction()
-                            ->setInstanceId($action['instanceId'])
-                            ->setName($action['name'])
-                            ->setInput($this->encodeJsonValue($action['input']))
-                            ->setVersion(
-                                $action['version'] !== null
-                                    ? new \Google\Protobuf\StringValue()->setValue($action['version'])
-                                    : null,
-                            )
-                            ->setRetryParentInstanceInfo($this->retryParentInstanceInfo($action)),
-                    ),
-                    'createTimer' => $protoAction->setCreateTimer(
-                        new Proto\CreateTimerAction()
-                            ->setFireAt($this->timestamp($action['fireAt']))
-                            ->setCreateTimer(new Proto\TimerOriginCreateTimer()),
-                    ),
-                    'createEventTimeout' => $protoAction->setCreateTimer(
-                        new Proto\CreateTimerAction()
-                            ->setFireAt($this->timestamp($action['fireAt']))
-                            ->setExternalEvent(new Proto\TimerOriginExternalEvent()->setName($action['eventName'])),
-                    ),
-                    'createRetryTimer' => $protoAction->setCreateTimer($this->retryTimer($action)),
-                    'completeOrchestration' => $protoAction->setCompleteWorkflow(
-                        new Proto\CompleteWorkflowAction()
-                            ->setWorkflowStatus(self::workflowStatus($action['status'] ?? 'completed'))
-                            ->setResult($this->encodeJsonValue($action['result'])),
-                    ),
-                    default => $this->logger->warning("Unknown action type: {$action['type']}"),
-                };
-
-                $response->getActions()[] = $protoAction;
+                $response->getActions()[] = WorkflowActionMapper::map($taskId, $action);
             }
 
             if ($result->customStatus !== null) {
-                $response->setCustomStatus($this->encodeJsonValue($result->customStatus));
+                $response->setCustomStatus(JsonPayload::encode($result->customStatus));
             }
         }
 
@@ -443,65 +448,8 @@ class TaskHubGrpcWorker
 
     protected function sendWorkflowResponse(Proto\WorkflowResponse $response): void
     {
-        [, $status] = $this->client->CompleteWorkflowTask($response)->wait();
+        [, $status] = $this->client()->CompleteWorkflowTask($response)->wait();
         $this->assertOk($status, 'CompleteWorkflowTask');
-    }
-
-    /**
-     * Retry attempts 2 and later of a child workflow link back to the first attempt's instance.
-     * The action of the first attempt, or of a call without a policy, has no such key.
-     */
-    private function retryParentInstanceInfo(array $createChildWorkflow): ?Proto\RetryParentInstanceInfo
-    {
-        if (!array_key_exists('retryParentInstanceId', $createChildWorkflow)) {
-            return null;
-        }
-
-        return new Proto\RetryParentInstanceInfo()->setInstanceID(
-            (string) $createChildWorkflow['retryParentInstanceId'],
-        );
-    }
-
-    /**
-     * The timer of a retry chain: `activityRetry` carries the task execution ID, `childWorkflowRetry`
-     * the first attempt's instance ID.
-     */
-    private function retryTimer(array $createRetryTimer): Proto\CreateTimerAction
-    {
-        $timer = new Proto\CreateTimerAction()
-            ->setFireAt($this->timestamp((string) $createRetryTimer['fireAt']))
-            ->setName((string) $createRetryTimer['name']);
-
-        return match ($createRetryTimer['origin']) {
-            'activityRetry' => $timer->setActivityRetry(new Proto\TimerOriginActivityRetry()->setTaskExecutionId(
-                (string) $createRetryTimer['taskExecutionId'],
-            )),
-            'childWorkflowRetry'
-                => $timer->setChildWorkflowRetry(new Proto\TimerOriginChildWorkflowRetry()->setInstanceId(
-                (string) $createRetryTimer['instanceId'],
-            )),
-            default => throw new \InvalidArgumentException(
-                "Unknown retry timer origin '{$createRetryTimer['origin']}'",
-            ),
-        };
-    }
-
-    private function timestamp(string $time): \Google\Protobuf\Timestamp
-    {
-        $timestamp = new \Google\Protobuf\Timestamp();
-        $timestamp->fromDateTime(new \DateTime($time));
-        return $timestamp;
-    }
-
-    private static function workflowStatus(string $status): int
-    {
-        return match ($status) {
-            'completed' => Proto\OrchestrationStatus::ORCHESTRATION_STATUS_COMPLETED,
-            'failed' => Proto\OrchestrationStatus::ORCHESTRATION_STATUS_FAILED,
-            'terminated' => Proto\OrchestrationStatus::ORCHESTRATION_STATUS_TERMINATED,
-            'continued_as_new' => Proto\OrchestrationStatus::ORCHESTRATION_STATUS_CONTINUED_AS_NEW,
-            default => throw new \InvalidArgumentException("Unknown workflow status '{$status}'"),
-        };
     }
 
     private function failureDetails(\Throwable $error): Proto\TaskFailureDetails
@@ -532,7 +480,7 @@ class TaskHubGrpcWorker
         $protoAction->setCompleteWorkflow(
             new Proto\CompleteWorkflowAction()
                 ->setWorkflowStatus(Proto\OrchestrationStatus::ORCHESTRATION_STATUS_CONTINUED_AS_NEW)
-                ->setResult($this->encodeJsonValue($e->newInput)),
+                ->setResult(JsonPayload::encode($e->newInput)),
         );
         $response->getActions()[] = $protoAction;
 
@@ -566,7 +514,7 @@ class TaskHubGrpcWorker
         }
 
         if ($error === null) {
-            $response->setResult($this->encodeJsonValue($result));
+            $response->setResult(JsonPayload::encode($result));
         }
 
         $this->sendActivityResponse($response);
@@ -579,13 +527,14 @@ class TaskHubGrpcWorker
 
     protected function sendActivityResponse(Proto\ActivityResponse $response): void
     {
-        [, $status] = $this->client->CompleteActivityTask($response)->wait();
+        [, $status] = $this->client()->CompleteActivityTask($response)->wait();
         $this->assertOk($status, 'CompleteActivityTask');
     }
 
     /**
      * @param iterable<Proto\HistoryEvent> $events
-     * @return list<array{type: string, name?: string, input?: mixed, ...}>
+     * @return list<HistoryEventArray>
+     * @throws InvalidSidecarMessageException When the payload that an event's type names is missing
      */
     private function convertHistoryEvents(iterable $events): array
     {
@@ -593,120 +542,19 @@ class TaskHubGrpcWorker
         foreach ($events as $event) {
             $result[] = $this->convertHistoryEvent($event);
         }
+
         return $result;
     }
 
     /**
-     * Map a proto history event to the executor's array format. Sequence-bearing
-     * events expose `taskId`: the eventId for scheduled/created events, and the
-     * referenced scheduled ID for completions.
+     * Map a proto history event to the executor's array format.
+     *
+     * @return HistoryEventArray
+     * @throws InvalidSidecarMessageException When the payload that the event type names is missing
      */
     protected function convertHistoryEvent(Proto\HistoryEvent $event): array
     {
-        $type = $event->getEventType();
-        // DateTimeImmutable preserves protobuf timestamps at microsecond precision.
-        $data = [
-            'type' => $type,
-            'eventId' => $event->getEventId(),
-            'timestamp' => $event->hasTimestamp()
-                ? \DateTimeImmutable::createFromInterface($event->getTimestamp()->toDateTime())
-                : null,
-        ];
-
-        return match ($type) {
-            'executionStarted' => [
-                ...$data,
-                'name' => $event->getExecutionStarted()->getName(),
-                'input' => $this->decodeJsonValue($event->getExecutionStarted()->getInputUnwrapped()),
-                'scheduledTime' => $event->getExecutionStarted()->hasScheduledStartTimestamp()
-                    ? \DateTimeImmutable::createFromInterface(
-                        $event->getExecutionStarted()->getScheduledStartTimestamp()->toDateTime(),
-                    )
-                    : null,
-            ],
-            'executionTerminated' => [
-                ...$data,
-                'output' => $this->decodeJsonValue($event->getExecutionTerminated()->getInputUnwrapped()),
-            ],
-            'taskScheduled' => [
-                ...$data,
-                'taskId' => $event->getEventId(),
-                'name' => $event->getTaskScheduled()->getName(),
-                'taskExecutionId' => $event->getTaskScheduled()?->getTaskExecutionId() ?? '',
-            ],
-            'taskCompleted' => [
-                ...$data,
-                'taskId' => $event->getTaskCompleted()->getTaskScheduledId(),
-                'result' => $this->decodeJsonValue($event->getTaskCompleted()->getResultUnwrapped()),
-            ],
-            'taskFailed' => [
-                ...$data,
-                'taskId' => $event->getTaskFailed()->getTaskScheduledId(),
-                'failureDetails' => $this->convertFailureDetails($event->getTaskFailed()->getFailureDetails()),
-            ],
-            'childWorkflowInstanceCreated' => [
-                ...$data,
-                'taskId' => $event->getEventId(),
-                'instanceId' => $event->getChildWorkflowInstanceCreated()->getInstanceId(),
-                'name' => $event->getChildWorkflowInstanceCreated()?->getName(),
-            ],
-            'childWorkflowInstanceCompleted' => [
-                ...$data,
-                'taskId' => $event->getChildWorkflowInstanceCompleted()->getTaskScheduledId(),
-                'result' => $this->decodeJsonValue($event->getChildWorkflowInstanceCompleted()->getResultUnwrapped()),
-            ],
-            'childWorkflowInstanceFailed' => [
-                ...$data,
-                'taskId' => $event->getChildWorkflowInstanceFailed()->getTaskScheduledId(),
-                'failureDetails' => $this->convertFailureDetails(
-                    $event->getChildWorkflowInstanceFailed()->getFailureDetails(),
-                ),
-            ],
-            'timerCreated' => [...$data, 'taskId' => $event->getEventId()],
-            'timerFired' => [...$data, 'taskId' => $event->getTimerFired()->getTimerId()],
-            'eventRaised' => [
-                ...$data,
-                'eventName' => $event->getEventRaised()->getName(),
-                'data' => $this->decodeJsonValue($event->getEventRaised()->getInputUnwrapped()),
-            ],
-            default => $data,
-        };
-    }
-
-    private function convertFailureDetails(?Proto\TaskFailureDetails $details): array
-    {
-        return [
-            'errorType' => $details?->getErrorType() ?? 'ActivityFailed',
-            'errorMessage' => $details?->getErrorMessage() ?? 'Activity failed',
-            'stackTrace' => $details?->getStackTraceUnwrapped(),
-            'isNonRetriable' => $details?->getIsNonRetriable() ?? false,
-            'innerFailure' => $details?->hasInnerFailure() === true
-                ? $this->convertFailureDetails($details->getInnerFailure())
-                : null,
-        ];
-    }
-
-    private function decodeJsonValue(?string $json): mixed
-    {
-        if ($json === null || $json === '') {
-            return null;
-        }
-        $decoded = json_decode($json, true);
-        return json_last_error() === JSON_ERROR_NONE ? $decoded : $json;
-    }
-
-    private function encodeJsonValue(mixed $value): ?\Google\Protobuf\StringValue
-    {
-        if ($value === null) {
-            return null;
-        }
-        $json = json_encode($value);
-        if ($json === false) {
-            return null;
-        }
-        $wrapper = new \Google\Protobuf\StringValue();
-        $wrapper->setValue($json);
-        return $wrapper;
+        return HistoryEventMapper::map($event);
     }
 
     /**

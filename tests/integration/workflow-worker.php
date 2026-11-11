@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
+use Dapr\Workflow\Runtime\ActivityContext;
 use Dapr\Workflow\Runtime\ExternalEventTimeoutException;
 use Dapr\Workflow\Runtime\WorkflowContext;
 use Dapr\Workflow\Runtime\WorkflowRuntime;
@@ -52,6 +53,40 @@ $runtime->registerWorkflow(
     static function (WorkflowContext $context, mixed $input): \Generator {
         $childResult = yield $context->callChildWorkflow('IntegrationChild', $input);
         return ['parent' => $childResult];
+    },
+);
+
+$runtime->registerActivity(
+    'IntegrationDouble',
+    static function (ActivityContext $context, mixed $input): int {
+        // Later items finish first, so the completion order is the reverse of the input order.
+        usleep(max(0, 300_000 - (int) $input * 100_000));
+
+        return (int) $input * 2;
+    },
+);
+
+$runtime->registerWorkflow(
+    'IntegrationFanOut',
+    static function (WorkflowContext $context, mixed $input): \Generator {
+        $tasks = [];
+        foreach ($input['numbers'] as $key => $number) {
+            $tasks[$key] = $context->callActivity('IntegrationDouble', $number);
+        }
+
+        return yield $context->whenAll($tasks);
+    },
+);
+
+$runtime->registerWorkflow(
+    'IntegrationWhenAny',
+    static function (WorkflowContext $context, mixed $input): \Generator {
+        $approval = $context->waitForExternalEvent('complete');
+        $deadline = $context->createTimer((int) $input['timerSeconds']);
+
+        $winner = yield $context->whenAny([$approval, $deadline]);
+
+        return $winner === $approval ? ['winner' => 'event', 'data' => $winner->getResult()] : ['winner' => 'timer'];
     },
 );
 

@@ -117,6 +117,22 @@ including the `Subscription` positional constructor, stays source-compatible.
   code changed incompatibly, such as a renamed activity or a timer added before an existing call, now fail instead
   of continuing with wrong results. Finish or terminate such instances before deploying the change, or version the
   workflow.
+- Workflows: scheduling methods return `Task` (see [Workflows](#workflows)).
+  - `WorkflowContext::callActivity()`, `callChildWorkflow()`, `createTimer()` and `waitForExternalEvent()` declare
+    `Task` as their return type instead of `mixed`. Workflow code is unaffected. A subclass of `WorkflowContext` that
+    overrides one of them with a `mixed` return type no longer compiles.
+  - A resolved `Task` remembers its outcome. Yielding it again returns the same value, or throws the same exception
+    instance, and consumes no second external event. `Task::getResult()` returns the value or throws the task's
+    exception, and throws `LogicException` before the task has resolved. It returned `null` before.
+  - `Task::fail()` takes optional trailing arguments (the exception and the resolution). Calls with the old two
+    arguments keep working.
+  - A failed activity or child workflow throws `TaskFailedException`, a subclass of `\RuntimeException` with the same
+    message, so existing `catch (\RuntimeException)` blocks still match.
+  - An external event that reached history before a timed `waitForExternalEvent` skips the timeout timer. The decision
+    now compares the event's history position with what history recorded at the wait's sequence ID, so replay
+    allocates the same sequence IDs as the first run. Before, the wait allocated a timer on replay when a later task
+    already held the next ID. That is the `NonDeterministicWorkflowException` described above, or, before that
+    detection existed, a duplicated task.
 
 # Creating a Dapr Client
 
@@ -675,6 +691,105 @@ $builder->addDefinitions('vendor/dapr/php-sdk/examples/config.php');
 $container = $builder->build();
 $client = $container->get(\Dapr\Client\DaprClient::class);
 ```
+
+# Workflows
+
+Workflows are generator functions that the sidecar's durable task engine runs. Activities do the work with side
+effects. Workflows and activities run in a worker process that needs `ext-grpc`, `grpc/grpc` and
+`google/protobuf` (see the requirements at the top).
+
+```php
+$runtime = new \Dapr\Workflow\Runtime\WorkflowRuntime(daprHost: 'localhost', daprPort: '50001');
+
+$runtime->registerWorkflow('Checkout', static function (WorkflowContext $ctx, array $order): \Generator {
+    $payment = yield $ctx->callActivity('Charge', $order);
+
+    return ['paid' => $payment];
+});
+$runtime->registerActivity('Charge', static fn(ActivityContext $ctx, array $order): string => 'receipt-1');
+
+$runtime->start(); // blocks and serves work items
+```
+
+`examples/workflow-worker` is a complete worker with a Docker setup and a script that starts workflows.
+
+## Determinism rules
+
+The engine re-runs your workflow function from the start on every turn and resolves each yielded task from recorded
+history. Workflow code must therefore make the same calls in the same order every time:
+
+1. Sequence IDs come only from orchestrator calls: `callActivity`, `callChildWorkflow`, `createTimer`,
+   `waitForExternalEvent` with a timeout, and completion. `whenAll` and `whenAny` take none.
+2. Do not read the clock, random numbers, the environment, files or the network in workflow code. Use
+   `$ctx->getCurrentDateTime()` and `$ctx->getRandomId()`, and do the rest in activities.
+3. Whatever decides which calls you make must be a pure function of the workflow input and of task results.
+4. Do not change the order, kind or name of calls in code that has in-flight instances. A mismatch with the recorded
+   history fails the orchestration with `NonDeterministicWorkflowException` instead of resuming with wrong results.
+   Finish or terminate such instances first, or version the workflow.
+
+See also [Deterministic workflow ID migration](#deterministic-workflow-id-migration).
+
+## Fan-out and fan-in
+
+`callActivity()`, `callChildWorkflow()`, `createTimer()` and `waitForExternalEvent()` return a `Task`. Calling them
+schedules the work; yielding the task waits for it. Create several tasks first to run them in parallel, then wait with
+`whenAll` or `whenAny`:
+
+```php
+$tasks = [];
+foreach ($input['orders'] as $id => $order) {
+    $tasks[$id] = $ctx->callActivity('Ship', $order);
+}
+$receipts = yield $ctx->whenAll($tasks);   // ['A-1' => ..., 'B-7' => ...]
+
+$approval = $ctx->waitForExternalEvent('approved');
+$deadline = $ctx->createTimer(3600);
+$winner = yield $ctx->whenAny([$approval, $deadline]);
+if ($winner === $deadline) {
+    // timed out
+} else {
+    $data = $winner->getResult();
+}
+```
+
+- `whenAll` resolves to an array with the input's keys in the input's order, however the tasks finish. It fails fast:
+  if tasks fail, the failure that comes first in history (not in array order) is rethrown unchanged. Tasks still
+  pending are ignored. `whenAll([])` resolves to `[]`.
+- `whenAny` resolves to the `Task` that finished first, successful or failed. It does not throw a failure; call
+  `$winner->getResult()` to get the value or the exception. The other tasks stay pending, and you can yield them later.
+  `whenAny([])` throws `InvalidArgumentException`.
+- Elements must be `Task` objects, each at most once per array. Composites can be nested.
+- A task remembers its outcome. Yielding a task again returns the same value or throws the same exception, and
+  schedules or consumes nothing. `$task->getResult()` throws `LogicException` until the task has resolved.
+- Two waits for the same event name in one composite receive the raised events in array order. A `whenAny` loser
+  does not consume its event; a later wait gets it. Only the tasks inside the yielded composite are advanced.
+
+## Failures
+
+A failed activity or child workflow throws `Dapr\Workflow\Runtime\TaskFailedException` into the workflow. It extends
+`\RuntimeException` and its message is `"<errorType>: <errorMessage>"`. It also exposes `taskName`, `taskKind`
+(`activity` or `childWorkflow`), `errorType`, `errorMessage`, `stackTrace`, `isNonRetriable` and `innerFailure` (a
+`FailureDetails` of the same shape, or null).
+
+```php
+try {
+    yield $ctx->callActivity('Charge', $order);
+} catch (TaskFailedException $e) {
+    $declined = $e->errorType === CardDeclined::class;
+}
+```
+
+`ExternalEventTimeoutException` (a timed `waitForExternalEvent`) is unchanged.
+
+## Known limitations
+
+- Rerunning a workflow with the workflow rerun API is unreliable for workflows that use timed external-event waits
+  (`waitForExternalEvent` with a timeout). Dapr v1.19.1 rebuilds the history of a rerun with the scheduling events
+  after the copied raised events, so an event can appear before the timer that originally preceded it. The rerun may
+  then fail with `NonDeterministicWorkflowException` or take a different event-versus-timeout decision. The SDK does
+  not try to work around this.
+- After continue-as-new, events carried over to the new generation keep their order per event name. The order across
+  different event names may differ from the order in which the previous generation received them.
 
 # Development
 

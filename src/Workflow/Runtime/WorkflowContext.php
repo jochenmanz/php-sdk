@@ -21,6 +21,20 @@ namespace Dapr\Workflow\Runtime;
  * - Use getCurrentDateTime() instead of new \DateTimeImmutable('now') or time()
  * - Use getRandomId() instead of random_int(), uniqid(), or rand()
  * - Never call non-deterministic PHP functions directly in orchestrator code
+ *
+ * Sequence IDs and composites:
+ * - Sequence IDs come only from callActivity(), callChildWorkflow(), createTimer(), a
+ *   waitForExternalEvent() with a timeout, completion and, once retry policies exist, retry-chain
+ *   transitions. whenAll() and whenAny() allocate none.
+ * - When a task is yielded, the executor resolves every task in the yielded tree in ascending
+ *   history position, never by array position, iteration of unordered data, wall-clock time or
+ *   randomness. Events are claimed in depth-first child order.
+ * - All time inputs come from history. Whether an external event was already there when a timed
+ *   wait began is decided by history order alone (the event against what history recorded at the
+ *   wait's sequence ID), so replays allocate the same IDs.
+ * - History only grows: IDs allocated in earlier turns are allocated identically on every replay.
+ * - Predicates and orchestrator code must be pure functions of their inputs and of
+ *   history-derived values.
  */
 // @mago-expect lint:too-many-methods — workflow authoring APIs are exposed through this context
 class WorkflowContext
@@ -81,11 +95,13 @@ class WorkflowContext
     /**
      * Call an activity by name and return its result.
      *
+     * Yield the returned task to get the activity's result. A failed activity throws
+     * TaskFailedException into the orchestrator.
+     *
      * @param string $name Activity name
      * @param mixed  $input Input to pass to the activity
-     * @return mixed Activity result
      */
-    public function callActivity(string $name, mixed $input = null): mixed
+    public function callActivity(string $name, mixed $input = null): Task
     {
         return $this->executor->scheduleTask($name, $input);
     }
@@ -100,7 +116,7 @@ class WorkflowContext
         mixed $input = null,
         ?string $instanceId = null,
         ?string $version = null,
-    ): mixed {
+    ): Task {
         return $this->executor->scheduleChildWorkflow($name, $input, $instanceId, $version);
     }
 
@@ -109,9 +125,40 @@ class WorkflowContext
      *
      * @param int $seconds Number of seconds to wait
      */
-    public function createTimer(int $seconds): mixed
+    public function createTimer(int $seconds): Task
     {
         return $this->executor->createTimer($seconds);
+    }
+
+    /**
+     * Wait for every task. Yield the result to get an array with the input's keys, in the input's
+     * order, mapped to each task's result.
+     *
+     * It fails fast: when a task fails, the earliest failure in history order, not in array order,
+     * is rethrown unchanged (TaskFailedException, or ExternalEventTimeoutException for a timed
+     * event wait). Tasks that are still pending are left alone. `whenAll([])` resolves to `[]`
+     * without waiting. The tasks may be of any kind, including other composites.
+     *
+     * @param array<array-key, Task> $tasks
+     * @throws \InvalidArgumentException When an element is not a Task or the same Task appears twice
+     */
+    public function whenAll(array $tasks): Task
+    {
+        return new WhenAllTask($tasks);
+    }
+
+    /**
+     * Wait for the first task to resolve. Yield the result to get that Task object, so callers
+     * can compare it with `===` and read its outcome with `getResult()`. A failed winner is not
+     * thrown: `getResult()` throws it. The other tasks stay pending, and yielding one later
+     * continues it.
+     *
+     * @param array<array-key, Task> $tasks
+     * @throws \InvalidArgumentException When the array is empty, an element is not a Task, or the same Task appears twice
+     */
+    public function whenAny(array $tasks): Task
+    {
+        return new WhenAnyTask($tasks);
     }
 
     /**
@@ -120,11 +167,11 @@ class WorkflowContext
      * @param string $eventName Event name to wait for
      * @param int|null $timeoutSeconds Optional timeout in seconds. A timeout throws
      *                                  ExternalEventTimeoutException into the orchestrator.
-     * @return mixed Event data
+     * @return Task Yield it to get the event data
      * @throws ExternalEventTimeoutException When the timeout expires before the event is raised.
      * @throws \InvalidArgumentException When the timeout is negative.
      */
-    public function waitForExternalEvent(string $eventName, ?int $timeoutSeconds = null): mixed
+    public function waitForExternalEvent(string $eventName, ?int $timeoutSeconds = null): Task
     {
         return $this->executor->waitForEvent($eventName, $timeoutSeconds);
     }

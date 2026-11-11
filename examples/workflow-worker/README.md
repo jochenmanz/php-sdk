@@ -10,6 +10,7 @@ This example demonstrates how to run Dapr workflow orchestrators and activities 
 │  ┌─────────────────────────────────────────────┐   │
 │  │  PHP Workflow Definitions                   │   │
 │  │  - OrderProcessing workflow                 │   │
+│  │  - BatchShipping (fan-out/fan-in)           │   │
 │  │  - ApprovalWorkflow                        │   │
 │  │  - RetryWorkflow                           │   │
 │  └─────────────────────────────────────────────┘   │
@@ -85,6 +86,28 @@ A complete order processing workflow that:
 }
 ```
 
+### BatchShipping
+
+A fan-out/fan-in workflow. It schedules one `ShipOrder` activity per order and waits for all of them with
+`$ctx->whenAll($shipments)`:
+
+1. The activities run in parallel on the sidecar.
+2. `whenAll` resolves to the shipments keyed like the input (`A-1`, `B-7`, ...), whatever order they finish in.
+3. If a shipment fails, `whenAll` rethrows the earliest failure in history order as a `TaskFailedException`. The
+   workflow catches it and returns `status: failed`. Shipments that are still running are left alone.
+
+**Input:**
+```json
+{
+  "orders": {
+    "A-1": {"items": [{"productId": "prod-1", "quantity": 2}]},
+    "B-7": {"items": [{"productId": "prod-2", "quantity": 1}]}
+  }
+}
+```
+
+**Output:** `{"status": "completed", "shipments": {"A-1": {...}, "B-7": {...}}}`
+
 ### ApprovalWorkflow
 
 A document approval workflow that:
@@ -147,6 +170,15 @@ curl -X POST http://localhost:3500/v1.0/workflows/dapr/OrderProcessing/start \
     "total": 49.99
   }'
 ```
+
+```bash
+# Start the fan-out/fan-in workflow
+curl -X POST http://localhost:3500/v1.0/workflows/dapr/BatchShipping/start \
+  -H "Content-Type: application/json" \
+  -d '{"orders": {"A-1": {"items": []}, "B-7": {"items": []}}}'
+```
+
+`php start-workflow.php BatchShipping` starts it through gRPC.
 
 ### Get Workflow Status
 

@@ -108,6 +108,34 @@ then `newEvents`, after suspend buffering. This is the existing `nextHistoryOrde
   - A wait consumes its event only if the wait resolves at or before the point where the yielded root resolves. A
     whenAny loser that never resolved leaves its event available to later waits. This matches the existing behaviour
     where a timed-out wait leaves a later event available.
+  - **Early events (timer skip).** A timed `waitForExternalEvent` skips its timeout timer when an unclaimed event is
+    already in history at the point where the orchestrator reaches the wait. Unclaimed means not consumed by an
+    earlier wait and not claimed by an earlier early wait that is still pending. The decision uses history order
+    only, never delivery markers, isReplaying() or whether a later task now holds the next sequence ID:
+    - Let *n* be the sequence ID the wait would take, and *E* the next unclaimed event of that name.
+    - The wait is early if no event is recorded at *n*, or if *E* is positioned before the event recorded at *n*.
+    - Otherwise it is not early and takes a timer at *n*.
+
+    On the first run nothing is recorded at *n* yet, so the wait is early exactly when an unclaimed event exists. Every
+    record at *n* is appended after the events the first run saw (*E<sub>k</sub>* before *S<sub>k</sub>*), so on
+    replay *E* precedes it exactly when the wait was early. An event raised after the wait was reached follows the
+    wait's own timer, so the timer stays.
+
+    **Scope of the invariant.** History order is preserved in normal turns, version stalls, suspend/resume and
+    continue-as-new. It is not preserved in histories rebuilt by the workflow rerun API. At dapr/dapr v1.19.1
+    (`cfb5ee0`), rerun holds back the scheduling events (`TaskScheduled`, `TimerCreated`,
+    `ChildWorkflowInstanceCreated`) and appends them after the copied `EventRaised` events (`orchestrator/fork/fork.go`
+    ~136–182, `orchestrator/rerun.go` ~125–155). A rerun instance can therefore show an event before the timer that
+    originally preceded it. Rerunning a workflow that uses timed external-event waits may then fail with
+    `NonDeterministicWorkflowException`, or take a different early/timeout decision than the original run. This SDK
+    attempts no fallback: the reordered history no longer carries the information needed to recover the original
+    decision.
+
+    Two further facts, both outside this ticket:
+    - After continue-as-new, carried-over events are FIFO per event name, but the order across names may differ from
+      the order in which the previous generation received them.
+    - The first-turn partial-dispatch path (`orchestrator/run.go` ~422–425 and ~736–769) may duplicate an
+      `EventRaised` on retry. Whether it is publicly reachable is unconfirmed. Follow-up.
 - A retrying task (B5) has internal transitions: attempt failed, retry timer created, retry timer fired, next attempt
   scheduled. It resolves when an attempt succeeds or when the policy gives up.
 - When the generator yields a task, the executor processes every pending transition and resolution in the yielded
@@ -115,7 +143,11 @@ then `newEvents`, after suspend buffering. This is the existing `nextHistoryOrde
   outside the yielded tree are not advanced. A retrying task that is never awaited makes no further attempts, as in
   durabletask-go.
 - whenAll resolves at the first child failure, or at the last child success. whenAny resolves at its first resolved
-  child. Two different events never share a position, so ties cannot occur.
+  child. Two different events never share a position, but two children can resolve at the same one when they
+  overlap: a composite that wraps another child resolves with it, as in `whenAny([$a, $ctx->whenAll([$a])])`. Ties
+  go to the earliest child in input array order, so that example returns `$a`, and `[$wrapped, $a]` returns
+  `$wrapped`. A whenAll tie is unobservable: overlapping failed children carry the same exception instance and the
+  same resolution.
 
 ### B5. Retry policies
 
@@ -406,6 +438,19 @@ These rules are normative. The readme's Workflows section and the `WorkflowConte
 - **Task execution ID is deterministic and preferred from history.** durabletask-go uses `uuid.NewString()` and
   relies on history for replay. PHP has no per-call state across turns, so the ID must be re-derivable. Execution ID
   input keeps continue-as-new generations distinct.
+- **Early-event decision by history order, not by delivery turn (2026-11-11, at the ticket 02 review).** A first
+  rule compared the turn that delivered the event with the turn that resumed the orchestrator, counting
+  `workflowStarted` markers. It failed on history without markers: every event landed in turn 0, so a wait that had
+  kept its timer was judged early on replay. Sources, at `dapr/durabletask-go` v0.15.1 (the version dapr/dapr
+  v1.19.1 pins) and the vendored v0.16.0: `backend/orchestration.go` `applyWorkItem` adds a `WorkflowStarted` event
+  to `NewEvents` before the inbox events on every turn, and dapr/dapr
+  `pkg/runtime/wfengine/state/state.go` `ApplyRuntimeStateChanges` appends `NewEvents` to the stored history with no
+  type filter. So the sidecar normally sends one marker per delivery. It is not guaranteed on every path: a stalled
+  turn drops its marker, rerun-created histories append inbox items without one, and workers that advertise stateful
+  history receive `pastEvents` as a suffix. This SDK advertises only `HEALTH_PING`. The rule must not depend on
+  markers, so B4 compares positions. The order of events in history is the persisted information that normal turns,
+  version stalls, suspend/resume and continue-as-new keep. Rerun-rebuilt histories do not keep it (see the scope note
+  under B4), and the rule has no fallback for them.
 - **Replay mismatch detection is in scope.** Without it, the replay tests required here cannot fail on the most likely
   bug, an ID allocated to the wrong kind, because the executor suppresses the action silently.
 

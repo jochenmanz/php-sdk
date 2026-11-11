@@ -32,9 +32,11 @@ final class DeclaredProperties
             }
 
             $default = $property->hasDefaultValue() ? $property->getDefaultValue() : new \stdClass();
-            if ($property->getValue($state) !== $default) {
-                $names[] = $property->getName();
+            if ($property->getValue($state) === $default) {
+                continue;
             }
+
+            $names[] = $property->getName();
         }
 
         return $names;
@@ -46,9 +48,11 @@ final class DeclaredProperties
     public static function seedDefaults(ReflectionClass $reflection, CacheInterface $cache): void
     {
         foreach (self::of($reflection) as $property) {
-            if ($property->hasDefaultValue()) {
-                $cache->setKey($property->getName(), $property->getDefaultValue());
+            if (!$property->hasDefaultValue()) {
+                continue;
             }
+
+            $cache->setKey($property->getName(), $property->getDefaultValue());
         }
     }
 

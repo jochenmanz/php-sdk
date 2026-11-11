@@ -26,7 +26,7 @@ class Topic
      *
      * @param CloudEvent|mixed $event The event to publish
      * @param array|null $metadata Additional metadata to pass to the component
-     * @param string $content_type The header to include in the publish request. Ignored when $event is a CloudEvent
+     * @param string $contentType The header to include in the publish request. Ignored when $event is a CloudEvent
      *
      * @return bool Whether the event was successfully dispatched
      */

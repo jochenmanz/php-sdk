@@ -22,24 +22,18 @@ class IntervalHelper
             return '';
         }
 
-        $diff = self::coalesce($interval);
+        $from = new DateTimeImmutable();
+        $to = $from->add($interval);
+        $diff = $to->diff($from, true);
 
         if ($diff->m || $diff->y) {
             throw new LogicException('Interval cannot use months or years with Dapr');
         }
 
-        return $diff->format(self::FROM_INTERVAL);
-    }
+        $formatted = $diff->format(self::FROM_INTERVAL);
+        $hours = (int) $diff->format('%h') + ((int) $diff->format('%d') * self::DAY_IN_HOURS);
 
-    private static function coalesce(DateInterval $interval): DateInterval
-    {
-        $from = new DateTimeImmutable();
-        $to = $from->add($interval);
-        $diff = $to->diff($from, true);
-        $diff->h += $diff->d * self::DAY_IN_HOURS;
-        $diff->d = 0;
-
-        return $diff;
+        return str_replace($diff->format('%h') . 'h', $hours . 'h', $formatted);
     }
 
     public static function fromDaprInterval(string $daprInterval): ?DateInterval
@@ -50,18 +44,22 @@ class IntervalHelper
             return null;
         }
 
-        $parts = array_combine(
-            preg_split('/[0-9]/', $daprInterval, 0, PREG_SPLIT_NO_EMPTY),
-            preg_split('/[a-z]/', $daprInterval, 0, PREG_SPLIT_NO_EMPTY),
-        );
+        $units = preg_split('/[0-9]/', $daprInterval, 0, PREG_SPLIT_NO_EMPTY);
+        $values = preg_split('/[a-z]/', $daprInterval, 0, PREG_SPLIT_NO_EMPTY);
+        if ($units === false || $values === false) {
+            return null;
+        }
+
+        $parts = array_combine($units, $values);
         $interval = ['PT'];
         $seconds = 0.0;
         foreach ($parts as $time => $value) {
+            $numericValue = is_numeric($value) ? (float) $value : 0.0;
             $seconds += match ($time) {
-                'ns' => (float) $value * self::NANOSECOND_TO_SECOND,
-                'us', 'µs' => (float) $value * self::MICROSECOND_TO_SECOND,
-                'ms' => (float) $value * self::MILLISECOND_TO_SECOND,
-                's' => (float) $value,
+                'ns' => $numericValue * self::NANOSECOND_TO_SECOND,
+                'us', 'µs' => $numericValue * self::MICROSECOND_TO_SECOND,
+                'ms' => $numericValue * self::MILLISECOND_TO_SECOND,
+                's' => $numericValue,
                 default => 0,
             };
             $interval[] = match ($time) {

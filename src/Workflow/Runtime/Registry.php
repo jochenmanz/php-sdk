@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+// @mago-expect lint:too-many-methods — expose registration, lookup and lifecycle operations through one registry
 /**
  * Registry for workflow and activity definitions.
  */
@@ -25,7 +26,7 @@ class Registry
     public function addOrchestrator(callable $fn): void
     {
         $this->assertNotRunning();
-        $name = $this->getFunctionName($fn);
+        $name = $this->getFunctionName($fn, 'addNamedOrchestrator');
         $this->addNamedOrchestrator($name, $fn);
     }
 
@@ -36,7 +37,7 @@ class Registry
     {
         $this->assertNotRunning();
 
-        if (isset($this->orchestrators[$name])) {
+        if (array_key_exists($name, $this->orchestrators)) {
             throw new \RuntimeException("Orchestrator '{$name}' is already registered.");
         }
 
@@ -51,7 +52,7 @@ class Registry
     public function addActivity(callable $fn): void
     {
         $this->assertNotRunning();
-        $name = $this->getFunctionName($fn);
+        $name = $this->getFunctionName($fn, 'addNamedActivity');
         $this->addNamedActivity($name, $fn);
     }
 
@@ -62,7 +63,7 @@ class Registry
     {
         $this->assertNotRunning();
 
-        if (isset($this->activities[$name])) {
+        if (array_key_exists($name, $this->activities)) {
             throw new \RuntimeException("Activity '{$name}' is already registered.");
         }
 
@@ -74,7 +75,7 @@ class Registry
      */
     public function getOrchestrator(string $name): callable
     {
-        if (!isset($this->orchestrators[$name])) {
+        if (!array_key_exists($name, $this->orchestrators)) {
             throw new \RuntimeException("Orchestrator '{$name}' is not registered.");
         }
 
@@ -86,7 +87,7 @@ class Registry
      */
     public function getActivity(string $name): callable
     {
-        if (!isset($this->activities[$name])) {
+        if (!array_key_exists($name, $this->activities)) {
             throw new \RuntimeException("Activity '{$name}' is not registered.");
         }
 
@@ -98,7 +99,7 @@ class Registry
      */
     public function hasOrchestrator(string $name): bool
     {
-        return isset($this->orchestrators[$name]);
+        return array_key_exists($name, $this->orchestrators);
     }
 
     /**
@@ -106,7 +107,7 @@ class Registry
      */
     public function hasActivity(string $name): bool
     {
-        return isset($this->activities[$name]);
+        return array_key_exists($name, $this->activities);
     }
 
     /**
@@ -153,29 +154,21 @@ class Registry
     }
 
     /**
-     * Extract the function name from a callable.
+     * Derive the registration name of a callable. A closure carries no name of its own, and its parameter types do
+     * not identify it (two workflows can both take a WorkflowContext), so it must be registered by name.
+     *
+     * @param mixed $fn The public registration methods enforce PHP's callable contract.
      */
-    private function getFunctionName(callable $fn): string
+    private function getFunctionName(mixed $fn, string $namedMethod): string
     {
-        if (is_array($fn)) {
+        if (is_array($fn) && (is_string($fn[0] ?? null) || is_object($fn[0] ?? null)) && is_string($fn[1] ?? null)) {
             $class = is_string($fn[0]) ? $fn[0] : $fn[0]::class;
             return $class . '.' . $fn[1];
         }
 
         if ($fn instanceof \Closure) {
-            $reflection = new \ReflectionFunction($fn);
-            $params = $reflection->getParameters();
-            if ($params !== [] && $params[0]->hasType()) {
-                $type = $params[0]->getType();
-                if ($type instanceof \ReflectionNamedType) {
-                    return $type->getShortName();
-                }
-            }
-            $file = $reflection->getFileName();
-            $line = $reflection->getStartLine();
             throw new \RuntimeException(
-                "Cannot determine name for anonymous function at {$file}:{$line}. "
-                . 'Use addNamedOrchestrator/addNamedActivity instead.',
+                "Cannot determine a name for a closure. Register it with {$namedMethod}() and an explicit name.",
             );
         }
 

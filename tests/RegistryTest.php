@@ -1,6 +1,8 @@
 <?php
 
+use Dapr\Workflow\Runtime\ActivityContext;
 use Dapr\Workflow\Runtime\Registry;
+use Dapr\Workflow\Runtime\WorkflowContext;
 
 require_once __DIR__ . '/DaprTests.php';
 
@@ -73,13 +75,31 @@ class RegistryTest extends DaprTests
         $registry->addNamedOrchestrator('NamedWorkflow', 'NamedWorkflow');
     }
 
-    public function testClosureWithoutTypeHintThrows()
+    public function testTypedClosureOrchestratorIsRejectedWithNamingGuidance()
     {
         $registry = new Registry();
 
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Cannot determine name');
-        $registry->addOrchestrator(function ($x) {});
+        $this->expectExceptionMessage('addNamedOrchestrator()');
+        $registry->addOrchestrator(function (WorkflowContext $ctx) {});
+    }
+
+    public function testTypedClosureActivityIsRejectedWithNamingGuidance()
+    {
+        $registry = new Registry();
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('addNamedActivity()');
+        $registry->addActivity(static fn(ActivityContext $ctx) => null);
+    }
+
+    public function testClosuresWithTheSameParameterTypeRegisterUnderTheirOwnNames()
+    {
+        $registry = new Registry();
+        $registry->addNamedOrchestrator('First', function (WorkflowContext $ctx) {});
+        $registry->addNamedOrchestrator('Second', function (WorkflowContext $ctx) {});
+
+        $this->assertSame(['First', 'Second'], $registry->getOrchestratorNames());
     }
 
     public function testMarkRunningPreventsRegistration()

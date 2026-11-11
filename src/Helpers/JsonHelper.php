@@ -37,6 +37,7 @@ class JsonHelper
         }
         if (is_array($value)) {
             $result = [];
+            // @mago-expect analysis:mixed-assignment — JSON values are intentionally heterogeneous and are normalized recursively.
             foreach ($value as $key => $entry) {
                 $result[$key] = self::normalize($entry, $ancestors, $depth + 1);
             }
@@ -46,7 +47,7 @@ class JsonHelper
             return $value;
         }
         if (is_object($value)) {
-            if (isset($ancestors[$value])) {
+            if ($ancestors->offsetExists($value)) {
                 throw new \JsonException('Recursion detected', JSON_ERROR_RECURSION);
             }
             $ancestors[$value] = true;

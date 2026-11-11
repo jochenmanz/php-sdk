@@ -11,4 +11,10 @@ class ActorIntegrationTest extends IntegrationTestCase
         $result = $this->doGet('/test/actors');
         $this->assertTestPassed($result, 'Actor');
     }
+
+    public function testReminderAndTimerFire(): void
+    {
+        $result = $this->doGet('/test/actors/callbacks');
+        $this->assertTestPassed($result, 'Actor reminder and timer');
+    }
 }

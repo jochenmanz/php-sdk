@@ -1,5 +1,6 @@
 <?php
 
+use Dapr\Mocks\ReplayHarness;
 use Dapr\Workflow\Runtime\ActivityContext;
 use Dapr\Workflow\Runtime\ContinueAsNewException;
 use Dapr\Workflow\Runtime\ExternalEventTimeoutException;
@@ -8,6 +9,12 @@ use Dapr\Workflow\Runtime\OrchestrationResult;
 use Dapr\Workflow\Runtime\Registry;
 use Dapr\Workflow\Runtime\Task;
 use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
+use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
+use Dapr\Workflow\Runtime\Action\CreateEventTimeout;
+use Dapr\Workflow\Runtime\Action\CreateTimer;
+use Dapr\Workflow\Runtime\Action\ScheduleTask;
+use Dapr\Workflow\Runtime\Action\TerminateOrchestration;
 
 require_once __DIR__ . '/DaprTests.php';
 
@@ -30,9 +37,8 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertInstanceOf(OrchestrationResult::class, $result);
         $this->assertCount(1, $result->actions);
         $this->assertArrayHasKey(1, $result->actions);
-        $this->assertSame('scheduleTask', $result->actions[1]['type']);
-        $this->assertSame('ProcessOrder', $result->actions[1]['name']);
-        $this->assertSame(1, $result->actions[1]['taskId']);
+        $this->assertInstanceOf(ScheduleTask::class, $result->actions[1]);
+        $this->assertSame('ProcessOrder', $result->actions[1]->name);
     }
 
     public function testSequentialActivitiesProduceOnePendingAction()
@@ -52,7 +58,7 @@ class OrchestrationExecutorTest extends DaprTests
 
         $this->assertCount(1, $result->actions);
         $this->assertArrayHasKey(1, $result->actions);
-        $this->assertSame('Step1', $result->actions[1]['name']);
+        $this->assertSame('Step1', $result->actions[1]->name);
     }
 
     public function testTaskIdIncrementsSequentially()
@@ -70,8 +76,7 @@ class OrchestrationExecutorTest extends DaprTests
             [],
         );
 
-        $this->assertCount(1, $result->actions);
-        $this->assertSame(1, $result->actions[1]['taskId']);
+        $this->assertSame([1], array_keys($result->actions));
 
         // Second run: task 1 completed, yields task 2
         $pastEvents = [
@@ -91,8 +96,7 @@ class OrchestrationExecutorTest extends DaprTests
         );
 
         $this->assertCount(1, $result->actions);
-        $this->assertSame(2, $result->actions[2]['taskId']);
-        $this->assertSame('Step2', $result->actions[2]['name']);
+        $this->assertSame('Step2', $result->actions[2]->name);
     }
 
     public function testCompletedTaskIsReplayedAndSkipped()
@@ -119,7 +123,7 @@ class OrchestrationExecutorTest extends DaprTests
         // Step1 is completed (replayed), so only Step2 should be in pending actions
         $this->assertCount(1, $result->actions);
         $this->assertArrayHasKey(2, $result->actions);
-        $this->assertSame('Step2', $result->actions[2]['name']);
+        $this->assertSame('Step2', $result->actions[2]->name);
     }
 
     public function testChildWorkflowIsScheduledWithDeterministicInstanceId()
@@ -136,14 +140,14 @@ class OrchestrationExecutorTest extends DaprTests
         );
 
         $this->assertCount(1, $result->actions);
-        $this->assertSame('createChildWorkflow', $result->actions[1]['type']);
-        $this->assertSame('ChildWorkflow', $result->actions[1]['name']);
-        $this->assertSame(['value' => 42], $result->actions[1]['input']);
+        $this->assertInstanceOf(CreateChildWorkflow::class, $result->actions[1]);
+        $this->assertSame('ChildWorkflow', $result->actions[1]->name);
+        $this->assertSame(['value' => 42], $result->actions[1]->input);
         $this->assertSame(
             'child-' . substr(hash('sha256', 'parent-1-1'), 0, 32),
-            $result->actions[1]['instanceId'],
+            $result->actions[1]->instanceId,
         );
-        $this->assertNull($result->actions[1]['version']);
+        $this->assertNull($result->actions[1]->version);
     }
 
     public function testCompletedChildWorkflowIsReplayed()
@@ -164,8 +168,8 @@ class OrchestrationExecutorTest extends DaprTests
             [],
         );
 
-        $this->assertSame('completeOrchestration', $result->actions[2]['type']);
-        $this->assertSame(['childResult' => ['value' => 42]], $result->actions[2]['result']);
+        $this->assertInstanceOf(CompleteOrchestration::class, $result->actions[2]);
+        $this->assertSame(['childResult' => ['value' => 42]], $result->actions[2]->result);
     }
 
     public function testFailedChildWorkflowIsThrownIntoOrchestrator()
@@ -221,7 +225,7 @@ class OrchestrationExecutorTest extends DaprTests
         // Step1 completed, so generator advances and schedules Step2
         $this->assertCount(1, $result->actions);
         $this->assertArrayHasKey(2, $result->actions);
-        $this->assertSame('Step2', $result->actions[2]['name']);
+        $this->assertSame('Step2', $result->actions[2]->name);
     }
 
     public function testTaskIdPreservedInAction()
@@ -237,9 +241,8 @@ class OrchestrationExecutorTest extends DaprTests
             [],
         );
 
-        // Task ID should be preserved in the action
-        $this->assertArrayHasKey(1, $result->actions);
-        $this->assertSame(1, $result->actions[1]['taskId']);
+        // The action keeps the sequence ID it was scheduled under
+        $this->assertSame([1], array_keys($result->actions));
     }
 
     public function testContinueAsNewThrowsException()
@@ -315,7 +318,7 @@ class OrchestrationExecutorTest extends DaprTests
 
         $this->assertCount(1, $result->actions);
         $this->assertArrayHasKey(1, $result->actions);
-        $this->assertSame('createTimer', $result->actions[1]['type']);
+        $this->assertInstanceOf(CreateTimer::class, $result->actions[1]);
     }
 
     public function testCustomStatusSetBeforePendingTask()
@@ -362,7 +365,7 @@ class OrchestrationExecutorTest extends DaprTests
         // Step1 and Step2 completed, only Step3 is pending
         $this->assertCount(1, $result->actions);
         $this->assertArrayHasKey(3, $result->actions);
-        $this->assertSame('Step3', $result->actions[3]['name']);
+        $this->assertSame('Step3', $result->actions[3]->name);
     }
 
     public function testDeterministicOrchestratorReplaysIdentically()
@@ -379,10 +382,10 @@ class OrchestrationExecutorTest extends DaprTests
         // First execution - yields a pending task
         $result1 = $executor->execute($orchestrator, null, [], []);
         $this->assertArrayHasKey(1, $result1->actions);
-        $this->assertSame('Process', $result1->actions[1]['name']);
+        $this->assertSame('Process', $result1->actions[1]->name);
 
         // Store the input from first execution for comparison
-        $input1 = $result1->actions[1]['input'];
+        $input1 = $result1->actions[1]->input;
 
         // Second execution - same orchestrator, same scheduled time
         $pastEvents = [
@@ -395,7 +398,7 @@ class OrchestrationExecutorTest extends DaprTests
 
         // With all tasks completed, orchestrator finishes with a completion action in the next sequence slot
         $this->assertArrayHasKey(2, $result2->actions);
-        $this->assertSame('completeOrchestration', $result2->actions[2]['type']);
+        $this->assertInstanceOf(CompleteOrchestration::class, $result2->actions[2]);
     }
 
     public function testScheduledButIncompleteTaskStaysPendingWithoutDuplicateAction()
@@ -438,8 +441,8 @@ class OrchestrationExecutorTest extends DaprTests
             [],
         );
 
-        $this->assertSame(['completeOrchestration'], array_column($result->actions, 'type'));
-        $this->assertSame(['a', 'b', 'c'], $result->actions[4]['result']);
+        $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($result->actions));
+        $this->assertSame(['a', 'b', 'c'], $result->actions[4]->result);
     }
 
     public function testExternalEventsDoNotConsumeSequenceIds()
@@ -456,8 +459,8 @@ class OrchestrationExecutorTest extends DaprTests
             [['type' => 'eventRaised', 'eventName' => 'approve', 'data' => ['by' => 'me']]],
         );
 
-        $this->assertSame('Ship', $result->actions[1]['name']);
-        $this->assertSame(['by' => 'me'], $result->actions[1]['input']);
+        $this->assertSame('Ship', $result->actions[1]->name);
+        $this->assertSame(['by' => 'me'], $result->actions[1]->input);
     }
 
     public function testExternalEventTimeoutSchedulesExternalEventTimer()
@@ -476,10 +479,9 @@ class OrchestrationExecutorTest extends DaprTests
             [],
         );
 
-        $this->assertSame('createEventTimeout', $result->actions[1]['type']);
-        $this->assertSame('approve', $result->actions[1]['eventName']);
-        $this->assertSame(1, $result->actions[1]['taskId']);
-        $this->assertSame('2026-01-01T00:00:30.000+00:00', $result->actions[1]['fireAt']);
+        $this->assertInstanceOf(CreateEventTimeout::class, $result->actions[1]);
+        $this->assertSame('approve', $result->actions[1]->eventName);
+        $this->assertEquals(new \DateTimeImmutable('2026-01-01T00:00:30.000+00:00'), $result->actions[1]->fireAt);
     }
 
     public function testExternalEventReceivedBeforeTimeoutResolvesWait()
@@ -496,8 +498,8 @@ class OrchestrationExecutorTest extends DaprTests
             [['type' => 'eventRaised', 'eventName' => 'approve', 'data' => ['ok' => true]]],
         );
 
-        $this->assertSame('completeOrchestration', $result->actions[2]['type']);
-        $this->assertSame(['event' => ['ok' => true]], $result->actions[2]['result']);
+        $this->assertInstanceOf(CompleteOrchestration::class, $result->actions[2]);
+        $this->assertSame(['event' => ['ok' => true]], $result->actions[2]->result);
     }
 
     public function testExternalEventTimeoutIsThrownAndLaterEventRemainsAvailable()
@@ -524,8 +526,8 @@ class OrchestrationExecutorTest extends DaprTests
             [['type' => 'eventRaised', 'eventName' => 'approve', 'data' => 'late']],
         );
 
-        $this->assertSame('completeOrchestration', $result->actions[2]['type']);
-        $this->assertSame(['approve', 'late'], $result->actions[2]['result']);
+        $this->assertInstanceOf(CompleteOrchestration::class, $result->actions[2]);
+        $this->assertSame(['approve', 'late'], $result->actions[2]->result);
     }
 
     public function testExternalEventReceivedBeforeWaitDoesNotConsumeTaskId()
@@ -542,8 +544,8 @@ class OrchestrationExecutorTest extends DaprTests
             [['type' => 'eventRaised', 'eventName' => 'approve', 'data' => 'ready']],
         );
 
-        $this->assertSame('scheduleTask', $result->actions[1]['type']);
-        $this->assertSame('Ship', $result->actions[1]['name']);
+        $this->assertInstanceOf(ScheduleTask::class, $result->actions[1]);
+        $this->assertSame('Ship', $result->actions[1]->name);
     }
 
     public function testExternalEventTimeoutRejectsNegativeDuration()
@@ -574,8 +576,7 @@ class OrchestrationExecutorTest extends DaprTests
             [['type' => 'executionTerminated', 'output' => 'stopped']],
         );
 
-        $this->assertSame('terminated', $result->actions[0]['status']);
-        $this->assertSame('stopped', $result->actions[0]['result']);
+        $this->assertEquals([0 => new TerminateOrchestration('stopped')], $result->actions);
     }
 
     public function testSuspendedWorkflowBuffersEventsUntilResumed()
@@ -596,7 +597,7 @@ class OrchestrationExecutorTest extends DaprTests
             [...$past, $completion],
             [['type' => 'executionResumed']],
         );
-        $this->assertSame('Step2', $resumed->actions[2]['name']);
+        $this->assertSame('Step2', $resumed->actions[2]->name);
     }
 
     public function testCurrentTimeFollowsTheTurnInWhichATaskCompleted()
@@ -640,7 +641,7 @@ class OrchestrationExecutorTest extends DaprTests
         $action2 = $result2->actions[1] ?? null;
 
         // Both pending actions should have the same input (deterministic context time)
-        $this->assertSame($action1['input']['contextTime'], $action2['input']['contextTime']);
+        $this->assertSame($action1->input['contextTime'], $action2->input['contextTime']);
     }
 
     public function testScheduledTimeIsReplayable()
@@ -662,7 +663,7 @@ class OrchestrationExecutorTest extends DaprTests
         $result = $executor->execute($orchestrator, null, $pastEvents, []);
 
         // The activity input should contain the scheduled time, not the current wall-clock time
-        $this->assertSame($scheduledTime, $result->actions[1]['input']['time']);
+        $this->assertSame($scheduledTime, $result->actions[1]->input['time']);
     }
 
     public function testGetRandomIdIsDistinctAndReplayable()
@@ -679,16 +680,16 @@ class OrchestrationExecutorTest extends DaprTests
         };
 
         $firstRun = $executor->execute($orchestrator, null, [], []);
-        $firstIds = array_values($firstRun->actions)[0]['input']['ids'];
+        $firstIds = array_values($firstRun->actions)[0]->input['ids'];
         self::assertCount(2, array_unique($firstIds));
 
         $replay = $executor->execute($orchestrator, null, [], []);
-        $replayedIds = array_values($replay->actions)[0]['input']['ids'];
+        $replayedIds = array_values($replay->actions)[0]->input['ids'];
         self::assertSame($firstIds, $replayedIds);
 
         $otherExecutor = new OrchestrationExecutor('test-random-other');
         $otherRun = $otherExecutor->execute($orchestrator, null, [], []);
-        $otherIds = array_values($otherRun->actions)[0]['input']['ids'];
+        $otherIds = array_values($otherRun->actions)[0]->input['ids'];
         self::assertNotSame($firstIds, $otherIds);
     }
 
@@ -704,7 +705,7 @@ class OrchestrationExecutorTest extends DaprTests
             ['type' => 'taskScheduled', 'taskId' => 1],
             ['type' => 'taskCompleted', 'taskId' => 1, 'result' => null],
         ]);
-        self::assertSame(hash('sha256', 'legacy-entity-1'), $result->actions[2]['input']);
+        self::assertSame(hash('sha256', 'legacy-entity-1'), $result->actions[2]->input);
     }
 
     public function testLegacyRandomIdSequenceStillUsesTaskPositions(): void
@@ -718,7 +719,7 @@ class OrchestrationExecutorTest extends DaprTests
             ['type' => 'taskScheduled', 'taskId' => 1],
             ['type' => 'taskCompleted', 'taskId' => 1, 'result' => null],
         ]);
-        self::assertSame(hash('sha256', 'legacy-entity-2'), $result->actions[2]['input']);
+        self::assertSame(hash('sha256', 'legacy-entity-2'), $result->actions[2]->input);
     }
 
     public function testIsReplayingFlag()

@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
+use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\exceptions\Http\NotFound;
+use Dapr\exceptions\ObjectCreationFailed;
 use Dapr\Helpers\Hydrator;
-use DI\FactoryInterface;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionException;
@@ -19,10 +20,11 @@ class ActorRuntime
     public function __construct(
         private ActorConfig $actorConfig,
         private ActorStateManager $stateManager,
-        private FactoryInterface $factory,
+        private ObjectFactory $factory,
         private LoggerInterface $logger,
     ) {}
 
+    /** @param callable(IActor): mixed $loan */
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
         try {
@@ -31,15 +33,14 @@ class ActorRuntime
                 throw new NotFound("No actor registered for type '{$reference->getActorType()}'");
             }
 
-            $reflection = new ReflectionClass($class);
-            if (!$reflection->implementsInterface(IActor::class) || !$reflection->isInstantiable()) {
+            if (!is_subclass_of($class, IActor::class) || !new ReflectionClass($class)->isInstantiable()) {
                 throw new NotFound("Actor class '{$class}' is not a valid actor implementation");
             }
 
             $activationKey = $this->activationKey($reference);
-            if (!isset($this->activeActors[$activationKey])) {
+            if (!array_key_exists($activationKey, $this->activeActors)) {
                 $states = $this->stateManager->resolveStates($class, $reference);
-                $actor = $this->factory->make($reflection->getName(), [...$states, 'id' => $reference->getActorId()]);
+                $actor = $this->factory->make($class, [...$states, 'id' => $reference->getActorId()]);
                 $actor->onActivation();
                 $this->activeActors[$activationKey] = ['actor' => $actor, 'states' => $states];
             }
@@ -53,6 +54,7 @@ class ActorRuntime
         }
 
         try {
+            // @mago-expect analysis:mixed-assignment — callbacks may return any value, which resolveActor returns unchanged.
             $result = $loan($actor);
             $this->stateManager->commit($states);
         } catch (\Throwable $exception) {
@@ -67,6 +69,11 @@ class ActorRuntime
     }
 
     /**
+     * Calls an actor method with the argument the caller sent.
+     *
+     * `null` means no argument: a call without a body and a JSON `null` body (what `ActorProxy` sends for a call
+     * without arguments) both invoke the method bare. Every other value, including `false` and `''`, is passed on.
+     *
      * @throws ReflectionException
      */
     public function doMethod(IActor $actor, string $method, mixed $arg): mixed
@@ -74,7 +81,7 @@ class ActorRuntime
         $reflection = new ReflectionClass($actor);
         $method = $reflection->getMethod($method);
 
-        if ($arg === null || $arg === '' || $arg === false) {
+        if ($arg === null) {
             return $method->invoke($actor);
         }
 
@@ -95,7 +102,10 @@ class ActorRuntime
             'reference' => $reference,
             'stateName' => '',
         ]);
-        $cache->clearActor($reference->getActorType(), $actor->getId());
+        if (!$cache instanceof CacheInterface) {
+            throw new ObjectCreationFailed(get_debug_type($cache) . ' is not a ' . CacheInterface::class);
+        }
+        $cache->clearActor($reference->getActorType(), $reference->getActorId());
         $actor->onDeactivation();
         unset(
             $this->activeActors[$this->activationKey(

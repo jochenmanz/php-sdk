@@ -12,6 +12,7 @@ use Dapr\Workflow\WorkflowStatus;
 use GuzzleHttp\Client;
 use PHPUnit\Framework\TestCase;
 
+// @mago-expect lint:too-many-methods — one test per workflow scenario run against daprd
 class WorkflowIntegrationTest extends TestCase
 {
     private mixed $workerProcess = null;
@@ -157,6 +158,161 @@ class WorkflowIntegrationTest extends TestCase
                 flags: JSON_THROW_ON_ERROR,
             );
             self::assertSame(['event' => $eventData], $output);
+        } finally {
+            $this->workflowHandler->purgeWorkflow($instanceId);
+        }
+    }
+
+    public function testFanOutResultsFollowTheInputOrder(): void
+    {
+        $instanceId = 'integration-' . bin2hex(random_bytes(8));
+
+        $this->workflowHandler->startWorkflow(
+            'IntegrationFanOut',
+            ['numbers' => ['a' => 1, 'b' => 2, 'c' => 3]],
+            $instanceId,
+        );
+        try {
+            $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
+            $output = json_decode(
+                $completed->properties['dapr.workflow.output'] ?? 'null',
+                true,
+                flags: JSON_THROW_ON_ERROR,
+            );
+            self::assertSame(['a', 'b', 'c'], array_keys($output));
+            self::assertSame([2, 4, 6], array_values($output));
+        } finally {
+            $this->workflowHandler->purgeWorkflow($instanceId);
+        }
+    }
+
+    public function testWhenAnyEventBeatsTheTimer(): void
+    {
+        $instanceId = 'integration-' . bin2hex(random_bytes(8));
+        $eventData = ['approved' => true];
+
+        $this->workflowHandler->startWorkflow('IntegrationWhenAny', ['timerSeconds' => 30], $instanceId);
+        try {
+            $this->waitForStatus($instanceId, WorkflowStatus::RUNNING);
+            $this->workflowHandler->raiseWorkflowEvent($instanceId, 'complete', $eventData);
+            $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
+            $output = json_decode(
+                $completed->properties['dapr.workflow.output'] ?? 'null',
+                true,
+                flags: JSON_THROW_ON_ERROR,
+            );
+            self::assertSame(['winner' => 'event', 'data' => $eventData], $output);
+        } finally {
+            $this->workflowHandler->purgeWorkflow($instanceId);
+        }
+    }
+
+    public function testWhenAnyTimerBeatsTheEvent(): void
+    {
+        $instanceId = 'integration-' . bin2hex(random_bytes(8));
+
+        $this->workflowHandler->startWorkflow('IntegrationWhenAny', ['timerSeconds' => 2], $instanceId);
+        try {
+            $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
+            $output = json_decode(
+                $completed->properties['dapr.workflow.output'] ?? 'null',
+                true,
+                flags: JSON_THROW_ON_ERROR,
+            );
+            self::assertSame(['winner' => 'timer'], $output);
+        } finally {
+            $this->workflowHandler->purgeWorkflow($instanceId);
+        }
+    }
+
+    public function testActivityReceivesTheTaskExecutionIdFromDaprd(): void
+    {
+        $instanceId = 'integration-' . bin2hex(random_bytes(8));
+
+        $this->workflowHandler->startWorkflow('IntegrationTaskExecutionId', instanceId: $instanceId);
+        try {
+            $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
+            $output = (string) ($completed->properties['dapr.workflow.output'] ?? '');
+            // A non-empty, UUID-shaped value proves that daprd stored the ID from ScheduleTaskAction
+            // and forwarded it in ActivityRequest. The output is the JSON encoding of the string.
+            self::assertMatchesRegularExpression(
+                '/^"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"$/',
+                $output,
+            );
+        } finally {
+            $this->workflowHandler->purgeWorkflow($instanceId);
+        }
+    }
+
+    public function testRetriedActivityExecutesEveryAttemptUnderOneTaskExecutionId(): void
+    {
+        // Fails on attempts 1 and 2. The worker counts executions per task execution ID, so the count of 3 proves that
+        // daprd ran each attempt, that none was served from its in-flight cache, and that the ID stayed the same.
+        $output = $this->runRetryWorkflow(['activity' => 'IntegrationFlaky', 'failUntil' => 2, 'maxAttempts' => 5]);
+
+        self::assertMatchesRegularExpression(
+            '/^\{"result":\{"attempts":3,"taskExecutionId":"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"\}\}$/',
+            $output,
+        );
+    }
+
+    public function testExhaustedRetryDeliversTheLastAttemptsFailure(): void
+    {
+        // The message carries the execution count of the failing attempt: "attempt 2" means exactly two executions.
+        $output = $this->runRetryWorkflow(['activity' => 'IntegrationFlaky', 'failUntil' => 99, 'maxAttempts' => 2]);
+
+        self::assertJsonStringEqualsJsonString(
+            '{"failed":{"errorType":"RuntimeException","errorMessage":"attempt 2","isNonRetriable":false}}',
+            $output,
+        );
+    }
+
+    public function testNonRetriableActivityRunsOnceUnderAFiveAttemptPolicy(): void
+    {
+        // "attempt 1" means one execution; daprd must deliver isNonRetriable back for the policy to stop.
+        $output = $this->runRetryWorkflow(['activity' => 'IntegrationNonRetriable', 'maxAttempts' => 5]);
+
+        self::assertJsonStringEqualsJsonString(
+            '{"failed":{"errorType":"Dapr\\\\Workflow\\\\Runtime\\\\NonRetriableException",'
+            . '"errorMessage":"attempt 1","isNonRetriable":true}}',
+            $output,
+        );
+    }
+
+    public function testFailedChildWorkflowIsRetriedAsANewInstance(): void
+    {
+        // The activity inside the child fails on its first execution per token. The result 2 means the second child
+        // attempt ran it again and succeeded, so daprd accepted the retry timer and a fresh child instance (generated
+        // IDs only: an explicit ID reused across attempts is not covered here).
+        $instanceId = 'integration-' . bin2hex(random_bytes(8));
+        $input = ['token' => $instanceId];
+
+        $this->workflowHandler->startWorkflow('IntegrationChildRetry', $input, $instanceId);
+        try {
+            $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
+
+            self::assertJsonStringEqualsJsonString(
+                '{"result":2}',
+                (string) $completed->properties['dapr.workflow.output'],
+            );
+        } finally {
+            $this->workflowHandler->purgeWorkflow($instanceId);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return string The workflow output, as JSON
+     */
+    private function runRetryWorkflow(array $input): string
+    {
+        $instanceId = 'integration-' . bin2hex(random_bytes(8));
+
+        $this->workflowHandler->startWorkflow('IntegrationRetry', $input, $instanceId);
+        try {
+            $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
+
+            return (string) $completed->properties['dapr.workflow.output'];
         } finally {
             $this->workflowHandler->purgeWorkflow($instanceId);
         }

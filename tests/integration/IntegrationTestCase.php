@@ -13,34 +13,54 @@ abstract class IntegrationTestCase extends TestCase
     protected Client $httpClient;
     protected string $baseUrl = 'http://localhost:9502';
 
+    /** Decided once per process, pass or fail: later tests neither wait for nor probe the sidecar again. */
+    private static ?bool $sidecarReady = null;
+
     protected function setUp(): void
     {
         $this->baseUrl = getenv('DAPR_TEST_BASE_URL') ?: $this->baseUrl;
         $this->httpClient = new Client([
             'base_uri' => $this->baseUrl,
-            'timeout' => 30.0,
+            // A route that waits for a sidecar callback gives up after 20 seconds at most and reports; /do_tests,
+            // which runs them all, sets its own longer timeout.
+            'timeout' => 45.0,
             'connect_timeout' => 5.0,
             'headers' => [
                 'Accept' => 'application/json',
             ],
         ]);
 
-        $this->waitForSidecar();
+        self::$sidecarReady ??= $this->waitForSidecar();
+        if (!self::$sidecarReady) {
+            $this->fail('The Dapr sidecar was not healthy when the suite started');
+        }
     }
 
-    protected function waitForSidecar(int $maxAttempts = 30, int $delayMs = 1000): void
+    /**
+     * Waits until the sidecar answers, within one overall deadline. The stack is already up when the suite starts
+     * (the workflow and CI steps sleep 10 to 15 seconds after `up`), and daprd needs a few seconds more to
+     * initialize, so 30 seconds is generous. A stalled sidecar must fail here, not use up the CI job's time budget.
+     *
+     * @return bool whether the sidecar answered healthy before the deadline
+     */
+    protected function waitForSidecar(float $deadlineSeconds = 30.0, int $delayMs = 1000): bool
     {
-        for ($i = 0; $i < $maxAttempts; $i++) {
+        $deadline = microtime(true) + $deadlineSeconds;
+        do {
             try {
-                $response = $this->httpClient->get('/healthz');
-                if ($response->getStatusCode() === 200 || $response->getStatusCode() === 204) {
-                    return;
+                // The app's own /healthz would pass before the sidecar next to it is up, so ask the app about the
+                // sidecar. Each probe is short: the route itself gives the sidecar 2 seconds to answer.
+                $response = $this->httpClient->get('/test/sidecar', ['timeout' => 4.0, 'connect_timeout' => 2.0]);
+                $body = json_decode((string) $response->getBody(), true);
+                if (($body['healthy'] ?? false) === true) {
+                    return true;
                 }
             } catch (\Throwable) {
             }
             usleep($delayMs * 1000);
-        }
-        $this->fail('Dapr sidecar did not become healthy within timeout');
+        } while (microtime(true) < $deadline);
+
+        return false;
     }
 
     protected function doGet(string $path): array
@@ -76,6 +96,18 @@ abstract class IntegrationTestCase extends TestCase
 
     protected function doTests(): array
     {
-        return $this->doGet('/do_tests');
+        // It runs every route above in turn, each of which may wait for a callback.
+        $response = $this->httpClient->get('/do_tests', ['timeout' => 180.0]);
+
+        return json_decode((string) $response->getBody(), true) ?? [];
+    }
+
+    /**
+     * Asserts that /do_tests ran this route and that it passed.
+     */
+    protected function assertRouteInDoTests(array $results, string $route): void
+    {
+        $this->assertArrayHasKey($route, $results['results'] ?? [], "/do_tests does not run {$route}");
+        $this->assertTestPassed($results['results'][$route], $route);
     }
 }

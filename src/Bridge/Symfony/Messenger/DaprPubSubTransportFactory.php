@@ -9,6 +9,9 @@ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Symfony\Component\Messenger\Transport\TransportFactoryInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 
+/**
+ * @implements TransportFactoryInterface<DaprPubSubTransport>
+ */
 class DaprPubSubTransportFactory implements TransportFactoryInterface
 {
     public function __construct(
@@ -17,10 +20,23 @@ class DaprPubSubTransportFactory implements TransportFactoryInterface
 
     public function createTransport(string $dsn, array $options, SerializerInterface $serializer): TransportInterface
     {
-        $parsed = parse_url($dsn);
+        $parsed = parse_url($dsn) ?: [];
+        /** @var array{host?: string, path?: string} $parsed parse_url returns string values for these components. */
 
-        $pubsubName = $options['pubsub_name'] ?? $parsed['host'] ?? 'pubsub';
-        $topic = $options['topic'] ?? (trim($parsed['path'] ?? '', '/') ?: 'messages');
+        if (($options['pubsub_name'] ?? null) !== null && !is_string($options['pubsub_name'])) {
+            throw new \TypeError('The pubsub_name option must be a string.');
+        }
+
+        if (($options['topic'] ?? null) !== null && !is_string($options['topic'])) {
+            throw new \TypeError('The topic option must be a string.');
+        }
+
+        /** @var string|null $configuredPubsubName Explicit option validated above. */
+        $configuredPubsubName = $options['pubsub_name'] ?? null;
+        /** @var string|null $configuredTopic Explicit option validated above. */
+        $configuredTopic = $options['topic'] ?? null;
+        $pubsubName = $configuredPubsubName ?? $parsed['host'] ?? 'pubsub';
+        $topic = $configuredTopic ?? (trim($parsed['path'] ?? '', '/') ?: 'messages');
 
         return new DaprPubSubTransport(
             pubsub: $this->pubsub,

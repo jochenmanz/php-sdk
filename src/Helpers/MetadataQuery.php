@@ -1,0 +1,23 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Helpers;
+
+/**
+ * Dapr's HTTP API takes request metadata as `metadata.<name>` query parameters.
+ */
+final class MetadataQuery
+{
+    /**
+     * @param array<int|string, mixed> $metadata
+     * @return array<string, mixed>
+     */
+    public static function from(array $metadata): array
+    {
+        return array_combine(
+            array_map(static fn(int|string $name): string => "metadata.{$name}", array_keys($metadata)),
+            $metadata,
+        );
+    }
+}

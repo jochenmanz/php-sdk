@@ -7,12 +7,14 @@ namespace Dapr\Actors;
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Client\Handlers\ActorHandler;
+use Dapr\exceptions\SaveStateFailure;
 use Dapr\Helpers\Hydrator;
 use Dapr\State\Internal\Transaction;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionProperty;
+use Throwable;
 
 abstract class ActorState
 {
@@ -32,6 +34,7 @@ abstract class ActorState
         $this->reflection = new ReflectionClass($this);
 
         foreach ($this->reflection->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
+            // @mago-expect analysis:string-member-selector — unset the reflected public property to enable magic access
             unset($this->{$property->name});
         }
         $this->transaction = new Transaction();
@@ -46,29 +49,68 @@ abstract class ActorState
 
     public function saveState(): void
     {
-        // @infection-ignore-all — logger-only
-        $this->logger->debug('Committing transaction for {t}||{i}', [
-            't' => $this->reference->getActorType(),
-            'i' => $this->reference->getActorId(),
-        ]);
-
-        $this->actorHandler->saveActorState($this->reference, $this->transaction);
-        $this->cache->flushCache();
-
-        $this->resetTransaction();
+        self::saveBatch([$this]);
     }
 
-    private function resetTransaction(): void
+    /**
+     * Commits the pending operations of every state of one actor in a single actor-state transaction.
+     *
+     * Nothing is acknowledged, flushed or reset unless the sidecar accepts the transaction, so a failed commit can be
+     * retried with the same pending operations. A key that is pending in two states is rejected before any request,
+     * even when both values match, because the transaction has no defined order between states.
+     *
+     * @param array<ActorState> $states
+     *
+     * @throws InvalidArgumentException when the states belong to different actors or queue the same key
+     * @throws SaveStateFailure when the sidecar does not acknowledge the transaction
+     */
+    public static function saveBatch(array $states): void
     {
-        foreach ($this->reflection->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
-            unset($this->{$property->name});
+        $first = reset($states);
+        if ($first === false) {
+            return;
         }
-        $this->transaction = new Transaction();
+
+        foreach ($states as $state) {
+            if (
+                $state->reference->getActorType() !== $first->reference->getActorType()
+                || $state->reference->getActorId() !== $first->reference->getActorId()
+            ) {
+                throw new InvalidArgumentException('Actor states must belong to the same actor');
+            }
+        }
+
+        $transaction = Transaction::merge(...array_map(
+            static fn(self $state): Transaction => $state->transaction,
+            array_values($states),
+        ));
         // @infection-ignore-all — logger-only
-        $this->logger->debug('Starting a new transaction for {t}||{i}', [
-            't' => $this->reference->getActorType(),
-            'i' => $this->reference->getActorId(),
+        $first->logger->debug('Committing transaction for {t}||{i}', [
+            't' => $first->reference->getActorType(),
+            'i' => $first->reference->getActorId(),
         ]);
+        if (!$first->actorHandler->saveActorState($first->reference, $transaction)) {
+            throw new SaveStateFailure('Failed to commit actor state');
+        }
+
+        // The sidecar holds the operations now, so they are never sent again, even when a cache cannot be written.
+        foreach ($states as $state) {
+            $state->transaction = new Transaction();
+
+            try {
+                $state->cache->flushCache();
+            } catch (Throwable $flushError) {
+                $state->logger->error('Actor state cache flush failed after commit', ['exception' => $flushError]);
+
+                // A cache that missed the committed values would serve stale state, so empty it in memory and storage.
+                try {
+                    $state->cache->reset();
+                    $state->cache->flushCache();
+                } catch (Throwable $invalidateError) {
+                    $state->logger->error('Actor state cache invalidation failed', ['exception' => $invalidateError]);
+                }
+            }
+        }
     }
 
     public function rollBack(): void
@@ -83,8 +125,10 @@ abstract class ActorState
     {
         if ($this->reflection->hasProperty($key)) {
             try {
+                // @mago-expect analysis:mixed-assignment — cached actor state values are intentionally untyped payloads
                 $value = $this->cache->getKey($key);
             } catch (KeyNotFound) {
+                // @mago-expect analysis:mixed-assignment — loaded actor state values are intentionally untyped payloads
                 $value = $this->loadKey($key);
             }
 
@@ -110,8 +154,10 @@ abstract class ActorState
         $property = $this->reflection->getProperty($key);
 
         try {
+            // @mago-expect analysis:mixed-assignment — actor state values are intentionally untyped payloads
             $state = $this->actorHandler->getActorState($this->reference, $key);
         } catch (KeyNotFound) {
+            // @mago-expect analysis:mixed-assignment — reflected state defaults may have any declared type
             $state = $property->hasDefaultValue() ? $property->getDefaultValue() : null;
         }
 

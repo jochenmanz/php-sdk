@@ -17,8 +17,8 @@ class TokenAuth implements IRequestMiddleware
     #[\Override]
     public function request(RequestInterface $request): RequestInterface
     {
-        $token = getenv('APP_API_TOKEN') ?: null;
-        if ($token === null) {
+        $token = getenv('APP_API_TOKEN');
+        if ($token === false || $token === '') {
             return $request;
         }
 

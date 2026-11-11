@@ -10,17 +10,20 @@ use DateInterval;
 use InvalidArgumentException;
 use JetBrains\PhpStorm\ArrayShape;
 
+// @mago-expect lint:cyclomatic-complexity — configuration fields map independently to optional Dapr JSON keys
 class ActorConfig implements \JsonSerializable
 {
-    /** @var array<string, array<string, string>> className → [paramName → stateClass] */
+    /** @var array<string, array<string, class-string<ActorState>>> className → [paramName → stateClass] */
     private array $stateTypesCache = [];
+    /** @var array<array-key, string> daprType → className */
+    private array $actors;
 
     /**
-     * @param array<string, class-string> $actors daprType → className
+     * @param array<array-key, mixed> $actors daprType → className
      */
     // @mago-expect lint:excessive-parameter-list — actor configuration VO
     public function __construct(
-        private array $actors = [],
+        array $actors = [],
         private ?DateInterval $idleTimeout = null,
         private ?DateInterval $scanInterval = null,
         private ?DateInterval $drainTimeout = null,
@@ -29,12 +32,18 @@ class ActorConfig implements \JsonSerializable
         private ?int $remindersStoragePartitions = null,
         private string $cacheClass = FileCache::class,
     ) {
-        $this->validate();
+        $this->actors = $this->validate($actors);
     }
 
-    private function validate(): void
+    /**
+     * @param array<array-key, mixed> $actors
+     * @return array<array-key, string>
+     */
+    private function validate(array $actors): array
     {
-        foreach ($this->actors as $daprType => $class) {
+        $validatedActors = [];
+        // @mago-expect analysis:mixed-assignment — actor values arrive untyped and are validated before use
+        foreach ($actors as $daprType => $class) {
             if (!is_string($class)) {
                 throw new InvalidArgumentException(
                     'Actor class must be a string, got ' . get_debug_type($class) . " for key '{$daprType}'",
@@ -47,6 +56,8 @@ class ActorConfig implements \JsonSerializable
             if (class_exists($class)) {
                 $this->cacheStateTypes($class);
             }
+
+            $validatedActors[$daprType] = $class;
         }
 
         if (!class_exists($this->cacheClass)) {
@@ -58,10 +69,16 @@ class ActorConfig implements \JsonSerializable
                 "Reminders storage partitions must be >= 1, got {$this->remindersStoragePartitions}",
             );
         }
+
+        return $validatedActors;
     }
 
+    /** @param class-string $className */
     private function cacheStateTypes(string $className): void
     {
+        if (array_key_exists($className, $this->stateTypesCache)) {
+            return;
+        }
         $reflection = new \ReflectionClass($className);
         if (!$reflection->isInstantiable()) {
             return;
@@ -72,6 +89,7 @@ class ActorConfig implements \JsonSerializable
         }
 
         $constructor = $reflection->getMethod('__construct');
+        $stateTypes = [];
         foreach ($constructor->getParameters() as $parameter) {
             $type = $parameter->getType();
             if (!$type instanceof \ReflectionNamedType) {
@@ -83,15 +101,20 @@ class ActorConfig implements \JsonSerializable
                 continue;
             }
 
-            $reflectedType = new \ReflectionClass($typeName);
-            if ($reflectedType->isSubclassOf(ActorState::class)) {
-                $this->stateTypesCache[$className][$parameter->name] = $typeName;
+            if (is_subclass_of($typeName, ActorState::class)) {
+                if (in_array($typeName, $stateTypes, true)) {
+                    throw new InvalidArgumentException(
+                        "Actor '{$className}' injects state type '{$typeName}' more than once; use distinct state classes",
+                    );
+                }
+                $stateTypes[$parameter->name] = $typeName;
             }
         }
+        $this->stateTypesCache[$className] = $stateTypes;
     }
 
     /**
-     * @return array<string, string> paramName → stateClass
+     * @return array<string, class-string<ActorState>> paramName → stateClass
      */
     public function getStateTypes(string $className): array
     {
@@ -104,7 +127,7 @@ class ActorConfig implements \JsonSerializable
     }
 
     /**
-     * @return string[] dapr type names
+     * @return list<array-key> dapr type names
      */
     // @infection-ignore-all — called only internally by jsonSerialize; visibility change is harmless
     public function getSupportedActors(): array
@@ -132,6 +155,9 @@ class ActorConfig implements \JsonSerializable
         return $this->drainEnabled;
     }
 
+    /**
+     * @return class-string
+     */
     public function getCacheClass(): string
     {
         return $this->cacheClass;

@@ -9,22 +9,43 @@ on:
 jobs:
   integration-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # A cold image build compiles ext-grpc from source: 3,500 translation units at `make -j2` on a two-core runner,
+    # which a first run measured at well over 30 minutes (one third done after 15). The layer cache makes later
+    # runs skip it; the tests themselves take one to three minutes.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build app image
+        timeout-minutes: 100
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: .devcontainer/Dockerfile
+          target: dev
+          load: true
+          tags: dapr-php-sdk-dev:ci
+          cache-from: type=gha,scope=integration-app
+          cache-to: type=gha,mode=max,scope=integration-app
+
       - name: Start integration environment
-        run: docker compose -f .devcontainer/docker-compose.yml up -d --build
+        timeout-minutes: 10
+        run: docker compose -f .devcontainer/docker-compose.yml up -d --no-build
 
       - name: Wait for environment stabilization
         run: sleep 15
 
       - name: Run integration tests
-        run: docker compose -f .devcontainer/docker-compose.yml exec app vendor/bin/phpunit -c tests/integration/phpunit.xml
+        # Readiness gives up after 30 seconds and every route wait is bounded, so a healthy run is far below this.
+        timeout-minutes: 8
+        run: docker compose -f .devcontainer/docker-compose.yml exec -T -e DAPR_TEST_BASE_URL=http://localhost:80 app vendor/bin/phpunit -c tests/integration/phpunit.xml
 
       - name: Dump logs on failure
         if: failure()
-        run: docker compose -f .devcontainer/docker-compose.yml logs app daprd
+        run: docker compose -f .devcontainer/docker-compose.yml logs app caddy daprd scheduler placement
 
       - name: Cleanup
         if: always()

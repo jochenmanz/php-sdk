@@ -10,6 +10,7 @@ This example demonstrates how to run Dapr workflow orchestrators and activities 
 │  ┌─────────────────────────────────────────────┐   │
 │  │  PHP Workflow Definitions                   │   │
 │  │  - OrderProcessing workflow                 │   │
+│  │  - BatchShipping (fan-out/fan-in)           │   │
 │  │  - ApprovalWorkflow                        │   │
 │  │  - RetryWorkflow                           │   │
 │  └─────────────────────────────────────────────┘   │
@@ -85,6 +86,28 @@ A complete order processing workflow that:
 }
 ```
 
+### BatchShipping
+
+A fan-out/fan-in workflow. It schedules one `ShipOrder` activity per order and waits for all of them with
+`$ctx->whenAll($shipments)`:
+
+1. The activities run in parallel on the sidecar.
+2. `whenAll` resolves to the shipments keyed like the input (`A-1`, `B-7`, ...), whatever order they finish in.
+3. If a shipment fails, `whenAll` rethrows the earliest failure in history order as a `TaskFailedException`. The
+   workflow catches it and returns `status: failed`. Shipments that are still running are left alone.
+
+**Input:**
+```json
+{
+  "orders": {
+    "A-1": {"items": [{"productId": "prod-1", "quantity": 2}]},
+    "B-7": {"items": [{"productId": "prod-2", "quantity": 1}]}
+  }
+}
+```
+
+**Output:** `{"status": "completed", "shipments": {"A-1": {...}, "B-7": {...}}}`
+
 ### ApprovalWorkflow
 
 A document approval workflow that:
@@ -104,19 +127,38 @@ A document approval workflow that:
 
 ### RetryWorkflow
 
-A workflow with automatic retry logic and exponential backoff:
+Calls `FailableActivity` with a `RetryPolicy`:
 
-1. Attempts to execute a failable activity
-2. On failure, retries with exponential backoff (1s, 2s, 4s, ...)
-3. Stops after max retries
+```php
+$policy = new RetryPolicy(
+    maxAttempts: 4,
+    firstRetryInterval: 1,
+    backoffCoefficient: 2.0,
+    maxRetryInterval: 10,
+    retryTimeout: 60,
+    handle: static fn(TaskFailedException $e): bool => $e->errorType !== \InvalidArgumentException::class,
+);
+$result = yield $ctx->callActivity('FailableActivity', $input, retryPolicy: $policy);
+```
+
+1. The activity fails on its first `failFirst` attempts (default 2).
+2. Each failure arms a durable timer named `FailableActivity-retry` (1s, 2s, 4s, ... up to 10s) and the next attempt
+   follows when it fires. Every attempt carries the same task execution ID, which the activity uses as its attempt
+   counter key.
+3. The workflow gives up, returning `status: failed`, when `maxAttempts` is used up, the 60s retry timeout expires, the
+   predicate returns `false` or the activity throws `NonRetriableException`. Leave out `taskId` to see the last case: the
+   activity runs once.
 
 **Input:**
 ```json
 {
   "taskId": "task-123",
-  "maxRetries": 3
+  "failFirst": 2,
+  "maxAttempts": 4
 }
 ```
+
+**Output:** `{"status": "completed", "taskId": "task-123", "attempts": 3}`
 
 ## Activities
 
@@ -130,7 +172,7 @@ A workflow with automatic retry logic and exponential backoff:
 | SubmitForApproval | Submits document for approval |
 | ProcessApprovedDocument | Processes approved document |
 | RejectDocument | Rejects document with reason |
-| FailableActivity | Activity that randomly fails (for testing retries) |
+| FailableActivity | Fails on its first `failFirst` attempts, counted per task execution ID (for testing retries) |
 
 ## Testing
 
@@ -147,6 +189,24 @@ curl -X POST http://localhost:3500/v1.0/workflows/dapr/OrderProcessing/start \
     "total": 49.99
   }'
 ```
+
+```bash
+# Start the fan-out/fan-in workflow
+curl -X POST http://localhost:3500/v1.0/workflows/dapr/BatchShipping/start \
+  -H "Content-Type: application/json" \
+  -d '{"orders": {"A-1": {"items": []}, "B-7": {"items": []}}}'
+```
+
+`php start-workflow.php BatchShipping` starts it through gRPC.
+
+```bash
+# Start the retry workflow: the activity fails twice, then succeeds on attempt 3
+curl -X POST http://localhost:3500/v1.0/workflows/dapr/RetryWorkflow/start \
+  -H "Content-Type: application/json" \
+  -d '{"taskId": "task-123", "failFirst": 2}'
+```
+
+`php start-workflow.php RetryWorkflow` starts it through gRPC.
 
 ### Get Workflow Status
 
@@ -198,11 +258,8 @@ For applications that only use HTTP workflow APIs (start, status, terminate, etc
 
 ```php
 <?php
-$app = \Dapr\App::create();
-$app->get('/start-workflow', function (\Dapr\Client\DaprClient $client) {
-    return $client->startWorkflow('MyWorkflow', ['data' => 'value']);
-});
-$app->start();
+// $client is a \Dapr\Client\DaprClient; call this from your own HTTP route or CLI command
+$instanceId = $client->workflow->startWorkflow('MyWorkflow', ['data' => 'value']);
 ```
 
 Use this when:
@@ -234,22 +291,17 @@ For applications that handle both HTTP requests and workflow execution:
 
 ```php
 <?php
-// Bootstrap both HTTP app and workflow runtime
-$app = \Dapr\App::create();
+// Bootstrap both the HTTP callback handler and the workflow runtime
+$handler = (new \Dapr\AppCallback\DaprAppBuilder())->fallback($myRoutes)->build();
 $runtime = new \Dapr\Workflow\Runtime\WorkflowRuntime();
-
-// Register HTTP routes
-$app->get('/start', function () use ($runtime) {
-    return ['status' => 'started'];
-});
 
 // Register workflows
 $runtime->registerWorkflow('MyWorkflow', function (WorkflowContext $ctx, mixed $input) {
     yield $ctx->callActivity('DoSomething', $input);
 });
 
-// Run both (implementation depends on hosting environment)
-$app->start();
+// Serve HTTP with $handler and run $runtime in the same process
+// (implementation depends on hosting environment)
 ```
 
 Use this when:

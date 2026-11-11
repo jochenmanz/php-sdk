@@ -13,6 +13,7 @@ use Dapr\State\FileWriter;
  * @package Dapr\Actors\Internal\Caches
  */
 // @infection-ignore-all — file I/O implementation details tested only via integration
+// @mago-expect lint:cyclomatic-complexity — cache operations include filesystem safety checks
 class FileCache extends MemoryCache implements CacheInterface
 {
     private readonly string $cache_file;
@@ -26,12 +27,8 @@ class FileCache extends MemoryCache implements CacheInterface
     ) {
         parent::__construct($this->reference, $this->stateName);
         $baseDir = self::getBasePath($this->reference->getActorType(), $this->reference->getActorId());
-        if (!file_exists($baseDir)) {
-            mkdir($baseDir, recursive: true);
-        }
-        $this->stateName = mb_ereg_replace('([^\w\s\d\-_~,;\[\]\(\).])', '', $this->stateName) . '';
-        $this->stateName = mb_ereg_replace('([\.]{2,})', '', $this->stateName) . '';
-        $this->cache_file = $baseDir . DIRECTORY_SEPARATOR . $this->stateName . '.actor';
+        self::ensureDirectory($baseDir);
+        $this->cache_file = $baseDir . DIRECTORY_SEPARATOR . hash('sha256', $this->stateName) . '.actor';
         $this->unserializeCache();
     }
 
@@ -42,10 +39,23 @@ class FileCache extends MemoryCache implements CacheInterface
             . DIRECTORY_SEPARATOR
             . 'actor-cache'
             . DIRECTORY_SEPARATOR
-            . $daprType
+            . hash('sha256', $daprType)
             . DIRECTORY_SEPARATOR
-            . $actorId
+            . hash('sha256', $actorId)
         );
+    }
+
+    private static function ensureDirectory(string $path): void
+    {
+        $root = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'actor-cache';
+        foreach ([$root, dirname($path), $path] as $directory) {
+            if (is_link($directory)) {
+                throw new \RuntimeException('Symlink in actor cache path');
+            }
+            if (!is_dir($directory) && !mkdir($directory) && !is_dir($directory)) {
+                throw new \RuntimeException('Unable to create actor cache directory');
+            }
+        }
     }
 
     /**
@@ -53,9 +63,14 @@ class FileCache extends MemoryCache implements CacheInterface
      */
     private function unserializeCache(): void
     {
-        if (file_exists($this->cache_file)) {
+        if (!is_link($this->cache_file) && file_exists($this->cache_file)) {
             try {
-                $this->data = JsonHelper::decode((string) file_get_contents($this->cache_file));
+                // @mago-expect analysis:mixed-assignment — JSON can decode to any value; the array boundary is checked immediately below
+                $decoded = JsonHelper::decode((string) file_get_contents($this->cache_file));
+                if (!is_array($decoded)) {
+                    throw new \TypeError('Actor cache data must be a JSON object or array.');
+                }
+                $this->data = $decoded;
             } catch (\JsonException) {
                 $this->data = [];
             }
@@ -66,14 +81,19 @@ class FileCache extends MemoryCache implements CacheInterface
     public function clearActor(string $daprType, string $actorId): void
     {
         $path = self::getBasePath($daprType, $actorId);
-        if (!file_exists($path)) {
+        $root = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'actor-cache';
+        if (is_link($root) || is_link(dirname($path)) || is_link($path) || !is_dir($path)) {
             return;
         }
-        foreach (scandir($path) as $file) {
+        $files = scandir($path);
+        foreach ($files === false ? [] : $files as $file) {
             if ($file === '.' || $file === '..') {
                 continue;
             }
-            unlink($path . DIRECTORY_SEPARATOR . $file);
+            $entry = $path . DIRECTORY_SEPARATOR . $file;
+            if (is_file($entry) || is_link($entry)) {
+                unlink($entry);
+            }
         }
         rmdir($path);
     }
@@ -94,6 +114,10 @@ class FileCache extends MemoryCache implements CacheInterface
      */
     private function serializeCache(): void
     {
+        self::ensureDirectory(dirname($this->cache_file));
+        if (is_link($this->cache_file)) {
+            throw new \RuntimeException('Symlink in actor cache path');
+        }
         if ($this->data === []) {
             if (file_exists($this->cache_file)) {
                 unlink($this->cache_file);

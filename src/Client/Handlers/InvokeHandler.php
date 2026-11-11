@@ -9,6 +9,7 @@ use Dapr\exceptions\DaprException;
 use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
+use Psr\Http\Message\ResponseInterface;
 
 class InvokeHandler
 {
@@ -19,6 +20,7 @@ class InvokeHandler
 
     /**
      * @throws DaprException
+     * @param array<string, string|non-empty-array<array-key, string>> $metadata
      */
     public function invokeMethod(
         string $httpMethod,
@@ -27,11 +29,16 @@ class InvokeHandler
         mixed $data = null,
         array $metadata = [],
     ): \Psr\Http\Message\ResponseInterface {
-        return $this->promiseHandler
-            ->handle($this->invokeMethodAsync($httpMethod, $appId, $methodName, $data, $metadata))
-            ->wait();
+        return $this->responseFromPromise(
+            $this->promiseHandler
+                ->handle($this->invokeMethodAsync($httpMethod, $appId, $methodName, $data, $metadata))
+                ->wait(),
+        );
     }
 
+    /**
+     * @param array<string, string|non-empty-array<array-key, string>> $metadata
+     */
     public function invokeMethodAsync(
         string $httpMethod,
         AppId $appId,
@@ -40,7 +47,7 @@ class InvokeHandler
         array $metadata = [],
     ): PromiseInterface {
         $options = [];
-        if ($data !== null && $data !== '' && $data !== false) {
+        if ($data !== null) {
             $options['body'] = JsonHelper::encode($data);
         }
         $options['headers'] = $metadata;
@@ -52,5 +59,14 @@ class InvokeHandler
             "/v1.0/invoke/{$appId}/method/{$methodName}",
             $options,
         ));
+    }
+
+    private function responseFromPromise(mixed $response): ResponseInterface
+    {
+        if (!$response instanceof ResponseInterface) {
+            throw new \UnexpectedValueException('Invocation promise did not resolve to an HTTP response.');
+        }
+
+        return $response;
     }
 }

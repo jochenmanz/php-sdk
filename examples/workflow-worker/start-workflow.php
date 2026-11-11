@@ -9,7 +9,7 @@ declare(strict_types=1);
  * TaskHubSidecarService client.
  *
  * Usage:
- *   php start-workflow.php
+ *   php start-workflow.php [OrderProcessing|BatchShipping|RetryWorkflow]
  *
  * Environment Variables:
  *   DAPR_HOST: Dapr sidecar host (default: localhost)
@@ -48,15 +48,26 @@ try {
     $logger->info('Sidecar is reachable');
 
     // Prepare workflow input
-    $workflowInput = [
-        'orderId' => 'order-' . bin2hex(random_bytes(4)),
-        'customerId' => 'customer-' . bin2hex(random_bytes(4)),
-        'items' => [
-            ['productId' => 'prod-1', 'quantity' => 2],
-            ['productId' => 'prod-2', 'quantity' => 1],
+    $workflowName = $argv[1] ?? 'OrderProcessing';
+    $workflowInput = match ($workflowName) {
+        'BatchShipping' => [
+            'orders' => [
+                'A-1' => ['items' => [['productId' => 'prod-1', 'quantity' => 2]]],
+                'B-7' => ['items' => [['productId' => 'prod-2', 'quantity' => 1]]],
+                'C-3' => ['items' => [['productId' => 'prod-3', 'quantity' => 5]]],
+            ],
         ],
-        'total' => 99.99,
-    ];
+        'RetryWorkflow' => ['taskId' => 'task-' . bin2hex(random_bytes(4)), 'failFirst' => 2],
+        default => [
+            'orderId' => 'order-' . bin2hex(random_bytes(4)),
+            'customerId' => 'customer-' . bin2hex(random_bytes(4)),
+            'items' => [
+                ['productId' => 'prod-1', 'quantity' => 2],
+                ['productId' => 'prod-2', 'quantity' => 1],
+            ],
+            'total' => 99.99,
+        ],
+    };
 
     // Start workflow via gRPC
     $inputWrapper = new StringValue();
@@ -64,12 +75,12 @@ try {
 
     $startRequest = new CreateInstanceRequest();
     $startRequest->setInstanceId('wf-' . bin2hex(random_bytes(8)));
-    $startRequest->setName('OrderProcessing');
+    $startRequest->setName($workflowName);
     $startRequest->setInput($inputWrapper);
 
     $logger->info('Starting workflow', [
         'instanceId' => $startRequest->getInstanceId(),
-        'workflowName' => 'OrderProcessing',
+        'workflowName' => $workflowName,
         'input' => $workflowInput,
     ]);
 

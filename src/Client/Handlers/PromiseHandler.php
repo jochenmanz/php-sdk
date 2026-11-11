@@ -38,6 +38,11 @@ class PromiseHandler
                     default => throw $exception,
                 };
         }
-        return $closure->then($transformResult, $errorTransformer);
+        return $closure->then(
+            // @mago-expect analysis:less-specific-nested-argument-type — Guzzle's then() typing rejects valid callbacks that transform the response to another result type.
+            $transformResult,
+            // @mago-expect analysis:less-specific-nested-argument-type — Guzzle's then() typing rejects this valid rejection callback.
+            $errorTransformer,
+        );
     }
 }

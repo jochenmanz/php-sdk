@@ -42,19 +42,24 @@ class WorkflowRuntime
     private readonly TaskHubGrpcWorker $worker;
     private bool $running = false;
 
+    /**
+     * @param ?TaskHubGrpcWorker $worker The worker that serves the sidecar. Pass one to customize how it connects
+     *                                   (a subclass); `$daprHost`, `$daprPort`, `$useTls` and `$logger` then
+     *                                   configure nothing, because they only build the default worker.
+     */
     public function __construct(
-        private readonly string $_daprHost = 'localhost',
-        private readonly string $_daprPort = '50001',
-        private readonly bool $_useTls = false,
+        string $daprHost = 'localhost',
+        string $daprPort = '50001',
+        bool $useTls = false,
         ?LoggerInterface $logger = null,
+        ?TaskHubGrpcWorker $worker = null,
     ) {
-        $logger ??= new NullLogger();
         $this->registry = new Registry();
-        $this->worker = new TaskHubGrpcWorker(
+        $this->worker = $worker ?? new TaskHubGrpcWorker(
             daprHost: $daprHost,
             daprPort: $daprPort,
             useTls: $useTls,
-            logger: $logger,
+            logger: $logger ?? new NullLogger(),
         );
     }
 
@@ -84,55 +89,46 @@ class WorkflowRuntime
      * Start the runtime and begin processing work items.
      *
      * This method blocks and processes workflow/activity requests from the
-     * Dapr sidecar via gRPC.
+     * Dapr sidecar via gRPC. It returns after `stop()`, or throws when the worker gives up reconnecting.
      *
-     * @throws \RuntimeException If required extensions are missing
+     * A runtime serves once. The worker stays stopped after `stop()` and the registry stays closed to new
+     * registrations once the worker has started, so a second `start()` throws instead of returning without
+     * serving. Create a new runtime to serve again. A start that fails before the worker connected (such as
+     * missing gRPC support) does not use the runtime up.
+     *
+     * @throws \RuntimeException If ext-grpc, grpc/grpc or google/protobuf is missing, or the runtime is
+     *                           running or has already run
      */
     public function start(): void
     {
         if ($this->running) {
             throw new \RuntimeException('Runtime is already running.');
         }
-
-        $this->checkCapabilities();
-
-        $this->running = true;
-        $this->worker->start($this->registry);
-    }
-
-    private function checkCapabilities(): void
-    {
-        $missing = [];
-
-        if (!extension_loaded('grpc')) {
-            $missing[] = 'ext-grpc';
+        if ($this->registry->isRunning()) {
+            throw new \RuntimeException('A runtime that has run cannot be restarted. Create a new WorkflowRuntime.');
         }
 
-        // ext-protobuf is optional: google/protobuf ships a pure-PHP fallback
-
-        if ($missing !== []) {
-            throw new \RuntimeException(
-                'Workflow runtime requires: ' . implode(', ', $missing) . '. Install with: '
-                    . implode(' && ', array_map(static fn($ext) => "pecl install {$ext}", $missing)),
-            );
+        $this->running = true;
+        try {
+            $this->worker->start($this->registry);
+        } finally {
+            $this->running = false;
         }
     }
 
     /**
-     * Stop the runtime gracefully.
+     * Ask the running worker to stop. It finishes the work item in progress, so `start()` returns, and
+     * `isRunning()` turns false, only afterwards. Does nothing when the runtime is not running.
      */
     public function stop(): void
     {
-        if (!$this->running) {
-            return;
+        if ($this->running) {
+            $this->worker->stop();
         }
-
-        $this->running = false;
-        $this->worker->stop();
     }
 
     /**
-     * Check if the runtime is running.
+     * Whether `start()` is serving work items: true from the call until it returns or throws.
      */
     public function isRunning(): bool
     {
@@ -148,21 +144,22 @@ class WorkflowRuntime
     }
 
     /**
-     * Create a workflow runtime with default settings.
+     * Create a workflow runtime; omitted options use the constructor defaults
+     * (localhost, 50001, no TLS, no logging).
      *
      * @param array{
-     *     daprHost: string,
-     *     daprPort: string,
-     *     useTls: bool,
-     *     logger: LoggerInterface|null
+     *     daprHost?: string,
+     *     daprPort?: string,
+     *     useTls?: bool,
+     *     logger?: LoggerInterface|null
      * } $options Configuration options
      */
     public static function create(array $options = []): self
     {
         return new self(
-            daprHost: $options['daprHost'],
-            daprPort: $options['daprPort'],
-            useTls: $options['useTls'],
+            daprHost: $options['daprHost'] ?? 'localhost',
+            daprPort: $options['daprPort'] ?? '50001',
+            useTls: $options['useTls'] ?? false,
             logger: $options['logger'] ?? null,
         );
     }

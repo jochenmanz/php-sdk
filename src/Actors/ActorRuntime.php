@@ -65,6 +65,11 @@ class ActorRuntime
     }
 
     /**
+     * Calls an actor method with the argument the caller sent.
+     *
+     * `null` means no argument: a call without a body and a JSON `null` body (what `ActorProxy` sends for a call
+     * without arguments) both invoke the method bare. Every other value, including `false` and `''`, is passed on.
+     *
      * @throws ReflectionException
      */
     public function doMethod(IActor $actor, string $method, mixed $arg): mixed
@@ -72,7 +77,7 @@ class ActorRuntime
         $reflection = new ReflectionClass($actor);
         $method = $reflection->getMethod($method);
 
-        if ($arg === null || $arg === '' || $arg === false) {
+        if ($arg === null) {
             return $method->invoke($actor);
         }
 

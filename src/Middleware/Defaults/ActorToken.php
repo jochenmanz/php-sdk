@@ -19,7 +19,7 @@ use Psr\Http\Message\ResponseInterface;
 class ActorToken implements IRequestMiddleware, IResponseMiddleware
 {
     public function __construct(
-        private readonly ReentrancyTokenContext $tokenContext,
+        public readonly ReentrancyTokenContext $tokenContext,
     ) {}
 
     #[\Override]

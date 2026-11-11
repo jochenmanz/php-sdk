@@ -26,6 +26,15 @@ class ActorHandler
         private ?ReentrancyTokenContext $reentrancyTokenContext = null,
     ) {}
 
+    /**
+     * The context whose token is sent as `Dapr-Reentrancy-Id` on actor calls. The app handler must share it, or the
+     * incoming reentrancy id never reaches those calls.
+     */
+    public function getReentrancyTokenContext(): ?ReentrancyTokenContext
+    {
+        return $this->reentrancyTokenContext;
+    }
+
     public function invokeActorMethod(
         string $httpMethod,
         IActorReference $actor,

@@ -10,16 +10,19 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 - **`DaprAppHandler`** (`src/AppCallback/DaprAppHandler.php`): PSR-15 `RequestHandlerInterface` that serves every sidecar-to-app call: actor config/methods/timers/reminders/deactivate, health, pub/sub discovery and single/bulk delivery, input bindings and jobs. It has its own route table (`routes()`), no router or container dependency, and passes unmatched requests to an optional fallback handler. See `adr/0004-app-callback-handler.md`.
 - **`DaprAppBuilder`** (`src/AppCallback/DaprAppBuilder.php`): Builds a working `DaprAppHandler` with defaults for every collaborator and registers actors, topics, bindings and jobs. `examples/frameworkless/index.php` is the plain-PHP host; `SapiEmitter` writes the response.
-- **`DaprClient`** (`src/lib/Client/DaprClient.php`): Abstract client class defining all Dapr API operations.
-- **`DaprHttpClient`** (`src/lib/Client/DaprHttpClient.php`): HTTP implementation of DaprClient using Guzzle.
+- **`DaprClient`** (`src/Client/DaprClient.php`): Facade that holds one handler per building block (`state`, `actor`, `pubsub`, ...).
+- **`DaprHttpClient`** (`src/Client/DaprHttpClient.php`): Builds the Guzzle client the handlers share. `sidecar($httpPort)` is the
+  canonical client for the local sidecar and adds `DAPR_API_TOKEN` when set; `create($config)` takes any Guzzle config.
 
 ### Building Blocks
 
-1. **State Management** (`src/lib/State/`): StateManager, StateItem, TransactionalState
-2. **Actors** (`src/lib/Actors/`): Actor base class, ActorProxy, ActorRuntime, ActorConfig
-3. **Pub/Sub** (`src/lib/PubSub/`): Topic, Subscription, CloudEvent
-4. **Bindings** (`src/lib/Client/HttpBindingTrait.php`): Input/Output bindings
-5. **Secrets** (`src/lib/Client/HttpSecretsTrait.php`): Secret store access
+1. **State Management** (`src/State/`): StateManager, StateItem, TransactionalState
+2. **Actors** (`src/Actors/`): Actor base class, ActorProxy, ActorRuntime, ActorConfig
+3. **Pub/Sub** (`src/PubSub/`): Topic, Subscription, CloudEvent
+4. **Bindings** (`src/Client/Handlers/BindingHandler.php`): Input/Output bindings
+5. **Secrets** (`src/Client/Handlers/SecretsHandler.php`): Secret store access
+6. **Workflows** (`src/Workflow/`): `Runtime/` holds the registry, the replaying `OrchestrationExecutor`, the typed
+   `Action/` variants it emits and the gRPC `TaskHubGrpcWorker`; `Proto/` is generated.
 
 ### Dependency Injection
 
@@ -27,23 +30,20 @@ The core needs no container. `DaprAppBuilder` wires the handler directly, and ac
 
 `php-di/php-di` is used only by `Dapr\Bridge\PhpDi` and by `examples/config.php`, which builds the outbound client and handlers for the tests and the publisher/workflow examples. It no longer wires any app-hosting class.
 
-### Client Traits
+### Client Handlers
 
-The `DaprHttpClient` uses traits for modular functionality:
-- `HttpStateTrait`: State operations
-- `HttpActorTrait`: Actor operations
-- `HttpPubSubTrait`: Pub/Sub operations
-- `HttpBindingTrait`: Binding operations
-- `HttpSecretsTrait`: Secret operations
-- `HttpTokenTrait`: API token handling
-- `HttpInvokeTrait`: Service invocation
+`DaprClient` composes one handler per building block in `src/Client/Handlers/`, all built on the same Guzzle client and
+`PromiseHandler`: `StateHandler`, `ActorHandler`, `PubSubHandler`, `BindingHandler`, `SecretsHandler`, `InvokeHandler`,
+`WorkflowHandler`, `ConfigurationHandler`, `LockHandler`, `MetadataHandler`, `SidecarHandler`, `JobsHandler`,
+`CryptoHandler` and `ConversationHandler`. Each operation has a synchronous method and an `...Async` method that returns
+a promise. Request metadata becomes `metadata.<name>` query parameters through `Helpers\MetadataQuery::from()`.
 
 ## Code Style
 
-- **Namespace**: `Dapr\` maps to `src/lib/`
+- **Namespace**: `Dapr\` maps to `src/`
 - **PSR-4 Autoloading**: Standard PHP autoloading
 - **PHP 8.5+**: Uses attributes (#[\Override]), named arguments, union types
-- **Visibility**: Uses `protected` properties with constructor promotion
+- **Visibility**: Constructor promotion; `private` unless a subclass or a public contract needs more
 - **Return Types**: Explicit return types on all methods
 - **Immutability**: Preference for immutable state where possible
 
@@ -67,17 +67,21 @@ composer test:coverage
 
 ### Test Structure
 
-- `DaprTests.php`: Base test class providing container setup and mock utilities
+- `DaprTests.php`: Base test class that builds a php-di container from `examples/config.php` and offers HTTP mocking
+  helpers. Pure unit tests may extend `PHPUnit\Framework\TestCase` instead.
 - Tests use Guzzle MockHandler for HTTP request mocking
 - Each test file focuses on a specific component (StateTest, ActorTest, etc.)
-- Fixtures in `tests/Fixtures/` and mocks in `tests/Mocks/`
+- Fixtures in `tests/Fixtures/` and mocks in `tests/Mocks/` (both are classmap-autoloaded: run
+  `composer dump-autoload` after adding a class there). `tests/Mocks/ReplayHarness.php` drives the workflow executor
+  turn by turn and proves replay determinism.
 
 ### Writing Tests
 
 1. Extend `DaprTests` base class
-2. Use `get_http_client_stack()` to create mock HTTP responses
-3. Use `get_new_client_with_http()` to inject mock HTTP client
-4. Test assertions: `assertRequestMethod()`, `assertRequestUri()`, `assertRequestBody()`
+2. Use `getHttpClientStack([...responses])` to create a Guzzle client with mock responses and a request history
+3. Use `getNewStateHandler($stack->client)` and its siblings (`getNewActorHandler()`, `getNewPubSubHandler()`, ...)
+   to build a handler on that client
+4. Test assertions: `assertRequestMethod()`, `assertRequestUri()`, `assertRequestQueryString()`, `assertRequestBody()`
 
 ### Integration Tests
 
@@ -119,7 +123,7 @@ Test and example only (`require-dev`): `php-di/php-di`, `monolog/monolog`, `phpu
 
 1. Create feature branch from `main`
 2. Write tests first (TDD recommended)
-3. Implement changes in `src/lib/`
+3. Implement changes in `src/`
 4. Run `composer test` to verify unit tests pass
 5. Run `composer lint` to verify static analysis passes
 6. Run `make` for integration tests (requires Docker)

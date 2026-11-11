@@ -162,6 +162,68 @@ class WorkflowIntegrationTest extends TestCase
         }
     }
 
+    public function testFanOutResultsFollowTheInputOrder(): void
+    {
+        $instanceId = 'integration-' . bin2hex(random_bytes(8));
+
+        $this->workflowHandler->startWorkflow(
+            'IntegrationFanOut',
+            ['numbers' => ['a' => 1, 'b' => 2, 'c' => 3]],
+            $instanceId,
+        );
+        try {
+            $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
+            $output = json_decode(
+                $completed->properties['dapr.workflow.output'] ?? 'null',
+                true,
+                flags: JSON_THROW_ON_ERROR,
+            );
+            self::assertSame(['a', 'b', 'c'], array_keys($output));
+            self::assertSame([2, 4, 6], array_values($output));
+        } finally {
+            $this->workflowHandler->purgeWorkflow($instanceId);
+        }
+    }
+
+    public function testWhenAnyEventBeatsTheTimer(): void
+    {
+        $instanceId = 'integration-' . bin2hex(random_bytes(8));
+        $eventData = ['approved' => true];
+
+        $this->workflowHandler->startWorkflow('IntegrationWhenAny', ['timerSeconds' => 30], $instanceId);
+        try {
+            $this->waitForStatus($instanceId, WorkflowStatus::RUNNING);
+            $this->workflowHandler->raiseWorkflowEvent($instanceId, 'complete', $eventData);
+            $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
+            $output = json_decode(
+                $completed->properties['dapr.workflow.output'] ?? 'null',
+                true,
+                flags: JSON_THROW_ON_ERROR,
+            );
+            self::assertSame(['winner' => 'event', 'data' => $eventData], $output);
+        } finally {
+            $this->workflowHandler->purgeWorkflow($instanceId);
+        }
+    }
+
+    public function testWhenAnyTimerBeatsTheEvent(): void
+    {
+        $instanceId = 'integration-' . bin2hex(random_bytes(8));
+
+        $this->workflowHandler->startWorkflow('IntegrationWhenAny', ['timerSeconds' => 2], $instanceId);
+        try {
+            $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
+            $output = json_decode(
+                $completed->properties['dapr.workflow.output'] ?? 'null',
+                true,
+                flags: JSON_THROW_ON_ERROR,
+            );
+            self::assertSame(['winner' => 'timer'], $output);
+        } finally {
+            $this->workflowHandler->purgeWorkflow($instanceId);
+        }
+    }
+
     private function waitForStatus(string $instanceId, WorkflowStatus $expected): WorkflowState
     {
         $deadline = microtime(true) + 30;

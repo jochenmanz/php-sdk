@@ -21,6 +21,7 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 use Dapr\Workflow\Runtime\WorkflowRuntime;
 use Dapr\Workflow\Runtime\WorkflowContext;
 use Dapr\Workflow\Runtime\ActivityContext;
+use Dapr\Workflow\Runtime\TaskFailedException;
 use Monolog\Logger;
 use Monolog\Handler\StreamHandler;
 
@@ -70,6 +71,27 @@ $runtime->registerWorkflow('OrderProcessing', function (WorkflowContext $ctx, mi
         'paymentId' => $paymentResult['paymentId'] ?? 'unknown',
         'shipmentId' => $shipment['shipmentId'] ?? 'unknown',
     ];
+});
+
+// Register workflow: Batch shipping (fan-out/fan-in)
+//
+// Every order is shipped in parallel. whenAll() resolves to the shipments keyed like the input,
+// and fails with the first failure in history order. Input: {"orders": {"A-1": {...}, "B-7": {...}}}
+$runtime->registerWorkflow('BatchShipping', function (WorkflowContext $ctx, mixed $input) use ($logger) {
+    $shipments = [];
+    foreach ($input['orders'] ?? [] as $orderId => $order) {
+        $shipments[$orderId] = $ctx->callActivity('ShipOrder', ['orderId' => $orderId, ...$order]);
+    }
+
+    try {
+        $receipts = yield $ctx->whenAll($shipments);
+    } catch (TaskFailedException $e) {
+        $logger->error('A shipment failed', ['activity' => $e->taskName, 'error' => $e->errorType]);
+
+        return ['status' => 'failed', 'error' => $e->getMessage()];
+    }
+
+    return ['status' => 'completed', 'shipments' => $receipts];
 });
 
 // Register activity: ValidateOrder

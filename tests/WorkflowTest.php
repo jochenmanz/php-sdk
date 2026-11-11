@@ -351,6 +351,139 @@ class WorkflowTest extends DaprTests
         $this->assertNull($worker->getWorkflowResponses()[0]->getCustomStatus());
     }
 
+    public function testTaskFailedHistoryCarriesTheFullFailureDetails(): void
+    {
+        $event = (new \Dapr\Workflow\Proto\HistoryEvent())->setTaskFailed(
+            (new \Dapr\Workflow\Proto\TaskFailedEvent())
+                ->setTaskScheduledId(4)
+                ->setFailureDetails($this->nestedFailureDetails()),
+        );
+
+        $converted = (new \Dapr\Mocks\TestableTaskHubGrpcWorker())->convertHistoryEventForTest($event);
+
+        $this->assertSame('taskFailed', $converted['type']);
+        $this->assertSame(4, $converted['taskId']);
+        $this->assertSame($this->expectedNestedFailureDetails(), $converted['failureDetails']);
+    }
+
+    public function testChildWorkflowFailedHistoryCarriesTheFullFailureDetails(): void
+    {
+        $event = (new \Dapr\Workflow\Proto\HistoryEvent())->setChildWorkflowInstanceFailed(
+            (new \Dapr\Workflow\Proto\ChildWorkflowInstanceFailedEvent())
+                ->setTaskScheduledId(5)
+                ->setFailureDetails($this->nestedFailureDetails()),
+        );
+
+        $converted = (new \Dapr\Mocks\TestableTaskHubGrpcWorker())->convertHistoryEventForTest($event);
+
+        $this->assertSame('childWorkflowInstanceFailed', $converted['type']);
+        $this->assertSame(5, $converted['taskId']);
+        $this->assertSame($this->expectedNestedFailureDetails(), $converted['failureDetails']);
+    }
+
+    public function testFailureDetailsWithoutOptionalFieldsMapToDefaults(): void
+    {
+        $event = (new \Dapr\Workflow\Proto\HistoryEvent())->setTaskFailed(
+            (new \Dapr\Workflow\Proto\TaskFailedEvent())
+                ->setTaskScheduledId(1)
+                ->setFailureDetails(
+                    (new \Dapr\Workflow\Proto\TaskFailureDetails())->setErrorType('E')->setErrorMessage('m'),
+                ),
+        );
+
+        $converted = (new \Dapr\Mocks\TestableTaskHubGrpcWorker())->convertHistoryEventForTest($event);
+
+        $this->assertSame(
+            ['errorType' => 'E', 'errorMessage' => 'm', 'stackTrace' => null, 'isNonRetriable' => false, 'innerFailure' => null],
+            $converted['failureDetails'],
+        );
+    }
+
+    public function testFailedActivityReachesTheOrchestratorAsATypedExceptionThroughTheWorker(): void
+    {
+        $registry = new \Dapr\Workflow\Runtime\Registry();
+        $registry->addNamedOrchestrator('Checkout', static function (\Dapr\Workflow\Runtime\WorkflowContext $ctx) {
+            try {
+                yield $ctx->callActivity('Charge');
+            } catch (\Dapr\Workflow\Runtime\TaskFailedException $e) {
+                return [$e->taskName, $e->errorType, $e->stackTrace, $e->isNonRetriable, $e->innerFailure?->errorType];
+            }
+        });
+        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker();
+        $request = (new \Dapr\Workflow\Proto\WorkflowRequest())
+            ->setInstanceId('checkout-1')
+            ->setPastEvents([
+                (new \Dapr\Workflow\Proto\HistoryEvent())->setExecutionStarted(
+                    (new \Dapr\Workflow\Proto\ExecutionStartedEvent())->setName('Checkout'),
+                ),
+                (new \Dapr\Workflow\Proto\HistoryEvent())
+                    ->setEventId(1)
+                    ->setTaskScheduled((new \Dapr\Workflow\Proto\TaskScheduledEvent())->setName('Charge')),
+            ])
+            ->setNewEvents([
+                (new \Dapr\Workflow\Proto\HistoryEvent())->setTaskFailed(
+                    (new \Dapr\Workflow\Proto\TaskFailedEvent())
+                        ->setTaskScheduledId(1)
+                        ->setFailureDetails($this->nestedFailureDetails()),
+                ),
+            ]);
+
+        $worker->processWorkItemForTest(
+            (new \Dapr\Workflow\Proto\WorkItem())->setWorkflowRequest($request)->setCompletionToken('token'),
+            $registry,
+        );
+
+        $actions = $worker->getWorkflowResponses()[0]->getActions();
+        $this->assertCount(1, $actions);
+        $this->assertSame(
+            ['Charge', 'App\\Declined', '#0 Charge.php', true, 'Gateway'],
+            json_decode($actions[0]->getCompleteWorkflow()->getResult()->getValue(), true),
+        );
+    }
+
+    private function nestedFailureDetails(): \Dapr\Workflow\Proto\TaskFailureDetails
+    {
+        return (new \Dapr\Workflow\Proto\TaskFailureDetails())
+            ->setErrorType('App\\Declined')
+            ->setErrorMessage('card declined')
+            ->setStackTraceUnwrapped('#0 Charge.php')
+            ->setIsNonRetriable(true)
+            ->setInnerFailure(
+                (new \Dapr\Workflow\Proto\TaskFailureDetails())
+                    ->setErrorType('Gateway')
+                    ->setErrorMessage('refused')
+                    ->setInnerFailure(
+                        (new \Dapr\Workflow\Proto\TaskFailureDetails())->setErrorType('Socket')->setErrorMessage('reset'),
+                    ),
+            );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function expectedNestedFailureDetails(): array
+    {
+        return [
+            'errorType' => 'App\\Declined',
+            'errorMessage' => 'card declined',
+            'stackTrace' => '#0 Charge.php',
+            'isNonRetriable' => true,
+            'innerFailure' => [
+                'errorType' => 'Gateway',
+                'errorMessage' => 'refused',
+                'stackTrace' => null,
+                'isNonRetriable' => false,
+                'innerFailure' => [
+                    'errorType' => 'Socket',
+                    'errorMessage' => 'reset',
+                    'stackTrace' => null,
+                    'isNonRetriable' => false,
+                    'innerFailure' => null,
+                ],
+            ],
+        ];
+    }
+
     private function checkoutWorkItem(int $timerAtSequenceId): \Dapr\Workflow\Proto\WorkItem
     {
         $request = (new \Dapr\Workflow\Proto\WorkflowRequest())

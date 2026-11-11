@@ -26,7 +26,7 @@ class Registry
     public function addOrchestrator(callable $fn): void
     {
         $this->assertNotRunning();
-        $name = $this->getFunctionName($fn);
+        $name = $this->getFunctionName($fn, 'addNamedOrchestrator');
         $this->addNamedOrchestrator($name, $fn);
     }
 
@@ -52,7 +52,7 @@ class Registry
     public function addActivity(callable $fn): void
     {
         $this->assertNotRunning();
-        $name = $this->getFunctionName($fn);
+        $name = $this->getFunctionName($fn, 'addNamedActivity');
         $this->addNamedActivity($name, $fn);
     }
 
@@ -154,9 +154,10 @@ class Registry
     }
 
     /**
-     * Extract the function name from a callable.
+     * Derive the registration name of a callable. A closure carries no name of its own, and its parameter types do
+     * not identify it (two workflows can both take a WorkflowContext), so it must be registered by name.
      */
-    private function getFunctionName(callable $fn): string
+    private function getFunctionName(callable $fn, string $namedMethod): string
     {
         if (is_array($fn)) {
             $class = is_string($fn[0]) ? $fn[0] : $fn[0]::class;
@@ -164,29 +165,13 @@ class Registry
         }
 
         if ($fn instanceof \Closure) {
-            $reflection = new \ReflectionFunction($fn);
-            $params = $reflection->getParameters();
-            if ($params !== [] && $params[0]->hasType()) {
-                $type = $params[0]->getType();
-                if ($type instanceof \ReflectionNamedType) {
-                    $typeName = $type->getName();
-                    $separator = strrpos($typeName, '\\');
-
-                    return $separator === false
-                        ? $typeName
-                        : substr($typeName, $separator + 1);
-                }
-            }
-            $file = $reflection->getFileName();
-            $line = $reflection->getStartLine();
             throw new \RuntimeException(
-                "Cannot determine name for anonymous function at {$file}:{$line}. "
-                . 'Use addNamedOrchestrator/addNamedActivity instead.',
+                "Cannot determine a name for a closure. Register it with {$namedMethod}() and an explicit name.",
             );
         }
 
         if (is_string($fn)) {
-            return (string) $fn;
+            return $fn;
         }
 
         throw new \RuntimeException('Invalid callable type.');

@@ -91,7 +91,7 @@ class ActorRuntime
      * Drops the activation, and clears the actor's cache when given the reference that owns it. Clearing comes after the
      * last commit, so nothing can write the cache files again.
      */
-    private function forget(string $activationKey, ?ActorReference $clearCacheOf): void
+    private function forget(string $activationKey, ?IActorReference $clearCacheOf): void
     {
         unset($this->activeActors[$activationKey]);
         if ($clearCacheOf !== null) {
@@ -99,7 +99,7 @@ class ActorRuntime
         }
     }
 
-    private function clearCache(ActorReference $reference): void
+    private function clearCache(IActorReference $reference): void
     {
         $cache = $this->factory->make($this->actorConfig->getCacheClass(), [
             'reference' => $reference,

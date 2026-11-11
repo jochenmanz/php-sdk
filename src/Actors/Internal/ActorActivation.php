@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors\Internal;
 
-use Dapr\Actors\ActorReference;
+use Dapr\Actors\IActorReference;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\IActor;
 use Dapr\exceptions\IllegalStateTransition;
@@ -22,7 +22,7 @@ final class ActorActivation
     public private(set) ActivationPhase $phase = ActivationPhase::Idle;
 
     /** The actor's own reference, whose cache the deactivation clears. */
-    public private(set) ?ActorReference $cacheOwner = null;
+    public private(set) ?IActorReference $cacheOwner = null;
 
     private int $turns = 0;
 
@@ -55,7 +55,7 @@ final class ActorActivation
      *
      * @throws IllegalStateTransition Outside a turn, where the actor is deactivated at once instead
      */
-    public function requestDeactivation(ActorReference $cacheOwner): void
+    public function requestDeactivation(IActorReference $cacheOwner): void
     {
         if ($this->phase === ActivationPhase::Idle) {
             throw IllegalStateTransition::of($this, $this->phase, 'requestDeactivation');

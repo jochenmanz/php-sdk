@@ -9,7 +9,7 @@ declare(strict_types=1);
  * TaskHubSidecarService client.
  *
  * Usage:
- *   php start-workflow.php [OrderProcessing|BatchShipping]
+ *   php start-workflow.php [OrderProcessing|BatchShipping|RetryWorkflow]
  *
  * Environment Variables:
  *   DAPR_HOST: Dapr sidecar host (default: localhost)
@@ -57,6 +57,7 @@ try {
                 'C-3' => ['items' => [['productId' => 'prod-3', 'quantity' => 5]]],
             ],
         ],
+        'RetryWorkflow' => ['taskId' => 'task-' . bin2hex(random_bytes(4)), 'failFirst' => 2],
         default => [
             'orderId' => 'order-' . bin2hex(random_bytes(4)),
             'customerId' => 'customer-' . bin2hex(random_bytes(4)),

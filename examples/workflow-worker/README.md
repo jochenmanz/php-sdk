@@ -127,19 +127,38 @@ A document approval workflow that:
 
 ### RetryWorkflow
 
-A workflow with automatic retry logic and exponential backoff:
+Calls `FailableActivity` with a `RetryPolicy`:
 
-1. Attempts to execute a failable activity
-2. On failure, retries with exponential backoff (1s, 2s, 4s, ...)
-3. Stops after max retries
+```php
+$policy = new RetryPolicy(
+    maxAttempts: 4,
+    firstRetryInterval: 1,
+    backoffCoefficient: 2.0,
+    maxRetryInterval: 10,
+    retryTimeout: 60,
+    handle: static fn(TaskFailedException $e): bool => $e->errorType !== \InvalidArgumentException::class,
+);
+$result = yield $ctx->callActivity('FailableActivity', $input, retryPolicy: $policy);
+```
+
+1. The activity fails on its first `failFirst` attempts (default 2).
+2. Each failure arms a durable timer named `FailableActivity-retry` (1s, 2s, 4s, ... up to 10s) and the next attempt
+   follows when it fires. Every attempt carries the same task execution ID, which the activity uses as its attempt
+   counter key.
+3. The workflow gives up, returning `status: failed`, when `maxAttempts` is used up, the 60s retry timeout expires, the
+   predicate returns `false` or the activity throws `NonRetriableException`. Leave out `taskId` to see the last case: the
+   activity runs once.
 
 **Input:**
 ```json
 {
   "taskId": "task-123",
-  "maxRetries": 3
+  "failFirst": 2,
+  "maxAttempts": 4
 }
 ```
+
+**Output:** `{"status": "completed", "taskId": "task-123", "attempts": 3}`
 
 ## Activities
 
@@ -153,7 +172,7 @@ A workflow with automatic retry logic and exponential backoff:
 | SubmitForApproval | Submits document for approval |
 | ProcessApprovedDocument | Processes approved document |
 | RejectDocument | Rejects document with reason |
-| FailableActivity | Activity that randomly fails (for testing retries) |
+| FailableActivity | Fails on its first `failFirst` attempts, counted per task execution ID (for testing retries) |
 
 ## Testing
 
@@ -179,6 +198,15 @@ curl -X POST http://localhost:3500/v1.0/workflows/dapr/BatchShipping/start \
 ```
 
 `php start-workflow.php BatchShipping` starts it through gRPC.
+
+```bash
+# Start the retry workflow: the activity fails twice, then succeeds on attempt 3
+curl -X POST http://localhost:3500/v1.0/workflows/dapr/RetryWorkflow/start \
+  -H "Content-Type: application/json" \
+  -d '{"taskId": "task-123", "failFirst": 2}'
+```
+
+`php start-workflow.php RetryWorkflow` starts it through gRPC.
 
 ### Get Workflow Status
 

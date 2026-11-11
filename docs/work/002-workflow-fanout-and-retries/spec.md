@@ -203,7 +203,16 @@ time. durabletask-python uses `datetime.utcnow()`, which is not replay-safe.
 **Mechanics** (all sequence IDs come from the existing counter):
 
 - Each retry is a durable timer followed by a new attempt with a new sequence ID.
-- The retry timer is a `createTimer` action with `fireAt = decision time + delay(n)`.
+- The retry timer is a `createRetryTimer` action (a separate action type, so plain `createTimer` actions stay
+  unchanged) with the fields `taskId`, `name`, `fireAt = decision time + delay(n)`, `origin` (`activityRetry` or
+  `childWorkflowRetry`) and the origin's value: `taskExecutionId` for an activity, `instanceId` for a child workflow.
+  The worker maps it to a `CreateTimerAction`.
+- **Supported bound.** `fireAt` must be representable as a protobuf Timestamp, which ends at
+  `9999-12-31T23:59:59.999999999Z`. If `decision time + delay(n)` lies after it, the chain gives up with attempt
+  `n`'s `TaskFailedException`, exactly as for the other give-up cases. The check runs after `n >= maxAttempts`,
+  `isNonRetriable`, `handle` and the retry timeout, and uses integer seconds, so a delay of `PHP_INT_MAX` ms cannot
+  overflow. Giving up was chosen over clamping because a timer that far out never fires, so a clamped chain would
+  hang the instance and hide the failure, and daprd's behaviour for such a timer cannot be tested here.
 - On the wire the timer has `name = "<activity or workflow name>-retry"` and an origin:
   - `activityRetry { taskExecutionId }` for an activity;
   - `childWorkflowRetry { instanceId }` for a child workflow, where `instanceId` is the first attempt's instance ID.

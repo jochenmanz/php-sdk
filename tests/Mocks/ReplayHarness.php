@@ -273,7 +273,7 @@ final class ReplayHarness
                 'name' => $action['name'],
                 'instanceId' => $action['instanceId'],
             ],
-            'createTimer', 'createEventTimeout' => [
+            'createTimer', 'createEventTimeout', 'createRetryTimer' => [
                 'type' => 'timerCreated',
                 'taskId' => $action['taskId'],
                 'fireAt' => $action['fireAt'],

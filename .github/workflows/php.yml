@@ -76,6 +76,9 @@ jobs:
       - name: Lint
         run: composer run-script lint
 
+      - name: Analyze
+        run: composer run-script analyze
+
   build-example-images:
     runs-on: ubuntu-latest
     timeout-minutes: 20

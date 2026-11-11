@@ -58,7 +58,12 @@ Run unit tests:
 ```bash
 composer test
 # or directly:
-./vendor/bin/phpunit --testdox tests
+./vendor/bin/phpunit -c phpunit.xml --testdox
+```
+
+Coverage needs Xdebug or PCOV (neither is a Composer requirement):
+```bash
+composer test:coverage
 ```
 
 ### Test Structure
@@ -101,12 +106,16 @@ Configuration: `mago.toml`
 
 ## Key Dependencies
 
-- `php-di/php-di`: Dependency injection
-- `guzzlehttp/guzzle`: HTTP client
-- `nyholm/psr7`: PSR-7 HTTP messages
-- `nikic/fast-route`: HTTP routing
-- `phpunit/phpunit`: Testing (v12.x)
-- `psr/log`: Logging interface
+Runtime (`require`): `guzzlehttp/guzzle`, `guzzlehttp/psr7`, `guzzlehttp/promises`,
+`psr/http-message`, `psr/log`.
+
+Optional, listed under `suggest` and installed through `require-dev` for tests:
+- `grpc/grpc`, `google/protobuf`, `ext-grpc`: workflow runtime (`src/Workflow/Runtime`, `src/Workflow/Proto`)
+- `php-di/php-di`, `psr/container`: `src/Bridge/PhpDi`, `src/Bridge/Psr11`
+- `symfony/*`, `illuminate/*`: `src/Bridge/Symfony`, `src/Bridge/Laravel`
+
+Test and example only (`require-dev`, `Dapr\Examples\` in `autoload-dev`): `php-di/php-di`,
+`php-di/invoker`, `nikic/fast-route`, `monolog/monolog`, `psr/http-server-middleware`, `phpunit/phpunit`.
 
 ## Development Workflow
 

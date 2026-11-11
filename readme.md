@@ -8,6 +8,14 @@ Add the library to your `composer.json`:
 
 > composer require dapr/php-sdk
 
+The package only requires Guzzle and the PSR interfaces it uses. Integrations are optional and
+installed on demand:
+
+- Workflow runtime: `ext-grpc`, `grpc/grpc` and `google/protobuf`. `WorkflowRuntime::start()` fails with a
+  message naming whatever is missing.
+- `Dapr\Bridge\PhpDi`: `php-di/php-di`. `Dapr\Bridge\Psr11`: any PSR-11 container.
+- `Dapr\Bridge\Symfony` and `Dapr\Bridge\Laravel`: the Symfony or Laravel components you already use.
+
 Some basic documentation is below, more documentation can be
 found [in the docs](https://docs.dapr.io/developing-applications/sdks/php/);
 
@@ -455,6 +463,7 @@ drained before deploying this change or explicitly migrated to version 2.
 ## Tests
 
 Simply run `composer test` to run the unit tests. You can lint using `composer lint`.
+`composer test:coverage` writes `coverage.xml` and needs Xdebug or PCOV.
 
 ## Integration tests
 

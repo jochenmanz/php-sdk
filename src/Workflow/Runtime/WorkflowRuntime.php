@@ -86,7 +86,7 @@ class WorkflowRuntime
      * This method blocks and processes workflow/activity requests from the
      * Dapr sidecar via gRPC.
      *
-     * @throws \RuntimeException If required extensions are missing
+     * @throws \RuntimeException If ext-grpc, grpc/grpc or google/protobuf is missing
      */
     public function start(): void
     {
@@ -94,28 +94,10 @@ class WorkflowRuntime
             throw new \RuntimeException('Runtime is already running.');
         }
 
-        $this->checkCapabilities();
+        TaskHubGrpcWorker::assertGrpcAvailable();
 
         $this->running = true;
         $this->worker->start($this->registry);
-    }
-
-    private function checkCapabilities(): void
-    {
-        $missing = [];
-
-        if (!extension_loaded('grpc')) {
-            $missing[] = 'ext-grpc';
-        }
-
-        // ext-protobuf is optional: google/protobuf ships a pure-PHP fallback
-
-        if ($missing !== []) {
-            throw new \RuntimeException(
-                'Workflow runtime requires: ' . implode(', ', $missing) . '. Install with: '
-                    . implode(' && ', array_map(static fn($ext) => "pecl install {$ext}", $missing)),
-            );
-        }
     }
 
     /**

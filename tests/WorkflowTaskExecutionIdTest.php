@@ -7,6 +7,8 @@ use Dapr\Mocks\TestableTaskHubGrpcWorker;
 use Dapr\Workflow\Proto;
 use Dapr\Workflow\Runtime\Action;
 use Dapr\Workflow\Runtime\ActivityContext;
+use Dapr\Workflow\Runtime\History;
+use Dapr\Workflow\Runtime\HistoryEventMapper;
 use Dapr\Workflow\Runtime\OrchestrationExecutor;
 use Dapr\Workflow\Runtime\Registry;
 use Dapr\Workflow\Runtime\WorkflowContext;
@@ -148,7 +150,7 @@ class WorkflowTaskExecutionIdTest extends TestCase
         $this->assertSame($derived[3]->taskExecutionId, $executor->taskExecutionId(3));
     }
 
-    public function testHistoryTaskScheduledCarriesTheTaskExecutionIdIntoTheHistoryArray(): void
+    public function testHistoryTaskScheduledCarriesTheTaskExecutionIdIntoTheHistoryEvent(): void
     {
         $event = new Proto\HistoryEvent()
             ->setEventId(2)
@@ -158,9 +160,12 @@ class WorkflowTaskExecutionIdTest extends TestCase
                     ->setTaskExecutionId('0b1c2d3e-0000-4000-8000-000000000001'),
             );
 
-        $converted = new TestableTaskHubGrpcWorker()->convertHistoryEventForTest($event);
+        $converted = HistoryEventMapper::map($event);
 
-        $this->assertSame('0b1c2d3e-0000-4000-8000-000000000001', $converted['taskExecutionId']);
+        $this->assertEquals(
+            new History\TaskScheduled(2, 'Charge', '0b1c2d3e-0000-4000-8000-000000000001'),
+            $converted->data,
+        );
     }
 
     public function testWorkerSendsTheDerivedIdOnTheScheduleTaskAction(): void

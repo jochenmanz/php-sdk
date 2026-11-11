@@ -13,6 +13,9 @@ use Dapr\Workflow\Runtime\Action\CreateTimer;
 use Dapr\Workflow\Runtime\Action\OrchestrationAction;
 use Dapr\Workflow\Runtime\Action\ScheduleTask;
 use Dapr\Workflow\Runtime\Action\TerminateOrchestration;
+use Dapr\Workflow\Runtime\History\ExecutionStarted;
+use Dapr\Workflow\Runtime\History\HistoryEvent;
+use Dapr\Workflow\Runtime\History\WorkflowStarted;
 
 /**
  * Orchestrator executor that implements the event-sourcing replay pattern.
@@ -29,42 +32,12 @@ use Dapr\Workflow\Runtime\Action\TerminateOrchestration;
 // @mago-expect lint:cyclomatic-complexity — orchestrator replay engine with many event types
 // @mago-expect lint:kan-defect — follows from cyclomatic complexity
 // @mago-expect lint:too-many-methods — one method per replay phase
-// @mago-expect lint:too-many-properties — stateful replay engine
 class OrchestrationExecutor
 {
     /** @var int Seconds of 9999-12-31T23:59:59Z, the last second a protobuf Timestamp can hold */
     private const int MAX_TIMESTAMP_SECONDS = 253_402_300_799;
 
-    /** @var array<int, array{kind: string, name: ?string, order: int, taskExecutionId: ?string}> What history recorded at each scheduled sequence ID, and its position */
-    private array $scheduled = [];
-
-    /** @var array<int, array{value: mixed, at: TaskResolution}> */
-    private array $completedTaskResults = [];
-
-    /** @var array<int, array{failure: FailureDetails, at: TaskResolution}> */
-    private array $completedTaskFailures = [];
-
-    /** @var array<string, list<array{value: mixed, at: TaskResolution}>> FIFO per event name */
-    private array $receivedEvents = [];
-
-    /** @var list<Task> Event waits that skipped their timeout timer because the event was already there */
-    private array $earlyEventWaits = [];
-
-    /** @var array<int, OrchestrationAction> By sequence ID */
-    private array $pendingActions = [];
-
-    /** @var list<array{0: array<array-key, mixed>, 1: bool}> Events received while suspended, applied on resume */
-    private array $suspendedEvents = [];
-
-    private mixed $customStatus = null;
-    private bool $isReplaying = false;
-    private bool $isSuspended = false;
-    private ?array $terminatedWith = null;
-    private int $nextTaskId = 1;
-    private int $nextHistoryOrder = 0;
-    private int $randomIdSequence = 0;
-    private ?\DateTimeImmutable $currentDateTime = null;
-    private ?\DateTimeImmutable $turnTime = null;
+    private ReplayState $state;
 
     /**
      * @param string $executionId `WorkflowRequest.executionId`. It changes on every continue-as-new
@@ -73,15 +46,20 @@ class OrchestrationExecutor
     public function __construct(
         private readonly string $instanceId,
         private readonly string $executionId = '',
-    ) {}
+    ) {
+        $this->state = new ReplayState();
+    }
 
     /**
-     * Execute an orchestrator with history replay.
+     * Execute an orchestrator with history replay. Every call starts from a fresh `ReplayState`: nothing, custom
+     * status included, carries over from an earlier call on the same executor.
      *
      * @param callable $orchestrator The workflow function
      * @param mixed    $input        Workflow input
-     * @param list<array<array-key, mixed>> $pastEvents History events to replay
-     * @param list<array<array-key, mixed>> $newEvents New events to process
+     * @param list<HistoryEvent|array<array-key, mixed>> $pastEvents History events to replay. An array is read by
+     *                                                               `HistoryEventArrays`.
+     * @param list<HistoryEvent|array<array-key, mixed>> $newEvents New events to process
+     * @throws \InvalidArgumentException When an event array lacks a field that its type requires
      */
     public function execute(
         callable $orchestrator,
@@ -89,135 +67,37 @@ class OrchestrationExecutor
         array $pastEvents = [],
         array $newEvents = [],
     ): OrchestrationResult {
-        $this->reset();
-        $this->currentDateTime = $this->extractStartTime($pastEvents, $newEvents);
+        $this->state = new ReplayState();
+        $past = array_map(HistoryEventArrays::read(...), $pastEvents);
+        $new = array_map(HistoryEventArrays::read(...), $newEvents);
 
-        foreach ($pastEvents as $event) {
-            $this->applyEvent($event, replay: true);
+        $this->state->currentDateTime = self::startTime([...$past, ...$new]);
+
+        foreach ($past as $event) {
+            $this->state->apply($event, replay: true);
         }
-        foreach ($newEvents as $event) {
-            $this->applyEvent($event, replay: false);
+        foreach ($new as $event) {
+            $this->state->apply($event, replay: false);
         }
 
-        if ($this->terminatedWith !== null) {
-            return new OrchestrationResult(actions: [0 => new TerminateOrchestration($this->terminatedWith['output'])]);
+        if ($this->state->isTerminated) {
+            return new OrchestrationResult(actions: [0 => new TerminateOrchestration($this->state->terminationOutput)]);
         }
 
-        $this->isReplaying = $pastEvents !== [];
+        $this->state->isReplaying = $past !== [];
         $context = new WorkflowContext($this->instanceId, $this);
         // @mago-expect analysis:mixed-assignment — workflow outputs intentionally accept arbitrary application values
         [$completed, $output] = $this->run($orchestrator, $context, $input);
-        $this->isReplaying = false;
+        $this->state->isReplaying = false;
 
         if ($completed) {
-            $this->pendingActions[$this->nextTaskId++] = new CompleteOrchestration($output);
+            $this->state->pendingActions[$this->state->nextTaskId++] = new CompleteOrchestration($output);
         }
 
         return new OrchestrationResult(
-            actions: $this->isSuspended ? [] : $this->pendingActions,
-            customStatus: $this->customStatus,
+            actions: $this->state->isSuspended ? [] : $this->state->pendingActions,
+            customStatus: $this->state->customStatus,
         );
-    }
-
-    private function reset(): void
-    {
-        $this->scheduled = [];
-        $this->completedTaskResults = [];
-        $this->completedTaskFailures = [];
-        $this->receivedEvents = [];
-        $this->earlyEventWaits = [];
-        $this->pendingActions = [];
-        $this->suspendedEvents = [];
-        $this->isSuspended = false;
-        $this->terminatedWith = null;
-        $this->nextTaskId = 1;
-        $this->nextHistoryOrder = 0;
-        $this->randomIdSequence = 0;
-        $this->turnTime = null;
-    }
-
-    /**
-     * Fold one history event into the replay state.
-     */
-    private function applyEvent(array $event, bool $replay): void
-    {
-        // @mago-expect analysis:mixed-assignment — history discriminators are compared below without coercion
-        $type = $event['type'] ?? '';
-        // @mago-expect analysis:mixed-assignment — history timestamps are narrowed with instanceof before use
-        $timestamp = $event['timestamp'] ?? null;
-
-        if ($type === 'workflowStarted' && $timestamp instanceof \DateTimeImmutable) {
-            $this->turnTime = $timestamp;
-            return;
-        }
-
-        if ($this->isSuspended && !in_array($type, ['executionResumed', 'executionTerminated'], true)) {
-            $this->suspendedEvents[] = [$event, $replay];
-            return;
-        }
-
-        $at = new TaskResolution(
-            time: $this->turnTime ?? ($timestamp instanceof \DateTimeImmutable ? $timestamp : null),
-            replay: $replay,
-            order: $this->nextHistoryOrder++,
-        );
-
-        switch ($type) {
-            case 'taskScheduled':
-                $this->recordScheduled($event, 'activity', $at);
-                break;
-
-            case 'childWorkflowInstanceCreated':
-                $this->recordScheduled($event, 'childWorkflow', $at);
-                break;
-
-            case 'timerCreated':
-                $this->recordScheduled($event, 'timer', $at);
-                break;
-
-            case 'taskCompleted':
-            case 'timerFired':
-            case 'childWorkflowInstanceCompleted':
-                /** @var int $taskId History task IDs are integer sequence numbers. */
-                $taskId = $event['taskId'];
-                $this->completedTaskResults[$taskId] = ['value' => $event['result'] ?? null, 'at' => $at];
-                break;
-
-            case 'taskFailed':
-            case 'childWorkflowInstanceFailed':
-                /** @var int $taskId History task IDs are integer sequence numbers. */
-                $taskId = $event['taskId'];
-                /** @var array<array-key, mixed> $failureDetails */
-                $failureDetails = $event['failureDetails'] ?? [];
-                $this->completedTaskFailures[$taskId] = [
-                    'failure' => FailureDetails::fromHistory($failureDetails),
-                    'at' => $at,
-                ];
-                break;
-
-            case 'eventRaised':
-                /** @var string $eventName */
-                $eventName = $event['eventName'];
-                $this->receivedEvents[$eventName][] = ['value' => $event['data'] ?? null, 'at' => $at];
-                break;
-
-            case 'executionSuspended':
-                $this->isSuspended = true;
-                break;
-
-            case 'executionResumed':
-                $this->isSuspended = false;
-                $buffered = $this->suspendedEvents;
-                $this->suspendedEvents = [];
-                foreach ($buffered as [$bufferedEvent, $bufferedReplay]) {
-                    $this->applyEvent($bufferedEvent, $bufferedReplay);
-                }
-                break;
-
-            case 'executionTerminated':
-                $this->terminatedWith = ['output' => $event['output'] ?? null];
-                break;
-        }
     }
 
     /**
@@ -356,7 +236,7 @@ class OrchestrationExecutor
             return $this->retryTransition($leaf);
         }
 
-        $failure = $this->completedTaskFailures[$leaf->taskId] ?? null;
+        $failure = $this->state->completedTaskFailures[$leaf->taskId] ?? null;
         if ($failure !== null) {
             $exception = new TaskFailedException($leaf->name, $leaf->type, $failure['failure']);
 
@@ -371,7 +251,7 @@ class OrchestrationExecutor
             ];
         }
 
-        $completed = $this->completedTaskResults[$leaf->taskId] ?? null;
+        $completed = $this->state->completedTaskResults[$leaf->taskId] ?? null;
         if ($completed !== null) {
             return [
                 'order' => $completed['at']->order,
@@ -394,7 +274,7 @@ class OrchestrationExecutor
     {
         $timerTaskId = $chain->timerTaskId();
         if ($timerTaskId !== null) {
-            $fired = $this->completedTaskResults[$timerTaskId] ?? null;
+            $fired = $this->state->completedTaskResults[$timerTaskId] ?? null;
 
             return (
                 $fired === null
@@ -403,7 +283,7 @@ class OrchestrationExecutor
             );
         }
 
-        $failure = $this->completedTaskFailures[$chain->attemptTaskId()] ?? null;
+        $failure = $this->state->completedTaskFailures[$chain->attemptTaskId()] ?? null;
         if ($failure !== null) {
             return [
                 'order' => $failure['at']->order,
@@ -411,7 +291,7 @@ class OrchestrationExecutor
             ];
         }
 
-        $completed = $this->completedTaskResults[$chain->attemptTaskId()] ?? null;
+        $completed = $this->state->completedTaskResults[$chain->attemptTaskId()] ?? null;
         if ($completed !== null) {
             return [
                 'order' => $completed['at']->order,
@@ -445,9 +325,9 @@ class OrchestrationExecutor
             return;
         }
 
-        $timerTaskId = $this->nextTaskId++;
+        $timerTaskId = $this->state->nextTaskId++;
         if (!$this->isRecorded($timerTaskId, 'timer')) {
-            $this->pendingActions[$timerTaskId] = $this->retryTimer($chain, $fireAt);
+            $this->state->pendingActions[$timerTaskId] = $this->retryTimer($chain, $fireAt);
         }
         $chain->waitForTimer($timerTaskId);
     }
@@ -505,9 +385,9 @@ class OrchestrationExecutor
      */
     private function scheduleRetryAttempt(RetryingTask $chain): void
     {
-        $taskId = $this->nextTaskId++;
+        $taskId = $this->state->nextTaskId++;
         if (!$this->isRecorded($taskId, $chain->type, $chain->name)) {
-            $this->pendingActions[$taskId] = $chain->type === 'childWorkflow'
+            $this->state->pendingActions[$taskId] = $chain->type === 'childWorkflow'
                 ? new CreateChildWorkflow(
                     $this->childInstanceId($taskId, $chain->instanceId),
                     $chain->name,
@@ -556,19 +436,19 @@ class OrchestrationExecutor
 
         $event = ($waitingForEvent[$wait->name] ?? null) !== null
             ? null
-            : $this->receivedEvents[$wait->name][0] ?? null;
+            : $this->state->receivedEvents[$wait->name][0] ?? null;
         $waitingForEvent[$wait->name] = true;
         if ($event !== null) {
             $next = [
                 'order' => $event['at']->order,
                 'apply' => function () use ($wait, $event): void {
-                    array_shift($this->receivedEvents[$wait->name]);
+                    array_shift($this->state->receivedEvents[$wait->name]);
                     $wait->complete($event['value'], $event['at']);
                 },
             ];
         }
 
-        $timeout = $wait->taskId >= 0 ? $this->completedTaskResults[$wait->taskId] ?? null : null;
+        $timeout = $wait->taskId >= 0 ? $this->state->completedTaskResults[$wait->taskId] ?? null : null;
         if ($timeout !== null && ($next === null || $timeout['at']->order < $next['order'])) {
             $exception = new ExternalEventTimeoutException($wait->name);
             $next = [
@@ -594,37 +474,9 @@ class OrchestrationExecutor
             return;
         }
         if ($at->time !== null) {
-            $this->currentDateTime = $at->time;
+            $this->state->currentDateTime = $at->time;
         }
-        $this->isReplaying = $at->replay;
-    }
-
-    /**
-     * Remember what history recorded at a sequence ID, and where. Timers of every origin are one
-     * kind and carry no name; an activity or child workflow without a name matches on kind only.
-     * An activity also keeps the task execution ID the sidecar recorded for it, if any.
-     */
-    private function recordScheduled(array $event, string $kind, TaskResolution $at): void
-    {
-        /** @var int $taskId History task IDs are integer sequence numbers. */
-        $taskId = $event['taskId'];
-        $this->scheduled[$taskId] = [
-            'kind' => $kind,
-            'name' => $kind === 'timer' ? null : ((string) ($event['name'] ?? '') ?: null),
-            'order' => $at->order,
-            'taskExecutionId' => $kind === 'activity' ? self::recordedTaskExecutionId($event) : null,
-        ];
-    }
-
-    /**
-     * The task execution ID a `taskScheduled` event carries, or null when it carries none. Only an
-     * empty string counts as none; every other value, "0" included, is preserved.
-     */
-    private static function recordedTaskExecutionId(array $event): ?string
-    {
-        $recorded = (string) ($event['taskExecutionId'] ?? '');
-
-        return $recorded === '' ? null : $recorded;
+        $this->state->isReplaying = $at->replay;
     }
 
     /**
@@ -638,7 +490,7 @@ class OrchestrationExecutor
      */
     private function isRecorded(int $taskId, string $kind, ?string $name = null): bool
     {
-        $recorded = $this->scheduled[$taskId] ?? null;
+        $recorded = $this->state->scheduled[$taskId] ?? null;
         if ($recorded === null) {
             return false;
         }
@@ -658,10 +510,10 @@ class OrchestrationExecutor
      */
     public function scheduleTask(string $name, mixed $input, ?RetryPolicy $retryPolicy = null): Task
     {
-        $taskId = $this->nextTaskId++;
+        $taskId = $this->state->nextTaskId++;
 
         if (!$this->isRecorded($taskId, 'activity', $name)) {
-            $this->pendingActions[$taskId] = new ScheduleTask($name, $input, $this->taskExecutionId($taskId));
+            $this->state->pendingActions[$taskId] = new ScheduleTask($name, $input, $this->taskExecutionId($taskId));
         }
 
         if ($retryPolicy === null) {
@@ -686,7 +538,7 @@ class OrchestrationExecutor
      */
     public function taskExecutionId(int $firstAttemptTaskId): string
     {
-        $recorded = $this->scheduled[$firstAttemptTaskId]['taskExecutionId'] ?? null;
+        $recorded = $this->state->scheduled[$firstAttemptTaskId]['taskExecutionId'] ?? null;
         if ($recorded !== null) {
             return $recorded;
         }
@@ -720,10 +572,10 @@ class OrchestrationExecutor
         ?string $version = null,
         ?RetryPolicy $retryPolicy = null,
     ): Task {
-        $taskId = $this->nextTaskId++;
+        $taskId = $this->state->nextTaskId++;
 
         if (!$this->isRecorded($taskId, 'childWorkflow', $name)) {
-            $this->pendingActions[$taskId] = new CreateChildWorkflow(
+            $this->state->pendingActions[$taskId] = new CreateChildWorkflow(
                 $this->childInstanceId($taskId, $instanceId),
                 $name,
                 $input,
@@ -775,10 +627,10 @@ class OrchestrationExecutor
      */
     public function createTimer(int $seconds): Task
     {
-        $taskId = $this->nextTaskId++;
+        $taskId = $this->state->nextTaskId++;
 
         if (!$this->isRecorded($taskId, 'timer')) {
-            $this->pendingActions[$taskId] = new CreateTimer($this->getCurrentDateTime()->modify(
+            $this->state->pendingActions[$taskId] = new CreateTimer($this->getCurrentDateTime()->modify(
                 "+{$seconds} seconds",
             ));
         }
@@ -799,12 +651,12 @@ class OrchestrationExecutor
         }
 
         if ($this->hasEarlyEvent($eventName)) {
-            return $this->earlyEventWaits[] = new Task(taskId: -1, type: 'event', name: $eventName);
+            return $this->state->earlyEventWaits[] = new Task(taskId: -1, type: 'event', name: $eventName);
         }
 
-        $taskId = $this->nextTaskId++;
+        $taskId = $this->state->nextTaskId++;
         if (!$this->isRecorded($taskId, 'timer')) {
-            $this->pendingActions[$taskId] = new CreateEventTimeout(
+            $this->state->pendingActions[$taskId] = new CreateEventTimeout(
                 $this->getCurrentDateTime()->modify("+{$timeoutSeconds} seconds"),
                 $eventName,
             );
@@ -828,32 +680,32 @@ class OrchestrationExecutor
     private function hasEarlyEvent(string $eventName): bool
     {
         $claimed = count(array_filter(
-            $this->earlyEventWaits,
+            $this->state->earlyEventWaits,
             static fn(Task $wait): bool => $wait->name === $eventName && !$wait->isCompleted(),
         ));
-        $candidate = $this->receivedEvents[$eventName][$claimed] ?? null;
+        $candidate = $this->state->receivedEvents[$eventName][$claimed] ?? null;
         if ($candidate === null) {
             return false;
         }
 
-        $recorded = $this->scheduled[$this->nextTaskId] ?? null;
+        $recorded = $this->state->scheduled[$this->state->nextTaskId] ?? null;
 
         return $recorded === null || $candidate['at']->order < $recorded['order'];
     }
 
     public function setCustomStatus(mixed $status): void
     {
-        $this->customStatus = $status;
+        $this->state->customStatus = $status;
     }
 
     public function getCustomStatus(): mixed
     {
-        return $this->customStatus;
+        return $this->state->customStatus;
     }
 
     public function isReplaying(): bool
     {
-        return $this->isReplaying;
+        return $this->state->isReplaying;
     }
 
     /**
@@ -862,7 +714,7 @@ class OrchestrationExecutor
      */
     public function getCurrentDateTime(): \DateTimeImmutable
     {
-        return $this->currentDateTime ??= new \DateTimeImmutable('now');
+        return $this->state->currentDateTime ??= new \DateTimeImmutable('now');
     }
 
     /**
@@ -872,41 +724,32 @@ class OrchestrationExecutor
     public function getRandomId(string $purpose = '', int $version = 1): string
     {
         $position = match ($version) {
-            1 => $this->nextTaskId,
-            2 => $this->randomIdSequence++,
+            1 => $this->state->nextTaskId,
+            2 => $this->state->randomIdSequence++,
             default => throw new \InvalidArgumentException("Unsupported random ID version: {$version}"),
         };
         return hash('sha256', $this->instanceId . '-' . $purpose . '-' . $position);
     }
 
-    private function extractStartTime(array $pastEvents, array $newEvents): ?\DateTimeImmutable
+    /**
+     * The orchestration's start time: the scheduled start of the first execution that has one, otherwise the
+     * timestamp of the first turn.
+     *
+     * @param list<HistoryEvent> $events
+     */
+    private static function startTime(array $events): ?\DateTimeImmutable
     {
-        /** @var list<array<array-key, mixed>> $events */
-        $events = array_merge($pastEvents, $newEvents);
         foreach ($events as $event) {
-            if (($event['type'] ?? '') !== 'executionStarted' || ($event['scheduledTime'] ?? null) === null) {
-                continue;
-            }
-            /** @var string|\DateTimeImmutable $time */
-            $time = $event['scheduledTime'];
-            if ($time instanceof \DateTimeImmutable) {
-                return $time;
-            }
-            try {
-                return new \DateTimeImmutable($time);
-            } catch (\Throwable) {
-                // @mago-expect lint:no-empty-catch-clause — malformed time string falls through
+            if ($event->data instanceof ExecutionStarted && $event->data->scheduledTime !== null) {
+                return $event->data->scheduledTime;
             }
         }
         foreach ($events as $event) {
-            if (
-                ($event['type'] ?? '') === 'workflowStarted'
-                && ($event['timestamp'] ?? null) instanceof \DateTimeImmutable
-            ) {
-                // @mago-expect analysis:mixed-return-statement — the same history timestamp was checked with instanceof above
-                return $event['timestamp'];
+            if ($event->data instanceof WorkflowStarted && $event->timestamp !== null) {
+                return $event->timestamp;
             }
         }
+
         return null;
     }
 }

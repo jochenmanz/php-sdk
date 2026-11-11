@@ -33,7 +33,7 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
         string $daprHost = 'localhost',
         string $daprPort = '50001',
         bool $useTls = false,
-        null|LoggerInterface $logger = null,
+        ?LoggerInterface $logger = null,
     ) {
         parent::__construct($daprHost, $daprPort, $useTls, $logger ?? new NullLogger());
     }
@@ -70,11 +70,6 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
     public function queueWorkItem(\Dapr\Workflow\Proto\WorkItem $workItem): void
     {
         $this->queuedWorkItems[] = $workItem;
-    }
-
-    public function convertHistoryEventForTest(\Dapr\Workflow\Proto\HistoryEvent $event): array
-    {
-        return $this->convertHistoryEvent($event);
     }
 
     public function processWorkItemForTest(\Dapr\Workflow\Proto\WorkItem $workItem, Registry $registry): void

@@ -16,6 +16,16 @@ use Dapr\Workflow\Runtime\Action\OrchestrationAction;
 use Dapr\Workflow\Runtime\Action\ScheduleTask;
 use Dapr\Workflow\Runtime\Action\TerminateOrchestration;
 use Dapr\Workflow\Runtime\FailureDetails;
+use Dapr\Workflow\Runtime\History\Completed;
+use Dapr\Workflow\Runtime\History\EventRaised;
+use Dapr\Workflow\Runtime\History\ExecutionResumed;
+use Dapr\Workflow\Runtime\History\ExecutionSuspended;
+use Dapr\Workflow\Runtime\History\ExecutionTerminated;
+use Dapr\Workflow\Runtime\History\Failed;
+use Dapr\Workflow\Runtime\History\TimerCreated;
+use Dapr\Workflow\Runtime\History\Unrecognized;
+use Dapr\Workflow\Runtime\History\WorkflowStarted;
+use Dapr\Workflow\Runtime\HistoryEventMapper;
 use Dapr\Workflow\Runtime\InvalidSidecarMessageException;
 use Dapr\Workflow\Runtime\JsonPayload;
 use Dapr\Workflow\Runtime\Registry;
@@ -55,78 +65,74 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $this->expectException(InvalidSidecarMessageException::class);
         $this->expectExceptionMessage("History event '{$type}' has no payload.");
 
-        new TestableTaskHubGrpcWorker()->convertHistoryEventForTest(TypeOnlyHistoryEvent::of($type));
+        HistoryEventMapper::map(TypeOnlyHistoryEvent::of($type));
     }
 
-    public function testHistoryEventOfAnUnknownTypeKeepsOnlyTheCommonFields(): void
+    public function testHistoryEventOfAnUnknownTypeKeepsOnlyItsType(): void
     {
-        $converted = new TestableTaskHubGrpcWorker()->convertHistoryEventForTest(TypeOnlyHistoryEvent::of(
-            'somethingFromANewerSidecar',
-        ));
+        $converted = HistoryEventMapper::map(TypeOnlyHistoryEvent::of('somethingFromANewerSidecar'));
 
-        $this->assertSame(['type', 'eventId', 'timestamp'], array_keys($converted));
-        $this->assertSame('somethingFromANewerSidecar', $converted['type']);
+        $this->assertEquals(new Unrecognized('somethingFromANewerSidecar'), $converted->data);
     }
 
     public function testFailureEventWithoutDetailsKeepsTheGenericActivityFailure(): void
     {
         $event = new Proto\HistoryEvent()->setTaskFailed(new Proto\TaskFailedEvent()->setTaskScheduledId(2));
 
-        $converted = new TestableTaskHubGrpcWorker()->convertHistoryEventForTest($event);
+        $converted = HistoryEventMapper::map($event);
 
-        $this->assertSame(
-            [
-                'errorType' => 'ActivityFailed',
-                'errorMessage' => 'Activity failed',
-                'stackTrace' => null,
-                'isNonRetriable' => false,
-                'innerFailure' => null,
-            ],
-            $converted['failureDetails'],
-        );
+        $this->assertEquals(new Failed(2, new FailureDetails('ActivityFailed', 'Activity failed')), $converted->data);
     }
 
-    public function testCompletionAndEventHistoryMapToTheExecutorFormat(): void
+    public function testCompletionAndEventHistoryMapToTypedEvents(): void
     {
-        $worker = new TestableTaskHubGrpcWorker();
         $payload = new Google\Protobuf\StringValue()->setValue('{"n":1}');
 
-        $taskCompleted = $worker->convertHistoryEventForTest(new Proto\HistoryEvent()->setTaskCompleted(
+        $taskCompleted = HistoryEventMapper::map(new Proto\HistoryEvent()->setTaskCompleted(
             new Proto\TaskCompletedEvent()
                 ->setTaskScheduledId(4)
                 ->setResult($payload),
         ));
-        $childCompleted = $worker->convertHistoryEventForTest(new Proto\HistoryEvent()->setChildWorkflowInstanceCompleted(
+        $childCompleted = HistoryEventMapper::map(new Proto\HistoryEvent()->setChildWorkflowInstanceCompleted(
             new Proto\ChildWorkflowInstanceCompletedEvent()
                 ->setTaskScheduledId(5)
                 ->setResult($payload),
         ));
-        $raised = $worker->convertHistoryEventForTest(new Proto\HistoryEvent()->setEventRaised(
+        $raised = HistoryEventMapper::map(new Proto\HistoryEvent()->setEventRaised(
             new Proto\EventRaisedEvent()
                 ->setName('approved')
                 ->setInput($payload),
         ));
-        $terminated = $worker->convertHistoryEventForTest(new Proto\HistoryEvent()->setExecutionTerminated(new Proto\ExecutionTerminatedEvent()->setInput(
+        $terminated = HistoryEventMapper::map(new Proto\HistoryEvent()->setExecutionTerminated(new Proto\ExecutionTerminatedEvent()->setInput(
             $payload,
         )));
-        $timerFired = $worker->convertHistoryEventForTest(new Proto\HistoryEvent()->setTimerFired(new Proto\TimerFiredEvent()->setTimerId(
+        $timerFired = HistoryEventMapper::map(new Proto\HistoryEvent()->setTimerFired(new Proto\TimerFiredEvent()->setTimerId(
             9,
         )));
 
-        $this->assertSame([4, ['n' => 1]], [$taskCompleted['taskId'], $taskCompleted['result']]);
-        $this->assertSame([5, ['n' => 1]], [$childCompleted['taskId'], $childCompleted['result']]);
-        $this->assertSame(['approved', ['n' => 1]], [$raised['eventName'], $raised['data']]);
-        $this->assertSame(['n' => 1], $terminated['output']);
-        $this->assertSame(9, $timerFired['taskId']);
+        $this->assertEquals(new Completed(4, ['n' => 1]), $taskCompleted->data);
+        $this->assertEquals(new Completed(5, ['n' => 1]), $childCompleted->data);
+        $this->assertEquals(new EventRaised('approved', ['n' => 1]), $raised->data);
+        $this->assertEquals(new ExecutionTerminated(['n' => 1]), $terminated->data);
+        $this->assertEquals(new Completed(9), $timerFired->data);
+    }
+
+    public function testTurnAndSuspensionEventsNeedNoPayload(): void
+    {
+        foreach ([
+            'workflowStarted' => new WorkflowStarted(),
+            'executionSuspended' => new ExecutionSuspended(),
+            'executionResumed' => new ExecutionResumed(),
+        ] as $type => $expected) {
+            $this->assertEquals($expected, HistoryEventMapper::map(TypeOnlyHistoryEvent::of($type))->data, $type);
+        }
     }
 
     public function testTimerCreatedNeedsNoPayload(): void
     {
-        $converted = new TestableTaskHubGrpcWorker()->convertHistoryEventForTest(TypeOnlyHistoryEvent::of(
-            'timerCreated',
-        ));
+        $converted = HistoryEventMapper::map(TypeOnlyHistoryEvent::of('timerCreated'));
 
-        $this->assertSame(6, $converted['taskId']);
+        $this->assertEquals(new TimerCreated(6), $converted->data);
     }
 
     public function testOrchestratorWithAnUnreadableHistoryFailsTheWorkItemInsteadOfThrowing(): void

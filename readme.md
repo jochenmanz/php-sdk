@@ -190,6 +190,14 @@ including the `Subscription` positional constructor, stays source-compatible.
     itself. A second `start()` on a runtime that has run throws, because the worker stays stopped and the registry stays
     closed to registrations; it used to return at once without serving. `WorkflowRuntime::__construct()` takes an
     optional `?TaskHubGrpcWorker $worker`.
+  - History events are typed. `HistoryEventMapper::map()` returns a `Dapr\Workflow\Runtime\History\HistoryEvent`
+    (a timestamp and one of the variants in `Runtime\History`) instead of an array with a `type` key, and the worker's
+    protected `convertHistoryEvent()` seam is gone. `OrchestrationExecutor::execute()` accepts `HistoryEvent` objects
+    and the old arrays alike; an array lacking a field its type needs (`taskId`, `eventName`) now throws
+    `\InvalidArgumentException` before the orchestrator runs, instead of failing later in the replay. An event of an
+    unknown type still only takes its place in the history order. `OrchestrationExecutor` keeps its replay state in
+    one `ReplayState` that every `execute()` call replaces, so the custom status of an earlier call no longer shows in
+    the next one on the same executor.
   - The worker decides a work item's outcome first and sends the completion once. A completion RPC that fails
     (a lost connection) used to be answered with a second completion that reported the workflow or activity as failed
     although it had succeeded. The failed send now escapes to the reconnect loop and the sidecar redelivers the item.

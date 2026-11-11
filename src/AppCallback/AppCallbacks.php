@@ -12,7 +12,6 @@ use Dapr\PubSub\Subscription;
  *
  * Registration is plain PHP: interface implementations, closures, or string identifiers that a
  * {@see HandlerResolver} turns into handlers on first dispatch. There is no container, scanning or framework type.
- * The binding and job registrations are added by the work that serves those callbacks.
  *
  * {@see DaprAppHandler} reads the registry once, when it is constructed. Registrations made afterwards do not reach
  * handlers that already exist.
@@ -21,6 +20,12 @@ final class AppCallbacks
 {
     /** @var list<TopicRegistration> */
     private array $topics = [];
+
+    /** @var list<BindingRegistration> */
+    private array $bindings = [];
+
+    /** @var list<JobRegistration> */
+    private array $jobs = [];
 
     /**
      * Registers a topic subscription.
@@ -39,6 +44,53 @@ final class AppCallbacks
     }
 
     /**
+     * Registers an input binding.
+     *
+     * The handler is an {@see InputBindingHandler}, a closure with the same shape (`fn(BindingEvent): mixed`), or an
+     * identifier for the {@see HandlerResolver}. The sidecar probes and calls the binding at `$route`, which must match
+     * the component's `route` metadata. It defaults to `'/' . $name`, the path the sidecar uses without one. The
+     * sidecar accepts a route without a leading slash, so one is added here: `cron` and `/cron` are the same route.
+     */
+    public function binding(string $name, InputBindingHandler|Closure|string $handler, ?string $route = null): static
+    {
+        // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both
+        $lazy = new LazyHandler($handler);
+        $route ??= $name;
+        $this->bindings[] = new BindingRegistration($name, str_starts_with($route, '/') ? $route : '/' . $route, $lazy);
+
+        return $this;
+    }
+
+    /**
+     * Registers the handler of the job with this name.
+     *
+     * The handler is a {@see JobHandler}, a closure with the same shape (`fn(JobEvent): void`), or an identifier for
+     * the {@see HandlerResolver}. A name has one handler: {@see DaprAppHandler} rejects a second one when it is built.
+     *
+     * The name must arrive as one path segment of `/job/{name}`: the sidecar appends it to the path without escaping
+     * it. {@see DaprAppHandler} rejects an empty name, `.`, `..` and names containing `/`, `%`, `?`, `#` or a control
+     * character when it is built.
+     */
+    public function job(string $name, JobHandler|Closure|string $handler): static
+    {
+        // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both
+        $this->jobs[] = new JobRegistration($name, new LazyHandler($handler));
+
+        return $this;
+    }
+
+    /**
+     * Registers the handler of every job that has no handler of its own; see {@see self::job()}.
+     */
+    public function anyJob(JobHandler|Closure|string $handler): static
+    {
+        // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both
+        $this->jobs[] = new JobRegistration(null, new LazyHandler($handler));
+
+        return $this;
+    }
+
+    /**
      * @return list<TopicRegistration>
      *
      * @internal
@@ -46,5 +98,25 @@ final class AppCallbacks
     public function topics(): array
     {
         return $this->topics;
+    }
+
+    /**
+     * @return list<BindingRegistration>
+     *
+     * @internal
+     */
+    public function bindings(): array
+    {
+        return $this->bindings;
+    }
+
+    /**
+     * @return list<JobRegistration>
+     *
+     * @internal
+     */
+    public function jobs(): array
+    {
+        return $this->jobs;
     }
 }

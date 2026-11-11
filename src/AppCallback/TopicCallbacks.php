@@ -70,7 +70,7 @@ final readonly class TopicCallbacks
             $topic->subscription->pubsubname,
             $topic->subscription->topic,
             $cloudEvent,
-            TopicPayloads::headers($request),
+            RequestHeaders::metadata($request),
         );
 
         try {
@@ -93,7 +93,7 @@ final readonly class TopicCallbacks
         // Validate every entry before any handler runs: a 400 makes the sidecar redeliver the whole batch, so no
         // entry may have been handled by then.
         $entries = array_map(BulkEntry::fromJson(...), $entries);
-        $headers = TopicPayloads::headers($request);
+        $headers = RequestHeaders::metadata($request);
 
         return $this->responses->json([
             'statuses' => array_map(fn(BulkEntry $entry): array => $this->deliverEntry(

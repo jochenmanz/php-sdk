@@ -84,8 +84,8 @@ The contract below was checked against the Dapr docs (v1.19) and the `dapr/dapr`
 | Topic delivery | `POST {route}`, `Content-Type: application/cloudevents+json`, body = CloudEvent. Raw-payload subscriptions also arrive as a CloudEvent, with `data_base64`. | 2xx with `{"status":"SUCCESS"}`. An empty body or no `status` also counts as success. | 2xx `{"status":"RETRY"}`: redelivered. 2xx `{"status":"DROP"}`: dropped with a warning. Unknown status: retried. `404`: dropped. Other non-2xx: retried. |
 | Bulk topic delivery | `POST {route}`, JSON `{id, type, topic, pubsubname, metadata, entries:[{entryId, event, contentType?, metadata}]}`. `event` is the CloudEvent object. For a raw subscription (`rawPayload` metadata) it is the payload bytes base64-encoded into a JSON string, and `contentType` is the publisher's content type, `application/octet-stream` when unset. | 2xx `{"statuses":[{"entryId","status"}]}` | Entries missing from `statuses` are retried. An empty or invalid 2xx body, or a non-2xx, retries the whole batch. `404` drops the whole batch. |
 | Input binding probe | `OPTIONS /{route}` at sidecar startup, where route = binding name or the component's `route` metadata | 2xx or `405`: app accepts events | `404` or unreachable: app does not |
-| Input binding event | `POST /{route}`, body = event data; binding metadata in headers | 2xx = ack. An optional JSON body can carry `state`/`to`/`data`/`concurrency`. | non-2xx: error, retried per resiliency |
-| Job trigger | `POST /job/{jobName}`, `Content-Type: application/json`, body = job data (JSON of a `google.protobuf.Value`, else raw bytes; may be empty) | 2xx | `404`: logged, not retried. Other: the scheduler retries. |
+| Input binding event | `POST /{route}`, body = event data; binding metadata in headers | Exactly `200` = ack (another 2xx is accepted, but first counts as a failed attempt for the resiliency policy). The docs describe an optional JSON body with `state`/`to`/`data`/`concurrency`; the 1.19 HTTP path reads the body bytes but never acts on those fields (`send.go`: only the gRPC branch fills `AppResponse`, and it never fills `state`). | non-2xx: error, retried per resiliency |
+| Job trigger | `POST /job/{jobName}`, `Content-Type: application/json`, body = job data (JSON of a `google.protobuf.Value`, else the trimmed raw bytes, still labelled `application/json`; empty when the job has no data). The sidecar appends the job name to the path unescaped. | 2xx | `404`: logged, not retried. Other: the trigger fails and the scheduler's failure policy decides about retries. |
 
 Applies to all callbacks:
 
@@ -132,14 +132,22 @@ Applies to all callbacks:
 - **Input bindings.**
   - `OPTIONS` on a registered binding route answers `200`.
   - `POST` decodes the body (JSON when it parses, else the raw string) into a `BindingEvent` and calls the binding
-    handler. The SDK answers `200`. A non-null return value is JSON-encoded as the body, so the documented
-    `AppResponse` fields keep working.
+    handler. The SDK answers `200`. A non-null return value is JSON-encoded as the body. Dapr 1.19 reads that body
+    on HTTP but does not execute `state` or `to` from it, so an app that wants to save state or forward to an
+    output binding calls those APIs itself.
   - If the handler throws, the SDK answers `500`.
 - **Jobs.**
   - `POST /job/{jobName}` calls the handler registered for that name. If none is registered, it calls the catch-all
     job handler.
   - If neither exists, the SDK answers `404` (Dapr logs it and does not retry). If the handler throws, it answers
     `500`. Success answers `200`.
+  - The body is never rejected: it is JSON-decoded when it parses, `null` when empty, and otherwise the raw string.
+    The sidecar sends any payload that is not a `google.protobuf.Value` as raw bytes, and a `400` would only mark
+    the trigger failed for a body that cannot change.
+  - Single-segment names only. The sidecar appends the name to `/job/` without escaping it, so only a name that
+    arrives as exactly one path segment can be routed. `DaprAppHandler` rejects any other name with
+    `InvalidArgumentException` when it is built: an empty name, `.` or `..`, and names containing `/`, `%`, `?`, `#`
+    or a control character.
 
 ### B5. Framework-neutral registration
 
@@ -149,7 +157,8 @@ Registration is plain PHP objects and closures. There is no container, attribute
   - `topic(Subscription $subscription, TopicHandler|Closure|string|null $handler = null)`. A `null` handler declares
     the subscription without routing its delivery.
   - `binding(string $name, InputBindingHandler|Closure|string $handler, ?string $route = null)`. The route defaults
-    to `'/' . $name`.
+    to `'/' . $name`. A route without a leading slash, as the sidecar tolerates in the component's `route` metadata,
+    gets one before any reserved-path or collision check, so `cron` and `/cron` are the same route.
   - `job(string $name, JobHandler|Closure|string $handler)` and `anyJob(JobHandler|Closure|string $handler)`.
 - Handler contracts, in `Dapr\AppCallback`:
   - `TopicHandler::handle(TopicEvent $event): ?DeliveryStatus`
@@ -295,7 +304,7 @@ contain no file paths, line numbers or traces.
 | Path owned, method not allowed (no fallback) | `405` + `Allow`, `ERR_METHOD_NOT_ALLOWED` |
 | `TokenAuth` rejects the request | `401`, `ERR_UNAUTHORIZED` |
 | Unknown actor type, unknown actor method, or `Dapr\exceptions\Http\NotFound` | `404`, `ERR_ACTOR_NOT_FOUND` or `ERR_NOT_FOUND` |
-| Malformed JSON body on an actor or job callback | `400`, `ERR_MALFORMED_REQUEST` |
+| Malformed JSON body on an actor callback | `400`, `ERR_MALFORMED_REQUEST` |
 | Undecodable topic delivery | `200 {"status":"DROP"}`, logged at error level |
 | Topic, binding, job or actor handler throws | `500`, `ERR_CALLBACK_FAILED`, message = exception message, logged at error level with the exception |
 | No job handler for the name | `404`, `ERR_JOB_HANDLER_NOT_FOUND` |

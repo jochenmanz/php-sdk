@@ -64,6 +64,8 @@ class DaprAppHandler implements RequestHandlerInterface
         $actors = new ActorCallbacks($runtime, $actorConfig, $healthCheck, $this->responses);
         $registrations = $callbacks->topics();
         $topics = new TopicCallbacks($registrations, $handlerResolver, $this->responses, $logger);
+        $bindings = new BindingCallbacks($callbacks->bindings(), $handlerResolver, $this->responses);
+        $jobs = new JobCallbacks($callbacks->jobs(), $handlerResolver, $this->responses, $logger);
 
         $this->routes = new RouteTable();
         $this->routes->add(new CallbackRoute(['GET'], '/dapr/config'), $actors->config(...));
@@ -82,6 +84,7 @@ class DaprAppHandler implements RequestHandlerInterface
             new CallbackRoute(['PUT'], '/actors/{actorType}/{actorId}/method/remind/{name}'),
             $actors->reminder(...),
         );
+        $this->routes->add(new CallbackRoute(['POST'], '/job/{name}'), $jobs->trigger(...));
 
         foreach ($registrations as $registration) {
             if ($registration->handler === null) {
@@ -96,6 +99,8 @@ class DaprAppHandler implements RequestHandlerInterface
                 ),
             );
         }
+
+        $bindings->register($this->routes);
     }
 
     /**

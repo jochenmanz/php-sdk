@@ -32,6 +32,18 @@ final class RequestBody
     }
 
     /**
+     * @return mixed the decoded JSON value, or the body itself when it is not JSON
+     */
+    public static function jsonOrRaw(string $body): mixed
+    {
+        try {
+            return json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return $body;
+        }
+    }
+
+    /**
      * @return array<array-key, mixed> the decoded JSON object; empty for an empty body
      *
      * @throws MalformedRequest when the body is not a valid JSON object

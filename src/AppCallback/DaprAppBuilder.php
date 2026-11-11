@@ -191,8 +191,9 @@ class DaprAppBuilder
     }
 
     /**
-     * Replaces the registry that {@see self::topic()} and {@see self::pubSubConfiguration()} add to. Call it before
-     * them: registrations made on the previous registry stay there.
+     * Replaces the registry that {@see self::topic()}, {@see self::pubSubConfiguration()}, {@see self::binding()},
+     * {@see self::job()} and {@see self::anyJob()} add to. Call it before them: registrations made on the previous
+     * registry stay there.
      */
     public function callbacks(AppCallbacks $callbacks): static
     {
@@ -206,8 +207,37 @@ class DaprAppBuilder
      */
     public function topic(Subscription $subscription, TopicHandler|Closure|string|null $handler = null): static
     {
-        $this->callbacks ??= new AppCallbacks();
-        $this->callbacks->topic($subscription, $handler);
+        $this->registry()->topic($subscription, $handler);
+
+        return $this;
+    }
+
+    /**
+     * Registers an input binding; see {@see AppCallbacks::binding()}.
+     */
+    public function binding(string $name, InputBindingHandler|Closure|string $handler, ?string $route = null): static
+    {
+        $this->registry()->binding($name, $handler, $route);
+
+        return $this;
+    }
+
+    /**
+     * Registers the handler of one job; see {@see AppCallbacks::job()}.
+     */
+    public function job(string $name, JobHandler|Closure|string $handler): static
+    {
+        $this->registry()->job($name, $handler);
+
+        return $this;
+    }
+
+    /**
+     * Registers the handler of every job without a handler of its own; see {@see AppCallbacks::anyJob()}.
+     */
+    public function anyJob(JobHandler|Closure|string $handler): static
+    {
+        $this->registry()->anyJob($handler);
 
         return $this;
     }
@@ -282,6 +312,11 @@ class DaprAppBuilder
             $this->fallback,
             $tokenContext,
         );
+    }
+
+    private function registry(): AppCallbacks
+    {
+        return $this->callbacks ??= new AppCallbacks();
     }
 
     private static function sidecarClient(): Client

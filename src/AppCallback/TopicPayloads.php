@@ -7,7 +7,6 @@ namespace Dapr\AppCallback;
 use Dapr\PubSub\CloudEvent;
 use Dapr\PubSub\Subscription;
 use InvalidArgumentException;
-use Psr\Http\Message\ServerRequestInterface;
 
 /**
  * Builds the pieces of a {@see TopicEvent} from what the sidecar sends.
@@ -16,23 +15,6 @@ use Psr\Http\Message\ServerRequestInterface;
  */
 final class TopicPayloads
 {
-    /**
-     * @return array<string, string> the request headers with multiple values joined, without the sidecar's API token
-     */
-    public static function headers(ServerRequestInterface $request): array
-    {
-        $headers = [];
-        foreach ($request->getHeaders() as $name => $values) {
-            if (strcasecmp((string) $name, 'dapr-api-token') === 0) {
-                continue;
-            }
-
-            $headers[(string) $name] = implode(', ', $values);
-        }
-
-        return $headers;
-    }
-
     /**
      * The CloudEvent a bulk entry stands for. The subscription's `rawPayload` metadata decides how `event` reads,
      * never the payload itself.

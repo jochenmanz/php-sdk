@@ -679,6 +679,7 @@ class DaprAppHandlerTest extends DaprTests
             'PUT /actors/{actorType}/{actorId}/method/{method}',
             'PUT /actors/{actorType}/{actorId}/method/timer/{name}',
             'PUT /actors/{actorType}/{actorId}/method/remind/{name}',
+            'POST /job/{name}',
         ], $described);
         self::assertSame(['GET /dapr/config', 'GET /healthz', 'GET /dapr/subscribe'], array_slice($described, 0, 3));
     }

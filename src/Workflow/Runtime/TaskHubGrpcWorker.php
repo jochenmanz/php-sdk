@@ -304,42 +304,62 @@ class TaskHubGrpcWorker
             'newEventsCount' => count($request->getNewEvents()),
         ]);
 
-        // A history that cannot be read fails the work item like any other execution error.
+        // The outcome is decided here: a history that cannot be read or an output that cannot be serialized fails
+        // the work item like any other execution error. Sending it is transport and stays outside the catch, so a
+        // failed send reaches the reconnect loop instead of being answered with a second, contradicting completion.
         try {
-            $pastEvents = $this->convertHistoryEvents($request->getPastEvents());
-            $newEvents = $this->convertHistoryEvents($request->getNewEvents());
-            $orchestratorName = $this->extractOrchestratorName($pastEvents, $newEvents);
-
-            if (!$registry->hasOrchestrator($orchestratorName)) {
-                throw new \RuntimeException("Orchestrator '{$orchestratorName}' is not registered.");
-            }
-
-            $orchestrator = $registry->getOrchestrator($orchestratorName);
-            $executor = new OrchestrationExecutor($instanceId, $executionId);
-            try {
-                $result = $executor->execute(
-                    $orchestrator,
-                    $this->extractInput($pastEvents, $newEvents),
-                    $pastEvents,
-                    $newEvents,
-                );
-            } catch (ContinueAsNewException $e) {
-                $this->logger->info('Workflow continuing as new instance', ['instanceId' => $instanceId]);
-
-                // Continuing as new discards whatever the generation had scheduled, and its custom status.
-                $result = new OrchestrationResult(actions: [0 => new ContinueAsNew($e->newInput)]);
-            }
-
-            $this->completeOrchestratorTask($instanceId, $completionToken, $result);
+            $response = $this->workflowResponse(
+                $instanceId,
+                $completionToken,
+                $this->orchestrate($request, $instanceId, $executionId, $registry),
+            );
         } catch (\Throwable $e) {
             $this->logger->error('Orchestrator execution failed', [
                 'instanceId' => $instanceId,
                 'error' => $e->getMessage(),
             ]);
 
-            $this->completeOrchestratorTask($instanceId, $completionToken, new OrchestrationResult(actions: [
+            $response = $this->workflowResponse($instanceId, $completionToken, new OrchestrationResult(actions: [
                 0 => new FailOrchestration(FailureDetails::fromThrowable($e)),
             ]));
+        }
+
+        $this->logger->debug('Completing orchestrator task', [
+            'instanceId' => $instanceId,
+            'actionCount' => count($response->getActions()),
+        ]);
+        $this->sendWorkflowResponse($response);
+        $this->logger->debug('Orchestrator task completed', ['instanceId' => $instanceId]);
+    }
+
+    private function orchestrate(
+        Proto\WorkflowRequest $request,
+        string $instanceId,
+        string $executionId,
+        Registry $registry,
+    ): OrchestrationResult {
+        $pastEvents = $this->convertHistoryEvents($request->getPastEvents());
+        $newEvents = $this->convertHistoryEvents($request->getNewEvents());
+        $orchestratorName = $this->extractOrchestratorName($pastEvents, $newEvents);
+
+        if (!$registry->hasOrchestrator($orchestratorName)) {
+            throw new \RuntimeException("Orchestrator '{$orchestratorName}' is not registered.");
+        }
+
+        $orchestrator = $registry->getOrchestrator($orchestratorName);
+        $executor = new OrchestrationExecutor($instanceId, $executionId);
+        try {
+            return $executor->execute(
+                $orchestrator,
+                $this->extractInput($pastEvents, $newEvents),
+                $pastEvents,
+                $newEvents,
+            );
+        } catch (ContinueAsNewException $e) {
+            $this->logger->info('Workflow continuing as new instance', ['instanceId' => $instanceId]);
+
+            // Continuing as new discards whatever the generation had scheduled, and its custom status.
+            return new OrchestrationResult(actions: [0 => new ContinueAsNew($e->newInput)]);
         }
     }
 
@@ -360,22 +380,10 @@ class TaskHubGrpcWorker
             'taskId' => $taskId,
         ]);
 
+        // As for orchestrators: the activity's outcome is decided in the try, and only its send is transport.
         try {
-            if (!$registry->hasActivity($name)) {
-                throw new \RuntimeException("Activity '{$name}' is not registered.");
-            }
-
-            $activity = $registry->getActivity($name);
-
-            $context = new ActivityContext(
-                activityName: $name,
-                instanceId: $instanceId,
-                taskId: $taskId,
-                input: $input,
-                taskExecutionId: $request->getTaskExecutionId(),
-            );
-
-            $this->completeActivityTask($instanceId, $taskId, $completionToken, $activity($context, $input));
+            $result = JsonPayload::encode($this->runActivity($request, $input, $registry));
+            $response = $this->activityResponse($instanceId, $taskId, $completionToken)->setResult($result);
         } catch (\Throwable $e) {
             $this->logger->error('Activity execution failed', [
                 'name' => $name,
@@ -383,21 +391,44 @@ class TaskHubGrpcWorker
                 'error' => $e->getMessage(),
             ]);
 
-            $this->completeActivityTask($instanceId, $taskId, $completionToken, null, $e);
+            $failure = FailureDetailsMapper::map(FailureDetails::fromThrowable($e));
+            $response = $this->activityResponse($instanceId, $taskId, $completionToken)->setFailureDetails($failure);
         }
+
+        $this->logger->debug('Completing activity task', [
+            'instanceId' => $instanceId,
+            'taskId' => $taskId,
+            'hasError' => $response->getFailureDetails() !== null,
+        ]);
+        $this->sendActivityResponse($response);
+        $this->logger->debug('Activity task completed', ['instanceId' => $instanceId, 'taskId' => $taskId]);
     }
 
-    private function completeOrchestratorTask(
+    private function runActivity(Proto\ActivityRequest $request, mixed $input, Registry $registry): mixed
+    {
+        $name = $request->getName();
+        if (!$registry->hasActivity($name)) {
+            throw new \RuntimeException("Activity '{$name}' is not registered.");
+        }
+
+        $activity = $registry->getActivity($name);
+        $context = new ActivityContext(
+            activityName: $name,
+            instanceId: $request->getWorkflowInstance()?->getInstanceId() ?? '',
+            taskId: $request->getTaskId(),
+            input: $input,
+            taskExecutionId: $request->getTaskExecutionId(),
+        );
+
+        return $activity($context, $input);
+    }
+
+    private function workflowResponse(
         string $instanceId,
         #[\SensitiveParameter]
         string $completionToken,
         OrchestrationResult $result,
-    ): void {
-        $this->logger->debug('Completing orchestrator task', [
-            'instanceId' => $instanceId,
-            'actionCount' => count($result->actions),
-        ]);
-
+    ): Proto\WorkflowResponse {
         $response = new Proto\WorkflowResponse();
         $response->setInstanceId($instanceId);
         $response->setCompletionToken($completionToken);
@@ -410,9 +441,7 @@ class TaskHubGrpcWorker
             $response->setCustomStatus(JsonPayload::encode($result->customStatus));
         }
 
-        $this->sendWorkflowResponse($response);
-
-        $this->logger->debug('Orchestrator task completed', ['instanceId' => $instanceId]);
+        return $response;
     }
 
     protected function sendWorkflowResponse(Proto\WorkflowResponse $response): void
@@ -421,40 +450,18 @@ class TaskHubGrpcWorker
         $this->assertOk($status, 'CompleteWorkflowTask');
     }
 
-    private function completeActivityTask(
+    private function activityResponse(
         string $instanceId,
         int $taskId,
         #[\SensitiveParameter]
         string $completionToken,
-        mixed $result,
-        ?\Throwable $error = null,
-    ): void {
-        $this->logger->debug('Completing activity task', [
-            'instanceId' => $instanceId,
-            'taskId' => $taskId,
-            'hasResult' => $result !== null,
-            'hasError' => $error !== null,
-        ]);
-
+    ): Proto\ActivityResponse {
         $response = new Proto\ActivityResponse();
         $response->setInstanceId($instanceId);
         $response->setTaskId($taskId);
         $response->setCompletionToken($completionToken);
 
-        if ($error !== null) {
-            $response->setFailureDetails(FailureDetailsMapper::map(FailureDetails::fromThrowable($error)));
-        }
-
-        if ($error === null) {
-            $response->setResult(JsonPayload::encode($result));
-        }
-
-        $this->sendActivityResponse($response);
-
-        $this->logger->debug('Activity task completed', [
-            'instanceId' => $instanceId,
-            'taskId' => $taskId,
-        ]);
+        return $response;
     }
 
     protected function sendActivityResponse(Proto\ActivityResponse $response): void

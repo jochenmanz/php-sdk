@@ -27,6 +27,8 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
     /** @var list<\Dapr\Workflow\Proto\ActivityResponse> Activity responses that would go to the sidecar */
     private array $activityResponses = [];
 
+    private ?\Throwable $sendFailure = null;
+
     public function __construct(
         string $daprHost = 'localhost',
         string $daprPort = '50001',
@@ -44,6 +46,15 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
     public function setShouldStopAfterHello(bool $stop): void
     {
         $this->shouldStopAfterHello = $stop;
+    }
+
+    /**
+     * Make every completion RPC fail after the worker handed it over, like a lost connection: the attempt stays
+     * recorded in `getWorkflowResponses()` / `getActivityResponses()`.
+     */
+    public function failSendsWith(\Throwable $failure): void
+    {
+        $this->sendFailure = $failure;
     }
 
     public function getHelloCallCount(): int
@@ -91,12 +102,18 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
     protected function sendWorkflowResponse(\Dapr\Workflow\Proto\WorkflowResponse $response): void
     {
         $this->workflowResponses[] = $response;
+        if ($this->sendFailure !== null) {
+            throw $this->sendFailure;
+        }
     }
 
     #[\Override]
     protected function sendActivityResponse(\Dapr\Workflow\Proto\ActivityResponse $response): void
     {
         $this->activityResponses[] = $response;
+        if ($this->sendFailure !== null) {
+            throw $this->sendFailure;
+        }
     }
 
     #[\Override]

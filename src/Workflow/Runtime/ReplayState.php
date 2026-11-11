@@ -28,7 +28,7 @@ use Dapr\Workflow\Runtime\History\WorkflowStarted;
 // @mago-expect lint:too-many-properties — the full state of one replay
 final class ReplayState
 {
-    /** @var array<int, array{kind: string, name: ?string, order: int, taskExecutionId: ?string}> What history recorded at each scheduled sequence ID, and its position */
+    /** @var array<int, array{kind: TaskKind, name: ?string, order: int, taskExecutionId: ?string}> What history recorded at each scheduled sequence ID, and its position */
     public private(set) array $scheduled = [];
 
     /** @var array<int, array{value: mixed, at: TaskResolution}> */
@@ -65,6 +65,7 @@ final class ReplayState
     /**
      * Fold one history event into the state.
      */
+    // @mago-expect lint:halstead — one arm per history event type
     public function apply(HistoryEvent $event, bool $replay): void
     {
         $data = $event->data;
@@ -88,18 +89,18 @@ final class ReplayState
         match (true) {
             $data instanceof TaskScheduled => $this->recordScheduled(
                 $data->taskId,
-                'activity',
+                TaskKind::Activity,
                 $data->name,
                 $at,
                 $data->taskExecutionId,
             ),
             $data instanceof ChildWorkflowCreated => $this->recordScheduled(
                 $data->taskId,
-                'childWorkflow',
+                TaskKind::ChildWorkflow,
                 $data->name,
                 $at,
             ),
-            $data instanceof TimerCreated => $this->recordScheduled($data->taskId, 'timer', '', $at),
+            $data instanceof TimerCreated => $this->recordScheduled($data->taskId, TaskKind::Timer, '', $at),
             $data instanceof Completed => $this->completedTaskResults[$data->taskId] = [
                 'value' => $data->result,
                 'at' => $at,
@@ -143,7 +144,7 @@ final class ReplayState
      */
     private function recordScheduled(
         int $taskId,
-        string $kind,
+        TaskKind $kind,
         string $name,
         TaskResolution $at,
         string $taskExecutionId = '',

@@ -241,6 +241,10 @@ including the `Subscription` positional constructor, stays source-compatible.
     `IllegalStateTransition`; a failed task used to accept a later `complete()` and silently lose the value. A
     `RetryingTask` also refuses moves it cannot make: a timer while it is resolved, a resolution while its retry timer
     runs. The executor never made these moves, so only code that drives the handles by hand is affected.
+  - A task's kind is `Dapr\Workflow\Runtime\TaskKind` (`$task->kind`); `$task->type` stays the same string, so code
+    that reads it is unaffected. `new Task()` takes either, and a string that names no kind throws `\ValueError`.
+    `waitForExternalEvent()` returns an `EventWaitTask`, a `Task`, whose `timeoutTaskId` is null for a wait without a
+    timeout. A `RetryingTask` of any kind but an activity or child workflow throws `\InvalidArgumentException`.
 
 # Creating a Dapr Client
 

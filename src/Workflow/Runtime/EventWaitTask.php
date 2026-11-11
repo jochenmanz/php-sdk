@@ -1,0 +1,24 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Workflow\Runtime;
+
+/**
+ * A wait for an external event, optionally bounded by a timeout timer.
+ *
+ * It resolves when its event is raised or when the timeout timer fires, whichever has the earlier history position.
+ * Without a timeout it takes no sequence ID: its `taskId` is -1, as it always was.
+ */
+final class EventWaitTask extends Task
+{
+    /**
+     * @param ?int $timeoutTaskId Sequence ID of the timeout timer, or null for a wait with no timeout
+     */
+    public function __construct(
+        string $eventName,
+        public readonly ?int $timeoutTaskId,
+    ) {
+        parent::__construct($timeoutTaskId ?? -1, TaskKind::Event, $eventName);
+    }
+}

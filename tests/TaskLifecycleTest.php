@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 use Dapr\exceptions\IllegalStateTransition;
+use Dapr\Workflow\Runtime\EventWaitTask;
 use Dapr\Workflow\Runtime\RetryingTask;
 use Dapr\Workflow\Runtime\RetryPolicy;
 use Dapr\Workflow\Runtime\Task;
+use Dapr\Workflow\Runtime\TaskKind;
 use Dapr\Workflow\Runtime\TaskResolution;
 use PHPUnit\Framework\TestCase;
 
@@ -148,6 +150,53 @@ class TaskLifecycleTest extends TestCase
         self::assertSame(2, $chain->attempt());
         self::assertSame(3, $chain->attemptTaskId());
         self::assertSame(1, $chain->taskId, 'the chain keeps the identity of its first attempt');
+    }
+
+    public function testTaskKindAsEnumAndAsStringBuildTheSameTask(): void
+    {
+        $fromString = new Task(1, 'childWorkflow', 'Child');
+        $fromEnum = new Task(1, TaskKind::ChildWorkflow, 'Child');
+
+        self::assertSame(TaskKind::ChildWorkflow, $fromString->kind);
+        self::assertSame($fromEnum->kind, $fromString->kind);
+        self::assertSame('childWorkflow', $fromString->type, 'orchestrator code reads the kind as this string');
+    }
+
+    public function testUnknownTaskKindIsRejected(): void
+    {
+        $this->expectException(ValueError::class);
+        new Task(1, 'cronjob', 'Nightly');
+    }
+
+    public function testEventWaitWithoutTimeoutHasNoTimeoutTaskId(): void
+    {
+        $wait = new EventWaitTask('approved', timeoutTaskId: null);
+
+        self::assertNull($wait->timeoutTaskId);
+        self::assertSame(-1, $wait->taskId, 'no sequence ID is taken, as before');
+        self::assertSame(TaskKind::Event, $wait->kind);
+        self::assertSame('approved', $wait->name);
+    }
+
+    public function testEventWaitWithTimeoutKeepsTheTimersSequenceId(): void
+    {
+        $wait = new EventWaitTask('approved', timeoutTaskId: 7);
+
+        self::assertSame(7, $wait->timeoutTaskId);
+        self::assertSame(7, $wait->taskId);
+    }
+
+    public function testOnlyActivitiesAndChildWorkflowsRetry(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        new RetryingTask(
+            1,
+            'timer',
+            'timer',
+            null,
+            new RetryPolicy(maxAttempts: 2, firstRetryInterval: 1),
+            new DateTimeImmutable(),
+        );
     }
 
     private function chain(): RetryingTask

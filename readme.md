@@ -213,6 +213,13 @@ including the `Subscription` positional constructor, stays source-compatible.
     default middleware stack; `DaprAppBuilder`, the Laravel provider, the Symfony bundle and `examples/config.php` use
     them. `examples/config.php` no longer defines `dapr.http.middleware.request` and `dapr.http.middleware.response`.
     The Symfony bundle used to build `http://localhost:` with no port when `DAPR_HTTP_PORT` was unset; it now uses `3500`.
+- Lifecycles that were implicit are explicit states (state fixes):
+  - `TransactionalState::begin()` on a state that is already open or committed reloads every key and starts a new
+    transaction. It used to record a delete for every loaded key, so an empty `commit()` after a second `begin()` wiped
+    the data. Operations still pending at that second `begin()` are discarded with a warning. `begin()` throws
+    `Dapr\exceptions\TransactionNotBegun` when a property was assigned before the first `begin()`: such a write is plain
+    memory and was never persisted. `StateAlreadyCommitted` extends the new `Dapr\exceptions\IllegalStateTransition`
+    (a `LogicException`, so it is still an `Exception`).
 
 # Creating a Dapr Client
 

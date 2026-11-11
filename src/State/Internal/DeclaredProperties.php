@@ -1,0 +1,85 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\State\Internal;
+
+use Dapr\Actors\Internal\Caches\CacheInterface;
+use ReflectionClass;
+use ReflectionProperty;
+
+/**
+ * A state object declares its keys as public properties. To intercept reads and writes it unsets them, so the magic
+ * accessors run instead. Until that happens the properties are plain memory.
+ *
+ * @internal
+ */
+final class DeclaredProperties
+{
+    /**
+     * Names of declared properties that hold something other than their declared default, that is, that were written
+     * while the object was still plain memory. A typed property without a default counts once it is initialized.
+     *
+     * @param ReflectionClass<object> $reflection
+     * @return list<string>
+     */
+    public static function written(object $state, ReflectionClass $reflection): array
+    {
+        $names = [];
+        foreach (self::of($reflection) as $property) {
+            if (!$property->isInitialized($state)) {
+                continue;
+            }
+
+            $default = $property->hasDefaultValue() ? $property->getDefaultValue() : new \stdClass();
+            if ($property->getValue($state) !== $default) {
+                $names[] = $property->getName();
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * @param ReflectionClass<object> $reflection
+     */
+    public static function seedDefaults(ReflectionClass $reflection, CacheInterface $cache): void
+    {
+        foreach (self::of($reflection) as $property) {
+            if ($property->hasDefaultValue()) {
+                $cache->setKey($property->getName(), $property->getDefaultValue());
+            }
+        }
+    }
+
+    /**
+     * Copies the values of the properties that still exist into the cache and unsets them. A property that is already
+     * unset keeps its cache entry: unsetting it again would run the magic `__unset`.
+     *
+     * @param ReflectionClass<object> $reflection
+     */
+    public static function moveIntoCache(object $state, ReflectionClass $reflection, CacheInterface $cache): void
+    {
+        foreach (self::of($reflection) as $property) {
+            if (!$property->isInitialized($state)) {
+                continue;
+            }
+
+            $cache->setKey($property->getName(), $property->getValue($state));
+            // @mago-expect analysis:string-member-selector — unset the reflected public property to enable magic access
+            unset($state->{$property->getName()});
+        }
+    }
+
+    /**
+     * @param ReflectionClass<object> $reflection
+     * @return list<ReflectionProperty>
+     */
+    private static function of(ReflectionClass $reflection): array
+    {
+        return array_values(array_filter(
+            $reflection->getProperties(ReflectionProperty::IS_PUBLIC),
+            static fn(ReflectionProperty $property): bool => !$property->isStatic(),
+        ));
+    }
+}

@@ -20,11 +20,23 @@ class Task
     /** Null while the task is pending. */
     private ?TaskOutcome $outcome = null;
 
+    public readonly TaskKind $kind;
+
+    /** The kind as the string orchestrator code reads, always `$kind->value`. */
+    public readonly string $type;
+
+    /**
+     * @param TaskKind|string $type A kind, or the string of one
+     * @throws \ValueError When the string names no kind
+     */
     public function __construct(
         public readonly int $taskId,
-        public readonly string $type,
+        TaskKind|string $type,
         public readonly string $name,
-    ) {}
+    ) {
+        $this->kind = $type instanceof TaskKind ? $type : TaskKind::from($type);
+        $this->type = $this->kind->value;
+    }
 
     /**
      * Resolve the task with a value. Called by the executor.

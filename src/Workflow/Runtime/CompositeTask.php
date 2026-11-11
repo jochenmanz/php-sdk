@@ -21,8 +21,9 @@ abstract class CompositeTask extends Task
      * @param array<array-key, mixed> $tasks Child tasks, keyed as the caller keyed them
      * @throws \InvalidArgumentException When an element is not a Task or the same Task appears twice
      */
-    public function __construct(string $type, array $tasks)
+    public function __construct(TaskKind $kind, array $tasks)
     {
+        $type = $kind->value;
         $children = [];
         $seen = [];
         // @mago-expect analysis:mixed-assignment — the public array accepts runtime-invalid values so this loop can preserve its InvalidArgumentException; the value is narrowed immediately below.
@@ -46,7 +47,7 @@ abstract class CompositeTask extends Task
             $children[$key] = $task;
         }
 
-        parent::__construct(-1, $type, '');
+        parent::__construct(-1, $kind, '');
         $this->children = $children;
     }
 

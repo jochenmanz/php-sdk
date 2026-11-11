@@ -55,6 +55,7 @@ class InternalProxy
             };
         }
 
+        // @mago-expect analysis:mixed-assignment — the actor handler returns the remote method's unconstrained value
         $result = $this->actorHandler->invokeActorMethod(
             $httpMethod,
             $this->getActorReference(),
@@ -69,8 +70,9 @@ class InternalProxy
         if ($returnType->getName() === 'void') {
             return null;
         }
-        if (!$returnType->isBuiltin() && is_array($result) && class_exists($returnType->getName())) {
-            return Hydrator::hydrateFromArray($returnType->getName(), $result);
+        $className = $returnType->getName();
+        if (!$returnType->isBuiltin() && is_array($result) && class_exists($className)) {
+            return Hydrator::hydrateFromArray($className, $result);
         }
 
         return $result;

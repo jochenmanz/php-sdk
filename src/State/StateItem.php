@@ -15,7 +15,7 @@ class StateItem implements \JsonSerializable
         public ?string $etag = null,
         public array $metadata = [],
     ) {
-        $this->consistency ??= Consistency::StrongLastWrite;
+        $this->consistency = $consistency ?? Consistency::StrongLastWrite;
     }
 
     public function jsonSerialize(): array
@@ -28,7 +28,9 @@ class StateItem implements \JsonSerializable
         if ($this->etag !== null) {
             $item['etag'] = $this->etag;
             $item['options'] = [
+                // @mago-expect analysis:possible-method-access-on-null — Keep the nullable public property API; a caller-set null retains the existing method-call failure.
                 'consistency' => $this->consistency->consistency(),
+                // @mago-expect analysis:possible-method-access-on-null — Keep the nullable public property API; a caller-set null retains the existing method-call failure.
                 'concurrency' => $this->consistency->concurrency(),
             ];
         }

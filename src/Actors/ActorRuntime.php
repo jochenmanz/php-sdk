@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
+use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\exceptions\Http\NotFound;
+use Dapr\exceptions\ObjectCreationFailed;
 use Dapr\Helpers\Hydrator;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
@@ -22,6 +24,7 @@ class ActorRuntime
         private LoggerInterface $logger,
     ) {}
 
+    /** @param callable(IActor): mixed $loan */
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
         try {
@@ -35,7 +38,7 @@ class ActorRuntime
             }
 
             $activationKey = $this->activationKey($reference);
-            if (!isset($this->activeActors[$activationKey])) {
+            if (!array_key_exists($activationKey, $this->activeActors)) {
                 $states = $this->stateManager->resolveStates($class, $reference);
                 $actor = $this->factory->make($class, [...$states, 'id' => $reference->getActorId()]);
                 $actor->onActivation();
@@ -51,6 +54,7 @@ class ActorRuntime
         }
 
         try {
+            // @mago-expect analysis:mixed-assignment — callbacks may return any value, which resolveActor returns unchanged.
             $result = $loan($actor);
             $this->stateManager->commit($states);
         } catch (\Throwable $exception) {
@@ -98,7 +102,10 @@ class ActorRuntime
             'reference' => $reference,
             'stateName' => '',
         ]);
-        $cache->clearActor($reference->getActorType(), $actor->getId());
+        if (!$cache instanceof CacheInterface) {
+            throw new ObjectCreationFailed(get_debug_type($cache) . ' is not a ' . CacheInterface::class);
+        }
+        $cache->clearActor($reference->getActorType(), $reference->getActorId());
         $actor->onDeactivation();
         unset(
             $this->activeActors[$this->activationKey(

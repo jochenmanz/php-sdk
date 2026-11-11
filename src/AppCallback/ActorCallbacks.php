@@ -75,10 +75,30 @@ final readonly class ActorCallbacks
     {
         $name = $parameters['name'];
         $body = RequestBody::object($request);
+        $dueTime = match (true) {
+            !array_key_exists('dueTime', $body), $body['dueTime'] === null => '',
+            is_string($body['dueTime']) => $body['dueTime'],
+            default => throw new MalformedRequest("Reminder '{$name}' has an invalid dueTime"),
+        };
+        $period = match (true) {
+            !array_key_exists('period', $body), $body['period'] === null => '',
+            is_string($body['period']) => $body['period'],
+            default => throw new MalformedRequest("Reminder '{$name}' has an invalid period"),
+        };
+        $repetitions = match (true) {
+            !array_key_exists('repetitions', $body), $body['repetitions'] === null => -1,
+            is_int($body['repetitions']) => $body['repetitions'],
+            default => throw new MalformedRequest("Reminder '{$name}' has invalid repetitions"),
+        };
+
         // Dapr embeds the reminder data as a JSON value. Reminder::fromApi() expects the JSON text of that value
         // and decodes it, so encode it again to keep strings such as "hello" or "123" intact.
-        $body['data'] = JsonHelper::encode($body['data'] ?? []);
-        $reminder = Reminder::fromApi($name, $body) ?? throw new MalformedRequest("Reminder '{$name}' has no body");
+        $reminder = Reminder::fromApi($name, [
+            'data' => JsonHelper::encode($body['data'] ?? []),
+            'dueTime' => $dueTime,
+            'period' => $period,
+            'repetitions' => $repetitions,
+        ]) ?? throw new MalformedRequest("Reminder '{$name}' has no body");
 
         return $this->turn($parameters, function (IActor $actor) use ($name, $reminder): ResponseInterface {
             $actor->remind($name, $reminder);

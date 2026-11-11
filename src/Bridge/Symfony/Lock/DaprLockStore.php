@@ -36,7 +36,7 @@ class DaprLockStore implements PersistingStoreInterface
         );
 
         if (!$response) {
-            throw new LockConflictedException('Failed to acquire Dapr lock for resource: ' . $key);
+            throw new LockConflictedException('Failed to acquire Dapr lock for resource: ' . (string) $key);
         }
 
         $key->reduceLifetime($ttl);
@@ -56,7 +56,7 @@ class DaprLockStore implements PersistingStoreInterface
         );
 
         if ($response !== 'SUCCESS') {
-            throw new LockReleasingException("Failed to release Dapr lock for resource {$key}: status {$response}");
+            throw new LockReleasingException("Failed to release Dapr lock for resource " . (string) $key . ": status {$response}");
         }
     }
 
@@ -70,7 +70,7 @@ class DaprLockStore implements PersistingStoreInterface
         );
 
         if (!$response) {
-            throw new LockAcquiringException('Failed to refresh Dapr lock for resource: ' . $key);
+            throw new LockAcquiringException('Failed to refresh Dapr lock for resource: ' . (string) $key);
         }
 
         $key->reduceLifetime($ttl);

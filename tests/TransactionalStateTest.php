@@ -8,6 +8,7 @@ use DI\DependencyException;
 use DI\NotFoundException;
 use Fixtures\TestObj;
 use Fixtures\TestState;
+use Fixtures\TypedTestState;
 use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
@@ -294,6 +295,33 @@ class TransactionalStateTest extends DaprTests
             self::assertStringContainsString('without_initial', $exception->getMessage());
         }
         self::assertCount(0, $stack->history, 'nothing is loaded for a rejected begin()');
+    }
+
+    public function testBeginCanBeRetriedAfterAFirstLoadThatFailedHalfwayThrough(): void
+    {
+        $this->setupInitialLoad([
+            // "count" hydrates, then "flag" cannot be assigned to a bool property.
+            new Response(200, body: json_encode([
+                ['key' => 'count', 'data' => 5, 'etag' => '1'],
+                ['key' => 'flag', 'data' => ['not' => 'a bool'], 'etag' => '1'],
+            ])),
+            new Response(200, body: json_encode([
+                ['key' => 'count', 'data' => 7, 'etag' => '2'],
+                ['key' => 'flag', 'data' => true, 'etag' => '2'],
+            ])),
+        ]);
+        $state = $this->make(TypedTestState::class);
+
+        try {
+            $state->begin();
+            self::fail('The store holds a value the property cannot take');
+        } catch (\Throwable $failure) {
+            self::assertNotInstanceOf(TransactionNotBegun::class, $failure);
+        }
+        $state->begin();
+
+        self::assertSame(7, $state->count);
+        self::assertTrue($state->flag);
     }
 
     /** @param array<string, string> $stored */

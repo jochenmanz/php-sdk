@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Dapr\exceptions\IllegalStateTransition;
+use Dapr\Workflow\Runtime\CompositeTask;
 use Dapr\Workflow\Runtime\EventWaitTask;
 use Dapr\Workflow\Runtime\RetryingTask;
 use Dapr\Workflow\Runtime\RetryPolicy;
@@ -160,6 +161,17 @@ class TaskLifecycleTest extends TestCase
         self::assertSame(TaskKind::ChildWorkflow, $fromString->kind);
         self::assertSame($fromEnum->kind, $fromString->kind);
         self::assertSame('childWorkflow', $fromString->type, 'orchestrator code reads the kind as this string');
+    }
+
+    public function testCompositeTaskStillAcceptsItsKindAsAString(): void
+    {
+        $composite = new class('whenAll', []) extends CompositeTask {
+            #[\Override]
+            public function evaluate(int $cursor): void {}
+        };
+
+        self::assertSame(TaskKind::WhenAll, $composite->kind);
+        self::assertSame('whenAll', $composite->type);
     }
 
     public function testUnknownTaskKindIsRejected(): void

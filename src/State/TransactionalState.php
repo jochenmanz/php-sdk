@@ -49,6 +49,7 @@ abstract class TransactionalState
      */
     public function begin(int $parallelism = 10, ?array $metadata = null, string $prefix = ''): void
     {
+        $firstBegin = $this->phase === TransactionPhase::New;
         match ($this->phase) {
             TransactionPhase::New => $this->assertNothingWrittenYet(),
             TransactionPhase::Open => $this->warnWhenDiscardingOperations(),
@@ -66,6 +67,11 @@ abstract class TransactionalState
             DeclaredProperties::moveIntoCache($this, $this->reflectionClass, $this->cache);
         } catch (\Throwable $failure) {
             $this->phase = TransactionPhase::New;
+            // On the first begin() the load assigns the plain properties one by one. Undo that, or the next begin()
+            // takes the values it already loaded for writes made before it.
+            if ($firstBegin) {
+                DeclaredProperties::restoreDefaults($this, $this->reflectionClass);
+            }
             throw $failure;
         }
         $this->phase = TransactionPhase::Open;

@@ -7,6 +7,7 @@ use Dapr\Actors\Internal\Caches\MemoryCache;
 use Dapr\Actors\Internal\KeyResponse;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\exceptions\DaprException;
+use Dapr\exceptions\IllegalStateTransition;
 use Dapr\State\Internal\Transaction;
 use DI\DependencyException;
 use DI\NotFoundException;
@@ -204,6 +205,48 @@ class ActorStateTest extends DaprTests
         $manager->commit([$state]);
 
         $this->assertCount(1, $stack->history);
+    }
+
+    public function testWriteBeforeInitIsRejectedAtInit(): void
+    {
+        $handler = $this->getNewActorHandler($this->getHttpClientStack([])->client);
+        $state = new class($handler, $this->resolve(\Psr\Log\LoggerInterface::class)) extends ActorState {
+            public string $other = '';
+        };
+        $state->other = 'never persisted';
+
+        try {
+            $state->init(new ActorReference('id', 'actor'), new MemoryCache(new ActorReference('actor', 'id'), 'test'));
+            self::fail('init() must refuse a state that was written before it');
+        } catch (IllegalStateTransition $transition) {
+            self::assertStringContainsString('other', $transition->getMessage());
+        }
+    }
+
+    public function testInitTwiceIsRejectedInsteadOfRecordingDeletes(): void
+    {
+        $handler = $this->getNewActorHandler($this->getHttpClientStack([])->client);
+        $state = $this->getStartedState('actor', 'id', $handler);
+
+        $this->expectException(IllegalStateTransition::class);
+        $state->init(new ActorReference('id', 'actor'), new MemoryCache(new ActorReference('actor', 'id'), 'test'));
+    }
+
+    public function testUndeclaredAccessBeforeInitIsAnIllegalTransition(): void
+    {
+        $handler = $this->getNewActorHandler($this->getHttpClientStack([])->client);
+        $state = $this->getState($handler);
+
+        $this->expectException(IllegalStateTransition::class);
+        $state->not_declared = 'x';
+    }
+
+    public function testSaveStateBeforeInitIsAnIllegalTransition(): void
+    {
+        $handler = $this->getNewActorHandler($this->getHttpClientStack([])->client);
+
+        $this->expectException(IllegalStateTransition::class);
+        $this->getState($handler)->saveState();
     }
 
     public function testSaveEmptyTransaction(): void

@@ -253,6 +253,10 @@ including the `Subscription` positional constructor, stays source-compatible.
     when an object is saved a second time with first-write consistency without being loaded again: the first save spent
     the ETags it loaded and Dapr returns no new ones, so the store used to reject the second save as a concurrent
     modification. Load the object again to save it again. Last-write saves, and a failed save, are unchanged.
+  - `ActorState::init()` throws `IllegalStateTransition` when a property was assigned before it (that write is plain
+    memory and `init()` used to discard it silently) or when the state is already initialized (a second `init()` recorded
+    a delete for every key). Reading or writing an undeclared key, or saving, before `init()` throws the same
+    exception instead of a PHP `Error`.
 
 # Creating a Dapr Client
 

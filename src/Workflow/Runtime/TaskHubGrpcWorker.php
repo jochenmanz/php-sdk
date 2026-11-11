@@ -223,6 +223,10 @@ class TaskHubGrpcWorker
         $stream = $this->client()->GetWorkItems($request);
 
         foreach ($this->workItems($stream) as $workItem) {
+            if ($this->stopWorker) {
+                $stream->cancel();
+                return;
+            }
             $this->processWorkItem($workItem, $registry);
 
             // A cancelled stream reports a non-OK status, which is the expected end of a requested stop.

@@ -55,14 +55,14 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $this->expectException(InvalidSidecarMessageException::class);
         $this->expectExceptionMessage("History event '{$type}' has no payload.");
 
-        (new TestableTaskHubGrpcWorker())->convertHistoryEventForTest(TypeOnlyHistoryEvent::of($type));
+        new TestableTaskHubGrpcWorker()->convertHistoryEventForTest(TypeOnlyHistoryEvent::of($type));
     }
 
     public function testHistoryEventOfAnUnknownTypeKeepsOnlyTheCommonFields(): void
     {
-        $converted = (new TestableTaskHubGrpcWorker())->convertHistoryEventForTest(
-            TypeOnlyHistoryEvent::of('somethingFromANewerSidecar'),
-        );
+        $converted = new TestableTaskHubGrpcWorker()->convertHistoryEventForTest(TypeOnlyHistoryEvent::of(
+            'somethingFromANewerSidecar',
+        ));
 
         $this->assertSame(['type', 'eventId', 'timestamp'], array_keys($converted));
         $this->assertSame('somethingFromANewerSidecar', $converted['type']);
@@ -72,7 +72,7 @@ class WorkflowSidecarBoundaryTest extends TestCase
     {
         $event = new Proto\HistoryEvent()->setTaskFailed(new Proto\TaskFailedEvent()->setTaskScheduledId(2));
 
-        $converted = (new TestableTaskHubGrpcWorker())->convertHistoryEventForTest($event);
+        $converted = new TestableTaskHubGrpcWorker()->convertHistoryEventForTest($event);
 
         $this->assertSame(
             [
@@ -91,25 +91,27 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $worker = new TestableTaskHubGrpcWorker();
         $payload = new Google\Protobuf\StringValue()->setValue('{"n":1}');
 
-        $taskCompleted = $worker->convertHistoryEventForTest(
-            new Proto\HistoryEvent()->setTaskCompleted(
-                new Proto\TaskCompletedEvent()->setTaskScheduledId(4)->setResult($payload),
-            ),
-        );
-        $childCompleted = $worker->convertHistoryEventForTest(
-            new Proto\HistoryEvent()->setChildWorkflowInstanceCompleted(
-                new Proto\ChildWorkflowInstanceCompletedEvent()->setTaskScheduledId(5)->setResult($payload),
-            ),
-        );
-        $raised = $worker->convertHistoryEventForTest(
-            new Proto\HistoryEvent()->setEventRaised(new Proto\EventRaisedEvent()->setName('approved')->setInput($payload)),
-        );
-        $terminated = $worker->convertHistoryEventForTest(
-            new Proto\HistoryEvent()->setExecutionTerminated(new Proto\ExecutionTerminatedEvent()->setInput($payload)),
-        );
-        $timerFired = $worker->convertHistoryEventForTest(
-            new Proto\HistoryEvent()->setTimerFired(new Proto\TimerFiredEvent()->setTimerId(9)),
-        );
+        $taskCompleted = $worker->convertHistoryEventForTest(new Proto\HistoryEvent()->setTaskCompleted(
+            new Proto\TaskCompletedEvent()
+                ->setTaskScheduledId(4)
+                ->setResult($payload),
+        ));
+        $childCompleted = $worker->convertHistoryEventForTest(new Proto\HistoryEvent()->setChildWorkflowInstanceCompleted(
+            new Proto\ChildWorkflowInstanceCompletedEvent()
+                ->setTaskScheduledId(5)
+                ->setResult($payload),
+        ));
+        $raised = $worker->convertHistoryEventForTest(new Proto\HistoryEvent()->setEventRaised(
+            new Proto\EventRaisedEvent()
+                ->setName('approved')
+                ->setInput($payload),
+        ));
+        $terminated = $worker->convertHistoryEventForTest(new Proto\HistoryEvent()->setExecutionTerminated(new Proto\ExecutionTerminatedEvent()->setInput(
+            $payload,
+        )));
+        $timerFired = $worker->convertHistoryEventForTest(new Proto\HistoryEvent()->setTimerFired(new Proto\TimerFiredEvent()->setTimerId(
+            9,
+        )));
 
         $this->assertSame([4, ['n' => 1]], [$taskCompleted['taskId'], $taskCompleted['result']]);
         $this->assertSame([5, ['n' => 1]], [$childCompleted['taskId'], $childCompleted['result']]);
@@ -120,9 +122,9 @@ class WorkflowSidecarBoundaryTest extends TestCase
 
     public function testTimerCreatedNeedsNoPayload(): void
     {
-        $converted = (new TestableTaskHubGrpcWorker())->convertHistoryEventForTest(
-            TypeOnlyHistoryEvent::of('timerCreated'),
-        );
+        $converted = new TestableTaskHubGrpcWorker()->convertHistoryEventForTest(TypeOnlyHistoryEvent::of(
+            'timerCreated',
+        ));
 
         $this->assertSame(6, $converted['taskId']);
     }
@@ -137,7 +139,9 @@ class WorkflowSidecarBoundaryTest extends TestCase
             ->setPastEvents([TypeOnlyHistoryEvent::of('executionStarted')]);
 
         $worker->processWorkItemForTest(
-            new Proto\WorkItem()->setWorkflowRequest($request)->setCompletionToken('token'),
+            new Proto\WorkItem()
+                ->setWorkflowRequest($request)
+                ->setCompletionToken('token'),
             $registry,
         );
 
@@ -175,7 +179,9 @@ class WorkflowSidecarBoundaryTest extends TestCase
             ->setInput(new Google\Protobuf\StringValue()->setValue('{"a":1}'));
 
         $worker->processWorkItemForTest(
-            new Proto\WorkItem()->setActivityRequest($request)->setCompletionToken('token'),
+            new Proto\WorkItem()
+                ->setActivityRequest($request)
+                ->setCompletionToken('token'),
             $registry,
         );
 
@@ -194,7 +200,9 @@ class WorkflowSidecarBoundaryTest extends TestCase
             ->setWorkflowInstance(new Proto\WorkflowInstance()->setInstanceId('wf-7'));
 
         $worker->processWorkItemForTest(
-            new Proto\WorkItem()->setActivityRequest($request)->setCompletionToken('token'),
+            new Proto\WorkItem()
+                ->setActivityRequest($request)
+                ->setCompletionToken('token'),
             $registry,
         );
 
@@ -224,7 +232,9 @@ class WorkflowSidecarBoundaryTest extends TestCase
                     new Proto\HistoryEvent()->setExecutionStarted(new Proto\ExecutionStartedEvent()->setName($name)),
                 ]);
             $worker->processWorkItemForTest(
-                new Proto\WorkItem()->setWorkflowRequest($request)->setCompletionToken('token'),
+                new Proto\WorkItem()
+                    ->setWorkflowRequest($request)
+                    ->setCompletionToken('token'),
                 $registry,
             );
         }
@@ -242,13 +252,22 @@ class WorkflowSidecarBoundaryTest extends TestCase
     /** @return iterable<string, array{OrchestrationAction, int}> */
     public static function completions(): iterable
     {
-        yield 'completed' => [new CompleteOrchestration(null), Proto\OrchestrationStatus::ORCHESTRATION_STATUS_COMPLETED];
+        yield 'completed' => [
+            new CompleteOrchestration(null),
+            Proto\OrchestrationStatus::ORCHESTRATION_STATUS_COMPLETED,
+        ];
         yield 'failed' => [
             new FailOrchestration(new FailureDetails('E', 'm')),
             Proto\OrchestrationStatus::ORCHESTRATION_STATUS_FAILED,
         ];
-        yield 'terminated' => [new TerminateOrchestration(null), Proto\OrchestrationStatus::ORCHESTRATION_STATUS_TERMINATED];
-        yield 'continued as new' => [new ContinueAsNew(null), Proto\OrchestrationStatus::ORCHESTRATION_STATUS_CONTINUED_AS_NEW];
+        yield 'terminated' => [
+            new TerminateOrchestration(null),
+            Proto\OrchestrationStatus::ORCHESTRATION_STATUS_TERMINATED,
+        ];
+        yield 'continued as new' => [
+            new ContinueAsNew(null),
+            Proto\OrchestrationStatus::ORCHESTRATION_STATUS_CONTINUED_AS_NEW,
+        ];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('completions')]
@@ -273,9 +292,18 @@ class WorkflowSidecarBoundaryTest extends TestCase
 
     public function testFailedCompletionCarriesTheFailureAndItsCause(): void
     {
-        $failure = new FailureDetails('Outer', 'outer failed', 'trace', true, new FailureDetails('Inner', 'inner failed'));
+        $failure = new FailureDetails(
+            'Outer',
+            'outer failed',
+            'trace',
+            true,
+            new FailureDetails('Inner', 'inner failed'),
+        );
 
-        $details = WorkflowActionMapper::map(0, new FailOrchestration($failure))->getCompleteWorkflow()->getFailureDetails();
+        $details = WorkflowActionMapper::map(
+            0,
+            new FailOrchestration($failure),
+        )->getCompleteWorkflow()->getFailureDetails();
 
         $this->assertSame(['Outer', 'outer failed', 'trace', true], [
             $details->getErrorType(),
@@ -295,8 +323,10 @@ class WorkflowSidecarBoundaryTest extends TestCase
     public function testChildWorkflowActionKeepsAnAbsentVersionAndRetryParentApart(): void
     {
         $first = WorkflowActionMapper::map(2, new CreateChildWorkflow('c', 'Child', null))->getCreateChildWorkflow();
-        $retry = WorkflowActionMapper::map(3, new CreateChildWorkflow('c2', 'Child', null, 'v2', 'c'))
-            ->getCreateChildWorkflow();
+        $retry = WorkflowActionMapper::map(
+            3,
+            new CreateChildWorkflow('c2', 'Child', null, 'v2', 'c'),
+        )->getCreateChildWorkflow();
 
         $this->assertNull($first->getVersion());
         $this->assertNull($first->getRetryParentInstanceInfo());
@@ -321,15 +351,25 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $fireAt = new DateTimeImmutable('2025-06-15T14:30:00.123456+00:00');
         $plain = WorkflowActionMapper::map(1, new CreateTimer($fireAt))->getCreateTimer();
         $event = WorkflowActionMapper::map(2, new CreateEventTimeout($fireAt, 'approved'))->getCreateTimer();
-        $activity = WorkflowActionMapper::map(3, new CreateActivityRetryTimer('Charge-retry', $fireAt, 'tx-1'))
-            ->getCreateTimer();
-        $child = WorkflowActionMapper::map(4, new CreateChildWorkflowRetryTimer('Child-retry', $fireAt, 'first-instance'))
-            ->getCreateTimer();
+        $activity = WorkflowActionMapper::map(
+            3,
+            new CreateActivityRetryTimer('Charge-retry', $fireAt, 'tx-1'),
+        )->getCreateTimer();
+        $child = WorkflowActionMapper::map(
+            4,
+            new CreateChildWorkflowRetryTimer('Child-retry', $fireAt, 'first-instance'),
+        )->getCreateTimer();
 
         $this->assertTrue($plain->hasCreateTimer());
         $this->assertSame('approved', $event->getExternalEvent()->getName());
-        $this->assertSame(['Charge-retry', 'tx-1'], [$activity->getName(), $activity->getActivityRetry()->getTaskExecutionId()]);
-        $this->assertSame(['Child-retry', 'first-instance'], [$child->getName(), $child->getChildWorkflowRetry()->getInstanceId()]);
+        $this->assertSame(['Charge-retry', 'tx-1'], [
+            $activity->getName(),
+            $activity->getActivityRetry()->getTaskExecutionId(),
+        ]);
+        $this->assertSame(['Child-retry', 'first-instance'], [
+            $child->getName(),
+            $child->getChildWorkflowRetry()->getInstanceId(),
+        ]);
         $this->assertSame('', $plain->getName());
     }
 
@@ -360,7 +400,9 @@ class WorkflowSidecarBoundaryTest extends TestCase
             ]);
 
         $worker->processWorkItemForTest(
-            new Proto\WorkItem()->setWorkflowRequest($workflowRequest)->setCompletionToken('token'),
+            new Proto\WorkItem()
+                ->setWorkflowRequest($workflowRequest)
+                ->setCompletionToken('token'),
             $registry,
         );
         $worker->processWorkItemForTest(
@@ -407,13 +449,17 @@ class WorkflowSidecarBoundaryTest extends TestCase
     public function testStreamFeedsWorkItemsToTheWorkerAndChecksTheFinalStatus(): void
     {
         $registry = new Registry();
-        $registry->addNamedActivity('Echo', static fn(Dapr\Workflow\Runtime\ActivityContext $ctx, mixed $input) => $input);
-        $worker = new StreamingTestWorker();
-        $request = new Proto\ActivityRequest()->setName('Echo')->setTaskId(1);
-        $worker->useStream(
-            [new Proto\WorkItem()->setActivityRequest($request)->setCompletionToken('token')],
-            code: 0,
+        $registry->addNamedActivity(
+            'Echo',
+            static fn(Dapr\Workflow\Runtime\ActivityContext $ctx, mixed $input) => $input,
         );
+        $worker = new StreamingTestWorker();
+        $request = new Proto\ActivityRequest()
+            ->setName('Echo')
+            ->setTaskId(1);
+        $worker->useStream([new Proto\WorkItem()
+            ->setActivityRequest($request)
+            ->setCompletionToken('token')], code: 0);
 
         $worker->pull($registry);
 
@@ -430,7 +476,11 @@ class WorkflowSidecarBoundaryTest extends TestCase
             return 'stopped';
         });
         $item = static fn(int $taskId): Proto\WorkItem => new Proto\WorkItem()
-            ->setActivityRequest(new Proto\ActivityRequest()->setName('Stop')->setTaskId($taskId))
+            ->setActivityRequest(
+                new Proto\ActivityRequest()
+                    ->setName('Stop')
+                    ->setTaskId($taskId),
+            )
             ->setCompletionToken('token');
         // 1 is gRPC's CANCELLED: a requested stop must not surface the cancelled stream as a failure.
         $stream = $worker->useStream([$item(1), $item(2)], code: 1);
@@ -441,13 +491,29 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $this->assertTrue($stream->cancelled);
     }
 
+    public function testStopBeforeDeliveryDoesNotStartAnotherActivity(): void
+    {
+        $worker = new StreamingTestWorker();
+        $stream = $worker->useStream([
+            new Proto\WorkItem()->setActivityRequest(new Proto\ActivityRequest()->setName('Echo')),
+        ], code: 1);
+        $worker->stop();
+
+        $worker->pull(new Registry());
+
+        $this->assertCount(0, $worker->getActivityResponses());
+        $this->assertTrue($stream->cancelled);
+    }
+
     public function testStreamMessageThatIsNotAWorkItemSurfaces(): void
     {
         $worker = new StreamingTestWorker();
         $worker->useStream([new Proto\WorkflowRequest()], code: 0);
 
         $this->expectException(InvalidSidecarMessageException::class);
-        $this->expectExceptionMessage('The GetWorkItems stream yielded Dapr\Workflow\Proto\WorkflowRequest instead of a WorkItem.');
+        $this->expectExceptionMessage(
+            'The GetWorkItems stream yielded Dapr\Workflow\Proto\WorkflowRequest instead of a WorkItem.',
+        );
 
         $worker->pull(new Registry());
     }

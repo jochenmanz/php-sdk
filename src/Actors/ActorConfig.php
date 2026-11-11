@@ -89,6 +89,7 @@ class ActorConfig implements \JsonSerializable
         }
 
         $constructor = $reflection->getMethod('__construct');
+        $stateTypes = [];
         foreach ($constructor->getParameters() as $parameter) {
             $type = $parameter->getType();
             if (!$type instanceof \ReflectionNamedType) {
@@ -101,14 +102,15 @@ class ActorConfig implements \JsonSerializable
             }
 
             if (is_subclass_of($typeName, ActorState::class)) {
-                if (in_array($typeName, $this->stateTypesCache[$className] ?? [], true)) {
+                if (in_array($typeName, $stateTypes, true)) {
                     throw new InvalidArgumentException(
                         "Actor '{$className}' injects state type '{$typeName}' more than once; use distinct state classes",
                     );
                 }
-                $this->stateTypesCache[$className][$parameter->name] = $typeName;
+                $stateTypes[$parameter->name] = $typeName;
             }
         }
+        $this->stateTypesCache[$className] = $stateTypes;
     }
 
     /**

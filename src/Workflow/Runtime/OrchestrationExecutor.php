@@ -22,6 +22,9 @@ namespace Dapr\Workflow\Runtime;
 // @mago-expect lint:too-many-properties — stateful replay engine
 class OrchestrationExecutor
 {
+    /** @var int Seconds of 9999-12-31T23:59:59Z, the last second a protobuf Timestamp can hold */
+    private const int MAX_TIMESTAMP_SECONDS = 253_402_300_799;
+
     /** @var array<int, array{kind: string, name: ?string, order: int, taskExecutionId: ?string}> What history recorded at each scheduled sequence ID, and its position */
     private array $scheduled = [];
 
@@ -335,6 +338,10 @@ class OrchestrationExecutor
             return $this->eventTransition($leaf, $waitingForEvent);
         }
 
+        if ($leaf instanceof RetryingTask) {
+            return $this->retryTransition($leaf);
+        }
+
         $failure = $this->completedTaskFailures[$leaf->taskId] ?? null;
         if ($failure !== null) {
             $exception = new TaskFailedException($leaf->name, $leaf->type, $failure['failure']);
@@ -359,6 +366,151 @@ class OrchestrationExecutor
         }
 
         return null;
+    }
+
+    /**
+     * The next step of a retry chain, read from the history of the attempt or timer in flight:
+     * the attempt succeeded or failed, or the retry timer fired. Applying a step may allocate
+     * sequence IDs (the timer, or the next attempt), so the chain only moves when the executor
+     * reaches its step in ascending history position.
+     *
+     * @return ?array{order: int, apply: \Closure(): void}
+     */
+    private function retryTransition(RetryingTask $chain): ?array
+    {
+        $timerTaskId = $chain->timerTaskId();
+        if ($timerTaskId !== null) {
+            $fired = $this->completedTaskResults[$timerTaskId] ?? null;
+
+            return (
+                $fired === null
+                    ? null
+                    : ['order' => $fired['at']->order, 'apply' => fn() => $this->scheduleRetryAttempt($chain)]
+            );
+        }
+
+        $failure = $this->completedTaskFailures[$chain->attemptTaskId()] ?? null;
+        if ($failure !== null) {
+            return [
+                'order' => $failure['at']->order,
+                'apply' => fn() => $this->onAttemptFailed($chain, $failure['failure'], $failure['at']),
+            ];
+        }
+
+        $completed = $this->completedTaskResults[$chain->attemptTaskId()] ?? null;
+        if ($completed !== null) {
+            return [
+                'order' => $completed['at']->order,
+                'apply' => static fn() => $chain->complete($completed['value'], $completed['at']),
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * Attempt n failed: give up with its exception, or arm the retry timer.
+     *
+     * The timer fires at the orchestration time of the turn that delivered the failure plus
+     * delay(n); no wall clock is read. A deadline past the last protobuf Timestamp
+     * (9999-12-31T23:59:59.999999999Z) cannot be sent, and a timer that far out is a retry that never
+     * happens, so the chain gives up with this attempt's failure instead of clamping.
+     *
+     * @throws NonDeterministicWorkflowException When history holds another kind of task at the timer's ID
+     */
+    private function onAttemptFailed(RetryingTask $chain, FailureDetails $failure, TaskResolution $at): void
+    {
+        $exception = new TaskFailedException($chain->name, $chain->type, $failure);
+        $decidedAt = $at->time ?? $this->getCurrentDateTime();
+
+        $fireAt = $this->shouldRetry($chain, $exception, $decidedAt)
+            ? self::retryDeadline($decidedAt, $chain->policy->delay($chain->attempt()))
+            : null;
+        if ($fireAt === null) {
+            $chain->fail($failure->errorType, $failure->errorMessage, $exception, $at);
+            return;
+        }
+
+        $timerTaskId = $this->nextTaskId++;
+        if (!$this->isRecorded($timerTaskId, 'timer')) {
+            $this->pendingActions[$timerTaskId] = [
+                'type' => 'createRetryTimer',
+                'taskId' => $timerTaskId,
+                'name' => $chain->name . '-retry',
+                'fireAt' => $fireAt->format(DATE_RFC3339_EXTENDED),
+                'origin' => 'activityRetry',
+                'taskExecutionId' => $this->taskExecutionId($chain->taskId),
+            ];
+        }
+        $chain->waitForTimer($timerTaskId);
+    }
+
+    /**
+     * Whether a failed attempt is retried. The checks run in B5 order, so a policy's `handle`
+     * only sees failures that could still be retried.
+     */
+    private function shouldRetry(RetryingTask $chain, TaskFailedException $failure, \DateTimeImmutable $decidedAt): bool
+    {
+        $policy = $chain->policy;
+
+        if ($chain->attempt() >= $policy->maxAttempts) {
+            return false;
+        }
+        // A failed replay check is not a transient fault: another attempt would fail the same way.
+        if ($failure->isNonRetriable || $failure->errorType === NonDeterministicWorkflowException::class) {
+            return false;
+        }
+        if ($policy->handle !== null && !($policy->handle)($failure)) {
+            return false;
+        }
+
+        // Orchestration times only: the window is measured between two history timestamps.
+        return (
+            $policy->retryTimeout === null
+            || (self::microseconds($decidedAt) - self::microseconds($chain->startedAt))
+            <= ($policy->retryTimeout * 1000)
+        );
+    }
+
+    /**
+     * The retry timer fired: schedule the next attempt with the chain's task execution ID.
+     *
+     * @throws NonDeterministicWorkflowException When history holds another task at the attempt's ID
+     */
+    private function scheduleRetryAttempt(RetryingTask $chain): void
+    {
+        $taskId = $this->nextTaskId++;
+        if (!$this->isRecorded($taskId, $chain->type, $chain->name)) {
+            $this->pendingActions[$taskId] = [
+                'type' => 'scheduleTask',
+                'taskId' => $taskId,
+                'name' => $chain->name,
+                'input' => $chain->input,
+                'taskExecutionId' => $this->taskExecutionId($chain->taskId),
+            ];
+        }
+        $chain->startNextAttempt($taskId);
+    }
+
+    private static function microseconds(\DateTimeImmutable $time): int
+    {
+        return ((int) $time->format('U') * 1_000_000) + (int) $time->format('u');
+    }
+
+    /**
+     * $time plus $milliseconds, or null when the result lies after the last protobuf Timestamp. The
+     * comparison is on whole seconds, so no addition can overflow even for a delay of PHP_INT_MAX.
+     */
+    private static function retryDeadline(\DateTimeImmutable $time, int $milliseconds): ?\DateTimeImmutable
+    {
+        $seconds = (int) $time->format('U');
+        $microseconds = (int) $time->format('u') + (($milliseconds % 1000) * 1000);
+        $added = intdiv($milliseconds, 1000) + intdiv($microseconds, 1_000_000);
+        if ($added > (self::MAX_TIMESTAMP_SECONDS - $seconds)) {
+            return null;
+        }
+
+        return $time->setTimestamp($seconds + $added)->modify('+' . ($microseconds % 1_000_000) . ' microseconds');
     }
 
     /**
@@ -468,9 +620,11 @@ class OrchestrationExecutor
     }
 
     /**
-     * Schedule a task (activity call).
+     * Schedule a task (activity call). With a retry policy the returned task runs the whole retry
+     * chain: only the first attempt is scheduled here, and the executor adds the retry timers and
+     * later attempts as it reaches the failures in history.
      */
-    public function scheduleTask(string $name, mixed $input): Task
+    public function scheduleTask(string $name, mixed $input, ?RetryPolicy $retryPolicy = null): Task
     {
         $taskId = $this->nextTaskId++;
 
@@ -484,7 +638,11 @@ class OrchestrationExecutor
             ];
         }
 
-        return new Task(taskId: $taskId, type: 'activity', name: $name);
+        if ($retryPolicy === null) {
+            return new Task(taskId: $taskId, type: 'activity', name: $name);
+        }
+
+        return new RetryingTask($taskId, 'activity', $name, $input, $retryPolicy, $this->getCurrentDateTime());
     }
 
     /**

@@ -142,6 +142,19 @@ including the `Subscription` positional constructor, stays source-compatible.
     constructions keep working.
   - `TaskHubGrpcWorker` has a new protected `sendActivityResponse()`. A subclass that declares a method of that name
     must match its signature.
+- Workflows: activity retry policies (see [Retry policies](#retry-policies)).
+  - `WorkflowContext::callActivity()` and `OrchestrationExecutor::scheduleTask()` gain a trailing optional
+    `?RetryPolicy $retryPolicy = null`. Without a policy the emitted actions are unchanged. A subclass of
+    `WorkflowContext` that overrides `callActivity()` must accept the new parameter.
+  - A retrying call emits a new action type `createRetryTimer` (name `<activity>-retry`, `fireAt`, `origin`
+    `activityRetry`, `taskExecutionId`), which the worker sends as a `CreateTimerAction` with `name` and the
+    `activityRetry` origin. Plain timers and event timeouts keep their origins and have no name. Code that consumes
+    `OrchestrationResult::$actions` directly must handle the new type.
+  - A retry takes two sequence IDs. Adding a policy to a call whose attempt already failed in an in-flight instance
+    makes the retry claim IDs that history holds for later calls, which fails with `NonDeterministicWorkflowException`.
+    Treat it like any other change to the call order (see the determinism rules).
+  - The worker reports `TaskFailureDetails.isNonRetriable = true` when an activity or an orchestrator throws a
+    `NonRetriableException`. The flag was never set before.
 
 # Creating a Dapr Client
 
@@ -728,10 +741,13 @@ The engine re-runs your workflow function from the start on every turn and resol
 history. Workflow code must therefore make the same calls in the same order every time:
 
 1. Sequence IDs come only from orchestrator calls: `callActivity`, `callChildWorkflow`, `createTimer`,
-   `waitForExternalEvent` with a timeout, and completion. `whenAll` and `whenAny` take none.
+   `waitForExternalEvent` with a timeout, and completion, and from the retries of a call that has a
+   [retry policy](#retry-policies) (a retry takes one ID for its timer and one for the next attempt). `whenAll` and
+   `whenAny` take none.
 2. Do not read the clock, random numbers, the environment, files or the network in workflow code. Use
    `$ctx->getCurrentDateTime()` and `$ctx->getRandomId()`, and do the rest in activities.
-3. Whatever decides which calls you make must be a pure function of the workflow input and of task results.
+3. Whatever decides which calls you make must be a pure function of the workflow input and of task results. That
+   includes the `handle` predicate of a retry policy, which runs again on every replay.
 4. Do not change the order, kind or name of calls in code that has in-flight instances. A mismatch with the recorded
    history fails the orchestration with `NonDeterministicWorkflowException` instead of resuming with wrong results.
    Finish or terminate such instances first, or version the workflow.
@@ -789,6 +805,67 @@ try {
 ```
 
 `ExternalEventTimeoutException` (a timed `waitForExternalEvent`) is unchanged.
+
+## Retry policies
+
+Pass a `RetryPolicy` to `callActivity()` to retry a failed activity on durable timers:
+
+```php
+use Dapr\Workflow\Runtime\RetryPolicy;
+use Dapr\Workflow\Runtime\TaskFailedException;
+
+$policy = new RetryPolicy(
+    maxAttempts: 5,
+    firstRetryInterval: 1,          // seconds; int|float|DateInterval
+    backoffCoefficient: 2.0,
+    maxRetryInterval: 30,
+    retryTimeout: 300,
+    handle: static fn (TaskFailedException $e): bool => $e->errorType !== InvalidOrder::class,
+);
+$receipt = yield $ctx->callActivity('Charge', $order, retryPolicy: $policy);
+```
+
+- `maxAttempts` counts the first execution: 3 means at most three executions. `firstRetryInterval` is required. The
+  other arguments are optional, and a `backoffCoefficient` below 1 or a non-positive duration throws
+  `InvalidArgumentException`.
+- Durations are seconds as `int` or `float`, or a `DateInterval` without years, months or `invert`. They are
+  truncated to whole milliseconds.
+- After attempt *n* fails, the delay is `min(firstRetryInterval × backoffCoefficient^(n−1), maxRetryInterval)`: 1, 2,
+  4, 5, 5 seconds for a first interval of 1, a coefficient of 2 and a cap of 5. Without `maxRetryInterval` there is no
+  cap. The timer fires at the orchestration time of the turn that delivered the failure, plus the delay.
+- The call gives up, and the task fails with the last attempt's `TaskFailedException`, when any of these holds:
+  - `n >= maxAttempts`;
+  - the failure has `isNonRetriable = true` (see below);
+  - `handle` returns `false`;
+  - the retry timeout has expired: the orchestration time of the turn that delivered the failure is later than the
+    orchestration time of the `callActivity()` call plus `retryTimeout`. This uses orchestration time, never the wall
+    clock;
+  - the retry timer would fire after `9999-12-31T23:59:59.999999999Z`, the last instant a protobuf Timestamp can
+    hold. This only happens with an uncapped backoff that grows past the supported range, such as a coefficient of
+    `1e100`; set `maxRetryInterval` to keep it from happening. The call gives up instead of clamping the timer.
+- `handle` runs during replay, so it must be a pure function of the exception. An exception that it throws fails the
+  orchestration.
+- A retry takes two sequence IDs from the same counter as every other call: one for the timer and one for the next
+  attempt. The timer is named `<activity>-retry`. Every attempt and the timer carry the call's
+  [task execution ID](#task-execution-id).
+- Only a task that is yielded, directly or inside `whenAll`/`whenAny`, advances. A retrying task that is never awaited
+  makes no further attempts. Inside a composite, the retries of several tasks advance in history order.
+- `callChildWorkflow()` takes no retry policy yet.
+
+An activity stops its own retries by throwing `Dapr\Workflow\Runtime\NonRetriableException` (a `\RuntimeException`,
+subclasses included). The worker then reports the failure with `isNonRetriable = true`, and no policy retries it. The
+flag is part of the Dapr protocol and shows up on the `TaskFailedException` as `$e->isNonRetriable`. A failure with
+the error type `NonDeterministicWorkflowException`, which a failing child workflow reports, is never retried either.
+
+```php
+$runtime->registerActivity('Charge', static function (ActivityContext $ctx, array $order): string {
+    if ($order['amount'] <= 0) {
+        throw new NonRetriableException('Nothing to charge.');   // runs once, whatever the policy says
+    }
+
+    return $payments->charge($order, idempotencyKey: $ctx->getTaskExecutionId());
+});
+```
 
 ## Task execution ID
 

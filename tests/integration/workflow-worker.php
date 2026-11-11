@@ -6,6 +6,9 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Workflow\Runtime\ActivityContext;
 use Dapr\Workflow\Runtime\ExternalEventTimeoutException;
+use Dapr\Workflow\Runtime\NonRetriableException;
+use Dapr\Workflow\Runtime\RetryPolicy;
+use Dapr\Workflow\Runtime\TaskFailedException;
 use Dapr\Workflow\Runtime\WorkflowContext;
 use Dapr\Workflow\Runtime\WorkflowRuntime;
 
@@ -87,6 +90,53 @@ $runtime->registerWorkflow(
         $winner = yield $context->whenAny([$approval, $deadline]);
 
         return $winner === $approval ? ['winner' => 'event', 'data' => $winner->getResult()] : ['winner' => 'timer'];
+    },
+);
+
+// Attempts counted per task execution ID, in this worker process. Every retry attempt must really execute, so the
+// count is what the tests assert, not only the final result.
+$attempts = [];
+
+$runtime->registerActivity(
+    'IntegrationFlaky',
+    static function (ActivityContext $context, array $input) use (&$attempts): array {
+        $id = $context->getTaskExecutionId();
+        $attempts[$id] = ($attempts[$id] ?? 0) + 1;
+        if ($attempts[$id] <= (int) $input['failUntil']) {
+            throw new \RuntimeException("attempt {$attempts[$id]}");
+        }
+
+        return ['attempts' => $attempts[$id], 'taskExecutionId' => $id];
+    },
+);
+
+$runtime->registerActivity(
+    'IntegrationNonRetriable',
+    static function (ActivityContext $context) use (&$attempts): never {
+        $id = $context->getTaskExecutionId();
+        $attempts[$id] = ($attempts[$id] ?? 0) + 1;
+
+        throw new NonRetriableException("attempt {$attempts[$id]}");
+    },
+);
+
+$runtime->registerWorkflow(
+    'IntegrationRetry',
+    static function (WorkflowContext $context, array $input): \Generator {
+        $policy = new RetryPolicy((int) $input['maxAttempts'], firstRetryInterval: 1);
+        $activity = (string) $input['activity'];
+
+        try {
+            return ['result' => yield $context->callActivity($activity, $input, retryPolicy: $policy)];
+        } catch (TaskFailedException $e) {
+            return [
+                'failed' => [
+                    'errorType' => $e->errorType,
+                    'errorMessage' => $e->errorMessage,
+                    'isNonRetriable' => $e->isNonRetriable,
+                ],
+            ];
+        }
     },
 );
 

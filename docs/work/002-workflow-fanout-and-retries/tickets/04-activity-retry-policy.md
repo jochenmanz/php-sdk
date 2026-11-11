@@ -77,6 +77,22 @@ exactly as B5 specifies. Every replay of every partial history allocates the sam
   - daprd keeps `taskExecutionId` stable across attempts;
   - daprd delivers `isNonRetriable` back in `TaskFailedEvent`.
 
+## Implementation notes (for ticket 05)
+
+- A call with a policy returns `RetryingTask` (a `Task` whose `taskId` is the first attempt's sequence ID). The
+  executor treats it as one leaf: `transitionOf` hands it to `retryTransition()`, which yields the next step in
+  history order (attempt failed or succeeded, or retry timer fired). `onAttemptFailed()`, `shouldRetry()` and
+  `scheduleRetryAttempt()` apply it. Ticket 05 reuses the chain and adds the child-workflow attempt (instance ID,
+  `retryParentInstanceInfo`) in `scheduleRetryAttempt()` and the timer origin in `onAttemptFailed()`. Both are
+  activity-specific today.
+- The retry timer is the new action type `createRetryTimer` (`name`, `fireAt`, `origin`, plus `taskExecutionId` for
+  `activityRetry`). The worker's `match` maps it to `CreateTimerAction` with `setName` and `setActivityRetry`. Add
+  `childWorkflowRetry` there. `ReplayHarness::scheduledEvent()` records it as `timerCreated`.
+- A failure whose `errorType` is `NonDeterministicWorkflowException` is never retried, beyond what the spec lists.
+- Sources checked at dapr/durabletask-go v0.15.1: `task/orchestrator.go` (`internalScheduleTaskWithRetries` ~534,
+  `computeNextDelay` ~612, `createTimerInternal` ~646, the activity wiring ~399) and `task/activity.go`
+  (`RetryPolicy.Validate` ~49). v0.15.1 never reads `isNonRetriable`.
+
 ## Done when
 
 Activity retries, docs, example and integration cases are in one commit, and the unit suite is green.

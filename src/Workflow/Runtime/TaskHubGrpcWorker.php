@@ -403,6 +403,14 @@ class TaskHubGrpcWorker
                             ->setFireAt($this->timestamp($action['fireAt']))
                             ->setExternalEvent(new Proto\TimerOriginExternalEvent()->setName($action['eventName'])),
                     ),
+                    'createRetryTimer' => $protoAction->setCreateTimer(
+                        new Proto\CreateTimerAction()
+                            ->setFireAt($this->timestamp((string) $action['fireAt']))
+                            ->setName((string) $action['name'])
+                            ->setActivityRetry(new Proto\TimerOriginActivityRetry()->setTaskExecutionId(
+                                (string) $action['taskExecutionId'],
+                            )),
+                    ),
                     'completeOrchestration' => $protoAction->setCompleteWorkflow(
                         new Proto\CompleteWorkflowAction()
                             ->setWorkflowStatus(self::workflowStatus($action['status'] ?? 'completed'))
@@ -464,6 +472,7 @@ class TaskHubGrpcWorker
         return new Proto\TaskFailureDetails()
             ->setErrorType($error::class)
             ->setErrorMessage($error->getMessage())
+            ->setIsNonRetriable($error instanceof NonRetriableException)
             ->setStackTrace(new \Google\Protobuf\StringValue()->setValue($error->getTraceAsString()));
     }
 

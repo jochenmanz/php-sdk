@@ -24,8 +24,8 @@ namespace Dapr\Workflow\Runtime;
  *
  * Sequence IDs and composites:
  * - Sequence IDs come only from callActivity(), callChildWorkflow(), createTimer(), a
- *   waitForExternalEvent() with a timeout, completion and, once retry policies exist, retry-chain
- *   transitions. whenAll() and whenAny() allocate none.
+ *   waitForExternalEvent() with a timeout, completion and retry-chain transitions (a retry takes one
+ *   ID for its timer and one for the next attempt). whenAll() and whenAny() allocate none.
  * - When a task is yielded, the executor resolves every task in the yielded tree in ascending
  *   history position, never by array position, iteration of unordered data, wall-clock time or
  *   randomness. Events are claimed in depth-first child order.
@@ -98,12 +98,18 @@ class WorkflowContext
      * Yield the returned task to get the activity's result. A failed activity throws
      * TaskFailedException into the orchestrator.
      *
+     * With a retry policy, a failed attempt is retried on a durable timer until an attempt succeeds
+     * or the policy gives up, and the task then fails with the last attempt's TaskFailedException.
+     * Every attempt shares one task execution ID (ActivityContext::getTaskExecutionId()). Only a
+     * yielded task advances: a retrying task that is never awaited makes no further attempts.
+     *
      * @param string $name Activity name
      * @param mixed  $input Input to pass to the activity
+     * @param ?RetryPolicy $retryPolicy Optional retry policy
      */
-    public function callActivity(string $name, mixed $input = null): Task
+    public function callActivity(string $name, mixed $input = null, ?RetryPolicy $retryPolicy = null): Task
     {
-        return $this->executor->scheduleTask($name, $input);
+        return $this->executor->scheduleTask($name, $input, $retryPolicy);
     }
 
     /**

@@ -87,6 +87,9 @@ class CloudEvent implements \JsonSerializable
      */
     private static function requiredAttribute(array $raw, string $name): string
     {
+        if (self::optionalAttribute($raw, $name) === '') {
+            throw new InvalidArgumentException("Cloud Event has an empty '{$name}' attribute");
+        }
         return (
             self::optionalAttribute($raw, $name) ?? throw new InvalidArgumentException(
                 "Cloud Event has no '{$name}' attribute",

@@ -55,7 +55,8 @@ class Hydrator
             }
 
             $object = $reflection->newInstanceArgs($arguments);
-        // @mago-expect lint:no-else-clause — both constructor branches converge on the same property hydration pass
+
+            // @mago-expect lint:no-else-clause — both constructor branches converge on the same property hydration pass
         } else {
             $object = $reflection->newInstance();
         }
@@ -124,8 +125,18 @@ class Hydrator
 
     public static function hydrate(string $type, mixed $data): mixed
     {
-        if (!class_exists($type) && !interface_exists($type)) {
+        if (in_array(
+            $type,
+            ['array', 'mixed', 'string', 'int', 'integer', 'float', 'double', 'bool', 'boolean', 'object', 'null'],
+            true,
+        )) {
             return $data;
+        }
+        if (!class_exists($type) && !interface_exists($type)) {
+            throw new \InvalidArgumentException(sprintf(
+                'Unknown hydration target %s; use an existing class or a scalar/array selector.',
+                $type,
+            ));
         }
         return self::resolveClassValue($type, $data);
     }

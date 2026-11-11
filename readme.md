@@ -540,7 +540,8 @@ class MyState {
 
 $stateManager->saveState(storeName: 'statestore', item: new \Dapr\State\StateItem(key: $key, value: $body));
 $stateManager->saveObject(new MyState);
-$value = $stateManager->getState(storeName: 'statestore', key: $key);
+$item = $stateManager->getState(storeName: 'statestore', key: $key);
+$value = $item->value;
 ```
 
 ## Transactional State

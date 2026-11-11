@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace Dapr\State;
 
+use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\Client\UpsertTransactionRequest;
 use Dapr\Consistency\Consistency;
-use Dapr\Helpers\Hydrator;
 use Dapr\exceptions\DeleteStateFailure;
 use Dapr\exceptions\SaveStateFailure;
+use Dapr\Helpers\Hydrator;
 use Dapr\State\Internal\StateHelpers;
-use Dapr\Client\DeleteTransactionRequest;
-use Dapr\Client\UpsertTransactionRequest;
 
 // @mago-expect lint:cyclomatic-complexity — every persistence failure path is reported as an exception here
 /**
@@ -58,7 +58,7 @@ class StateManager implements IManageState
         mixed $defaultValue = null,
         array $metadata = [],
         ?Consistency $consistency = null,
-    ): mixed {
+    ): StateItem {
         /** @var array{value?: mixed, etag?: string|null} $response */
         $response = $this->state->getStateAndEtag($storeName, $key, consistency: $consistency, metadata: $metadata);
         return new StateItem(

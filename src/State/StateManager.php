@@ -82,7 +82,6 @@ class StateManager implements IManageState
         $reflection = new \ReflectionClass($item);
         $store = self::getDescription($reflection);
         $consistency = $store->consistency !== '' ? Consistency::from($store->consistency) : null;
-        /** @var array<string, int|string|null> $keys */
         $keys = $this->objMap[$item] ?? [];
         $items = [];
         foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
@@ -91,7 +90,7 @@ class StateManager implements IManageState
                 "{$prefix}{$key}",
                 $property->getValue($item),
                 $consistency,
-                isset($keys[$key]) ? (string) $keys[$key] : null,
+                ($keys[$key] ?? null) !== null ? (string) $keys[$key] : null,
                 $metadata ?? [],
             );
         }

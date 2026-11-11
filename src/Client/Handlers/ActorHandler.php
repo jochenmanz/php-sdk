@@ -18,6 +18,7 @@ use GuzzleHttp\Promise\FulfilledPromise;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
+// @mago-expect lint:too-many-methods — actor operations expose paired synchronous and asynchronous entry points sharing one HTTP transport
 class ActorHandler
 {
     public function __construct(
@@ -158,6 +159,7 @@ class ActorHandler
             static fn(ResponseInterface $response): ?Reminder => $response->getStatusCode() === 200
                 ? Reminder::fromApi(
                     $name,
+                    // @mago-expect analysis:possibly-invalid-argument — Dapr supplies reminder fields; Reminder::fromApi retains validation of their values
                     (static function (mixed $value): ?array {
                         if ($value !== null && !is_array($value)) {
                             throw new \TypeError('Reminder response must decode to an array or null.');

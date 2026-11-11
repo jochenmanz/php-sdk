@@ -28,6 +28,24 @@ class WorkflowRuntimeTest extends DaprTests
         $this->assertFalse($runtime->isRunning());
     }
 
+    public function testStartReportsMissingGrpcExtensionWithoutStartingTheWorker()
+    {
+        if (extension_loaded('grpc')) {
+            $this->markTestSkipped('Needs an environment without ext-grpc.');
+        }
+
+        $runtime = new WorkflowRuntime();
+
+        try {
+            $runtime->start();
+            $this->fail('start() must refuse to run without ext-grpc.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('ext-grpc', $e->getMessage());
+        }
+
+        $this->assertFalse($runtime->isRunning());
+    }
+
     public function testCreateWithoutOptions()
     {
         $this->assertFalse(WorkflowRuntime::create()->isRunning());

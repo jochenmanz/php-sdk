@@ -89,12 +89,43 @@ class TaskHubGrpcWorker
         return min((self::RETRY_BASE_DELAY_MS * (2 ** $retryCount)) + random_int(0, 1000), self::RETRY_MAX_DELAY_MS);
     }
 
+    /**
+     * Fail with an actionable message before any Grpc or Protobuf class is autoloaded.
+     *
+     * grpc/grpc and google/protobuf are optional (suggested) dependencies, so
+     * the Dapr\Workflow\Proto classes must not be touched until this passes.
+     *
+     * @throws \RuntimeException If the extension or a Composer package is missing
+     */
+    public static function assertGrpcAvailable(): void
+    {
+        $missing = [];
+
+        if (!extension_loaded('grpc')) {
+            $missing[] = 'ext-grpc (install with: pecl install grpc)';
+        }
+
+        if (!class_exists(\Grpc\BaseStub::class)) {
+            $missing[] = 'grpc/grpc (install with: composer require grpc/grpc)';
+        }
+
+        // ext-protobuf is optional: google/protobuf ships a pure-PHP fallback
+        if (!class_exists(\Google\Protobuf\Internal\Message::class)) {
+            $missing[] = 'google/protobuf (install with: composer require google/protobuf)';
+        }
+
+        if ($missing !== []) {
+            throw new \RuntimeException(
+                'The Dapr workflow runtime needs gRPC support that is not installed. Missing: '
+                . implode('; ', $missing)
+                . '.',
+            );
+        }
+    }
+
     protected function initializeClient(): void
     {
-        if (!extension_loaded('grpc')) {
-            throw new \RuntimeException('ext-grpc is required for the workflow gRPC worker. '
-            . 'Install with: pecl install grpc');
-        }
+        self::assertGrpcAvailable();
 
         $this->channel = $this->createChannel();
         $this->client = new Proto\TaskHubSidecarServiceClient(

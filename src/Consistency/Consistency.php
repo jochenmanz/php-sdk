@@ -11,6 +11,11 @@ enum Consistency: string
     case StrongFirstWrite = 'strong-first-write';
     case StrongLastWrite = 'strong-last-write';
 
+    public function isFirstWrite(): bool
+    {
+        return $this === self::EventualFirstWrite || $this === self::StrongFirstWrite;
+    }
+
     // @infection-ignore-all — tested indirectly via state HTTP body assertions
     public function consistency(): string
     {

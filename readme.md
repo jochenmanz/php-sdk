@@ -249,6 +249,10 @@ including the `Subscription` positional constructor, stays source-compatible.
     that arrives while suspended used to leave both flags set. Termination ends the orchestration: a later suspend or
     resume is ignored and events buffered during the suspension are dropped. `execute()` returns the same actions for
     every history as before.
+  - `StateManager::saveObject()` fails with `Dapr\exceptions\StaleObjectEtags` (a `SaveStateFailure`) before any request
+    when an object is saved a second time with first-write consistency without being loaded again: the first save spent
+    the ETags it loaded and Dapr returns no new ones, so the store used to reject the second save as a concurrent
+    modification. Load the object again to save it again. Last-write saves, and a failed save, are unchanged.
 
 # Creating a Dapr Client
 

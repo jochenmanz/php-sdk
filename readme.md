@@ -155,6 +155,20 @@ including the `Subscription` positional constructor, stays source-compatible.
     Treat it like any other change to the call order (see the determinism rules).
   - The worker reports `TaskFailureDetails.isNonRetriable = true` when an activity or an orchestrator throws a
     `NonRetriableException`. The flag was never set before.
+- Workflows: child-workflow retry policies and generated child instance IDs (see
+  [Retrying child workflows](#retrying-child-workflows)).
+  - `WorkflowContext::callChildWorkflow()` and `OrchestrationExecutor::scheduleChildWorkflow()` gain a trailing optional
+    `?RetryPolicy $retryPolicy = null`. Without a policy the emitted actions are unchanged, apart from the generated
+    instance ID described below. A subclass of `WorkflowContext` that overrides `callChildWorkflow()` must accept the
+    new parameter. Attempts 2 and later emit the `createChildWorkflow` action with an extra `retryParentInstanceId`
+    key, which the worker sends as `retryParentInstanceInfo`. A retry timer for a child has `origin`
+    `childWorkflowRetry` and an `instanceId` key.
+  - Generated child instance IDs (no explicit `$instanceId`) now include the parent's execution ID. A continue-as-new
+    generation restarts the sequence IDs under the same instance ID, so the old ID let a later generation's children
+    reuse the IDs of an earlier generation's. New calls get different IDs than before. A child that history already
+    holds keeps its ID, and a replay never emits the ID again, so in-flight instances are not affected. Code that
+    predicted a generated ID outside the workflow must use the new rule. When the sidecar sends no execution ID, the
+    old derivation stays and generations are not told apart.
 
 # Creating a Dapr Client
 
@@ -808,7 +822,9 @@ try {
 
 ## Retry policies
 
-Pass a `RetryPolicy` to `callActivity()` to retry a failed activity on durable timers:
+Pass a `RetryPolicy` to `callActivity()` or `callChildWorkflow()` to retry a failed activity or child workflow on
+durable timers. The examples use `callActivity()`; the [child workflows](#retrying-child-workflows) part below lists
+what differs.
 
 ```php
 use Dapr\Workflow\Runtime\RetryPolicy;
@@ -850,12 +866,13 @@ $receipt = yield $ctx->callActivity('Charge', $order, retryPolicy: $policy);
   [task execution ID](#task-execution-id).
 - Only a task that is yielded, directly or inside `whenAll`/`whenAny`, advances. A retrying task that is never awaited
   makes no further attempts. Inside a composite, the retries of several tasks advance in history order.
-- `callChildWorkflow()` takes no retry policy yet.
 
-An activity stops its own retries by throwing `Dapr\Workflow\Runtime\NonRetriableException` (a `\RuntimeException`,
-subclasses included). The worker then reports the failure with `isNonRetriable = true`, and no policy retries it. The
-flag is part of the Dapr protocol and shows up on the `TaskFailedException` as `$e->isNonRetriable`. A failure with
-the error type `NonDeterministicWorkflowException`, which a failing child workflow reports, is never retried either.
+An activity or child workflow stops its own retries by throwing `Dapr\Workflow\Runtime\NonRetriableException` (a
+`\RuntimeException`, subclasses included). The worker then reports the failure with `isNonRetriable = true`, and no
+policy retries it. The flag is part of the Dapr protocol and shows up on the `TaskFailedException` as
+`$e->isNonRetriable`. A failure with the error type `NonDeterministicWorkflowException`, which a failing child workflow
+reports, is never retried either. It signals a workflow code change that is incompatible with the history of running
+instances, not a transient fault, so the call fails with it at once.
 
 ```php
 $runtime->registerActivity('Charge', static function (ActivityContext $ctx, array $order): string {
@@ -865,6 +882,30 @@ $runtime->registerActivity('Charge', static function (ActivityContext $ctx, arra
 
     return $payments->charge($order, idempotencyKey: $ctx->getTaskExecutionId());
 });
+```
+
+### Retrying child workflows
+
+`callChildWorkflow($name, $input, retryPolicy: $policy)` applies the policy above to a child: the same attempts,
+delays, `handle` predicate, retry timeout and give-up rules, and a final `TaskFailedException` with `taskKind`
+`childWorkflow`. The differences:
+
+- **Every attempt is a new child instance.** Without an explicit `$instanceId`, each attempt gets an ID derived from the
+  parent's instance ID, its execution ID and that attempt's own sequence ID, so the IDs are distinct, stable across
+  replays and different in every continue-as-new generation. If the sidecar sends no execution ID (Dapr v1.19.1 sends
+  one whenever the request carries the `executionStarted` event), the ID is derived from the instance ID and the
+  sequence ID alone, and generations are not told apart. An
+  explicit `$instanceId` is reused by every attempt, as in the Go SDK. Dapr must then accept starting an instance under
+  the ID of an earlier failed attempt. Pass no ID if you want a fresh instance per attempt.
+- **Attempts 2 and later link back to the first attempt.** They carry `retryParentInstanceInfo` with the first
+  attempt's instance ID, which Dapr records on the child's creation event. The first attempt carries none.
+- **The retry timer is named `<workflow>-retry`** and has the origin `childWorkflowRetry` with the first attempt's
+  instance ID. There is no task execution ID for a child.
+- **`NonRetriableException` in the child stops the retries.** A child orchestrator that throws it (or a subclass)
+  fails with `isNonRetriable = true`, which the parent's policy honours.
+
+```php
+$result = yield $ctx->callChildWorkflow('Fulfil', $order, retryPolicy: new RetryPolicy(3, firstRetryInterval: 5));
 ```
 
 ## Task execution ID

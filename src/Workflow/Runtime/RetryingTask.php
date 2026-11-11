@@ -20,6 +20,8 @@ final class RetryingTask extends Task
 
     /**
      * @param \DateTimeImmutable $startedAt Orchestration time when the call was made
+     * @param ?string $instanceId Child workflows only: the explicit instance ID, reused by every attempt
+     * @param ?string $version Child workflows only
      */
     // @mago-expect lint:excessive-parameter-list — the chain's immutable inputs, set once at the call
     public function __construct(
@@ -29,6 +31,8 @@ final class RetryingTask extends Task
         public readonly mixed $input,
         public readonly RetryPolicy $policy,
         public readonly \DateTimeImmutable $startedAt,
+        public readonly ?string $instanceId = null,
+        public readonly ?string $version = null,
     ) {
         parent::__construct($firstAttemptTaskId, $type, $name);
         $this->attemptTaskId = $firstAttemptTaskId;

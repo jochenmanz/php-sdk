@@ -279,6 +279,27 @@ class WorkflowIntegrationTest extends TestCase
         );
     }
 
+    public function testFailedChildWorkflowIsRetriedAsANewInstance(): void
+    {
+        // The activity inside the child fails on its first execution per token. The result 2 means the second child
+        // attempt ran it again and succeeded, so daprd accepted the retry timer and a fresh child instance (generated
+        // IDs only: an explicit ID reused across attempts is not covered here).
+        $instanceId = 'integration-' . bin2hex(random_bytes(8));
+        $input = ['token' => $instanceId];
+
+        $this->workflowHandler->startWorkflow('IntegrationChildRetry', $input, $instanceId);
+        try {
+            $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
+
+            self::assertJsonStringEqualsJsonString(
+                '{"result":2}',
+                (string) $completed->properties['dapr.workflow.output'],
+            );
+        } finally {
+            $this->workflowHandler->purgeWorkflow($instanceId);
+        }
+    }
+
     /**
      * @param array<string, mixed> $input
      * @return string The workflow output, as JSON

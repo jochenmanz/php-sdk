@@ -140,6 +140,40 @@ $runtime->registerWorkflow(
     },
 );
 
+// Executions counted per token, in this worker process. The activity inside the child fails on its first call only, so
+// a parent policy that retries the child must start a second child instance to reach the result.
+$childExecutions = [];
+
+$runtime->registerActivity(
+    'IntegrationFailFirst',
+    static function (ActivityContext $context, array $input) use (&$childExecutions): int {
+        $token = (string) $input['token'];
+        $childExecutions[$token] = ($childExecutions[$token] ?? 0) + 1;
+        if ($childExecutions[$token] === 1) {
+            throw new \RuntimeException('first execution of ' . $token);
+        }
+
+        return $childExecutions[$token];
+    },
+);
+
+$runtime->registerWorkflow(
+    'IntegrationFlakyChild',
+    static fn(WorkflowContext $context, array $input): \Generator => yield $context->callActivity(
+        'IntegrationFailFirst',
+        $input,
+    ),
+);
+
+$runtime->registerWorkflow(
+    'IntegrationChildRetry',
+    static function (WorkflowContext $context, array $input): \Generator {
+        $policy = new RetryPolicy(3, firstRetryInterval: 1);
+
+        return ['result' => yield $context->callChildWorkflow('IntegrationFlakyChild', $input, retryPolicy: $policy)];
+    },
+);
+
 $runtime->registerActivity(
     'IntegrationTaskExecutionId',
     static fn(ActivityContext $context, mixed $input): string => $context->getTaskExecutionId(),

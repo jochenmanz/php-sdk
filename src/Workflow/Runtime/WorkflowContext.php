@@ -115,15 +115,25 @@ class WorkflowContext
     /**
      * Call a child workflow and wait for its result.
      *
-     * The child instance ID is generated deterministically when omitted.
+     * The child instance ID is generated deterministically when omitted. A failed child throws
+     * TaskFailedException into the orchestrator.
+     *
+     * With a retry policy, a failed child is retried as a new child instance on a durable timer
+     * until an attempt succeeds or the policy gives up, and the task then fails with the last
+     * attempt's TaskFailedException. Without an explicit instance ID every attempt gets its own
+     * generated ID. An explicit instance ID is reused by every attempt. Attempts 2 and later link
+     * back to the first attempt's instance ID. Only a yielded task advances.
+     *
+     * @param ?RetryPolicy $retryPolicy Optional retry policy
      */
     public function callChildWorkflow(
         string $name,
         mixed $input = null,
         ?string $instanceId = null,
         ?string $version = null,
+        ?RetryPolicy $retryPolicy = null,
     ): Task {
-        return $this->executor->scheduleChildWorkflow($name, $input, $instanceId, $version);
+        return $this->executor->scheduleChildWorkflow($name, $input, $instanceId, $version, $retryPolicy);
     }
 
     /**

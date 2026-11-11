@@ -87,7 +87,7 @@ class LaravelObjectFactoryTest extends TestCase
     public function testActorRuntimeBuildsActorAndStateThroughTheContainer(): void
     {
         $app = $this->registerActors();
-        $http = new MockHandler([new Response(201)]);
+        $http = new MockHandler([new Response(204)]);
         $app->instance(
             ActorHandler::class,
             new ActorHandler(

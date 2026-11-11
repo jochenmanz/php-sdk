@@ -136,7 +136,7 @@ class ActorTest extends DaprTests
                 ];
             }
         }
-        $stack = $this->getHttpClientStack([new Response(201)]);
+        $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewActorHandler($stack->client);
         $this->setOverride(ActorHandler::class, $handler);
 

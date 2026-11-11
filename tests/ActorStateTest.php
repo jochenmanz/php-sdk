@@ -16,6 +16,196 @@ require_once __DIR__ . '/DaprTests.php';
 
 class ActorStateTest extends DaprTests
 {
+    public function testActorTurnCommitsAllStatesInOneTransaction(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $firstCache = $this->recordingCache('first');
+        $secondCache = $this->recordingCache('second');
+        $first = $this->getStartedState('actor', 'id', $handler, $firstCache);
+        $second = $this->getSecondState($handler, $secondCache);
+        $first->state = 'one';
+        $second->other = 'two';
+
+        // The runtime hands over its states keyed by constructor parameter name.
+        $this->resolve(\Dapr\Actors\ActorStateManager::class)->commit(['first' => $first, 'second' => $second]);
+
+        $this->assertCount(1, $stack->history);
+        $this->assertRequestUri('/v1.0/actors/actor/id/state', $stack->history[0]['request']);
+        $this->assertRequestBody($this->upserts(['state' => 'one', 'other' => 'two']), $stack->history[0]['request']);
+        $this->assertSame(1, $firstCache->flushes);
+        $this->assertSame(1, $secondCache->flushes);
+    }
+
+    public function testBatchKeepsDeletesAndUpsertsOfAllStatesInOrder(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $first = $this->getStartedState('actor', 'id', $handler);
+        $second = $this->getSecondState($handler, $this->recordingCache('second'));
+        unset($first->state);
+        $second->other = 'two';
+
+        $this->resolve(\Dapr\Actors\ActorStateManager::class)->commit([$first, $second]);
+
+        $this->assertRequestBody(
+            json_encode([
+                ['operation' => 'delete', 'request' => ['key' => 'state']],
+                ['operation' => 'upsert', 'request' => ['key' => 'other', 'value' => 'two']],
+            ]),
+            $stack->history[0]['request'],
+        );
+    }
+
+    public function testRejectedTransactionAcknowledgesNothingAndCanBeRetried(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(500, body: '{"errorCode":"ERR_STATE_SAVE","message":"failed"}'),
+            new Response(204),
+        ]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $firstCache = $this->recordingCache('first');
+        $secondCache = $this->recordingCache('second');
+        $first = $this->getStartedState('actor', 'id', $handler, $firstCache);
+        $second = $this->getSecondState($handler, $secondCache);
+        $first->state = 'one';
+        $second->other = 'two';
+        $manager = $this->resolve(\Dapr\Actors\ActorStateManager::class);
+
+        try {
+            $manager->commit([$first, $second]);
+            $this->fail('A rejected transaction must fail the commit');
+        } catch (\Dapr\exceptions\SaveStateFailure) {
+            $this->assertCount(1, $stack->history);
+        }
+
+        $this->assertSame([0, 0], [$firstCache->flushes, $secondCache->flushes]);
+        $this->assertSame([0, 0], [$firstCache->resets, $secondCache->resets]);
+        $this->assertSame('one', $firstCache->getKey('state'));
+        $this->assertSame('two', $secondCache->getKey('other'));
+
+        $manager->commit([$first, $second]);
+
+        $this->assertCount(2, $stack->history);
+        $this->assertRequestBody($this->upserts(['state' => 'one', 'other' => 'two']), $stack->history[1]['request']);
+        $this->assertSame([1, 1], [$firstCache->flushes, $secondCache->flushes]);
+    }
+
+    public function testUnacknowledgedStatusKeepsPendingOperations(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200), new Response(204)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $cache = $this->recordingCache('first');
+        $state = $this->getStartedState('actor', 'id', $handler, $cache);
+        $state->state = 'one';
+        $manager = $this->resolve(\Dapr\Actors\ActorStateManager::class);
+
+        try {
+            $manager->commit([$state]);
+            $this->fail('A sidecar status other than 204 must fail the commit');
+        } catch (\Dapr\exceptions\SaveStateFailure) {
+            $this->assertSame(0, $cache->flushes);
+        }
+
+        $manager->commit([$state]);
+
+        $this->assertCount(2, $stack->history);
+        $this->assertRequestBody($this->upserts(['state' => 'one']), $stack->history[1]['request']);
+    }
+
+    public function testConflictingPendingKeysAreRejectedBeforeAnyRequest(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $firstCache = $this->recordingCache('first');
+        $secondCache = $this->recordingCache('second');
+        $first = $this->getStartedState('actor', 'id', $handler, $firstCache);
+        $second = $this->getStartedState('actor', 'id', $handler, $secondCache);
+        $first->state = 'same';
+        $second->state = 'same';
+
+        try {
+            $this->resolve(\Dapr\Actors\ActorStateManager::class)->commit([$first, $second]);
+            $this->fail('A key pending in two states must be rejected');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertStringContainsString("'state'", $exception->getMessage());
+        }
+
+        $this->assertCount(0, $stack->history);
+        $this->assertSame([0, 0], [$firstCache->flushes, $secondCache->flushes]);
+
+        $first->saveState();
+
+        $this->assertCount(1, $stack->history);
+        $this->assertRequestBody($this->upserts(['state' => 'same']), $stack->history[0]['request']);
+    }
+
+    public function testStatesOfDifferentActorsAreRejectedBeforeAnyRequest(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $first = $this->getStartedState('actor', 'id', $handler);
+        $other = $this->getSecondState(
+            $handler,
+            $this->recordingCache('second'),
+            new ActorReference('other-id', 'actor'),
+        );
+        $first->state = 'one';
+        $other->other = 'two';
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('same actor');
+        try {
+            $this->resolve(\Dapr\Actors\ActorStateManager::class)->commit([$first, $other]);
+        } finally {
+            $this->assertCount(0, $stack->history);
+        }
+    }
+
+    public function testCacheFlushFailureAfterCommitNeverResendsOperations(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $failingCache = $this->recordingCache('first');
+        $failingCache->failFlushes = 1;
+        $healthyCache = $this->recordingCache('second');
+        $first = $this->getStartedState('actor', 'id', $handler, $failingCache);
+        $second = $this->getSecondState($handler, $healthyCache);
+        $first->state = 'one';
+        $second->other = 'two';
+        $manager = $this->resolve(\Dapr\Actors\ActorStateManager::class);
+
+        $manager->commit([$first, $second]);
+
+        // The cache that missed the commit is emptied in memory and flushed empty, so it cannot serve stale values.
+        $this->assertSame(1, $failingCache->resets);
+        $this->assertSame(2, $failingCache->flushes);
+        $this->assertFalse($failingCache->hasKey('state'));
+        // A same-actor participant whose own flush worked keeps its cache.
+        $this->assertSame(0, $healthyCache->resets);
+        $this->assertSame('two', $healthyCache->getKey('other'));
+
+        $manager->commit([$first, $second]);
+
+        $this->assertCount(1, $stack->history);
+    }
+
+    public function testCacheInvalidationFailureDoesNotFailTheCommittedTurn(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $cache = $this->recordingCache('first');
+        $cache->failFlushes = 2;
+        $state = $this->getStartedState('actor', 'id', $handler, $cache);
+        $state->state = 'one';
+        $manager = $this->resolve(\Dapr\Actors\ActorStateManager::class);
+
+        $manager->commit([$state]);
+        $manager->commit([$state]);
+
+        $this->assertCount(1, $stack->history);
+    }
+
     public function testSaveEmptyTransaction(): void
     {
         $stack = $this->getHttpClientStack([]);
@@ -25,29 +215,53 @@ class ActorStateTest extends DaprTests
         $this->assertTrue(true);
     }
 
-
-
-    private function getStartedState(string $type, string $id, ActorHandler $handler): ActorState
-    {
+    private function getStartedState(
+        string $type,
+        string $id,
+        ActorHandler $handler,
+        ?CacheInterface $cache = null,
+    ): ActorState {
         $state = $this->getState($handler);
-        $state->init(
-            new ActorReference($id, $type),
-            new MemoryCache(new ActorReference($type, $id), 'test'),
-        );
+        $state->init(new ActorReference($id, $type), $cache ?? new MemoryCache(new ActorReference($type, $id), 'test'));
 
         return $state;
     }
 
+    /** A second state class of the same actor, so its key does not collide with the first state's `state`. */
+    private function getSecondState(
+        ActorHandler $handler,
+        CacheInterface $cache,
+        ActorReference $reference = new ActorReference('id', 'actor'),
+    ): ActorState {
+        $state = new class($handler, $this->resolve(\Psr\Log\LoggerInterface::class)) extends ActorState {
+            public string $other = '';
+        };
+        $state->init($reference, $cache);
+
+        return $state;
+    }
+
+    private function recordingCache(string $stateName): RecordingActorCache
+    {
+        return new RecordingActorCache(new ActorReference('id', 'actor'), $stateName);
+    }
+
+    /** @param array<string, string> $values */
+    private function upserts(array $values): string
+    {
+        $operations = [];
+        foreach ($values as $key => $value) {
+            $operations[] = ['operation' => 'upsert', 'request' => ['key' => $key, 'value' => $value]];
+        }
+
+        return json_encode($operations);
+    }
+
     private function getState(ActorHandler $handler): ActorState
     {
-        return new class(
-            $handler,
-            $this->resolve(\Psr\Log\LoggerInterface::class),
-        ) extends ActorState {
-            public function __construct(
-                ActorHandler $actorHandler,
-                \Psr\Log\LoggerInterface $logger,
-            ) {
+        return new class($handler, $this->resolve(\Psr\Log\LoggerInterface::class)) extends ActorState {
+            public function __construct(ActorHandler $actorHandler, \Psr\Log\LoggerInterface $logger)
+            {
                 parent::__construct($actorHandler, $logger);
             }
 
@@ -201,9 +415,10 @@ class ActorStateTest extends DaprTests
 
     public function testIsSet(): void
     {
-        $stack = $this->getHttpClientStack(
-            [new Response(KeyResponse::SUCCESS, body: '"test"'), new Response(KeyResponse::SUCCESS, body: 'null')]
-        );
+        $stack = $this->getHttpClientStack([
+            new Response(KeyResponse::SUCCESS, body: '"test"'),
+            new Response(KeyResponse::SUCCESS, body: 'null'),
+        ]);
         $handler = $this->getNewActorHandler($stack->client);
         $id = uniqid();
         $state = $this->getStartedState('type', $id, $handler);
@@ -220,5 +435,30 @@ class ActorStateTest extends DaprTests
         $request = $this->getLastRequest($stack);
         $this->assertRequestMethod('GET', $request);
         $this->assertRequestUri("/v1.0/actors/type/$id/state/state", $request);
+    }
+}
+
+class RecordingActorCache extends MemoryCache
+{
+    public int $flushes = 0;
+    public int $resets = 0;
+    /** Number of upcoming flushes that throw. */
+    public int $failFlushes = 0;
+
+    #[\Override]
+    public function flushCache(): void
+    {
+        $this->flushes++;
+        if ($this->failFlushes > 0) {
+            $this->failFlushes--;
+            throw new RuntimeException('cache failure');
+        }
+    }
+
+    #[\Override]
+    public function reset(): void
+    {
+        $this->resets++;
+        parent::reset();
     }
 }

@@ -36,7 +36,7 @@ class ActorRuntimeWithoutContainerTest extends DaprTests
 {
     public function testActorTurnCommitsStateThroughDefaultFactory(): void
     {
-        $stack = $this->getHttpClientStack([new Response(201)]);
+        $stack = $this->getHttpClientStack([new Response(204)]);
         $runtime = $this->createRuntime($this->getNewActorHandler($stack->client));
         $reference = new ActorReference('plain-1', 'TestActor');
 

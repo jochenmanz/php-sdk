@@ -81,7 +81,7 @@ class PublishTest extends DaprTests
         $this->assertRequestQueryString('', $request);
         $this->assertRequestHasHeaders(['Content-Type' => 'application/cloudevents+json'], $request);
         $this->assertRequestBody(
-            '{"id":"id","source":"source","specversion":"1.0","type":"type","datacontenttype":"application\/json","subject":"subject","time":"2020-12-12T20:47:00+00:00Z","data":{"my":"event"}}',
+            '{"id":"id","source":"source","specversion":"1.0","type":"type","datacontenttype":"application\/json","subject":"subject","time":"2020-12-12T20:47:00Z","data":{"my":"event"}}',
             $request
         );
     }

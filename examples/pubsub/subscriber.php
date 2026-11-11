@@ -1,24 +1,25 @@
 <?php
 
+declare(strict_types=1);
+
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-$app = \Dapr\Examples\App::create(
-    configure: fn(\DI\ContainerBuilder $builder) => $builder->addDefinitions([
-        'dapr.subscriptions' => [
-            new \Dapr\PubSub\Subscription(
-                pubsubname: 'orderpubsub',
-                topic: 'orders',
-                route: '/orders',
-            )
-        ]
-    ])
-);
+use Dapr\AppCallback\DaprAppBuilder;
+use Dapr\AppCallback\DeliveryStatus;
+use Dapr\AppCallback\SapiEmitter;
+use Dapr\AppCallback\TopicEvent;
+use Dapr\PubSub\Subscription;
+use GuzzleHttp\Psr7\ServerRequest;
 
-$app->post('/orders', function (\Psr\Http\Message\RequestInterface $request) {
-    $data = json_decode($request->getBody()->getContents(), true);
-    error_log("Subscriber received: " . json_encode($data));
-    return ['success' => true];
-});
+$handler = new DaprAppBuilder()
+    ->topic(
+        new Subscription(pubsubname: 'orderpubsub', topic: 'orders', route: '/orders'),
+        static function (TopicEvent $event): DeliveryStatus {
+            error_log('Subscriber received: ' . json_encode($event->event->data));
 
-$app->setEmitter(new \Dapr\Examples\SapiEmitter());
-$app->start();
+            return DeliveryStatus::SUCCESS;
+        },
+    )
+    ->build();
+
+new SapiEmitter()->emit($handler->handle(ServerRequest::fromGlobals()));

@@ -26,23 +26,14 @@ use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\ReentrancyTokenContext;
-use Dapr\Examples\App;
 use Dapr\Middleware\Defaults\Response\ApplicationJson;
 use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
-use Dapr\PubSub\Subscriptions;
-use Dapr\Routes\ActorRouteHandler;
-use Dapr\Routes\ConfigRouteHandler;
-use Dapr\Routes\HealthRouteHandler;
-use Dapr\Routes\SubscriptionRouteHandler;
 use Dapr\State\IManageState;
 use Dapr\State\StateManager;
-use FastRoute\DataGenerator\GroupCountBased;
-use FastRoute\RouteCollector;
-use FastRoute\RouteParser\Std;
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\HttpFactory;
 use Monolog\Handler\ErrorLogHandler;
@@ -128,17 +119,8 @@ return [
     ActorRuntime::class => autowire(),
     ActorProxy::class => autowire(),
     ApplicationJson::class => autowire(),
-    ActorRouteHandler::class => autowire(),
-    ConfigRouteHandler::class => autowire(),
-    HealthRouteHandler::class => autowire(),
-    SubscriptionRouteHandler::class => autowire(),
-    App::class => autowire()->method('registerDefaultRoutes'),
     IManageState::class => autowire(StateManager::class),
     HttpFactory::class => autowire(),
-    RouteCollector::class => autowire()
-        ->constructorParameter('routeParser', create(Std::class))
-        ->constructorParameter('dataGenerator', create(GroupCountBased::class)),
-    Subscriptions::class => fn(PubSubConfiguration $config): Subscriptions => new Subscriptions($config->subscriptions),
     ReentrancyTokenContext::class => autowire(),
     TokenAuth::class => autowire(),
     ActorToken::class => autowire(),

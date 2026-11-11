@@ -33,11 +33,6 @@ use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
-use Dapr\PubSub\Subscriptions;
-use Dapr\Routes\ActorRouteHandler;
-use Dapr\Routes\ConfigRouteHandler;
-use Dapr\Routes\HealthRouteHandler;
-use Dapr\Routes\SubscriptionRouteHandler;
 use Dapr\State\IManageState;
 use Dapr\State\StateManager;
 use GuzzleHttp\Client;
@@ -73,12 +68,6 @@ return static function (ContainerConfigurator $configurator): void {
 
     // Facade
     $services->set(DaprClient::class);
-
-    // Routes
-    $services->set(ActorRouteHandler::class);
-    $services->set(ConfigRouteHandler::class);
-    $services->set(HealthRouteHandler::class);
-    $services->set(SubscriptionRouteHandler::class);
 
     // Actors
     $services
@@ -116,8 +105,6 @@ return static function (ContainerConfigurator $configurator): void {
 
     // Pub/Sub
     $services->set(PubSubConfiguration::class)->arg('$default', 'pubsub')->arg('$subscriptions', []);
-
-    $services->set(Subscriptions::class);
 
     // State
     $services->alias(IManageState::class, StateManager::class);

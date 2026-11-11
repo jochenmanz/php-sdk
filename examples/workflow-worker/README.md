@@ -198,11 +198,8 @@ For applications that only use HTTP workflow APIs (start, status, terminate, etc
 
 ```php
 <?php
-$app = \Dapr\App::create();
-$app->get('/start-workflow', function (\Dapr\Client\DaprClient $client) {
-    return $client->startWorkflow('MyWorkflow', ['data' => 'value']);
-});
-$app->start();
+// $client is a \Dapr\Client\DaprClient; call this from your own HTTP route or CLI command
+$instanceId = $client->workflow->startWorkflow('MyWorkflow', ['data' => 'value']);
 ```
 
 Use this when:
@@ -234,22 +231,17 @@ For applications that handle both HTTP requests and workflow execution:
 
 ```php
 <?php
-// Bootstrap both HTTP app and workflow runtime
-$app = \Dapr\App::create();
+// Bootstrap both the HTTP callback handler and the workflow runtime
+$handler = (new \Dapr\AppCallback\DaprAppBuilder())->fallback($myRoutes)->build();
 $runtime = new \Dapr\Workflow\Runtime\WorkflowRuntime();
-
-// Register HTTP routes
-$app->get('/start', function () use ($runtime) {
-    return ['status' => 'started'];
-});
 
 // Register workflows
 $runtime->registerWorkflow('MyWorkflow', function (WorkflowContext $ctx, mixed $input) {
     yield $ctx->callActivity('DoSomething', $input);
 });
 
-// Run both (implementation depends on hosting environment)
-$app->start();
+// Serve HTTP with $handler and run $runtime in the same process
+// (implementation depends on hosting environment)
 ```
 
 Use this when:

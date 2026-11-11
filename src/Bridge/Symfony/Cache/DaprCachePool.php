@@ -10,6 +10,7 @@ use Psr\Cache\CacheItemPoolInterface;
 
 // @mago-expect lint:too-many-methods — PSR-6 CacheItemPoolInterface requires 11 public methods by spec
 // @mago-expect lint:cyclomatic-complexity — Validate decoded state payloads before hydrating cache items
+// @mago-expect lint:kan-defect — PSR-6 operations include validation of untrusted versioned state.
 class DaprCachePool implements CacheItemPoolInterface
 {
     private const string KEY_PATTERN = '/^[A-Za-z0-9_.-]+$/';
@@ -21,8 +22,10 @@ class DaprCachePool implements CacheItemPoolInterface
         private StateHandler $state,
         private string $storeName = 'statestore',
         private string $prefix = 'cache:',
+        private ?string $serializationKey = null,
     ) {}
 
+    // @mago-expect lint:halstead — Authenticate and validate the wire envelope before restoring values.
     public function getItem(string $key): CacheItemInterface
     {
         $this->assertValidKey($key);
@@ -35,20 +38,61 @@ class DaprCachePool implements CacheItemPoolInterface
             return new DaprCacheItem($key);
         }
 
-        $encoded = json_encode($payload);
-        if ($encoded === false) {
+        // @mago-expect analysis:mixed-assignment — Validate the state boundary immediately below.
+        $data = $payload;
+        if (
+            !is_array($data)
+            || array_key_exists('expiration', $data) && $data['expiration'] !== null && !is_int($data['expiration'])
+        ) {
             return new DaprCacheItem($key);
         }
 
-        // @mago-expect analysis:mixed-assignment — JSON decoding returns mixed until its shape is checked.
-        $data = json_decode($encoded, true);
-        if (
-            !is_array($data)
-            || (array_key_exists('expiration', $data)
-                && $data['expiration'] !== null
-                && !is_int($data['expiration']))
-        ) {
-            return new DaprCacheItem($key);
+        if (array_key_exists('codec', $data)) {
+            if ($data['codec'] !== 1 || !is_string($data['value'] ?? null)) {
+                return new DaprCacheItem($key);
+            }
+            $serialized = base64_decode($data['value'], true);
+            if ($serialized === false) {
+                return new DaprCacheItem($key);
+            }
+            $authenticated = $this->serializationKey !== null;
+            if (!$authenticated && preg_match('/[OC]:\d+:"/', $serialized) === 1) {
+                return new DaprCacheItem($key);
+            }
+            if (
+                $authenticated
+                && (
+                    !is_string($data['signature'] ?? null)
+                    || !hash_equals(
+                        $this->signature(
+                            $key,
+                            $serialized,
+                            is_int($data['expiration'] ?? null) ? $data['expiration'] : null,
+                        ),
+                        $data['signature'],
+                    )
+                )
+            ) {
+                return new DaprCacheItem($key);
+            }
+            try {
+                // Warnings (including trailing bytes) are corrupt entries, not application errors.
+                set_error_handler(static function (): never {
+                    throw new \UnexpectedValueException('Invalid cache serialization');
+                });
+                try {
+                    // @mago-expect analysis:mixed-assignment — Serialized cache values are intentionally mixed.
+                    $value = unserialize($serialized, ['allowed_classes' => $authenticated]);
+                    if ($this->hasIncompleteValue($value)) {
+                        return new DaprCacheItem($key);
+                    }
+                    $data['value'] = $value;
+                } finally {
+                    restore_error_handler();
+                }
+            } catch (\Throwable) {
+                return new DaprCacheItem($key);
+            }
         }
 
         return DaprCacheItem::fromPayload($key, [
@@ -107,6 +151,17 @@ class DaprCachePool implements CacheItemPoolInterface
         }
 
         $payload = $item->toPayload();
+        try {
+            $serialized = serialize($payload['value']);
+            if ($this->serializationKey === null && preg_match('/[OC]:\d+:"/', $serialized) === 1) {
+                return false;
+            }
+        } catch (\Throwable) {
+            return false;
+        }
+        $payload['value'] = base64_encode($serialized);
+        $payload['codec'] = 1;
+        $payload['signature'] = $this->signature($item->getKey(), $serialized, $payload['expiration']);
         $metadata = $this->resolveTtlMetadata($item);
 
         $this->state->saveState(
@@ -153,6 +208,32 @@ class DaprCachePool implements CacheItemPoolInterface
         $diff = $expiration->getTimestamp() - $now->getTimestamp();
 
         return $diff > 0 ? ['ttlInSeconds' => (string) $diff] : ['ttlInSeconds' => '0'];
+    }
+
+    private function signature(string $key, string $serialized, ?int $expiration): string
+    {
+        return hash_hmac(
+            'sha256',
+            serialize([$this->storeName, $this->prefix, $key, $expiration, $serialized]),
+            $this->serializationKey ?? '',
+        );
+    }
+
+    private function hasIncompleteValue(mixed $value, int $depth = 0): bool
+    {
+        if ($depth > 128 || $value instanceof \__PHP_Incomplete_Class) {
+            return true;
+        }
+        if (is_array($value) || is_object($value)) {
+            // @mago-expect analysis:invalid-type-cast — Inspect private properties too, without invoking user methods.
+            // @mago-expect analysis:mixed-assignment — Recursively inspect arbitrary serialized values.
+            foreach ((array) $value as $child) {
+                if ($this->hasIncompleteValue($child, $depth + 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private function assertValidKey(string $key): void

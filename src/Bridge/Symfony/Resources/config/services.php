@@ -6,10 +6,17 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
+use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\Actors\ObjectFactory;
+use Dapr\AppCallback\AppCallbacks;
+use Dapr\AppCallback\DaprAppHandler;
+use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
+use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
+use Dapr\Bridge\Symfony\Controller\DaprCallbackController;
+use Dapr\Bridge\Symfony\Routing\DaprRouteLoader;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
@@ -105,6 +112,24 @@ return static function (ContainerConfigurator $configurator): void {
 
     // Pub/Sub
     $services->set(PubSubConfiguration::class)->arg('$default', 'pubsub')->arg('$subscriptions', []);
+
+    // App callbacks. DaprExtension fills AppCallbacks with the configured topics, bindings and jobs, and gives the
+    // resolver a locator of their handler services.
+    $services->set(AppCallbacks::class);
+    $services->set(Psr11HandlerResolver::class)->arg('$container', []);
+    $services->set(HealthCheck::class);
+    $services
+        ->set(DaprAppHandler::class)
+        ->arg('$responseFactory', service(HttpFactory::class))
+        ->arg('$streamFactory', service(HttpFactory::class))
+        ->arg('$handlerResolver', service(Psr11HandlerResolver::class))
+        ->arg('$fallback', null)
+        ->arg('$reentrancyTokenContext', service(ReentrancyTokenContext::class));
+
+    // Routing: `$routes->import('.', 'dapr')` in the application's route configuration
+    $services->set(HttpFoundationPsr7Converter::class);
+    $services->set(DaprCallbackController::class)->public()->tag('controller.service_arguments');
+    $services->set(DaprRouteLoader::class)->tag('routing.loader');
 
     // State
     $services->alias(IManageState::class, StateManager::class);

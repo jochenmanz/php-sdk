@@ -37,16 +37,19 @@
     "psr/cache": "Required for the Symfony cache pool (Dapr\\Bridge\\Symfony\\Cache)",
     "symfony/config": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
     "symfony/dependency-injection": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
+    "symfony/framework-bundle": "Loads the Dapr route loader and controller in a Symfony app (Dapr\\Bridge\\Symfony\\Routing)",
+    "symfony/http-foundation": "Required to host the app callbacks in Symfony or Laravel (Dapr\\Bridge\\HttpFoundation)",
     "symfony/http-kernel": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
     "symfony/lock": "Use Dapr distributed lock as a Symfony Lock store",
-    "symfony/messenger": "Use Dapr Pub/Sub as a Symfony Messenger transport"
+    "symfony/messenger": "Use Dapr Pub/Sub as a Symfony Messenger transport",
+    "symfony/routing": "Required to import the Dapr routes into a Symfony app (Dapr\\Bridge\\Symfony\\Routing)"
   },
   "require-dev": {
     "carthage-software/mago": "^1.44",
     "google/protobuf": "^5.35",
     "grpc/grpc": "^1.82",
     "illuminate/container": "^13.0",
-    "infection/infection": "^0.29",
+    "infection/infection": "^0.35",
     "jetbrains/phpstorm-attributes": "1.2",
     "monolog/monolog": "^3.9",
     "php-di/php-di": "^7.1",
@@ -56,9 +59,12 @@
     "rector/rector": "^2.5",
     "symfony/config": "^8.1",
     "symfony/dependency-injection": "^8.1",
+    "symfony/framework-bundle": "^8.1",
+    "symfony/http-foundation": "^8.1",
     "symfony/http-kernel": "^8.1",
     "symfony/lock": "^8.1",
-    "symfony/messenger": "^8.1"
+    "symfony/messenger": "^8.1",
+    "symfony/routing": "^8.1"
   },
   "autoload": {
     "psr-4": {
@@ -82,7 +88,7 @@
     "lint": "mago lint",
     "format": "mago fmt",
     "analyze": "mago analyze",
-    "mutate": "infection --show-mutations --no-progress"
+    "mutate": "infection --show-mutations --no-progress --with-uncovered"
   },
   "config": {
     "allow-plugins": {

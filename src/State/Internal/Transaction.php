@@ -9,6 +9,14 @@ use Dapr\Helpers\JsonHelper;
 class Transaction
 {
     private bool $is_closed = false;
+
+    /**
+     * @var array<string, array{
+     *     order: int,
+     *     operation: non-empty-string,
+     *     request: array{key: string, value?: mixed}
+     * }>
+     */
     private array $transaction = [];
     private int $counter = 0;
 
@@ -22,6 +30,12 @@ class Transaction
         return $this->is_closed;
     }
 
+    /**
+     * @return list<array{
+     *     operation: non-empty-string,
+     *     request: array{key: string, value?: mixed}
+     * }>
+     */
     public function getTransaction(): array
     {
         // @infection-ignore-all — array operations verified via HTTP body assertions
@@ -30,7 +44,7 @@ class Transaction
 
         return array_map(static function (array $a): array {
             unset($a['order']);
-            if (isset($a['request']['value'])) {
+            if (($a['request']['value'] ?? null) !== null) {
                 $a['request']['value'] = JsonHelper::decode(JsonHelper::encode($a['request']['value']));
             }
 

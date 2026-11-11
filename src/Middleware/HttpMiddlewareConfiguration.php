@@ -12,8 +12,8 @@ use InvalidArgumentException;
 class HttpMiddlewareConfiguration
 {
     /**
-     * @param IRequestMiddleware[] $requestMiddleware
-     * @param IResponseMiddleware[] $responseMiddleware
+     * @param array<array-key, mixed> $requestMiddleware
+     * @param array<array-key, mixed> $responseMiddleware
      *
      * @throws InvalidArgumentException If validation fails
      */
@@ -26,6 +26,7 @@ class HttpMiddlewareConfiguration
 
     private function validate(): void
     {
+        // @mago-expect analysis:mixed-assignment — Iteration intentionally accepts untrusted elements before interface validation.
         foreach ($this->requestMiddleware as $index => $middleware) {
             if (!$middleware instanceof IRequestMiddleware) {
                 throw new InvalidArgumentException(
@@ -35,6 +36,7 @@ class HttpMiddlewareConfiguration
             }
         }
 
+        // @mago-expect analysis:mixed-assignment — Iteration intentionally accepts untrusted elements before interface validation.
         foreach ($this->responseMiddleware as $index => $middleware) {
             if (!$middleware instanceof IResponseMiddleware) {
                 throw new InvalidArgumentException(

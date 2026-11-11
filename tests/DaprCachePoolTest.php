@@ -46,6 +46,30 @@ class DaprCachePoolTest extends TestCase
         $this->assertSame('stored-value', $item->get());
     }
 
+    public function testGetItemTreatsStringExpirationAsMiss(): void
+    {
+        $this->state->expects($this->once())
+            ->method('getState')
+            ->willReturn(['value' => 'stale', 'expiration' => '1']);
+
+        $item = $this->pool->getItem('my-key');
+
+        $this->assertFalse($item->isHit());
+        $this->assertNull($item->get());
+    }
+
+    public function testGetItemTreatsMalformedExpirationAsMiss(): void
+    {
+        $this->state->expects($this->once())
+            ->method('getState')
+            ->willReturn(['value' => 'stale', 'expiration' => 'not-a-timestamp']);
+
+        $item = $this->pool->getItem('my-key');
+
+        $this->assertFalse($item->isHit());
+        $this->assertNull($item->get());
+    }
+
     public function testSaveStoresValue(): void
     {
         $this->state->expects($this->once())

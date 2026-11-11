@@ -9,6 +9,7 @@ use Psr\Cache\CacheItemInterface;
 use Psr\Cache\CacheItemPoolInterface;
 
 // @mago-expect lint:too-many-methods — PSR-6 CacheItemPoolInterface requires 11 public methods by spec
+// @mago-expect lint:cyclomatic-complexity — Validate decoded state payloads before hydrating cache items
 class DaprCachePool implements CacheItemPoolInterface
 {
     private const string KEY_PATTERN = '/^[A-Za-z0-9_.-]+$/';
@@ -26,15 +27,34 @@ class DaprCachePool implements CacheItemPoolInterface
     {
         $this->assertValidKey($key);
 
+        // StateHandler returns mixed because state stores can deserialize arbitrary values.
+        // @mago-expect analysis:mixed-assignment — Narrow the deserialized state payload below.
         $payload = $this->state->getState(storeName: $this->storeName, key: $this->prefix . $key);
 
         if ($payload === null) {
             return new DaprCacheItem($key);
         }
 
-        $data = json_decode(json_encode($payload), true);
+        $encoded = json_encode($payload);
+        if ($encoded === false) {
+            return new DaprCacheItem($key);
+        }
 
-        return DaprCacheItem::fromPayload($key, $data ?? []);
+        // @mago-expect analysis:mixed-assignment — JSON decoding returns mixed until its shape is checked.
+        $data = json_decode($encoded, true);
+        if (
+            !is_array($data)
+            || (array_key_exists('expiration', $data)
+                && $data['expiration'] !== null
+                && !is_int($data['expiration']))
+        ) {
+            return new DaprCacheItem($key);
+        }
+
+        return DaprCacheItem::fromPayload($key, [
+            'value' => $data['value'] ?? null,
+            'expiration' => is_int($data['expiration'] ?? null) ? $data['expiration'] : null,
+        ]);
     }
 
     public function getItems(array $keys = []): iterable

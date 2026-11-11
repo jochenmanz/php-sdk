@@ -1,6 +1,6 @@
 # 001 App callback handler
 
-Status: agreed design, ready for tickets. Open questions at the end do not block ticket 01.
+Status: agreed design, ready for tickets. The open questions are decided; see "Decisions (2026-11-11)" at the end.
 Base: `dapr/php-sdk@347fff3` on `feat/php-version-bump`, 2026-11-11.
 
 ## Problem
@@ -404,13 +404,13 @@ including error responses. An exception in request middleware is mapped by the s
 - **Own HttpFoundation converter.** Dapr callbacks are small JSON requests with no files or cookies.
   `symfony/psr-http-message-bridge` would be a third optional dependency for both bridges.
 
-## Open questions (coordinator decision)
+## Decisions (2026-11-11)
 
-1. Default actor `type` in the bridges when it is omitted: the class short name (chosen), or make `type` required?
-2. Default subscription route `/dapr/pubsub/{pubsub}/{topic}` (chosen), or require an explicit route as today?
-3. Should the next work item cover a workflow-worker host for Symfony and Laravel (console command)? It is excluded
-   here.
-4. Should the Upgrading section name a target version (for example 2.0)? The spec only requires the section.
+1. In the bridges, the actor `type` defaults to the class short name when it is omitted.
+2. The default subscription route is `/dapr/pubsub/{pubsub}/{topic}` when none is given.
+3. A workflow-worker host for Symfony and Laravel (console command) is a later, separate work item. It stays out of
+   scope here.
+4. The Upgrading section names no target version.
 
 ## Sources
 

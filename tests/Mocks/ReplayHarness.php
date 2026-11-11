@@ -60,6 +60,7 @@ final class ReplayHarness
         private readonly mixed $input = null,
         private readonly string $instanceId = 'replay-1',
         string $startTime = '2026-01-01T00:00:00+00:00',
+        private readonly string $executionId = 'execution-1',
     ) {
         $this->orchestrator = $orchestrator;
         $this->startTime = new \DateTimeImmutable($startTime);
@@ -240,7 +241,7 @@ final class ReplayHarness
         $observed = new \ArrayObject();
         $orchestrator = $this->orchestrator;
 
-        $result = new OrchestrationExecutor($this->instanceId)->execute(
+        $result = new OrchestrationExecutor($this->instanceId, $this->executionId)->execute(
             static fn(WorkflowContext $ctx, mixed $input): mixed => $orchestrator($ctx, $input, $observed),
             $this->input,
             $pastEvents,
@@ -264,6 +265,7 @@ final class ReplayHarness
                 'taskId' => $action['taskId'],
                 'name' => $action['name'],
                 'input' => $action['input'],
+                'taskExecutionId' => $action['taskExecutionId'] ?? '',
             ],
             'createChildWorkflow' => [
                 'type' => 'childWorkflowInstanceCreated',

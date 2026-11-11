@@ -289,7 +289,7 @@ class TaskHubGrpcWorker
             }
 
             $orchestrator = $registry->getOrchestrator($orchestratorName);
-            $executor = new OrchestrationExecutor($instanceId);
+            $executor = new OrchestrationExecutor($instanceId, $executionId);
             $input = $this->extractInput($pastEvents, $newEvents);
             try {
                 $result = $executor->execute($orchestrator, $input, $pastEvents, $newEvents);
@@ -336,6 +336,7 @@ class TaskHubGrpcWorker
                 instanceId: $instanceId,
                 taskId: $taskId,
                 input: $input,
+                taskExecutionId: $activityRequest?->getTaskExecutionId() ?? '',
             );
 
             $result = $activity($context, $input);
@@ -378,7 +379,8 @@ class TaskHubGrpcWorker
                     'scheduleTask' => $protoAction->setScheduleTask(
                         new Proto\ScheduleTaskAction()
                             ->setName($action['name'])
-                            ->setInput($this->encodeJsonValue($action['input'])),
+                            ->setInput($this->encodeJsonValue($action['input']))
+                            ->setTaskExecutionId((string) $action['taskExecutionId']),
                     ),
                     'createChildWorkflow' => $protoAction->setCreateChildWorkflow(
                         new Proto\CreateChildWorkflowAction()
@@ -519,13 +521,18 @@ class TaskHubGrpcWorker
             $response->setResult($this->encodeJsonValue($result));
         }
 
-        [, $status] = $this->client->CompleteActivityTask($response)->wait();
-        $this->assertOk($status, 'CompleteActivityTask');
+        $this->sendActivityResponse($response);
 
         $this->logger->debug('Activity task completed', [
             'instanceId' => $instanceId,
             'taskId' => $taskId,
         ]);
+    }
+
+    protected function sendActivityResponse(Proto\ActivityResponse $response): void
+    {
+        [, $status] = $this->client->CompleteActivityTask($response)->wait();
+        $this->assertOk($status, 'CompleteActivityTask');
     }
 
     /** @return list<array{type: string, ...}> */
@@ -574,6 +581,7 @@ class TaskHubGrpcWorker
                 ...$data,
                 'taskId' => $event->getEventId(),
                 'name' => $event->getTaskScheduled()->getName(),
+                'taskExecutionId' => $event->getTaskScheduled()?->getTaskExecutionId() ?? '',
             ],
             'taskCompleted' => [
                 ...$data,

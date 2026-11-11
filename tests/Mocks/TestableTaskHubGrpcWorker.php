@@ -9,6 +9,7 @@ use Dapr\Workflow\Runtime\TaskHubGrpcWorker;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
+// @mago-expect lint:too-many-methods — one seam per sidecar call the worker makes
 class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
 {
     private int $helloCallCount = 0;
@@ -17,6 +18,9 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
 
     /** @var list<\Dapr\Workflow\Proto\WorkflowResponse> Orchestrator responses that would go to the sidecar */
     private array $workflowResponses = [];
+
+    /** @var list<\Dapr\Workflow\Proto\ActivityResponse> Activity responses that would go to the sidecar */
+    private array $activityResponses = [];
 
     public function __construct(
         string $daprHost = 'localhost',
@@ -60,10 +64,24 @@ class TestableTaskHubGrpcWorker extends TaskHubGrpcWorker
         return $this->workflowResponses;
     }
 
+    /**
+     * @return list<\Dapr\Workflow\Proto\ActivityResponse>
+     */
+    public function getActivityResponses(): array
+    {
+        return $this->activityResponses;
+    }
+
     #[\Override]
     protected function sendWorkflowResponse(\Dapr\Workflow\Proto\WorkflowResponse $response): void
     {
         $this->workflowResponses[] = $response;
+    }
+
+    #[\Override]
+    protected function sendActivityResponse(\Dapr\Workflow\Proto\ActivityResponse $response): void
+    {
+        $this->activityResponses[] = $response;
     }
 
     #[\Override]

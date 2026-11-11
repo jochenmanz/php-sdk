@@ -133,6 +133,15 @@ including the `Subscription` positional constructor, stays source-compatible.
     allocates the same sequence IDs as the first run. Before, the wait allocated a timer on replay when a later task
     already held the next ID. That is the `NonDeterministicWorkflowException` described above, or, before that
     detection existed, a duplicated task.
+- Workflows: activities carry a task execution ID (see [Task execution ID](#task-execution-id)).
+  - The `scheduleTask` action gains a `taskExecutionId` key, which the worker sends as
+    `ScheduleTaskAction.taskExecutionId`. The sidecar delivered an empty string before. This is the only change to the
+    actions an orchestrator emits.
+  - `ActivityContext` gains a trailing optional constructor argument `string $taskExecutionId = ''` and
+    `getTaskExecutionId()`. `OrchestrationExecutor` gains a trailing optional `string $executionId = ''`. Existing
+    constructions keep working.
+  - `TaskHubGrpcWorker` has a new protected `sendActivityResponse()`. A subclass that declares a method of that name
+    must match its signature.
 
 # Creating a Dapr Client
 
@@ -780,6 +789,28 @@ try {
 ```
 
 `ExternalEventTimeoutException` (a timed `waitForExternalEvent`) is unchanged.
+
+## Task execution ID
+
+Every `callActivity()` call has a task execution ID, a UUID-formatted string that the activity reads with
+`$ctx->getTaskExecutionId()`. Use it as the idempotency key for side effects that must not happen twice, such as a
+payment request or an email. The sidecar redelivers an activity after a worker crash, and a retried call runs the
+activity again. All of these runs of one call see the same ID, while `getTaskId()` differs per attempt.
+
+```php
+$runtime->registerActivity('Charge', static function (ActivityContext $ctx, array $order): string {
+    return $payments->charge($order, idempotencyKey: $ctx->getTaskExecutionId());
+});
+```
+
+- The ID belongs to the call, not to the attempt: all attempts of one call share it.
+- It is derived from the instance ID, the execution ID and the call's sequence ID, so a replay computes the same
+  value. A continue-as-new generation has a new execution ID and therefore different IDs, even though its sequence IDs
+  start over. When history already holds an ID for the call, that value wins. If the sidecar sends no execution ID,
+  the ID is derived from the instance ID and the sequence ID alone, so continue-as-new generations are no longer told
+  apart. Dapr v1.19.1 sends one whenever the request carries the `executionStarted` event.
+- It is not random and is not a secret. Do not parse it.
+- `getTaskExecutionId()` returns `''` when the sidecar sends no ID.
 
 ## Known limitations
 

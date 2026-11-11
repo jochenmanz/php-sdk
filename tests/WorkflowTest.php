@@ -13,17 +13,15 @@ class WorkflowTest extends DaprTests
 {
     public function testStartWorkflow()
     {
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(200, body: json_encode(['instanceID' => 'test-instance-123']))
-            ]
-        );
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: json_encode(['instanceID' => 'test-instance-123'])),
+        ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
         $instanceId = $handler->startWorkflow(
             workflowName: 'OrderProcessingWorkflow',
             input: ['orderId' => 123],
-            instanceId: 'test-instance-123'
+            instanceId: 'test-instance-123',
         );
 
         $this->assertSame('test-instance-123', $instanceId);
@@ -37,16 +35,12 @@ class WorkflowTest extends DaprTests
 
     public function testStartWorkflowWithoutInput()
     {
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(200, body: json_encode(['instanceID' => 'auto-generated-id']))
-            ]
-        );
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: json_encode(['instanceID' => 'auto-generated-id'])),
+        ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $instanceId = $handler->startWorkflow(
-            workflowName: 'SimpleWorkflow'
-        );
+        $instanceId = $handler->startWorkflow(workflowName: 'SimpleWorkflow');
 
         $this->assertSame('auto-generated-id', $instanceId);
 
@@ -58,18 +52,16 @@ class WorkflowTest extends DaprTests
 
     public function testGetWorkflowState()
     {
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(200, body: json_encode([
-                    'instanceID' => 'test-instance-123',
-                    'workflowName' => 'OrderProcessingWorkflow',
-                    'runtimeStatus' => 'RUNNING',
-                    'createdAt' => '2024-01-15T10:30:00Z',
-                    'lastUpdatedAt' => '2024-01-15T10:30:00Z',
-                    'properties' => ['key' => 'value']
-                ]))
-            ]
-        );
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: json_encode([
+                'instanceID' => 'test-instance-123',
+                'workflowName' => 'OrderProcessingWorkflow',
+                'runtimeStatus' => 'RUNNING',
+                'createdAt' => '2024-01-15T10:30:00Z',
+                'lastUpdatedAt' => '2024-01-15T10:30:00Z',
+                'properties' => ['key' => 'value'],
+            ])),
+        ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
         $state = $handler->getWorkflowState('test-instance-123');
@@ -87,11 +79,9 @@ class WorkflowTest extends DaprTests
 
     public function testTerminateWorkflow()
     {
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(202)
-            ]
-        );
+        $stack = $this->getHttpClientStack([
+            new Response(202),
+        ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
         $handler->terminateWorkflow('test-instance-123');
@@ -103,11 +93,9 @@ class WorkflowTest extends DaprTests
 
     public function testPauseWorkflow()
     {
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(202)
-            ]
-        );
+        $stack = $this->getHttpClientStack([
+            new Response(202),
+        ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
         $handler->pauseWorkflow('test-instance-123');
@@ -119,11 +107,9 @@ class WorkflowTest extends DaprTests
 
     public function testResumeWorkflow()
     {
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(202)
-            ]
-        );
+        $stack = $this->getHttpClientStack([
+            new Response(202),
+        ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
         $handler->resumeWorkflow('test-instance-123');
@@ -135,11 +121,9 @@ class WorkflowTest extends DaprTests
 
     public function testPurgeWorkflow()
     {
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(202)
-            ]
-        );
+        $stack = $this->getHttpClientStack([
+            new Response(202),
+        ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
         $handler->purgeWorkflow('test-instance-123');
@@ -151,18 +135,14 @@ class WorkflowTest extends DaprTests
 
     public function testRaiseWorkflowEvent()
     {
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(202)
-            ]
-        );
+        $stack = $this->getHttpClientStack([
+            new Response(202),
+        ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $handler->raiseWorkflowEvent(
-            instanceId: 'test-instance-123',
-            eventName: 'approval_received',
-            eventData: ['approved' => true]
-        );
+        $handler->raiseWorkflowEvent(instanceId: 'test-instance-123', eventName: 'approval_received', eventData: [
+            'approved' => true,
+        ]);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -172,17 +152,12 @@ class WorkflowTest extends DaprTests
 
     public function testRaiseWorkflowEventWithoutData()
     {
-        $stack = $this->getHttpClientStack(
-            [
-                new Response(202)
-            ]
-        );
+        $stack = $this->getHttpClientStack([
+            new Response(202),
+        ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $handler->raiseWorkflowEvent(
-            instanceId: 'test-instance-123',
-            eventName: 'approval_received'
-        );
+        $handler->raiseWorkflowEvent(instanceId: 'test-instance-123', eventName: 'approval_received');
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -212,7 +187,7 @@ class WorkflowTest extends DaprTests
             runtimeStatus: WorkflowStatus::RUNNING,
             createdAt: new \DateTimeImmutable('2024-01-15T10:30:00Z'),
             lastUpdatedAt: new \DateTimeImmutable('2024-01-15T10:30:00Z'),
-            properties: ['key' => 'value']
+            properties: ['key' => 'value'],
         );
 
         $this->assertSame('test-123', $state->instanceId);
@@ -223,9 +198,7 @@ class WorkflowTest extends DaprTests
 
     public function testWorkerRetriesAfterFirstFailure()
     {
-        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker(
-            logger: new \Psr\Log\NullLogger()
-        );
+        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker(logger: new \Psr\Log\NullLogger());
         $worker->setHelloFailCount(1);
         $worker->setShouldStopAfterHello(true);
 
@@ -237,9 +210,7 @@ class WorkflowTest extends DaprTests
 
     public function testWorkerRetriesMultipleFailures()
     {
-        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker(
-            logger: new \Psr\Log\NullLogger()
-        );
+        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker(logger: new \Psr\Log\NullLogger());
         $worker->setHelloFailCount(3);
         $worker->setShouldStopAfterHello(true);
 
@@ -251,9 +222,7 @@ class WorkflowTest extends DaprTests
 
     public function testWorkerThrowsAfterMaxRetries()
     {
-        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker(
-            logger: new \Psr\Log\NullLogger()
-        );
+        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker(logger: new \Psr\Log\NullLogger());
         $worker->setHelloFailCount(5);
 
         $registry = new \Dapr\Workflow\Runtime\Registry();
@@ -288,8 +257,12 @@ class WorkflowTest extends DaprTests
             return 'done';
         });
         $worker->queueWorkItem(
-            (new \Dapr\Workflow\Proto\WorkItem())
-                ->setActivityRequest((new \Dapr\Workflow\Proto\ActivityRequest())->setName('Stop')->setTaskId(1))
+            new \Dapr\Workflow\Proto\WorkItem()
+                ->setActivityRequest(
+                    new \Dapr\Workflow\Proto\ActivityRequest()
+                        ->setName('Stop')
+                        ->setTaskId(1),
+                )
                 ->setCompletionToken('token'),
         );
 
@@ -297,7 +270,11 @@ class WorkflowTest extends DaprTests
         $worker->start($registry);
 
         $this->assertLessThan(5.0, microtime(true) - $startedAt, 'stop() must not wait for the item that called it.');
-        $this->assertSame(0, $releasedWhenActivityFinished, 'The client must outlive the item that requested the stop.');
+        $this->assertSame(
+            0,
+            $releasedWhenActivityFinished,
+            'The client must outlive the item that requested the stop.',
+        );
         $this->assertSame('"done"', $worker->getActivityResponses()[0]->getResult()->getValue());
         $this->assertSame(1, $worker->getReleaseClientCallCount());
         $this->assertSame(1, $worker->getHelloCallCount());
@@ -308,47 +285,43 @@ class WorkflowTest extends DaprTests
         $scheduledStart = new \DateTimeImmutable('2025-06-15T14:30:00+00:00');
         $timestamp = new \Google\Protobuf\Timestamp();
         $timestamp->setSeconds($scheduledStart->getTimestamp());
-        $event = (new \Dapr\Workflow\Proto\HistoryEvent())->setExecutionStarted(
-            (new \Dapr\Workflow\Proto\ExecutionStartedEvent())
+        $event = new \Dapr\Workflow\Proto\HistoryEvent()->setExecutionStarted(
+            new \Dapr\Workflow\Proto\ExecutionStartedEvent()
                 ->setName('ScheduledWorkflow')
                 ->setScheduledStartTimestamp($timestamp),
         );
 
-        $converted = (new \Dapr\Mocks\TestableTaskHubGrpcWorker())
-            ->convertHistoryEventForTest($event);
+        $converted = \Dapr\Workflow\Runtime\HistoryEventMapper::map($event);
 
-        $this->assertEquals($scheduledStart, $converted['scheduledTime']);
+        $this->assertInstanceOf(\Dapr\Workflow\Runtime\History\ExecutionStarted::class, $converted->data);
+        $this->assertEquals($scheduledStart, $converted->data->scheduledTime);
     }
 
     public function testHistoryTimestampUsesPhpMicrosecondPrecision(): void
     {
-        $timestamp = (new \Google\Protobuf\Timestamp())
+        $timestamp = new \Google\Protobuf\Timestamp()
             ->setSeconds(1_750_000_000)
             ->setNanos(123_456_789);
-        $event = (new \Dapr\Workflow\Proto\HistoryEvent())->setTimestamp($timestamp);
+        $event = new \Dapr\Workflow\Proto\HistoryEvent()->setTimestamp($timestamp);
 
-        $converted = (new \Dapr\Mocks\TestableTaskHubGrpcWorker())
-            ->convertHistoryEventForTest($event);
+        $converted = \Dapr\Workflow\Runtime\HistoryEventMapper::map($event);
 
-        self::assertSame('123456', $converted['timestamp']->format('u'));
+        self::assertSame('123456', $converted->timestamp->format('u'));
     }
 
     public function testChildWorkflowInstanceCreatedHistoryCarriesTheChildName(): void
     {
-        $event = (new \Dapr\Workflow\Proto\HistoryEvent())
+        $event = new \Dapr\Workflow\Proto\HistoryEvent()
             ->setEventId(3)
             ->setChildWorkflowInstanceCreated(
-                (new \Dapr\Workflow\Proto\ChildWorkflowInstanceCreatedEvent())
+                new \Dapr\Workflow\Proto\ChildWorkflowInstanceCreatedEvent()
                     ->setInstanceId('child-1')
                     ->setName('Fulfil'),
             );
 
-        $converted = (new \Dapr\Mocks\TestableTaskHubGrpcWorker())->convertHistoryEventForTest($event);
+        $converted = \Dapr\Workflow\Runtime\HistoryEventMapper::map($event);
 
-        $this->assertSame('childWorkflowInstanceCreated', $converted['type']);
-        $this->assertSame(3, $converted['taskId']);
-        $this->assertSame('child-1', $converted['instanceId']);
-        $this->assertSame('Fulfil', $converted['name']);
+        $this->assertEquals(new \Dapr\Workflow\Runtime\History\ChildWorkflowCreated(3, 'Fulfil'), $converted->data);
     }
 
     public function testReplayMismatchFailsTheOrchestrationWithTheMismatchErrorType(): void
@@ -393,49 +366,53 @@ class WorkflowTest extends DaprTests
 
     public function testTaskFailedHistoryCarriesTheFullFailureDetails(): void
     {
-        $event = (new \Dapr\Workflow\Proto\HistoryEvent())->setTaskFailed(
-            (new \Dapr\Workflow\Proto\TaskFailedEvent())
+        $event = new \Dapr\Workflow\Proto\HistoryEvent()->setTaskFailed(
+            new \Dapr\Workflow\Proto\TaskFailedEvent()
                 ->setTaskScheduledId(4)
                 ->setFailureDetails($this->nestedFailureDetails()),
         );
 
-        $converted = (new \Dapr\Mocks\TestableTaskHubGrpcWorker())->convertHistoryEventForTest($event);
+        $converted = \Dapr\Workflow\Runtime\HistoryEventMapper::map($event);
 
-        $this->assertSame('taskFailed', $converted['type']);
-        $this->assertSame(4, $converted['taskId']);
-        $this->assertSame($this->expectedNestedFailureDetails(), $converted['failureDetails']);
+        $this->assertEquals(
+            new \Dapr\Workflow\Runtime\History\Failed(4, $this->expectedNestedFailureDetails()),
+            $converted->data,
+        );
     }
 
     public function testChildWorkflowFailedHistoryCarriesTheFullFailureDetails(): void
     {
-        $event = (new \Dapr\Workflow\Proto\HistoryEvent())->setChildWorkflowInstanceFailed(
-            (new \Dapr\Workflow\Proto\ChildWorkflowInstanceFailedEvent())
+        $event = new \Dapr\Workflow\Proto\HistoryEvent()->setChildWorkflowInstanceFailed(
+            new \Dapr\Workflow\Proto\ChildWorkflowInstanceFailedEvent()
                 ->setTaskScheduledId(5)
                 ->setFailureDetails($this->nestedFailureDetails()),
         );
 
-        $converted = (new \Dapr\Mocks\TestableTaskHubGrpcWorker())->convertHistoryEventForTest($event);
+        $converted = \Dapr\Workflow\Runtime\HistoryEventMapper::map($event);
 
-        $this->assertSame('childWorkflowInstanceFailed', $converted['type']);
-        $this->assertSame(5, $converted['taskId']);
-        $this->assertSame($this->expectedNestedFailureDetails(), $converted['failureDetails']);
+        $this->assertEquals(
+            new \Dapr\Workflow\Runtime\History\Failed(5, $this->expectedNestedFailureDetails()),
+            $converted->data,
+        );
     }
 
     public function testFailureDetailsWithoutOptionalFieldsMapToDefaults(): void
     {
-        $event = (new \Dapr\Workflow\Proto\HistoryEvent())->setTaskFailed(
-            (new \Dapr\Workflow\Proto\TaskFailedEvent())
+        $event = new \Dapr\Workflow\Proto\HistoryEvent()->setTaskFailed(
+            new \Dapr\Workflow\Proto\TaskFailedEvent()
                 ->setTaskScheduledId(1)
                 ->setFailureDetails(
-                    (new \Dapr\Workflow\Proto\TaskFailureDetails())->setErrorType('E')->setErrorMessage('m'),
+                    new \Dapr\Workflow\Proto\TaskFailureDetails()
+                        ->setErrorType('E')
+                        ->setErrorMessage('m'),
                 ),
         );
 
-        $converted = (new \Dapr\Mocks\TestableTaskHubGrpcWorker())->convertHistoryEventForTest($event);
+        $converted = \Dapr\Workflow\Runtime\HistoryEventMapper::map($event);
 
-        $this->assertSame(
-            ['errorType' => 'E', 'errorMessage' => 'm', 'stackTrace' => null, 'isNonRetriable' => false, 'innerFailure' => null],
-            $converted['failureDetails'],
+        $this->assertEquals(
+            new \Dapr\Workflow\Runtime\History\Failed(1, new \Dapr\Workflow\Runtime\FailureDetails('E', 'm')),
+            $converted->data,
         );
     }
 
@@ -450,26 +427,28 @@ class WorkflowTest extends DaprTests
             }
         });
         $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker();
-        $request = (new \Dapr\Workflow\Proto\WorkflowRequest())
+        $request = new \Dapr\Workflow\Proto\WorkflowRequest()
             ->setInstanceId('checkout-1')
             ->setPastEvents([
-                (new \Dapr\Workflow\Proto\HistoryEvent())->setExecutionStarted(
-                    (new \Dapr\Workflow\Proto\ExecutionStartedEvent())->setName('Checkout'),
-                ),
-                (new \Dapr\Workflow\Proto\HistoryEvent())
+                new \Dapr\Workflow\Proto\HistoryEvent()->setExecutionStarted(new \Dapr\Workflow\Proto\ExecutionStartedEvent()->setName(
+                    'Checkout',
+                )),
+                new \Dapr\Workflow\Proto\HistoryEvent()
                     ->setEventId(1)
-                    ->setTaskScheduled((new \Dapr\Workflow\Proto\TaskScheduledEvent())->setName('Charge')),
+                    ->setTaskScheduled(new \Dapr\Workflow\Proto\TaskScheduledEvent()->setName('Charge')),
             ])
             ->setNewEvents([
-                (new \Dapr\Workflow\Proto\HistoryEvent())->setTaskFailed(
-                    (new \Dapr\Workflow\Proto\TaskFailedEvent())
+                new \Dapr\Workflow\Proto\HistoryEvent()->setTaskFailed(
+                    new \Dapr\Workflow\Proto\TaskFailedEvent()
                         ->setTaskScheduledId(1)
                         ->setFailureDetails($this->nestedFailureDetails()),
                 ),
             ]);
 
         $worker->processWorkItemForTest(
-            (new \Dapr\Workflow\Proto\WorkItem())->setWorkflowRequest($request)->setCompletionToken('token'),
+            new \Dapr\Workflow\Proto\WorkItem()
+                ->setWorkflowRequest($request)
+                ->setCompletionToken('token'),
             $registry,
         );
 
@@ -483,69 +462,61 @@ class WorkflowTest extends DaprTests
 
     private function nestedFailureDetails(): \Dapr\Workflow\Proto\TaskFailureDetails
     {
-        return (new \Dapr\Workflow\Proto\TaskFailureDetails())
+        return new \Dapr\Workflow\Proto\TaskFailureDetails()
             ->setErrorType('App\\Declined')
             ->setErrorMessage('card declined')
             ->setStackTraceUnwrapped('#0 Charge.php')
             ->setIsNonRetriable(true)
             ->setInnerFailure(
-                (new \Dapr\Workflow\Proto\TaskFailureDetails())
+                new \Dapr\Workflow\Proto\TaskFailureDetails()
                     ->setErrorType('Gateway')
                     ->setErrorMessage('refused')
                     ->setInnerFailure(
-                        (new \Dapr\Workflow\Proto\TaskFailureDetails())->setErrorType('Socket')->setErrorMessage('reset'),
+                        new \Dapr\Workflow\Proto\TaskFailureDetails()
+                            ->setErrorType('Socket')
+                            ->setErrorMessage('reset'),
                     ),
             );
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private function expectedNestedFailureDetails(): array
+    private function expectedNestedFailureDetails(): \Dapr\Workflow\Runtime\FailureDetails
     {
-        return [
-            'errorType' => 'App\\Declined',
-            'errorMessage' => 'card declined',
-            'stackTrace' => '#0 Charge.php',
-            'isNonRetriable' => true,
-            'innerFailure' => [
-                'errorType' => 'Gateway',
-                'errorMessage' => 'refused',
-                'stackTrace' => null,
-                'isNonRetriable' => false,
-                'innerFailure' => [
-                    'errorType' => 'Socket',
-                    'errorMessage' => 'reset',
-                    'stackTrace' => null,
-                    'isNonRetriable' => false,
-                    'innerFailure' => null,
-                ],
-            ],
-        ];
+        return new \Dapr\Workflow\Runtime\FailureDetails(
+            errorType: 'App\\Declined',
+            errorMessage: 'card declined',
+            stackTrace: '#0 Charge.php',
+            isNonRetriable: true,
+            innerFailure: new \Dapr\Workflow\Runtime\FailureDetails(
+                errorType: 'Gateway',
+                errorMessage: 'refused',
+                innerFailure: new \Dapr\Workflow\Runtime\FailureDetails(errorType: 'Socket', errorMessage: 'reset'),
+            ),
+        );
     }
 
     private function checkoutWorkItem(int $timerAtSequenceId): \Dapr\Workflow\Proto\WorkItem
     {
-        $request = (new \Dapr\Workflow\Proto\WorkflowRequest())
+        $request = new \Dapr\Workflow\Proto\WorkflowRequest()
             ->setInstanceId('checkout-1')
             ->setPastEvents([
-                (new \Dapr\Workflow\Proto\HistoryEvent())->setExecutionStarted(
-                    (new \Dapr\Workflow\Proto\ExecutionStartedEvent())->setName('Checkout'),
-                ),
-                (new \Dapr\Workflow\Proto\HistoryEvent())
+                new \Dapr\Workflow\Proto\HistoryEvent()->setExecutionStarted(new \Dapr\Workflow\Proto\ExecutionStartedEvent()->setName(
+                    'Checkout',
+                )),
+                new \Dapr\Workflow\Proto\HistoryEvent()
                     ->setEventId($timerAtSequenceId)
                     ->setTimerCreated(new \Dapr\Workflow\Proto\TimerCreatedEvent()),
             ]);
 
-        return (new \Dapr\Workflow\Proto\WorkItem())->setWorkflowRequest($request)->setCompletionToken('token');
+        return new \Dapr\Workflow\Proto\WorkItem()
+            ->setWorkflowRequest($request)
+            ->setCompletionToken('token');
     }
 
     /**
      * Assert the worker sent exactly one response holding exactly one action, a FAILED completion.
      */
-    private function singleFailedCompletion(
-        \Dapr\Mocks\TestableTaskHubGrpcWorker $worker,
-    ): \Dapr\Workflow\Proto\CompleteWorkflowAction {
+    private function singleFailedCompletion(\Dapr\Mocks\TestableTaskHubGrpcWorker $worker): \Dapr\Workflow\Proto\CompleteWorkflowAction
+    {
         $responses = $worker->getWorkflowResponses();
         $this->assertCount(1, $responses);
         $this->assertSame('token', $responses[0]->getCompletionToken());

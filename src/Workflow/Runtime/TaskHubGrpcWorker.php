@@ -7,6 +7,8 @@ namespace Dapr\Workflow\Runtime;
 use Dapr\Workflow\Proto;
 use Dapr\Workflow\Runtime\Action\ContinueAsNew;
 use Dapr\Workflow\Runtime\Action\FailOrchestration;
+use Dapr\Workflow\Runtime\History\ExecutionStarted;
+use Dapr\Workflow\Runtime\History\HistoryEvent;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -19,7 +21,6 @@ use Psr\Log\NullLogger;
  * - Executing registered workflows/activities
  * - Returning results to the sidecar via unary RPCs
  *
- * @psalm-import-type HistoryEventArray from HistoryEventMapper
  */
 // @mago-expect lint:cyclomatic-complexity — worker maps the Dapr task protocol and completion actions
 // @mago-expect lint:kan-defect — follows from the required workflow protocol branches
@@ -340,7 +341,8 @@ class TaskHubGrpcWorker
     ): OrchestrationResult {
         $pastEvents = $this->convertHistoryEvents($request->getPastEvents());
         $newEvents = $this->convertHistoryEvents($request->getNewEvents());
-        $orchestratorName = $this->extractOrchestratorName($pastEvents, $newEvents);
+        $started = $this->executionStarted($pastEvents, $newEvents);
+        $orchestratorName = $started->name ?? '';
 
         if (!$registry->hasOrchestrator($orchestratorName)) {
             throw new \RuntimeException("Orchestrator '{$orchestratorName}' is not registered.");
@@ -349,12 +351,7 @@ class TaskHubGrpcWorker
         $orchestrator = $registry->getOrchestrator($orchestratorName);
         $executor = new OrchestrationExecutor($instanceId, $executionId);
         try {
-            return $executor->execute(
-                $orchestrator,
-                $this->extractInput($pastEvents, $newEvents),
-                $pastEvents,
-                $newEvents,
-            );
+            return $executor->execute($orchestrator, $started?->input, $pastEvents, $newEvents);
         } catch (ContinueAsNewException $e) {
             $this->logger->info('Workflow continuing as new instance', ['instanceId' => $instanceId]);
 
@@ -472,55 +469,33 @@ class TaskHubGrpcWorker
 
     /**
      * @param iterable<Proto\HistoryEvent> $events
-     * @return list<HistoryEventArray>
+     * @return list<HistoryEvent>
      * @throws InvalidSidecarMessageException When the payload that an event's type names is missing
      */
     private function convertHistoryEvents(iterable $events): array
     {
         $result = [];
         foreach ($events as $event) {
-            $result[] = $this->convertHistoryEvent($event);
+            $result[] = HistoryEventMapper::map($event);
         }
 
         return $result;
     }
 
     /**
-     * Map a proto history event to the executor's array format.
+     * The first `executionStarted` event: it names the orchestrator and carries its input.
      *
-     * @return HistoryEventArray
-     * @throws InvalidSidecarMessageException When the payload that the event type names is missing
+     * @param list<HistoryEvent> $pastEvents
+     * @param list<HistoryEvent> $newEvents
      */
-    protected function convertHistoryEvent(Proto\HistoryEvent $event): array
+    private function executionStarted(array $pastEvents, array $newEvents): ?ExecutionStarted
     {
-        return HistoryEventMapper::map($event);
-    }
-
-    /**
-     * @param list<array{type: string, name?: string, ...}> $pastEvents
-     * @param list<array{type: string, name?: string, ...}> $newEvents
-     */
-    private function extractOrchestratorName(array $pastEvents, array $newEvents): string
-    {
-        foreach (array_merge($pastEvents, $newEvents) as $event) {
-            if ($event['type'] === 'executionStarted') {
-                return $event['name'] ?? '';
+        foreach ([...$pastEvents, ...$newEvents] as $event) {
+            if ($event->data instanceof ExecutionStarted) {
+                return $event->data;
             }
         }
-        return '';
-    }
 
-    /**
-     * @param list<array{type: string, input?: mixed, ...}> $pastEvents
-     * @param list<array{type: string, input?: mixed, ...}> $newEvents
-     */
-    private function extractInput(array $pastEvents, array $newEvents): mixed
-    {
-        foreach (array_merge($pastEvents, $newEvents) as $event) {
-            if ($event['type'] === 'executionStarted') {
-                return $event['input'] ?? null;
-            }
-        }
         return null;
     }
 }

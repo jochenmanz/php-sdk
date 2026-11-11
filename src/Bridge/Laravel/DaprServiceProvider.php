@@ -36,11 +36,6 @@ use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
-use Dapr\PubSub\Subscriptions;
-use Dapr\Routes\ActorRouteHandler;
-use Dapr\Routes\ConfigRouteHandler;
-use Dapr\Routes\HealthRouteHandler;
-use Dapr\Routes\SubscriptionRouteHandler;
 use Dapr\State\IManageState;
 use Dapr\State\StateManager;
 use GuzzleHttp\Client;
@@ -48,7 +43,6 @@ use GuzzleHttp\Psr7\HttpFactory;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\ServiceProvider;
 
-// @mago-expect lint:too-many-methods — Service provider registers all Dapr SDK services
 class DaprServiceProvider extends ServiceProvider
 {
     public function boot(): void
@@ -67,7 +61,6 @@ class DaprServiceProvider extends ServiceProvider
         $this->registerFacade();
         $this->registerActors();
         $this->registerPubSub();
-        $this->registerRoutes();
         $this->registerState();
         $this->registerMiddleware();
         $this->registerMisc();
@@ -163,20 +156,6 @@ class DaprServiceProvider extends ServiceProvider
                 ),
             ),
         );
-        $this->app->singleton(
-            Subscriptions::class,
-            static fn(Container $app): Subscriptions => new Subscriptions($app->make(
-                PubSubConfiguration::class,
-            )->subscriptions),
-        );
-    }
-
-    private function registerRoutes(): void
-    {
-        $this->app->singleton(ActorRouteHandler::class);
-        $this->app->singleton(ConfigRouteHandler::class);
-        $this->app->singleton(HealthRouteHandler::class);
-        $this->app->singleton(SubscriptionRouteHandler::class);
     }
 
     private function registerState(): void

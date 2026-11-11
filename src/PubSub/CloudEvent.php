@@ -125,6 +125,17 @@ class CloudEvent implements \JsonSerializable
         return null;
     }
 
+    /**
+     * Writes an RFC 3339 timestamp that {@see self::parseTime()} reads back as the same instant: `Z` for UTC, the
+     * numeric offset otherwise, and fractional seconds (microseconds) only when there are any.
+     */
+    private static function formatTime(DateTimeImmutable $time): string
+    {
+        $timestamp = $time->format($time->format('u') === '000000' ? 'Y-m-d\TH:i:s' : 'Y-m-d\TH:i:s.u');
+
+        return $timestamp . ($time->getOffset() === 0 ? 'Z' : $time->format('P'));
+    }
+
     public function jsonSerialize(): array
     {
         if (!$this->validate()) {
@@ -145,7 +156,7 @@ class CloudEvent implements \JsonSerializable
             $json['subject'] = $this->subject;
         }
         if ($this->time !== null) {
-            $json['time'] = $this->time->format(\DateTimeInterface::ATOM) . 'Z';
+            $json['time'] = self::formatTime($this->time);
         }
         if (isset($this->data)) {
             $json['data'] = $this->data;

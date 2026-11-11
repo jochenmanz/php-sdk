@@ -8,7 +8,8 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 ### Core Components
 
-- **`App`** (`src/lib/App.php`): Main application class that implements PSR-15 middleware. Handles routing via nikic/fast-route and dependency injection via php-di.
+- **`DaprAppHandler`** (`src/AppCallback/DaprAppHandler.php`): PSR-15 `RequestHandlerInterface` that serves every sidecar-to-app call: actor config/methods/timers/reminders/deactivate, health, pub/sub discovery and single/bulk delivery, input bindings and jobs. It has its own route table (`routes()`), no router or container dependency, and passes unmatched requests to an optional fallback handler. See `adr/0004-app-callback-handler.md`.
+- **`DaprAppBuilder`** (`src/AppCallback/DaprAppBuilder.php`): Builds a working `DaprAppHandler` with defaults for every collaborator and registers actors, topics, bindings and jobs. `examples/frameworkless/index.php` is the plain-PHP host; `SapiEmitter` writes the response.
 - **`DaprClient`** (`src/lib/Client/DaprClient.php`): Abstract client class defining all Dapr API operations.
 - **`DaprHttpClient`** (`src/lib/Client/DaprHttpClient.php`): HTTP implementation of DaprClient using Guzzle.
 
@@ -22,11 +23,9 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 ### Dependency Injection
 
-Uses `php-di/php-di` with definitions in `src/config.php`. Key container bindings:
-- `Dapr\Client\DaprClient` → `DaprHttpClient`
-- `Dapr\Serialization\ISerializer` → `Serializer`
-- `Dapr\Deserialization\IDeserializer` → `Deserializer`
-- `Psr\Log\LoggerInterface` → Monolog Logger
+The core needs no container. `DaprAppBuilder` wires the handler directly, and actors, their states and the state cache are built through `Dapr\Actors\ObjectFactory` (default `ConstructorObjectFactory`; handler classes registered by string go through `HandlerResolver`). Containers plug in through adapters: `Dapr\Bridge\PhpDi\PhpDiObjectFactory`, `Dapr\Bridge\Psr11\Psr11ObjectFactory` (Symfony) and `Dapr\Bridge\Laravel\LaravelObjectFactory`.
+
+`php-di/php-di` is used only by `Dapr\Bridge\PhpDi` and by `examples/config.php`, which builds the outbound client and handlers for the tests and the publisher/workflow examples. It no longer wires any app-hosting class.
 
 ### Client Traits
 
@@ -114,8 +113,7 @@ Optional, listed under `suggest` and installed through `require-dev` for tests:
 - `php-di/php-di`, `psr/container`: `src/Bridge/PhpDi`, `src/Bridge/Psr11`
 - `symfony/*`, `illuminate/*`: `src/Bridge/Symfony`, `src/Bridge/Laravel`
 
-Test and example only (`require-dev`, `Dapr\Examples\` in `autoload-dev`): `php-di/php-di`,
-`php-di/invoker`, `nikic/fast-route`, `monolog/monolog`, `psr/http-server-middleware`, `phpunit/phpunit`.
+Test and example only (`require-dev`): `php-di/php-di`, `monolog/monolog`, `phpunit/phpunit`.
 
 ## Development Workflow
 
@@ -129,21 +127,21 @@ Test and example only (`require-dev`, `Dapr\Examples\` in `autoload-dev`): `php-
 
 ## Common Patterns
 
-### Service Registration
+### Handler Registration
 ```php
-$app = \Dapr\App::create(configure: function(\DI\ContainerBuilder $builder) {
-    $builder->addDefinitions([
-        'dapr.actors' => [MyActor::class],
-        'dapr.subscriptions' => [new Subscription(...)]
-    ]);
-});
+$handler = (new \Dapr\AppCallback\DaprAppBuilder())
+    ->actors(['MyActor' => MyActor::class])
+    ->topic(new Subscription('pubsub', 'orders'), $onOrder)
+    ->fallback($myRoutes)
+    ->build();
+(new \Dapr\AppCallback\SapiEmitter())->emit($handler->handle(ServerRequest::fromGlobals()));
 ```
 
 ### Actor Definition
 1. Define interface with `#[DaprType]` attribute
 2. Extend `Actor` base class
 3. Implement interface methods
-4. Register in container
+4. Register with `DaprAppBuilder::actors()` (or the bridge's `actors` config)
 
 ### State Management
 ```php

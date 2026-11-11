@@ -25,7 +25,6 @@ namespace {
 
     use Dapr\Bridge\Laravel\DaprServiceProvider;
     use Dapr\PubSub\PubSubConfiguration;
-    use Dapr\PubSub\Subscriptions;
     use PHPUnit\Framework\TestCase;
 
     // @mago-expect lint:single-class-per-file
@@ -79,12 +78,10 @@ namespace {
             $provider = new DaprServiceProvider($registrar);
             (new \ReflectionMethod($provider, 'registerPubSub'))->invoke($provider);
             $pubsub = $bindings[PubSubConfiguration::class]($app);
-            $app->instance(PubSubConfiguration::class, $pubsub);
-            $subscriptions = $bindings[Subscriptions::class]($app);
-            self::assertSame('orders-bus', $subscriptions->subscriptions[0]->pubsubname);
-            self::assertSame('orders', $subscriptions->subscriptions[0]->topic);
-            self::assertSame('/orders', $subscriptions->subscriptions[0]->route);
-            self::assertSame('returns', $subscriptions->subscriptions[1]->route);
+            self::assertSame('orders-bus', $pubsub->subscriptions[0]->pubsubname);
+            self::assertSame('orders', $pubsub->subscriptions[0]->topic);
+            self::assertSame('/orders', $pubsub->subscriptions[0]->route);
+            self::assertSame('returns', $pubsub->subscriptions[1]->route);
         }
     }
 }

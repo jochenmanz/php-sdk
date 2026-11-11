@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/DaprTests.php';
 
-use Dapr\Client\Handlers\InvokeHandler;
-use Dapr\Examples\App;
+use Dapr\AppCallback\DaprAppBuilder;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
-use Psr\Http\Server\RequestHandlerInterface;
 
 class ExampleEnvironmentTest extends DaprTests
 {
@@ -57,52 +55,79 @@ class ExampleEnvironmentTest extends DaprTests
     public function testSecretClientInvokesSecretsService(): void
     {
         $stack = $this->getHttpClientStack([new Response(body: '{"simple_secret":"value"}')]);
-        $this->createBuilder([
-            InvokeHandler::class => new InvokeHandler($stack->client, new \Dapr\Client\Handlers\PromiseHandler()),
-        ]);
-        $app = $this->resolve(App::class);
+        $sidecar = $stack->client;
+        $builder = new DaprAppBuilder();
         require __DIR__ . '/../examples/secrets/services/client/index.php';
+        $app = $builder->build();
 
-        $response = $app->process(
-            new ServerRequest('GET', '/run'),
-            $this->createStub(\Psr\Http\Server\RequestHandlerInterface::class),
-        );
+        $response = $app->handle(new ServerRequest('GET', '/run'));
         self::assertSame(200, $response->getStatusCode());
         self::assertJsonStringEqualsJsonString('{"simple_secret":"value"}', (string) $response->getBody());
         $request = $this->getLastRequest($stack);
         $this->assertRequestMethod('GET', $request);
         $this->assertRequestUri('/v1.0/invoke/secrets/method/list-secrets', $request);
+
+        self::assertSame(404, $app->handle(new ServerRequest('GET', '/other'))->getStatusCode());
     }
 
-    public function testStartEntrypointsConfigureEmitter(): void
+    public function testSecretsServiceListsSecretsFromTheSidecar(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(body: '{"simple-secret":"one"}'),
+            new Response(body: '{"some-secret.nested":"two"}'),
+        ]);
+        $sidecar = $stack->client;
+        $builder = new DaprAppBuilder();
+        require __DIR__ . '/../examples/secrets/services/secrets/index.php';
+        $app = $builder->build();
+
+        // the service logs through error_log(); keep that out of the test output
+        $previousLog = ini_set('error_log', '/dev/null');
+        try {
+            $response = $app->handle(new ServerRequest('GET', '/list-secrets'));
+        } finally {
+            ini_set('error_log', $previousLog === false ? '' : $previousLog);
+        }
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertJsonStringEqualsJsonString(
+            '{"simple_secret":"one","nested_secret":"two"}',
+            (string) $response->getBody(),
+        );
+        $this->assertRequestUri('/v1.0/secrets/file-secrets/simple-secret', $this->getLastRequest($stack));
+        self::assertSame(404, $app->handle(new ServerRequest('GET', '/other'))->getStatusCode());
+    }
+
+    public function testActorClientServiceProxiesCounterCalls(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(body: '1')]);
+        $sidecar = $stack->client;
+        $builder = new DaprAppBuilder();
+        require __DIR__ . '/../examples/actor/services/client/index.php';
+        $app = $builder->build();
+
+        $links = $app->handle(new ServerRequest('GET', '/'));
+        self::assertSame(200, $links->getStatusCode());
+        self::assertArrayHasKey('links', json_decode((string) $links->getBody(), true, flags: JSON_THROW_ON_ERROR));
+
+        $response = $app->handle(new ServerRequest('GET', '/method/hello%20world/increment_and_get'));
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('1', (string) $response->getBody());
+        $request = $this->getLastRequest($stack);
+        $this->assertRequestMethod('POST', $request);
+        $this->assertRequestUri('/v1.0/actors/Counter/hello%20world/method/increment_and_get', $request);
+
+        self::assertSame(404, $app->handle(new ServerRequest('GET', '/method/x/no_such_method'))->getStatusCode());
+    }
+
+    public function testExampleEntrypointsRunOnTheLibraryHandler(): void
     {
         foreach (['actor/index.php', 'secrets/index.php', 'pubsub/subscriber.php'] as $entrypoint) {
             $source = file_get_contents(__DIR__ . '/../examples/' . $entrypoint);
-            self::assertStringContainsString('$app->setEmitter(', $source, $entrypoint);
-            self::assertLessThan(strpos($source, '$app->start('), strpos($source, '$app->setEmitter('));
+            self::assertStringContainsString('DaprAppBuilder', $source, $entrypoint);
+            self::assertStringContainsString('Dapr\AppCallback\SapiEmitter', $source, $entrypoint);
+            self::assertStringNotContainsString('Examples', $source, $entrypoint);
         }
-    }
-
-    public function testFallbackResponsePreservesTraceHeaders(): void
-    {
-        $this->createBuilder();
-        $app = $this->resolve(App::class);
-        $handler = $this->createMock(RequestHandlerInterface::class);
-        $handler->expects(self::once())
-            ->method('handle')
-            ->willReturn(new Response(404));
-        $request = new ServerRequest('GET', '/not-found', [
-            'traceparent' => '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
-            'tracestate' => 'vendor=value',
-        ]);
-
-        $response = $app->process($request, $handler);
-
-        self::assertSame(
-            '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
-            $response->getHeaderLine('traceparent'),
-        );
-        self::assertSame('vendor=value', $response->getHeaderLine('tracestate'));
     }
 
     public function testPubSubBuildAndRunPaths(): void

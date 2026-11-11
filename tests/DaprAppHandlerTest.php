@@ -375,6 +375,23 @@ class DaprAppHandlerTest extends DaprTests
         self::assertSame('app failure', $this->json($response)['message']);
     }
 
+    public function testNotFoundThrownByTheFallbackAnswers404WithTheJsonErrorBody(): void
+    {
+        $fallback = new class implements RequestHandlerInterface {
+            #[\Override]
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                throw new \Dapr\exceptions\Http\NotFound('no such order');
+            }
+        };
+
+        $response = $this->handler(fn(DaprAppBuilder $b) => $b->fallback($fallback))->handle($this->request('GET', '/orders/7'));
+
+        self::assertSame(404, $response->getStatusCode());
+        self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
+        self::assertSame(['errorCode' => 'ERR_NOT_FOUND', 'message' => 'no such order'], $this->json($response));
+    }
+
     public function testApiTokenIsEnforcedOnEveryRouteIncludingFallbackAndHealth(): void
     {
         putenv('APP_API_TOKEN=s3cret');

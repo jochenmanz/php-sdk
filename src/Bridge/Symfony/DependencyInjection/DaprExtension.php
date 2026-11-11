@@ -13,13 +13,11 @@ use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory;
 use Dapr\Client\DaprHttpClient;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
-use Dapr\PubSub\Subscriptions;
 use GuzzleHttp\Client;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
-use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\DependencyInjection\Extension;
 
 // @mago-expect lint:cyclomatic-complexity — Symfony DI extension must branch on each config section
@@ -103,11 +101,6 @@ class DaprExtension extends Extension
             ->getDefinition(PubSubConfiguration::class)
             ->setArgument('$default', $config['pubsub']['default'] ?? 'pubsub')
             ->setArgument('$subscriptions', $subscriptions);
-
-        $container
-            ->getDefinition(Subscriptions::class)
-            ->setFactory([self::class, 'createSubscriptions'])
-            ->setArgument('$config', new Reference(PubSubConfiguration::class));
     }
 
     private function configureTransports(array $config, ContainerBuilder $container): void
@@ -129,10 +122,5 @@ class DaprExtension extends Extension
         if ($transports['cache'] ?? false) {
             $container->register(DaprCachePool::class)->setAutowired(true)->setAutoconfigured(true);
         }
-    }
-
-    public static function createSubscriptions(PubSubConfiguration $config): Subscriptions
-    {
-        return new Subscriptions($config->subscriptions);
     }
 }

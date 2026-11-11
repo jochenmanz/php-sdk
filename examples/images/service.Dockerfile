@@ -15,7 +15,6 @@ ENV SERVICE=$SERVICE
 COPY services/$SERVICE public/services/$SERVICE
 COPY --from=vendor /app/vendor public/vendor
 COPY index.php public/index.php
-COPY global-config.php public/global-config.php
 
 FROM config AS production
 RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"

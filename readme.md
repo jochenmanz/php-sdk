@@ -64,6 +64,38 @@ behavior can be utilized with `\Dapr\State\StateManagerOld`.
 This class has been upgrade to use the new client. It shouldn't require any changes to your code, however, the old
 behavior can be utilized with `\Dapr\State\TransactionalStateOld`.
 
+# Upgrading
+
+Hosting the sidecar's callbacks moved into the library (see [Hosting the app callbacks](#hosting-the-app-callbacks)).
+This is a modernization branch, so the old app-hosting surface was removed without deprecation shims. Everything else,
+including the `Subscription` positional constructor, stays source-compatible.
+
+## Removed
+
+| Removed | Replacement |
+| --- | --- |
+| `Dapr\Examples\App` (`$app->get()`, `post()`, `any()`, `start()`, `process()`, `run()`), including the php-di/Invoker parameter injection into route callbacks | `Dapr\AppCallback\DaprAppBuilder` and `DaprAppHandler`. Your own routes go into a `RequestHandlerInterface` passed to `fallback()`; it receives a PSR-7 request and returns a PSR-7 response. |
+| `Dapr\Examples\SapiEmitter` | `Dapr\AppCallback\SapiEmitter` |
+| `Dapr\Examples\InvokerParameterResolver` | None. A fallback handler takes the request and builds the response itself. |
+| `Dapr\Routes\ActorRouteHandler`, `ConfigRouteHandler`, `HealthRouteHandler`, `SubscriptionRouteHandler`, and their registrations in the Symfony bundle (`services.php`) and `DaprServiceProvider` | `DaprAppHandler` serves these routes. Drop any service definition or binding that names them. |
+| `Dapr\PubSub\Subscriptions` (and its Symfony service and Laravel singleton) | `AppCallbacks` serialises the discovery document. Register subscriptions with `DaprAppBuilder::topic()`, or declare a `PubSubConfiguration`'s subscriptions without handlers with `pubSubConfiguration()`. |
+| The `App`, route handler, `RouteCollector` and `Subscriptions` definitions in `examples/config.php`, and the `Dapr\Examples\` autoload mapping | The file still builds the outbound client and handlers with php-di. Build `DaprAppBuilder` directly instead of resolving `App`. |
+| `nikic/fast-route`, `php-di/invoker` (as a direct dependency) and `psr/http-server-middleware` in `require-dev` and in `examples/*/composer.json` | None needed. `php-di/invoker` stays installed as a dependency of `php-di/php-di`. |
+
+## Changed behaviour
+
+- Actor callbacks answer exactly `200` on success. Deactivate answered `204` before. An unknown actor type, unknown
+  method or unresolvable actor answers `404` instead of `500`.
+- An unhealthy `HealthCheck` answers `503` on `GET /healthz`. It answered `500` before.
+- Route matching: literal route segments match percent-decoded on both sides, so `/t/a%3Ab` and `/t/a:b` are one
+  route. Registering both is a collision and throws `InvalidArgumentException` when the handler is built. An app that
+  registered two routes differing only in that spelling must drop one. Placeholder segments are still decoded exactly
+  once.
+- Symfony and Laravel configuration: `reentrant_config` becomes `reentrancy` (`{enabled, max_stack_depth}`), the
+  `actors_config` durations become `DateInterval`s (integer seconds or an ISO 8601 duration string), and `handler`
+  keys are added to subscriptions, bindings and jobs. The bridges' own hosting sections are added with their callback
+  integration.
+
 # Creating a Dapr Client
 
 ```php
@@ -83,17 +115,92 @@ $shutdown = $client->createShutdownHandler();
 $shutdown();
 ```
 
-## Using the Middleware
+# Hosting the app callbacks
 
-The `App` object also implements a PSR-15 compatible middleware which implements the actor routes and subscribe routes
-for you.
+The Dapr sidecar calls your app for actor invocations, actor config, health, pub/sub discovery and delivery, input
+bindings and scheduled jobs. `Dapr\AppCallback\DaprAppHandler` answers all of them. It is a PSR-15
+`RequestHandlerInterface`, so any host that can turn its request into a PSR-7 `ServerRequestInterface` can mount it.
+It needs no container, router or framework.
+
+`DaprAppBuilder` builds a working handler with defaults for everything. The plain-PHP host below is
+[`examples/frameworkless/index.php`](examples/frameworkless/index.php). Run it from the repository root with
+`php -S 127.0.0.1:8080 examples/frameworkless/index.php`.
 
 ```php
-$app = \Dapr\App::create(configure: [
-    // custom configuration
-]);
-use_middleware($app);
+<?php
+
+require_once __DIR__ . '/vendor/autoload.php';
+
+use Dapr\AppCallback\BindingEvent;
+use Dapr\AppCallback\DaprAppBuilder;
+use Dapr\AppCallback\DeliveryStatus;
+use Dapr\AppCallback\JobEvent;
+use Dapr\AppCallback\SapiEmitter;
+use Dapr\AppCallback\TopicEvent;
+use Dapr\PubSub\BulkSubscribe;
+use Dapr\PubSub\Subscription;
+use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\ServerRequest;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
+
+$onOrder = static function (TopicEvent $event): DeliveryStatus {
+    error_log("order {$event->event->id}: " . json_encode($event->event->data));
+
+    return DeliveryStatus::SUCCESS;
+};
+
+// Your own routes: everything the Dapr handler does not own lands here.
+$app = new class implements RequestHandlerInterface {
+    public function handle(ServerRequestInterface $request): ResponseInterface
+    {
+        return match ($request->getMethod() . ' ' . $request->getUri()->getPath()) {
+            'GET /' => new Response(200, ['Content-Type' => 'application/json'], '{"status":"ok"}'),
+            default => new Response(404, ['Content-Type' => 'application/json'], '{"errorCode":"ERR_NOT_FOUND"}'),
+        };
+    }
+};
+
+$handler = new DaprAppBuilder()
+    ->actors(['Counter' => Counter::class])
+    ->topic(new Subscription('pubsub', 'orders'), $onOrder)
+    ->topic(new Subscription('pubsub', 'orders-bulk', bulkSubscribe: new BulkSubscribe(true, 10, 500)), $onOrder)
+    ->binding('cron', static function (BindingEvent $event): void {
+        error_log('cron fired');
+    })
+    ->job('nightly-report', static function (JobEvent $job): void {
+        error_log("job {$job->name}: {$job->body}");
+    })
+    ->fallback($app)
+    ->build();
+
+new SapiEmitter()->emit($handler->handle(ServerRequest::fromGlobals()));
 ```
+
+What the handler serves:
+
+| Callback | Route |
+| --- | --- |
+| Actor config, health | `GET /dapr/config`, `GET /healthz` |
+| Actor method, timer, reminder, deactivate | `PUT /actors/{type}/{id}/method/{method}`, `…/method/timer/{name}`, `…/method/remind/{name}`, `DELETE /actors/{type}/{id}` |
+| Subscription discovery | `GET /dapr/subscribe` |
+| Topic delivery, single and bulk | `POST` to the subscription's route (default `/dapr/pubsub/{pubsub}/{topic}`) |
+| Input binding probe and event | `OPTIONS` and `POST /{binding}` (or the `route` you pass to `binding()`) |
+| Jobs | `POST /job/{name}`; `anyJob()` handles names without a handler of their own |
+
+Topic, binding and job handlers are closures or `TopicHandler`, `InputBindingHandler` and `JobHandler` objects. A
+string registers a class name that the `HandlerResolver` builds on first use (the default resolver uses the
+`ObjectFactory`). Pass `null` as the topic handler to declare a subscription that your fallback or framework serves.
+
+Matching is exact: the query string is ignored, there is no trailing-slash normalisation, and literal routes win over
+templated ones. A path parameter is percent-decoded once. A literal segment matches when it is equal after
+percent-decoding on both sides. A request for a path that matches but uses the wrong method goes to the fallback, or
+answers `405` with an `Allow` header when there is none. `$handler->routes()` returns the route table, which host
+bridges use to register the same routes.
+
+The handler also applies `APP_API_TOKEN` checking, tracing header propagation and actor reentrancy tokens to every
+request, including the fallback's. A handler instance is reusable across requests, so mount one per worker.
 
 # Accessing Secrets
 
@@ -156,18 +263,9 @@ class MyState {
     }
 }
 
-$app = \Dapr\App::create();
-$app->post('/my-state/{key}', function (
-    string $key, 
-    #[\Dapr\Attributes\FromBody] string $body, 
-    \Dapr\State\StateManager $stateManager) {
-        $stateManager->saveState(storeName: 'store', item: new \Dapr\State\StateItem(key: $key, value: $body));
-        $stateManager->saveObject(new MyState);
-});
-$app->get('/my-state/{key}', function(string $key, \Dapr\State\StateManager $stateManager) {
-    return $stateManager->getState(storeName: 'store', key: $key);
-});
-$app->start();
+$stateManager->saveState(storeName: 'statestore', item: new \Dapr\State\StateItem(key: $key, value: $body));
+$stateManager->saveObject(new MyState);
+$value = $stateManager->getState(storeName: 'statestore', key: $key);
 ```
 
 ## Transactional State
@@ -196,15 +294,11 @@ class SomeState extends \Dapr\State\TransactionalState {
     }
 }
 
-$app = Dapr\App::create();
-$app->get('/do-work', function(SomeState $state) {
-    $state->begin();
-    $state->value = 'not-ok';
-    $state->ok();
-    $state->commit();
-    return $state;
-});
-$app->start();
+$state = new SomeState($stateManager, $logger);
+$state->begin();
+$state->value = 'not-ok';
+$state->ok();
+$state->commit();
 ```
 
 # Actors
@@ -252,12 +346,13 @@ class Counter extends \Dapr\Actors\Actor implements ICounter {
     }
 }
 
-// register the actor with the runtime
-$app = \Dapr\App::create(configure: fn(\DI\ContainerBuilder $builder) => $builder->addDefinitions([
-    'dapr.actors' => [Counter::class]
-]));
-$app->start();
+// register the actor with the handler that serves the sidecar's actor callbacks
+$handler = (new \Dapr\AppCallback\DaprAppBuilder())
+    ->actors(['Counter' => Counter::class])
+    ->build();
 ```
+
+See [Hosting the app callbacks](#hosting-the-app-callbacks) for mounting `$handler`.
 
 The state to inject is read from the constructor arguments, the state must derive from `ActorState` to be injected. You
 may use as many state classes as you'd like. State is automatically saved for you if you make any changes to it during
@@ -329,13 +424,9 @@ In order to call an actor, simply call the `ActorProxy` and get a proxy object:
 <?php
 use Dapr\Actors\ActorProxy;
 
- $app = \Dapr\App::create();
- $app->get('/increment/{actorId}[/{amount:\d+}]', function(string $actorId, ActorProxy $actorProxy, int $amount = 1) {
-    $counter = $actorProxy->get(ICounter::class, $actorId);
-    $counter->increment($amount);
-    $counter->create_reminder('increment', new \Dapr\Actors\Reminder('increment', new DateInterval('PT10M'), data: 10 ));
- });
-$app->start();
+$actorProxy = new ActorProxy($client->actor, $logger);
+$counter = $actorProxy->get(ICounter::class, $actorId, 'Counter');
+$counter->increment($amount);
 ```
 
 You can also call an actor without an interface:
@@ -369,12 +460,8 @@ In order to publish an event, you just instantiate the `Topic` object:
 
 ```php
 <?php
-$app = \Dapr\App::create();
-$app->get('/publish', function(\Dapr\Client\DaprClient $client) {
-    $topic = new \Dapr\PubSub\Topic(pubsub: 'pubsub', topic: 'topic', client: $client);
-    $topic->publish(['message' => 'arrive at dawn']);
-});
-$app->start();
+$topic = new \Dapr\PubSub\Topic(pubsub: 'pubsub', topic: 'topic', client: $client);
+$topic->publish(['message' => 'arrive at dawn']);
 ```
 
 or you can use the new client like:
@@ -386,33 +473,19 @@ $client->publishEvent(pubsubName: 'pubsub', topicName: 'topic', data: ['message'
 ## Subscribing
 
 ```php
-$app = \Dapr\App::create(configure: fn(\DI\ContainerBuilder $builder) => $builder->addDefinitions([
-    'dapr.subscriptions' => [new \Dapr\PubSub\Subscription('redis-pubsub', 'my-topic', '/receive-message')]
-]));
-$app->post('/receive-message', function(#[\Dapr\Attributes\FromBody] \Dapr\PubSub\CloudEvent $event) {
- // do something
-});
-$app->start();
+$handler = (new \Dapr\AppCallback\DaprAppBuilder())
+    ->topic(
+        new \Dapr\PubSub\Subscription('redis-pubsub', 'my-topic', '/receive-message'),
+        static function (\Dapr\AppCallback\TopicEvent $event): \Dapr\AppCallback\DeliveryStatus {
+            // do something with $event->event, the CloudEvent
+            return \Dapr\AppCallback\DeliveryStatus::SUCCESS;
+        },
+    )
+    ->build();
 ```
 
-# Serializing
-
-If you need to register a custom serializer, you can completely override the built-in serializers on a per-type basis or
-even the default serializers:
-
-```php
-// register a custom type serializer
-$app = \Dapr\App::create(configure: fn(\DI\ContainerBuilder $builder) => $builder->addDefinitions([
-    'dapr.serializers.custom' => [MyType::class => [MyType::class, 'serialize']],
-    'dapr.deserializers.custom' => [MyType::class => [MyType::class, 'deserialize']],
-]));
-
-// get the serializer to do manual serializations
-$app->get('/', function(\Dapr\Serialization\ISerializer $serializer) {
-    return $serializer->as_array('anything here');
-});
-$app->start();
-```
+The handler answers `/dapr/subscribe` and the `/receive-message` delivery, including bulk subscriptions
+(`Subscription::$bulkSubscribe`). Return `DeliveryStatus::RETRY` to have the sidecar redeliver, or `DROP` to discard.
 
 ## Using the new client
 

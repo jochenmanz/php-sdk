@@ -20,7 +20,6 @@ use Psr\Log\NullLogger;
  * - Receiving orchestrator and activity requests
  * - Executing registered workflows/activities
  * - Returning results to the sidecar via unary RPCs
- *
  */
 // @mago-expect lint:cyclomatic-complexity — worker maps the Dapr task protocol and completion actions
 // @mago-expect lint:kan-defect — follows from the required workflow protocol branches

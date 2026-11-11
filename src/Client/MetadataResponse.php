@@ -25,26 +25,3 @@ class MetadataResponse
         public array $components,
     ) {}
 }
-
-/**
- * Class RegisteredActor
- * @package Dapr\Client
- */
-#[\AllowDynamicProperties]
-class RegisteredActor
-{
-    public function __construct(
-        public string $type,
-        public int $count,
-    ) {}
-}
-
-#[\AllowDynamicProperties]
-class RegisteredComponent
-{
-    public function __construct(
-        public string $name,
-        public string $type,
-        public string $version,
-    ) {}
-}

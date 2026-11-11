@@ -20,7 +20,8 @@ attempt, with the same policy semantics as activities.
   it with `CreateChildWorkflowAction::setRetryParentInstanceInfo`.
 - Retry timer: name `"<workflow>-retry"`, origin `childWorkflowRetry { instanceId: <first attempt's instance ID> }`.
 - Child failures with `isNonRetriable` (an orchestrator that threw `NonRetriableException`) are not retried.
-- Without a policy, the emitted actions are unchanged, including the instance ID.
+- Without a policy, the emitted actions are unchanged, except that a generated instance ID now includes the execution
+  ID (B7, review R1). An explicit ID, and the ID of a child that history already holds, are unchanged.
 
 ## Acceptance
 
@@ -47,6 +48,34 @@ attempt, with the same policy semantics as activities.
   - the retry timer fires.
 
   The explicit-ID reuse path is unproven against daprd; record that in the commit message if it is not covered.
+
+## Implementation notes
+
+- `callChildWorkflow(..., retryPolicy:)` returns the same `RetryingTask` as activities, with the child-only inputs
+  `instanceId` (explicit, nullable) and `version`. `OrchestrationExecutor::childInstanceId($taskId, $explicit)` is the
+  one place the ID rule lives: the explicit ID, else `child-<sha256(instanceId NUL executionId NUL taskId)[0..32]>`
+  (review R1: continue-as-new restarts the sequence IDs under the same instance ID, so the execution ID keeps
+  generations apart; an empty execution ID keeps the old `instanceId-taskId` seed, documented as a limitation in the
+  readme). The rule also applies to plain, no-policy children, which is replay-safe: the executor emits a derived ID
+  only for a call that history has not recorded, and never compares or re-emits the ID of a recorded child. The
+  readme's Upgrading section says so. Go v0.15.1 has the same cross-generation property
+  (`<parent>:<hex4(sequence)>`, `applier.go:297`, `helpers/task.go:12`) and is not copied. The first attempt's ID
+  is `childInstanceId($chain->taskId, ...)`, so nothing about the chain's IDs is stored: every replay derives them.
+- Attempts 2 and later add `retryParentInstanceId` to the `createChildWorkflow` action. Attempt 1 and calls without a
+  policy have no such key, so their actions are unchanged. The worker maps the key to `retryParentInstanceInfo`.
+- The `createRetryTimer` action carries `origin` plus either `taskExecutionId` (`activityRetry`) or `instanceId`
+  (`childWorkflowRetry`). The worker's `retryTimer()` maps both.
+- A child that fails with `errorType` `NonDeterministicWorkflowException` is not retried, as for activities. Spec B5
+  now records the rule. The worker does not flag such a failure `isNonRetriable`, so the check is on the type.
+- Sources checked at dapr/durabletask-go v0.15.1 (`a89450a`): `task/orchestrator.go` `CallChildWorkflow` ~438 (the
+  first instance ID, `ctx.sequenceNumber` at the call, is the timer origin; retries use `internalCallChildWorkflow` with
+  `retryParentInstanceID` = first ID), `internalScheduleTaskWithRetries` ~534, `computeNextDelay` ~612;
+  `backend/runtimestate/applier.go` ~297 (the sidecar generates `parent:<hex(action id)>` when `InstanceId` is empty and
+  copies `RetryParentInstanceInfo` onto `ChildWorkflowInstanceCreatedEvent`); `api/helpers/task.go` ~12. An explicit
+  `WithChildWorkflowInstanceID` is copied into every attempt's action unchanged. The proto (`proto/dapr/`):
+  `TimerOriginChildWorkflowRetry.instanceId` (`history_events.proto` ~171), `RetryParentInstanceInfo.instanceID`
+  (`orchestration.proto` ~87), `CreateChildWorkflowAction.retryParentInstanceInfo = 7` (`orchestrator_actions.proto`).
+  Difference from Go: this SDK derives generated IDs itself (`child-<hash>`), Go leaves them empty for the sidecar.
 
 ## Done when
 

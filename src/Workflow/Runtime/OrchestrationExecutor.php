@@ -438,11 +438,28 @@ class OrchestrationExecutor
                 'taskId' => $timerTaskId,
                 'name' => $chain->name . '-retry',
                 'fireAt' => $fireAt->format(DATE_RFC3339_EXTENDED),
-                'origin' => 'activityRetry',
-                'taskExecutionId' => $this->taskExecutionId($chain->taskId),
+                ...$this->retryTimerOrigin($chain),
             ];
         }
         $chain->waitForTimer($timerTaskId);
+    }
+
+    /**
+     * What the retry timer is for, as the sidecar records it: the activity's task execution ID, or
+     * the first attempt's instance ID for a child workflow.
+     *
+     * @return array{origin: string, taskExecutionId: string}|array{origin: string, instanceId: string}
+     */
+    private function retryTimerOrigin(RetryingTask $chain): array
+    {
+        if ($chain->type === 'childWorkflow') {
+            return [
+                'origin' => 'childWorkflowRetry',
+                'instanceId' => $this->childInstanceId($chain->taskId, $chain->instanceId),
+            ];
+        }
+
+        return ['origin' => 'activityRetry', 'taskExecutionId' => $this->taskExecutionId($chain->taskId)];
     }
 
     /**
@@ -473,7 +490,9 @@ class OrchestrationExecutor
     }
 
     /**
-     * The retry timer fired: schedule the next attempt with the chain's task execution ID.
+     * The retry timer fired: schedule the next attempt. An activity attempt carries the chain's task
+     * execution ID. A child-workflow attempt gets its own instance ID (the explicit one, reused, when
+     * given) and points back at the first attempt's instance ID.
      *
      * @throws NonDeterministicWorkflowException When history holds another task at the attempt's ID
      */
@@ -481,13 +500,24 @@ class OrchestrationExecutor
     {
         $taskId = $this->nextTaskId++;
         if (!$this->isRecorded($taskId, $chain->type, $chain->name)) {
-            $this->pendingActions[$taskId] = [
-                'type' => 'scheduleTask',
-                'taskId' => $taskId,
-                'name' => $chain->name,
-                'input' => $chain->input,
-                'taskExecutionId' => $this->taskExecutionId($chain->taskId),
-            ];
+            $this->pendingActions[$taskId] = $chain->type === 'childWorkflow'
+                ? [
+                    ...$this->childWorkflowAction(
+                        $taskId,
+                        $chain->name,
+                        $chain->input,
+                        $chain->instanceId,
+                        $chain->version,
+                    ),
+                    'retryParentInstanceId' => $this->childInstanceId($chain->taskId, $chain->instanceId),
+                ]
+                : [
+                    'type' => 'scheduleTask',
+                    'taskId' => $taskId,
+                    'name' => $chain->name,
+                    'input' => $chain->input,
+                    'taskExecutionId' => $this->taskExecutionId($chain->taskId),
+                ];
         }
         $chain->startNextAttempt($taskId);
     }
@@ -681,27 +711,82 @@ class OrchestrationExecutor
         return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
     }
 
+    /**
+     * Schedule a child workflow. With a retry policy the returned task runs the whole retry chain,
+     * as for activities. Every attempt is a new child instance with an ID derived from the attempt's
+     * own sequence ID, unless an explicit instance ID is given: that ID is then reused by every
+     * attempt, as durabletask-go does.
+     */
     public function scheduleChildWorkflow(
         string $name,
         mixed $input,
         ?string $instanceId = null,
         ?string $version = null,
+        ?RetryPolicy $retryPolicy = null,
     ): Task {
         $taskId = $this->nextTaskId++;
 
         if (!$this->isRecorded($taskId, 'childWorkflow', $name)) {
-            $instanceId ??= 'child-' . substr(hash('sha256', "{$this->instanceId}-{$taskId}"), 0, 32);
-            $this->pendingActions[$taskId] = [
-                'type' => 'createChildWorkflow',
-                'taskId' => $taskId,
-                'instanceId' => $instanceId,
-                'name' => $name,
-                'input' => $input,
-                'version' => $version,
-            ];
+            $this->pendingActions[$taskId] = $this->childWorkflowAction($taskId, $name, $input, $instanceId, $version);
         }
 
-        return new Task(taskId: $taskId, type: 'childWorkflow', name: $name);
+        if ($retryPolicy === null) {
+            return new Task(taskId: $taskId, type: 'childWorkflow', name: $name);
+        }
+
+        return new RetryingTask(
+            $taskId,
+            'childWorkflow',
+            $name,
+            $input,
+            $retryPolicy,
+            $this->getCurrentDateTime(),
+            $instanceId,
+            $version,
+        );
+    }
+
+    /**
+     * @return array{type: string, taskId: int, instanceId: string, name: string, input: mixed, version: ?string}
+     */
+    private function childWorkflowAction(
+        int $taskId,
+        string $name,
+        mixed $input,
+        ?string $instanceId,
+        ?string $version,
+    ): array {
+        return [
+            'type' => 'createChildWorkflow',
+            'taskId' => $taskId,
+            'instanceId' => $this->childInstanceId($taskId, $instanceId),
+            'name' => $name,
+            'input' => $input,
+            'version' => $version,
+        ];
+    }
+
+    /**
+     * The instance ID of the child scheduled at this sequence ID: the explicit ID when given,
+     * otherwise one derived from the parent's instance ID, its execution ID and the sequence ID.
+     *
+     * Continue-as-new restarts the sequence IDs under the same instance ID, so without the execution
+     * ID a later generation would address the children of an earlier one. A request that carries no
+     * execution ID keeps the original instance-ID-and-sequence-ID derivation, which cannot tell the
+     * generations apart. The ID is only ever emitted for a call that history has not recorded yet; a
+     * child that history already holds keeps the ID it was created with.
+     */
+    private function childInstanceId(int $taskId, ?string $explicit): string
+    {
+        if ($explicit !== null) {
+            return $explicit;
+        }
+
+        $seed = $this->executionId === ''
+            ? "{$this->instanceId}-{$taskId}"
+            : implode("\0", [$this->instanceId, $this->executionId, $taskId]);
+
+        return 'child-' . substr(hash('sha256', $seed), 0, 32);
     }
 
     /**

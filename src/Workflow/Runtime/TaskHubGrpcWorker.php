@@ -391,7 +391,8 @@ class TaskHubGrpcWorker
                                 $action['version'] !== null
                                     ? new \Google\Protobuf\StringValue()->setValue($action['version'])
                                     : null,
-                            ),
+                            )
+                            ->setRetryParentInstanceInfo($this->retryParentInstanceInfo($action)),
                     ),
                     'createTimer' => $protoAction->setCreateTimer(
                         new Proto\CreateTimerAction()
@@ -403,14 +404,7 @@ class TaskHubGrpcWorker
                             ->setFireAt($this->timestamp($action['fireAt']))
                             ->setExternalEvent(new Proto\TimerOriginExternalEvent()->setName($action['eventName'])),
                     ),
-                    'createRetryTimer' => $protoAction->setCreateTimer(
-                        new Proto\CreateTimerAction()
-                            ->setFireAt($this->timestamp((string) $action['fireAt']))
-                            ->setName((string) $action['name'])
-                            ->setActivityRetry(new Proto\TimerOriginActivityRetry()->setTaskExecutionId(
-                                (string) $action['taskExecutionId'],
-                            )),
-                    ),
+                    'createRetryTimer' => $protoAction->setCreateTimer($this->retryTimer($action)),
                     'completeOrchestration' => $protoAction->setCompleteWorkflow(
                         new Proto\CompleteWorkflowAction()
                             ->setWorkflowStatus(self::workflowStatus($action['status'] ?? 'completed'))
@@ -447,6 +441,45 @@ class TaskHubGrpcWorker
     {
         [, $status] = $this->client->CompleteWorkflowTask($response)->wait();
         $this->assertOk($status, 'CompleteWorkflowTask');
+    }
+
+    /**
+     * Retry attempts 2 and later of a child workflow link back to the first attempt's instance.
+     * The action of the first attempt, or of a call without a policy, has no such key.
+     */
+    private function retryParentInstanceInfo(array $createChildWorkflow): ?Proto\RetryParentInstanceInfo
+    {
+        if (!array_key_exists('retryParentInstanceId', $createChildWorkflow)) {
+            return null;
+        }
+
+        return new Proto\RetryParentInstanceInfo()->setInstanceID(
+            (string) $createChildWorkflow['retryParentInstanceId'],
+        );
+    }
+
+    /**
+     * The timer of a retry chain: `activityRetry` carries the task execution ID, `childWorkflowRetry`
+     * the first attempt's instance ID.
+     */
+    private function retryTimer(array $createRetryTimer): Proto\CreateTimerAction
+    {
+        $timer = new Proto\CreateTimerAction()
+            ->setFireAt($this->timestamp((string) $createRetryTimer['fireAt']))
+            ->setName((string) $createRetryTimer['name']);
+
+        return match ($createRetryTimer['origin']) {
+            'activityRetry' => $timer->setActivityRetry(new Proto\TimerOriginActivityRetry()->setTaskExecutionId(
+                (string) $createRetryTimer['taskExecutionId'],
+            )),
+            'childWorkflowRetry'
+                => $timer->setChildWorkflowRetry(new Proto\TimerOriginChildWorkflowRetry()->setInstanceId(
+                (string) $createRetryTimer['instanceId'],
+            )),
+            default => throw new \InvalidArgumentException(
+                "Unknown retry timer origin '{$createRetryTimer['origin']}'",
+            ),
+        };
     }
 
     private function timestamp(string $time): \Google\Protobuf\Timestamp

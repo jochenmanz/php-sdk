@@ -176,7 +176,8 @@ $child  = yield $ctx->callChildWorkflow('Fulfil', $order, retryPolicy: $policy);
 Durations are normalised to whole milliseconds, truncating. Numbers mean seconds.
 
 **API.** `callActivity()` and `callChildWorkflow()` gain an optional trailing `?RetryPolicy $retryPolicy = null`.
-Without a policy, behaviour and the emitted actions are exactly what they are today.
+Without a policy, behaviour and the emitted actions are exactly what they are today, with one exception: a generated
+child instance ID now includes the execution ID (B7). A child that history already holds keeps its recorded ID.
 
 **Attempt and give-up.**
 
@@ -233,6 +234,11 @@ executor and fails the orchestration.
 retried, whatever the policy says. durabletask-go v0.16.0 ignores the flag and durabletask-python checks only an
 `errorType` named `NonRetryableError`. Microsoft durabletask-go honours the flag, and it is part of the protocol.
 
+**Replay-check failures.** A failure whose `errorType` is `NonDeterministicWorkflowException` is never retried, for
+activities and child workflows alike, and it is checked before `handle`. The worker does not flag such a failure
+`isNonRetriable`, so a child that failed its replay check reaches the parent as an ordinary error with that type. It
+means the workflow code is incompatible with running instances' history, which a retry does not address.
+
 ### B6. Task execution ID
 
 - Every activity call has a task execution ID. All attempts of a retrying activity share it, while the task ID differs
@@ -251,9 +257,26 @@ retried, whatever the policy says. durabletask-go v0.16.0 ignores the flag and d
 
 ### B7. Child-workflow attempt instance IDs
 
-- No explicit instance ID: each attempt's ID is derived from that attempt's sequence ID with the existing
-  `child-<sha256(instanceId-taskId)[0..32]>` rule. Every attempt gets a distinct, replay-stable ID.
+- No explicit instance ID: each attempt's ID is derived from that attempt's sequence ID as
+  `child-<sha256(instanceId NUL executionId NUL taskId)[0..32]>`. Every attempt gets a distinct, replay-stable ID.
+  The execution ID (`WorkflowRequest.executionId`, as for B6) is part of the seed because continue-as-new restarts the
+  sequence IDs under the same instance ID, and a later generation would otherwise address the children of an earlier
+  one. This applies to child workflows without a retry policy too (a change from the first rule,
+  `child-<sha256(instanceId-taskId)[0..32]>`, which is listed under Upgrading). With an empty execution ID the original
+  rule stays, and generations are not told apart.
+- The timer origin and `retryParentInstanceInfo` use the same rule for the first attempt's sequence ID, so a
+  generation's whole chain refers to its own first attempt.
+- Replay safety: the executor emits a derived ID only for a call that history has not recorded yet, and never compares
+  or re-emits the ID of a recorded child. In-flight instances keep the IDs of children they already created.
+- Go (durabletask-go v0.15.1) derives `<parentInstanceID>:<hex4(sequence number)>` in the sidecar
+  (`backend/runtimestate/applier.go:297`, `api/helpers/task.go:12`). It has no execution ID in the rule and restarts the
+  sequence numbers per execution, so it has the same cross-generation property. This SDK does not copy it.
 - Explicit `$instanceId` with a retry policy: every attempt reuses that ID, as durabletask-go does (Decision 1).
+- Risk: the chain assumes the execution ID is the same on every turn of a generation. If it were present on some
+  turns and empty on others, the first-attempt ID behind the timer origin and the `retryParentInstanceInfo` links would
+  differ from the ID the first attempt was created with. Dapr v1.19.1 sends it whenever the request carries
+  `executionStarted`, and this SDK always receives full history. Hardening follow-up: prefer the instance ID that
+  history recorded for the first attempt, as B6 does for the task execution ID.
 
 ### B8. Replay mismatch detection
 
@@ -317,7 +340,8 @@ These rules are normative. The readme's Workflows section and the `WorkflowConte
 - **Activity attempt numbers, activity name in the history API, propagated history, trace context, cross-app routing**
   (`router`, `targetAppID`), and `historyPropagationScope`.
 - **Python's `non_retryable_error_types` list.** `handle` covers it: `fn ($e) => !in_array($e->errorType, [...])`.
-- **Changing the existing ID schemes** for timers, events, child workflows without retry, and `getRandomId()`.
+- **Changing the existing ID schemes** for timers, events and `getRandomId()`. The generated ID of a child workflow,
+  with or without a retry policy, is the one scheme that changes (B7, listed under Upgrading).
 - **The stale `ApprovalWorkflow`** section of the example README, unless a ticket touches it anyway.
 
 ## Constraints
@@ -329,11 +353,13 @@ These rules are normative. The readme's Workflows section and the `WorkflowConte
   messages (pure-PHP protobuf) through `tests/Mocks/TestableTaskHubGrpcWorker`. A protected seam for capturing the
   outgoing `WorkflowResponse` and `ActivityResponse` is acceptable.
 - No breaking change to existing orchestrators. An orchestrator that uses none of the new APIs must:
-  - emit exactly the same actions on the same history (same IDs, types, names, inputs, `fireAt`);
+  - emit exactly the same actions on the same history (same IDs, types, names, inputs, `fireAt`), except for the
+    generated instance ID of a child workflow call that history has not recorded yet (B7);
   - see the same results.
 
-  The only addition on the wire is `taskExecutionId` on `ScheduleTaskAction`. Any further break needs a line in
-  Upgrading and a rationale in the ticket.
+  The only addition on the wire is `taskExecutionId` on `ScheduleTaskAction`. The generated child instance ID is the
+  one changed value (it includes the execution ID, and recorded children keep their ID). Any further break needs a
+  line in Upgrading and a rationale in the ticket.
 - Proto sources stay at `DAPR_PROTO_COMMIT 09606654…` (`generate-grpc.sh`). Every field used here already exists in the
   generated classes: `TimerOriginActivityRetry`, `TimerOriginChildWorkflowRetry`, `RetryParentInstanceInfo`,
   `taskExecutionId` and `isNonRetriable`.

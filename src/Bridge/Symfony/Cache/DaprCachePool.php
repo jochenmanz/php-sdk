@@ -218,6 +218,14 @@ class DaprCachePool implements CacheItemPoolInterface
                 return false;
             }
             $seen->offsetSet($value);
+            // Internal containers can hide values from the property walk and manufacture
+            // serialization output. Only the fixed date representations are supported.
+            if (
+                new \ReflectionClass($value)->isInternal()
+                && !in_array($value::class, [\stdClass::class, \DateTime::class, \DateTimeImmutable::class], true)
+            ) {
+                return true;
+            }
             // User hooks can manufacture resources or arbitrarily deep data after inspection.
             if (
                 !new \ReflectionClass($value)->isInternal()

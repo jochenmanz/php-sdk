@@ -9,15 +9,31 @@ on:
 jobs:
   integration-tests:
     runs-on: ubuntu-latest
-    # The image build dominates: the Dockerfile compiles ext-grpc from source (reports put that at 10 to 15 minutes),
-    # then composer install and the image pulls add a few more. The tests themselves take one to three minutes.
-    timeout-minutes: 30
+    # A cold image build compiles ext-grpc from source: 3,500 translation units at `make -j2` on a two-core runner,
+    # which a first run measured at well over 30 minutes (one third done after 15). The layer cache makes later
+    # runs skip it; the tests themselves take one to three minutes.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build app image
+        timeout-minutes: 100
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: .devcontainer/Dockerfile
+          target: dev
+          load: true
+          tags: dapr-php-sdk-dev:ci
+          cache-from: type=gha,scope=integration-app
+          cache-to: type=gha,mode=max,scope=integration-app
+
       - name: Start integration environment
-        timeout-minutes: 20
-        run: docker compose -f .devcontainer/docker-compose.yml up -d --build
+        timeout-minutes: 10
+        run: docker compose -f .devcontainer/docker-compose.yml up -d --no-build
 
       - name: Wait for environment stabilization
         run: sleep 15

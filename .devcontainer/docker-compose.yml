@@ -8,6 +8,8 @@ services:
     image: redis:7-alpine
 
   app:
+    # The fixed tag lets CI build (and layer-cache) the image outside compose and start it with `--no-build`.
+    image: dapr-php-sdk-dev:ci
     build:
       context: ..
       dockerfile: .devcontainer/Dockerfile

@@ -231,6 +231,12 @@ including the `Subscription` positional constructor, stays source-compatible.
     connecting or closing the registry; it used to make `start()` return at once after closing the registry. The new
     protected seams `isStopRequested()`, `monotonicMs()` and `stableConnectionMs()` can collide with a method of the same
     name in a subclass. `WorkflowRuntime` still serves once.
+  - Deactivating an actor no longer brings its file cache back. The deactivate callback is a turn, and the turn's commit
+    flushed the in-memory cache over the directory `deactivateActor()` had just deleted, so the next activation could
+    read state another host had since changed. The cache is now cleared after the turn committed. `onDeactivation()`
+    runs before the clearing instead of after it, and its writes are still committed. A turn that fails after
+    requesting the deactivation still clears the cache. Turns on one activation can nest (a reentrant call); only the
+    outermost commits.
 
 # Creating a Dapr Client
 

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
+use Dapr\Actors\Internal\ActivationPhase;
+use Dapr\Actors\Internal\ActorActivation;
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\exceptions\Http\NotFound;
 use Dapr\exceptions\ObjectCreationFailed;
@@ -12,9 +14,10 @@ use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionException;
 
+// @mago-expect lint:cyclomatic-complexity — one place decides how a turn ends: commit, deactivate or roll back
 class ActorRuntime
 {
-    /** @var array<string, array{actor: IActor, states: array<string, ActorState>}> */
+    /** @var array<string, ActorActivation> An actor is active exactly while it is in this map */
     private array $activeActors = [];
 
     public function __construct(
@@ -42,9 +45,9 @@ class ActorRuntime
                 $states = $this->stateManager->resolveStates($class, $reference);
                 $actor = $this->factory->make($class, [...$states, 'id' => $reference->getActorId()]);
                 $actor->onActivation();
-                $this->activeActors[$activationKey] = ['actor' => $actor, 'states' => $states];
+                $this->activeActors[$activationKey] = new ActorActivation($actor, $states);
             }
-            ['actor' => $actor, 'states' => $states] = $this->activeActors[$activationKey];
+            $activation = $this->activeActors[$activationKey];
         } catch (NotFound $e) {
             throw $e;
         } catch (\Throwable $exception) {
@@ -53,19 +56,59 @@ class ActorRuntime
             throw new NotFound('Actor could not be located', previous: $exception);
         }
 
+        $activation->enterTurn();
         try {
             // @mago-expect analysis:mixed-assignment — callbacks may return any value, which resolveActor returns unchanged.
-            $result = $loan($actor);
-            $this->stateManager->commit($states);
+            $result = $loan($activation->actor);
+            if ($activation->leaveTurn()) {
+                $this->stateManager->commit($activation->states);
+                $this->endOutermostTurn($activationKey, $activation);
+            }
         } catch (\Throwable $exception) {
-            unset($this->activeActors[$activationKey]);
-            foreach ($states as $state) {
+            foreach ($activation->states as $state) {
                 $state->rollBack();
             }
+            // A deactivation that was requested still happens when its turn fails; the instance is discarded either way.
+            $this->forget($activationKey, $activation->cacheOwner);
             throw $exception;
         }
 
         return $result;
+    }
+
+    private function endOutermostTurn(string $activationKey, ActorActivation $activation): void
+    {
+        if (!$activation->isDeactivationRequested()) {
+            $activation->settle();
+
+            return;
+        }
+
+        $this->forget($activationKey, $activation->cacheOwner);
+    }
+
+    /**
+     * Drops the activation, and clears the actor's cache when given the reference that owns it. Clearing comes after the
+     * last commit, so nothing can write the cache files again.
+     */
+    private function forget(string $activationKey, ?ActorReference $clearCacheOf): void
+    {
+        unset($this->activeActors[$activationKey]);
+        if ($clearCacheOf !== null) {
+            $this->clearCache($clearCacheOf);
+        }
+    }
+
+    private function clearCache(ActorReference $reference): void
+    {
+        $cache = $this->factory->make($this->actorConfig->getCacheClass(), [
+            'reference' => $reference,
+            'stateName' => '',
+        ]);
+        if (!$cache instanceof CacheInterface) {
+            throw new ObjectCreationFailed(get_debug_type($cache) . ' is not a ' . CacheInterface::class);
+        }
+        $cache->clearActor($reference->getActorType(), $reference->getActorId());
     }
 
     /**
@@ -95,23 +138,30 @@ class ActorRuntime
         ]);
     }
 
+    /**
+     * Deactivates the actor: `onDeactivation()` runs and its cache is cleared.
+     *
+     * Called from inside a turn (the deactivate callback is one), the cache is cleared after that turn committed, so
+     * the writes of `onDeactivation()` are saved and no flush can bring the cache files back. Called outside a turn,
+     * the actor is dropped and its cache cleared at once.
+     */
     public function deactivateActor(IActor $actor, ?string $actorType = null): void
     {
         $reference = ActorReference::get($actor);
-        $cache = $this->factory->make($this->actorConfig->getCacheClass(), [
-            'reference' => $reference,
-            'stateName' => '',
-        ]);
-        if (!$cache instanceof CacheInterface) {
-            throw new ObjectCreationFailed(get_debug_type($cache) . ' is not a ' . CacheInterface::class);
-        }
-        $cache->clearActor($reference->getActorType(), $reference->getActorId());
-        $actor->onDeactivation();
-        unset(
-            $this->activeActors[$this->activationKey(
-                new ActorReference((string) $actor->getId(), $actorType ?? $reference->getActorType()),
-            )],
+        $activationKey = $this->activationKey(
+            new ActorReference((string) $actor->getId(), $actorType ?? $reference->getActorType()),
         );
+
+        $actor->onDeactivation();
+
+        $activation = $this->activeActors[$activationKey] ?? null;
+        if ($activation !== null && $activation->phase !== ActivationPhase::Idle) {
+            $activation->requestDeactivation($reference);
+
+            return;
+        }
+
+        $this->forget($activationKey, $reference);
     }
 
     private function activationKey(ActorReference $reference): string

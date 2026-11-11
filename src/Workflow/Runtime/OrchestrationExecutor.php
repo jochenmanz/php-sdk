@@ -22,8 +22,8 @@ namespace Dapr\Workflow\Runtime;
 // @mago-expect lint:too-many-properties — stateful replay engine
 class OrchestrationExecutor
 {
-    /** @var array<int, true> Sequence IDs already recorded in history as scheduled */
-    private array $scheduledIds = [];
+    /** @var array<int, array{kind: string, name: ?string}> What history recorded at each scheduled sequence ID */
+    private array $scheduled = [];
 
     /** @var array<int, array{value: mixed, time: ?\DateTimeImmutable, replay: bool, order: int}> */
     private array $completedTaskResults = [];
@@ -109,7 +109,7 @@ class OrchestrationExecutor
 
     private function reset(): void
     {
-        $this->scheduledIds = [];
+        $this->scheduled = [];
         $this->completedTaskResults = [];
         $this->completedTaskFailures = [];
         $this->receivedEvents = [];
@@ -146,9 +146,15 @@ class OrchestrationExecutor
 
         switch ($type) {
             case 'taskScheduled':
-            case 'timerCreated':
+                $this->recordScheduled($event, 'activity');
+                break;
+
             case 'childWorkflowInstanceCreated':
-                $this->scheduledIds[$event['taskId']] = true;
+                $this->recordScheduled($event, 'childWorkflow');
+                break;
+
+            case 'timerCreated':
+                $this->recordScheduled($event, 'timer');
                 break;
 
             case 'taskCompleted':
@@ -275,13 +281,49 @@ class OrchestrationExecutor
     }
 
     /**
+     * Remember what history recorded at a sequence ID. Timers of every origin are one kind and
+     * carry no name; an activity or child workflow without a name matches on kind only.
+     */
+    private function recordScheduled(array $event, string $kind): void
+    {
+        $this->scheduled[$event['taskId']] = [
+            'kind' => $kind,
+            'name' => $kind === 'timer' ? null : ((string) ($event['name'] ?? '') ?: null),
+        ];
+    }
+
+    /**
+     * Whether history already holds this sequence ID, so no action is emitted for it.
+     *
+     * A recorded ID must match what the code allocates it to now: same kind and, when both sides
+     * know one, same activity or child-workflow name. Otherwise replay would resolve the task
+     * from another task's history event.
+     *
+     * @throws NonDeterministicWorkflowException
+     */
+    private function isRecorded(int $taskId, string $kind, ?string $name = null): bool
+    {
+        $recorded = $this->scheduled[$taskId] ?? null;
+        if ($recorded === null) {
+            return false;
+        }
+
+        $nameChanged = $recorded['name'] !== null && $name !== null && $recorded['name'] !== $name;
+        if ($recorded['kind'] !== $kind || $nameChanged) {
+            throw new NonDeterministicWorkflowException($taskId, $recorded['kind'], $recorded['name'], $kind, $name);
+        }
+
+        return true;
+    }
+
+    /**
      * Schedule a task (activity call).
      */
     public function scheduleTask(string $name, mixed $input): Task
     {
         $taskId = $this->nextTaskId++;
 
-        if (!isset($this->scheduledIds[$taskId])) {
+        if (!$this->isRecorded($taskId, 'activity', $name)) {
             $this->pendingActions[$taskId] = [
                 'type' => 'scheduleTask',
                 'taskId' => $taskId,
@@ -301,7 +343,7 @@ class OrchestrationExecutor
     ): Task {
         $taskId = $this->nextTaskId++;
 
-        if (!array_key_exists($taskId, $this->scheduledIds)) {
+        if (!$this->isRecorded($taskId, 'childWorkflow', $name)) {
             $instanceId ??= 'child-' . substr(hash('sha256', "{$this->instanceId}-{$taskId}"), 0, 32);
             $this->pendingActions[$taskId] = [
                 'type' => 'createChildWorkflow',
@@ -323,7 +365,7 @@ class OrchestrationExecutor
     {
         $taskId = $this->nextTaskId++;
 
-        if (!isset($this->scheduledIds[$taskId])) {
+        if (!$this->isRecorded($taskId, 'timer')) {
             $this->pendingActions[$taskId] = [
                 'type' => 'createTimer',
                 'taskId' => $taskId,
@@ -347,12 +389,12 @@ class OrchestrationExecutor
         }
 
         $taskId = $this->nextTaskId;
-        if (($this->receivedEvents[$eventName] ?? []) !== [] && !array_key_exists($taskId, $this->scheduledIds)) {
+        if (($this->receivedEvents[$eventName] ?? []) !== [] && !array_key_exists($taskId, $this->scheduled)) {
             return new Task(taskId: -1, type: 'event', name: $eventName);
         }
 
         $this->nextTaskId++;
-        if (!array_key_exists($taskId, $this->scheduledIds) && ($this->receivedEvents[$eventName] ?? []) === []) {
+        if (!$this->isRecorded($taskId, 'timer')) {
             $this->pendingActions[$taskId] = [
                 'type' => 'createEventTimeout',
                 'taskId' => $taskId,

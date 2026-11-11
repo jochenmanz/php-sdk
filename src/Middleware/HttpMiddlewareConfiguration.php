@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Dapr\Middleware;
 
+use Dapr\Middleware\Defaults\ActorToken;
+use Dapr\Middleware\Defaults\Response\ApplicationJson;
+use Dapr\Middleware\Defaults\TokenAuth;
+use Dapr\Middleware\Defaults\Tracing;
 use InvalidArgumentException;
 
 /**
@@ -22,6 +26,23 @@ class HttpMiddlewareConfiguration
         public readonly array $responseMiddleware = [],
     ) {
         $this->validate();
+    }
+
+    /**
+     * The stack the SDK runs unless told otherwise. The actor token middleware sits on both sides, so one instance
+     * (and so one `ReentrancyTokenContext`) must serve them; a framework passes its own instances to keep them
+     * replaceable.
+     */
+    public static function defaults(
+        ActorToken $reentrancy,
+        Tracing $tracing = new Tracing(),
+        TokenAuth $tokenAuth = new TokenAuth(),
+        ApplicationJson $applicationJson = new ApplicationJson(),
+    ): self {
+        return new self(requestMiddleware: [$tracing, $tokenAuth, $reentrancy], responseMiddleware: [
+            $applicationJson,
+            $reentrancy,
+        ]);
     }
 
     private function validate(): void

@@ -71,16 +71,8 @@ class DaprExtension extends Extension
 
         $container
             ->getDefinition(Client::class)
-            ->setFactory([DaprHttpClient::class, 'create'])
-            ->setArgument('$config', [
-                'base_uri' => 'http://localhost:' . $config['http_port'],
-                'allow_redirects' => false,
-                'headers' => [
-                    'User-Agent' => 'DaprPHPSDK/v1.2',
-                    'Accept' => 'application/json',
-                    'Content-Type' => 'application/json',
-                ],
-            ]);
+            ->setFactory([DaprHttpClient::class, 'sidecar'])
+            ->setArgument('$httpPort', $config['http_port']);
 
         $container->setParameter('dapr.http_port', $config['http_port']);
         $container->setParameter('dapr.grpc_port', $config['grpc_port']);

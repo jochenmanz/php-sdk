@@ -17,9 +17,6 @@ use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Middleware\Defaults\ActorToken;
-use Dapr\Middleware\Defaults\Response\ApplicationJson;
-use Dapr\Middleware\Defaults\TokenAuth;
-use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
@@ -279,7 +276,7 @@ class DaprAppBuilder
         );
 
         $actorHandler = $this->daprClient->actor ?? new ActorHandler(
-            $this->httpClient ?? self::sidecarClient(),
+            $this->httpClient ?? DaprHttpClient::sidecar(getenv('DAPR_HTTP_PORT') ?: null),
             new PromiseHandler(),
             $tokenContext,
         );
@@ -304,11 +301,7 @@ class DaprAppBuilder
             $this->responseFactory ?? $psr17,
             $this->streamFactory ?? $psr17,
             $logger,
-            $this->middleware ?? new HttpMiddlewareConfiguration(requestMiddleware: [
-                new Tracing(),
-                new TokenAuth(),
-                new ActorToken($tokenContext),
-            ], responseMiddleware: [new ApplicationJson(), new ActorToken($tokenContext)]),
+            $this->middleware ?? HttpMiddlewareConfiguration::defaults(new ActorToken($tokenContext)),
             $this->callbacks ?? new AppCallbacks(),
             $this->handlerResolver ?? new ObjectFactoryHandlerResolver($objectFactory),
             $this->fallback,
@@ -319,20 +312,5 @@ class DaprAppBuilder
     private function registry(): AppCallbacks
     {
         return $this->callbacks ??= new AppCallbacks();
-    }
-
-    private static function sidecarClient(): Client
-    {
-        $port = getenv('DAPR_HTTP_PORT');
-
-        return DaprHttpClient::create([
-            'base_uri' => 'http://localhost:' . ($port === false || $port === '' ? '3500' : $port),
-            'allow_redirects' => false,
-            'headers' => [
-                'User-Agent' => 'DaprPHPSDK/v1.2',
-                'Accept' => 'application/json',
-                'Content-Type' => 'application/json',
-            ],
-        ]);
     }
 }

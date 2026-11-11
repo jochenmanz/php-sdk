@@ -11,14 +11,7 @@ define('SERVICE', getenv('SERVICE'));
 define('SERVICE_ROOT', __DIR__.'/services/'.SERVICE);
 
 // The client the services use to reach their own sidecar.
-$sidecar = DaprHttpClient::create([
-    'base_uri' => 'http://localhost:'.(getenv('DAPR_HTTP_PORT') ?: '3500'),
-    'allow_redirects' => false,
-    'headers' => [
-        'Accept' => 'application/json',
-        'Content-Type' => 'application/json',
-    ],
-]);
+$sidecar = DaprHttpClient::sidecar(getenv('DAPR_HTTP_PORT') ?: '3500');
 
 // Each service registers its actors and its own routes on $builder.
 $builder = new DaprAppBuilder();

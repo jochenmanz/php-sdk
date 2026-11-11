@@ -54,7 +54,7 @@ return static function (ContainerConfigurator $configurator): void {
     $services->defaults()->autowire()->autoconfigure()->private();
 
     // HTTP client
-    $services->set(Client::class)->arg('$config', []);
+    $services->set(Client::class);
 
     // Handlers
     $services->set(StateHandler::class);
@@ -104,11 +104,13 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(ActorToken::class);
     $services->set(TokenAuth::class);
     $services->set(Tracing::class);
-    $services->set(HttpMiddlewareConfiguration::class)->arg('$requestMiddleware', [
-        service(Tracing::class),
-        service(TokenAuth::class),
-        service(ActorToken::class),
-    ])->arg('$responseMiddleware', [service(ApplicationJson::class), service(ActorToken::class)]);
+    $services
+        ->set(HttpMiddlewareConfiguration::class)
+        ->factory([HttpMiddlewareConfiguration::class, 'defaults'])
+        ->arg('$reentrancy', service(ActorToken::class))
+        ->arg('$tracing', service(Tracing::class))
+        ->arg('$tokenAuth', service(TokenAuth::class))
+        ->arg('$applicationJson', service(ApplicationJson::class));
 
     // Pub/Sub
     $services->set(PubSubConfiguration::class)->arg('$default', 'pubsub')->arg('$subscriptions', []);

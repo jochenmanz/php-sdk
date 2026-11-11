@@ -84,10 +84,8 @@ class ActorHandler
     /** Builds an actor endpoint path; actor type, id and every trailing name are user data, so each is one encoded segment. */
     private function actorPath(IActorReference $actor, string ...$segments): string
     {
-        return '/v1.0/actors/' . implode('/', array_map(
-            rawurlencode(...),
-            [$actor->getActorType(), $actor->getActorId(), ...$segments],
-        ));
+        return '/v1.0/actors/'
+        . implode('/', array_map(rawurlencode(...), [$actor->getActorType(), $actor->getActorId(), ...$segments]));
     }
 
     public function saveActorState(IActorReference $actor, Transaction $transaction): bool
@@ -104,10 +102,7 @@ class ActorHandler
 
         $options = ['body' => JsonHelper::encode($transaction->getTransaction())];
         return $this->promiseHandler->handle(
-            $this->httpClient->postAsync(
-                $this->actorPath($actor, 'state'),
-                $options,
-            ),
+            $this->httpClient->postAsync($this->actorPath($actor, 'state'), $options),
             static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
         );
     }
@@ -143,12 +138,9 @@ class ActorHandler
     public function createActorReminderAsync(IActorReference $actor, Reminder $reminder): PromiseInterface
     {
         return $this->promiseHandler->handle(
-            $this->httpClient->postAsync(
-                $this->actorPath($actor, 'reminders', $reminder->name),
-                [
-                    'body' => JsonHelper::encode($reminder),
-                ],
-            ),
+            $this->httpClient->postAsync($this->actorPath($actor, 'reminders', $reminder->name), [
+                'body' => JsonHelper::encode($reminder),
+            ]),
             static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
         );
     }
@@ -162,9 +154,7 @@ class ActorHandler
     public function getActorReminderAsync(IActorReference $actor, string $name): PromiseInterface
     {
         return $this->promiseHandler->handle(
-            $this->httpClient->getAsync(
-                $this->actorPath($actor, 'reminders', $name),
-            ),
+            $this->httpClient->getAsync($this->actorPath($actor, 'reminders', $name)),
             static fn(ResponseInterface $response): ?Reminder => $response->getStatusCode() === 200
                 ? Reminder::fromApi(
                     $name,
@@ -190,9 +180,7 @@ class ActorHandler
     public function deleteActorReminderAsync(IActorReference $actor, string $name): PromiseInterface
     {
         return $this->promiseHandler->handle(
-            $this->httpClient->deleteAsync(
-                $this->actorPath($actor, 'reminders', $name),
-            ),
+            $this->httpClient->deleteAsync($this->actorPath($actor, 'reminders', $name)),
             static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
         );
     }
@@ -206,12 +194,9 @@ class ActorHandler
     public function createActorTimerAsync(IActorReference $actor, Timer $timer): PromiseInterface
     {
         return $this->promiseHandler->handle(
-            $this->httpClient->postAsync(
-                $this->actorPath($actor, 'timers', $timer->name),
-                [
-                    'body' => JsonHelper::encode($timer),
-                ],
-            ),
+            $this->httpClient->postAsync($this->actorPath($actor, 'timers', $timer->name), [
+                'body' => JsonHelper::encode($timer),
+            ]),
             static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
         );
     }
@@ -225,9 +210,7 @@ class ActorHandler
     public function deleteActorTimerAsync(IActorReference $actor, string $name): PromiseInterface
     {
         return $this->promiseHandler->handle(
-            $this->httpClient->deleteAsync(
-                $this->actorPath($actor, 'timers', $name),
-            ),
+            $this->httpClient->deleteAsync($this->actorPath($actor, 'timers', $name)),
             static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
         );
     }

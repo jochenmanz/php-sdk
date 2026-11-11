@@ -156,10 +156,12 @@ class Registry
     /**
      * Derive the registration name of a callable. A closure carries no name of its own, and its parameter types do
      * not identify it (two workflows can both take a WorkflowContext), so it must be registered by name.
+     *
+     * @param mixed $fn The public registration methods enforce PHP's callable contract.
      */
-    private function getFunctionName(callable $fn, string $namedMethod): string
+    private function getFunctionName(mixed $fn, string $namedMethod): string
     {
-        if (is_array($fn)) {
+        if (is_array($fn) && (is_string($fn[0] ?? null) || is_object($fn[0] ?? null)) && is_string($fn[1] ?? null)) {
             $class = is_string($fn[0]) ? $fn[0] : $fn[0]::class;
             return $class . '.' . $fn[1];
         }

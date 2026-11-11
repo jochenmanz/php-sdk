@@ -127,9 +127,7 @@ final readonly class CallbackSettingsReader
         // @mago-expect analysis:mixed-assignment — Laravel config metadata crosses an unvalidated config boundary; each value is checked below.
         foreach ($metadata as $name => $value) {
             $strings[(string) $name] = match (true) {
-                $value === true => 'true',
-                $value === false => 'false',
-                is_int($value), is_string($value) => (string) $value,
+                is_bool($value), is_int($value), is_string($value) => \Dapr\Helpers\MetadataValue::toString($value),
                 default => throw new InvalidArgumentException(
                     "{$path}.metadata.{$name} must be a string, integer or boolean",
                 ),

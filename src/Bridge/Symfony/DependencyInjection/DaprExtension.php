@@ -22,9 +22,9 @@ use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
 use Symfony\Component\DependencyInjection\Reference;
-use Symfony\Component\DependencyInjection\Extension\Extension;
 
 /**
  * @phpstan-type SubscriptionConfig array{
@@ -179,11 +179,7 @@ class DaprExtension extends Extension
             '$topic' => $sub['topic'],
             '$route' => $sub['route'],
             // The sidecar reads component metadata as strings, so `rawPayload: true` has to arrive as "true".
-            '$metadata' => array_map(static fn(bool|int|string $value): string => match ($value) {
-                true => 'true',
-                false => 'false',
-                default => (string) $value,
-            }, $sub['metadata']),
+            '$metadata' => array_map(\Dapr\Helpers\MetadataValue::toString(...), $sub['metadata']),
             '$deadLetterTopic' => $sub['dead_letter_topic'],
             '$bulkSubscribe' => $bulkSubscribe,
         ]);

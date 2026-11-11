@@ -194,7 +194,8 @@ including the `Subscription` positional constructor, stays source-compatible.
     (a timestamp and one of the variants in `Runtime\History`) instead of an array with a `type` key, and the worker's
     protected `convertHistoryEvent()` seam is gone. `OrchestrationExecutor::execute()` accepts `HistoryEvent` objects
     and the old arrays alike; an array lacking a field its type needs (`taskId`, `eventName`) now throws
-    `\InvalidArgumentException` before the orchestrator runs, instead of failing later in the replay. An event of an
+    `\InvalidArgumentException` before the orchestrator runs, instead of failing later in the replay. A `taskId` must
+    be a PHP integer; numeric strings also throw `\InvalidArgumentException`. An event of an
     unknown type still only takes its place in the history order. `OrchestrationExecutor` keeps its replay state in
     one `ReplayState` that every `execute()` call replaces, so the custom status of an earlier call no longer shows in
     the next one on the same executor.

@@ -22,16 +22,19 @@ class DaprLockStore implements PersistingStoreInterface
         private string $storeName = 'lockstore',
         ?string $owner = null,
     ) {
-        $this->owner = $owner ?? 'dapr-' . hash('xxh64', $_SERVER['HOSTNAME'] ?? php_uname('n'), false);
+        $this->owner = $owner ?? 'dapr';
     }
 
     public function save(Key $key): void
     {
         $ttl = $key->getRemainingLifetime() ?? self::DEFAULT_TTL;
+        if (!$key->hasState(__CLASS__)) {
+            $key->setState(__CLASS__, $this->owner . ':' . bin2hex(random_bytes(32)));
+        }
         $response = $this->lockHandler->tryLock(
             storeName: $this->storeName,
             resourceId: $key->__toString(),
-            lockOwner: $this->owner,
+            lockOwner: $this->token($key),
             expiryInSeconds: (int) ceil($ttl),
         );
 
@@ -40,6 +43,7 @@ class DaprLockStore implements PersistingStoreInterface
         }
 
         $key->reduceLifetime($ttl);
+        $key->setState(__CLASS__ . '.acquired', true);
     }
 
     public function waitAndSave(Key $key): void
@@ -49,23 +53,32 @@ class DaprLockStore implements PersistingStoreInterface
 
     public function delete(Key $key): void
     {
+        if (!$key->hasState(__CLASS__ . '.acquired')) {
+            throw new LockReleasingException('Cannot release a Dapr lock without acquisition.');
+        }
         $response = $this->lockHandler->unlock(
             storeName: $this->storeName,
             resourceId: $key->__toString(),
-            lockOwner: $this->owner,
+            lockOwner: $this->token($key),
         );
 
         if ($response !== 'SUCCESS') {
-            throw new LockReleasingException("Failed to release Dapr lock for resource " . (string) $key . ": status {$response}");
+            throw new LockReleasingException(
+                'Failed to release Dapr lock for resource ' . (string) $key . ": status {$response}",
+            );
         }
+        $key->removeState(__CLASS__ . '.acquired');
     }
 
     public function putOffExpiration(Key $key, float $ttl): void
     {
+        if (!$key->hasState(__CLASS__ . '.acquired')) {
+            throw new LockAcquiringException('Cannot refresh a Dapr lock without acquisition.');
+        }
         $response = $this->lockHandler->tryLock(
             storeName: $this->storeName,
             resourceId: $key->__toString(),
-            lockOwner: $this->owner,
+            lockOwner: $this->token($key),
             expiryInSeconds: (int) ceil($ttl),
         );
 
@@ -81,5 +94,15 @@ class DaprLockStore implements PersistingStoreInterface
         throw new LockAcquiringException(
             'Dapr lock store does not support checking existence independently of acquisition.',
         );
+    }
+
+    private function token(Key $key): string
+    {
+        // @mago-expect analysis:mixed-assignment — Symfony Key state is untyped; validate the token below.
+        $token = $key->getState(__CLASS__);
+        if (!is_string($token)) {
+            throw new LockAcquiringException('Invalid Dapr lock ownership state.');
+        }
+        return $token;
     }
 }

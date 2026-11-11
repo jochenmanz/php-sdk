@@ -29,6 +29,33 @@ class DaprCachePoolTest extends TestCase
         $this->assertSame('my-key', $item->getKey());
     }
 
+    public function testCommitRetainsRejectedEntriesAndDoesNotResendSuccessfulEntries(): void
+    {
+        $this->state->expects($this->exactly(2))->method('saveState');
+        $accepted = new DaprCacheItem('accepted')->set('value');
+        $rejected = new DaprCacheItem('rejected')->set(new stdClass());
+        $this->pool->saveDeferred($accepted);
+        $this->pool->saveDeferred($rejected);
+        self::assertFalse($this->pool->commit());
+        $rejected->set('repaired');
+        self::assertTrue($this->pool->commit());
+        self::assertTrue($this->pool->commit());
+    }
+
+    public function testNestedResourceIsRejectedBeforeSerializationHooks(): void
+    {
+        $this->state->expects($this->never())->method('saveState');
+        $resource = fopen('php://memory', 'r+');
+        try {
+            $value = new CacheResourceSentinel($resource);
+            $pool = new DaprCachePool($this->state, serializationKey: 'trusted');
+            self::assertFalse($pool->save(new DaprCacheItem('resource')->set(['nested' => $value])));
+            self::assertFalse($value->serialized);
+        } finally {
+            fclose($resource);
+        }
+    }
+
     public function testGetItemHit(): void
     {
         $payload = ['value' => 'stored-value', 'expiration' => null];
@@ -208,5 +235,20 @@ class CacheWakeupSentinel
     public function __wakeup(): void
     {
         self::$woke = true;
+    }
+}
+
+class CacheResourceSentinel
+{
+    public bool $serialized = false;
+
+    public function __construct(
+        private mixed $resource,
+    ) {}
+
+    public function __serialize(): array
+    {
+        $this->serialized = true;
+        return ['resource' => $this->resource];
     }
 }

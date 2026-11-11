@@ -7,6 +7,13 @@ require_once __DIR__ . '/DaprTests.php';
 
 class ActorConfigTest extends DaprTests
 {
+    public function testDuplicateStateTypesAreRejectedBeforeActivation(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('injects state type');
+        new ActorConfig(['duplicate' => DuplicateStateActor::class]);
+    }
+
     public function testSerialization(): void
     {
         $config = new ActorConfig(
@@ -75,4 +82,12 @@ class ActorConfigTest extends DaprTests
         $this->expectExceptionMessage("Cache class 'NonExistentCache' does not exist");
         new ActorConfig(cacheClass: 'NonExistentCache');
     }
+}
+
+class DuplicateStateActor
+{
+    public function __construct(
+        public \Fixtures\TestActorState $first,
+        public \Fixtures\TestActorState $second,
+    ) {}
 }

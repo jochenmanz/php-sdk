@@ -98,6 +98,11 @@ class ActorConfig implements \JsonSerializable
             }
 
             if (is_subclass_of($typeName, ActorState::class)) {
+                if (in_array($typeName, $this->stateTypesCache[$className] ?? [], true)) {
+                    throw new InvalidArgumentException(
+                        "Actor '{$className}' injects state type '{$typeName}' more than once; use distinct state classes",
+                    );
+                }
                 $this->stateTypesCache[$className][$parameter->name] = $typeName;
             }
         }

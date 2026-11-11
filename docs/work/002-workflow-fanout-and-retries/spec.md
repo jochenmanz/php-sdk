@@ -1,0 +1,439 @@
+# 002 Workflow fan-out and retries
+
+Status: proposed design, ready for tickets. The four questions under "Open questions" have a default that this spec
+uses. If a decision changes one of them, update the spec and the affected tickets before starting that ticket.
+Base: `dapr/php-sdk@b294b8a` on `feat/php-version-bump`, 2026-11-11.
+
+## Problem
+
+The workflow runtime in `src/Workflow/Runtime` runs generator orchestrators over the Dapr durabletask gRPC protocol.
+`OrchestrationExecutor` re-runs the generator from the start on every turn. It resolves each yielded `Task` from replayed
+history and stops at the first task that has no result yet. Activities, child workflows, timers, external events
+(optionally with a timeout), continue-as-new, custom status, deterministic time and deterministic IDs work. The SDK is
+missing two patterns that the other Dapr SDKs offer:
+
+1. **Fan-out/fan-in.** An orchestrator can schedule several tasks before it yields, because `callActivity()` emits its
+   action when called. It can then only await them one at a time, in code order. There is no when-all that fails on
+   the first failure in history order, and no when-any ("first of an activity, a timer or an event").
+2. **Retry policies.** A failed activity or child workflow throws a plain `\RuntimeException("<type>: <message>")`
+   into the generator. Retrying means a hand-written loop of `createTimer()` and `callActivity()`.
+   `examples/workflow-worker/README.md` documents a `RetryWorkflow` that does not exist in the example code. The
+   failure details from the protocol (`isNonRetriable`, stack trace) are dropped in
+   `TaskHubGrpcWorker::convertFailureDetails`.
+
+Related findings on `b294b8a`:
+
+- **Replay mismatches go unnoticed.** `scheduleTask()`, `createTimer()` and `scheduleChildWorkflow()` suppress the
+  action for any sequence ID that history already contains, whatever its kind. If an orchestrator allocates IDs
+  differently on replay, the executor treats the timer at ID 3 as "activity 3, already scheduled" and continues. Fan-out
+  and retries add many more allocation paths, so a replay bug in them would go undetected in production and in tests.
+- **The activity context.** It is less thin than the request suggested. `ActivityContext` already exposes the
+  activity name, the workflow instance ID, the task ID and the input. It lacks the task execution ID
+  (`ActivityRequest.taskExecutionId`). That ID is the idempotency key that stays the same across retry attempts,
+  while the task ID changes on every attempt. The SDK never sets `ScheduleTaskAction.taskExecutionId`, so the sidecar
+  delivers an empty string today. The protocol carries no attempt number for activities.
+
+## Desired behaviour
+
+### B1. Typed task failures
+
+A failed activity or child workflow throws `Dapr\Workflow\Runtime\TaskFailedException` into the generator.
+
+- It extends `\RuntimeException`, so existing `catch (\RuntimeException)` blocks still match.
+- The message stays `"<errorType>: <errorMessage>"`, as today.
+- It exposes the task name and the task kind (activity or child workflow). It also exposes the failure details: error
+  type, error message, stack trace (nullable), `isNonRetriable`, and the inner failure (nullable, same shape).
+- `TaskHubGrpcWorker` maps `stackTrace`, `isNonRetriable` and `innerFailure` from `TaskFailedEvent` and
+  `ChildWorkflowInstanceFailedEvent` into the history array, so that these details reach the exception.
+
+`ExternalEventTimeoutException` is unchanged.
+
+### B2. Task results and identity
+
+`Task` is the handle that every `WorkflowContext` scheduling method returns.
+
+- Once the executor resolves a task, the result is memoised on that `Task` object. Yielding the same object again,
+  directly or inside a composite, returns the same value or throws the same exception instance. It does not consume a
+  second external event and does not schedule anything.
+- `isCompleted()` is true once the task has a result or a failure. `isFailed()` is true for a failure.
+  `getResult()` returns the value, or throws the task's exception if the task failed. Calling `getResult()` on an
+  unresolved task throws `\LogicException`.
+- The existing accessors `getFailureType()` and `getFailureMessage()` keep working.
+- `callActivity()`, `callChildWorkflow()`, `createTimer()` and `waitForExternalEvent()` declare `Task` as their return
+  type instead of `mixed`. Orchestrator code is unaffected. A subclass of `WorkflowContext` that overrides these
+  methods with `mixed` stops compiling, so the change goes in Upgrading (B10).
+
+### B3. `whenAll` and `whenAny`
+
+```php
+$tasks = [];
+foreach ($input['orders'] as $id => $order) {
+    $tasks[$id] = $ctx->callActivity('Ship', $order, retryPolicy: $policy);
+}
+$receipts = yield $ctx->whenAll($tasks);              // ['A-1' => ..., 'B-7' => ...]
+
+$approval = $ctx->waitForExternalEvent('approved');
+$deadline = $ctx->createTimer(3600);
+$winner = yield $ctx->whenAny([$approval, $deadline]);
+if ($winner === $deadline) { /* timed out */ } else { $data = $winner->getResult(); }
+```
+
+- `WorkflowContext::whenAll(array $tasks): Task` and `WorkflowContext::whenAny(array $tasks): Task` return composite
+  tasks. A composite schedules nothing and allocates no sequence ID. Children can be any `Task`: activities, child
+  workflows, timers, external-event waits (with or without a timeout), retrying tasks (B5), and other composites
+  (nesting).
+- A non-`Task` element throws `\InvalidArgumentException` at the call. The same `Task` object twice in one array also
+  throws `\InvalidArgumentException`.
+- **whenAll** resolves to an array that has the input's keys in the input's order, each mapped to that child's result.
+  It fails fast. If any child has failed by the point it is resolved (B4), whenAll fails with the exception of the
+  failed child whose failure comes earliest in history order. The child's exception is rethrown unchanged:
+  `TaskFailedException`, or `ExternalEventTimeoutException` for an event wait with a timeout. Siblings that are still
+  pending stay pending and are ignored unless yielded later. `whenAll([])` resolves to `[]` without waiting.
+- **whenAny** resolves to the child `Task` object that resolved first in history order, whether it succeeded or
+  failed. whenAny itself never throws a child's failure; the caller gets it from `$winner->getResult()`. Losers stay
+  pending, and yielding one later continues it. `whenAny([])` throws `\InvalidArgumentException`.
+- After a composite resolves, `getCurrentDateTime()` and `isReplaying()` reflect the history event that resolved it,
+  just as they do for a single task today.
+
+### B4. Resolution order (the replay contract for B3 and B5)
+
+Each history event the executor folds in gets a position (`order`). Positions follow the order of `pastEvents` and
+then `newEvents`, after suspend buffering. This is the existing `nextHistoryOrder`.
+
+- A leaf task's resolution point is the position of its completion or failure event. For an event wait, it is the
+  position of the matched `eventRaised`, or of the timeout timer's `timerFired`, whichever comes first.
+- External-event matching:
+  - Events are matched FIFO per name, as today.
+  - Inside a composite, unresolved event waits claim raised events in depth-first child order.
+  - A wait consumes its event only if the wait resolves at or before the point where the yielded root resolves. A
+    whenAny loser that never resolved leaves its event available to later waits. This matches the existing behaviour
+    where a timed-out wait leaves a later event available.
+- A retrying task (B5) has internal transitions: attempt failed, retry timer created, retry timer fired, next attempt
+  scheduled. It resolves when an attempt succeeds or when the policy gives up.
+- When the generator yields a task, the executor processes every pending transition and resolution in the yielded
+  tree in ascending history position, across all children. It stops as soon as the yielded root is resolved. Tasks
+  outside the yielded tree are not advanced. A retrying task that is never awaited makes no further attempts, as in
+  durabletask-go.
+- whenAll resolves at the first child failure, or at the last child success. whenAny resolves at its first resolved
+  child. Two different events never share a position, so ties cannot occur.
+
+### B5. Retry policies
+
+```php
+$policy = new RetryPolicy(
+    maxAttempts: 5,
+    firstRetryInterval: 1,          // seconds; int|float|DateInterval
+    backoffCoefficient: 2.0,
+    maxRetryInterval: 30,
+    retryTimeout: 300,
+    handle: static fn (TaskFailedException $e): bool => $e->errorType !== InvalidOrder::class,
+);
+$result = yield $ctx->callActivity('Charge', $order, retryPolicy: $policy);
+$child  = yield $ctx->callChildWorkflow('Fulfil', $order, retryPolicy: $policy);
+```
+
+**Value object.** `Dapr\Workflow\Runtime\RetryPolicy` is immutable. The constructor validates its arguments and throws
+`\InvalidArgumentException` for any of these:
+
+- `maxAttempts < 1`;
+- `firstRetryInterval <= 0`;
+- `backoffCoefficient < 1`;
+- a `maxRetryInterval` or `retryTimeout` that is not null and `<= 0`;
+- a `DateInterval` with a non-zero year or month (ambiguous length) or with `invert` set.
+
+Durations are normalised to whole milliseconds, truncating. Numbers mean seconds.
+
+**API.** `callActivity()` and `callChildWorkflow()` gain an optional trailing `?RetryPolicy $retryPolicy = null`.
+Without a policy, behaviour and the emitted actions are exactly what they are today.
+
+**Attempt and give-up.**
+
+- `maxAttempts` counts the first execution: 3 means at most three executions.
+- After attempt `n` fails (n starting at 1), the chain gives up and the task fails with attempt `n`'s
+  `TaskFailedException` in any of these cases:
+  - `n >= maxAttempts`;
+  - the failure has `isNonRetriable = true`;
+  - `handle` returns false;
+  - the retry timeout has expired.
+- Otherwise the chain retries after `delay(n)`.
+
+**Delay.** `delay(n) = min(firstRetryInterval × backoffCoefficient^(n−1), maxRetryInterval)`, truncated to whole
+milliseconds. With no `maxRetryInterval` there is no cap. This is the same arithmetic as durabletask-go
+`computeNextDelay` with its 0-based `retryCount`, and durabletask-python `compute_next_delay` with its 1-based
+`_attempt_count`.
+
+**Retry timeout.** The start time is the orchestration time (`getCurrentDateTime()`) when `callActivity()` or
+`callChildWorkflow()` was called. The decision time is the orchestration time of the turn in which attempt `n`'s
+failure was delivered (that event's turn timestamp, as `advanceClock` uses). The timeout has expired when
+`decision time > start + retryTimeout`. This uses orchestration time, as durabletask-go does, and never wall-clock
+time. durabletask-python uses `datetime.utcnow()`, which is not replay-safe.
+
+**Mechanics** (all sequence IDs come from the existing counter):
+
+- Each retry is a durable timer followed by a new attempt with a new sequence ID.
+- The retry timer is a `createTimer` action with `fireAt = decision time + delay(n)`.
+- On the wire the timer has `name = "<activity or workflow name>-retry"` and an origin:
+  - `activityRetry { taskExecutionId }` for an activity;
+  - `childWorkflowRetry { instanceId }` for a child workflow, where `instanceId` is the first attempt's instance ID.
+
+  durabletask-go v0.16.0 sets the same name and origins.
+- When the timer fires, the next attempt is scheduled:
+  - An activity attempt carries the chain's task execution ID (B6).
+  - A child-workflow attempt gets its own instance ID (B7). Attempts 2 and later carry `retryParentInstanceInfo`
+    with the first attempt's instance ID.
+
+**Predicate.** `handle` is an optional `\Closure(TaskFailedException): bool` that defaults to "retry". It runs during
+replay, so it must be a pure function of the exception (B9). An exception thrown by `handle` propagates out of the
+executor and fails the orchestration.
+
+**Non-retriable failures.** An activity or child orchestrator can throw `Dapr\Workflow\Runtime\NonRetriableException`
+(extends `\RuntimeException`) to stop retries. When an activity or orchestrator throws a `NonRetriableException`
+(including subclasses), the worker sets `TaskFailureDetails.isNonRetriable = true`. Any failure with that flag is never
+retried, whatever the policy says. durabletask-go v0.16.0 ignores the flag and durabletask-python checks only an
+`errorType` named `NonRetryableError`. Microsoft durabletask-go honours the flag, and it is part of the protocol.
+
+### B6. Task execution ID
+
+- Every activity call has a task execution ID. All attempts of a retrying activity share it, while the task ID differs
+  per attempt. The ID is sent as `ScheduleTaskAction.taskExecutionId`, and the activity reads it with
+  `ActivityContext::getTaskExecutionId(): string`, which the worker fills from `ActivityRequest.taskExecutionId`.
+- Derivation:
+  - If history has a `taskScheduled` event for the chain's first attempt with a non-empty `taskExecutionId`, use that
+    value. durabletask-go also refreshes the ID from history, which keeps reruns and old histories consistent.
+  - Otherwise derive it deterministically from the instance ID, the execution ID (from `WorkflowRequest.executionId`,
+    so that continue-as-new generations differ), and the first attempt's sequence ID. Format it as a UUID string. It
+    must never be random or based on wall-clock time.
+- `ActivityContext` gains the value as a trailing optional constructor argument (default `''`), so existing
+  constructions keep working. `getTaskExecutionId()` returns `''` for requests that carry none.
+- No other `ActivityContext` additions. The protocol carries no attempt number, and the name, instance ID and task ID
+  are already exposed.
+
+### B7. Child-workflow attempt instance IDs
+
+- No explicit instance ID: each attempt's ID is derived from that attempt's sequence ID with the existing
+  `child-<sha256(instanceId-taskId)[0..32]>` rule. Every attempt gets a distinct, replay-stable ID.
+- Explicit `$instanceId` with a retry policy: every attempt reuses that ID, as durabletask-go does (Open question 1).
+
+### B8. Replay mismatch detection
+
+- The executor records the kind of each scheduled history event: activity name, child-workflow name, or timer.
+- When the orchestrator allocates a sequence ID that history already holds, the kind must match:
+  - activity versus child workflow versus timer;
+  - for activities and child workflows, the name too.
+- On a mismatch the executor throws `Dapr\Workflow\Runtime\NonDeterministicWorkflowException`, naming the ID, the
+  expected kind and the actual kind. The worker then fails the orchestration, as it does for any executor exception.
+- Timers of every origin are one kind: user timer, event timeout and retry.
+- A history event that is never allocated is not checked (exclusion).
+
+### B9. Determinism rules
+
+These rules are normative. The readme's Workflows section and the `WorkflowContext` docblock restate them.
+
+1. Sequence IDs come only from orchestrator calls (`callActivity`, `callChildWorkflow`, `createTimer`,
+   `waitForExternalEvent` with a timeout, completion) and from retry-chain transitions. A retry consumes one ID for the
+   timer and one for the next attempt. `whenAll` and `whenAny` consume none.
+2. Retry-chain transitions and composite resolutions are processed in ascending history position within the yielded
+   tree (B4). They never depend on array position, iteration of unordered data, wall-clock time or randomness. Event
+   claiming in depth-first child order is the one exception, and it is deterministic too.
+3. All time inputs come from history: retry start time, decision time, `fireAt` and the post-resolution clock.
+   Durations are integer milliseconds.
+4. Task execution IDs and child instance IDs are derived from history or from replay-stable inputs only.
+5. `handle` predicates and orchestrator code must be pure functions of their inputs and of history-derived values.
+6. History only grows. Events in a new turn sit after every earlier position. So under rules 1 to 3, IDs allocated in
+   earlier turns are allocated identically on every later replay. The replay tests (completion criteria) prove this
+   property.
+
+### B10. Docs and examples
+
+- `readme.md` gains a `# Workflows` section, which it has none of today. It covers:
+  - registering and starting a worker, with a pointer to `examples/workflow-worker`;
+  - the determinism rules in short form;
+  - `whenAll` and `whenAny`;
+  - retry policies;
+  - `TaskFailedException` and `NonRetriableException`;
+  - `getTaskExecutionId()` as an idempotency key.
+
+  The existing "Deterministic workflow ID migration" subsection moves under it or links to it.
+- `# Upgrading` → `## Changed behaviour` gains a workflow entry listing:
+  - `Task` return types (B2);
+  - memoised re-yield (B2);
+  - `TaskFailedException` (B1, compatible);
+  - replay mismatch detection now failing orchestrations whose code changed incompatibly while in flight (B8).
+- `examples/workflow-worker`:
+  - `worker.php` gains a fan-out/fan-in workflow and a retry workflow;
+  - `README.md` documents both and replaces the stale `RetryWorkflow` section.
+
+  `start-workflow.php` can start them.
+
+## Exclusions
+
+- **Full non-determinism detection.** B8 covers only kind and name mismatch at an allocated ID. It does not cover
+  history events that are never allocated, or mismatched inputs.
+- **Retry policies on timers, external events or composites.**
+- **Cancellation** of losers or pending siblings. The protocol has no cancel action for activities. Losers are left
+  running.
+- **Go-style `Select`** (returns an index), and a `Task::then()`/promise API.
+- **Activity attempt numbers, activity name in the history API, propagated history, trace context, cross-app routing**
+  (`router`, `targetAppID`), and `historyPropagationScope`.
+- **Python's `non_retryable_error_types` list.** `handle` covers it: `fn ($e) => !in_array($e->errorType, [...])`.
+- **Changing the existing ID schemes** for timers, events, child workflows without retry, and `getRandomId()`.
+- **The stale `ApprovalWorkflow`** section of the example README, unless a ticket touches it anyway.
+
+## Constraints
+
+- PHP 8.5, `declare(strict_types=1)`, the repo's mago lint and analyze configuration, and the code style in
+  `AGENTS.md`.
+- `grpc/grpc` and `google/protobuf` stay optional. The executor and every new runtime class must work without
+  ext-grpc, because unit tests drive the executor with history arrays. Worker mapping is unit-tested with Proto
+  messages (pure-PHP protobuf) through `tests/Mocks/TestableTaskHubGrpcWorker`. A protected seam for capturing the
+  outgoing `WorkflowResponse` and `ActivityResponse` is acceptable.
+- No breaking change to existing orchestrators. An orchestrator that uses none of the new APIs must:
+  - emit exactly the same actions on the same history (same IDs, types, names, inputs, `fireAt`);
+  - see the same results.
+
+  The only addition on the wire is `taskExecutionId` on `ScheduleTaskAction`. Any further break needs a line in
+  Upgrading and a rationale in the ticket.
+- Proto sources stay at `DAPR_PROTO_COMMIT 09606654…` (`generate-grpc.sh`). Every field used here already exists in the
+  generated classes: `TimerOriginActivityRetry`, `TimerOriginChildWorkflowRetry`, `RetryParentInstanceInfo`,
+  `taskExecutionId` and `isNonRetriable`.
+- Real sidecar behaviour is proven only by `tests/integration` in CI (`.github/workflows/integration.yml`).
+
+## Completion criteria
+
+1. Unit suite green: `vendor/bin/phpunit -c phpunit.xml --no-coverage`. The 705 existing tests pass unchanged, except
+   assertions on the exception class, which may tighten from `\RuntimeException` to `TaskFailedException`. `composer
+   lint` and `composer analyze` report no new findings.
+2. **Replay harness.** A test helper drives the executor turn by turn like a sidecar:
+   - it converts emitted actions into `taskScheduled`, `timerCreated` and `childWorkflowInstanceCreated` events;
+   - it appends scripted completions, failures, timer fires and raised events with explicit `workflowStarted`
+     timestamps.
+
+   For every scenario below, at every turn boundary, re-executing the accumulated history with no new events must:
+   - emit no actions other than the turn's pending ones;
+   - raise no `NonDeterministicWorkflowException`;
+   - produce the same orchestrator-visible values (results, exceptions, `getCurrentDateTime()`).
+
+   Also, re-executing the full history from scratch reproduces each turn's action set (IDs, kinds, payloads,
+   `fireAt`) when truncated to that turn.
+3. Scenarios covered by 2:
+   - fan-out of N activities with completions in reverse order;
+   - whenAll fail-fast with a sibling pending, and with a later sibling completion arriving afterwards;
+   - whenAny over activity, timer and event, with each kind winning;
+   - whenAny loser yielded later;
+   - nested composites;
+   - two waits for one event name in one composite;
+   - an activity retry that succeeds on attempt 3;
+   - an activity retry that exhausts `maxAttempts`;
+   - give-up by `handle`, by `isNonRetriable` and by `retryTimeout` (decision time just inside and just outside);
+   - the delay cap;
+   - retrying activities inside whenAll, with failures interleaved across children in both orders (the case that
+     breaks child-order resolution);
+   - a retrying child workflow with derived IDs and `retryParentInstanceInfo`;
+   - histories cut mid-retry: after the failure, after `timerCreated`, after `timerFired`, and after the next
+     `taskScheduled`.
+4. B8 tests: a timer recorded where the code now schedules an activity, and an activity name change. Each fails with
+   `NonDeterministicWorkflowException`.
+5. Worker mapping tests:
+   - failure details incl. `isNonRetriable` and `innerFailure`;
+   - `taskExecutionId` on `ScheduleTaskAction` and from `ActivityRequest` into `ActivityContext`;
+   - retry timer `name` and origin;
+   - `retryParentInstanceInfo`;
+   - `NonRetriableException` sets `isNonRetriable`.
+6. CI integration tests (new cases in `tests/integration/WorkflowIntegrationTest.php` and `workflow-worker.php`) pass
+   against daprd:
+   - fan-out/fan-in result order;
+   - whenAny event-vs-timer;
+   - an activity that fails twice and then succeeds, with the same task execution ID seen on every attempt;
+   - an exhausted retry surfacing `TaskFailedException`;
+   - a child workflow retried once.
+7. Docs and examples per B10.
+
+## Verification split
+
+- **Unit tests here prove:**
+  - executor semantics and replay determinism (criteria 2 to 4);
+  - `RetryPolicy` validation and delay arithmetic;
+  - worker proto mapping in both directions (criterion 5).
+- **Only CI can prove:**
+  - that daprd accepts the timer origins, `taskExecutionId` and `retryParentInstanceInfo`;
+  - that it records them in history and delivers them back (`ActivityRequest.taskExecutionId`, failure details with
+    `isNonRetriable`);
+  - that retry timers really fire;
+  - that daprd accepts a fresh child instance per attempt;
+  - that real event ordering matches the scripted histories.
+
+## Open questions (defaults applied)
+
+1. **Explicit child instance ID with retries.** Default: reuse it for every attempt, as durabletask-go does.
+   Alternative: suffix the attempt number (`<id>-<n>`). Whether daprd lets a new child reuse the ID of a failed one
+   is unproven locally. The ticket's CI test covers only derived IDs.
+2. **Replay mismatch detection (B8) fails in-flight orchestrations** whose code changed incompatibly. Today they run
+   on with silently wrong results. Default: ship it, listed in Upgrading. Alternative: log a warning only.
+3. **Duration type.** Default: `int|float|DateInterval` with numbers in seconds, matching `createTimer(int $seconds)`
+   and the actor config's `DateInterval`.
+4. **`whenAny([])` throws** (default), as Go `Select` errors. durabletask-python returns `[]`, which has a different
+   type from a `Task`.
+
+## Decisions and rationale
+
+- **Lazy, history-ordered resolution.** The PHP executor folds all history in first and then resolves yielded tasks.
+  Resolving a composite's children in array order would allocate retry IDs in a different order once a new failure
+  arrives for an earlier child. Example: in turn 1 child B fails and gets timer 5, and in turn 2 child A fails; A
+  would then take ID 5 on replay. Processing transitions in history position (B4) reproduces the allocation order of
+  durabletask-python's event-driven model. Advancing only awaited chains matches durabletask-go's poll-driven
+  `internalScheduleTaskWithRetries`.
+- **whenAny returns the `Task`.** This follows durabletask-python and .NET, and lets callers compare identity with
+  `===`. Keys are preserved in whenAll because ordered string-keyed arrays are idiomatic in PHP.
+- **Fail-fast whenAll with ignored late completions.** durabletask-python fails fast, but a late sibling completion
+  then raises `ValueError` in `on_child_completed`. Its `WhenAllTask.__init__` also resets `_completed_tasks`, which
+  loses children that were already complete. Both were found by a source probe and are deliberately not copied.
+- **Honour `isNonRetriable`.** The flag is in the protocol and recorded in history, so it is deterministic, and
+  Microsoft durabletask-go uses it. Dapr Go ignores it, and Python matches a magic type name.
+- **Task execution ID is deterministic and preferred from history.** durabletask-go uses `uuid.NewString()` and
+  relies on history for replay. PHP has no per-call state across turns, so the ID must be re-derivable. Execution ID
+  input keeps continue-as-new generations distinct.
+- **Replay mismatch detection is in scope.** Without it, the replay tests required here cannot fail on the most likely
+  bug, an ID allocated to the wrong kind, because the executor suppresses the action silently.
+
+## Tickets
+
+Run them in this order: [01](tickets/01-replay-harness-and-mismatch-detection.md) →
+[02](tickets/02-typed-failures-and-fan-out.md) → [03](tickets/03-activity-task-execution-id.md) →
+[04](tickets/04-activity-retry-policy.md) → [05](tickets/05-child-workflow-retry-policy.md).
+
+## Sources
+
+Read at pinned tags. Excerpts were collected on 2026-11-11.
+
+- dapr/durabletask-go `v0.16.0` (`ed9a1b95`):
+  - `task/activity.go` (`RetryPolicy`, `Validate`, `ActivityContext` with `GetTaskExecutionID`);
+  - `task/orchestrator.go` (`internalScheduleTaskWithRetries`, `computeNextDelay`, `createTimerInternal`, child retry
+    with `RetryParentInstanceInfo` and `TimerOriginChildWorkflowRetry`, `getNextSequenceNumber`, `onTaskFailed`,
+    `onTimerFired`, `Select`);
+  - `task/task.go` (`completionError`);
+  - `task/executor.go`.
+
+  `computeNextDelay` is identical at `v0.15.1`, the version pinned by dapr/go-sdk.
+- dapr/go-sdk `v1.16.0` (`c90047cb`): has no `workflow/` package and re-exports
+  `github.com/dapr/durabletask-go/workflow` (`examples/workflow/main.go`, `go.mod`). `examples/workflow-taskexecutionid`
+  relies on the stable task execution ID.
+- dapr/durabletask-python `v0.17.4` (`cb97b43b`):
+  - `durabletask/task.py` (`RetryPolicy`, `RetryableTask.compute_next_delay`, `CompositeTask`, `WhenAllTask`,
+    `WhenAnyTask`, `when_all`, `when_any`, `is_error_non_retryable`, `ActivityContext`);
+  - `durabletask/worker.py` (`next_sequence_number`, `call_activity_function_helper`, `create_timer_internal`, the
+    `taskFailed` and `timerFired` handling, `resume`);
+  - `durabletask/deterministic.py`.
+- dapr/python-sdk `workflow-v1.17.5` (`77970221`): `ext/dapr-ext-workflow/dapr/ext/workflow/retry_policy.py`,
+  `dapr_workflow_context.py` (`when_all`, `when_any`), `workflow_activity_context.py`.
+- dapr/durabletask-protobuf `v0.6.0` (`89e5df3f`) and the vendored copy at `09606654` in `proto/dapr/`:
+  - `TaskScheduledEvent`, `TaskCompletedEvent` and `TaskFailedEvent` (`taskScheduledId`, `taskExecutionId`);
+  - `TimerCreatedEvent` and `TimerFiredEvent` (`timerId`);
+  - `TaskFailureDetails` (`isNonRetriable`, `innerFailure`);
+  - `ScheduleTaskAction.taskExecutionId`;
+  - `CreateTimerAction.origin` (`activityRetry`, `childWorkflowRetry`);
+  - `CreateChildWorkflowAction.retryParentInstanceInfo`;
+  - `ChildWorkflowInstanceFailedEvent`;
+  - `ActivityRequest.taskExecutionId`.
+- Contrast only: microsoft/durabletask-go `v1.0.0-beta3` (`c713409e`, `computeNextDelay` checks `NonRetriable()`) and
+  microsoft/durabletask-python `v1.13.1` (`06bb2774`).
+- Local: `src/Workflow/Runtime/*` and `tests/OrchestrationExecutorTest.php` at `b294b8a`.

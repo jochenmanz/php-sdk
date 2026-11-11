@@ -28,7 +28,7 @@ use Dapr\Workflow\Runtime\History\WorkflowStarted;
 // @mago-expect lint:too-many-properties — the full state of one replay
 final class ReplayState
 {
-    /** @var array<int, array{kind: string, name: ?string, order: int, taskExecutionId: ?string}> What history recorded at each scheduled sequence ID, and its position */
+    /** @var array<int, array{kind: TaskKind, name: ?string, order: int, taskExecutionId: ?string}> What history recorded at each scheduled sequence ID, and its position */
     public private(set) array $scheduled = [];
 
     /** @var array<int, array{value: mixed, at: TaskResolution}> */
@@ -40,8 +40,15 @@ final class ReplayState
     /** @var array<string, list<array{value: mixed, at: TaskResolution}>> FIFO per event name */
     public array $receivedEvents = [];
 
-    public private(set) bool $isSuspended = false;
-    public private(set) bool $isTerminated = false;
+    public private(set) OrchestrationPhase $phase = OrchestrationPhase::Active;
+
+    public bool $isSuspended {
+        get => $this->phase === OrchestrationPhase::Suspended;
+    }
+
+    public bool $isTerminated {
+        get => $this->phase === OrchestrationPhase::Terminated;
+    }
     public private(set) mixed $terminationOutput = null;
 
     /** @var list<Task> Event waits that skipped their timeout timer because the event was already there */
@@ -65,6 +72,7 @@ final class ReplayState
     /**
      * Fold one history event into the state.
      */
+    // @mago-expect lint:halstead — one arm per history event type
     public function apply(HistoryEvent $event, bool $replay): void
     {
         $data = $event->data;
@@ -75,6 +83,7 @@ final class ReplayState
         }
 
         if ($this->isSuspended && !$data instanceof ExecutionResumed && !$data instanceof ExecutionTerminated) {
+            // Arrival order is not history order: the event takes its place when the orchestration resumes.
             $this->suspendedEvents[] = [$event, $replay];
             return;
         }
@@ -88,18 +97,18 @@ final class ReplayState
         match (true) {
             $data instanceof TaskScheduled => $this->recordScheduled(
                 $data->taskId,
-                'activity',
+                TaskKind::Activity,
                 $data->name,
                 $at,
                 $data->taskExecutionId,
             ),
             $data instanceof ChildWorkflowCreated => $this->recordScheduled(
                 $data->taskId,
-                'childWorkflow',
+                TaskKind::ChildWorkflow,
                 $data->name,
                 $at,
             ),
-            $data instanceof TimerCreated => $this->recordScheduled($data->taskId, 'timer', '', $at),
+            $data instanceof TimerCreated => $this->recordScheduled($data->taskId, TaskKind::Timer, '', $at),
             $data instanceof Completed => $this->completedTaskResults[$data->taskId] = [
                 'value' => $data->result,
                 'at' => $at,
@@ -112,22 +121,39 @@ final class ReplayState
                 'value' => $data->data,
                 'at' => $at,
             ],
-            $data instanceof ExecutionSuspended => $this->isSuspended = true,
+            $data instanceof ExecutionSuspended => $this->suspend(),
             $data instanceof ExecutionResumed => $this->resume(),
             $data instanceof ExecutionTerminated => $this->terminate($data->output),
             default => null, // `Unrecognized`, and a `WorkflowStarted` without a timestamp: only their place in the order counts
         };
     }
 
+    /**
+     * History is sidecar data, so lifecycle events that make no sense in the current phase (a suspend after the
+     * termination, a resume that was never suspended) are ignored instead of failing the orchestration.
+     */
+    private function suspend(): void
+    {
+        if ($this->phase === OrchestrationPhase::Active) {
+            $this->phase = OrchestrationPhase::Suspended;
+        }
+    }
+
     private function terminate(mixed $output): void
     {
-        $this->isTerminated = true;
+        $this->phase = OrchestrationPhase::Terminated;
         $this->terminationOutput = $output;
+        // The orchestration is over: whatever arrived while it was suspended never applies.
+        $this->suspendedEvents = [];
     }
 
     private function resume(): void
     {
-        $this->isSuspended = false;
+        if ($this->phase !== OrchestrationPhase::Suspended) {
+            return;
+        }
+
+        $this->phase = OrchestrationPhase::Active;
         $buffered = $this->suspendedEvents;
         $this->suspendedEvents = [];
         foreach ($buffered as [$bufferedEvent, $bufferedReplay]) {
@@ -143,7 +169,7 @@ final class ReplayState
      */
     private function recordScheduled(
         int $taskId,
-        string $kind,
+        TaskKind $kind,
         string $name,
         TaskResolution $at,
         string $taskExecutionId = '',

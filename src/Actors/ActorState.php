@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
+use Dapr\Actors\Internal\ActorStatePhase;
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Client\Handlers\ActorHandler;
+use Dapr\exceptions\IllegalStateTransition;
 use Dapr\exceptions\SaveStateFailure;
 use Dapr\Helpers\Hydrator;
+use Dapr\State\Internal\DeclaredProperties;
 use Dapr\State\Internal\Transaction;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
@@ -16,8 +19,11 @@ use ReflectionClass;
 use ReflectionProperty;
 use Throwable;
 
+// @mago-expect lint:cyclomatic-complexity — the magic accessors, the lifecycle guards and the commit sequence belong together
+// @mago-expect lint:too-many-methods — one guard per entry point plus the property interception
 abstract class ActorState
 {
+    private ActorStatePhase $phase = ActorStatePhase::Uninitialized;
     private Transaction $transaction;
     private ReflectionClass $reflection;
     private ActorReference $reference;
@@ -28,15 +34,31 @@ abstract class ActorState
         private LoggerInterface $logger,
     ) {}
 
+    /**
+     * @throws IllegalStateTransition When the state is already initialized, or a property was assigned before: such a
+     *                                write is plain memory and would be discarded here
+     */
     public function init(ActorReference $reference, CacheInterface $cache): void
     {
-        $this->reference = $reference;
-        $this->reflection = new ReflectionClass($this);
+        if ($this->phase !== ActorStatePhase::Uninitialized) {
+            throw IllegalStateTransition::of($this, $this->phase, 'init');
+        }
 
+        $reflection = new ReflectionClass($this);
+        $written = DeclaredProperties::written($this, $reflection);
+        if ($written !== []) {
+            throw new IllegalStateTransition(
+                static::class . ' was written before init(), which would be discarded: ' . implode(', ', $written),
+            );
+        }
+
+        $this->reference = $reference;
+        $this->reflection = $reflection;
         foreach ($this->reflection->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
             // @mago-expect analysis:string-member-selector — unset the reflected public property to enable magic access
             unset($this->{$property->name});
         }
+        $this->phase = ActorStatePhase::Ready;
         $this->transaction = new Transaction();
         // @infection-ignore-all — logger-only
         $this->logger->debug('Starting a new transaction for {t}||{i}', [
@@ -50,6 +72,16 @@ abstract class ActorState
     public function saveState(): void
     {
         self::saveBatch([$this]);
+    }
+
+    /**
+     * @throws IllegalStateTransition Before init()
+     */
+    private function assertReady(string $trigger): void
+    {
+        if ($this->phase !== ActorStatePhase::Ready) {
+            throw IllegalStateTransition::of($this, $this->phase, $trigger);
+        }
     }
 
     /**
@@ -72,6 +104,7 @@ abstract class ActorState
         }
 
         foreach ($states as $state) {
+            $state->assertReady('save');
             if (
                 $state->reference->getActorType() !== $first->reference->getActorType()
                 || $state->reference->getActorId() !== $first->reference->getActorId()
@@ -115,6 +148,7 @@ abstract class ActorState
 
     public function rollBack(): void
     {
+        $this->assertReady('rollBack');
         $this->cache->reset();
         // @infection-ignore-all — logger-only
         $this->logger->debug('Rolled back transaction');
@@ -123,6 +157,7 @@ abstract class ActorState
 
     public function __get(string $key): mixed
     {
+        $this->assertReady('read');
         if ($this->reflection->hasProperty($key)) {
             try {
                 // @mago-expect analysis:mixed-assignment — cached actor state values are intentionally untyped payloads
@@ -140,6 +175,7 @@ abstract class ActorState
 
     public function __set(string $key, mixed $value): void
     {
+        $this->assertReady('write');
         if (!$this->reflection->hasProperty($key)) {
             throw new InvalidArgumentException(
                 "{$key} on " . static::class . ' is not defined and thus will not be stored.',
@@ -168,6 +204,7 @@ abstract class ActorState
 
     public function __isset(string $key): bool
     {
+        $this->assertReady('read');
         try {
             return $this->cache->getKey($key) !== null;
         } catch (KeyNotFound) {
@@ -177,7 +214,8 @@ abstract class ActorState
 
     public function __unset(string $key): void
     {
-        $this->transaction?->delete($key);
+        $this->assertReady('unset');
+        $this->transaction->delete($key);
         $this->cache->evict($key);
     }
 }

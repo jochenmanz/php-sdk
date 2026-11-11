@@ -3,6 +3,7 @@
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\exceptions\DaprException;
 use Dapr\exceptions\StateAlreadyCommitted;
+use Dapr\exceptions\TransactionNotBegun;
 use DI\DependencyException;
 use DI\NotFoundException;
 use Fixtures\TestObj;
@@ -214,4 +215,97 @@ class TransactionalStateTest extends DaprTests
         $state->commit();
     }
 
+    public function testBeginTwiceDiscardsPendingOperationsAndDeletesNothing(): void
+    {
+        $stack = $this->setupInitialLoad([
+            $this->bulkLoad(['with_initial' => 'stored']),
+            $this->bulkLoad(['with_initial' => 'stored']),
+        ]);
+        $state = $this->resolve(TestState::class);
+
+        $state->begin();
+        $state->without_initial = 'discarded';
+        $state->begin();
+        $state->commit();
+
+        self::assertCount(2, $stack->history, 'two loads and no transaction: nothing is pending, nothing is deleted');
+        self::assertSame('stored', $state->with_initial);
+        self::assertNull($state->without_initial);
+    }
+
+    public function testBeginAfterCommitReloadsAndCommitsOnlyNewWrites(): void
+    {
+        $stack = $this->setupInitialLoad([
+            $this->bulkLoad(['with_initial' => 'one']),
+            new Response(204),
+            $this->bulkLoad(['with_initial' => 'one']),
+            new Response(204),
+        ]);
+        $state = $this->resolve(TestState::class);
+
+        $state->begin();
+        $state->with_initial = 'two';
+        $state->commit();
+        $state->begin();
+        $state->without_initial = 'three';
+        $state->commit();
+
+        self::assertCount(4, $stack->history);
+        $operations = json_decode((string) $stack->history[3]['request']->getBody(), true)['operations'];
+        self::assertSame(
+            [['operation' => 'upsert', 'key' => 'without_initial', 'value' => 'three']],
+            array_map(
+                static fn(array $op): array => [
+                    'operation' => $op['operation'],
+                    'key' => $op['request']['key'],
+                    'value' => $op['request']['value'],
+                ],
+                $operations,
+            ),
+        );
+    }
+
+    public function testReloadedValuesAndDefaultsReadBackAfterRebegin(): void
+    {
+        $this->setupInitialLoad([
+            $this->bulkLoad(['with_initial' => 'first', 'without_initial' => 'was there']),
+            $this->bulkLoad(['with_initial' => 'second']),
+        ]);
+        $state = $this->resolve(TestState::class);
+
+        $state->begin();
+        self::assertSame('was there', $state->without_initial);
+        $state->begin();
+
+        self::assertSame('second', $state->with_initial);
+        self::assertNull($state->without_initial, 'a key that left the store reads its declared default again');
+    }
+
+    public function testWriteBeforeBeginIsRejectedAtBegin(): void
+    {
+        $stack = $this->setupInitialLoad([]);
+        $state = $this->resolve(TestState::class);
+        $state->without_initial = 'never persisted';
+
+        try {
+            $state->begin();
+            self::fail('begin() must refuse a state that was written before it');
+        } catch (TransactionNotBegun $exception) {
+            self::assertStringContainsString('without_initial', $exception->getMessage());
+        }
+        self::assertCount(0, $stack->history, 'nothing is loaded for a rejected begin()');
+    }
+
+    /** @param array<string, string> $stored */
+    private function bulkLoad(array $stored): Response
+    {
+        $items = [];
+        foreach (['with_initial', 'without_initial', 'complex'] as $key) {
+            $items[] = array_key_exists($key, $stored)
+                ? ['key' => $key, 'data' => $stored[$key], 'etag' => '1']
+                : ['key' => $key];
+        }
+
+        return new Response(200, body: json_encode($items));
+    }
 }

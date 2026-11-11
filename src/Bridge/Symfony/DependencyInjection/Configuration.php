@@ -7,6 +7,7 @@ namespace Dapr\Bridge\Symfony\DependencyInjection;
 use DateInterval;
 use Exception;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
+use Symfony\Component\Config\Definition\Builder\NodeBuilder;
 use Symfony\Component\Config\Definition\Builder\ScalarNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
@@ -17,62 +18,55 @@ class Configuration implements ConfigurationInterface
     #[\Override]
     public function getConfigTreeBuilder(): TreeBuilder
     {
-        $builder = new TreeBuilder('dapr');
+        /** @var TreeBuilder<'array'> $builder */
+        $builder = new TreeBuilder('dapr', 'array');
 
-        $builder
-            ->getRootNode()
-            ->children()
-            ->scalarNode('http_port')
-            ->defaultValue('%env(default::DAPR_HTTP_PORT)%')
-            ->info('Dapr sidecar HTTP port')
-            ->end()
-            ->scalarNode('grpc_port')
-            ->defaultValue('%env(default::DAPR_GRPC_PORT)%')
-            ->info('Dapr sidecar gRPC port')
-            ->end()
-            ->scalarNode('log_level')
-            ->defaultValue('warning')
-            ->info('Log level for the Dapr logger')
-            ->end()
-            ->append($this->actors())
-            ->append($this->subscriptions())
-            ->append($this->bindings())
-            ->append($this->jobs())
-            ->arrayNode('pubsub')
-            ->addDefaultsIfNotSet()
-            ->children()
-            ->scalarNode('default')
-            ->defaultValue('pubsub')
-            ->end()
-            ->end()
-            ->end()
-            ->arrayNode('state')
-            ->addDefaultsIfNotSet()
-            ->children()
-            ->scalarNode('default_store')
-            ->defaultNull()
-            ->end()
-            ->end()
-            ->end()
-            ->append($this->actorsConfig())
-            ->arrayNode('transports')
-            ->addDefaultsIfNotSet()
-            ->children()
-            ->booleanNode('messenger')
-            ->defaultFalse()
-            ->info('Enable Dapr PubSub Messenger transport')
-            ->end()
-            ->booleanNode('lock_store')
-            ->defaultFalse()
-            ->info('Enable Dapr Lock store for Symfony Lock')
-            ->end()
-            ->booleanNode('cache')
-            ->defaultFalse()
-            ->info('Enable Dapr State store as Symfony Cache pool')
-            ->end()
-            ->end()
-            ->end()
-            ->end();
+        /** @var ArrayNodeDefinition $root */
+        $root = $builder->getRootNode();
+        /** @var NodeBuilder $children */
+        $children = $root->children();
+
+        $httpPort = $children->scalarNode('http_port');
+        $httpPort->defaultValue('%env(default::DAPR_HTTP_PORT)%');
+        $httpPort->info('Dapr sidecar HTTP port');
+
+        $grpcPort = $children->scalarNode('grpc_port');
+        $grpcPort->defaultValue('%env(default::DAPR_GRPC_PORT)%');
+        $grpcPort->info('Dapr sidecar gRPC port');
+
+        $logLevel = $children->scalarNode('log_level');
+        $logLevel->defaultValue('warning');
+        $logLevel->info('Log level for the Dapr logger');
+
+        $children->append($this->actors());
+        $children->append($this->subscriptions());
+        $children->append($this->bindings());
+        $children->append($this->jobs());
+
+        $pubsub = $children->arrayNode('pubsub');
+        $pubsub->addDefaultsIfNotSet();
+        $pubsubDefault = $pubsub->children()->scalarNode('default');
+        $pubsubDefault->defaultValue('pubsub');
+
+        $state = $children->arrayNode('state');
+        $state->addDefaultsIfNotSet();
+        $defaultStore = $state->children()->scalarNode('default_store');
+        $defaultStore->defaultNull();
+
+        $children->append($this->actorsConfig());
+
+        $transports = $children->arrayNode('transports');
+        $transports->addDefaultsIfNotSet();
+        $transportChildren = $transports->children();
+        $messenger = $transportChildren->booleanNode('messenger');
+        $messenger->defaultFalse();
+        $messenger->info('Enable Dapr PubSub Messenger transport');
+        $lockStore = $transportChildren->booleanNode('lock_store');
+        $lockStore->defaultFalse();
+        $lockStore->info('Enable Dapr Lock store for Symfony Lock');
+        $cache = $transportChildren->booleanNode('cache');
+        $cache->defaultFalse();
+        $cache->info('Enable Dapr State store as Symfony Cache pool');
 
         return $builder;
     }
@@ -83,25 +77,19 @@ class Configuration implements ConfigurationInterface
         $actors->info('Actor classes');
 
         $actor = $actors->arrayPrototype();
-        // @mago-expect analysis:method-access-on-null — the builder's nested end() parents are not modelled by its types
-        $actor
-            ->children()
-            ->scalarNode('class')
-            ->isRequired()
-            ->cannotBeEmpty()
-            ->validate()
-            ->ifTrue(
-                static fn(mixed $class): bool => (
-                    !is_string($class) || !(class_exists($class) || interface_exists($class))
-                ),
-            )
-            ->thenInvalid('Actor class %s does not exist.')
-            ->end()
-            ->end()
-            ->scalarNode('type')
-            ->defaultNull()
-            ->info('Dapr actor type; defaults to the short name of the class')
-            ->end();
+        /** @var NodeBuilder $actorChildren */
+        $actorChildren = $actor->children();
+        $class = $actorChildren->scalarNode('class');
+        $class->isRequired();
+        $class->cannotBeEmpty();
+        $class->validate()
+            ->ifTrue(static fn(mixed $class): bool => (
+                !is_string($class) || !(class_exists($class) || interface_exists($class))
+            ))
+            ->thenInvalid('Actor class %s does not exist.');
+        $type = $actorChildren->scalarNode('type');
+        $type->defaultNull();
+        $type->info('Dapr actor type; defaults to the short name of the class');
         $actor
             ->validate()
             ->always(static function (array $configured): array {
@@ -130,40 +118,32 @@ class Configuration implements ConfigurationInterface
     private function actorsConfig(): ArrayNodeDefinition
     {
         $actorsConfig = new ArrayNodeDefinition('actors_config');
-        // @mago-expect analysis:method-access-on-null — the builder's nested end() parents are not modelled by its types
-        $actorsConfig
-            ->addDefaultsIfNotSet()
-            ->children()
-            ->append($this->duration('idle_timeout'))
-            ->append($this->duration('scan_interval'))
-            ->append($this->duration('drain_timeout'))
-            ->booleanNode('drain_enabled')
-            ->defaultNull()
-            ->end()
-            ->integerNode('reminders_storage_partitions')
-            ->defaultNull()
-            ->min(1)
-            ->end()
-            ->scalarNode('cache_class')
-            ->defaultValue('Dapr\Actors\Internal\Caches\FileCache')
-            ->validate()
+        $actorsConfig->addDefaultsIfNotSet();
+        /** @var NodeBuilder $children */
+        $children = $actorsConfig->children();
+        $children->append($this->duration('idle_timeout'));
+        $children->append($this->duration('scan_interval'));
+        $children->append($this->duration('drain_timeout'));
+        $drainEnabled = $children->booleanNode('drain_enabled');
+        $drainEnabled->defaultNull();
+        $partitions = $children->integerNode('reminders_storage_partitions');
+        $partitions->defaultNull();
+        $partitions->min(1);
+        $cacheClass = $children->scalarNode('cache_class');
+        $cacheClass->defaultValue('Dapr\Actors\Internal\Caches\FileCache');
+        $cacheClass->validate()
             ->ifTrue(static fn(mixed $class): bool => !is_string($class) || !class_exists($class))
-            ->thenInvalid('Cache class %s does not exist.')
-            ->end()
-            ->end()
-            ->arrayNode('reentrancy')
-            ->addDefaultsIfNotSet()
-            ->info('Actor reentrancy, as the sidecar reads it from /dapr/config')
-            ->children()
-            ->booleanNode('enabled')
-            ->defaultFalse()
-            ->end()
-            ->integerNode('max_stack_depth')
-            ->defaultNull()
-            ->min(1)
-            ->end()
-            ->end()
-            ->end();
+            ->thenInvalid('Cache class %s does not exist.');
+
+        $reentrancy = $children->arrayNode('reentrancy');
+        $reentrancy->addDefaultsIfNotSet();
+        $reentrancy->info('Actor reentrancy, as the sidecar reads it from /dapr/config');
+        $reentrancyChildren = $reentrancy->children();
+        $enabled = $reentrancyChildren->booleanNode('enabled');
+        $enabled->defaultFalse();
+        $maxStackDepth = $reentrancyChildren->integerNode('max_stack_depth');
+        $maxStackDepth->defaultNull();
+        $maxStackDepth->min(1);
 
         return $actorsConfig;
     }
@@ -171,50 +151,38 @@ class Configuration implements ConfigurationInterface
     private function subscriptions(): ArrayNodeDefinition
     {
         $subscriptions = new ArrayNodeDefinition('subscriptions');
-        // @mago-expect analysis:method-access-on-null — the builder's nested end() parents are not modelled by its types
-        $subscriptions
-            ->info('Pub/sub subscriptions. Without a handler a subscription is only declared in /dapr/subscribe.')
-            ->arrayPrototype()
-            ->children()
-            ->scalarNode('pubsub_name')
-            ->isRequired()
-            ->cannotBeEmpty()
-            ->end()
-            ->scalarNode('topic')
-            ->isRequired()
-            ->cannotBeEmpty()
-            ->end()
-            ->scalarNode('route')
-            ->defaultNull()
-            ->info('Delivery path; defaults to /dapr/pubsub/{pubsub_name}/{topic}')
-            ->end()
-            ->scalarNode('handler')
-            ->defaultNull()
-            ->info('Service ID of a TopicHandler')
-            ->end()
-            ->arrayNode('metadata')
-            ->useAttributeAsKey('name')
-            ->scalarPrototype()
-            ->end()
-            ->end()
-            ->scalarNode('dead_letter_topic')
-            ->defaultNull()
-            ->end()
-            ->arrayNode('bulk')
-            ->canBeEnabled()
-            ->info('Bulk subscribe; the sidecar delivers batches to the route when this block is present')
-            ->children()
-            ->integerNode('max_messages_count')
-            ->defaultNull()
-            ->min(1)
-            ->end()
-            ->integerNode('max_await_duration_ms')
-            ->defaultNull()
-            ->min(1)
-            ->end()
-            ->end()
-            ->end()
-            ->end();
+        $subscriptions->info('Pub/sub subscriptions. Without a handler a subscription is only declared in /dapr/subscribe.');
+        $subscription = $subscriptions->arrayPrototype();
+        /** @var NodeBuilder $children */
+        $children = $subscription->children();
+        $pubsubName = $children->scalarNode('pubsub_name');
+        $pubsubName->isRequired();
+        $pubsubName->cannotBeEmpty();
+        $topic = $children->scalarNode('topic');
+        $topic->isRequired();
+        $topic->cannotBeEmpty();
+        $route = $children->scalarNode('route');
+        $route->defaultNull();
+        $route->info('Delivery path; defaults to /dapr/pubsub/{pubsub_name}/{topic}');
+        $handler = $children->scalarNode('handler');
+        $handler->defaultNull();
+        $handler->info('Service ID of a TopicHandler');
+        $metadata = $children->arrayNode('metadata');
+        $metadata->useAttributeAsKey('name');
+        $metadata->scalarPrototype();
+        $deadLetterTopic = $children->scalarNode('dead_letter_topic');
+        $deadLetterTopic->defaultNull();
+        $bulk = $children->arrayNode('bulk');
+        $bulk->canBeEnabled();
+        $bulk->info('Bulk subscribe; the sidecar delivers batches to the route when this block is present');
+        /** @var NodeBuilder $bulkChildren */
+        $bulkChildren = $bulk->children();
+        $maxMessagesCount = $bulkChildren->integerNode('max_messages_count');
+        $maxMessagesCount->defaultNull();
+        $maxMessagesCount->min(1);
+        $maxAwaitDuration = $bulkChildren->integerNode('max_await_duration_ms');
+        $maxAwaitDuration->defaultNull();
+        $maxAwaitDuration->min(1);
 
         return $subscriptions;
     }
@@ -222,24 +190,19 @@ class Configuration implements ConfigurationInterface
     private function bindings(): ArrayNodeDefinition
     {
         $bindings = new ArrayNodeDefinition('bindings');
-        $bindings
-            ->info('Input bindings')
-            ->arrayPrototype()
-            ->children()
-            ->scalarNode('name')
-            ->isRequired()
-            ->cannotBeEmpty()
-            ->end()
-            ->scalarNode('handler')
-            ->isRequired()
-            ->cannotBeEmpty()
-            ->info('Service ID of an InputBindingHandler')
-            ->end()
-            ->scalarNode('route')
-            ->defaultNull()
-            ->info('Defaults to /{name}')
-            ->end()
-            ->end();
+        $bindings->info('Input bindings');
+        /** @var NodeBuilder $children */
+        $children = $bindings->arrayPrototype()->children();
+        $name = $children->scalarNode('name');
+        $name->isRequired();
+        $name->cannotBeEmpty();
+        $handler = $children->scalarNode('handler');
+        $handler->isRequired();
+        $handler->cannotBeEmpty();
+        $handler->info('Service ID of an InputBindingHandler');
+        $route = $children->scalarNode('route');
+        $route->defaultNull();
+        $route->info('Defaults to /{name}');
 
         return $bindings;
     }
@@ -247,20 +210,16 @@ class Configuration implements ConfigurationInterface
     private function jobs(): ArrayNodeDefinition
     {
         $jobs = new ArrayNodeDefinition('jobs');
-        $jobs
-            ->info("Job handlers; the name '*' handles every job without a handler of its own")
-            ->arrayPrototype()
-            ->children()
-            ->scalarNode('name')
-            ->isRequired()
-            ->cannotBeEmpty()
-            ->end()
-            ->scalarNode('handler')
-            ->isRequired()
-            ->cannotBeEmpty()
-            ->info('Service ID of a JobHandler')
-            ->end()
-            ->end();
+        $jobs->info("Job handlers; the name '*' handles every job without a handler of its own");
+        /** @var NodeBuilder $children */
+        $children = $jobs->arrayPrototype()->children();
+        $name = $children->scalarNode('name');
+        $name->isRequired();
+        $name->cannotBeEmpty();
+        $handler = $children->scalarNode('handler');
+        $handler->isRequired();
+        $handler->cannotBeEmpty();
+        $handler->info('Service ID of a JobHandler');
 
         return $jobs;
     }

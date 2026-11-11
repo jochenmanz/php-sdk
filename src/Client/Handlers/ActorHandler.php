@@ -55,7 +55,9 @@ class ActorHandler
         $uri = "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/method/{$method}";
         $options = [];
         if ($this->reentrancyTokenContext?->hasToken()) {
-            $options['headers']['Dapr-Reentrancy-Id'] = $this->reentrancyTokenContext->getToken();
+            /** @var non-empty-array<string> $token */
+            $token = $this->reentrancyTokenContext->getToken();
+            $options['headers']['Dapr-Reentrancy-Id'] = $token;
         }
         if ($httpMethod === 'POST' || $httpMethod === 'PUT') {
             $options['body'] = JsonHelper::encode($parameter);
@@ -71,6 +73,7 @@ class ActorHandler
         };
 
         return $this->promiseHandler->handle($request, static function (ResponseInterface $response) use ($as): mixed {
+            /** @var mixed $value */
             $value = JsonHelper::decode($response->getBody()->getContents());
 
             return Hydrator::hydrate($as, $value);
@@ -79,6 +82,7 @@ class ActorHandler
 
     public function saveActorState(IActorReference $actor, Transaction $transaction): bool
     {
+        // @mago-expect analysis:mixed-return-statement — Guzzle promises erase the callback result type
         return $this->saveActorStateAsync($actor, $transaction)->wait(true);
     }
 
@@ -110,6 +114,7 @@ class ActorHandler
             fn(ResponseInterface $response): mixed => match ($response->getStatusCode()) {
                 KeyResponse::SUCCESS => $this->decodeAs(JsonHelper::decode($response->getBody()->getContents()), $as),
                 KeyResponse::KEY_NOT_FOUND => throw new KeyNotFound(),
+                default => throw new \UnhandledMatchError(),
             },
         );
     }
@@ -121,6 +126,7 @@ class ActorHandler
 
     public function createActorReminder(IActorReference $actor, Reminder $reminder): bool
     {
+        // @mago-expect analysis:mixed-return-statement — Guzzle promises erase the callback result type
         return $this->createActorReminderAsync($actor, $reminder)->wait(true);
     }
 
@@ -139,6 +145,7 @@ class ActorHandler
 
     public function getActorReminder(IActorReference $actor, string $name): ?Reminder
     {
+        // @mago-expect analysis:mixed-return-statement — Guzzle promises erase the callback result type
         return $this->getActorReminderAsync($actor, $name)->wait(true);
     }
 
@@ -149,13 +156,23 @@ class ActorHandler
                 "/v1.0/actors/{$actor->getActorType()}/{$actor->getActorId()}/reminders/{$name}",
             ),
             static fn(ResponseInterface $response): ?Reminder => $response->getStatusCode() === 200
-                ? Reminder::fromApi($name, JsonHelper::decode($response->getBody()->getContents()))
+                ? Reminder::fromApi(
+                    $name,
+                    (static function (mixed $value): ?array {
+                        if ($value !== null && !is_array($value)) {
+                            throw new \TypeError('Reminder response must decode to an array or null.');
+                        }
+
+                        return $value;
+                    })(JsonHelper::decode($response->getBody()->getContents())),
+                )
                 : null,
         );
     }
 
     public function deleteActorReminder(IActorReference $actor, string $name): bool
     {
+        // @mago-expect analysis:mixed-return-statement — Guzzle promises erase the callback result type
         return $this->deleteActorReminderAsync($actor, $name)->wait(true);
     }
 
@@ -171,6 +188,7 @@ class ActorHandler
 
     public function createActorTimer(IActorReference $actor, Timer $timer): bool
     {
+        // @mago-expect analysis:mixed-return-statement — Guzzle promises erase the callback result type
         return $this->createActorTimerAsync($actor, $timer)->wait(true);
     }
 
@@ -189,6 +207,7 @@ class ActorHandler
 
     public function deleteActorTimer(IActorReference $actor, string $name): bool
     {
+        // @mago-expect analysis:mixed-return-statement — Guzzle promises erase the callback result type
         return $this->deleteActorTimerAsync($actor, $name)->wait(true);
     }
 

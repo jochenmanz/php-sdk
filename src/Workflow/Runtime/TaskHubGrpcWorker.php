@@ -34,7 +34,7 @@ class TaskHubGrpcWorker
 
     protected mixed $channel = null;
     protected ?Proto\TaskHubSidecarServiceClient $client = null;
-    protected ?LoggerInterface $logger = null;
+    protected LoggerInterface $logger;
 
     public function __construct(
         private readonly string $daprHost = 'localhost',
@@ -77,7 +77,7 @@ class TaskHubGrpcWorker
                     throw $e;
                 }
 
-                usleep($this->retryDelayMs($retryCount) * 1000);
+                usleep(max(0, $this->retryDelayMs($retryCount)) * 1000);
             }
         }
 
@@ -154,7 +154,7 @@ class TaskHubGrpcWorker
             usleep(100_000);
         }
 
-        if ($this->channel !== null) {
+        if ($this->channel instanceof \Grpc\Channel) {
             $this->channel->close();
             $this->channel = null;
         }
@@ -244,13 +244,17 @@ class TaskHubGrpcWorker
         try {
             if ($workItem->hasWorkflowRequest()) {
                 $this->executeOrchestrator($workItem, $registry);
-            } elseif ($workItem->hasActivityRequest()) {
-                $this->executeActivity($workItem, $registry);
-            } else {
-                $this->logger->debug('Ignoring unsupported work item', [
-                    'type' => $workItem->getRequest(),
-                ]);
+                return;
             }
+
+            if ($workItem->hasActivityRequest()) {
+                $this->executeActivity($workItem, $registry);
+                return;
+            }
+
+            $this->logger->debug('Ignoring unsupported work item', [
+                'type' => $workItem->getRequest(),
+            ]);
         } finally {
             $this->concurrentWorkItems--;
             $this->drainQueue($registry);
@@ -559,7 +563,9 @@ class TaskHubGrpcWorker
 
         if ($error !== null) {
             $response->setFailureDetails($this->failureDetails($error));
-        } else {
+        }
+
+        if ($error === null) {
             $response->setResult($this->encodeJsonValue($result));
         }
 
@@ -577,7 +583,10 @@ class TaskHubGrpcWorker
         $this->assertOk($status, 'CompleteActivityTask');
     }
 
-    /** @return list<array{type: string, ...}> */
+    /**
+     * @param iterable<Proto\HistoryEvent> $events
+     * @return list<array{type: string, name?: string, input?: mixed, ...}>
+     */
     private function convertHistoryEvents(iterable $events): array
     {
         $result = [];
@@ -700,6 +709,10 @@ class TaskHubGrpcWorker
         return $wrapper;
     }
 
+    /**
+     * @param list<array{type: string, name?: string, ...}> $pastEvents
+     * @param list<array{type: string, name?: string, ...}> $newEvents
+     */
     private function extractOrchestratorName(array $pastEvents, array $newEvents): string
     {
         foreach (array_merge($pastEvents, $newEvents) as $event) {
@@ -710,6 +723,10 @@ class TaskHubGrpcWorker
         return '';
     }
 
+    /**
+     * @param list<array{type: string, input?: mixed, ...}> $pastEvents
+     * @param list<array{type: string, input?: mixed, ...}> $newEvents
+     */
     private function extractInput(array $pastEvents, array $newEvents): mixed
     {
         foreach (array_merge($pastEvents, $newEvents) as $event) {

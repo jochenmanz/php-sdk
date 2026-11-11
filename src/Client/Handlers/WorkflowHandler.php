@@ -11,6 +11,7 @@ use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
+// @mago-expect lint:too-many-methods — expose the complete Dapr workflow API through this handler
 class WorkflowHandler
 {
     public function __construct(
@@ -20,7 +21,10 @@ class WorkflowHandler
 
     public function startWorkflow(string $workflowName, mixed $input = null, ?string $instanceId = null): string
     {
-        return $this->startWorkflowAsync($workflowName, $input, $instanceId)->wait(true);
+        /** @var string $result */
+        // @mago-expect lint:inline-variable-return — preserve Guzzle's untyped wait() result as the handler's string contract
+        $result = $this->startWorkflowAsync($workflowName, $input, $instanceId)->wait(true);
+        return $result;
     }
 
     public function startWorkflowAsync(
@@ -47,13 +51,17 @@ class WorkflowHandler
 
     private function parseStartWorkflowResponse(ResponseInterface $response): string
     {
+        /** @var array{instanceID: string} $result */
         $result = JsonHelper::decode($response->getBody()->getContents());
         return $result['instanceID'];
     }
 
     public function getWorkflowState(string $instanceId): WorkflowState
     {
-        return $this->getWorkflowStateAsync($instanceId)->wait(true);
+        /** @var WorkflowState $result */
+        // @mago-expect lint:inline-variable-return — preserve Guzzle's untyped wait() result as the handler's state contract
+        $result = $this->getWorkflowStateAsync($instanceId)->wait(true);
+        return $result;
     }
 
     public function getWorkflowStateAsync(string $instanceId): PromiseInterface
@@ -67,6 +75,15 @@ class WorkflowHandler
 
     private function parseWorkflowStateResponse(ResponseInterface $response): WorkflowState
     {
+        /** @var array{
+         *     instanceID: string,
+         *     workflowName?: string|null,
+         *     runtimeStatus: string,
+         *     createdAt?: string|null,
+         *     lastUpdatedAt?: string|null,
+         *     properties?: array<array-key, mixed>|null,
+         * } $data
+         */
         $data = JsonHelper::decode($response->getBody()->getContents());
 
         // Dapr omits empty fields (e.g. workflowName while an instance is still PENDING)

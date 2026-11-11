@@ -8,9 +8,15 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
+use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\Actors\ObjectFactory;
+use Dapr\AppCallback\AppCallbacks;
+use Dapr\AppCallback\DaprAppHandler;
+use Dapr\AppCallback\HandlerResolver;
+use Dapr\Bridge\Laravel\Routing\DaprRouteRegistrar;
+use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\Client\DaprClient;
 use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ActorHandler;
@@ -40,9 +46,20 @@ use Dapr\State\IManageState;
 use Dapr\State\StateManager;
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\HttpFactory;
+use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Contracts\Foundation\CachesRoutes;
+use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
+use InvalidArgumentException;
+use LogicException;
+use Psr\Log\LoggerInterface;
 
+/**
+ * Registers the Dapr services and, on boot, the routes that host the sidecar's callbacks (actors, subscriptions,
+ * input bindings and jobs) through {@see DaprAppHandler}. See the readme for the `config/dapr.php` reference.
+ */
+// @mago-expect lint:too-many-methods — one registration method per service group
 class DaprServiceProvider extends ServiceProvider
 {
     public function boot(): void
@@ -50,6 +67,8 @@ class DaprServiceProvider extends ServiceProvider
         $this->publishes([
             __DIR__ . '/Resources/config/dapr.php' => $this->app->configPath('dapr.php'),
         ], 'dapr-config');
+
+        $this->registerRoutes();
     }
 
     public function register(): void
@@ -61,9 +80,62 @@ class DaprServiceProvider extends ServiceProvider
         $this->registerFacade();
         $this->registerActors();
         $this->registerPubSub();
+        $this->registerCallbacks();
         $this->registerState();
         $this->registerMiddleware();
         $this->registerMisc();
+    }
+
+    /**
+     * Registers the routes while this provider boots, which is before the application's own route files load. An
+     * application that cached its routes already has them in the cache.
+     */
+    private function registerRoutes(): void
+    {
+        $config = self::config($this->app);
+        if (!$config->get('dapr.routes.enabled', true)) {
+            return;
+        }
+
+        if ($this->app instanceof CachesRoutes && $this->app->routesAreCached()) {
+            return;
+        }
+
+        $middleware = $config->get('dapr.routes.middleware', []);
+        if (
+            !is_array($middleware)
+            || !array_is_list($middleware)
+            || !array_all($middleware, static fn(mixed $name): bool => is_string($name))
+        ) {
+            throw new InvalidArgumentException('dapr.routes.middleware must be a list of middleware names');
+        }
+
+        new DaprRouteRegistrar($this->app->make(DaprAppHandler::class), $middleware)->register($this->app->make(
+            Router::class,
+        ));
+    }
+
+    /**
+     * The `dapr` block of the config, which the settings readers validate.
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function settings(Container $app): array
+    {
+        $settings = self::config($app)->get('dapr', []);
+
+        return is_array($settings) ? $settings : [];
+    }
+
+    private static function config(Container $app): ConfigRepository
+    {
+        $config = $app->make('config');
+
+        return $config instanceof ConfigRepository
+            ? $config
+            : throw new LogicException(
+                'The Dapr provider needs the `config` service to be an Illuminate config repository',
+            );
     }
 
     private function registerHttpClient(): void
@@ -112,19 +184,20 @@ class DaprServiceProvider extends ServiceProvider
 
     private function registerActors(): void
     {
-        $this->app->singleton(
-            ActorConfig::class,
-            static fn(Container $app): ActorConfig => new ActorConfig(
-                actors: $app['config']->get('dapr.actors', []),
-                idleTimeout: $app['config']->get('dapr.actors_config.idle_timeout'),
-                scanInterval: $app['config']->get('dapr.actors_config.scan_interval'),
-                drainTimeout: $app['config']->get('dapr.actors_config.drain_timeout'),
+        $this->app->singleton(ActorConfig::class, static function (Container $app): ActorConfig {
+            $reader = new ActorSettingsReader(self::settings($app));
+
+            return new ActorConfig(
+                actors: $reader->actors(),
+                idleTimeout: $reader->interval('idle_timeout'),
+                scanInterval: $reader->interval('scan_interval'),
+                drainTimeout: $reader->interval('drain_timeout'),
                 drainEnabled: $app['config']->get('dapr.actors_config.drain_enabled'),
-                reentrantConfig: $app['config']->get('dapr.actors_config.reentrant_config'),
+                reentrantConfig: $reader->reentrantConfig(),
                 remindersStoragePartitions: $app['config']->get('dapr.actors_config.reminders_storage_partitions'),
                 cacheClass: $app['config']->get('dapr.actors_config.cache_class', FileCache::class),
-            ),
-        );
+            );
+        });
         // The Laravel container autowires actors and states, so they can type-hint any bound service.
         $this->app->singleton(
             ObjectFactory::class,
@@ -147,13 +220,57 @@ class DaprServiceProvider extends ServiceProvider
             static fn(Container $app): PubSubConfiguration => new PubSubConfiguration(
                 default: $app['config']->get('dapr.pubsub.default', 'pubsub'),
                 subscriptions: array_map(
-                    static fn(array $sub): Subscription => new Subscription(
-                        pubsubname: $sub['pubsub_name'],
-                        topic: $sub['topic'],
-                        route: $sub['route'] ?? $sub['topic'],
-                    ),
-                    $app['config']->get('dapr.subscriptions', []),
+                    static fn(array $entry): Subscription => $entry[0],
+                    new CallbackSettingsReader(self::settings($app))->subscriptions(),
                 ),
+            ),
+        );
+    }
+
+    /**
+     * The topics, bindings and jobs of the config, with their handlers as container identifiers: a handler is built
+     * by the container when its first event arrives.
+     */
+    private function registerCallbacks(): void
+    {
+        $this->app->singleton(AppCallbacks::class, static function (Container $app): AppCallbacks {
+            $reader = new CallbackSettingsReader(self::settings($app));
+            $callbacks = new AppCallbacks();
+
+            foreach ($reader->subscriptions() as [$subscription, $handler]) {
+                $callbacks->topic($subscription, $handler);
+            }
+
+            foreach ($reader->bindings() as $binding) {
+                $callbacks->binding($binding['name'], $binding['handler'], $binding['route']);
+            }
+
+            foreach ($reader->jobs() as $job) {
+                $job['name'] === '*'
+                    ? $callbacks->anyJob($job['handler'])
+                    : $callbacks->job($job['name'], $job['handler']);
+            }
+
+            return $callbacks;
+        });
+        $this->app->singleton(
+            HandlerResolver::class,
+            static fn(Container $app): HandlerResolver => new Psr11HandlerResolver($app),
+        );
+        $this->app->singleton(HealthCheck::class);
+        $this->app->singleton(
+            DaprAppHandler::class,
+            static fn(Container $app): DaprAppHandler => new DaprAppHandler(
+                $app->make(ActorRuntime::class),
+                $app->make(ActorConfig::class),
+                $app->make(HealthCheck::class),
+                $app->make(HttpFactory::class),
+                $app->make(HttpFactory::class),
+                $app->make(LoggerInterface::class),
+                $app->make(HttpMiddlewareConfiguration::class),
+                $app->make(AppCallbacks::class),
+                $app->make(HandlerResolver::class),
+                reentrancyTokenContext: $app->make(ReentrancyTokenContext::class),
             ),
         );
     }

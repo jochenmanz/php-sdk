@@ -13,6 +13,7 @@ use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\exceptions\ObjectCreationFailed;
 use Fixtures\ActorClass;
+use Fixtures\Laravel\Application;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -23,8 +24,6 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
-// Provides the Illuminate\Support\ServiceProvider double that DaprServiceProvider extends when Laravel is absent.
-require_once __DIR__ . '/LaravelProviderTest.php';
 require_once __DIR__ . '/ConstructorObjectFactoryTest.php';
 
 /**
@@ -109,23 +108,13 @@ class LaravelObjectFactoryTest extends TestCase
         self::assertCount(0, $http, 'The state commit request was not sent');
     }
 
-    private function registerActors(): Container
+    private function registerActors(): Application
     {
-        $app = new Container();
-        $app->instance('config', new class([
-            'dapr.actors' => ['TestActor' => ActorClass::class],
-            'dapr.actors_config.cache_class' => MemoryCache::class,
-        ]) {
-            public function __construct(private array $values) {}
-
-            public function get(string $key, mixed $default = null): mixed
-            {
-                return $this->values[$key] ?? $default;
-            }
-        });
-
-        $provider = new DaprServiceProvider($app);
-        new ReflectionMethod($provider, 'registerActors')->invoke($provider);
+        $app = new Application(['dapr' => [
+            'actors' => [['class' => ActorClass::class, 'type' => 'TestActor']],
+            'actors_config' => ['cache_class' => MemoryCache::class],
+        ]]);
+        new DaprServiceProvider($app)->register();
 
         return $app;
     }

@@ -97,7 +97,19 @@ including the `Subscription` positional constructor, stays source-compatible.
   to drop; omitted, it is the short class name (see [Symfony](#symfony)). `DaprBundle` extends `Bundle` instead of
   `AbstractBundle`, which never loaded the bundle's `DaprExtension`; a kernel that registers the bundle now gets the
   Dapr services. Import the routes with `$routes->import('.', 'dapr')` to host actors, subscriptions, bindings and
-  jobs. The Laravel hosting section is added with its callback integration.
+  jobs.
+- Laravel (see [Laravel](#laravel)):
+  - `DaprServiceProvider` registers the Dapr routes on boot, outside the `web` group. If your app already routes
+    `/dapr/config`, `/healthz`, `/actors/...`, `/job/...` or a binding path itself, remove those routes or set
+    `dapr.routes.enabled` to `false`.
+  - `dapr.actors` is a list of `['class' => ..., 'type' => ...]` entries, as it was documented, and the type defaults
+    to the short class name. The type => class map that `ActorConfig` took unchanged is no longer accepted and fails
+    with a message that names the entry; write `['class' => Counter::class, 'type' => 'Foo']` instead of
+    `'Foo' => Counter::class`.
+  - A subscription without a `route` is delivered to `/dapr/pubsub/{pubsub_name}/{topic}`. The route defaulted to the
+    topic name before.
+  - `actors_config.reentrant_config` fails with a message that names `reentrancy`. A published config that still has
+    `'reentrant_config' => null` keeps working.
 
 # Creating a Dapr Client
 
@@ -275,6 +287,87 @@ Four things to know:
 
 Duration values are not resolved from `%env()%` placeholders, because the container needs them to build a
 `DateInterval`.
+
+## Laravel
+
+`Dapr\Bridge\Laravel\DaprServiceProvider` builds the same handler from `config/dapr.php` and registers its routes. It
+needs `illuminate/routing`, `illuminate/http` and `symfony/http-foundation`, which a Laravel app already has.
+
+```php
+// bootstrap/providers.php
+return [App\Providers\AppServiceProvider::class, Dapr\Bridge\Laravel\DaprServiceProvider::class];
+```
+
+Publish the config with `php artisan vendor:publish --tag=dapr-config`. The keys mirror the Symfony bundle's:
+
+```php
+// config/dapr.php
+return [
+    'routes' => [
+        'enabled' => true,                               // false registers no routes
+        'middleware' => [],                              // added to every Dapr route, for example ['throttle:api']
+    ],
+    'actors' => [
+        ['class' => App\Actors\Counter::class],          // the Dapr type defaults to the short class name: "Counter"
+        ['class' => App\Actors\Cart::class, 'type' => 'ShoppingCart'],
+    ],
+    'actors_config' => [
+        'idle_timeout' => 3600,                          // integer seconds or an ISO 8601 duration; months and years are rejected
+        'scan_interval' => 'PT30S',
+        'drain_timeout' => 'PT1M',
+        'drain_enabled' => true,
+        'reminders_storage_partitions' => 3,
+        'reentrancy' => ['enabled' => true, 'max_stack_depth' => 8],
+    ],
+    'subscriptions' => [
+        [
+            'pubsub_name' => 'pubsub',
+            'topic' => 'orders',
+            'handler' => App\Dapr\OrderHandler::class,   // omit it to only declare the subscription
+            'route' => '/orders',                        // defaults to /dapr/pubsub/{pubsub_name}/{topic}
+            'metadata' => ['rawPayload' => true],
+            'dead_letter_topic' => 'orders-dead',
+            'bulk' => ['enabled' => true, 'max_messages_count' => 10, 'max_await_duration_ms' => 500],
+        ],
+    ],
+    'bindings' => [
+        ['name' => 'cron', 'handler' => App\Dapr\CronHandler::class],     // route defaults to /cron
+    ],
+    'jobs' => [
+        ['name' => 'nightly-report', 'handler' => App\Dapr\ReportHandler::class],
+        ['name' => '*', 'handler' => App\Dapr\AnyJobHandler::class],      // every job without a handler of its own
+    ],
+];
+```
+
+On boot the provider registers one route per route of `DaprAppHandler::routes()`. All of them are served by
+`Dapr\Bridge\Laravel\Controller\DaprCallbackController`, an invokable class that converts the request to PSR-7 and the
+response back, so `php artisan route:cache` works. They are named `dapr.callback.<n>`; `php artisan route:list --name=dapr`
+shows them. The handler is a singleton, and the `TopicHandler`, `InputBindingHandler` and `JobHandler` classes you list
+are resolved through the container when their first event arrives, so a handler can type-hint any service. An entry
+can also name a container binding instead of a class.
+
+Things to know:
+
+- The routes are **not** in the `web` group, on purpose: its `VerifyCsrfToken` middleware would refuse the sidecar's
+  POSTs with `419`. Put your own middleware in `dapr.routes.middleware`, and keep the routes out of any user
+  authentication. Set `APP_API_TOKEN` so the handler checks the `dapr-api-token` header the sidecar sends. With
+  `dapr.routes.enabled` set to `false` nothing is registered and you route the paths from `DaprAppHandler::routes()`
+  yourself.
+- The routes are registered while the provider boots, before your route files load, so a route such as
+  `Route::get('/{page}')` cannot shadow `/healthz` or a binding. An app that runs `route:cache` has them in the
+  cache; run `route:cache` again after changing `config/dapr.php`.
+- The actor `type` has to be the name the sidecar uses, and the short class name is only a default. If an actor's
+  `getType()` returns another name, set `type` to it.
+- Laravel decodes `%2F` before it matches a path. Everything under `/actors/` and `/job/` is the sidecar's, so the
+  placeholders of those routes accept slashes and the handler decodes actor IDs and job names itself. A `{placeholder}`
+  in the `route` of a binding or subscription keeps Laravel's default, so it does not match `%2F`. Use literal routes,
+  which is what the sidecar calls.
+- Laravel's router runs before the handler, so it can answer a request the handler never sees. A wrong method on a
+  Dapr path, such as `POST /dapr/subscribe`, gets Laravel's `405` and not the handler's.
+- Invalid config fails with an `InvalidArgumentException` that names the key, when the object built from it is first
+  resolved: `ActorConfig` for `actors` and `actors_config`, the callback registry for the rest. Durations also take the
+  digit string that `env()` returns, such as `env('DAPR_IDLE_TIMEOUT', 3600)`.
 
 # Accessing Secrets
 

@@ -8,6 +8,7 @@ use Dapr\Middleware\IRequestMiddleware;
 use Dapr\Middleware\IResponseMiddleware;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
 
 class Tracing implements IRequestMiddleware, IResponseMiddleware
 {
@@ -17,9 +18,14 @@ class Tracing implements IRequestMiddleware, IResponseMiddleware
     #[\Override]
     public function request(RequestInterface $request): RequestInterface
     {
-        if ($request->hasHeader('traceparent')) {
-            $request = $request->withAttribute(self::TRACE_PARENT_KEY, $request->getHeader('traceparent')[0]);
-            $traceState = $request->hasHeader('tracestate') ? $request->getHeader('tracestate')[0] : null;
+        if ($request instanceof ServerRequestInterface && $request->hasHeader('traceparent')) {
+            /** @var list<string> $traceParents */
+            $traceParents = $request->getHeader('traceparent');
+            $request = $request->withAttribute(self::TRACE_PARENT_KEY, $traceParents[0]);
+
+            /** @var list<string> $traceStates */
+            $traceStates = $request->getHeader('tracestate');
+            $traceState = $request->hasHeader('tracestate') ? $traceStates[0] : null;
             $request = $request->withAttribute(self::TRACE_STATE_KEY, $traceState);
         }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+// @mago-expect lint:too-many-methods — expose registration, lookup and lifecycle operations through one registry
 /**
  * Registry for workflow and activity definitions.
  */
@@ -36,7 +37,7 @@ class Registry
     {
         $this->assertNotRunning();
 
-        if (isset($this->orchestrators[$name])) {
+        if (array_key_exists($name, $this->orchestrators)) {
             throw new \RuntimeException("Orchestrator '{$name}' is already registered.");
         }
 
@@ -62,7 +63,7 @@ class Registry
     {
         $this->assertNotRunning();
 
-        if (isset($this->activities[$name])) {
+        if (array_key_exists($name, $this->activities)) {
             throw new \RuntimeException("Activity '{$name}' is already registered.");
         }
 
@@ -74,7 +75,7 @@ class Registry
      */
     public function getOrchestrator(string $name): callable
     {
-        if (!isset($this->orchestrators[$name])) {
+        if (!array_key_exists($name, $this->orchestrators)) {
             throw new \RuntimeException("Orchestrator '{$name}' is not registered.");
         }
 
@@ -86,7 +87,7 @@ class Registry
      */
     public function getActivity(string $name): callable
     {
-        if (!isset($this->activities[$name])) {
+        if (!array_key_exists($name, $this->activities)) {
             throw new \RuntimeException("Activity '{$name}' is not registered.");
         }
 
@@ -98,7 +99,7 @@ class Registry
      */
     public function hasOrchestrator(string $name): bool
     {
-        return isset($this->orchestrators[$name]);
+        return array_key_exists($name, $this->orchestrators);
     }
 
     /**
@@ -106,7 +107,7 @@ class Registry
      */
     public function hasActivity(string $name): bool
     {
-        return isset($this->activities[$name]);
+        return array_key_exists($name, $this->activities);
     }
 
     /**
@@ -168,7 +169,12 @@ class Registry
             if ($params !== [] && $params[0]->hasType()) {
                 $type = $params[0]->getType();
                 if ($type instanceof \ReflectionNamedType) {
-                    return $type->getShortName();
+                    $typeName = $type->getName();
+                    $separator = strrpos($typeName, '\\');
+
+                    return $separator === false
+                        ? $typeName
+                        : substr($typeName, $separator + 1);
                 }
             }
             $file = $reflection->getFileName();
@@ -180,7 +186,7 @@ class Registry
         }
 
         if (is_string($fn)) {
-            return $fn;
+            return (string) $fn;
         }
 
         throw new \RuntimeException('Invalid callable type.');

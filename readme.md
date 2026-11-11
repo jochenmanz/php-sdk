@@ -169,6 +169,33 @@ including the `Subscription` positional constructor, stays source-compatible.
     holds keeps its ID, and a replay never emits the ID again, so in-flight instances are not affected. Code that
     predicted a generated ID outside the workflow must use the new rule. When the sidecar sends no execution ID, the
     old derivation stays and generations are not told apart.
+- Audit fixes (state, actors, workflows, clients):
+  - `StateManager::saveState()` (with an ETag), `saveObject()` and `deleteKeys()` throw `Dapr\exceptions\SaveStateFailure`
+    or `Dapr\exceptions\DeleteStateFailure` when the sidecar rejects the write, such as an ETag mismatch. They returned
+    silently before. `saveObject()` uses the `$consistency` argument when given and the `StateStore` attribute's
+    otherwise; it ignored the argument before.
+  - `TransactionalState::begin(prefix: ...)` now commits under the prefixed storage keys. It read with the prefix and
+    wrote without it before. ETags are still looked up by property name.
+  - `ActorHandler` percent-encodes the actor type, actor ID, method, state key, reminder name and timer name, each as
+    one path segment. A reserved character such as `/` or `?` in one of them no longer changes the endpoint.
+  - `TaskHubGrpcWorker::stop()` only requests the stop. The worker ends after the work item in progress and closes its
+    channel when `start()` returns; `stop()` used to wait up to 30 seconds, which stalled when it was called from
+    inside a workflow or activity. The `MAX_CONCURRENT_WORK_ITEMS` and `MAX_QUEUE_SIZE` queue is gone: work items
+    always ran one at a time.
+  - `Registry::addOrchestrator()` and `addActivity()` no longer name a closure after its first parameter's type, which
+    gave every workflow that takes a `WorkflowContext` the same name. Register closures with `addNamedOrchestrator()`
+    or `addNamedActivity()`. Array callables still register as `Class.method`.
+  - Workflow actions are typed. `OrchestrationResult::$actions` holds `Dapr\Workflow\Runtime\Action\OrchestrationAction`
+    objects keyed by sequence ID instead of arrays with a `type` key (`ScheduleTask`, `CreateChildWorkflow`,
+    `CreateTimer`, `CreateEventTimeout`, `CreateActivityRetryTimer`, `CreateChildWorkflowRetryTimer`,
+    `CompleteOrchestration`, `TerminateOrchestration`, `FailOrchestration`, `ContinueAsNew`). Timer deadlines are
+    `DateTimeImmutable`s. `OrchestrationExecutor::getPendingActions()` and `clearPendingActions()` are removed. The
+    messages sent to the sidecar are unchanged. Where the sections above name an action `type` or key, read the
+    matching class and property.
+  - `DaprHttpClient::sidecar($httpPort)` builds the sidecar client and `HttpMiddlewareConfiguration::defaults()` the
+    default middleware stack; `DaprAppBuilder`, the Laravel provider, the Symfony bundle and `examples/config.php` use
+    them. `examples/config.php` no longer defines `dapr.http.middleware.request` and `dapr.http.middleware.response`.
+    The Symfony bundle used to build `http://localhost:` with no port when `DAPR_HTTP_PORT` was unset; it now uses `3500`.
 
 # Creating a Dapr Client
 

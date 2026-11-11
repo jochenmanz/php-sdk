@@ -211,15 +211,7 @@ function topic_recorder(string $source): Closure
 }
 
 $logger = new Logger('APP', [new ErrorLogHandler(level: Level::Warning)]);
-$http = DaprHttpClient::create([
-    'base_uri' => 'http://localhost:' . (getenv('DAPR_HTTP_PORT') ?: '3500'),
-    'allow_redirects' => false,
-    'headers' => [
-        'User-Agent' => 'DaprPHPSDK/v1.2',
-        'Accept' => 'application/json',
-        'Content-Type' => 'application/json',
-    ],
-]);
+$http = DaprHttpClient::sidecar(getenv('DAPR_HTTP_PORT') ?: '3500');
 $promises = new PromiseHandler();
 $tokenContext = new ReentrancyTokenContext();
 $actorProxy = new ActorProxy(new ActorHandler($http, $promises, $tokenContext), $logger);

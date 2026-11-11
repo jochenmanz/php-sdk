@@ -179,16 +179,14 @@ class DaprServiceProvider extends ServiceProvider
 
     private function registerHttpClient(): void
     {
-        $this->app->singleton(Client::class, static fn(Container $app): Client => DaprHttpClient::create([
-            // @mago-expect analysis:mixed-operand — Laravel config values support PHP's normal scalar concatenation.
-            'base_uri' => 'http://localhost:' . self::config($app)->get('dapr.http_port', '3500'),
-            'allow_redirects' => false,
-            'headers' => [
-                'User-Agent' => 'DaprPHPSDK/v1.2',
-                'Accept' => 'application/json',
-                'Content-Type' => 'application/json',
-            ],
-        ]));
+        $this->app->singleton(
+            Client::class,
+            // @mago-expect analysis:mixed-argument — Laravel config values are untyped; DaprHttpClient::sidecar() takes a string or int port.
+            static fn(Container $app): Client => DaprHttpClient::sidecar(self::config($app)->get(
+                'dapr.http_port',
+                '3500',
+            )),
+        );
     }
 
     private function registerHandlers(): void
@@ -336,11 +334,12 @@ class DaprServiceProvider extends ServiceProvider
         $this->app->singleton(Tracing::class);
         $this->app->singleton(
             HttpMiddlewareConfiguration::class,
-            fn(Container $app): HttpMiddlewareConfiguration => new HttpMiddlewareConfiguration(requestMiddleware: [
-                new Tracing(),
-                new TokenAuth(),
-                $this->app->make(ActorToken::class),
-            ], responseMiddleware: [new ApplicationJson(), $this->app->make(ActorToken::class)]),
+            static fn(Container $app): HttpMiddlewareConfiguration => HttpMiddlewareConfiguration::defaults(
+                $app->make(ActorToken::class),
+                $app->make(Tracing::class),
+                $app->make(TokenAuth::class),
+                $app->make(ApplicationJson::class),
+            ),
         );
     }
 

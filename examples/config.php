@@ -46,6 +46,7 @@ use Psr\Log\LogLevel;
 use function DI\autowire;
 use function DI\create;
 use function DI\env;
+use function DI\factory;
 use function DI\get;
 
 return [
@@ -63,15 +64,7 @@ return [
         get('dapr.log.processor'),
     ),
     // HTTP client
-    Client::class => fn(ContainerInterface $container): Client => DaprHttpClient::create([
-        'base_uri' => 'http://localhost:' . $container->get('dapr.port'),
-        'allow_redirects' => false,
-        'headers' => [
-            'User-Agent' => 'DaprPHPSDK/v1.2',
-            'Accept' => 'application/json',
-            'Content-Type' => 'application/json',
-        ],
-    ]),
+    Client::class => fn(ContainerInterface $container): Client => DaprHttpClient::sidecar($container->get('dapr.port')),
     // handlers
     StateHandler::class => autowire(),
     ActorHandler::class => autowire()->constructorParameter(
@@ -94,9 +87,9 @@ return [
         ->constructorParameter('jobs', get(JobsHandler::class))
         ->constructorParameter('crypto', get(CryptoHandler::class))
         ->constructorParameter('conversation', get(ConversationHandler::class)),
-    HttpMiddlewareConfiguration::class => create(HttpMiddlewareConfiguration::class)->constructor(
-        requestMiddleware: get('dapr.http.middleware.request'),
-        responseMiddleware: get('dapr.http.middleware.response'),
+    HttpMiddlewareConfiguration::class => factory([HttpMiddlewareConfiguration::class, 'defaults'])->parameter(
+        'reentrancy',
+        get(ActorToken::class),
     ),
     PubSubConfiguration::class => create(PubSubConfiguration::class)->constructor(
         default: get('dapr.pubsub.default'),
@@ -136,7 +129,5 @@ return [
     'dapr.actors.reentrant_config' => null,
     'dapr.actors.reminders_storage_partitions' => null,
     'dapr.actors.cache' => FileCache::class,
-    'dapr.http.middleware.request' => [get(Tracing::class), get(TokenAuth::class), get(ActorToken::class)],
-    'dapr.http.middleware.response' => [get(ApplicationJson::class), get(ActorToken::class)],
     'dapr.port' => env('DAPR_HTTP_PORT', '3500'),
 ];

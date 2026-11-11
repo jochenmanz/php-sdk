@@ -8,6 +8,26 @@ use GuzzleHttp\Client;
 
 class DaprHttpClient
 {
+    /**
+     * The client every SDK entry point uses to reach its own sidecar: the sidecar's HTTP port on localhost, no
+     * redirects, JSON in and out.
+     *
+     * @param string|int|null $httpPort Dapr's default, 3500, when null or empty: an unset `DAPR_HTTP_PORT` arrives as
+     *                                  either
+     */
+    public static function sidecar(string|int|null $httpPort = null): Client
+    {
+        return self::create([
+            'base_uri' => 'http://localhost:' . ($httpPort === null || $httpPort === '' ? '3500' : $httpPort),
+            'allow_redirects' => false,
+            'headers' => [
+                'User-Agent' => 'DaprPHPSDK/v1.2',
+                'Accept' => 'application/json',
+                'Content-Type' => 'application/json',
+            ],
+        ]);
+    }
+
     public static function create(array $config): Client
     {
         $token = getenv('DAPR_API_TOKEN');

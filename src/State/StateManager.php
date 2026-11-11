@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Dapr\State;
 
+use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\Client\UpsertTransactionRequest;
 use Dapr\Consistency\Consistency;
+use Dapr\exceptions\DeleteStateFailure;
+use Dapr\exceptions\SaveStateFailure;
 use Dapr\Helpers\Hydrator;
 use Dapr\State\Internal\StateHelpers;
 
+// @mago-expect lint:cyclomatic-complexity — every persistence failure path is reported as an exception here
 /**
  * Class StateManager
  * @package Dapr\State
@@ -17,6 +22,7 @@ class StateManager implements IManageState
 {
     use StateHelpers;
 
+    /** @var \WeakMap<object, array<string, int|string|null>> */
     private \WeakMap $objMap;
 
     public function __construct(
@@ -32,7 +38,7 @@ class StateManager implements IManageState
             $this->state->saveState($storeName, $item->key, $item->value, $item->consistency, $item->metadata);
             return;
         }
-        $this->state->trySaveState(
+        $saved = $this->state->trySaveState(
             $storeName,
             $item->key,
             $item->value,
@@ -40,6 +46,9 @@ class StateManager implements IManageState
             $item->consistency,
             $item->metadata,
         );
+        if (!$saved) {
+            throw new SaveStateFailure("Failed to save state '{$item->key}' in store '{$storeName}'");
+        }
     }
 
     #[\Override]
@@ -49,7 +58,8 @@ class StateManager implements IManageState
         mixed $defaultValue = null,
         array $metadata = [],
         ?Consistency $consistency = null,
-    ): mixed {
+    ): StateItem {
+        /** @var array{value?: mixed, etag?: string|null} $response */
         $response = $this->state->getStateAndEtag($storeName, $key, consistency: $consistency, metadata: $metadata);
         return new StateItem(
             $key,
@@ -64,7 +74,9 @@ class StateManager implements IManageState
     public function deleteKeys(string $storeName, array $keys, array $metadata = []): void
     {
         foreach ($keys as $key) {
-            $this->state->tryDeleteState($storeName, $key, '', metadata: $metadata);
+            if (!$this->state->tryDeleteState($storeName, $key, '', metadata: $metadata)) {
+                throw new DeleteStateFailure("Failed to delete state '{$key}' in store '{$storeName}'");
+            }
         }
     }
 
@@ -77,7 +89,7 @@ class StateManager implements IManageState
     ): void {
         $reflection = new \ReflectionClass($item);
         $store = self::getDescription($reflection);
-        $consistency = $store->consistency !== '' ? Consistency::from($store->consistency) : null;
+        $consistency ??= $store->defaultConsistency();
         $keys = $this->objMap[$item] ?? [];
         $items = [];
         foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
@@ -86,11 +98,13 @@ class StateManager implements IManageState
                 "{$prefix}{$key}",
                 $property->getValue($item),
                 $consistency,
-                isset($keys[$key]) ? (string) $keys[$key] : null,
+                ($keys[$key] ?? null) !== null ? (string) $keys[$key] : null,
                 $metadata ?? [],
             );
         }
-        $this->state->saveBulkState($store->name, $items);
+        if (!$this->state->saveBulkState($store->name, $items)) {
+            throw new SaveStateFailure("Failed to save object state to store '{$store->name}'");
+        }
     }
 
     #[\Override]
@@ -100,6 +114,7 @@ class StateManager implements IManageState
         $store = self::getDescription($reflection);
         $properties = $reflection->getProperties(\ReflectionProperty::IS_PUBLIC);
         $etags = [];
+        /** @var array<string, array{value: mixed, etag: int|string|null, found?: bool}> $results */
         $results = $this->state->getBulkState(
             $store->name,
             array_map(static fn(string $key): string => $prefix . $key, array_column($properties, 'name')),
@@ -110,8 +125,11 @@ class StateManager implements IManageState
             if (!($item['found'] ?? true)) {
                 continue;
             }
-            $property = $prefix !== '' ? substr($key, strlen($prefix)) : $key;
+            $property = substr($key, strlen($prefix));
+            // @mago-expect analysis:mixed-assignment — Hydrator returns the property's runtime value type
             $value = Hydrator::resolveFromProperty($reflection->getProperty($property), $item['value']);
+            // @mago-expect analysis:string-member-selector — Hydration targets reflected public properties
+            // @mago-expect analysis:ambiguous-object-property-access — The target class is supplied at runtime
             $into->$property = $value;
             $etags[$property] = $item['etag'];
         }
@@ -119,11 +137,16 @@ class StateManager implements IManageState
         $this->objMap[$into] = $etags;
     }
 
+    /**
+     * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
+     * @param array<array-key, mixed> $metadata
+     */
     public function executeTransaction(string $storeName, array $operations, array $metadata = []): void
     {
         $this->state->executeStateTransaction($storeName, $operations, $metadata);
     }
 
+    /** @return array<string, int|string|null> */
     public function getEtagsForObject(object $obj): array
     {
         return $this->objMap[$obj] ?? [];

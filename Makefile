@@ -2,8 +2,6 @@
 export GITHUB_SHA=latest
 export DAPR_VERSION=1.19.0
 
-PHIVE=$(shell which phive || echo .phive/phive)
-
 .PHONY: generate-grpc
 generate-grpc:
 	./generate-grpc.sh
@@ -32,16 +30,3 @@ composer.lock: composer.json
 vendor/autoload.php: composer.lock
 	composer install
 	touch vendor/autoload.php
-
-$(PHIVE):
-	wget -O phive.phar "https://phar.io/releases/phive.phar"
-	wget -O phive.phar.asc "https://phar.io/releases/phive.phar.asc"
-	gpg --keyserver hkps://keys.openpgp.org --recv-keys 0x9D8A98B29B2D5D79
-	gpg --verify phive.phar.asc phive.phar
-	rm phive.phar.asc
-	chmod +x phive.phar
-	mv phive.phar $(PHIVE)
-
-tools: .phive/phars.xml $(PHIVE)
-	rm -rf tools && echo $(PHIVE)
-	$(PHIVE) install --trust-gpg-keys 12CE0F1D262429A5,4AA394086372C20A

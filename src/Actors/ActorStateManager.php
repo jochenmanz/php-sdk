@@ -6,25 +6,22 @@ namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\exceptions\DaprException;
+use Dapr\exceptions\ObjectCreationFailed;
 use Dapr\exceptions\SaveStateFailure;
-use DI\DependencyException;
-use DI\FactoryInterface;
-use DI\NotFoundException;
 use Psr\Log\LoggerInterface;
 
 class ActorStateManager
 {
     public function __construct(
         private ActorConfig $actorConfig,
-        private FactoryInterface $factory,
+        private ObjectFactory $factory,
         private LoggerInterface $logger,
     ) {}
 
     /**
-     * @return ActorState[]
+     * @return array<string, ActorState> states by constructor parameter name
      *
-     * @throws DependencyException
-     * @throws NotFoundException
+     * @throws ObjectCreationFailed
      */
     public function resolveStates(string $className, ActorReference $reference): array
     {
@@ -41,12 +38,19 @@ class ActorStateManager
         return $states;
     }
 
+    /**
+     * @throws ObjectCreationFailed
+     */
     public function getCacheForActor(ActorReference $reference, string $stateName): CacheInterface
     {
-        return $this->factory->make($this->actorConfig->getCacheClass(), [
+        $cache = $this->factory->make($this->actorConfig->getCacheClass(), [
             'reference' => $reference,
             'stateName' => $stateName,
         ]);
+
+        return $cache instanceof CacheInterface
+            ? $cache
+            : throw new ObjectCreationFailed(get_debug_type($cache) . ' is not a ' . CacheInterface::class);
     }
 
     /**
@@ -56,12 +60,10 @@ class ActorStateManager
      */
     public function commit(array $states): void
     {
-        foreach ($states as $state) {
-            try {
-                $state->saveState();
-            } catch (DaprException|DependencyException|NotFoundException $e) {
-                throw new SaveStateFailure('Failed to commit actor state', previous: $e);
-            }
+        try {
+            ActorState::saveBatch($states);
+        } catch (DaprException $e) {
+            throw new SaveStateFailure('Failed to commit actor state', previous: $e);
         }
     }
 }

@@ -18,6 +18,9 @@ class Reminder implements \JsonSerializable
         public int $repetitions = -1,
     ) {}
 
+    /**
+     * @param array{dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int}|null $api
+     */
     public static function fromApi(string $name, ?array $api): ?Reminder
     {
         if ($api === null) {
@@ -33,6 +36,9 @@ class Reminder implements \JsonSerializable
         ]);
     }
 
+    /**
+     * @param array{name?: string, dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int} $data
+     */
     public static function fromArray(array $data): self
     {
         return new self(

@@ -19,6 +19,7 @@ class MetadataHandler
 
     public function getMetadata(): ?MetadataResponse
     {
+        // @mago-expect analysis:mixed-return-statement — Guzzle promises erase the callback result type
         return $this->getMetadataAsync()->wait(true);
     }
 
@@ -35,6 +36,7 @@ class MetadataHandler
 
     public function setMetadata(string $key, string $value): bool
     {
+        // @mago-expect analysis:mixed-return-statement — Guzzle promises erase the callback result type
         return $this->setMetadataAsync($key, $value)->wait(true);
     }
 
@@ -49,7 +51,19 @@ class MetadataHandler
 
     private function parseMetadata(string $json): MetadataResponse
     {
+        // @mago-expect analysis:mixed-assignment — JsonHelper::decode() returns mixed and is narrowed immediately below
         $data = JsonHelper::decode($json);
+        if (!is_array($data)) {
+            throw new \UnexpectedValueException('Metadata response must decode to an array.');
+        }
+
+        /** @var array{
+         *     id?: string,
+         *     actors?: array<array-key, array{type: string, count?: int}>,
+         *     extended?: array<array-key, mixed>,
+         *     components?: array<array-key, array{name: string, type: string, version?: string}>
+         * } $data
+         */
 
         // Dapr omits zero-valued fields such as an actor count of 0
         return new MetadataResponse(

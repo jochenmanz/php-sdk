@@ -25,4 +25,9 @@ class StateStore
         public string $name,
         public string $consistency = '',
     ) {}
+
+    public function defaultConsistency(): ?Consistency
+    {
+        return $this->consistency !== '' ? Consistency::from($this->consistency) : null;
+    }
 }

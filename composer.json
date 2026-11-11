@@ -14,45 +14,64 @@
     }
   ],
   "require": {
-    "ext-curl": "*",
+    "php": "^8.5",
     "ext-json": "*",
     "ext-mbstring": "*",
     "guzzlehttp/guzzle": "^8.0",
+    "guzzlehttp/promises": "^3.0",
     "guzzlehttp/psr7": "^3.0",
-    "monolog/monolog": "^3.9",
-    "nette/php-generator": "^4.1.8",
-    "nikic/fast-route": "^1.3",
-    "php": "^8.5",
-    "php-di/invoker": "^2.3.6",
-    "php-di/php-di": "^7.1",
-    "psr/http-factory": "^1.0",
-    "psr/log": "^1.1|^2.0|^3.0.2",
-    "psr/http-server-middleware": ">=1.0.2",
-    "google/protobuf": "^5.35",
-    "grpc/grpc": "^1.82"
+    "psr/http-factory": "^1.1",
+    "psr/http-message": "^2.0",
+    "psr/http-server-handler": "^1.0",
+    "psr/log": "^1.1|^2.0|^3.0.2"
   },
   "suggest": {
-    "ext-grpc": "Required for workflow runtime (FrankenPHP worker mode)",
-    "google/protobuf": "Required for workflow runtime",
+    "ext-curl": "Lets Guzzle use its cURL handler instead of the slower stream wrapper",
+    "ext-grpc": "Required for the workflow runtime (Dapr\\Workflow\\Runtime)",
+    "grpc/grpc": "Required for the workflow runtime (Dapr\\Workflow\\Runtime)",
+    "google/protobuf": "Required for the workflow runtime (Dapr\\Workflow\\Runtime)",
+    "php-di/php-di": "Required for Dapr\\Bridge\\PhpDi",
+    "psr/container": "Required for Dapr\\Bridge\\Psr11 and Dapr\\Bridge\\PhpDi; any PSR-11 container already depends on it",
+    "illuminate/support": "Required for Dapr\\Bridge\\Laravel",
+    "illuminate/contracts": "Required for Dapr\\Bridge\\Laravel",
+    "illuminate/http": "Required to host the app callbacks in Laravel (Dapr\\Bridge\\Laravel\\Controller)",
+    "illuminate/routing": "Required to register the Dapr routes in a Laravel app (Dapr\\Bridge\\Laravel)",
+    "psr/cache": "Required for the Symfony cache pool (Dapr\\Bridge\\Symfony\\Cache)",
+    "symfony/config": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
+    "symfony/dependency-injection": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
+    "symfony/framework-bundle": "Loads the Dapr route loader and controller in a Symfony app (Dapr\\Bridge\\Symfony\\Routing)",
+    "symfony/http-foundation": "Required to host the app callbacks in Symfony or Laravel (Dapr\\Bridge\\HttpFoundation)",
+    "symfony/http-kernel": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
     "symfony/lock": "Use Dapr distributed lock as a Symfony Lock store",
-    "symfony/messenger": "Use Dapr Pub/Sub as a Symfony Messenger transport"
+    "symfony/messenger": "Use Dapr Pub/Sub as a Symfony Messenger transport",
+    "symfony/routing": "Required to import the Dapr routes into a Symfony app (Dapr\\Bridge\\Symfony\\Routing)"
   },
   "require-dev": {
-    "ext-xdebug": "*",
     "carthage-software/mago": "^1.44",
+    "google/protobuf": "^5.35",
+    "grpc/grpc": "^1.82",
+    "infection/infection": "^0.35",
     "jetbrains/phpstorm-attributes": "1.2",
+    "laravel/framework": "^13.0",
+    "monolog/monolog": "^3.9",
+    "orchestra/testbench": "^11.3",
+    "php-di/php-di": "^7.1",
     "phpunit/phpunit": "^12.2.7",
+    "psr/cache": "^3.0",
+    "psr/container": "^1.1|^2.0",
     "rector/rector": "^2.5",
-    "infection/infection": "^0.29",
-    "symfony/messenger": "^8.1",
+    "symfony/config": "^8.1",
+    "symfony/dependency-injection": "^8.1",
+    "symfony/framework-bundle": "^8.1",
+    "symfony/http-foundation": "^8.1",
+    "symfony/http-kernel": "^8.1",
     "symfony/lock": "^8.1",
-    "psr/cache": "^3.0"
+    "symfony/messenger": "^8.1",
+    "symfony/routing": "^8.1"
   },
   "autoload": {
     "psr-4": {
-      "Dapr\\": "src",
-      "Dapr\\Examples\\": "examples",
-      "Dapr\\TestActors\\": "test/actors"
+      "Dapr\\": "src"
     }
   },
   "autoload-dev": {
@@ -62,26 +81,17 @@
     ]
   },
   "scripts": {
-    "test": "./vendor/bin/phpunit --testdox tests --coverage-clover coverage.xml tests --coverage-filter src",
-    "start": [
-      "COMPOSE_DOCKER_CLI_BUILD=1 DOCKER_BUILDKIT=1 docker-compose build --pull",
-      "docker-compose up -d"
-    ],
-    "dapr-init": [
-      "dapr init --runtime-version 1.1.0"
-    ],
-    "clean": [
-      "docker-compose stop",
-      "docker-compose rm -fv"
-    ],
+    "test": "phpunit -c phpunit.xml",
+    "test:coverage": "phpunit -c phpunit.xml --coverage-clover coverage.xml",
     "integration-tests": [
-      "curl localhost:9502/do_tests"
+      "Composer\\Config::disableProcessTimeout",
+      "make integration-tests"
     ],
     "rector:attributes:dry-run": "vendor/bin/rector process --config rector-attributes.php --dry-run",
     "lint": "mago lint",
     "format": "mago fmt",
     "analyze": "mago analyze",
-    "mutate": "infection --show-mutations --no-progress"
+    "mutate": "infection --show-mutations --no-progress --with-uncovered"
   },
   "config": {
     "allow-plugins": {

@@ -19,7 +19,7 @@ use Psr\Http\Message\ResponseInterface;
 class ActorToken implements IRequestMiddleware, IResponseMiddleware
 {
     public function __construct(
-        private readonly ReentrancyTokenContext $tokenContext,
+        public readonly ReentrancyTokenContext $tokenContext,
     ) {}
 
     #[\Override]
@@ -27,9 +27,10 @@ class ActorToken implements IRequestMiddleware, IResponseMiddleware
     {
         if ($request->hasHeader('Dapr-Reentrancy-Id')) {
             $this->tokenContext->setToken($request->getHeader('Dapr-Reentrancy-Id'));
-        } else {
-            $this->tokenContext->clearToken();
+            return $request;
         }
+
+        $this->tokenContext->clearToken();
 
         return $request;
     }

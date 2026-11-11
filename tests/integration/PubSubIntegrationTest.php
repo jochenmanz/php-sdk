@@ -11,4 +11,22 @@ class PubSubIntegrationTest extends IntegrationTestCase
         $result = $this->doGet('/test/pubsub');
         $this->assertTestPassed($result, 'PubSub');
     }
+
+    public function testBulkSubscriptionDeliversEveryEntry(): void
+    {
+        $result = $this->doGet('/test/pubsub/bulk');
+        $this->assertTestPassed($result, 'PubSub bulk');
+    }
+
+    public function testRawPayloadBulkSubscriptionDeliversTheDecodedPayload(): void
+    {
+        $result = $this->doGet('/test/pubsub/bulk-raw');
+        $this->assertTestPassed($result, 'PubSub raw payload bulk');
+    }
+
+    public function testTopicWithAnEncodedDefaultRouteIsDelivered(): void
+    {
+        $result = $this->doGet('/test/pubsub/encoded-route');
+        $this->assertTestPassed($result, 'PubSub encoded route');
+    }
 }

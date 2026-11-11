@@ -4,131 +4,256 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\DependencyInjection;
 
+use DateInterval;
+use Exception;
+use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
+use Symfony\Component\Config\Definition\Builder\NodeBuilder;
+use Symfony\Component\Config\Definition\Builder\ScalarNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 
 class Configuration implements ConfigurationInterface
 {
+    #[\Override]
     public function getConfigTreeBuilder(): TreeBuilder
     {
-        $builder = new TreeBuilder('dapr');
+        /** @var TreeBuilder<'array'> $builder */
+        $builder = new TreeBuilder('dapr', 'array');
 
-        $builder
-            ->getRootNode()
-            ->children()
-            ->scalarNode('http_port')
-            ->defaultValue('%env(default::DAPR_HTTP_PORT)%')
-            ->info('Dapr sidecar HTTP port')
-            ->end()
-            ->scalarNode('grpc_port')
-            ->defaultValue('%env(default::DAPR_GRPC_PORT)%')
-            ->info('Dapr sidecar gRPC port')
-            ->end()
-            ->scalarNode('log_level')
-            ->defaultValue('warning')
-            ->info('Log level for the Dapr logger')
-            ->end()
-            ->arrayNode('actors')
-            ->arrayPrototype()
-            ->children()
-            ->scalarNode('class')
-            ->isRequired()
-            ->end()
-            ->scalarNode('type')
-            ->defaultNull()
-            ->end()
-            ->end()
-            ->end()
-            ->info('Registered actor classes')
-            ->end()
-            ->arrayNode('subscriptions')
-            ->arrayPrototype()
-            ->children()
-            ->scalarNode('topic')
-            ->isRequired()
-            ->end()
-            ->scalarNode('pubsub_name')
-            ->isRequired()
-            ->end()
-            ->scalarNode('route')
-            ->defaultNull()
-            ->end()
-            ->arrayNode('metadata')
-            ->scalarPrototype()
-            ->end()
-            ->end()
-            ->end()
-            ->end()
-            ->info('Pub/sub subscriptions')
-            ->end()
-            ->arrayNode('pubsub')
-            ->addDefaultsIfNotSet()
-            ->children()
-            ->scalarNode('default')
-            ->defaultValue('pubsub')
-            ->end()
-            ->end()
-            ->end()
-            ->arrayNode('state')
-            ->addDefaultsIfNotSet()
-            ->children()
-            ->scalarNode('default_store')
-            ->defaultNull()
-            ->end()
-            ->end()
-            ->end()
-            ->arrayNode('actors_config')
-            ->addDefaultsIfNotSet()
-            ->children()
-            ->integerNode('idle_timeout')
-            ->defaultNull()
-            ->end()
-            ->integerNode('scan_interval')
-            ->defaultNull()
-            ->end()
-            ->integerNode('drain_timeout')
-            ->defaultNull()
-            ->end()
-            ->booleanNode('drain_enabled')
-            ->defaultNull()
-            ->end()
-            ->integerNode('reminders_storage_partitions')
-            ->defaultNull()
-            ->end()
-            ->scalarNode('cache_class')
-            ->defaultValue('Dapr\Actors\Internal\Caches\FileCache')
-            ->end()
-            ->arrayNode('reentrant_config')
-            ->children()
-            ->integerNode('max_retries')
-            ->defaultValue(10)
-            ->end()
-            ->integerNode('min_interval_ms')
-            ->defaultValue(100)
-            ->end()
-            ->end()
-            ->end()
-            ->end()
-            ->end()
-            ->arrayNode('transports')
-            ->addDefaultsIfNotSet()
-            ->children()
-            ->booleanNode('messenger')
-            ->defaultFalse()
-            ->info('Enable Dapr PubSub Messenger transport')
-            ->end()
-            ->booleanNode('lock_store')
-            ->defaultFalse()
-            ->info('Enable Dapr Lock store for Symfony Lock')
-            ->end()
-            ->booleanNode('cache')
-            ->defaultFalse()
-            ->info('Enable Dapr State store as Symfony Cache pool')
-            ->end()
-            ->end()
-            ->end()
-            ->end();
+        /** @var ArrayNodeDefinition $root */
+        $root = $builder->getRootNode();
+        /** @var NodeBuilder $children */
+        $children = $root->children();
+
+        $httpPort = $children->scalarNode('http_port');
+        $httpPort->defaultValue('%env(default::DAPR_HTTP_PORT)%');
+        $httpPort->info('Dapr sidecar HTTP port');
+
+        $grpcPort = $children->scalarNode('grpc_port');
+        $grpcPort->defaultValue('%env(default::DAPR_GRPC_PORT)%');
+        $grpcPort->info('Dapr sidecar gRPC port');
+
+        $logLevel = $children->scalarNode('log_level');
+        $logLevel->defaultValue('warning');
+        $logLevel->info('Log level for the Dapr logger');
+
+        $children->append($this->actors());
+        $children->append($this->subscriptions());
+        $children->append($this->bindings());
+        $children->append($this->jobs());
+
+        $pubsub = $children->arrayNode('pubsub');
+        $pubsub->addDefaultsIfNotSet();
+        $pubsubDefault = $pubsub->children()->scalarNode('default');
+        $pubsubDefault->defaultValue('pubsub');
+
+        $state = $children->arrayNode('state');
+        $state->addDefaultsIfNotSet();
+        $defaultStore = $state->children()->scalarNode('default_store');
+        $defaultStore->defaultNull();
+
+        $children->append($this->actorsConfig());
+
+        $transports = $children->arrayNode('transports');
+        $transports->addDefaultsIfNotSet();
+        $transportChildren = $transports->children();
+        $messenger = $transportChildren->booleanNode('messenger');
+        $messenger->defaultFalse();
+        $messenger->info('Enable Dapr PubSub Messenger transport');
+        $lockStore = $transportChildren->booleanNode('lock_store');
+        $lockStore->defaultFalse();
+        $lockStore->info('Enable Dapr Lock store for Symfony Lock');
+        $cache = $transportChildren->booleanNode('cache');
+        $cache->defaultFalse();
+        $cache->info('Enable Dapr State store as Symfony Cache pool');
 
         return $builder;
+    }
+
+    private function actors(): ArrayNodeDefinition
+    {
+        $actors = new ArrayNodeDefinition('actors');
+        $actors->info('Actor classes');
+
+        $actor = $actors->arrayPrototype();
+        /** @var NodeBuilder $actorChildren */
+        $actorChildren = $actor->children();
+        $class = $actorChildren->scalarNode('class');
+        $class->isRequired();
+        $class->cannotBeEmpty();
+        $class->validate()
+            ->ifTrue(static fn(mixed $class): bool => (
+                !is_string($class) || !(class_exists($class) || interface_exists($class))
+            ))
+            ->thenInvalid('Actor class %s does not exist.');
+        $type = $actorChildren->scalarNode('type');
+        $type->defaultNull();
+        $type->info('Dapr actor type; defaults to the short name of the class');
+        $actor
+            ->validate()
+            ->always(static function (array $configured): array {
+                // basename() reads the short class name after the last separator
+                $configured['type'] ??= basename(str_replace('\\', '/', (string) $configured['class']));
+
+                return $configured;
+            });
+        $actors
+            ->validate()
+            ->always(static function (array $configured): array {
+                /** @var list<array{class: string, type: string}> $configured */
+                $types = array_count_values(array_column($configured, 'type'));
+                $duplicate = array_find_key($types, static fn(int $count): bool => $count > 1);
+
+                return $duplicate === null
+                    ? $configured
+                    : throw new InvalidConfigurationException(
+                        "Actor type \"{$duplicate}\" is configured for more than one class.",
+                    );
+            });
+
+        return $actors;
+    }
+
+    private function actorsConfig(): ArrayNodeDefinition
+    {
+        $actorsConfig = new ArrayNodeDefinition('actors_config');
+        $actorsConfig->addDefaultsIfNotSet();
+        /** @var NodeBuilder $children */
+        $children = $actorsConfig->children();
+        $children->append($this->duration('idle_timeout'));
+        $children->append($this->duration('scan_interval'));
+        $children->append($this->duration('drain_timeout'));
+        $drainEnabled = $children->booleanNode('drain_enabled');
+        $drainEnabled->defaultNull();
+        $partitions = $children->integerNode('reminders_storage_partitions');
+        $partitions->defaultNull();
+        $partitions->min(1);
+        $cacheClass = $children->scalarNode('cache_class');
+        $cacheClass->defaultValue('Dapr\Actors\Internal\Caches\FileCache');
+        $cacheClass->validate()
+            ->ifTrue(static fn(mixed $class): bool => !is_string($class) || !class_exists($class))
+            ->thenInvalid('Cache class %s does not exist.');
+
+        $reentrancy = $children->arrayNode('reentrancy');
+        $reentrancy->addDefaultsIfNotSet();
+        $reentrancy->info('Actor reentrancy, as the sidecar reads it from /dapr/config');
+        $reentrancyChildren = $reentrancy->children();
+        $enabled = $reentrancyChildren->booleanNode('enabled');
+        $enabled->defaultFalse();
+        $maxStackDepth = $reentrancyChildren->integerNode('max_stack_depth');
+        $maxStackDepth->defaultNull();
+        $maxStackDepth->min(1);
+
+        return $actorsConfig;
+    }
+
+    private function subscriptions(): ArrayNodeDefinition
+    {
+        $subscriptions = new ArrayNodeDefinition('subscriptions');
+        $subscriptions->info('Pub/sub subscriptions. Without a handler a subscription is only declared in /dapr/subscribe.');
+        $subscription = $subscriptions->arrayPrototype();
+        /** @var NodeBuilder $children */
+        $children = $subscription->children();
+        $pubsubName = $children->scalarNode('pubsub_name');
+        $pubsubName->isRequired();
+        $pubsubName->cannotBeEmpty();
+        $topic = $children->scalarNode('topic');
+        $topic->isRequired();
+        $topic->cannotBeEmpty();
+        $route = $children->scalarNode('route');
+        $route->defaultNull();
+        $route->info('Delivery path; defaults to /dapr/pubsub/{pubsub_name}/{topic}');
+        $handler = $children->scalarNode('handler');
+        $handler->defaultNull();
+        $handler->info('Service ID of a TopicHandler');
+        $metadata = $children->arrayNode('metadata');
+        $metadata->useAttributeAsKey('name');
+        $metadata->scalarPrototype();
+        $deadLetterTopic = $children->scalarNode('dead_letter_topic');
+        $deadLetterTopic->defaultNull();
+        $bulk = $children->arrayNode('bulk');
+        $bulk->canBeEnabled();
+        $bulk->info('Bulk subscribe; the sidecar delivers batches to the route when this block is present');
+        /** @var NodeBuilder $bulkChildren */
+        $bulkChildren = $bulk->children();
+        $maxMessagesCount = $bulkChildren->integerNode('max_messages_count');
+        $maxMessagesCount->defaultNull();
+        $maxMessagesCount->min(1);
+        $maxAwaitDuration = $bulkChildren->integerNode('max_await_duration_ms');
+        $maxAwaitDuration->defaultNull();
+        $maxAwaitDuration->min(1);
+
+        return $subscriptions;
+    }
+
+    private function bindings(): ArrayNodeDefinition
+    {
+        $bindings = new ArrayNodeDefinition('bindings');
+        $bindings->info('Input bindings');
+        /** @var NodeBuilder $children */
+        $children = $bindings->arrayPrototype()->children();
+        $name = $children->scalarNode('name');
+        $name->isRequired();
+        $name->cannotBeEmpty();
+        $handler = $children->scalarNode('handler');
+        $handler->isRequired();
+        $handler->cannotBeEmpty();
+        $handler->info('Service ID of an InputBindingHandler');
+        $route = $children->scalarNode('route');
+        $route->defaultNull();
+        $route->info('Defaults to /{name}');
+
+        return $bindings;
+    }
+
+    private function jobs(): ArrayNodeDefinition
+    {
+        $jobs = new ArrayNodeDefinition('jobs');
+        $jobs->info("Job handlers; the name '*' handles every job without a handler of its own");
+        /** @var NodeBuilder $children */
+        $children = $jobs->arrayPrototype()->children();
+        $name = $children->scalarNode('name');
+        $name->isRequired();
+        $name->cannotBeEmpty();
+        $handler = $children->scalarNode('handler');
+        $handler->isRequired();
+        $handler->cannotBeEmpty();
+        $handler->info('Service ID of a JobHandler');
+
+        return $jobs;
+    }
+
+    private function duration(string $name): ScalarNodeDefinition
+    {
+        $node = new ScalarNodeDefinition($name);
+        $node
+            ->defaultNull()
+            ->info('Integer seconds or an ISO 8601 duration such as PT30S; months and years are not allowed')
+            ->validate()
+            ->ifTrue(static fn(mixed $value): bool => $value !== null && !self::isDuration($value))
+            ->thenInvalid('%s is not a positive number of seconds or an ISO 8601 duration without months or years.');
+
+        // @mago-expect analysis:less-specific-nested-return-statement — the node's value type parameter is not inferred
+        return $node;
+    }
+
+    private static function isDuration(mixed $value): bool
+    {
+        if (is_int($value)) {
+            return $value > 0;
+        }
+
+        if (!is_string($value)) {
+            return false;
+        }
+
+        try {
+            $interval = new DateInterval($value);
+        } catch (Exception) {
+            return false;
+        }
+
+        return !$interval->y && !$interval->m;
     }
 }

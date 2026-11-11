@@ -21,6 +21,9 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 use Dapr\Workflow\Runtime\WorkflowRuntime;
 use Dapr\Workflow\Runtime\WorkflowContext;
 use Dapr\Workflow\Runtime\ActivityContext;
+use Dapr\Workflow\Runtime\NonRetriableException;
+use Dapr\Workflow\Runtime\RetryPolicy;
+use Dapr\Workflow\Runtime\TaskFailedException;
 use Monolog\Logger;
 use Monolog\Handler\StreamHandler;
 
@@ -71,6 +74,78 @@ $runtime->registerWorkflow('OrderProcessing', function (WorkflowContext $ctx, mi
         'shipmentId' => $shipment['shipmentId'] ?? 'unknown',
     ];
 });
+
+// Register workflow: Batch shipping (fan-out/fan-in)
+//
+// Every order is shipped in parallel. whenAll() resolves to the shipments keyed like the input,
+// and fails with the first failure in history order. Input: {"orders": {"A-1": {...}, "B-7": {...}}}
+$runtime->registerWorkflow('BatchShipping', function (WorkflowContext $ctx, mixed $input) use ($logger) {
+    $shipments = [];
+    foreach ($input['orders'] ?? [] as $orderId => $order) {
+        $shipments[$orderId] = $ctx->callActivity('ShipOrder', ['orderId' => $orderId, ...$order]);
+    }
+
+    try {
+        $receipts = yield $ctx->whenAll($shipments);
+    } catch (TaskFailedException $e) {
+        $logger->error('A shipment failed', ['activity' => $e->taskName, 'error' => $e->errorType]);
+
+        return ['status' => 'failed', 'error' => $e->getMessage()];
+    }
+
+    return ['status' => 'completed', 'shipments' => $receipts];
+});
+
+// Register workflow: Retry with exponential backoff
+//
+// A failed attempt is retried on a durable timer: 1s, 2s, 4s, ... capped at 10s, at most `maxAttempts` executions
+// within 60s. The predicate runs again on every replay, so it only looks at the exception. A NonRetriableException
+// from the activity stops the retries whatever the policy says. Input: {"taskId": "task-123", "failFirst": 2}
+$runtime->registerWorkflow('RetryWorkflow', function (WorkflowContext $ctx, mixed $input) use ($logger) {
+    $policy = new RetryPolicy(
+        maxAttempts: (int) ($input['maxAttempts'] ?? 4),
+        firstRetryInterval: 1,
+        backoffCoefficient: 2.0,
+        maxRetryInterval: 10,
+        retryTimeout: 60,
+        handle: static fn(TaskFailedException $e): bool => $e->errorType !== \InvalidArgumentException::class,
+    );
+
+    try {
+        $result = yield $ctx->callActivity('FailableActivity', $input, retryPolicy: $policy);
+    } catch (TaskFailedException $e) {
+        $logger->error('Giving up', ['error' => $e->getMessage(), 'nonRetriable' => $e->isNonRetriable]);
+
+        return ['status' => 'failed', 'error' => $e->getMessage()];
+    }
+
+    return ['status' => 'completed', ...$result];
+});
+
+// Register activity: FailableActivity
+//
+// Fails on its first `failFirst` attempts. The task execution ID is the same on every attempt of one call, so it keys
+// the attempt counter (kept in this process only, as a demonstration). A real activity would use it as the
+// idempotency key for its side effect.
+$attempts = [];
+$runtime->registerActivity(
+    'FailableActivity',
+    function (ActivityContext $ctx, mixed $input) use ($logger, &$attempts) {
+        if (!isset($input['taskId'])) {
+            throw new NonRetriableException('taskId is required; retrying cannot help.');
+        }
+
+        $key = $ctx->getTaskExecutionId();
+        $attempts[$key] = ($attempts[$key] ?? 0) + 1;
+        $logger->info('Running failable activity', ['taskId' => $input['taskId'], 'attempt' => $attempts[$key]]);
+
+        if ($attempts[$key] <= (int) ($input['failFirst'] ?? 2)) {
+            throw new \RuntimeException("Attempt {$attempts[$key]} failed");
+        }
+
+        return ['taskId' => $input['taskId'], 'attempts' => $attempts[$key]];
+    },
+);
 
 // Register activity: ValidateOrder
 $runtime->registerActivity('ValidateOrder', function (ActivityContext $ctx, mixed $input) use ($logger) {

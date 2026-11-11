@@ -28,6 +28,7 @@ class ConversationHandler
         ?array $tools = null,
         ?string $toolChoice = null,
     ): array {
+        // @mago-expect analysis:mixed-return-statement — PromiseInterface has no result type; the response transform returns an array.
         return $this->converseAsync(
             $componentName,
             $inputs,
@@ -80,7 +81,15 @@ class ConversationHandler
             $this->httpClient->postAsync('/v1.0-alpha2/conversation/' . rawurlencode($componentName) . '/converse', [
                 'body' => JsonHelper::encode($body),
             ]),
-            static fn(ResponseInterface $response): array => JsonHelper::decode($response->getBody()->getContents()),
+            static function (ResponseInterface $response): array {
+                // @mago-expect analysis:mixed-assignment — JsonHelper exposes mixed JSON values, which are narrowed immediately below.
+                $decoded = JsonHelper::decode($response->getBody()->getContents());
+                if (!is_array($decoded)) {
+                    throw new \TypeError('Decoded conversation response must be an array.');
+                }
+
+                return $decoded;
+            },
         );
     }
 }

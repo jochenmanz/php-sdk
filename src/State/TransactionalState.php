@@ -9,7 +9,6 @@ use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Actors\Internal\Caches\MemoryCache;
 use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\UpsertTransactionRequest;
-use Dapr\Consistency\Consistency;
 use Dapr\exceptions\StateAlreadyCommitted;
 use Dapr\State\Internal\StateHelpers;
 use Dapr\State\Internal\Transaction;
@@ -23,6 +22,7 @@ abstract class TransactionalState
     private Transaction $transaction;
     private \ReflectionClass $reflectionClass;
     private MemoryCache $cache;
+    private string $prefix = '';
 
     public function __construct(
         private StateManager $stateManager,
@@ -35,12 +35,13 @@ abstract class TransactionalState
     public function begin(int $parallelism = 10, ?array $metadata = null, string $prefix = ''): void
     {
         $this->transaction = new Transaction();
+        $this->prefix = $prefix;
         $this->stateManager->loadObject($this, $prefix, $parallelism, $metadata ?? []);
 
         foreach ($this->reflectionClass->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
-            $value = $property->getValue($this);
+            $this->cache->setKey($property->getName(), $property->getValue($this));
+            // @mago-expect analysis:string-member-selector — unset the reflected public property to enable magic access
             unset($this->{$property->getName()});
-            $this->cache->setKey($property->getName(), $value);
         }
     }
 
@@ -98,28 +99,41 @@ abstract class TransactionalState
     {
         $this->throwIfCommitted();
         $store = self::getDescription($this->reflectionClass);
-        $consistency = $store->consistency !== '' ? Consistency::from($store->consistency) : null;
-        $operations = array_map(fn(array $operation): mixed => match ($operation['operation']) {
-            'upsert' => new UpsertTransactionRequest(
-                $operation['request']['key'],
-                $operation['request']['value'],
+        $consistency = $store->defaultConsistency();
+        /** @var list<array{operation: 'upsert', request: array{key: string, value: mixed}}|array{operation: 'delete', request: array{key: string}}> $transaction */
+        $transaction = $this->transaction->getTransaction();
+        $operations = [];
+        foreach ($transaction as $operation) {
+            if ($operation['operation'] === 'upsert') {
+                /** @var array{key: string, value: mixed} $request */
+                $request = $operation['request'];
+                $operations[] = new UpsertTransactionRequest(
+                    $this->prefix . $request['key'],
+                    $request['value'],
+                    $this->getEtagForKey($request['key']),
+                    consistency: $consistency,
+                );
+                continue;
+            }
+
+            $operations[] = new DeleteTransactionRequest(
+                $this->prefix . $operation['request']['key'],
                 $this->getEtagForKey($operation['request']['key']),
                 consistency: $consistency,
-            ),
-            'delete' => new DeleteTransactionRequest(
-                $operation['request']['key'],
-                $this->getEtagForKey($operation['request']['key']),
-                consistency: $consistency,
-            ),
-        }, $this->transaction->getTransaction());
+            );
+        }
         if ($operations !== []) {
             $this->stateManager->executeTransaction($store->name, $operations, $metadata ?? []);
         }
         $this->transaction->close();
     }
 
-    private function getEtagForKey(string $key): ?string
+    /** ETags are indexed by bare property name, while the store holds the prefixed key. */
+    private function getEtagForKey(string $key): string
     {
-        return $this->stateManager->getEtagsForObject($this)[$key] ?? '';
+        /** @var array<string, string> $etags */
+        $etags = $this->stateManager->getEtagsForObject($this);
+
+        return $etags[$key] ?? '';
     }
 }

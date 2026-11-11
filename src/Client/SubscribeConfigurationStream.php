@@ -34,7 +34,11 @@ class SubscribeConfigurationStream
         while (!$this->isStopped() && ($line = $this->readLine()) !== null) {
             if (str_starts_with($line, 'data: ')) {
                 $this->buffer .= substr($line, 6);
-            } elseif ($line === '' && $this->buffer !== '') {
+                continue;
+            }
+
+            if ($line === '' && $this->buffer !== '') {
+                /** @var array{id?: string, items?: array<array-key, array{value?: string, version?: scalar|null, metadata?: array<array-key, mixed>}>} $data */
                 $data = json_decode($this->buffer, true);
                 $items = [];
                 foreach ($data['items'] ?? [] as $key => $item) {

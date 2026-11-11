@@ -4,10 +4,10 @@ RUN apt-get update && apt-get install -y wget git unzip && apt-get clean && rm -
 RUN install-php-extensions curl intl zip sodium opcache apcu @composer
 
 FROM base AS vendor
+COPY .sdk .sdk
 COPY composer.json composer.json
 COPY composer.lock composer.lock
 RUN composer install --no-dev -o -n
-RUN php -r '$base = "/app/vendor/dapr/php-sdk/src/lib"; if (is_dir($base)) { $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($base)); foreach ($it as $file) { if (!$file->isFile() || $file->getExtension() !== "php") { continue; } $path = $file->getPathname(); $c = file_get_contents($path); if ($c === false) { continue; } $n = preg_replace_callback("/Type::([A-Z_]+)/", static function ($m) { $parts = explode("_", strtolower($m[1])); $parts = array_map(static fn($p) => ucfirst($p), $parts); return "Type::" . implode("", $parts); }, $c); if ($n === null) { $n = $c; } $n = str_replace(["->setAccessible(true);", "->setAccessible(false);"], ";", $n); if ($n !== $c) { file_put_contents($path, $n); } } }'
 
 FROM base AS config
 ARG SERVICE
@@ -15,7 +15,6 @@ ENV SERVICE=$SERVICE
 COPY services/$SERVICE public/services/$SERVICE
 COPY --from=vendor /app/vendor public/vendor
 COPY index.php public/index.php
-COPY global-config.php public/global-config.php
 
 FROM config AS production
 RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"

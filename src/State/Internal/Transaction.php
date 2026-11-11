@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\State\Internal;
 
 use Dapr\Helpers\JsonHelper;
+use InvalidArgumentException;
 
 class Transaction
 {
@@ -19,6 +20,35 @@ class Transaction
      */
     private array $transaction = [];
     private int $counter = 0;
+
+    /**
+     * Combines transactions into one that keeps their operations in order.
+     *
+     * @throws InvalidArgumentException when a key is touched by more than one transaction
+     */
+    public static function merge(self ...$transactions): self
+    {
+        $merged = new self();
+        $keys = [];
+        foreach ($transactions as $transaction) {
+            foreach ($transaction->getTransaction() as $operation) {
+                $key = $operation['request']['key'];
+                if (array_key_exists($key, $keys)) {
+                    throw new InvalidArgumentException("State key '{$key}' is pending in more than one transaction");
+                }
+                $keys[$key] = true;
+
+                if ($operation['operation'] === 'delete') {
+                    $merged->delete($key);
+                    continue;
+                }
+
+                $merged->upsert($key, $operation['request']['value'] ?? null);
+            }
+        }
+
+        return $merged;
+    }
 
     public function close(): void
     {

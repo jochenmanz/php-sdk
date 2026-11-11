@@ -60,12 +60,10 @@ class ActorStateManager
      */
     public function commit(array $states): void
     {
-        foreach ($states as $state) {
-            try {
-                $state->saveState();
-            } catch (DaprException $e) {
-                throw new SaveStateFailure('Failed to commit actor state', previous: $e);
-            }
+        try {
+            ActorState::saveBatch($states);
+        } catch (DaprException $e) {
+            throw new SaveStateFailure('Failed to commit actor state', previous: $e);
         }
     }
 }

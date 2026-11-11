@@ -4,6 +4,18 @@ declare(strict_types=1);
 
 use Dapr\Mocks\TestableTaskHubGrpcWorker;
 use Dapr\Workflow\Proto;
+use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
+use Dapr\Workflow\Runtime\Action\ContinueAsNew;
+use Dapr\Workflow\Runtime\Action\CreateActivityRetryTimer;
+use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
+use Dapr\Workflow\Runtime\Action\CreateChildWorkflowRetryTimer;
+use Dapr\Workflow\Runtime\Action\CreateEventTimeout;
+use Dapr\Workflow\Runtime\Action\CreateTimer;
+use Dapr\Workflow\Runtime\Action\FailOrchestration;
+use Dapr\Workflow\Runtime\Action\OrchestrationAction;
+use Dapr\Workflow\Runtime\Action\ScheduleTask;
+use Dapr\Workflow\Runtime\Action\TerminateOrchestration;
+use Dapr\Workflow\Runtime\FailureDetails;
 use Dapr\Workflow\Runtime\InvalidSidecarMessageException;
 use Dapr\Workflow\Runtime\JsonPayload;
 use Dapr\Workflow\Runtime\Registry;
@@ -227,110 +239,151 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $this->assertSame('{"step":"one"}', $status->getCustomStatus()->getValue());
     }
 
-    public function testActionMapperRejectsAnUnknownActionType(): void
+    /** @return iterable<string, array{OrchestrationAction, int}> */
+    public static function completions(): iterable
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("Unknown action type 'teleport'");
-
-        WorkflowActionMapper::map(1, ['type' => 'teleport']);
+        yield 'completed' => [new CompleteOrchestration(null), Proto\OrchestrationStatus::ORCHESTRATION_STATUS_COMPLETED];
+        yield 'failed' => [
+            new FailOrchestration(new FailureDetails('E', 'm')),
+            Proto\OrchestrationStatus::ORCHESTRATION_STATUS_FAILED,
+        ];
+        yield 'terminated' => [new TerminateOrchestration(null), Proto\OrchestrationStatus::ORCHESTRATION_STATUS_TERMINATED];
+        yield 'continued as new' => [new ContinueAsNew(null), Proto\OrchestrationStatus::ORCHESTRATION_STATUS_CONTINUED_AS_NEW];
     }
 
-    public function testActionMapperRejectsAnActionWithoutAType(): void
+    #[\PHPUnit\Framework\Attributes\DataProvider('completions')]
+    public function testEachCompletionActionMapsToItsWorkflowStatus(OrchestrationAction $action, int $expected): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("Action field 'type' must be a string");
-
-        WorkflowActionMapper::map(1, ['taskId' => 1]);
+        $this->assertSame($expected, WorkflowActionMapper::map(0, $action)->getCompleteWorkflow()->getWorkflowStatus());
     }
 
-    public function testActionMapperRejectsAMissingRequiredField(): void
+    public function testCompletionPayloadsReachTheResultOfEachNonFailedStatus(): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("Action field 'name' must be a string, but it is missing or null.");
-
-        WorkflowActionMapper::map(1, ['type' => 'scheduleTask', 'input' => null, 'taskExecutionId' => 'tx']);
-    }
-
-    public function testActionMapperRejectsAFieldOfTheWrongType(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("Action field 'taskExecutionId' must be a string, but it is int.");
-
-        WorkflowActionMapper::map(1, ['type' => 'scheduleTask', 'name' => 'A', 'input' => null, 'taskExecutionId' => 7]);
-    }
-
-    public function testActionMapperRejectsAnUnknownRetryTimerOrigin(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("Unknown retry timer origin 'sideways'");
-
-        WorkflowActionMapper::map(1, [
-            'type' => 'createRetryTimer',
-            'name' => 'A-retry',
-            'fireAt' => '2025-06-15T14:30:00+00:00',
-            'origin' => 'sideways',
-        ]);
-    }
-
-    /** @return iterable<string, array{string, int}> */
-    public static function workflowStatuses(): iterable
-    {
-        yield 'completed' => ['completed', Proto\OrchestrationStatus::ORCHESTRATION_STATUS_COMPLETED];
-        yield 'failed' => ['failed', Proto\OrchestrationStatus::ORCHESTRATION_STATUS_FAILED];
-        yield 'terminated' => ['terminated', Proto\OrchestrationStatus::ORCHESTRATION_STATUS_TERMINATED];
-        yield 'continued_as_new' => ['continued_as_new', Proto\OrchestrationStatus::ORCHESTRATION_STATUS_CONTINUED_AS_NEW];
-    }
-
-    #[\PHPUnit\Framework\Attributes\DataProvider('workflowStatuses')]
-    public function testCompletionActionMapsEachWorkflowStatus(string $status, int $expected): void
-    {
-        $action = WorkflowActionMapper::map(0, ['type' => 'completeOrchestration', 'status' => $status, 'result' => null]);
-
-        $this->assertSame($expected, $action->getCompleteWorkflow()->getWorkflowStatus());
-    }
-
-    public function testActionMapperRejectsAnUnknownWorkflowStatus(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("Unknown workflow status 'paused'");
-
-        WorkflowActionMapper::map(1, ['type' => 'completeOrchestration', 'status' => 'paused', 'result' => null]);
-    }
-
-    public function testCompletionWithoutAStatusIsCompleted(): void
-    {
-        $action = WorkflowActionMapper::map(4, ['type' => 'completeOrchestration', 'result' => ['ok' => true]]);
-
-        $this->assertSame(4, $action->getId());
-        $this->assertSame(
-            Proto\OrchestrationStatus::ORCHESTRATION_STATUS_COMPLETED,
-            $action->getCompleteWorkflow()->getWorkflowStatus(),
+        $results = array_map(
+            static fn(OrchestrationAction $action): string => WorkflowActionMapper::map(4, $action)
+                ->getCompleteWorkflow()
+                ->getResult()
+                ->getValue(),
+            [new CompleteOrchestration(['ok' => true]), new TerminateOrchestration('stopped'), new ContinueAsNew(2)],
         );
-        $this->assertSame('{"ok":true}', $action->getCompleteWorkflow()->getResult()->getValue());
+
+        $this->assertSame(['{"ok":true}', '"stopped"', '2'], $results);
+        $this->assertSame(4, WorkflowActionMapper::map(4, new CompleteOrchestration(null))->getId());
+    }
+
+    public function testFailedCompletionCarriesTheFailureAndItsCause(): void
+    {
+        $failure = new FailureDetails('Outer', 'outer failed', 'trace', true, new FailureDetails('Inner', 'inner failed'));
+
+        $details = WorkflowActionMapper::map(0, new FailOrchestration($failure))->getCompleteWorkflow()->getFailureDetails();
+
+        $this->assertSame(['Outer', 'outer failed', 'trace', true], [
+            $details->getErrorType(),
+            $details->getErrorMessage(),
+            $details->getStackTraceUnwrapped(),
+            $details->getIsNonRetriable(),
+        ]);
+        $this->assertSame(['Inner', 'inner failed', false], [
+            $details->getInnerFailure()->getErrorType(),
+            $details->getInnerFailure()->getErrorMessage(),
+            $details->getInnerFailure()->getIsNonRetriable(),
+        ]);
+        $this->assertFalse($details->getInnerFailure()->hasStackTrace());
+        $this->assertFalse($details->getInnerFailure()->hasInnerFailure());
     }
 
     public function testChildWorkflowActionKeepsAnAbsentVersionAndRetryParentApart(): void
     {
-        $first = WorkflowActionMapper::map(2, [
-            'type' => 'createChildWorkflow',
-            'instanceId' => 'c',
-            'name' => 'Child',
-            'input' => null,
-            'version' => null,
-        ])->getCreateChildWorkflow();
-        $retry = WorkflowActionMapper::map(3, [
-            'type' => 'createChildWorkflow',
-            'instanceId' => 'c2',
-            'name' => 'Child',
-            'input' => null,
-            'version' => 'v2',
-            'retryParentInstanceId' => 'c',
-        ])->getCreateChildWorkflow();
+        $first = WorkflowActionMapper::map(2, new CreateChildWorkflow('c', 'Child', null))->getCreateChildWorkflow();
+        $retry = WorkflowActionMapper::map(3, new CreateChildWorkflow('c2', 'Child', null, 'v2', 'c'))
+            ->getCreateChildWorkflow();
 
         $this->assertNull($first->getVersion());
         $this->assertNull($first->getRetryParentInstanceInfo());
         $this->assertSame('v2', $retry->getVersionUnwrapped());
         $this->assertSame('c', $retry->getRetryParentInstanceInfo()->getInstanceID());
+    }
+
+    public function testScheduleTaskActionCarriesNameInputAndTaskExecutionId(): void
+    {
+        $action = WorkflowActionMapper::map(5, new ScheduleTask('Charge', ['n' => 1], 'tx-1'));
+
+        $this->assertSame(5, $action->getId());
+        $this->assertSame(['Charge', '{"n":1}', 'tx-1'], [
+            $action->getScheduleTask()->getName(),
+            $action->getScheduleTask()->getInput()->getValue(),
+            $action->getScheduleTask()->getTaskExecutionId(),
+        ]);
+    }
+
+    public function testEachTimerVariantCarriesItsOrigin(): void
+    {
+        $fireAt = new DateTimeImmutable('2025-06-15T14:30:00.123456+00:00');
+        $plain = WorkflowActionMapper::map(1, new CreateTimer($fireAt))->getCreateTimer();
+        $event = WorkflowActionMapper::map(2, new CreateEventTimeout($fireAt, 'approved'))->getCreateTimer();
+        $activity = WorkflowActionMapper::map(3, new CreateActivityRetryTimer('Charge-retry', $fireAt, 'tx-1'))
+            ->getCreateTimer();
+        $child = WorkflowActionMapper::map(4, new CreateChildWorkflowRetryTimer('Child-retry', $fireAt, 'first-instance'))
+            ->getCreateTimer();
+
+        $this->assertTrue($plain->hasCreateTimer());
+        $this->assertSame('approved', $event->getExternalEvent()->getName());
+        $this->assertSame(['Charge-retry', 'tx-1'], [$activity->getName(), $activity->getActivityRetry()->getTaskExecutionId()]);
+        $this->assertSame(['Child-retry', 'first-instance'], [$child->getName(), $child->getChildWorkflowRetry()->getInstanceId()]);
+        $this->assertSame('', $plain->getName());
+    }
+
+    public function testTimerDeadlinesAreSentWithMillisecondPrecision(): void
+    {
+        $fireAt = new DateTimeImmutable('2025-06-15T14:30:00.123456+00:00');
+
+        $timestamp = WorkflowActionMapper::map(1, new CreateTimer($fireAt))->getCreateTimer()->getFireAt();
+
+        $this->assertSame($fireAt->getTimestamp(), $timestamp->getSeconds());
+        $this->assertSame(123_000_000, $timestamp->getNanos());
+    }
+
+    public function testFailingOrchestratorAndActivityReportTheSameFailureDetails(): void
+    {
+        $registry = new Registry();
+        $registry->addNamedOrchestrator('Flow', static function (): never {
+            throw new Dapr\Workflow\Runtime\NonRetriableException('no retry');
+        });
+        $registry->addNamedActivity('Step', static function (): never {
+            throw new Dapr\Workflow\Runtime\NonRetriableException('no retry');
+        });
+        $worker = new TestableTaskHubGrpcWorker();
+        $workflowRequest = new Proto\WorkflowRequest()
+            ->setInstanceId('flow-1')
+            ->setNewEvents([
+                new Proto\HistoryEvent()->setExecutionStarted(new Proto\ExecutionStartedEvent()->setName('Flow')),
+            ]);
+
+        $worker->processWorkItemForTest(
+            new Proto\WorkItem()->setWorkflowRequest($workflowRequest)->setCompletionToken('token'),
+            $registry,
+        );
+        $worker->processWorkItemForTest(
+            new Proto\WorkItem()
+                ->setActivityRequest(new Proto\ActivityRequest()->setName('Step'))
+                ->setCompletionToken('token'),
+            $registry,
+        );
+
+        $workflowAction = $worker->getWorkflowResponses()[0]->getActions()[0];
+        $this->assertSame(0, $workflowAction->getId());
+        $fromWorkflow = $workflowAction->getCompleteWorkflow()->getFailureDetails();
+        $fromActivity = $worker->getActivityResponses()[0]->getFailureDetails();
+        foreach ([$fromWorkflow, $fromActivity] as $details) {
+            $this->assertSame(Dapr\Workflow\Runtime\NonRetriableException::class, $details->getErrorType());
+            $this->assertSame('no retry', $details->getErrorMessage());
+            $this->assertTrue($details->getIsNonRetriable());
+            $this->assertNotSame('', $details->getStackTraceUnwrapped());
+        }
+        $this->assertSame(
+            Proto\OrchestrationStatus::ORCHESTRATION_STATUS_FAILED,
+            $workflowAction->getCompleteWorkflow()->getWorkflowStatus(),
+        );
     }
 
     public function testJsonPayloadDecodesAbsentEmptyInvalidAndValidText(): void

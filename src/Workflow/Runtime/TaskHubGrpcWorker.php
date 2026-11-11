@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Runtime;
 
 use Dapr\Workflow\Proto;
+use Dapr\Workflow\Runtime\Action\ContinueAsNew;
+use Dapr\Workflow\Runtime\Action\FailOrchestration;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -318,8 +320,10 @@ class TaskHubGrpcWorker
                     $newEvents,
                 );
             } catch (ContinueAsNewException $e) {
-                $this->handleContinueAsNew($instanceId, $completionToken, $e);
-                return;
+                $this->logger->info('Workflow continuing as new instance', ['instanceId' => $instanceId]);
+
+                // Continuing as new discards whatever the generation had scheduled, and its custom status.
+                $result = new OrchestrationResult(actions: [0 => new ContinueAsNew($e->newInput)]);
             }
 
             $this->completeOrchestratorTask($instanceId, $completionToken, $result);
@@ -329,7 +333,9 @@ class TaskHubGrpcWorker
                 'error' => $e->getMessage(),
             ]);
 
-            $this->completeOrchestratorTask($instanceId, $completionToken, null, $e);
+            $this->completeOrchestratorTask($instanceId, $completionToken, new OrchestrationResult(actions: [
+                0 => new FailOrchestration(FailureDetails::fromThrowable($e)),
+            ]));
         }
     }
 
@@ -381,38 +387,23 @@ class TaskHubGrpcWorker
         string $instanceId,
         #[\SensitiveParameter]
         string $completionToken,
-        ?OrchestrationResult $result,
-        ?\Throwable $error = null,
+        OrchestrationResult $result,
     ): void {
         $this->logger->debug('Completing orchestrator task', [
             'instanceId' => $instanceId,
-            'hasResult' => $result !== null,
-            'hasError' => $error !== null,
+            'actionCount' => count($result->actions),
         ]);
 
         $response = new Proto\WorkflowResponse();
         $response->setInstanceId($instanceId);
         $response->setCompletionToken($completionToken);
 
-        if ($result !== null) {
-            foreach ($result->actions as $taskId => $action) {
-                $response->getActions()[] = WorkflowActionMapper::map($taskId, $action);
-            }
-
-            if ($result->customStatus !== null) {
-                $response->setCustomStatus(JsonPayload::encode($result->customStatus));
-            }
+        foreach ($result->actions as $taskId => $action) {
+            $response->getActions()[] = WorkflowActionMapper::map($taskId, $action);
         }
 
-        if ($error !== null) {
-            $protoAction = new Proto\WorkflowAction();
-            $protoAction->setId(0);
-            $protoAction->setCompleteWorkflow(
-                new Proto\CompleteWorkflowAction()
-                    ->setWorkflowStatus(Proto\OrchestrationStatus::ORCHESTRATION_STATUS_FAILED)
-                    ->setFailureDetails($this->failureDetails($error)),
-            );
-            $response->getActions()[] = $protoAction;
+        if ($result->customStatus !== null) {
+            $response->setCustomStatus(JsonPayload::encode($result->customStatus));
         }
 
         $this->sendWorkflowResponse($response);
@@ -424,43 +415,6 @@ class TaskHubGrpcWorker
     {
         [, $status] = $this->client()->CompleteWorkflowTask($response)->wait();
         $this->assertOk($status, 'CompleteWorkflowTask');
-    }
-
-    private function failureDetails(\Throwable $error): Proto\TaskFailureDetails
-    {
-        return new Proto\TaskFailureDetails()
-            ->setErrorType($error::class)
-            ->setErrorMessage($error->getMessage())
-            ->setIsNonRetriable($error instanceof NonRetriableException)
-            ->setStackTrace(new \Google\Protobuf\StringValue()->setValue($error->getTraceAsString()));
-    }
-
-    private function handleContinueAsNew(
-        string $instanceId,
-        #[\SensitiveParameter]
-        string $completionToken,
-        ContinueAsNewException $e,
-    ): void {
-        $this->logger->info('Workflow continuing as new instance', [
-            'instanceId' => $instanceId,
-        ]);
-
-        $response = new Proto\WorkflowResponse();
-        $response->setInstanceId($instanceId);
-        $response->setCompletionToken($completionToken);
-
-        $protoAction = new Proto\WorkflowAction();
-        $protoAction->setId(0);
-        $protoAction->setCompleteWorkflow(
-            new Proto\CompleteWorkflowAction()
-                ->setWorkflowStatus(Proto\OrchestrationStatus::ORCHESTRATION_STATUS_CONTINUED_AS_NEW)
-                ->setResult(JsonPayload::encode($e->newInput)),
-        );
-        $response->getActions()[] = $protoAction;
-
-        $this->sendWorkflowResponse($response);
-
-        $this->logger->debug('ContinueAsNew completed', ['instanceId' => $instanceId]);
     }
 
     private function completeActivityTask(
@@ -484,7 +438,7 @@ class TaskHubGrpcWorker
         $response->setCompletionToken($completionToken);
 
         if ($error !== null) {
-            $response->setFailureDetails($this->failureDetails($error));
+            $response->setFailureDetails(FailureDetailsMapper::map(FailureDetails::fromThrowable($error)));
         }
 
         if ($error === null) {

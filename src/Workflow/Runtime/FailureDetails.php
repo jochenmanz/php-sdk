@@ -19,6 +19,19 @@ final readonly class FailureDetails
     ) {}
 
     /**
+     * The details the worker reports for an exception that escaped an activity or an orchestrator.
+     */
+    public static function fromThrowable(\Throwable $error): self
+    {
+        return new self(
+            errorType: $error::class,
+            errorMessage: $error->getMessage(),
+            stackTrace: $error->getTraceAsString(),
+            isNonRetriable: $error instanceof NonRetriableException,
+        );
+    }
+
+    /**
      * Build the details from the `failureDetails` array of a `taskFailed` or `childWorkflowInstanceFailed`
      * history event. History without details keeps the generic activity failure.
      *

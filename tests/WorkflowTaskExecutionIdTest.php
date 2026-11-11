@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Dapr\Mocks\ReplayHarness;
 use Dapr\Mocks\TestableTaskHubGrpcWorker;
 use Dapr\Workflow\Proto;
+use Dapr\Workflow\Runtime\Action;
 use Dapr\Workflow\Runtime\ActivityContext;
 use Dapr\Workflow\Runtime\OrchestrationExecutor;
 use Dapr\Workflow\Runtime\Registry;
@@ -26,14 +27,14 @@ class WorkflowTaskExecutionIdTest extends TestCase
     {
         $actions = $this->scheduleTwoActivities('wf-1', 'exec-1');
 
-        $this->assertMatchesRegularExpression(self::UUID_PATTERN, $actions[1]['taskExecutionId']);
+        $this->assertMatchesRegularExpression(self::UUID_PATTERN, $actions[1]->taskExecutionId);
     }
 
     public function testDerivedIdIsAVersion8UuidWithTheRfcVariant(): void
     {
         // Version nibble 8 (custom data, RFC 9562) and variant 10xx, whatever the hash bytes are.
         foreach (range(1, 40) as $number) {
-            $id = $this->scheduleTwoActivities("wf-{$number}", "exec-{$number}")[1]['taskExecutionId'];
+            $id = $this->scheduleTwoActivities("wf-{$number}", "exec-{$number}")[1]->taskExecutionId;
 
             $this->assertMatchesRegularExpression(
                 '/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/',
@@ -46,7 +47,7 @@ class WorkflowTaskExecutionIdTest extends TestCase
     {
         $actions = $this->scheduleTwoActivities('wf-1', 'exec-1');
 
-        $this->assertNotSame($actions[1]['taskExecutionId'], $actions[2]['taskExecutionId']);
+        $this->assertNotSame($actions[1]->taskExecutionId, $actions[2]->taskExecutionId);
     }
 
     public function testSameInstanceExecutionAndSequenceIdGiveTheSameId(): void
@@ -54,8 +55,8 @@ class WorkflowTaskExecutionIdTest extends TestCase
         $first = $this->scheduleTwoActivities('wf-1', 'exec-1');
         $second = $this->scheduleTwoActivities('wf-1', 'exec-1');
 
-        $this->assertSame($first[1]['taskExecutionId'], $second[1]['taskExecutionId']);
-        $this->assertSame($first[2]['taskExecutionId'], $second[2]['taskExecutionId']);
+        $this->assertSame($first[1]->taskExecutionId, $second[1]->taskExecutionId);
+        $this->assertSame($first[2]->taskExecutionId, $second[2]->taskExecutionId);
     }
 
     public function testContinueAsNewGenerationGetsDifferentIdsForTheSameSequenceIds(): void
@@ -63,8 +64,8 @@ class WorkflowTaskExecutionIdTest extends TestCase
         $generation1 = $this->scheduleTwoActivities('wf-1', 'exec-1');
         $generation2 = $this->scheduleTwoActivities('wf-1', 'exec-2');
 
-        $this->assertNotSame($generation1[1]['taskExecutionId'], $generation2[1]['taskExecutionId']);
-        $this->assertNotSame($generation1[2]['taskExecutionId'], $generation2[2]['taskExecutionId']);
+        $this->assertNotSame($generation1[1]->taskExecutionId, $generation2[1]->taskExecutionId);
+        $this->assertNotSame($generation1[2]->taskExecutionId, $generation2[2]->taskExecutionId);
     }
 
     public function testDifferentInstancesGetDifferentIds(): void
@@ -72,7 +73,7 @@ class WorkflowTaskExecutionIdTest extends TestCase
         $one = $this->scheduleTwoActivities('wf-1', 'exec-1');
         $other = $this->scheduleTwoActivities('wf-2', 'exec-1');
 
-        $this->assertNotSame($one[1]['taskExecutionId'], $other[1]['taskExecutionId']);
+        $this->assertNotSame($one[1]->taskExecutionId, $other[1]->taskExecutionId);
     }
 
     public function testBoundaryShiftBetweenInstanceAndExecutionIdDoesNotCollide(): void
@@ -80,7 +81,7 @@ class WorkflowTaskExecutionIdTest extends TestCase
         $one = $this->scheduleTwoActivities('wf-1', 'a-exec');
         $other = $this->scheduleTwoActivities('wf-1a', '-exec');
 
-        $this->assertNotSame($one[1]['taskExecutionId'], $other[1]['taskExecutionId']);
+        $this->assertNotSame($one[1]->taskExecutionId, $other[1]->taskExecutionId);
     }
 
     public function testExecutorWithoutAnExecutionIdStillDerivesAnId(): void
@@ -89,7 +90,7 @@ class WorkflowTaskExecutionIdTest extends TestCase
             $ctx->callActivity('Charge');
         }, null);
 
-        $this->assertMatchesRegularExpression(self::UUID_PATTERN, $result->actions[1]['taskExecutionId']);
+        $this->assertMatchesRegularExpression(self::UUID_PATTERN, $result->actions[1]->taskExecutionId);
     }
 
     public function testTheIdIsStableAcrossReplaysOfEveryTurn(): void
@@ -107,7 +108,7 @@ class WorkflowTaskExecutionIdTest extends TestCase
         $harness->turn([ReplayHarness::completed(1)]);
         $harness->turn([ReplayHarness::completed(3, 'shipped'), ReplayHarness::completed(2, 'charged')]);
 
-        $this->assertMatchesRegularExpression(self::UUID_PATTERN, $first->actions[1]['taskExecutionId']);
+        $this->assertMatchesRegularExpression(self::UUID_PATTERN, $first->actions[1]->taskExecutionId);
         $harness->assertReplayStable();
     }
 
@@ -141,10 +142,10 @@ class WorkflowTaskExecutionIdTest extends TestCase
         $this->assertSame('recorded-by-daprd', $executor->taskExecutionId(1));
         // Only an empty string is absent: a recorded "0" is a value and must be kept.
         $this->assertSame('0', $executor->taskExecutionId(4));
-        $this->assertNotSame($derived[1]['taskExecutionId'], $executor->taskExecutionId(1));
+        $this->assertNotSame($derived[1]->taskExecutionId, $executor->taskExecutionId(1));
         // A missing or empty recorded value counts as absent, so the derived value takes over.
-        $this->assertSame($derived[2]['taskExecutionId'], $executor->taskExecutionId(2));
-        $this->assertSame($derived[3]['taskExecutionId'], $executor->taskExecutionId(3));
+        $this->assertSame($derived[2]->taskExecutionId, $executor->taskExecutionId(2));
+        $this->assertSame($derived[3]->taskExecutionId, $executor->taskExecutionId(3));
     }
 
     public function testHistoryTaskScheduledCarriesTheTaskExecutionIdIntoTheHistoryArray(): void
@@ -210,7 +211,7 @@ class WorkflowTaskExecutionIdTest extends TestCase
     }
 
     /**
-     * @return array<int, array<string, mixed>> The actions of the first turn, keyed by sequence ID
+     * @return array<int, Action\ScheduleTask> The actions of the first turn, keyed by sequence ID
      */
     private function scheduleTwoActivities(string $instanceId, string $executionId): array
     {

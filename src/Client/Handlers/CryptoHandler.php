@@ -25,7 +25,9 @@ class CryptoHandler
         ?string $decryptionKeyName = null,
         ?bool $omitDecryptionKeyName = null,
     ): string {
-        return $this->encryptAsync(
+        // @mago-expect lint:inline-variable-return — preserves the response transform's string type across wait().
+        /** @var string $encryptedData The promise transforms the response body to a string. */
+        $encryptedData = $this->encryptAsync(
             $storeName,
             $keyName,
             $data,
@@ -34,6 +36,8 @@ class CryptoHandler
             $decryptionKeyName,
             $omitDecryptionKeyName,
         )->wait(true);
+
+        return $encryptedData;
     }
 
     public function encryptAsync(
@@ -56,7 +60,8 @@ class CryptoHandler
         }
         if ($omitDecryptionKeyName === true) {
             $headers['dapr-omit-decryption-key-name'] = 'true';
-        } elseif ($decryptionKeyName !== null) {
+        }
+        if ($omitDecryptionKeyName !== true && $decryptionKeyName !== null) {
             $headers['dapr-decryption-key-name'] = $decryptionKeyName;
         }
 
@@ -71,7 +76,11 @@ class CryptoHandler
 
     public function decrypt(string $storeName, string $keyName, string $data): string
     {
-        return $this->decryptAsync($storeName, $keyName, $data)->wait(true);
+        // @mago-expect lint:inline-variable-return — preserves the response transform's string type across wait().
+        /** @var string $decryptedData The promise transforms the response body to a string. */
+        $decryptedData = $this->decryptAsync($storeName, $keyName, $data)->wait(true);
+
+        return $decryptedData;
     }
 
     public function decryptAsync(string $storeName, string $keyName, string $data): PromiseInterface

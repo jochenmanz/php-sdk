@@ -20,6 +20,7 @@ final readonly class ActorReference implements IActorReference, \JsonSerializabl
             throw new LogicException('Actor must implement IActor');
         }
 
+        // @mago-expect analysis:mixed-assignment — IActor::getId() is intentionally mixed; preserve the null check and existing string cast.
         $id = $actor->getId();
         if ($id === null) {
             throw new LogicException('Actor must have an id');
@@ -28,6 +29,9 @@ final readonly class ActorReference implements IActorReference, \JsonSerializabl
         return new self(id: (string) $id, actorType: $actor->getType());
     }
 
+    /**
+     * @param array{ActorId: string, ActorType: string} $data
+     */
     public static function fromArray(array $data): self
     {
         return new self(id: $data['ActorId'], actorType: $data['ActorType']);

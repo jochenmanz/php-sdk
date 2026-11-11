@@ -25,6 +25,7 @@ class BindingHandler
         \Dapr\Client\BindingRequest $bindingRequest,
         string $dataType = 'array',
     ): \Dapr\Client\BindingResponse {
+        // @mago-expect analysis:mixed-return-statement — Guzzle wait() is untyped, but this promise's transform returns BindingResponse
         return $this->invokeBindingAsync($bindingRequest, $dataType)->wait();
     }
 
@@ -40,15 +41,11 @@ class BindingHandler
                     'operation' => $bindingRequest->operation,
                 ]),
             ]),
-            static function (ResponseInterface $response) use (
-                $bindingRequest,
-                $dataType,
-            ): \Dapr\Client\BindingResponse {
-                $data = JsonHelper::decode($response->getBody()->getContents());
-                $data = Hydrator::hydrate($dataType, $data);
-
-                return new \Dapr\Client\BindingResponse($bindingRequest, $data, $response->getHeaders());
-            },
+            static fn(ResponseInterface $response): \Dapr\Client\BindingResponse => new \Dapr\Client\BindingResponse(
+                    $bindingRequest,
+                    Hydrator::hydrate($dataType, JsonHelper::decode($response->getBody()->getContents())),
+                    $response->getHeaders(),
+                ),
         );
     }
 }

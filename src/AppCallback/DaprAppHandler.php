@@ -12,6 +12,8 @@ use Dapr\exceptions\Http\MalformedRequest;
 use Dapr\exceptions\Http\NotFound;
 use Dapr\exceptions\Http\Unauthorized;
 use Dapr\Middleware\Defaults\Tracing;
+use Dapr\Middleware\IRequestMiddleware;
+use Dapr\Middleware\IResponseMiddleware;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use LogicException;
 use Psr\Http\Message\RequestInterface;
@@ -118,7 +120,9 @@ class DaprAppHandler implements RequestHandlerInterface
     {
         try {
             try {
-                foreach ($this->middleware->requestMiddleware as $middleware) {
+                /** @var array<array-key, IRequestMiddleware> $requestMiddleware */
+                $requestMiddleware = $this->middleware->requestMiddleware;
+                foreach ($requestMiddleware as $middleware) {
                     $request = $this->asServerRequest($middleware->request($request));
                 }
                 $response = $this->dispatch($request);
@@ -127,7 +131,9 @@ class DaprAppHandler implements RequestHandlerInterface
             }
 
             $response = $this->propagateTraceHeaders($request, $response);
-            foreach ($this->middleware->responseMiddleware as $middleware) {
+            /** @var array<array-key, IResponseMiddleware> $responseMiddleware */
+            $responseMiddleware = $this->middleware->responseMiddleware;
+            foreach ($responseMiddleware as $middleware) {
                 $response = $middleware->response($response);
             }
 

@@ -30,11 +30,9 @@ final class ConfigValue
      */
     public static function optionalString(array $entry, string $key, string $path): ?string
     {
-        $value = $entry[$key] ?? null;
-
         return match (true) {
-            $value === null => null,
-            is_string($value) && $value !== '' => $value,
+            ($entry[$key] ?? null) === null => null,
+            is_string($entry[$key] ?? null) && $entry[$key] !== '' => $entry[$key],
             default => throw new InvalidArgumentException("{$path}.{$key} must be a non-empty string"),
         };
     }
@@ -44,10 +42,8 @@ final class ConfigValue
      */
     public static function optionalInt(array $entry, string $key, string $path): ?int
     {
-        $value = $entry[$key] ?? null;
-
-        return $value === null || is_int($value)
-            ? $value
+        return ($entry[$key] ?? null) === null || is_int($entry[$key] ?? null)
+            ? ($entry[$key] ?? null)
             : throw new InvalidArgumentException("{$path}.{$key} must be an integer");
     }
 

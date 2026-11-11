@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+use Dapr\exceptions\IllegalStateTransition;
 use Dapr\Workflow\Proto;
 use Dapr\Workflow\Runtime\Action\ContinueAsNew;
 use Dapr\Workflow\Runtime\Action\FailOrchestration;
@@ -28,8 +29,12 @@ class TaskHubGrpcWorker
 {
     private const int RETRY_BASE_DELAY_MS = 1000;
     private const int RETRY_MAX_DELAY_MS = 30_000;
+    private const int MAX_CONSECUTIVE_FAILURES = 5;
 
-    private bool $stopWorker = false;
+    private WorkerPhase $phase = WorkerPhase::Idle;
+
+    /** A stop that arrived while idle, such as a signal before start(). It cancels the next start() once. */
+    private bool $stopPendingWhileIdle = false;
 
     protected mixed $channel = null;
     protected ?Proto\TaskHubSidecarServiceClient $client = null;
@@ -45,46 +50,90 @@ class TaskHubGrpcWorker
     }
 
     /**
-     * Start the worker loop.
+     * Start the worker loop. It returns after `stop()`, once the work item in progress is done, and the worker can
+     * then serve again.
+     *
+     * A stop requested before this call cancels it: nothing connects and the registry stays open.
+     *
+     * @throws IllegalStateTransition When the worker is already serving
      */
     public function start(Registry $registry): void
     {
+        if ($this->phase !== WorkerPhase::Idle) {
+            throw IllegalStateTransition::of($this, $this->phase, 'start');
+        }
+        if ($this->stopPendingWhileIdle) {
+            $this->stopPendingWhileIdle = false;
+            $this->logger->info('Stop was requested before start; not connecting');
+
+            return;
+        }
+
         $this->logger->info('Starting workflow worker', [
             'host' => $this->daprHost,
             'port' => $this->daprPort,
         ]);
 
+        // Running comes first, so a stop that arrives while connecting is honored once the loop is reached.
+        $this->phase = WorkerPhase::Running;
         try {
             $this->initializeClient();
             $registry->markRunning();
-
-            $retryCount = 0;
-
-            while (!$this->stopWorker) {
-                try {
-                    $this->hello();
-                    $this->getWorkItems($registry);
-                    $retryCount = 0;
-                } catch (\Throwable $e) {
-                    $this->logger->error('Worker error', [
-                        'error' => $e->getMessage(),
-                        'retryCount' => $retryCount,
-                    ]);
-
-                    $retryCount++;
-
-                    if ($retryCount >= 5) {
-                        throw $e;
-                    }
-
-                    usleep(max(0, $this->retryDelayMs($retryCount)) * 1000);
-                }
-            }
+            $this->serve($registry);
         } finally {
             $this->releaseClient();
+            $this->phase = WorkerPhase::Idle;
         }
 
         $this->logger->info('Worker stopped');
+    }
+
+    private function serve(Registry $registry): void
+    {
+        $backoff = new ReconnectBackoff(self::MAX_CONSECUTIVE_FAILURES, $this->stableConnectionMs());
+
+        while ($this->phase === WorkerPhase::Running) {
+            $connectedAt = $this->monotonicMs();
+            try {
+                $this->hello();
+                $this->getWorkItems($registry);
+                $backoff->succeeded();
+            } catch (\Throwable $e) {
+                $failures = $backoff->failed($this->monotonicMs() - $connectedAt);
+                $this->logger->error('Worker error', [
+                    'error' => $e->getMessage(),
+                    'retryCount' => $failures - 1,
+                ]);
+
+                if ($backoff->exhausted()) {
+                    throw $e;
+                }
+
+                usleep(max(0, $this->retryDelayMs($failures)) * 1000);
+            }
+        }
+    }
+
+    /**
+     * How long a connection must stay up before its failure counts as the first of a new streak. Twice the longest
+     * retry delay, so a sidecar that keeps dropping the connection can never reset the streak by accident.
+     */
+    protected function stableConnectionMs(): int
+    {
+        return 2 * self::RETRY_MAX_DELAY_MS;
+    }
+
+    protected function monotonicMs(): int
+    {
+        return intdiv(hrtime(true), 1_000_000);
+    }
+
+    /**
+     * Whether `stop()` was called and the current stream should be cancelled.
+     */
+    protected function isStopRequested(): bool
+    {
+        return $this->phase === WorkerPhase::Stopping || $this->stopPendingWhileIdle;
     }
 
     protected function retryDelayMs(int $retryCount): int
@@ -144,13 +193,18 @@ class TaskHubGrpcWorker
 
     /**
      * Ask the worker to stop. Work is processed on the caller's stack, so this may run from inside a work item
-     * (or a signal handler): it only raises a flag. The loop in `start()` ends after the current item and then
-     * closes the channel, so the item in flight can still report its result.
+     * (or a signal handler): it only changes the phase. The loop in `start()` ends after the current item and then
+     * closes the channel, so the item in flight can still report its result. On an idle worker it cancels the next
+     * `start()`.
      */
     public function stop(): void
     {
         $this->logger->info('Stopping worker...');
-        $this->stopWorker = true;
+        match ($this->phase) {
+            WorkerPhase::Running => $this->phase = WorkerPhase::Stopping,
+            WorkerPhase::Stopping => null,
+            WorkerPhase::Idle => $this->stopPendingWhileIdle = true,
+        };
     }
 
     protected function releaseClient(): void
@@ -223,14 +277,14 @@ class TaskHubGrpcWorker
         $stream = $this->client()->GetWorkItems($request);
 
         foreach ($this->workItems($stream) as $workItem) {
-            if ($this->stopWorker) {
+            if ($this->isStopRequested()) {
                 $stream->cancel();
                 return;
             }
             $this->processWorkItem($workItem, $registry);
 
             // A cancelled stream reports a non-OK status, which is the expected end of a requested stop.
-            if ($this->stopWorker) {
+            if ($this->isStopRequested()) {
                 $stream->cancel();
                 return;
             }

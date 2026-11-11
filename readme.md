@@ -93,8 +93,11 @@ including the `Subscription` positional constructor, stays source-compatible.
   once.
 - Symfony and Laravel configuration: `reentrant_config` becomes `reentrancy` (`{enabled, max_stack_depth}`), the
   `actors_config` durations become `DateInterval`s (integer seconds or an ISO 8601 duration string), and `handler`
-  keys are added to subscriptions, bindings and jobs. The bridges' own hosting sections are added with their callback
-  integration.
+  keys are added to subscriptions, bindings and jobs. The Symfony bundle also honours `actors[].type`, which it used
+  to drop; omitted, it is the short class name (see [Symfony](#symfony)). `DaprBundle` extends `Bundle` instead of
+  `AbstractBundle`, which never loaded the bundle's `DaprExtension`; a kernel that registers the bundle now gets the
+  Dapr services. Import the routes with `$routes->import('.', 'dapr')` to host actors, subscriptions, bindings and
+  jobs. The Laravel hosting section is added with its callback integration.
 
 # Creating a Dapr Client
 
@@ -201,6 +204,77 @@ bridges use to register the same routes.
 
 The handler also applies `APP_API_TOKEN` checking, tracing header propagation and actor reentrancy tokens to every
 request, including the fallback's. A handler instance is reusable across requests, so mount one per worker.
+
+## Symfony
+
+`Dapr\Bridge\Symfony\DaprBundle` builds the same handler from configuration and serves it through your routes. Install
+`symfony/routing` and `symfony/http-foundation` next to the components the bundle already needs.
+
+```php
+// config/bundles.php
+return [Dapr\Bridge\Symfony\DaprBundle::class => ['all' => true]];
+```
+
+```yaml
+# config/packages/dapr.yaml
+dapr:
+  actors:
+    - { class: App\Actor\Counter }                      # the Dapr type defaults to the short class name: "Counter"
+    - { class: App\Actor\Cart, type: ShoppingCart }
+  actors_config:
+    idle_timeout: 3600           # integer seconds or an ISO 8601 duration; months and years are rejected
+    scan_interval: PT30S
+    drain_timeout: PT1M
+    drain_enabled: true
+    reminders_storage_partitions: 3
+    reentrancy: { enabled: true, max_stack_depth: 8 }
+  subscriptions:
+    - pubsub_name: pubsub
+      topic: orders
+      handler: App\Handler\OrderHandler                 # a service ID; omit it to only declare the subscription
+      route: /orders                                    # defaults to /dapr/pubsub/{pubsub_name}/{topic}
+      metadata: { rawPayload: true }
+      dead_letter_topic: orders-dead
+      bulk: { enabled: true, max_messages_count: 10, max_await_duration_ms: 500 }
+  bindings:
+    - { name: cron, handler: App\Handler\CronHandler }  # route defaults to /cron
+  jobs:
+    - { name: nightly-report, handler: App\Handler\ReportHandler }
+    - { name: '*', handler: App\Handler\AnyJobHandler } # every job without a handler of its own
+```
+
+```php
+// config/routes/dapr.php
+return static function (Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator $routes): void {
+    $routes->import('.', 'dapr');
+};
+```
+
+The `dapr` route loader registers one Symfony route per route of `DaprAppHandler::routes()`, all served by
+`Dapr\Bridge\Symfony\Controller\DaprCallbackController`, which converts the request to PSR-7 and the response back.
+The routes get priorities that keep the handler's order, so an application route such as `/{page}` cannot shadow
+`/healthz` or a binding. A subscription without a `handler` gets no route: your own controller serves its `route`.
+
+Handlers are service IDs, a `TopicHandler`, `InputBindingHandler` or `JobHandler` each. They can stay private and are
+built when their first event arrives. A missing service, an invalid duration, an unknown actor class or two actors
+with one type fail when the container is built. The bundle needs a `Psr\Log\LoggerInterface` service, which
+FrameworkBundle provides. Override `Dapr\Actors\HealthCheck` with your own service to answer `GET /healthz`.
+
+Four things to know:
+
+- The sidecar calls these routes, not your users. Keep them outside your firewall and any app authentication, and set
+  `APP_API_TOKEN` so the handler checks the `dapr-api-token` header the sidecar sends.
+- The actor `type` has to be the name the sidecar uses, and the short class name is only a default. If an actor's
+  `getType()` returns another name, set `type` to it.
+- Symfony decodes `%2F` before it matches a path. Everything under `/actors/` and `/job/` is the sidecar's, so the
+  loader lets those placeholders accept slashes and the handler decodes actor IDs and job names itself. A `{placeholder}`
+  that you put in the `route` of a binding or subscription keeps Symfony's default, so it does not match `%2F`. Use
+  literal routes, which is what the sidecar calls.
+- Symfony's routing runs before the handler, so it can answer a request the handler never sees. A wrong method on a
+  Dapr path, such as `GET /dapr/subscribe` sent as `POST`, gets Symfony's `405` and not the handler's.
+
+Duration values are not resolved from `%env()%` placeholders, because the container needs them to build a
+`DateInterval`.
 
 # Accessing Secrets
 

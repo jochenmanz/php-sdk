@@ -620,6 +620,10 @@ class TaskHubGrpcWorker
             'errorType' => $details?->getErrorType() ?? 'ActivityFailed',
             'errorMessage' => $details?->getErrorMessage() ?? 'Activity failed',
             'stackTrace' => $details?->getStackTraceUnwrapped(),
+            'isNonRetriable' => $details?->getIsNonRetriable() ?? false,
+            'innerFailure' => $details?->hasInnerFailure() === true
+                ? $this->convertFailureDetails($details->getInnerFailure())
+                : null,
         ];
     }
 

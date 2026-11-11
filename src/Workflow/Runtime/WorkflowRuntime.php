@@ -91,10 +91,10 @@ class WorkflowRuntime
      * This method blocks and processes workflow/activity requests from the
      * Dapr sidecar via gRPC. It returns after `stop()`, or throws when the worker gives up reconnecting.
      *
-     * A runtime serves once. The worker stays stopped after `stop()` and the registry stays closed to new
-     * registrations once the worker has started, so a second `start()` throws instead of returning without
-     * serving. Create a new runtime to serve again. A start that fails before the worker connected (such as
-     * missing gRPC support) does not use the runtime up.
+     * A runtime serves once. The registry stays closed to new registrations once the worker has started, so a
+     * second `start()` throws instead of serving a catalogue that may have changed. Create a new runtime to serve
+     * again; it may reuse the same worker. A start that fails before the worker connected (such as missing gRPC
+     * support) does not use the runtime up.
      *
      * @throws \RuntimeException If ext-grpc, grpc/grpc or google/protobuf is missing, or the runtime is
      *                           running or has already run

@@ -222,6 +222,15 @@ including the `Subscription` positional constructor, stays source-compatible.
     (a `LogicException`, so it is still an `Exception`).
   - `DaprLockStore::exists()` returns whether the Key holds the lock (and has not expired) instead of throwing.
     Releasing through Symfony's `Lock` unlocked and then threw `LockAcquiringException` before; so did its destructor.
+  - `TaskHubGrpcWorker` gives up after five connection failures in a row, but a connection that stayed up for 60 seconds
+    (`stableConnectionMs()`) before it failed starts a new count. The count used to reset only when a stream ended
+    cleanly, so a worker died at its fifth dropped stream however long it served in between.
+  - A `TaskHubGrpcWorker` can serve again after `start()` returns; the stop flag used to stay set for good, so a worker
+    handed to a second `WorkflowRuntime` served nothing and still used that runtime up. `start()` on a worker that is
+    already serving throws `IllegalStateTransition`. `stop()` on an idle worker cancels the next `start()` once, without
+    connecting or closing the registry; it used to make `start()` return at once after closing the registry. The new
+    protected seams `isStopRequested()`, `monotonicMs()` and `stableConnectionMs()` can collide with a method of the same
+    name in a subclass. `WorkflowRuntime` still serves once.
 
 # Creating a Dapr Client
 

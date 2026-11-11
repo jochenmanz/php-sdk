@@ -47,7 +47,6 @@ class DaprAppHandler implements RequestHandlerInterface
      *                                                            cleared after every request, even a failed one
      */
     // @mago-expect lint:excessive-parameter-list — the handler's collaborators; DaprAppBuilder is the intended entry point
-    // @mago-expect analysis:unused-property — $callbacks and $handlerResolver are read by topic, binding and job dispatch, which arrives with those callbacks
     public function __construct(
         ActorRuntime $runtime,
         ActorConfig $actorConfig,
@@ -56,17 +55,20 @@ class DaprAppHandler implements RequestHandlerInterface
         StreamFactoryInterface $streamFactory,
         private readonly LoggerInterface $logger,
         private readonly HttpMiddlewareConfiguration $middleware,
-        private readonly AppCallbacks $callbacks,
-        private readonly HandlerResolver $handlerResolver,
+        AppCallbacks $callbacks,
+        HandlerResolver $handlerResolver,
         private readonly ?RequestHandlerInterface $fallback = null,
         private readonly ?ReentrancyTokenContext $reentrancyTokenContext = null,
     ) {
         $this->responses = new JsonResponses($responseFactory, $streamFactory);
         $actors = new ActorCallbacks($runtime, $actorConfig, $healthCheck, $this->responses);
+        $registrations = $callbacks->topics();
+        $topics = new TopicCallbacks($registrations, $handlerResolver, $this->responses, $logger);
 
         $this->routes = new RouteTable();
         $this->routes->add(new CallbackRoute(['GET'], '/dapr/config'), $actors->config(...));
         $this->routes->add(new CallbackRoute(['GET'], '/healthz'), $actors->health(...));
+        $this->routes->add(new CallbackRoute(['GET'], '/dapr/subscribe'), $topics->discover(...));
         $this->routes->add(new CallbackRoute(['DELETE'], '/actors/{actorType}/{actorId}'), $actors->deactivate(...));
         $this->routes->add(
             new CallbackRoute(['PUT'], '/actors/{actorType}/{actorId}/method/{method}'),
@@ -80,6 +82,20 @@ class DaprAppHandler implements RequestHandlerInterface
             new CallbackRoute(['PUT'], '/actors/{actorType}/{actorId}/method/remind/{name}'),
             $actors->reminder(...),
         );
+
+        foreach ($registrations as $registration) {
+            if ($registration->handler === null) {
+                continue;
+            }
+
+            $this->routes->addUserRoute(
+                new CallbackRoute(['POST'], $registration->subscription->route),
+                static fn(ServerRequestInterface $request): ResponseInterface => $topics->deliver(
+                    $request,
+                    $registration,
+                ),
+            );
+        }
     }
 
     /**
@@ -145,6 +161,7 @@ class DaprAppHandler implements RequestHandlerInterface
     private function errorResponse(Throwable $exception): ResponseInterface
     {
         return match (true) {
+            $exception instanceof CallbackFailed => $this->failedResponse($exception->cause()),
             $exception instanceof Unauthorized => $this->responses->error(401, 'ERR_UNAUTHORIZED', 'Unauthorized'),
             $exception instanceof NotFound => $this->responses->error(404, 'ERR_NOT_FOUND', $exception->getMessage()),
             $exception instanceof MalformedRequest => $this->responses->error(

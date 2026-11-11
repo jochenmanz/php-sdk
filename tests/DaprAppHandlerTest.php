@@ -674,12 +674,13 @@ class DaprAppHandlerTest extends DaprTests
         self::assertEqualsCanonicalizing([
             'GET /dapr/config',
             'GET /healthz',
+            'GET /dapr/subscribe',
             'DELETE /actors/{actorType}/{actorId}',
             'PUT /actors/{actorType}/{actorId}/method/{method}',
             'PUT /actors/{actorType}/{actorId}/method/timer/{name}',
             'PUT /actors/{actorType}/{actorId}/method/remind/{name}',
         ], $described);
-        self::assertSame(['GET /dapr/config', 'GET /healthz'], array_slice($described, 0, 2));
+        self::assertSame(['GET /dapr/config', 'GET /healthz', 'GET /dapr/subscribe'], array_slice($described, 0, 3));
     }
 
     public function testBuilderDefaultsHostAStatefulActorWithoutExtraWiring(): void

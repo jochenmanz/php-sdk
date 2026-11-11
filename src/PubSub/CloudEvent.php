@@ -37,6 +37,17 @@ class CloudEvent implements \JsonSerializable
         return self::fromArray($raw);
     }
 
+    /**
+     * Decodes the CloudEvent JSON object Dapr delivers or an app publishes.
+     *
+     * Extension attributes such as `traceparent` are ignored. `data_base64` (Dapr's raw-payload wrapping) is decoded
+     * into `data`. An unparseable `time` leaves {@see self::$time} null instead of failing.
+     *
+     * @param array<array-key, mixed> $raw
+     *
+     * @throws InvalidArgumentException when the spec version is not 1.0, `id`, `source` or `type` is missing, or
+     *                                  `data_base64` is not valid base64
+     */
     public static function fromArray(array $raw): CloudEvent
     {
         if (($raw['specversion'] ?? '') !== '1.0') {
@@ -44,29 +55,74 @@ class CloudEvent implements \JsonSerializable
         }
 
         $event = new CloudEvent();
-        $event->spec_version = $raw['specversion'];
-        $event->id = (string) $raw['id'];
-        $event->source = (string) $raw['source'];
-        $event->type = (string) $raw['type'];
-        $event->data_content_type = $raw['datacontenttype'] ?? null;
-        $event->subject = $raw['subject'] ?? null;
-        $event->pubsub_name = $raw['pubsubname'] ?? null;
-        $event->topic = $raw['topic'] ?? null;
-        $event->trace_id = $raw['traceid'] ?? null;
+        $event->id = self::requiredAttribute($raw, 'id');
+        $event->source = self::requiredAttribute($raw, 'source');
+        $event->type = self::requiredAttribute($raw, 'type');
+        $event->data_content_type = self::optionalAttribute($raw, 'datacontenttype');
+        $event->subject = self::optionalAttribute($raw, 'subject');
+        $event->pubsub_name = self::optionalAttribute($raw, 'pubsubname');
+        $event->topic = self::optionalAttribute($raw, 'topic');
+        $event->trace_id = self::optionalAttribute($raw, 'traceid');
+        $event->time = self::parseTime($raw['time'] ?? null);
 
-        $time = $raw['time'] ?? null;
-        if ($time !== null && $time !== '') {
-            $event->time = DateTimeImmutable::createFromFormat(DateTimeImmutable::ATOM, $time);
-        }
+        if (array_key_exists('data_base64', $raw)) {
+            // @mago-expect analysis:mixed-assignment — event JSON has no static type; it is checked below
+            $encoded = $raw['data_base64'];
+            $decoded = is_string($encoded) ? base64_decode($encoded, strict: true) : false;
+            $event->data = $decoded === false
+                ? throw new InvalidArgumentException('Cloud Event data_base64 is not valid base64')
+                : $decoded;
 
-        if (isset($raw['data_base64'])) {
-            $event->data = base64_decode($raw['data_base64'], strict: true);
             return $event;
         }
 
         $event->data = $raw['data'] ?? null;
 
         return $event;
+    }
+
+    /**
+     * @param array<array-key, mixed> $raw
+     */
+    private static function requiredAttribute(array $raw, string $name): string
+    {
+        return (
+            self::optionalAttribute($raw, $name) ?? throw new InvalidArgumentException(
+                "Cloud Event has no '{$name}' attribute",
+            )
+        );
+    }
+
+    /**
+     * @param array<array-key, mixed> $raw
+     */
+    private static function optionalAttribute(array $raw, string $name): ?string
+    {
+        // @mago-expect analysis:mixed-assignment — event JSON has no static type; it is checked below
+        $value = $raw[$name] ?? null;
+
+        return is_scalar($value) ? (string) $value : null;
+    }
+
+    /**
+     * Parses an RFC 3339 timestamp: `Z` or a numeric offset, with or without fractional seconds. Go writes up to
+     * nanoseconds; the part beyond microseconds is dropped, which `DateTimeImmutable` cannot hold.
+     */
+    private static function parseTime(mixed $time): ?DateTimeImmutable
+    {
+        if (!is_string($time)) {
+            return null;
+        }
+
+        $time = preg_replace('/(\.\d{6})\d+/', '$1', $time) ?? $time;
+        foreach (['Y-m-d\TH:i:sP', 'Y-m-d\TH:i:s.uP'] as $format) {
+            $parsed = DateTimeImmutable::createFromFormat($format, $time);
+            if ($parsed !== false && DateTimeImmutable::getLastErrors() === false) {
+                return $parsed;
+            }
+        }
+
+        return null;
     }
 
     public function jsonSerialize(): array

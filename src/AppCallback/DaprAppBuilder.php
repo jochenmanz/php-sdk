@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback;
 
+use Closure;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
@@ -20,6 +21,8 @@ use Dapr\Middleware\Defaults\Response\ApplicationJson;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
+use Dapr\PubSub\PubSubConfiguration;
+use Dapr\PubSub\Subscription;
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\HttpFactory;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -187,9 +190,37 @@ class DaprAppBuilder
         return $this;
     }
 
+    /**
+     * Replaces the registry that {@see self::topic()} and {@see self::pubSubConfiguration()} add to. Call it before
+     * them: registrations made on the previous registry stay there.
+     */
     public function callbacks(AppCallbacks $callbacks): static
     {
         $this->callbacks = $callbacks;
+
+        return $this;
+    }
+
+    /**
+     * Registers a topic subscription; see {@see AppCallbacks::topic()}. A `null` handler only declares it.
+     */
+    public function topic(Subscription $subscription, TopicHandler|Closure|string|null $handler = null): static
+    {
+        $this->callbacks ??= new AppCallbacks();
+        $this->callbacks->topic($subscription, $handler);
+
+        return $this;
+    }
+
+    /**
+     * Declares the configuration's subscriptions without a handler: discovery lists them, and the app or framework
+     * serves their routes.
+     */
+    public function pubSubConfiguration(PubSubConfiguration $configuration): static
+    {
+        foreach ($configuration->subscriptions as $subscription) {
+            $this->topic($subscription);
+        }
 
         return $this;
     }

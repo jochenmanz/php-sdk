@@ -82,7 +82,7 @@ The contract below was checked against the Dapr docs (v1.19) and the `dapr/dapr`
 | Health | `GET /healthz` (default `--app-health-check-path`) | any 2xx | anything else: unhealthy |
 | Subscription discovery | `GET /dapr/subscribe` | `200`, JSON array of `{pubsubname, topic, route, metadata?, deadLetterTopic?, bulkSubscribe?{enabled, maxMessagesCount?, maxAwaitDurationMs?}}` | `404`: no subscriptions |
 | Topic delivery | `POST {route}`, `Content-Type: application/cloudevents+json`, body = CloudEvent. Raw-payload subscriptions also arrive as a CloudEvent, with `data_base64`. | 2xx with `{"status":"SUCCESS"}`. An empty body or no `status` also counts as success. | 2xx `{"status":"RETRY"}`: redelivered. 2xx `{"status":"DROP"}`: dropped with a warning. Unknown status: retried. `404`: dropped. Other non-2xx: retried. |
-| Bulk topic delivery | `POST {route}`, JSON `{id, type, topic, pubsubname, metadata, entries:[{entryId, event, contentType?, metadata}]}`. `event` is the CloudEvent object, or the raw payload for raw subscriptions. | 2xx `{"statuses":[{"entryId","status"}]}` | Entries missing from `statuses` are retried. An empty or invalid 2xx body, or a non-2xx, retries the whole batch. `404` drops the whole batch. |
+| Bulk topic delivery | `POST {route}`, JSON `{id, type, topic, pubsubname, metadata, entries:[{entryId, event, contentType?, metadata}]}`. `event` is the CloudEvent object. For a raw subscription (`rawPayload` metadata) it is the payload bytes base64-encoded into a JSON string, and `contentType` is the publisher's content type, `application/octet-stream` when unset. | 2xx `{"statuses":[{"entryId","status"}]}` | Entries missing from `statuses` are retried. An empty or invalid 2xx body, or a non-2xx, retries the whole batch. `404` drops the whole batch. |
 | Input binding probe | `OPTIONS /{route}` at sidecar startup, where route = binding name or the component's `route` metadata | 2xx or `405`: app accepts events | `404` or unreachable: app does not |
 | Input binding event | `POST /{route}`, body = event data; binding metadata in headers | 2xx = ack. An optional JSON body can carry `state`/`to`/`data`/`concurrency`. | non-2xx: error, retried per resiliency |
 | Job trigger | `POST /job/{jobName}`, `Content-Type: application/json`, body = job data (JSON of a `google.protobuf.Value`, else raw bytes; may be empty) | 2xx | `404`: logged, not retried. Other: the scheduler retries. |
@@ -116,9 +116,19 @@ Applies to all callbacks:
     a malformed event cannot succeed.
   - CloudEvent decoding must accept RFC 3339 `time` values with or without fractional seconds and with `Z` or an
     offset. An unparseable `time` leaves `time` null instead of failing.
-- **Bulk topic delivery.** The bulk payload shape identifies it. A subscription with `bulkSubscribe.enabled` gets
-  bulk deliveries. Each entry goes to the same per-event topic handler. Each entry's outcome becomes its status, and a
-  throwing entry becomes `RETRY` without affecting the others. The response always lists every received `entryId`.
+- **Bulk topic delivery.** The subscription's configuration selects it, not the request body. A subscription with
+  `bulkSubscribe.enabled` gets bulk deliveries, and the handler parses its route's bodies as bulk envelopes. Each entry
+  goes to the same per-event topic handler. Each entry's outcome becomes its status, and a throwing entry becomes
+  `RETRY` without affecting the others. The response always lists every received `entryId`. A bulk entry's `metadata`
+  overrides a request header with the same key in `TopicEvent` metadata.
+  - A subscription with `rawPayload` metadata gets the payload bytes base64-encoded in each entry's `event` string.
+    The handler decodes that string strictly into the data of a synthetic CloudEvent (`id` the entry ID, `source`
+    `dapr`, `datacontenttype` the entry's `contentType` or `application/octet-stream`), the same way it decodes the
+    `data_base64` of a single raw delivery: `data` is the decoded string, whatever the content type. It never inspects
+    the decoded payload, so business JSON containing `specversion` stays a payload. An `event` that is not a valid
+    base64 string is `DROP` for that entry; the other entries are unaffected.
+  - Dapr reads the exact `rawPayload` key and parses its value as a Go boolean. Any other key or value means
+    CloudEvent objects, and an entry that is not a valid CloudEvent object is `DROP`.
 - **Input bindings.**
   - `OPTIONS` on a registered binding route answers `200`.
   - `POST` decodes the body (JSON when it parses, else the raw string) into a `BindingEvent` and calls the binding
@@ -434,6 +444,12 @@ including error responses. An exception in request middleware is mapped by the s
     rules), `dapr-api-token`
   - `pkg/runtime/pubsub/subscriptions.go`: `SubscriptionJSON` and discovery status handling
   - `pkg/runtime/subscription/subscription.go`: raw payload wrapped in a CloudEvent
+  - `pkg/runtime/subscription/bulksubscription.go`: raw bulk entries are `base64.StdEncoding.EncodeToString` of the
+    payload, `contentType` defaults to `application/octet-stream`; non-raw entries are unmarshalled CloudEvents
+  - `pkg/runtime/pubsub/bulksubscribe_events.go`: `event` is `any`, serialised as the entry's JSON value
+  - `dapr/components-contrib` `metadata/utils.go` (`IsRawPayload`: exact `rawPayload` key, `strconv.ParseBool`) and
+    `pubsub/envelope.go` (`FromRawPayload`: single raw delivery is always `data_base64`,
+    `datacontenttype: application/octet-stream`)
   - `pkg/runtime/subscription/postman/http/http.go`: single and bulk delivery and status interpretation
   - `pkg/runtime/pubsub/bulksubscribe_events.go`: bulk envelope and entry fields
   - `pkg/runtime/processor/binding/send.go`: `OPTIONS` probe (2xx or 405) and delivery

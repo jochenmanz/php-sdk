@@ -6,9 +6,7 @@ namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\ActivationPhase;
 use Dapr\Actors\Internal\ActorActivation;
-use Dapr\Actors\Internal\Caches\CacheInterface;
 use Dapr\exceptions\Http\NotFound;
-use Dapr\exceptions\ObjectCreationFailed;
 use Dapr\Helpers\Hydrator;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
@@ -91,7 +89,7 @@ class ActorRuntime
      * Drops the activation, and clears the actor's cache when given the reference that owns it. Clearing comes after the
      * last commit, so nothing can write the cache files again.
      */
-    private function forget(string $activationKey, ?IActorReference $clearCacheOf): void
+    private function forget(string $activationKey, ?ActorReference $clearCacheOf): void
     {
         unset($this->activeActors[$activationKey]);
         if ($clearCacheOf !== null) {
@@ -99,16 +97,12 @@ class ActorRuntime
         }
     }
 
-    private function clearCache(IActorReference $reference): void
+    private function clearCache(ActorReference $reference): void
     {
-        $cache = $this->factory->make($this->actorConfig->getCacheClass(), [
-            'reference' => $reference,
-            'stateName' => '',
-        ]);
-        if (!$cache instanceof CacheInterface) {
-            throw new ObjectCreationFailed(get_debug_type($cache) . ' is not a ' . CacheInterface::class);
-        }
-        $cache->clearActor($reference->getActorType(), $reference->getActorId());
+        $this->stateManager->getCacheForActor($reference, '')->clearActor(
+            $reference->getActorType(),
+            $reference->getActorId(),
+        );
     }
 
     /**

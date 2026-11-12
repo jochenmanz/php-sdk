@@ -13,6 +13,14 @@ use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
 
+/** A state whose first property has no declared default, which PHP leaves uninitialized until something assigns it. */
+#[\Dapr\State\Attributes\StateStore('store')]
+final class NoDefaultTestState extends \Dapr\State\TransactionalState
+{
+    public int $n;
+    public bool $flag = false;
+}
+
 class TransactionalStateTest extends DaprTests
 {
     /**
@@ -322,6 +330,50 @@ class TransactionalStateTest extends DaprTests
 
         self::assertSame(7, $state->count);
         self::assertTrue($state->flag);
+    }
+
+    public function testWriteToAPropertyWithoutDefaultThatTheStoreDoesNotHoldIsRecorded(): void
+    {
+        $stack = $this->setupInitialLoad([
+            new Response(200, body: json_encode([['key' => 'n'], ['key' => 'flag']])),
+            new Response(204),
+        ]);
+        $state = $this->make(NoDefaultTestState::class);
+
+        $state->begin();
+        $state->n = 5;
+        $state->commit();
+
+        self::assertCount(2, $stack->history, 'the write reached the sidecar instead of vanishing with the object');
+        $operations = json_decode((string) $stack->history[1]['request']->getBody(), true)['operations'];
+        self::assertSame('n', $operations[0]['request']['key']);
+        self::assertSame(5, $operations[0]['request']['value']);
+    }
+
+    public function testBeginCanBeRetriedWhenTheFailedLoadHadAssignedAPropertyWithoutDefault(): void
+    {
+        $this->setupInitialLoad([
+            // "n" is assigned, then "flag" cannot take its value.
+            new Response(200, body: json_encode([
+                ['key' => 'n', 'data' => 5, 'etag' => '1'],
+                ['key' => 'flag', 'data' => ['not' => 'a bool'], 'etag' => '1'],
+            ])),
+            new Response(200, body: json_encode([
+                ['key' => 'n', 'data' => 9, 'etag' => '2'],
+                ['key' => 'flag', 'data' => true, 'etag' => '2'],
+            ])),
+        ]);
+        $state = $this->make(NoDefaultTestState::class);
+
+        try {
+            $state->begin();
+            self::fail('The store holds a value the property cannot take');
+        } catch (\Throwable $failure) {
+            self::assertNotInstanceOf(TransactionNotBegun::class, $failure);
+        }
+        $state->begin();
+
+        self::assertSame(9, $state->n);
     }
 
     /** @param array<string, string> $stored */

@@ -221,7 +221,8 @@ including the `Subscription` positional constructor, stays source-compatible.
     memory and was never persisted. This includes a value a subclass constructor assigns, such as
     `$this->complex = new Obj()`: declare a default on the property instead (a value that needs `new` cannot be one),
     or assign it after `begin()`. A `begin()` whose load failed halfway leaves the properties as they were, so it can
-    be retried. `StateAlreadyCommitted` extends the new `Dapr\exceptions\IllegalStateTransition` (a `LogicException`,
+    be retried. A property without a declared default that the store does not hold stays unset after `begin()`, and
+    writing it is recorded like any other write; `begin()` used to fail with a PHP `Error` for it. `StateAlreadyCommitted` extends the new `Dapr\exceptions\IllegalStateTransition` (a `LogicException`,
     so it is still an `Exception`).
   - `DaprLockStore::exists()` returns whether the Key holds the lock (and has not expired) instead of throwing.
     Releasing through Symfony's `Lock` unlocked and then threw `LockAcquiringException` before; so did its destructor.
@@ -250,8 +251,8 @@ including the `Subscription` positional constructor, stays source-compatible.
   - A task's kind is `Dapr\Workflow\Runtime\TaskKind` (`$task->kind`); `$task->type` stays the same string, so code
     that reads it is unaffected. `new Task()` and `CompositeTask::__construct()` take either, and a string that names no
     kind throws `\ValueError`.
-    `waitForExternalEvent()` returns an `EventWaitTask`, a `Task`, whose `timeoutTaskId` is null for a wait without a
-    timeout. A `RetryingTask` of any kind but an activity or child workflow throws `\InvalidArgumentException`.
+    `waitForExternalEvent()` still declares `Task` but returns an `EventWaitTask`, whose `timeoutTaskId` is null for a
+    wait without a timeout. A `RetryingTask` of any kind but an activity or child workflow throws `\InvalidArgumentException`.
   - An orchestration is `Active`, `Suspended` or `Terminated` (`ReplayState::$phase`), never two of those. A termination
     that arrives while suspended used to leave both flags set. Termination ends the orchestration: a later suspend or
     resume is ignored and events buffered during the suspension are dropped. `execute()` returns the same actions for

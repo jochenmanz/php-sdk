@@ -655,8 +655,10 @@ class OrchestrationExecutor
 
     /**
      * Wait for an external event, optionally scheduling a timer to bound the wait.
+     *
+     * @return EventWaitTask Declared as `Task` so that a subclass overriding this method with `: Task` still loads
      */
-    public function waitForEvent(string $eventName, ?int $timeoutSeconds = null): EventWaitTask
+    public function waitForEvent(string $eventName, ?int $timeoutSeconds = null): Task
     {
         if ($timeoutSeconds === null) {
             return new EventWaitTask($eventName, timeoutTaskId: null);

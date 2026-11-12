@@ -155,6 +155,11 @@ abstract class TransactionalState
 
     public function __unset(string $key): void
     {
+        // begin() unsets every declared property, including those a reload already unset. That is not a deletion.
+        if ($this->phase === TransactionPhase::Loading) {
+            return;
+        }
+
         $this->assertWritable('unset');
         $this->transaction->delete($key);
         $this->cache->evict($key);

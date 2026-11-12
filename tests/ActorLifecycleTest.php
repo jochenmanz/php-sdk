@@ -279,8 +279,8 @@ class ActorLifecycleTest extends DaprTests
 
     public function testNestedTurnCommitsOnceAtTheOutermostTurn(): void
     {
-        // One response only: a second commit would find the mock queue empty.
-        [$runtime, $reference] = $this->runtimeWith([new Response(204)]);
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        [$runtime, $reference] = $this->runtimeWith(stack: $stack);
 
         $runtime->resolveActor($reference, static function ($outer) use ($runtime, $reference): void {
             $runtime->doMethod($outer, 'put', 'outer');
@@ -288,6 +288,32 @@ class ActorLifecycleTest extends DaprTests
         });
 
         self::assertSame(1, LifecycleActor::$activations);
+        self::assertCount(1, $stack->history, 'the inner turn did not commit');
+        $this->assertRequestBody(
+            '[{"operation":"upsert","request":{"key":"value","value":"inner"}}]',
+            $stack->history[0]['request'],
+        );
+    }
+
+    public function testRejectedCommitDiscardsTheActivationAndClearsTheCacheOfARequestedDeactivation(): void
+    {
+        // The first turn flushes a cache file; the sidecar rejects the commit of the second.
+        [$runtime, $reference] = $this->runtimeWith([new Response(204), new Response(500)]);
+        $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
+        self::assertNotSame([], $this->cacheFiles($reference));
+
+        try {
+            $runtime->resolveActor($reference, static function ($actor) use ($runtime): void {
+                $runtime->doMethod($actor, 'put', 'rejected');
+                $runtime->deactivateActor($actor);
+            });
+            self::fail('The rejected commit must fail the turn');
+        } catch (\Throwable) {
+        }
+
+        self::assertSame([], $this->cacheFiles($reference));
+        $runtime->resolveActor($reference, fn($actor) => $actor);
+        self::assertSame(2, LifecycleActor::$activations, 'the failed activation was dropped');
     }
 
     public function testDeactivationThatArrivesInsideANestedTurnWaitsForTheOutermostTurn(): void

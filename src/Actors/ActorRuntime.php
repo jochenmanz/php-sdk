@@ -94,8 +94,9 @@ class ActorRuntime
             return;
         }
 
-        $activation->rollBack();
+        // Marked first: a cache that throws while resetting must not leave the enclosing turn thinking all is well.
         $activation->fail();
+        $activation->rollBack();
     }
 
     /**
@@ -104,8 +105,11 @@ class ActorRuntime
      */
     private function abandon(string $activationKey, ActorActivation $activation): void
     {
-        $activation->rollBack();
-        $this->forget($activationKey, $activation->cacheOwner);
+        try {
+            $activation->rollBack();
+        } finally {
+            $this->forget($activationKey, $activation->cacheOwner);
+        }
     }
 
     private function endOutermostTurn(string $activationKey, ActorActivation $activation): void

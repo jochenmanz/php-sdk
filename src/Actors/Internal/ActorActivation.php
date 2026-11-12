@@ -61,10 +61,8 @@ final class ActorActivation
             throw IllegalStateTransition::of($this, $this->phase, 'requestDeactivation');
         }
 
+        $this->phase = ActivationPhase::DeactivationRequested;
         $this->cacheOwner = $cacheOwner;
-        if ($this->phase !== ActivationPhase::Failed) {
-            $this->phase = ActivationPhase::DeactivationRequested;
-        }
     }
 
     /**

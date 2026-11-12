@@ -320,12 +320,14 @@ class TransactionalStateTest extends DaprTests
         ]);
         $state = $this->make(TypedTestState::class);
 
+        $failure = null;
         try {
             $state->begin();
-            self::fail('The store holds a value the property cannot take');
-        } catch (\Throwable $failure) {
-            self::assertNotInstanceOf(TransactionNotBegun::class, $failure);
+        } catch (\Throwable $caught) {
+            $failure = $caught;
         }
+        self::assertNotNull($failure, 'The store holds a value the property cannot take');
+        self::assertNotInstanceOf(TransactionNotBegun::class, $failure);
         $state->begin();
 
         self::assertSame(7, $state->count);
@@ -365,12 +367,14 @@ class TransactionalStateTest extends DaprTests
         ]);
         $state = $this->make(NoDefaultTestState::class);
 
+        $failure = null;
         try {
             $state->begin();
-            self::fail('The store holds a value the property cannot take');
-        } catch (\Throwable $failure) {
-            self::assertNotInstanceOf(TransactionNotBegun::class, $failure);
+        } catch (\Throwable $caught) {
+            $failure = $caught;
         }
+        self::assertNotNull($failure, 'The store holds a value the property cannot take');
+        self::assertNotInstanceOf(TransactionNotBegun::class, $failure);
         $state->begin();
 
         self::assertSame(9, $state->n);

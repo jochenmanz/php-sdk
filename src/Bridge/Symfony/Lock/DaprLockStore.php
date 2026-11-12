@@ -15,6 +15,10 @@ class DaprLockStore implements PersistingStoreInterface
 {
     private const int DEFAULT_TTL = 30;
 
+    // The key's state bag is the only place the lifecycle lives, so serialized keys of older versions stay valid.
+    private const string TOKEN = self::class;
+    private const string ACQUIRED = self::class . '.acquired';
+
     private string $owner;
 
     public function __construct(
@@ -28,8 +32,8 @@ class DaprLockStore implements PersistingStoreInterface
     public function save(Key $key): void
     {
         $ttl = $key->getRemainingLifetime() ?? self::DEFAULT_TTL;
-        if (!$key->hasState(__CLASS__)) {
-            $key->setState(__CLASS__, $this->owner . ':' . bin2hex(random_bytes(32)));
+        if (self::phase($key) === LockKeyPhase::Fresh) {
+            $key->setState(self::TOKEN, $this->owner . ':' . bin2hex(random_bytes(32)));
         }
         $response = $this->lockHandler->tryLock(
             storeName: $this->storeName,
@@ -43,7 +47,7 @@ class DaprLockStore implements PersistingStoreInterface
         }
 
         $key->reduceLifetime($ttl);
-        $key->setState(__CLASS__ . '.acquired', true);
+        $key->setState(self::ACQUIRED, true);
     }
 
     public function waitAndSave(Key $key): void
@@ -53,7 +57,7 @@ class DaprLockStore implements PersistingStoreInterface
 
     public function delete(Key $key): void
     {
-        if (!$key->hasState(__CLASS__ . '.acquired')) {
+        if (self::phase($key) !== LockKeyPhase::Acquired) {
             throw new LockReleasingException('Cannot release a Dapr lock without acquisition.');
         }
         $response = $this->lockHandler->unlock(
@@ -67,12 +71,12 @@ class DaprLockStore implements PersistingStoreInterface
                 'Failed to release Dapr lock for resource ' . (string) $key . ": status {$response}",
             );
         }
-        $key->removeState(__CLASS__ . '.acquired');
+        $key->removeState(self::ACQUIRED);
     }
 
     public function putOffExpiration(Key $key, float $ttl): void
     {
-        if (!$key->hasState(__CLASS__ . '.acquired')) {
+        if (self::phase($key) !== LockKeyPhase::Acquired) {
             throw new LockAcquiringException('Cannot refresh a Dapr lock without acquisition.');
         }
         $response = $this->lockHandler->tryLock(
@@ -89,17 +93,28 @@ class DaprLockStore implements PersistingStoreInterface
         $key->reduceLifetime($ttl);
     }
 
+    /**
+     * Whether this key holds the lock as far as the store can tell. Dapr has no lock query, so this is local ownership:
+     * a lock that expired and was taken by someone else is only noticed through the key's own lifetime.
+     */
     public function exists(Key $key): bool
     {
-        throw new LockAcquiringException(
-            'Dapr lock store does not support checking existence independently of acquisition.',
-        );
+        return self::phase($key) === LockKeyPhase::Acquired && !$key->isExpired();
+    }
+
+    private static function phase(Key $key): LockKeyPhase
+    {
+        return match (true) {
+            !$key->hasState(self::TOKEN) => LockKeyPhase::Fresh,
+            $key->hasState(self::ACQUIRED) => LockKeyPhase::Acquired,
+            default => LockKeyPhase::Tokened,
+        };
     }
 
     private function token(Key $key): string
     {
         // @mago-expect analysis:mixed-assignment — Symfony Key state is untyped; validate the token below.
-        $token = $key->getState(__CLASS__);
+        $token = $key->getState(self::TOKEN);
         if (!is_string($token)) {
             throw new LockAcquiringException('Invalid Dapr lock ownership state.');
         }

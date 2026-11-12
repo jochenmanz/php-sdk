@@ -17,7 +17,7 @@ final class WhenAllTask extends CompositeTask
      */
     public function __construct(array $tasks)
     {
-        parent::__construct('whenAll', $tasks);
+        parent::__construct(TaskKind::WhenAll, $tasks);
 
         if ($tasks === []) {
             $this->complete([]);

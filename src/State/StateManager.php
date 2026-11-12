@@ -10,7 +10,9 @@ use Dapr\Client\UpsertTransactionRequest;
 use Dapr\Consistency\Consistency;
 use Dapr\exceptions\DeleteStateFailure;
 use Dapr\exceptions\SaveStateFailure;
+use Dapr\exceptions\StaleObjectEtags;
 use Dapr\Helpers\Hydrator;
+use Dapr\State\Internal\ObjectEtags;
 use Dapr\State\Internal\StateHelpers;
 
 // @mago-expect lint:cyclomatic-complexity — every persistence failure path is reported as an exception here
@@ -22,7 +24,7 @@ class StateManager implements IManageState
 {
     use StateHelpers;
 
-    /** @var \WeakMap<object, array<string, int|string|null>> */
+    /** @var \WeakMap<object, ObjectEtags> */
     private \WeakMap $objMap;
 
     public function __construct(
@@ -90,7 +92,11 @@ class StateManager implements IManageState
         $reflection = new \ReflectionClass($item);
         $store = self::getDescription($reflection);
         $consistency ??= $store->defaultConsistency();
-        $keys = $this->objMap[$item] ?? [];
+        $loaded = $this->objMap[$item] ?? null;
+        if ($loaded?->spent === true && $consistency?->isFirstWrite() === true) {
+            throw new StaleObjectEtags($item::class);
+        }
+        $keys = $loaded->etags ?? [];
         $items = [];
         foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
             $key = $property->getName();
@@ -104,6 +110,9 @@ class StateManager implements IManageState
         }
         if (!$this->state->saveBulkState($store->name, $items)) {
             throw new SaveStateFailure("Failed to save object state to store '{$store->name}'");
+        }
+        if ($loaded !== null) {
+            $this->objMap[$item] = $loaded->spend();
         }
     }
 
@@ -134,7 +143,7 @@ class StateManager implements IManageState
             $etags[$property] = $item['etag'];
         }
 
-        $this->objMap[$into] = $etags;
+        $this->objMap[$into] = new ObjectEtags($etags);
     }
 
     /**
@@ -149,6 +158,8 @@ class StateManager implements IManageState
     /** @return array<string, int|string|null> */
     public function getEtagsForObject(object $obj): array
     {
-        return $this->objMap[$obj] ?? [];
+        $loaded = $this->objMap[$obj] ?? null;
+
+        return $loaded === null ? [] : $loaded->etags;
     }
 }

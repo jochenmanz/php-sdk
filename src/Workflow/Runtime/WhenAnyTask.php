@@ -21,7 +21,7 @@ final class WhenAnyTask extends CompositeTask
             throw new \InvalidArgumentException('whenAny needs at least one task to wait for.');
         }
 
-        parent::__construct('whenAny', $tasks);
+        parent::__construct(TaskKind::WhenAny, $tasks);
     }
 
     #[\Override]

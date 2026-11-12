@@ -18,11 +18,15 @@ abstract class CompositeTask extends Task
     private readonly array $children;
 
     /**
+     * @param TaskKind|string $type A kind, or the string of one, as for `Task`
      * @param array<array-key, mixed> $tasks Child tasks, keyed as the caller keyed them
      * @throws \InvalidArgumentException When an element is not a Task or the same Task appears twice
+     * @throws \ValueError When the string names no kind
      */
-    public function __construct(string $type, array $tasks)
+    public function __construct(TaskKind|string $type, array $tasks)
     {
+        $kind = $type instanceof TaskKind ? $type : TaskKind::from($type);
+        $type = $kind->value;
         $children = [];
         $seen = [];
         // @mago-expect analysis:mixed-assignment — the public array accepts runtime-invalid values so this loop can preserve its InvalidArgumentException; the value is narrowed immediately below.
@@ -46,7 +50,7 @@ abstract class CompositeTask extends Task
             $children[$key] = $task;
         }
 
-        parent::__construct(-1, $type, '');
+        parent::__construct(-1, $kind, '');
         $this->children = $children;
     }
 

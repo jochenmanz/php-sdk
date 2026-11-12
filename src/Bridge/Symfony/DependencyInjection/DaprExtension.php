@@ -154,9 +154,10 @@ class DaprExtension extends Extension
         foreach (array_filter(array_unique($handlers)) as $id) {
             $references[$id] = new Reference($id);
         }
-        $container->getDefinition(
-            Psr11HandlerResolver::class,
-        )->setArgument('$container', ServiceLocatorTagPass::register($container, $references));
+        $container->getDefinition(Psr11HandlerResolver::class)->setArgument('$container', ServiceLocatorTagPass::register(
+            $container,
+            $references,
+        ));
     }
 
     /**

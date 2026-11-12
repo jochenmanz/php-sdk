@@ -115,9 +115,10 @@ class DaprServiceProvider extends ServiceProvider
 
         /** @var list<string> $middleware */
         $middleware = array_values($middleware);
-        new DaprRouteRegistrar($this->app->make(DaprAppHandler::class), $middleware)->register($this->app->make(
-            Router::class,
-        ));
+        new DaprRouteRegistrar(
+            $this->app->make(DaprAppHandler::class),
+            $middleware,
+        )->register($this->app->make(Router::class));
     }
 
     /**

@@ -23,16 +23,8 @@ class DaprPubSubTransportFactory implements TransportFactoryInterface
         $parsed = parse_url($dsn) ?: [];
         /** @var array{host?: string, path?: string} $parsed parse_url returns string values for these components. */
 
-        if (($options['pubsub_name'] ?? null) !== null && !is_string($options['pubsub_name'])) {
-            throw new \TypeError('The pubsub_name option must be a string.');
-        }
-
-        if (($options['topic'] ?? null) !== null && !is_string($options['topic'])) {
-            throw new \TypeError('The topic option must be a string.');
-        }
-
-        $configuredPubsubName = $options['pubsub_name'] ?? null;
-        $configuredTopic = $options['topic'] ?? null;
+        $configuredPubsubName = self::stringOption($options, 'pubsub_name');
+        $configuredTopic = self::stringOption($options, 'topic');
         $pubsubName = $configuredPubsubName ?? $parsed['host'] ?? 'pubsub';
         $topic = $configuredTopic ?? (trim($parsed['path'] ?? '', '/') ?: 'messages');
 
@@ -42,6 +34,18 @@ class DaprPubSubTransportFactory implements TransportFactoryInterface
             pubsubName: $pubsubName,
             topic: $topic,
         );
+    }
+
+    /**
+     * @param array<array-key, mixed> $options
+     */
+    private static function stringOption(array $options, string $name): ?string
+    {
+        return match (true) {
+            ($options[$name] ?? null) === null => null,
+            is_string($options[$name]) => $options[$name],
+            default => throw new \TypeError("The {$name} option must be a string."),
+        };
     }
 
     public function supports(string $dsn, array $options): bool

@@ -28,8 +28,10 @@ final readonly class PhpDiObjectFactory implements ObjectFactory
             throw new ObjectCreationFailed("Cannot create '{$class}': {$e->getMessage()}", previous: $e);
         }
 
-        return $object instanceof $class ? $object : throw new ObjectCreationFailed(
-            "Cannot create '{$class}': the container returned " . get_debug_type($object),
-        );
+        return $object instanceof $class
+            ? $object
+            : throw new ObjectCreationFailed(
+                "Cannot create '{$class}': the container returned " . get_debug_type($object),
+            );
     }
 }

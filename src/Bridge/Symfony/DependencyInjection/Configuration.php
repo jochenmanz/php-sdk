@@ -82,10 +82,13 @@ class Configuration implements ConfigurationInterface
         $class = $actorChildren->scalarNode('class');
         $class->isRequired();
         $class->cannotBeEmpty();
-        $class->validate()
-            ->ifTrue(static fn(mixed $class): bool => (
-                !is_string($class) || !(class_exists($class) || interface_exists($class))
-            ))
+        $class
+            ->validate()
+            ->ifTrue(
+                static fn(mixed $class): bool => (
+                    !is_string($class) || !(class_exists($class) || interface_exists($class))
+                ),
+            )
             ->thenInvalid('Actor class %s does not exist.');
         $type = $actorChildren->scalarNode('type');
         $type->defaultNull();
@@ -131,7 +134,8 @@ class Configuration implements ConfigurationInterface
         $partitions->min(1);
         $cacheClass = $children->scalarNode('cache_class');
         $cacheClass->defaultValue('Dapr\Actors\Internal\Caches\FileCache');
-        $cacheClass->validate()
+        $cacheClass
+            ->validate()
             ->ifTrue(static fn(mixed $class): bool => !is_string($class) || !class_exists($class))
             ->thenInvalid('Cache class %s does not exist.');
 
@@ -151,7 +155,9 @@ class Configuration implements ConfigurationInterface
     private function subscriptions(): ArrayNodeDefinition
     {
         $subscriptions = new ArrayNodeDefinition('subscriptions');
-        $subscriptions->info('Pub/sub subscriptions. Without a handler a subscription is only declared in /dapr/subscribe.');
+        $subscriptions->info(
+            'Pub/sub subscriptions. Without a handler a subscription is only declared in /dapr/subscribe.',
+        );
         $subscription = $subscriptions->arrayPrototype();
         /** @var NodeBuilder $children */
         $children = $subscription->children();

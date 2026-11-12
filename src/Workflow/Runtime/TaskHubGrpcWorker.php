@@ -33,9 +33,6 @@ class TaskHubGrpcWorker
 
     private WorkerPhase $phase = WorkerPhase::Idle;
 
-    /** A stop that arrived while idle, such as a signal before start(). It cancels the next start() once. */
-    private bool $stopPendingWhileIdle = false;
-
     protected mixed $channel = null;
     protected ?Proto\TaskHubSidecarServiceClient $client = null;
     protected LoggerInterface $logger;
@@ -59,27 +56,30 @@ class TaskHubGrpcWorker
      */
     public function start(Registry $registry): void
     {
-        if ($this->phase !== WorkerPhase::Idle) {
-            throw IllegalStateTransition::of($this, $this->phase, 'start');
-        }
-        if ($this->stopPendingWhileIdle) {
-            $this->stopPendingWhileIdle = false;
+        if ($this->phase === WorkerPhase::StopPending) {
+            $this->phase = WorkerPhase::Idle;
             $this->logger->info('Stop was requested before start; not connecting');
 
             return;
         }
+        if ($this->phase !== WorkerPhase::Idle) {
+            throw IllegalStateTransition::of($this, $this->phase, 'start');
+        }
 
-        $this->logger->info('Starting workflow worker', [
-            'host' => $this->daprHost,
-            'port' => $this->daprPort,
-        ]);
-
-        // Running comes first, so a stop that arrives while connecting is honored once the loop is reached.
+        // Running comes first, before anything user code can interrupt (the logger, a connection), so a stop that
+        // arrives from then on is honored instead of being overwritten.
         $this->phase = WorkerPhase::Running;
         try {
-            $this->initializeClient();
-            $registry->freeze();
-            $this->serve($registry);
+            $this->logger->info('Starting workflow worker', [
+                'host' => $this->daprHost,
+                'port' => $this->daprPort,
+            ]);
+
+            if (!$this->isStopRequested()) {
+                $this->initializeClient();
+                $registry->freeze();
+                $this->serve($registry);
+            }
         } finally {
             $this->releaseClient();
             $this->phase = WorkerPhase::Idle;
@@ -133,7 +133,7 @@ class TaskHubGrpcWorker
      */
     protected function isStopRequested(): bool
     {
-        return $this->phase === WorkerPhase::Stopping || $this->stopPendingWhileIdle;
+        return $this->phase === WorkerPhase::Stopping || $this->phase === WorkerPhase::StopPending;
     }
 
     protected function retryDelayMs(int $retryCount): int
@@ -202,8 +202,8 @@ class TaskHubGrpcWorker
         $this->logger->info('Stopping worker...');
         match ($this->phase) {
             WorkerPhase::Running => $this->phase = WorkerPhase::Stopping,
-            WorkerPhase::Stopping => null,
-            WorkerPhase::Idle => $this->stopPendingWhileIdle = true,
+            WorkerPhase::Stopping, WorkerPhase::StopPending => null,
+            WorkerPhase::Idle => $this->phase = WorkerPhase::StopPending,
         };
     }
 

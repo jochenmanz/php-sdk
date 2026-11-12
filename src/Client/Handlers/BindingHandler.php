@@ -42,10 +42,10 @@ class BindingHandler
                 ]),
             ]),
             static fn(ResponseInterface $response): \Dapr\Client\BindingResponse => new \Dapr\Client\BindingResponse(
-                    $bindingRequest,
-                    Hydrator::hydrate($dataType, JsonHelper::decode($response->getBody()->getContents())),
-                    $response->getHeaders(),
-                ),
+                $bindingRequest,
+                Hydrator::hydrate($dataType, JsonHelper::decode($response->getBody()->getContents())),
+                $response->getHeaders(),
+            ),
         );
     }
 }

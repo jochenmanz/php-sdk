@@ -16,6 +16,7 @@ use PHPUnit\Framework\TestCase;
 final class ScriptedWorker extends TaskHubGrpcWorker
 {
     public int $connects = 0;
+    public int $hellos = 0;
     public int $streams = 0;
     public bool $stopWhileConnecting = false;
     public ?\Closure $duringStream = null;
@@ -38,7 +39,10 @@ final class ScriptedWorker extends TaskHubGrpcWorker
     protected function releaseClient(): void {}
 
     #[\Override]
-    protected function hello(): void {}
+    protected function hello(): void
+    {
+        ++$this->hellos;
+    }
 
     #[\Override]
     protected function retryDelayMs(int $retryCount): int
@@ -69,6 +73,20 @@ final class ScriptedWorker extends TaskHubGrpcWorker
 
         $this->clockMs += $upMs;
         throw new RuntimeException('stream dropped');
+    }
+}
+
+/** A logger that hands every info record to a callback, so a test can act while the worker logs. */
+final class WorkerLogHook extends \Psr\Log\AbstractLogger
+{
+    public ?\Closure $onInfo = null;
+
+    #[\Override]
+    public function log($level, string|\Stringable $message, array $context = []): void
+    {
+        if ($level === \Psr\Log\LogLevel::INFO && $this->onInfo !== null) {
+            ($this->onInfo)((string) $message);
+        }
     }
 }
 
@@ -143,6 +161,63 @@ class WorkerLifecycleTest extends TestCase
         $worker->start(new Registry());
 
         self::assertSame(1, $worker->connects);
+    }
+
+    public function testRepeatedStopsWhileIdleStillCancelOnlyOneStart(): void
+    {
+        $worker = new ScriptedWorker();
+        $worker->stop();
+        $worker->stop();
+        $worker->start(new Registry());
+
+        $worker->start(new Registry());
+
+        self::assertSame(1, $worker->connects);
+        self::assertSame(1, $worker->streams);
+    }
+
+    public function testStopDuringTheStartLogCancelsTheStart(): void
+    {
+        $logger = new WorkerLogHook();
+        $worker = new ScriptedWorker(logger: $logger);
+        $registry = new Registry();
+        $logger->onInfo = static function (string $message) use ($worker): void {
+            if ($message === 'Starting workflow worker') {
+                $worker->stop();
+            }
+        };
+
+        $worker->start($registry);
+
+        self::assertSame(0, $worker->hellos, 'the stop request must not be erased by the start');
+        self::assertSame(0, $worker->streams);
+        self::assertFalse($registry->isFrozen());
+
+        $logger->onInfo = null;
+        $worker->start(new Registry());
+        self::assertSame(1, $worker->streams, 'and the worker serves again afterwards');
+    }
+
+    public function testFailingStartLogLeavesTheWorkerIdle(): void
+    {
+        $logger = new WorkerLogHook();
+        $worker = new ScriptedWorker(logger: $logger);
+        $logger->onInfo = static function (string $message): void {
+            if ($message === 'Starting workflow worker') {
+                throw new RuntimeException('logger down');
+            }
+        };
+
+        try {
+            $worker->start(new Registry());
+            self::fail('The logger failure must reach the caller');
+        } catch (RuntimeException $failure) {
+            self::assertSame('logger down', $failure->getMessage());
+        }
+
+        $logger->onInfo = null;
+        $worker->start(new Registry());
+        self::assertSame(1, $worker->streams, 'a start that failed in the log is not stuck running');
     }
 
     public function testWorkerServesAgainAfterItStopped(): void

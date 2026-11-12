@@ -115,9 +115,10 @@ class DaprServiceProvider extends ServiceProvider
 
         /** @var list<string> $middleware */
         $middleware = array_values($middleware);
-        new DaprRouteRegistrar($this->app->make(DaprAppHandler::class), $middleware)->register($this->app->make(
-            Router::class,
-        ));
+        new DaprRouteRegistrar(
+            $this->app->make(DaprAppHandler::class),
+            $middleware,
+        )->register($this->app->make(Router::class));
     }
 
     /**
@@ -232,7 +233,10 @@ class DaprServiceProvider extends ServiceProvider
                 drainTimeout: $reader->interval('drain_timeout'),
                 drainEnabled: self::nullableBoolConfig($app, 'dapr.actors_config.drain_enabled'),
                 reentrantConfig: $reader->reentrantConfig(),
-                remindersStoragePartitions: self::nullableIntConfig($app, 'dapr.actors_config.reminders_storage_partitions'),
+                remindersStoragePartitions: self::nullableIntConfig(
+                    $app,
+                    'dapr.actors_config.reminders_storage_partitions',
+                ),
                 cacheClass: self::stringConfig($app, 'dapr.actors_config.cache_class', FileCache::class),
             );
         });
@@ -245,17 +249,18 @@ class DaprServiceProvider extends ServiceProvider
         $this->app->singleton(ActorRuntime::class);
         $this->app->singleton(ActorProxy::class);
 
-        $this->app->bind(
-            CacheInterface::class,
-            static function (Container $app): CacheInterface {
-                $cache = $app->make(self::stringConfig($app, 'dapr.actors_config.cache_class', FileCache::class));
-                if (!$cache instanceof CacheInterface) {
-                    throw new TypeError('The configured actor cache must implement CacheInterface');
-                }
+        $this->app->bind(CacheInterface::class, static function (Container $app): CacheInterface {
+            $cacheClass = self::stringConfig($app, 'dapr.actors_config.cache_class', FileCache::class);
 
-                return $cache;
-            },
-        );
+            return self::actorCache($app->make($cacheClass));
+        });
+    }
+
+    private static function actorCache(mixed $cache): CacheInterface
+    {
+        return $cache instanceof CacheInterface
+            ? $cache
+            : throw new TypeError('The configured actor cache must implement CacheInterface');
     }
 
     private function registerPubSub(): void
@@ -332,15 +337,12 @@ class DaprServiceProvider extends ServiceProvider
         $this->app->singleton(TokenAuth::class);
         $this->app->singleton(ActorToken::class);
         $this->app->singleton(Tracing::class);
-        $this->app->singleton(
-            HttpMiddlewareConfiguration::class,
-            static fn(Container $app): HttpMiddlewareConfiguration => HttpMiddlewareConfiguration::defaults(
-                $app->make(ActorToken::class),
-                $app->make(Tracing::class),
-                $app->make(TokenAuth::class),
-                $app->make(ApplicationJson::class),
-            ),
-        );
+        $this->app->singleton(HttpMiddlewareConfiguration::class, static fn(Container $app): HttpMiddlewareConfiguration => HttpMiddlewareConfiguration::defaults(
+            $app->make(ActorToken::class),
+            $app->make(Tracing::class),
+            $app->make(TokenAuth::class),
+            $app->make(ApplicationJson::class),
+        ));
     }
 
     private function registerMisc(): void

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\State\Internal;
 
-use Dapr\Actors\Internal\Caches\CacheInterface;
 use ReflectionClass;
 use ReflectionProperty;
 
@@ -69,39 +68,49 @@ final class DeclaredProperties
     }
 
     /**
+     * The declared default of every property that has one, by property name.
+     *
      * @param ReflectionClass $reflection
+     * @return array<string, mixed>
      */
-    public static function seedDefaults(ReflectionClass $reflection, CacheInterface $cache): void
+    public static function defaults(ReflectionClass $reflection): array
     {
+        $defaults = [];
         foreach (self::of($reflection) as $property) {
             if (!$property->hasDefaultValue()) {
                 continue;
             }
 
-            $cache->setKey($property->getName(), $property->getDefaultValue());
+            $defaults[$property->getName()] = $property->getDefaultValue();
         }
+
+        return $defaults;
     }
 
     /**
-     * Copies the values of the properties that hold one into the cache, and unsets every declared property so the
+     * Returns the values of the properties that hold one by property name, and unsets every declared property so the
      * magic accessors run. That includes a typed property without a default that nothing assigned: PHP does not call
      * `__set` for it until it is unset, so a write to it would be plain memory again.
      *
      * Unsetting a property that is already unset runs the magic `__unset`, so the caller must ignore it meanwhile.
      *
      * @param ReflectionClass $reflection
+     * @return array<string, mixed>
      */
-    public static function moveIntoCache(object $state, ReflectionClass $reflection, CacheInterface $cache): void
+    public static function take(object $state, ReflectionClass $reflection): array
     {
+        $values = [];
         foreach (self::of($reflection) as $property) {
             if ($property->isInitialized($state)) {
-                $cache->setKey($property->getName(), $property->getValue($state));
+                $values[$property->getName()] = $property->getValue($state);
             }
 
             // @mago-expect analysis:string-member-selector — unset the reflected public property to enable magic access
             // @mago-expect analysis:ambiguous-object-property-access — the state class is only known at runtime
             unset($state->{$property->getName()});
         }
+
+        return $values;
     }
 
     /**

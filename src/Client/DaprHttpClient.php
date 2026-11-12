@@ -32,10 +32,7 @@ class DaprHttpClient
     {
         $token = getenv('DAPR_API_TOKEN');
         if ($token !== false && $token !== '') {
-            if (array_key_exists('headers', $config)
-                && $config['headers'] !== null
-                && !is_array($config['headers'])
-            ) {
+            if (array_key_exists('headers', $config) && $config['headers'] !== null && !is_array($config['headers'])) {
                 throw new \TypeError('Guzzle headers must be an array or null.');
             }
 

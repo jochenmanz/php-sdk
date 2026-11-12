@@ -234,7 +234,6 @@ class Configuration implements ConfigurationInterface
             ->ifTrue(static fn(mixed $value): bool => $value !== null && !self::isDuration($value))
             ->thenInvalid('%s is not a positive number of seconds or an ISO 8601 duration without months or years.');
 
-        // @mago-expect analysis:less-specific-nested-return-statement — the node's value type parameter is not inferred
         return $node;
     }
 

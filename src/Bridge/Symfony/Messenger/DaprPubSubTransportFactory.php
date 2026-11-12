@@ -31,9 +31,7 @@ class DaprPubSubTransportFactory implements TransportFactoryInterface
             throw new \TypeError('The topic option must be a string.');
         }
 
-        /** @var string|null $configuredPubsubName Explicit option validated above. */
         $configuredPubsubName = $options['pubsub_name'] ?? null;
-        /** @var string|null $configuredTopic Explicit option validated above. */
         $configuredTopic = $options['topic'] ?? null;
         $pubsubName = $configuredPubsubName ?? $parsed['host'] ?? 'pubsub';
         $topic = $configuredTopic ?? (trim($parsed['path'] ?? '', '/') ?: 'messages');

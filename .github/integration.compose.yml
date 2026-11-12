@@ -1,0 +1,36 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+  placement:
+    image: daprio/dapr:${DAPR_VERSION:-1.19.0}
+    command: ["./placement", "-port", "50006"]
+    ports:
+      - "127.0.0.1:50006:50006"
+  scheduler:
+    image: daprio/scheduler:${DAPR_VERSION:-1.19.0}
+    command: ["./scheduler", "--etcd-data-dir=/tmp/etcd"]
+    ports:
+      - "127.0.0.1:50007:50006"
+  daprd:
+    image: daprio/daprd:${DAPR_VERSION:-1.19.0}
+    network_mode: host
+    command:
+      - ./daprd
+      - --app-id
+      - dev
+      - --app-port
+      - "9502"
+      - --placement-host-address
+      - localhost:50006
+      - --scheduler-host-address
+      - localhost:50007
+      - --resources-path
+      - /components
+    volumes:
+      - ${DAPR_TEST_COMPONENTS:?Run .github/scripts/integration.sh}:/components:ro
+    depends_on:
+      - redis
+      - placement
+      - scheduler

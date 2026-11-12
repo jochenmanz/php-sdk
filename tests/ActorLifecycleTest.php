@@ -179,6 +179,69 @@ class ActorLifecycleTest extends DaprTests
         );
     }
 
+    public function testFailedNestedTurnKeepsTheActivationUntilTheEnclosingTurnEnds(): void
+    {
+        [$runtime, $reference] = $this->runtimeWith();
+        $activationsInsideTheTurn = null;
+
+        $runtime->resolveActor($reference, static function ($outer) use ($runtime, $reference, &$activationsInsideTheTurn): void {
+            try {
+                $runtime->resolveActor($reference, fn($inner) => $runtime->doMethod($inner, 'fail', null));
+            } catch (RuntimeException) {
+            }
+            // Another nested call must reach the instance the enclosing turn uses, not a second one with the same cache.
+            $runtime->resolveActor($reference, fn($again) => self::assertSame($outer, $again));
+            $activationsInsideTheTurn = LifecycleActor::$activations;
+        });
+
+        self::assertSame(1, $activationsInsideTheTurn);
+        $runtime->resolveActor($reference, fn($actor) => $actor);
+        self::assertSame(2, LifecycleActor::$activations, 'the failed activation was dropped once its turn ended');
+    }
+
+    public function testLateFailureOfAnEnclosingTurnAfterAFailedNestedTurnDropsTheActivationOnce(): void
+    {
+        [$runtime, $reference] = $this->runtimeWith();
+
+        try {
+            $runtime->resolveActor($reference, static function ($outer) use ($runtime, $reference): void {
+                try {
+                    $runtime->resolveActor($reference, fn($inner) => $runtime->doMethod($inner, 'fail', null));
+                } catch (RuntimeException) {
+                }
+
+                throw new RuntimeException('the enclosing turn failed too');
+            });
+            self::fail('The enclosing turn failure must propagate');
+        } catch (RuntimeException) {
+        }
+
+        $runtime->resolveActor($reference, fn($actor) => $actor);
+        $runtime->resolveActor($reference, fn($actor) => $actor);
+        self::assertSame(2, LifecycleActor::$activations, 'one fresh activation, then it stays active');
+    }
+
+    public function testDeactivationRequestedBeforeAFailedNestedTurnStillHappensAtTheEndOfTheEnclosingTurn(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        [$runtime, $reference] = $this->runtimeWith(stack: $stack);
+
+        $runtime->resolveActor($reference, static function ($outer) use ($runtime, $reference): void {
+            $runtime->deactivateActor($outer);
+            try {
+                $runtime->resolveActor($reference, fn($inner) => $runtime->doMethod($inner, 'fail', null));
+            } catch (RuntimeException) {
+            }
+            $runtime->doMethod($outer, 'put', 'written after the failure');
+        });
+
+        $this->assertRequestBody(
+            '[{"operation":"upsert","request":{"key":"value","value":"written after the failure"}}]',
+            $this->getLastRequest($stack),
+        );
+        self::assertSame([], $this->cacheFiles($reference), 'the requested deactivation cleared the cache after the commit');
+    }
+
     public function testThrowingOnDeactivationInsideATurnStillClearsTheCache(): void
     {
         [$runtime, $reference] = $this->runtimeWith([new Response(204)]);

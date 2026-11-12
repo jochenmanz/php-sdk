@@ -7,6 +7,7 @@ namespace Dapr\Helpers;
 use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionProperty;
+use ReflectionType;
 
 // @mago-expect lint:cyclomatic-complexity — hydration centralizes reflection and scalar/date dispatch to preserve one conversion contract
 // @mago-expect lint:kan-defect — branches implement distinct supported hydration forms; splitting would obscure the shared conversion contract
@@ -91,25 +92,19 @@ class Hydrator
 
     public static function resolveFromParameter(ReflectionParameter $parameter, mixed $data): mixed
     {
-        $type = $parameter->getType();
-
-        if (!$type instanceof ReflectionNamedType || $type->isBuiltin()) {
-            return $data;
-        }
-
-        $className = $type->getName();
-
-        if (!class_exists($className) && !interface_exists($className)) {
-            return $data;
-        }
-
-        return self::resolveClassValue($className, $data);
+        return self::resolveFromType($parameter->getType(), $data);
     }
 
     public static function resolveFromProperty(ReflectionProperty $property, mixed $data): mixed
     {
-        $type = $property->getType();
+        return self::resolveFromType($property->getType(), $data);
+    }
 
+    /**
+     * Only a single named class or interface type is hydrated; builtin, union and unknown types pass `$data` through.
+     */
+    private static function resolveFromType(?ReflectionType $type, mixed $data): mixed
+    {
         if (!$type instanceof ReflectionNamedType || $type->isBuiltin()) {
             return $data;
         }
@@ -150,20 +145,7 @@ class Hydrator
             return $className === \DateTime::class ? new \DateTime($data) : new \DateTimeImmutable($data);
         }
         if (is_a($className, \DateInterval::class, true) && is_string($data)) {
-            $negative = str_starts_with($data, '-');
-            $duration = $negative ? substr($data, 1) : $data;
-            $fraction = 0.0;
-            $match = [];
-            if (preg_match('/(\d+)\.(\d{1,6})S$/D', $duration, $match) === 1) {
-                $fraction = (int) $match[2] / (10 ** strlen($match[2]));
-                $duration = substr($duration, 0, -strlen($match[0])) . $match[1] . 'S';
-            }
-            $interval = new \DateInterval($duration);
-            $intervalValues = get_object_vars($interval);
-            $intervalValues['f'] = $fraction;
-            $intervalValues['invert'] = $negative ? 1 : 0;
-            $interval->__unserialize($intervalValues);
-            return $interval;
+            return IntervalHelper::fromIso8601($data);
         }
         if ($data instanceof $className) {
             return $data;

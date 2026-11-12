@@ -206,6 +206,29 @@ class HydratorTest extends TestCase
         self::assertSame(2, $result->interval->d);
         self::assertSame(1, $result->interval->s);
     }
+
+    public function testDurationStringsKeepSignAndFraction(): void
+    {
+        $negative = Hydrator::hydrate(\DateInterval::class, '-PT1.5S');
+        self::assertSame(1, $negative->invert);
+        self::assertSame(1, $negative->s);
+        self::assertSame(0.5, $negative->f);
+
+        $micro = Hydrator::hydrate(\DateInterval::class, 'P1DT2H3M0.000001S');
+        self::assertSame(0, $micro->invert);
+        self::assertSame([1, 2, 3, 0], [$micro->d, $micro->h, $micro->i, $micro->s]);
+        self::assertSame(0.000001, $micro->f);
+
+        $whole = Hydrator::hydrate(\DateInterval::class, 'PT90S');
+        self::assertSame(0.0, $whole->f);
+        self::assertSame(90, $whole->s);
+    }
+
+    public function testMalformedDurationStringIsRejected(): void
+    {
+        $this->expectException(\Exception::class);
+        Hydrator::hydrate(\DateInterval::class, 'one hour');
+    }
 }
 
 class HydratableClass

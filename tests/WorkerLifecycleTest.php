@@ -145,6 +145,19 @@ class WorkerLifecycleTest extends TestCase
         self::assertSame(1, $worker->connects);
     }
 
+    public function testRepeatedStopsWhileIdleStillCancelOnlyOneStart(): void
+    {
+        $worker = new ScriptedWorker();
+        $worker->stop();
+        $worker->stop();
+        $worker->start(new Registry());
+
+        $worker->start(new Registry());
+
+        self::assertSame(1, $worker->connects);
+        self::assertSame(1, $worker->streams);
+    }
+
     public function testWorkerServesAgainAfterItStopped(): void
     {
         $worker = new ScriptedWorker();

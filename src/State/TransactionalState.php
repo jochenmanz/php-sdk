@@ -163,6 +163,7 @@ abstract class TransactionalState
         $operations = [];
         foreach ($transaction as $operation) {
             if ($operation['operation'] === 'upsert') {
+                /** @var array{key: string, value: mixed} $request */
                 $request = $operation['request'];
                 $operations[] = new UpsertTransactionRequest(
                     $this->prefix . $request['key'],

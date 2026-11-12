@@ -9,44 +9,17 @@ on:
 jobs:
   integration-tests:
     runs-on: ubuntu-latest
-    # A cold image build compiles ext-grpc from source: 3,500 translation units at `make -j2` on a two-core runner,
-    # which a first run measured at well over 30 minutes (one third done after 15). The layer cache makes later
-    # runs skip it; the tests themselves take one to three minutes.
-    timeout-minutes: 120
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build app image
-        timeout-minutes: 100
-        uses: docker/build-push-action@v6
+      - uses: shivammathur/setup-php@v2
         with:
-          context: .
-          file: .devcontainer/Dockerfile
-          target: dev
-          load: true
-          tags: dapr-php-sdk-dev:ci
-          cache-from: type=gha,scope=integration-app
-          cache-to: type=gha,mode=max,scope=integration-app
-
-      - name: Start integration environment
-        timeout-minutes: 10
-        run: docker compose -f .devcontainer/docker-compose.yml up -d --no-build
-
-      - name: Wait for environment stabilization
-        run: sleep 15
-
+          php-version: '8.5'
+          extensions: curl, zip, mbstring, pcntl, grpc
+          coverage: none
+          tools: composer
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
       - name: Run integration tests
-        # Readiness gives up after 30 seconds and every route wait is bounded, so a healthy run is far below this.
         timeout-minutes: 8
-        run: docker compose -f .devcontainer/docker-compose.yml exec -T -e DAPR_TEST_BASE_URL=http://localhost:80 app vendor/bin/phpunit -c tests/integration/phpunit.xml
-
-      - name: Dump logs on failure
-        if: failure()
-        run: docker compose -f .devcontainer/docker-compose.yml logs app caddy daprd scheduler placement
-
-      - name: Cleanup
-        if: always()
-        run: docker compose -f .devcontainer/docker-compose.yml down -v
+        run: bash .github/scripts/integration.sh

@@ -65,9 +65,32 @@ final class ActorActivation
         $this->cacheOwner = $cacheOwner;
     }
 
-    public function isDeactivationRequested(): bool
+    /**
+     * States are shared by all turns on the activation, so this also discards what an enclosing turn wrote before.
+     */
+    public function rollBack(): void
     {
-        return $this->phase === ActivationPhase::DeactivationRequested;
+        foreach ($this->states as $state) {
+            $state->rollBack();
+        }
+    }
+
+    /**
+     * A nested turn failed while an enclosing turn is still running on this activation. The states are rolled back, and
+     * the activation is dropped when the outermost turn ends.
+     */
+    public function fail(): void
+    {
+        $this->phase = ActivationPhase::Failed;
+    }
+
+    /**
+     * Whether the activation is dropped, and its cache cleared if a deactivation was requested, when the outermost turn
+     * ends.
+     */
+    public function endsWithTheTurn(): bool
+    {
+        return $this->phase === ActivationPhase::DeactivationRequested || $this->phase === ActivationPhase::Failed;
     }
 
     /**

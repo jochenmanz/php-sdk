@@ -25,80 +25,16 @@ class DaprCachePool implements CacheItemPoolInterface
         private ?string $serializationKey = null,
     ) {}
 
-    // @mago-expect lint:halstead — Authenticate and validate the wire envelope before restoring values.
     public function getItem(string $key): CacheItemInterface
     {
         $this->assertValidKey($key);
 
         // StateHandler returns mixed because state stores can deserialize arbitrary values.
-        // @mago-expect analysis:mixed-assignment — Narrow the deserialized state payload below.
+        // @mago-expect analysis:mixed-assignment — Validated by decodeEnvelope().
         $payload = $this->state->getState(storeName: $this->storeName, key: $this->prefix . $key);
+        $data = $this->decodeEnvelope($key, $payload);
 
-        if ($payload === null) {
-            return new DaprCacheItem($key);
-        }
-
-        // @mago-expect analysis:mixed-assignment — Validate the state boundary immediately below.
-        $data = $payload;
-        if (
-            !is_array($data)
-            || array_key_exists('expiration', $data) && $data['expiration'] !== null && !is_int($data['expiration'])
-        ) {
-            return new DaprCacheItem($key);
-        }
-
-        if (array_key_exists('codec', $data)) {
-            if ($data['codec'] !== 1 || !is_string($data['value'] ?? null)) {
-                return new DaprCacheItem($key);
-            }
-            $serialized = base64_decode($data['value'], true);
-            if ($serialized === false) {
-                return new DaprCacheItem($key);
-            }
-            $authenticated = $this->serializationKey !== null;
-            if (!$authenticated && preg_match('/[OC]:\d+:"/', $serialized) === 1) {
-                return new DaprCacheItem($key);
-            }
-            if (
-                $authenticated
-                && (
-                    !is_string($data['signature'] ?? null)
-                    || !hash_equals(
-                        $this->signature(
-                            $key,
-                            $serialized,
-                            is_int($data['expiration'] ?? null) ? $data['expiration'] : null,
-                        ),
-                        $data['signature'],
-                    )
-                )
-            ) {
-                return new DaprCacheItem($key);
-            }
-            try {
-                // Warnings (including trailing bytes) are corrupt entries, not application errors.
-                set_error_handler(static function (): never {
-                    throw new \UnexpectedValueException('Invalid cache serialization');
-                });
-                try {
-                    // @mago-expect analysis:mixed-assignment — Serialized cache values are intentionally mixed.
-                    $value = unserialize($serialized, ['allowed_classes' => $authenticated]);
-                    if ($this->hasIncompleteValue($value)) {
-                        return new DaprCacheItem($key);
-                    }
-                    $data['value'] = $value;
-                } finally {
-                    restore_error_handler();
-                }
-            } catch (\Throwable) {
-                return new DaprCacheItem($key);
-            }
-        }
-
-        return DaprCacheItem::fromPayload($key, [
-            'value' => $data['value'] ?? null,
-            'expiration' => is_int($data['expiration'] ?? null) ? $data['expiration'] : null,
-        ]);
+        return $data === null ? new DaprCacheItem($key) : DaprCacheItem::fromPayload($key, $data);
     }
 
     public function getItems(array $keys = []): iterable
@@ -203,8 +139,58 @@ class DaprCachePool implements CacheItemPoolInterface
         return $success;
     }
 
-    private function hasUnsupportedValue(
+    /**
+     * The value graph holds something a cache entry must not carry: an object whose serialization the pool cannot
+     * vouch for, or a resource.
+     */
+    private function hasUnsupportedValue(mixed $value): bool
+    {
+        return $this->anyNode($value, static function (mixed $node): bool {
+            if (is_object($node)) {
+                $internal = new \ReflectionClass($node)->isInternal();
+                // Internal containers can hide values from the property walk and manufacture
+                // serialization output. Only the fixed date representations are supported.
+                if (
+                    $internal
+                    && !in_array($node::class, [\stdClass::class, \DateTime::class, \DateTimeImmutable::class], true)
+                ) {
+                    return true;
+                }
+                // User hooks can manufacture resources or arbitrarily deep data after inspection.
+                if (
+                    !$internal
+                    && (
+                        method_exists($node, '__serialize')
+                        || method_exists($node, '__sleep')
+                        || $node instanceof \Serializable
+                    )
+                ) {
+                    return true;
+                }
+            }
+
+            return is_resource($node) || gettype($node) === 'resource (closed)';
+        });
+    }
+
+    /**
+     * The value graph holds a class that could not be restored by unserialize().
+     */
+    private function hasIncompleteValue(mixed $value): bool
+    {
+        return $this->anyNode($value, static fn(mixed $node): bool => $node instanceof \__PHP_Incomplete_Class);
+    }
+
+    /**
+     * Depth-first walk over arrays and object properties that stops at the first node `$isBad` accepts. The walk is
+     * bounded without calling serialization hooks or property accessors: each object is visited once, so cyclic
+     * graphs end, and a graph that is too deep or too large counts as bad.
+     *
+     * @param \Closure(mixed): bool $isBad
+     */
+    private function anyNode(
         mixed $value,
+        \Closure $isBad,
         int $depth = 0,
         ?\SplObjectStorage $seen = null,
         int &$work = 0,
@@ -218,39 +204,20 @@ class DaprCachePool implements CacheItemPoolInterface
                 return false;
             }
             $seen->offsetSet($value);
-            // Internal containers can hide values from the property walk and manufacture
-            // serialization output. Only the fixed date representations are supported.
-            if (
-                new \ReflectionClass($value)->isInternal()
-                && !in_array($value::class, [\stdClass::class, \DateTime::class, \DateTimeImmutable::class], true)
-            ) {
-                return true;
-            }
-            // User hooks can manufacture resources or arbitrarily deep data after inspection.
-            if (
-                !new \ReflectionClass($value)->isInternal()
-                && (
-                    method_exists($value, '__serialize')
-                    || method_exists($value, '__sleep')
-                    || $value instanceof \Serializable
-                )
-            ) {
-                return true;
-            }
         }
-        // Bound cyclic graphs without calling serialization hooks or property accessors.
-        if ($depth > 128 || is_resource($value) || gettype($value) === 'resource (closed)') {
+        if ($depth > 128 || $isBad($value)) {
             return true;
         }
         if (is_array($value) || is_object($value)) {
             // @mago-expect analysis:invalid-type-cast — Inspect private properties without invoking user methods.
             // @mago-expect analysis:mixed-assignment — Cache values can contain arbitrary nested values.
             foreach ((array) $value as $child) {
-                if ($this->hasUnsupportedValue($child, $depth + 1, $seen, $work)) {
+                if ($this->anyNode($child, $isBad, $depth + 1, $seen, $work)) {
                     return true;
                 }
             }
         }
+
         return false;
     }
 
@@ -277,35 +244,86 @@ class DaprCachePool implements CacheItemPoolInterface
         );
     }
 
-    private function hasIncompleteValue(
-        mixed $value,
-        int $depth = 0,
-        ?\SplObjectStorage $seen = null,
-        int &$work = 0,
-    ): bool {
-        $seen ??= new \SplObjectStorage();
-        if (++$work > 10_000) {
-            return true;
+    /**
+     * Reads a stored entry, whose shape, signature and serialization come from a store anyone may have written to.
+     *
+     * @return array{value: mixed, expiration: int|null}|null The entry's payload, or null when it is absent,
+     *     malformed, not authentic or corrupt
+     */
+    private function decodeEnvelope(string $key, mixed $payload): ?array
+    {
+        if (
+            !is_array($payload)
+            || array_key_exists('expiration', $payload)
+            && $payload['expiration'] !== null
+            && !is_int($payload['expiration'])
+        ) {
+            return null;
         }
-        if (is_object($value)) {
-            if ($seen->offsetExists($value)) {
-                return false;
+
+        $expiration = is_int($payload['expiration'] ?? null) ? $payload['expiration'] : null;
+        // @mago-expect analysis:mixed-assignment — Cache values are intentionally mixed.
+        $value = $payload['value'] ?? null;
+        if (array_key_exists('codec', $payload)) {
+            $serialized = $this->verifiedSerialization($key, $payload, $expiration);
+            if ($serialized === null) {
+                return null;
             }
-            $seen->offsetSet($value);
-        }
-        if ($depth > 128 || $value instanceof \__PHP_Incomplete_Class) {
-            return true;
-        }
-        if (is_array($value) || is_object($value)) {
-            // @mago-expect analysis:invalid-type-cast — Inspect private properties too, without invoking user methods.
-            // @mago-expect analysis:mixed-assignment — Recursively inspect arbitrary serialized values.
-            foreach ((array) $value as $child) {
-                if ($this->hasIncompleteValue($child, $depth + 1, $seen, $work)) {
-                    return true;
-                }
+            try {
+                // @mago-expect analysis:mixed-assignment — Cache values are intentionally mixed.
+                $value = $this->unserializeComplete($serialized);
+            } catch (\Throwable) {
+                return null;
             }
         }
-        return false;
+
+        return ['value' => $value, 'expiration' => $expiration];
+    }
+
+    /**
+     * The serialized value of a versioned entry, or null when the entry is malformed or not authentic.
+     *
+     * @param array<array-key, mixed> $envelope
+     */
+    private function verifiedSerialization(string $key, array $envelope, ?int $expiration): ?string
+    {
+        if ($envelope['codec'] !== 1 || !is_string($envelope['value'] ?? null)) {
+            return null;
+        }
+        $serialized = base64_decode($envelope['value'], true);
+        if ($serialized === false) {
+            return null;
+        }
+        if ($this->serializationKey === null) {
+            return preg_match('/[OC]:\d+:"/', $serialized) === 1 ? null : $serialized;
+        }
+
+        return is_string($envelope['signature'] ?? null)
+        && hash_equals($this->signature($key, $serialized, $expiration), $envelope['signature'])
+            ? $serialized
+            : null;
+    }
+
+    /**
+     * @throws \Throwable When the bytes are corrupt or restore to a class that is not available
+     */
+    private function unserializeComplete(string $serialized): mixed
+    {
+        // Warnings (including trailing bytes) are corrupt entries, not application errors.
+        set_error_handler(static function (): never {
+            throw new \UnexpectedValueException('Invalid cache serialization');
+        });
+        try {
+            // @mago-expect analysis:mixed-assignment — Serialized cache values are intentionally mixed.
+            $value = unserialize($serialized, ['allowed_classes' => $this->serializationKey !== null]);
+            if ($this->hasIncompleteValue($value)) {
+                throw new \UnexpectedValueException('Incomplete class in cache value');
+            }
+
+            return $value;
+        } finally {
+            restore_error_handler();
+        }
     }
 
     private function assertValidKey(string $key): void

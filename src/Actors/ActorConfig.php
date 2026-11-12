@@ -17,6 +17,8 @@ class ActorConfig implements \JsonSerializable
     private array $stateTypesCache = [];
     /** @var array<array-key, string> daprType → className */
     private array $actors;
+    /** @var class-string */
+    private string $cacheClass;
 
     /**
      * @param array<array-key, mixed> $actors daprType → className
@@ -30,16 +32,18 @@ class ActorConfig implements \JsonSerializable
         private ?bool $drainEnabled = null,
         private ?ReentrantConfig $reentrantConfig = null,
         private ?int $remindersStoragePartitions = null,
-        private string $cacheClass = FileCache::class,
+        string $cacheClass = FileCache::class,
     ) {
-        $this->actors = $this->validate($actors);
+        $this->actors = $this->validate($actors, $cacheClass);
     }
 
     /**
+     * Checks the configuration, and keeps the cache class once it is known to exist.
+     *
      * @param array<array-key, mixed> $actors
      * @return array<array-key, string>
      */
-    private function validate(array $actors): array
+    private function validate(array $actors, string $cacheClass): array
     {
         $validatedActors = [];
         // @mago-expect analysis:mixed-assignment — actor values arrive untyped and are validated before use
@@ -60,9 +64,10 @@ class ActorConfig implements \JsonSerializable
             $validatedActors[$daprType] = $class;
         }
 
-        if (!class_exists($this->cacheClass)) {
-            throw new InvalidArgumentException("Cache class '{$this->cacheClass}' does not exist");
+        if (!class_exists($cacheClass)) {
+            throw new InvalidArgumentException("Cache class '{$cacheClass}' does not exist");
         }
+        $this->cacheClass = $cacheClass;
 
         if ($this->remindersStoragePartitions !== null && $this->remindersStoragePartitions < 1) {
             throw new InvalidArgumentException(

@@ -36,7 +36,6 @@ final class AppCallbacks
      */
     public function topic(Subscription $subscription, TopicHandler|Closure|string|null $handler = null): static
     {
-        // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both
         $lazy = $handler === null ? null : new LazyHandler($handler);
         $this->topics[] = new TopicRegistration($subscription, $lazy);
 
@@ -53,7 +52,6 @@ final class AppCallbacks
      */
     public function binding(string $name, InputBindingHandler|Closure|string $handler, ?string $route = null): static
     {
-        // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both
         $lazy = new LazyHandler($handler);
         $route ??= $name;
         $this->bindings[] = new BindingRegistration($name, str_starts_with($route, '/') ? $route : '/' . $route, $lazy);
@@ -73,8 +71,7 @@ final class AppCallbacks
      */
     public function job(string $name, JobHandler|Closure|string $handler): static
     {
-        // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both
-        $this->jobs[] = new JobRegistration($name, new LazyHandler($handler));
+        $this->jobs[] = new JobRegistration($name,new LazyHandler($handler));
 
         return $this;
     }
@@ -84,8 +81,7 @@ final class AppCallbacks
      */
     public function anyJob(JobHandler|Closure|string $handler): static
     {
-        // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both
-        $this->jobs[] = new JobRegistration(null, new LazyHandler($handler));
+        $this->jobs[] = new JobRegistration(null,new LazyHandler($handler));
 
         return $this;
     }

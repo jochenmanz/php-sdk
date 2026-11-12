@@ -241,7 +241,8 @@ including the `Subscription` positional constructor, stays source-compatible.
     requesting the deactivation still clears the cache, and so does an `onDeactivation()` that throws. Turns on one
     activation can nest (a reentrant call); only the outermost commits. A nested turn that fails rolls back the whole
     activation, including what the enclosing turn wrote before it. An enclosing turn that catches the failure and
-    carries on commits only what it writes afterwards.
+    carries on commits only what it writes afterwards, with the same instance: the activation is dropped when that
+    enclosing turn ends, so no second instance appears meanwhile.
   - A `Task` keeps the first outcome it was resolved with. `complete()` and `fail()` on a resolved task throw
     `IllegalStateTransition`; a failed task used to accept a later `complete()` and silently lose the value. A
     `RetryingTask` also refuses moves it cannot make: a timer while it is resolved, a resolution while its retry timer

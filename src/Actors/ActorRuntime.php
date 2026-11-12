@@ -61,9 +61,7 @@ class ActorRuntime
             // @mago-expect analysis:mixed-assignment — callbacks may return any value, which resolveActor returns unchanged.
             $result = $loan($activation->actor);
         } catch (\Throwable $exception) {
-            // The turn ends even though it failed: an enclosing turn that survives this failure is the outermost again.
-            $activation->leaveTurn();
-            $this->abandon($activationKey, $activation);
+            $this->failTurn($activationKey, $activation);
             throw $exception;
         }
 
@@ -81,22 +79,38 @@ class ActorRuntime
     }
 
     /**
-     * A failed turn discards the activation: every state rolls back, the instance is dropped, and a deactivation that
-     * was requested still happens. States are shared by all turns on the activation, so a failed nested turn also rolls
-     * back what its enclosing turn wrote before it. If the enclosing turn catches the failure and carries on, it
-     * commits only what it writes afterwards.
+     * A turn that failed ends, and every state rolls back. An outermost turn also discards the activation: the instance
+     * is dropped, and a deactivation that was requested still happens.
+     *
+     * A nested turn leaves the activation in place until the enclosing turn ends. That turn may catch the failure and
+     * carry on with the same instance, and a replacement activated meanwhile would share its cache files. The enclosing
+     * turn commits only what it writes after the failure, and the activation is dropped once it has.
+     */
+    private function failTurn(string $activationKey, ActorActivation $activation): void
+    {
+        if ($activation->leaveTurn()) {
+            $this->abandon($activationKey, $activation);
+
+            return;
+        }
+
+        $activation->rollBack();
+        $activation->fail();
+    }
+
+    /**
+     * Discards the activation after a failed outermost turn or a commit that failed: its states roll back, the
+     * instance is dropped, and a deactivation that was requested still happens.
      */
     private function abandon(string $activationKey, ActorActivation $activation): void
     {
-        foreach ($activation->states as $state) {
-            $state->rollBack();
-        }
+        $activation->rollBack();
         $this->forget($activationKey, $activation->cacheOwner);
     }
 
     private function endOutermostTurn(string $activationKey, ActorActivation $activation): void
     {
-        if (!$activation->isDeactivationRequested()) {
+        if (!$activation->endsWithTheTurn()) {
             $activation->settle();
 
             return;

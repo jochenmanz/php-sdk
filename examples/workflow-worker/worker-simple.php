@@ -146,6 +146,24 @@ if (!$server) {
     exit(1);
 }
 
+/**
+ * Write a JSON response to the client socket and close the connection.
+ *
+ * @param resource $client
+ * @param array<string, mixed> $payload
+ */
+function respond($client, string $status, array $payload): void
+{
+    $body = json_encode($payload);
+    $responseHeader = "HTTP/1.1 {$status}\r\n";
+    $responseHeader .= "Content-Type: application/json\r\n";
+    $responseHeader .= "Content-Length: " . strlen($body) . "\r\n";
+    $responseHeader .= "\r\n";
+
+    fwrite($client, $responseHeader . $body);
+    fclose($client);
+}
+
 $logger->info('HTTP server started', ['port' => $workerPort]);
 
 while (true) {
@@ -176,20 +194,11 @@ while (true) {
 
     // Handle health check
     if ($path === '/health' && $method === 'GET') {
-        $response = [
+        respond($client, '200 OK', [
             'status' => 'healthy',
             'workflows' => array_keys($workflows),
             'activities' => array_keys($activities),
-        ];
-
-        $body = json_encode($response);
-        $responseHeader = "HTTP/1.1 200 OK\r\n";
-        $responseHeader .= "Content-Type: application/json\r\n";
-        $responseHeader .= "Content-Length: " . strlen($body) . "\r\n";
-        $responseHeader .= "\r\n";
-
-        fwrite($client, $responseHeader . $body);
-        fclose($client);
+        ]);
         continue;
     }
 
@@ -214,19 +223,10 @@ while (true) {
         $input = $data['input'] ?? [];
 
         if (!isset($workflows[$workflowName])) {
-            $response = [
+            respond($client, '404 Not Found', [
                 'error' => "Workflow '$workflowName' not found",
                 'availableWorkflows' => array_keys($workflows),
-            ];
-
-            $body = json_encode($response);
-            $responseHeader = "HTTP/1.1 404 Not Found\r\n";
-            $responseHeader .= "Content-Type: application/json\r\n";
-            $responseHeader .= "Content-Length: " . strlen($body) . "\r\n";
-            $responseHeader .= "\r\n";
-
-            fwrite($client, $responseHeader . $body);
-            fclose($client);
+            ]);
             continue;
         }
 
@@ -234,53 +234,27 @@ while (true) {
         try {
             $result = $workflows[$workflowName]($input);
 
-            $response = [
+            respond($client, '200 OK', [
                 'status' => 'completed',
                 'workflowName' => $workflowName,
                 'result' => $result,
-            ];
-
-            $body = json_encode($response);
-            $responseHeader = "HTTP/1.1 200 OK\r\n";
-            $responseHeader .= "Content-Type: application/json\r\n";
-            $responseHeader .= "Content-Length: " . strlen($body) . "\r\n";
-            $responseHeader .= "\r\n";
-
-            fwrite($client, $responseHeader . $body);
+            ]);
         } catch (\Throwable $e) {
-            $response = [
+            respond($client, '500 Internal Server Error', [
                 'error' => $e->getMessage(),
                 'workflowName' => $workflowName,
-            ];
-
-            $body = json_encode($response);
-            $responseHeader = "HTTP/1.1 500 Internal Server Error\r\n";
-            $responseHeader .= "Content-Type: application/json\r\n";
-            $responseHeader .= "Content-Length: " . strlen($body) . "\r\n";
-            $responseHeader .= "\r\n";
-
-            fwrite($client, $responseHeader . $body);
+            ]);
         }
 
-        fclose($client);
         continue;
     }
 
     // Handle unknown routes
-    $response = [
+    respond($client, '404 Not Found', [
         'error' => 'Not found',
         'availableEndpoints' => [
             'GET /health',
             'POST /execute',
         ],
-    ];
-
-    $body = json_encode($response);
-    $responseHeader = "HTTP/1.1 404 Not Found\r\n";
-    $responseHeader .= "Content-Type: application/json\r\n";
-    $responseHeader .= "Content-Length: " . strlen($body) . "\r\n";
-    $responseHeader .= "\r\n";
-
-    fwrite($client, $responseHeader . $body);
-    fclose($client);
+    ]);
 }

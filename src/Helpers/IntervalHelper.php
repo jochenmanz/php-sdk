@@ -36,6 +36,34 @@ class IntervalHelper
         return str_replace($diff->format('%h') . 'h', $hours . 'h', $formatted);
     }
 
+    /**
+     * Reads an ISO-8601 duration as `JsonHelper` writes it: an optional leading `-` and up to six fractional digits
+     * on the seconds, neither of which `DateInterval`'s own constructor accepts.
+     *
+     * @throws \Exception When the text is not a duration
+     */
+    public static function fromIso8601(string $duration): DateInterval
+    {
+        $negative = str_starts_with($duration, '-');
+        $duration = $negative ? substr($duration, 1) : $duration;
+        $fraction = 0.0;
+        $match = [];
+        if (preg_match('/(\d+)\.(\d{1,6})S$/D', $duration, $match) === 1) {
+            $fraction = (int) $match[2] / (10 ** strlen($match[2]));
+            $duration = substr($duration, 0, -strlen($match[0])) . $match[1] . 'S';
+        }
+
+        // The analyzer's stubs declare `f` and `invert` read-only, so the sign and fraction go in through
+        // __unserialize(), which accepts the full property set.
+        $interval = new DateInterval($duration);
+        $values = get_object_vars($interval);
+        $values['f'] = $fraction;
+        $values['invert'] = $negative ? 1 : 0;
+        $interval->__unserialize($values);
+
+        return $interval;
+    }
+
     public static function fromDaprInterval(string $daprInterval): ?DateInterval
     {
         $daprInterval = str_replace('@every ', '', $daprInterval);

@@ -187,27 +187,7 @@ class StateHandler
     ): PromiseInterface {
         $body = [
             'operations' => array_map(
-                static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): array => [
-                    'operation' => $operation->operationType,
-                    'request' => array_merge(
-                        [
-                            'key' => $operation->key,
-                        ],
-                        $operation instanceof \Dapr\Client\UpsertTransactionRequest
-                            ? ['value' => $operation->value]
-                            : [],
-                        $operation->etag === '' ? [] : ['etag' => $operation->etag],
-                        $operation->metadata === [] ? [] : ['metadata' => $operation->metadata],
-                        $operation->consistency === null || $operation->etag === ''
-                            ? []
-                            : [
-                                'options' => [
-                                    'consistency' => $operation->consistency->consistency(),
-                                    'concurrency' => $operation->consistency->concurrency(),
-                                ],
-                            ],
-                    ),
-                ],
+                static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): array => $operation->toArray(),
                 $operations,
             ),
         ];

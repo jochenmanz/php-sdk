@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\State;
 
-use Dapr\Actors\ActorReference;
-use Dapr\Actors\Internal\Caches\KeyNotFound;
-use Dapr\Actors\Internal\Caches\MemoryCache;
 use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\UpsertTransactionRequest;
 use Dapr\exceptions\IllegalStateTransition;
@@ -27,7 +24,8 @@ abstract class TransactionalState
     private TransactionPhase $phase = TransactionPhase::New;
     private Transaction $transaction;
     private \ReflectionClass $reflectionClass;
-    private MemoryCache $cache;
+    /** @var array<string, mixed> The values of the declared properties, which the magic accessors read and write */
+    private array $values = [];
     private string $prefix = '';
 
     public function __construct(
@@ -35,7 +33,6 @@ abstract class TransactionalState
         private LoggerInterface $logger,
     ) {
         $this->reflectionClass = new \ReflectionClass($this);
-        $this->cache = new MemoryCache(new ActorReference('', ''), '');
     }
 
     /**
@@ -60,11 +57,10 @@ abstract class TransactionalState
         $this->phase = TransactionPhase::Loading;
         $this->transaction = new Transaction();
         $this->prefix = $prefix;
-        $this->cache->reset();
-        DeclaredProperties::seedDefaults($this->reflectionClass, $this->cache);
+        $this->values = DeclaredProperties::defaults($this->reflectionClass);
         try {
             $this->stateManager->loadObject($this, $prefix, $parallelism, $metadata ?? []);
-            DeclaredProperties::moveIntoCache($this, $this->reflectionClass, $this->cache);
+            $this->values = array_replace($this->values, DeclaredProperties::take($this, $this->reflectionClass));
         } catch (\Throwable $failure) {
             $this->phase = TransactionPhase::New;
             // On the first begin() the load assigns the plain properties one by one. Undo that, or the next begin()
@@ -79,11 +75,7 @@ abstract class TransactionalState
 
     public function __get(string $key): mixed
     {
-        try {
-            return $this->cache->getKey($key);
-        } catch (KeyNotFound) {
-            return null;
-        }
+        return $this->values[$key] ?? null;
     }
 
     public function __set(string $key, mixed $value): void
@@ -98,7 +90,7 @@ abstract class TransactionalState
                 "{$key} does not_exist on " . static::class . ' is not defined and thus will not be stored.',
             );
         }
-        $this->cache->setKey($key, $value);
+        $this->values[$key] = $value;
         // While loading, the store's values arrive through here. They are not changes to commit.
         if ($this->phase === TransactionPhase::Open) {
             $this->transaction->upsert($key, $value);
@@ -146,11 +138,7 @@ abstract class TransactionalState
 
     public function __isset(string $key): bool
     {
-        try {
-            return $this->cache->getKey($key) !== null;
-        } catch (KeyNotFound) {
-            return false;
-        }
+        return ($this->values[$key] ?? null) !== null;
     }
 
     public function __unset(string $key): void
@@ -162,7 +150,7 @@ abstract class TransactionalState
 
         $this->assertWritable('unset');
         $this->transaction->delete($key);
-        $this->cache->evict($key);
+        unset($this->values[$key]);
     }
 
     public function commit(?array $metadata = null): void

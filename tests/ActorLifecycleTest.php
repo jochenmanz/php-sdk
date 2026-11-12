@@ -144,16 +144,18 @@ class ActorLifecycleTest extends DaprTests
         [$runtime, $reference] = $this->runtimeWith([new Response(204)]);
         $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
 
+        $thrown = null;
         try {
             $runtime->resolveActor($reference, static function ($actor) use ($runtime): void {
                 $runtime->deactivateActor($actor);
 
                 throw new RuntimeException('turn failed after deactivation');
             });
-            self::fail('The turn failure must propagate');
-        } catch (RuntimeException) {
+        } catch (RuntimeException $caught) {
+            $thrown = $caught;
         }
 
+        self::assertNotNull($thrown, 'The turn failure must propagate');
         self::assertSame([], $this->cacheFiles($reference));
     }
 
@@ -203,6 +205,7 @@ class ActorLifecycleTest extends DaprTests
     {
         [$runtime, $reference] = $this->runtimeWith();
 
+        $thrown = null;
         try {
             $runtime->resolveActor($reference, static function ($outer) use ($runtime, $reference): void {
                 try {
@@ -212,9 +215,10 @@ class ActorLifecycleTest extends DaprTests
 
                 throw new RuntimeException('the enclosing turn failed too');
             });
-            self::fail('The enclosing turn failure must propagate');
-        } catch (RuntimeException) {
+        } catch (RuntimeException $caught) {
+            $thrown = $caught;
         }
+        self::assertSame('the enclosing turn failed too', $thrown?->getMessage());
 
         $runtime->resolveActor($reference, fn($actor) => $actor);
         $runtime->resolveActor($reference, fn($actor) => $actor);
@@ -248,13 +252,14 @@ class ActorLifecycleTest extends DaprTests
         $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
         LifecycleActor::$throwOnDeactivation = true;
 
+        $thrown = null;
         try {
             $runtime->resolveActor($reference, fn($actor) => $runtime->deactivateActor($actor));
-            self::fail('The hook failure must propagate');
-        } catch (RuntimeException $exception) {
-            self::assertSame('onDeactivation failed', $exception->getMessage());
+        } catch (RuntimeException $caught) {
+            $thrown = $caught;
         }
 
+        self::assertSame('onDeactivation failed', $thrown?->getMessage(), 'The hook failure must propagate');
         self::assertSame([], $this->cacheFiles($reference));
     }
 
@@ -265,12 +270,14 @@ class ActorLifecycleTest extends DaprTests
         $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
         LifecycleActor::$throwOnDeactivation = true;
 
+        $thrown = null;
         try {
             $runtime->deactivateActor($actor);
-            self::fail('The hook failure must propagate');
-        } catch (RuntimeException) {
+        } catch (RuntimeException $caught) {
+            $thrown = $caught;
         }
 
+        self::assertSame('onDeactivation failed', $thrown?->getMessage(), 'The hook failure must propagate');
         self::assertSame([], $this->cacheFiles($reference));
         LifecycleActor::$throwOnDeactivation = false;
         $runtime->resolveActor($reference, fn($actor) => $actor);
@@ -302,15 +309,17 @@ class ActorLifecycleTest extends DaprTests
         $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
         self::assertNotSame([], $this->cacheFiles($reference));
 
+        $thrown = null;
         try {
             $runtime->resolveActor($reference, static function ($actor) use ($runtime): void {
                 $runtime->doMethod($actor, 'put', 'rejected');
                 $runtime->deactivateActor($actor);
             });
-            self::fail('The rejected commit must fail the turn');
-        } catch (\Throwable) {
+        } catch (\Throwable $caught) {
+            $thrown = $caught;
         }
 
+        self::assertNotNull($thrown, 'The rejected commit must fail the turn');
         self::assertSame([], $this->cacheFiles($reference));
         $runtime->resolveActor($reference, fn($actor) => $actor);
         self::assertSame(2, LifecycleActor::$activations, 'the failed activation was dropped');

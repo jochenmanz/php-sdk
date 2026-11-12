@@ -20,4 +20,18 @@ class DeleteTransactionRequest extends StateTransactionRequest
         public array $metadata = [],
         public ?Consistency $consistency = null,
     ) {}
+
+    /**
+     * @return array{operation: string, request: array<string, mixed>} The operation as the transaction API takes it
+     */
+    public function toArray(): array
+    {
+        return [
+            'operation' => $this->operationType,
+            'request' => [
+                'key' => $this->key,
+                ...self::optionalFields($this->etag, $this->metadata, $this->consistency),
+            ],
+        ];
+    }
 }

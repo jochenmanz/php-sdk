@@ -36,4 +36,30 @@ abstract class StateTransactionRequest
     ): DeleteTransactionRequest {
         return new DeleteTransactionRequest(key: $key, etag: $etag, metadata: $metadata, consistency: $consistency);
     }
+
+    /**
+     * The request fields after the value that Dapr only accepts when they mean something: an etag when set, metadata
+     * when any, and the consistency options only next to an etag.
+     *
+     * @param array<array-key, mixed> $metadata
+     *
+     * @return array<string, mixed>
+     */
+    protected static function optionalFields(string $etag, array $metadata, ?Consistency $consistency): array
+    {
+        return [
+            ...($etag === '' ? [] : ['etag' => $etag]),
+            ...($metadata === [] ? [] : ['metadata' => $metadata]),
+            ...(
+                $consistency === null || $etag === ''
+                    ? []
+                    : [
+                        'options' => [
+                            'consistency' => $consistency->consistency(),
+                            'concurrency' => $consistency->concurrency(),
+                        ],
+                    ]
+            ),
+        ];
+    }
 }

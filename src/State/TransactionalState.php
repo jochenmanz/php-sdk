@@ -46,6 +46,7 @@ abstract class TransactionalState
      */
     public function begin(int $parallelism = 10, ?array $metadata = null, string $prefix = ''): void
     {
+        $firstBegin = $this->phase === TransactionPhase::New;
         match ($this->phase) {
             TransactionPhase::New => $this->assertNothingWrittenYet(),
             TransactionPhase::Open => $this->warnWhenDiscardingOperations(),
@@ -62,6 +63,11 @@ abstract class TransactionalState
             $this->values = array_replace($this->values, DeclaredProperties::take($this, $this->reflectionClass));
         } catch (\Throwable $failure) {
             $this->phase = TransactionPhase::New;
+            // On the first begin() the load assigns the plain properties one by one. Undo that, or the next begin()
+            // takes the values it already loaded for writes made before it.
+            if ($firstBegin) {
+                DeclaredProperties::restoreDefaults($this, $this->reflectionClass);
+            }
             throw $failure;
         }
         $this->phase = TransactionPhase::Open;
@@ -137,6 +143,11 @@ abstract class TransactionalState
 
     public function __unset(string $key): void
     {
+        // begin() unsets every declared property, including those a reload already unset. That is not a deletion.
+        if ($this->phase === TransactionPhase::Loading) {
+            return;
+        }
+
         $this->assertWritable('unset');
         $this->transaction->delete($key);
         unset($this->values[$key]);

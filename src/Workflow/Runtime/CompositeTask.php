@@ -18,11 +18,14 @@ abstract class CompositeTask extends Task
     private readonly array $children;
 
     /**
+     * @param TaskKind|string $type A kind, or the string of one, as for `Task`
      * @param array<array-key, mixed> $tasks Child tasks, keyed as the caller keyed them
      * @throws \InvalidArgumentException When an element is not a Task or the same Task appears twice
+     * @throws \ValueError When the string names no kind
      */
-    public function __construct(TaskKind $kind, array $tasks)
+    public function __construct(TaskKind|string $type, array $tasks)
     {
+        $kind = $type instanceof TaskKind ? $type : TaskKind::from($type);
         $type = $kind->value;
         $children = [];
         $seen = [];

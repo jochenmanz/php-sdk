@@ -102,14 +102,24 @@ class RegistryTest extends DaprTests
         $this->assertSame(['First', 'Second'], $registry->getOrchestratorNames());
     }
 
-    public function testMarkRunningPreventsRegistration()
+    public function testFreezePreventsRegistration()
+    {
+        $registry = new Registry();
+        $registry->freeze();
+
+        $this->assertTrue($registry->isFrozen());
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('frozen');
+        $registry->addNamedOrchestrator('Test', function () {});
+    }
+
+    public function testDeprecatedMarkRunningStillFreezesTheRegistry()
     {
         $registry = new Registry();
         $registry->markRunning();
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('running');
-        $registry->addNamedOrchestrator('Test', function () {});
+        $this->assertTrue($registry->isRunning());
+        $this->assertTrue($registry->isFrozen());
     }
 }
 

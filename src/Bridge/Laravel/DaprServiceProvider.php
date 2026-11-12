@@ -248,14 +248,18 @@ class DaprServiceProvider extends ServiceProvider
         $this->app->bind(
             CacheInterface::class,
             static function (Container $app): CacheInterface {
-                $cache = $app->make(self::stringConfig($app, 'dapr.actors_config.cache_class', FileCache::class));
-                if (!$cache instanceof CacheInterface) {
-                    throw new TypeError('The configured actor cache must implement CacheInterface');
-                }
+                $cacheClass = self::stringConfig($app, 'dapr.actors_config.cache_class', FileCache::class);
 
-                return $cache;
+                return self::actorCache($app->make($cacheClass));
             },
         );
+    }
+
+    private static function actorCache(mixed $cache): CacheInterface
+    {
+        return $cache instanceof CacheInterface
+            ? $cache
+            : throw new TypeError('The configured actor cache must implement CacheInterface');
     }
 
     private function registerPubSub(): void

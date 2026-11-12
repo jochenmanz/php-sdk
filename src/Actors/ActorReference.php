@@ -14,7 +14,7 @@ final readonly class ActorReference implements IActorReference, \JsonSerializabl
     ) {}
 
     #[\Override]
-    public static function get(mixed $actor): IActorReference
+    public static function get(mixed $actor): self
     {
         if (!$actor instanceof IActor) {
             throw new LogicException('Actor must implement IActor');

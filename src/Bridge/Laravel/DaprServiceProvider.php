@@ -232,7 +232,10 @@ class DaprServiceProvider extends ServiceProvider
                 drainTimeout: $reader->interval('drain_timeout'),
                 drainEnabled: self::nullableBoolConfig($app, 'dapr.actors_config.drain_enabled'),
                 reentrantConfig: $reader->reentrantConfig(),
-                remindersStoragePartitions: self::nullableIntConfig($app, 'dapr.actors_config.reminders_storage_partitions'),
+                remindersStoragePartitions: self::nullableIntConfig(
+                    $app,
+                    'dapr.actors_config.reminders_storage_partitions',
+                ),
                 cacheClass: self::stringConfig($app, 'dapr.actors_config.cache_class', FileCache::class),
             );
         });
@@ -245,14 +248,11 @@ class DaprServiceProvider extends ServiceProvider
         $this->app->singleton(ActorRuntime::class);
         $this->app->singleton(ActorProxy::class);
 
-        $this->app->bind(
-            CacheInterface::class,
-            static function (Container $app): CacheInterface {
-                $cacheClass = self::stringConfig($app, 'dapr.actors_config.cache_class', FileCache::class);
+        $this->app->bind(CacheInterface::class, static function (Container $app): CacheInterface {
+            $cacheClass = self::stringConfig($app, 'dapr.actors_config.cache_class', FileCache::class);
 
-                return self::actorCache($app->make($cacheClass));
-            },
-        );
+            return self::actorCache($app->make($cacheClass));
+        });
     }
 
     private static function actorCache(mixed $cache): CacheInterface
@@ -336,15 +336,12 @@ class DaprServiceProvider extends ServiceProvider
         $this->app->singleton(TokenAuth::class);
         $this->app->singleton(ActorToken::class);
         $this->app->singleton(Tracing::class);
-        $this->app->singleton(
-            HttpMiddlewareConfiguration::class,
-            static fn(Container $app): HttpMiddlewareConfiguration => HttpMiddlewareConfiguration::defaults(
-                $app->make(ActorToken::class),
-                $app->make(Tracing::class),
-                $app->make(TokenAuth::class),
-                $app->make(ApplicationJson::class),
-            ),
-        );
+        $this->app->singleton(HttpMiddlewareConfiguration::class, static fn(Container $app): HttpMiddlewareConfiguration => HttpMiddlewareConfiguration::defaults(
+            $app->make(ActorToken::class),
+            $app->make(Tracing::class),
+            $app->make(TokenAuth::class),
+            $app->make(ApplicationJson::class),
+        ));
     }
 
     private function registerMisc(): void

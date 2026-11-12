@@ -36,8 +36,10 @@ final class Psr11ObjectFactory extends ConstructorObjectFactory
 
     private static function asObject(mixed $service, string $type): object
     {
-        return is_object($service) ? $service : throw new ObjectCreationFailed(
-            "Service '{$type}' from the container is " . get_debug_type($service) . ', not an object',
-        );
+        return is_object($service)
+            ? $service
+            : throw new ObjectCreationFailed(
+                "Service '{$type}' from the container is " . get_debug_type($service) . ', not an object',
+            );
     }
 }

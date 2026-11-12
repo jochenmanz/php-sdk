@@ -26,6 +26,18 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
    `HistoryEventArrays` the legacy array format), its per-call `ReplayState` and the gRPC `TaskHubGrpcWorker`;
    `Proto/` is generated.
 
+### Explicit lifecycles
+
+State that changes over an object's life is an enum or a small set of readonly variants, not a bool or a nullable
+field: `TransactionPhase` (`TransactionalState`), `ActorStatePhase`, `ActivationPhase` with `ActorActivation`
+(`ActorRuntime`), `WorkerPhase` and `ReconnectBackoff` (`TaskHubGrpcWorker`), `OrchestrationPhase` (`ReplayState`),
+`TaskOutcome` and `TaskKind` (`Task`), `AttemptInFlight`/`RetryTimerInFlight` (`RetryingTask`), `ObjectEtags`
+(`StateManager`) and `LockKeyPhase` (`DaprLockStore`). The object that holds the state guards its transitions and throws
+`Dapr\exceptions\IllegalStateTransition` for misuse by the caller; input from the sidecar (history events, callbacks) is
+tolerated, never rejected. The decisions that need outside facts stay in the orchestrating class, so
+`OrchestrationExecutor` still allocates every sequence ID: do not move an allocation or change the order in which
+transitions apply, replays depend on it.
+
 ### Dependency Injection
 
 The core needs no container. `DaprAppBuilder` wires the handler directly, and actors, their states and the state cache are built through `Dapr\Actors\ObjectFactory` (default `ConstructorObjectFactory`; handler classes registered by string go through `HandlerResolver`). Containers plug in through adapters: `Dapr\Bridge\PhpDi\PhpDiObjectFactory`, `Dapr\Bridge\Psr11\Psr11ObjectFactory` (Symfony) and `Dapr\Bridge\Laravel\LaravelObjectFactory`.

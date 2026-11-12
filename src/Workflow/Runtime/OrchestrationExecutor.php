@@ -228,7 +228,7 @@ class OrchestrationExecutor
             return $order > $cursor ? ['order' => $order, 'apply' => static function (): void {}] : null;
         }
 
-        if ($leaf->type === 'event') {
+        if ($leaf instanceof EventWaitTask) {
             return $this->eventTransition($leaf, $waitingForEvent);
         }
 
@@ -326,7 +326,7 @@ class OrchestrationExecutor
         }
 
         $timerTaskId = $this->state->nextTaskId++;
-        if (!$this->isRecorded($timerTaskId, 'timer')) {
+        if (!$this->isRecorded($timerTaskId, TaskKind::Timer)) {
             $this->state->pendingActions[$timerTaskId] = $this->retryTimer($chain, $fireAt);
         }
         $chain->waitForTimer($timerTaskId);
@@ -340,7 +340,7 @@ class OrchestrationExecutor
     {
         $name = $chain->name . '-retry';
 
-        return $chain->type === 'childWorkflow'
+        return $chain->kind === TaskKind::ChildWorkflow
             ? new CreateChildWorkflowRetryTimer(
                 $name,
                 $fireAt,
@@ -386,18 +386,25 @@ class OrchestrationExecutor
     private function scheduleRetryAttempt(RetryingTask $chain): void
     {
         $taskId = $this->state->nextTaskId++;
-        if (!$this->isRecorded($taskId, $chain->type, $chain->name)) {
-            $this->state->pendingActions[$taskId] = $chain->type === 'childWorkflow'
-                ? new CreateChildWorkflow(
-                    $this->childInstanceId($taskId, $chain->instanceId),
-                    $chain->name,
-                    $chain->input,
-                    $chain->version,
-                    retryParentInstanceId: $this->childInstanceId($chain->taskId, $chain->instanceId),
-                )
-                : new ScheduleTask($chain->name, $chain->input, $this->taskExecutionId($chain->taskId));
+        if (!$this->isRecorded($taskId, $chain->kind, $chain->name)) {
+            $this->state->pendingActions[$taskId] = $this->retryAttempt($chain, $taskId);
         }
         $chain->startNextAttempt($taskId);
+    }
+
+    private function retryAttempt(RetryingTask $chain, int $taskId): OrchestrationAction
+    {
+        if ($chain->kind === TaskKind::Activity) {
+            return new ScheduleTask($chain->name, $chain->input, $this->taskExecutionId($chain->taskId));
+        }
+
+        return new CreateChildWorkflow(
+            $this->childInstanceId($taskId, $chain->instanceId),
+            $chain->name,
+            $chain->input,
+            $chain->version,
+            retryParentInstanceId: $this->childInstanceId($chain->taskId, $chain->instanceId),
+        );
     }
 
     private static function microseconds(\DateTimeImmutable $time): int
@@ -430,7 +437,7 @@ class OrchestrationExecutor
      * @param array<string, true> $waitingForEvent
      * @return ?array{order: int, apply: \Closure(): void}
      */
-    private function eventTransition(Task $wait, array &$waitingForEvent): ?array
+    private function eventTransition(EventWaitTask $wait, array &$waitingForEvent): ?array
     {
         $next = null;
 
@@ -448,7 +455,9 @@ class OrchestrationExecutor
             ];
         }
 
-        $timeout = $wait->taskId >= 0 ? $this->state->completedTaskResults[$wait->taskId] ?? null : null;
+        $timeout = $wait->timeoutTaskId !== null
+            ? $this->state->completedTaskResults[$wait->timeoutTaskId] ?? null
+            : null;
         if ($timeout !== null && ($next === null || $timeout['at']->order < $next['order'])) {
             $exception = new ExternalEventTimeoutException($wait->name);
             $next = [
@@ -488,7 +497,7 @@ class OrchestrationExecutor
      *
      * @throws NonDeterministicWorkflowException
      */
-    private function isRecorded(int $taskId, string $kind, ?string $name = null): bool
+    private function isRecorded(int $taskId, TaskKind $kind, ?string $name = null): bool
     {
         $recorded = $this->state->scheduled[$taskId] ?? null;
         if ($recorded === null) {
@@ -497,7 +506,13 @@ class OrchestrationExecutor
 
         $nameChanged = $recorded['name'] !== null && $name !== null && $recorded['name'] !== $name;
         if ($recorded['kind'] !== $kind || $nameChanged) {
-            throw new NonDeterministicWorkflowException($taskId, $recorded['kind'], $recorded['name'], $kind, $name);
+            throw new NonDeterministicWorkflowException(
+                $taskId,
+                $recorded['kind']->value,
+                $recorded['name'],
+                $kind->value,
+                $name,
+            );
         }
 
         return true;
@@ -512,15 +527,15 @@ class OrchestrationExecutor
     {
         $taskId = $this->state->nextTaskId++;
 
-        if (!$this->isRecorded($taskId, 'activity', $name)) {
+        if (!$this->isRecorded($taskId, TaskKind::Activity, $name)) {
             $this->state->pendingActions[$taskId] = new ScheduleTask($name, $input, $this->taskExecutionId($taskId));
         }
 
         if ($retryPolicy === null) {
-            return new Task(taskId: $taskId, type: 'activity', name: $name);
+            return new Task(taskId: $taskId, type: TaskKind::Activity, name: $name);
         }
 
-        return new RetryingTask($taskId, 'activity', $name, $input, $retryPolicy, $this->getCurrentDateTime());
+        return new RetryingTask($taskId, TaskKind::Activity, $name, $input, $retryPolicy, $this->getCurrentDateTime());
     }
 
     /**
@@ -574,7 +589,7 @@ class OrchestrationExecutor
     ): Task {
         $taskId = $this->state->nextTaskId++;
 
-        if (!$this->isRecorded($taskId, 'childWorkflow', $name)) {
+        if (!$this->isRecorded($taskId, TaskKind::ChildWorkflow, $name)) {
             $this->state->pendingActions[$taskId] = new CreateChildWorkflow(
                 $this->childInstanceId($taskId, $instanceId),
                 $name,
@@ -584,12 +599,12 @@ class OrchestrationExecutor
         }
 
         if ($retryPolicy === null) {
-            return new Task(taskId: $taskId, type: 'childWorkflow', name: $name);
+            return new Task(taskId: $taskId, type: TaskKind::ChildWorkflow, name: $name);
         }
 
         return new RetryingTask(
             $taskId,
-            'childWorkflow',
+            TaskKind::ChildWorkflow,
             $name,
             $input,
             $retryPolicy,
@@ -629,40 +644,42 @@ class OrchestrationExecutor
     {
         $taskId = $this->state->nextTaskId++;
 
-        if (!$this->isRecorded($taskId, 'timer')) {
+        if (!$this->isRecorded($taskId, TaskKind::Timer)) {
             $this->state->pendingActions[$taskId] = new CreateTimer($this->getCurrentDateTime()->modify(
                 "+{$seconds} seconds",
             ));
         }
 
-        return new Task(taskId: $taskId, type: 'timer', name: 'timer');
+        return new Task(taskId: $taskId, type: TaskKind::Timer, name: 'timer');
     }
 
     /**
      * Wait for an external event, optionally scheduling a timer to bound the wait.
+     *
+     * @return EventWaitTask Declared as `Task` so that a subclass overriding this method with `: Task` still loads
      */
     public function waitForEvent(string $eventName, ?int $timeoutSeconds = null): Task
     {
         if ($timeoutSeconds === null) {
-            return new Task(taskId: -1, type: 'event', name: $eventName);
+            return new EventWaitTask($eventName, timeoutTaskId: null);
         }
         if ($timeoutSeconds < 0) {
             throw new \InvalidArgumentException('Event timeout must be a non-negative number of seconds.');
         }
 
         if ($this->hasEarlyEvent($eventName)) {
-            return $this->state->earlyEventWaits[] = new Task(taskId: -1, type: 'event', name: $eventName);
+            return $this->state->earlyEventWaits[] = new EventWaitTask($eventName, timeoutTaskId: null);
         }
 
         $taskId = $this->state->nextTaskId++;
-        if (!$this->isRecorded($taskId, 'timer')) {
+        if (!$this->isRecorded($taskId, TaskKind::Timer)) {
             $this->state->pendingActions[$taskId] = new CreateEventTimeout(
                 $this->getCurrentDateTime()->modify("+{$timeoutSeconds} seconds"),
                 $eventName,
             );
         }
 
-        return new Task(taskId: $taskId, type: 'event', name: $eventName);
+        return new EventWaitTask($eventName, timeoutTaskId: $taskId);
     }
 
     /**

@@ -67,7 +67,13 @@ class DaprCacheDecodeTest extends TestCase
 
     public function testSignedEntryWithAnIncompleteClassInsideAnArrayIsAMiss(): void
     {
-        $serialized = 'a:1:{i:0;O:14:"MissingCacheXyz":0:{}}';
+        $class = 'MissingCacheXyz';
+        $serialized = sprintf('a:1:{i:0;O:%d:"%s":0:{}}', strlen($class), $class);
+        self::assertInstanceOf(
+            __PHP_Incomplete_Class::class,
+            unserialize($serialized)[0],
+            'the fixture must be well-formed, so only the incomplete class can make it a miss',
+        );
         $this->state->method('getState')->willReturn(self::signedEnvelope($serialized));
 
         self::assertFalse(

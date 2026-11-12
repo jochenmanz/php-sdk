@@ -71,7 +71,7 @@ final class AppCallbacks
      */
     public function job(string $name, JobHandler|Closure|string $handler): static
     {
-        $this->jobs[] = new JobRegistration($name,new LazyHandler($handler));
+        $this->jobs[] = new JobRegistration($name, new LazyHandler($handler));
 
         return $this;
     }
@@ -81,7 +81,7 @@ final class AppCallbacks
      */
     public function anyJob(JobHandler|Closure|string $handler): static
     {
-        $this->jobs[] = new JobRegistration(null,new LazyHandler($handler));
+        $this->jobs[] = new JobRegistration(null, new LazyHandler($handler));
 
         return $this;
     }

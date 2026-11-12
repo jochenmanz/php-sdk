@@ -43,7 +43,7 @@ final class ConfigValue
     public static function optionalInt(array $entry, string $key, string $path): ?int
     {
         return ($entry[$key] ?? null) === null || is_int($entry[$key])
-            ? ($entry[$key] ?? null)
+            ? $entry[$key] ?? null
             : throw new InvalidArgumentException("{$path}.{$key} must be an integer");
     }
 

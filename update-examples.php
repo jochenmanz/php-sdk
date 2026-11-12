@@ -1,7 +1,7 @@
 <?php
 
 // Points the examples at the SDK in this checkout instead of the published package.
-// Each example gets a copy of the SDK in `.sdk` (a Docker build context cannot reach ../..),
+// Each example gets a copy of the SDK in `.sdk`, so its mounted source and dependencies are self-contained,
 // registered as a path repository, and its composer.lock is refreshed from it.
 
 $examples = [

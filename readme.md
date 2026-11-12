@@ -218,8 +218,12 @@ including the `Subscription` positional constructor, stays source-compatible.
     transaction. It used to record a delete for every loaded key, so an empty `commit()` after a second `begin()` wiped
     the data. Operations still pending at that second `begin()` are discarded with a warning. `begin()` throws
     `Dapr\exceptions\TransactionNotBegun` when a property was assigned before the first `begin()`: such a write is plain
-    memory and was never persisted. `StateAlreadyCommitted` extends the new `Dapr\exceptions\IllegalStateTransition`
-    (a `LogicException`, so it is still an `Exception`).
+    memory and was never persisted. This includes a value a subclass constructor assigns, such as
+    `$this->complex = new Obj()`: declare a default on the property instead (a value that needs `new` cannot be one),
+    or assign it after `begin()`. A `begin()` whose load failed halfway leaves the properties as they were, so it can
+    be retried. A property without a declared default that the store does not hold stays unset after `begin()`, and
+    writing it is recorded like any other write; `begin()` used to fail with a PHP `Error` for it. `StateAlreadyCommitted` extends the new `Dapr\exceptions\IllegalStateTransition` (a `LogicException`,
+    so it is still an `Exception`).
   - `DaprLockStore::exists()` returns whether the Key holds the lock (and has not expired) instead of throwing.
     Releasing through Symfony's `Lock` unlocked and then threw `LockAcquiringException` before; so did its destructor.
   - `TaskHubGrpcWorker` gives up after five connection failures in a row, but a connection that stayed up for 60 seconds
@@ -235,16 +239,20 @@ including the `Subscription` positional constructor, stays source-compatible.
     flushed the in-memory cache over the directory `deactivateActor()` had just deleted, so the next activation could
     read state another host had since changed. The cache is now cleared after the turn committed. `onDeactivation()`
     runs before the clearing instead of after it, and its writes are still committed. A turn that fails after
-    requesting the deactivation still clears the cache. Turns on one activation can nest (a reentrant call); only the
-    outermost commits.
+    requesting the deactivation still clears the cache, and so does an `onDeactivation()` that throws. Turns on one
+    activation can nest (a reentrant call); only the outermost commits. A nested turn that fails rolls back the whole
+    activation, including what the enclosing turn wrote before it. An enclosing turn that catches the failure and
+    carries on commits only what it writes afterwards, with the same instance: the activation is dropped when that
+    enclosing turn ends, so no second instance appears meanwhile.
   - A `Task` keeps the first outcome it was resolved with. `complete()` and `fail()` on a resolved task throw
     `IllegalStateTransition`; a failed task used to accept a later `complete()` and silently lose the value. A
     `RetryingTask` also refuses moves it cannot make: a timer while it is resolved, a resolution while its retry timer
     runs. The executor never made these moves, so only code that drives the handles by hand is affected.
   - A task's kind is `Dapr\Workflow\Runtime\TaskKind` (`$task->kind`); `$task->type` stays the same string, so code
-    that reads it is unaffected. `new Task()` takes either, and a string that names no kind throws `\ValueError`.
-    `waitForExternalEvent()` returns an `EventWaitTask`, a `Task`, whose `timeoutTaskId` is null for a wait without a
-    timeout. A `RetryingTask` of any kind but an activity or child workflow throws `\InvalidArgumentException`.
+    that reads it is unaffected. `new Task()` and `CompositeTask::__construct()` take either, and a string that names no
+    kind throws `\ValueError`.
+    `waitForExternalEvent()` still declares `Task` but returns an `EventWaitTask`, whose `timeoutTaskId` is null for a
+    wait without a timeout. A `RetryingTask` of any kind but an activity or child workflow throws `\InvalidArgumentException`.
   - An orchestration is `Active`, `Suspended` or `Terminated` (`ReplayState::$phase`), never two of those. A termination
     that arrives while suspended used to leave both flags set. Termination ends the orchestration: a later suspend or
     resume is ignored and events buffered during the suspension are dropped. `execute()` returns the same actions for
@@ -256,7 +264,9 @@ including the `Subscription` positional constructor, stays source-compatible.
   - `ActorState::init()` throws `IllegalStateTransition` when a property was assigned before it (that write is plain
     memory and `init()` used to discard it silently) or when the state is already initialized (a second `init()` recorded
     a delete for every key). Reading or writing an undeclared key, or saving, before `init()` throws the same
-    exception instead of a PHP `Error`.
+    exception instead of a PHP `Error`. The runtime calls `init()` while it activates an actor, so a state class that
+    assigns a property in its constructor (declare a default on the property instead) makes every call to that actor
+    type answer `404 ERR_ACTOR_NOT_FOUND` ("Actor could not be located"); the cause is in the critical log line.
 
 # Creating a Dapr Client
 
@@ -1075,6 +1085,31 @@ Simply run `composer test` to run the unit tests. You can lint using `composer l
 `composer test:coverage` writes `coverage.xml` and needs Xdebug or PCOV.
 
 ## Integration tests
+
+CI runs PHP 8.5 and the gRPC extension on the GitHub runner, with prebuilt Dapr and Redis containers.
+It does not build or upload Docker images. On Linux, the same setup can be run with Docker Compose,
+PHP 8.5 (including `grpc`, `mbstring`, `curl`, `zip` and `pcntl`) and Composer installed:
+
+```bash
+composer install
+bash .github/scripts/integration.sh
+```
+
+The script uses local ports 6379, 9502, 3500, 50001, 50006 and 50007, and cleans up its containers
+and PHP workers when it exits. The full suite fails if any test is skipped.
+
+The actor and secrets example jobs use the prebuilt `serversideup/php:8.5-frankenphp` image, pinned
+to a tested digest. Prepare their dependencies with `php update-examples.php`, then start either
+example without building an image:
+
+```bash
+cd examples/actor # or examples/secrets
+docker compose -f docker-compose.yml -f ../docker-compose.common.yml up -d --no-build
+php test.php
+docker compose -f docker-compose.yml -f ../docker-compose.common.yml down -v
+```
+
+The devcontainer remains available for a fully containerized development environment:
 
 You need [`docker-compose`](https://docs.docker.com/compose/gettingstarted/) and [`jq`](https://stedolan.github.io/jq/)
 

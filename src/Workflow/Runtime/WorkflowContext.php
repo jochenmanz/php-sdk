@@ -187,7 +187,7 @@ class WorkflowContext
      * @throws ExternalEventTimeoutException When the timeout expires before the event is raised.
      * @throws \InvalidArgumentException When the timeout is negative.
      */
-    public function waitForExternalEvent(string $eventName, ?int $timeoutSeconds = null): EventWaitTask
+    public function waitForExternalEvent(string $eventName, ?int $timeoutSeconds = null): Task
     {
         return $this->executor->waitForEvent($eventName, $timeoutSeconds);
     }

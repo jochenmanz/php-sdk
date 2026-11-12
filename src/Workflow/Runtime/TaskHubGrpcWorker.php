@@ -66,17 +66,20 @@ class TaskHubGrpcWorker
             throw IllegalStateTransition::of($this, $this->phase, 'start');
         }
 
-        $this->logger->info('Starting workflow worker', [
-            'host' => $this->daprHost,
-            'port' => $this->daprPort,
-        ]);
-
-        // Running comes first, so a stop that arrives while connecting is honored once the loop is reached.
+        // Running comes first, before anything user code can interrupt (the logger, a connection), so a stop that
+        // arrives from then on is honored instead of being overwritten.
         $this->phase = WorkerPhase::Running;
         try {
-            $this->initializeClient();
-            $registry->freeze();
-            $this->serve($registry);
+            $this->logger->info('Starting workflow worker', [
+                'host' => $this->daprHost,
+                'port' => $this->daprPort,
+            ]);
+
+            if (!$this->isStopRequested()) {
+                $this->initializeClient();
+                $registry->freeze();
+                $this->serve($registry);
+            }
         } finally {
             $this->releaseClient();
             $this->phase = WorkerPhase::Idle;

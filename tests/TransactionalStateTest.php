@@ -296,6 +296,25 @@ class TransactionalStateTest extends DaprTests
         self::assertCount(0, $stack->history, 'nothing is loaded for a rejected begin()');
     }
 
+    public function testUnsetKeyReadsAsMissingAndANullDefaultIsNotSet(): void
+    {
+        $this->setupInitialLoad([$this->bulkLoad(['with_initial' => 'stored'])]);
+        $state = $this->resolve(TestState::class);
+        $state->begin();
+
+        self::assertTrue(isset($state->with_initial));
+        self::assertFalse(isset($state->without_initial), 'a declared null default is not set');
+
+        $state->without_initial = 'written';
+        self::assertTrue(isset($state->without_initial));
+
+        unset($state->with_initial, $state->without_initial);
+
+        self::assertFalse(isset($state->with_initial));
+        self::assertFalse(isset($state->without_initial));
+        self::assertNull($state->without_initial);
+    }
+
     /** @param array<string, string> $stored */
     private function bulkLoad(array $stored): Response
     {

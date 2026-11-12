@@ -325,10 +325,10 @@ class OrchestrationExecutor
             return;
         }
 
-        $timerTaskId = $this->state->nextTaskId++;
-        if (!$this->isRecorded($timerTaskId, TaskKind::Timer)) {
-            $this->state->pendingActions[$timerTaskId] = $this->retryTimer($chain, $fireAt);
-        }
+        $timerTaskId = $this->allocate(TaskKind::Timer, null, fn(): OrchestrationAction => $this->retryTimer(
+            $chain,
+            $fireAt,
+        ));
         $chain->waitForTimer($timerTaskId);
     }
 
@@ -385,11 +385,11 @@ class OrchestrationExecutor
      */
     private function scheduleRetryAttempt(RetryingTask $chain): void
     {
-        $taskId = $this->state->nextTaskId++;
-        if (!$this->isRecorded($taskId, $chain->kind, $chain->name)) {
-            $this->state->pendingActions[$taskId] = $this->retryAttempt($chain, $taskId);
-        }
-        $chain->startNextAttempt($taskId);
+        $chain->startNextAttempt($this->allocate(
+            $chain->kind,
+            $chain->name,
+            fn(int $attemptTaskId): OrchestrationAction => $this->retryAttempt($chain, $attemptTaskId),
+        ));
     }
 
     private function retryAttempt(RetryingTask $chain, int $taskId): OrchestrationAction
@@ -519,17 +519,39 @@ class OrchestrationExecutor
     }
 
     /**
+     * Takes the next sequence ID for a task of this kind and name, and queues its action unless history already holds
+     * the ID. Every task the orchestrator awaits gets its ID here, in the order the code reaches it: replays rely on
+     * that order.
+     *
+     * The action is built lazily, because only an ID history has not recorded needs one: what it derives (a child
+     * instance ID, a task execution ID) must not be computed for a call that history already holds.
+     *
+     * @param \Closure(int): OrchestrationAction $action Receives the allocated ID
+     *
+     * @throws NonDeterministicWorkflowException When history holds another kind of task at the ID
+     */
+    private function allocate(TaskKind $kind, ?string $name, \Closure $action): int
+    {
+        $taskId = $this->state->nextTaskId++;
+        if (!$this->isRecorded($taskId, $kind, $name)) {
+            $this->state->pendingActions[$taskId] = $action($taskId);
+        }
+
+        return $taskId;
+    }
+
+    /**
      * Schedule a task (activity call). With a retry policy the returned task runs the whole retry
      * chain: only the first attempt is scheduled here, and the executor adds the retry timers and
      * later attempts as it reaches the failures in history.
      */
     public function scheduleTask(string $name, mixed $input, ?RetryPolicy $retryPolicy = null): Task
     {
-        $taskId = $this->state->nextTaskId++;
-
-        if (!$this->isRecorded($taskId, TaskKind::Activity, $name)) {
-            $this->state->pendingActions[$taskId] = new ScheduleTask($name, $input, $this->taskExecutionId($taskId));
-        }
+        $taskId = $this->allocate(
+            TaskKind::Activity,
+            $name,
+            fn(int $id): OrchestrationAction => new ScheduleTask($name, $input, $this->taskExecutionId($id)),
+        );
 
         if ($retryPolicy === null) {
             return new Task(taskId: $taskId, type: TaskKind::Activity, name: $name);
@@ -587,16 +609,16 @@ class OrchestrationExecutor
         ?string $version = null,
         ?RetryPolicy $retryPolicy = null,
     ): Task {
-        $taskId = $this->state->nextTaskId++;
-
-        if (!$this->isRecorded($taskId, TaskKind::ChildWorkflow, $name)) {
-            $this->state->pendingActions[$taskId] = new CreateChildWorkflow(
-                $this->childInstanceId($taskId, $instanceId),
+        $taskId = $this->allocate(
+            TaskKind::ChildWorkflow,
+            $name,
+            fn(int $id): OrchestrationAction => new CreateChildWorkflow(
+                $this->childInstanceId($id, $instanceId),
                 $name,
                 $input,
                 $version,
-            );
-        }
+            ),
+        );
 
         if ($retryPolicy === null) {
             return new Task(taskId: $taskId, type: TaskKind::ChildWorkflow, name: $name);
@@ -642,13 +664,11 @@ class OrchestrationExecutor
      */
     public function createTimer(int $seconds): Task
     {
-        $taskId = $this->state->nextTaskId++;
-
-        if (!$this->isRecorded($taskId, TaskKind::Timer)) {
-            $this->state->pendingActions[$taskId] = new CreateTimer($this->getCurrentDateTime()->modify(
-                "+{$seconds} seconds",
-            ));
-        }
+        $taskId = $this->allocate(
+            TaskKind::Timer,
+            null,
+            fn(): OrchestrationAction => new CreateTimer($this->getCurrentDateTime()->modify("+{$seconds} seconds")),
+        );
 
         return new Task(taskId: $taskId, type: TaskKind::Timer, name: 'timer');
     }
@@ -669,13 +689,14 @@ class OrchestrationExecutor
             return $this->state->earlyEventWaits[] = new EventWaitTask($eventName, timeoutTaskId: null);
         }
 
-        $taskId = $this->state->nextTaskId++;
-        if (!$this->isRecorded($taskId, TaskKind::Timer)) {
-            $this->state->pendingActions[$taskId] = new CreateEventTimeout(
+        $taskId = $this->allocate(
+            TaskKind::Timer,
+            null,
+            fn(): OrchestrationAction => new CreateEventTimeout(
                 $this->getCurrentDateTime()->modify("+{$timeoutSeconds} seconds"),
                 $eventName,
-            );
-        }
+            ),
+        );
 
         return new EventWaitTask($eventName, timeoutTaskId: $taskId);
     }

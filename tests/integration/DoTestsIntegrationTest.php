@@ -5,7 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/IntegrationTestCase.php';
 
 /**
- * `make integration-tests-all` runs /do_tests alone, so every check must be reachable from it.
+ * /do_tests runs every check in one request, so every check must be reachable from it.
  */
 class DoTestsIntegrationTest extends IntegrationTestCase
 {

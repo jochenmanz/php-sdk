@@ -56,7 +56,6 @@ class Transaction
      */
     public function getTransaction(): array
     {
-        // @infection-ignore-all — array operations verified via HTTP body assertions
         $transaction = array_values($this->transaction);
         usort($transaction, static fn(array $a, array $b): int => $a['order'] <=> $b['order']);
 

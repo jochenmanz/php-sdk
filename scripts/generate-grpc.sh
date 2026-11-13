@@ -23,9 +23,9 @@ set -euo pipefail
 # proto/dapr/*.proto at the new commit and re-run this script.
 DAPR_PROTO_COMMIT="09606654b1f06009d12cfad1515ed874bd4a27af"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROTO_SRC="${SCRIPT_DIR}/proto/dapr"
-TARGET="${SCRIPT_DIR}/src/Workflow/Proto"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROTO_SRC="${ROOT_DIR}/proto/dapr"
+TARGET="${ROOT_DIR}/src/Workflow/Proto"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR}"' EXIT
 

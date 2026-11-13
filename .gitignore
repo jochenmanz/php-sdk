@@ -4,9 +4,7 @@
 coverage.xml
 /examples/*/.sdk/
 
-/infection*.log
 /var/
-/tmp/
 
 # Local agent tooling
 /.mcp.json

@@ -38,7 +38,7 @@ This example demonstrates how to run Dapr workflow orchestrators and activities 
 
 ```bash
 # Build and start the worker
-docker-compose up --build
+docker compose up --build
 
 # The worker will start listening for workflow requests
 ```
@@ -354,4 +354,4 @@ FrankenPHP worker mode provides:
 
 - [Dapr Workflow Documentation](https://docs.dapr.io/developing-applications/building-blocks/workflow/)
 - [FrankenPHP Documentation](https://frankenphp.dev/)
-- [Dapr PHP SDK](https://github.com/dapr/php-sdk)
+- [Dapr PHP SDK](https://github.com/jochenmanz/dapr-php-sdk)

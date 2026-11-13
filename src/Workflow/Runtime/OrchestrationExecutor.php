@@ -756,10 +756,10 @@ class OrchestrationExecutor
     }
 
     /**
-     * Version 1 preserves task-position IDs for existing histories.
-     * Version 2 uses a distinct call ordinal; pin the version in workflow input.
+     * Version 2 (the default) uses a distinct call ordinal. Version 1 uses the next task position,
+     * which repeats until a task is scheduled.
      */
-    public function getRandomId(string $purpose = '', int $version = 1): string
+    public function getRandomId(string $purpose = '', int $version = 2): string
     {
         $position = match ($version) {
             1 => $this->state->nextTaskId,

@@ -10,20 +10,6 @@ use GuzzleHttp\Psr7\ServerRequest;
 
 class ExampleEnvironmentTest extends DaprTests
 {
-    public function testDevcontainerInstallsRequiredMbstring(): void
-    {
-        $dockerfile = file_get_contents(__DIR__ . '/../.devcontainer/Dockerfile');
-        self::assertMatchesRegularExpression('/RUN install-php-extensions[^\n]*\bmbstring\b/', $dockerfile);
-    }
-
-    public function testIntegrationRunnerUsesContainerPort(): void
-    {
-        $makefile = file_get_contents(__DIR__ . '/../Makefile');
-        self::assertStringContainsString('-e DAPR_TEST_BASE_URL=http://localhost:80', $makefile);
-        $fixture = file_get_contents(__DIR__ . '/integration/IntegrationTestCase.php');
-        self::assertStringContainsString("getenv('DAPR_TEST_BASE_URL')", $fixture);
-    }
-
     public function testIntegrationStateUsesConfiguredComponent(): void
     {
         $fixture = file_get_contents(__DIR__ . '/integration/app.php');

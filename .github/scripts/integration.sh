@@ -6,7 +6,7 @@ php --ri grpc
 test_dir=$(mktemp -d)
 export DAPR_TEST_COMPONENTS="$test_dir/components"
 mkdir "$DAPR_TEST_COMPONENTS"
-for component in .devcontainer/components/*.yaml; do
+for component in tests/integration/components/*.yaml; do
     sed 's/redis:6379/127.0.0.1:6379/g' "$component" > "$DAPR_TEST_COMPONENTS/$(basename "$component")"
 done
 

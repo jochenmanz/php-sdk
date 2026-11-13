@@ -1,9 +1,9 @@
 ---
 name: Question 
-about: Ask a question about Dapr 
+about: Ask a question about the Dapr PHP SDK
 title: ''
 labels: kind/question 
-assignees: 'withinboredom'
+assignees: ''
 ---
 
 ## Ask your question here

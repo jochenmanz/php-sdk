@@ -49,7 +49,7 @@ unset($sdkComposer['require-dev'], $sdkComposer['scripts'], $sdkComposer['autolo
 foreach ($examples as $example) {
     $dir = "$root/examples/$example";
     $composer = json_decode(file_get_contents("$dir/composer.json"), true, flags: JSON_THROW_ON_ERROR);
-    if (!isset($composer['require']['dapr/php-sdk'])) {
+    if (!isset($composer['require']['jochenmanz/dapr-php-sdk'])) {
         continue;
     }
 
@@ -61,7 +61,7 @@ foreach ($examples as $example) {
     );
 
     $composer['repositories'] = [['type' => 'path', 'url' => '.sdk', 'options' => ['symlink' => false]]];
-    $composer['require']['dapr/php-sdk'] = '*@dev';
+    $composer['require']['jochenmanz/dapr-php-sdk'] = '*@dev';
     file_put_contents(
         "$dir/composer.json",
         json_encode($composer, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n",

@@ -1,1 +1,0 @@
-Actor constructor parameters must use distinct ActorState subclasses. Two instances of the same state class share a persistence namespace and a class-named filesystem cache; independently flushing those instances can overwrite cached keys. ActorConfig rejects duplicate state types before activation. Use one injected instance for keys in the same state namespace.

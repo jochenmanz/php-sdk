@@ -30,7 +30,7 @@ This example demonstrates how to use the Dapr PHP SDK to manage workflows using 
 
 1. Start the services:
    ```bash
-   docker-compose up
+   docker compose up
    ```
 
 ## API Reference

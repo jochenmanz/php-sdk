@@ -17,6 +17,11 @@ use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
 use DI\ContainerBuilder;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 
 class DaprClientTest extends TestCase
@@ -102,5 +107,32 @@ class DaprClientTest extends TestCase
         $this->assertInstanceOf(JobsHandler::class, $client->jobs);
         $this->assertInstanceOf(CryptoHandler::class, $client->crypto);
         $this->assertInstanceOf(ConversationHandler::class, $client->conversation);
+    }
+
+    public function testCreateBuildsEveryBuildingBlockOnOneHttpClient(): void
+    {
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(200, [], '"value"'),
+            new Response(204),
+        ]));
+        $stack->push(Middleware::history($history));
+        $context = new \Dapr\Client\ReentrancyTokenContext();
+
+        $client = DaprClient::create(new Client(['handler' => $stack]), reentrancyTokenContext: $context);
+
+        $this->assertSame('value', $client->state->getState('store', 'key'));
+        $client->pubsub->publishEvent('pubsub', 'topic', ['a' => 1]);
+        $this->assertSame('/v1.0/state/store/key', $history[0]['request']->getUri()->getPath());
+        $this->assertSame('/v1.0/publish/pubsub/topic', $history[1]['request']->getUri()->getPath());
+        $this->assertSame($context, $client->actor->getReentrancyTokenContext());
+        $this->assertNotNull($client->jobs);
+        $this->assertNotNull($client->crypto);
+        $this->assertNotNull($client->conversation);
+    }
+
+    public function testCreateGivesTheActorHandlerAReentrancyContextByDefault(): void
+    {
+        $this->assertNotNull(DaprClient::create(new Client())->actor->getReentrancyTokenContext());
     }
 }

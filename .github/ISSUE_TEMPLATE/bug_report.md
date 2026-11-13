@@ -1,9 +1,9 @@
 ---
 name: Bug report
-about: Report a bug in Dapr 
+about: Report a bug in the Dapr PHP SDK
 title: ''
-labels: 
-kind/bug assignees: 'withinboredom'
+labels: kind/bug
+assignees: ''
 ---
 
 ## Expected Behavior

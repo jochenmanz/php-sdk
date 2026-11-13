@@ -21,7 +21,7 @@ class DaprHttpClient
             'base_uri' => 'http://localhost:' . ($httpPort === null || $httpPort === '' ? '3500' : $httpPort),
             'allow_redirects' => false,
             'headers' => [
-                'User-Agent' => 'DaprPHPSDK/v1.2',
+                'User-Agent' => 'DaprPHPSDK/v2.0',
                 'Accept' => 'application/json',
                 'Content-Type' => 'application/json',
             ],

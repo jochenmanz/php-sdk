@@ -41,7 +41,7 @@ function deleteTree(string $dir): void
     rmdir($dir);
 }
 
-$root = __DIR__;
+$root = dirname(__DIR__);
 $sdkComposer = json_decode(file_get_contents("$root/composer.json"), true, flags: JSON_THROW_ON_ERROR);
 // Only what consumers install: the library source and its manifest, without the dev tooling.
 unset($sdkComposer['require-dev'], $sdkComposer['scripts'], $sdkComposer['autoload-dev']);

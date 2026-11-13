@@ -54,7 +54,6 @@ class SecretsHandler
 
     private static function decodeJson(string $json): ?array
     {
-        // @infection-ignore-all — trim() is defensive for empty responses
         $trimmed = trim($json);
         if ($trimmed === '' || $trimmed === 'null') {
             return null;

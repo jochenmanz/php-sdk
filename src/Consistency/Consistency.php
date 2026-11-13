@@ -16,7 +16,6 @@ enum Consistency: string
         return $this === self::EventualFirstWrite || $this === self::StrongFirstWrite;
     }
 
-    // @infection-ignore-all — tested indirectly via state HTTP body assertions
     public function consistency(): string
     {
         return match ($this) {
@@ -25,7 +24,6 @@ enum Consistency: string
         };
     }
 
-    // @infection-ignore-all — tested indirectly via state HTTP body assertions
     public function concurrency(): string
     {
         return match ($this) {

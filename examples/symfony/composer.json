@@ -1,12 +1,12 @@
 {
-    "name": "dapr/symfony-example",
+    "name": "example/dapr-symfony",
     "type": "project",
     "require": {
         "php": "^8.5",
-        "symfony/framework-bundle": "^7.2",
-        "symfony/runtime": "^7.2",
-        "symfony/http-client": "^7.2",
-        "dapr/php-sdk": "*"
+        "symfony/framework-bundle": "^8.1",
+        "symfony/runtime": "^8.1",
+        "symfony/http-client": "^8.1",
+        "jochenmanz/dapr-php-sdk": "^2.0"
     },
     "autoload": {
         "psr-4": {
@@ -15,5 +15,11 @@
     },
     "scripts": {
         "serve": "php -S 0.0.0.0:8080 -t public/"
+    },
+    "license": "Apache-2.0",
+    "config": {
+        "allow-plugins": {
+            "symfony/runtime": true
+        }
     }
 }

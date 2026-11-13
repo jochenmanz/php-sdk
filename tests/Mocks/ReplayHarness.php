@@ -27,8 +27,7 @@ use PHPUnit\Framework\Assert;
  * (results, caught exceptions, clock readings); the harness compares those observations across
  * replays. Do not record isReplaying(): it legitimately differs between replays.
  *
- * Replay assertions (assertReplayStable), for every turn k, as defined under "Turn and prefix
- * definitions" in docs/work/002-workflow-fanout-and-retries/spec.md (completion criterion 2):
+ * Replay assertions (assertReplayStable), for every turn k:
  * - History prefix: the history after turn k, including the scheduled events recorded for its
  *   actions, executed with no new events, emits nothing but the turn's terminal action and
  *   produces the turn's observations.

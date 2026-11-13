@@ -60,7 +60,7 @@ class DaprHttpClientTest extends TestCase
         self::assertSame('http://localhost:3501', (string) $client->getConfig('base_uri'));
         self::assertFalse($client->getConfig('allow_redirects'));
         self::assertSame(
-            ['User-Agent' => 'DaprPHPSDK/v1.2', 'Accept' => 'application/json', 'Content-Type' => 'application/json'],
+            ['User-Agent' => 'DaprPHPSDK/v2.0', 'Accept' => 'application/json', 'Content-Type' => 'application/json'],
             $client->getConfig('headers'),
         );
     }

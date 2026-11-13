@@ -68,15 +68,15 @@ class WorkflowContext
     /**
      * Generate a deterministic random ID.
      *
-     * Version 1 retains legacy task-counter IDs. Version 2 produces distinct IDs
-     * per call. Select the version from persisted workflow input so it cannot
-     * change when replaying an existing execution.
+     * Version 2 (the default) produces a distinct ID per call. Version 1 derives the ID from the
+     * next task position, so calls without a task scheduled in between repeat it. The version must
+     * not change while an execution is in flight: pin it in the workflow input when you change it.
      *
      * Use this instead of uniqid(), random_int(), or rand() in orchestrators.
      *
      * @param string $purpose A label to differentiate random IDs (e.g., 'correlation')
      */
-    public function getRandomId(string $purpose = '', int $version = 1): string
+    public function getRandomId(string $purpose = '', int $version = 2): string
     {
         return $this->executor->getRandomId($purpose, $version);
     }

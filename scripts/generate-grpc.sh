@@ -11,7 +11,9 @@
 #   https://github.com/protocolbuffers/protobuf/releases/download/v36.2/protoc-36.2-linux-x86_64.zip
 #
 # grpc_php_plugin has no release binary. Build it from the gRPC sources (see
-# https://github.com/grpc/grpc/blob/v1.82.0/src/php/README.md), or on macOS: brew install grpc
+# https://github.com/grpc/grpc/blob/v1.82.0/src/php/README.md), which produces grpc_php_plugin_binary;
+# put it on PATH as grpc_php_plugin, e.g. ln -s "$PWD/cmake/build/grpc_php_plugin_binary" ~/bin/grpc_php_plugin.
+# On macOS, brew install grpc provides grpc_php_plugin directly.
 
 set -euo pipefail
 

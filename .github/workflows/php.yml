@@ -98,7 +98,7 @@ jobs:
           coverage: none
           tools: composer
       - name: Update examples
-        run: php update-examples.php
+        run: php scripts/update-examples.php
       - name: Start services
         env:
           DAPR_VERSION: ${{ matrix.dapr-version }}

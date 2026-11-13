@@ -60,7 +60,6 @@ abstract class ActorState
         }
         $this->phase = ActorStatePhase::Ready;
         $this->transaction = new Transaction();
-        // @infection-ignore-all — logger-only
         $this->logger->debug('Starting a new transaction for {t}||{i}', [
             't' => $reference->getActorType(),
             'i' => $reference->getActorId(),
@@ -117,7 +116,6 @@ abstract class ActorState
             static fn(self $state): Transaction => $state->transaction,
             array_values($states),
         ));
-        // @infection-ignore-all — logger-only
         $first->logger->debug('Committing transaction for {t}||{i}', [
             't' => $first->reference->getActorType(),
             'i' => $first->reference->getActorId(),
@@ -150,7 +148,6 @@ abstract class ActorState
     {
         $this->assertReady('rollBack');
         $this->cache->reset();
-        // @infection-ignore-all — logger-only
         $this->logger->debug('Rolled back transaction');
         $this->transaction = new Transaction();
     }

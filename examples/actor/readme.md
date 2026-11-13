@@ -13,7 +13,7 @@ The services run the prebuilt `serversideup/php:8.5-frankenphp` image with this 
 built. From the repository root, install the example's dependencies against this checkout of the SDK:
 
 ```bash
-php update-examples.php
+php scripts/update-examples.php
 ```
 
 Then start the services from this directory:

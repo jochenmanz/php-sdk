@@ -833,7 +833,7 @@ The script uses local ports 6379, 9502, 3500, 50001, 50006 and 50007, and cleans
 and PHP workers when it exits. The full suite fails if any test is skipped.
 
 The actor and secrets example jobs use the prebuilt `serversideup/php:8.5-frankenphp` image, pinned
-to a tested digest. Prepare their dependencies with `php update-examples.php`, then start either
+to a tested digest. Prepare their dependencies with `php scripts/update-examples.php`, then start either
 example without building an image:
 
 ```bash

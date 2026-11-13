@@ -82,7 +82,6 @@ abstract class TransactionalState
     {
         $this->assertWritable('write');
         if (!$this->reflectionClass->hasProperty($key)) {
-            // @infection-ignore-all — logger-only
             $this->logger->critical('{key} is not defined on transactional class and is not stored', [
                 'key' => $key,
             ]);
@@ -111,7 +110,6 @@ abstract class TransactionalState
     private function warnWhenDiscardingOperations(): void
     {
         if (!$this->transaction->isEmpty()) {
-            // @infection-ignore-all — logger-only
             $this->logger->warning('begin() discarded the pending operations of an open transaction');
         }
     }
@@ -131,7 +129,6 @@ abstract class TransactionalState
 
     private function rejectCommitted(): never
     {
-        // @infection-ignore-all — logger-only
         $this->logger->critical('Attempted to modify state after transaction is committed!');
         throw new StateAlreadyCommitted();
     }

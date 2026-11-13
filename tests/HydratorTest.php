@@ -229,6 +229,12 @@ class HydratorTest extends TestCase
         $this->expectException(\Exception::class);
         Hydrator::hydrate(\DateInterval::class, 'one hour');
     }
+
+    public function testUnknownHydrationTargetIsRejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        Hydrator::hydrate('MisspelledResponseClass', []);
+    }
 }
 
 class HydratableClass

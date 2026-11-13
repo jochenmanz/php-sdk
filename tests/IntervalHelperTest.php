@@ -4,7 +4,7 @@ use Dapr\Helpers\IntervalHelper;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-class FormatTest extends TestCase
+class IntervalHelperTest extends TestCase
 {
     public static function getDateIntervals(): array
     {

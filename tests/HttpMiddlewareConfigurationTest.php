@@ -50,4 +50,25 @@ class HttpMiddlewareConfigurationTest extends TestCase
         self::assertSame($auth, $stack->requestMiddleware[1]);
         self::assertSame($json, $stack->responseMiddleware[0]);
     }
+
+    public function testZeroTokenRequiresMatchingHeader(): void
+    {
+        $previous = getenv('APP_API_TOKEN');
+        try {
+            putenv('APP_API_TOKEN=0');
+            $auth = new \Dapr\Middleware\Defaults\TokenAuth();
+            foreach ([[], ['dapr-api-token' => 'wrong']] as $headers) {
+                try {
+                    $auth->request(new \GuzzleHttp\Psr7\Request('POST', '/', $headers));
+                    self::fail('Expected unauthorized request');
+                } catch (\Dapr\exceptions\Http\Unauthorized) {
+                    self::assertTrue(true);
+                }
+            }
+            $request = new \GuzzleHttp\Psr7\Request('POST', '/', ['dapr-api-token' => '0']);
+            self::assertSame($request, $auth->request($request));
+        } finally {
+            putenv($previous === false ? 'APP_API_TOKEN' : 'APP_API_TOKEN=' . $previous);
+        }
+    }
 }

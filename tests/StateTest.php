@@ -18,6 +18,8 @@ use DI\DependencyException;
 use DI\NotFoundException;
 use Fixtures\TestState;
 use GuzzleHttp\Psr7\Response;
+use Dapr\Client\Handlers\PromiseHandler;
+use Dapr\Client\Handlers\StateHandler;
 
 class StateTest extends DaprTests
 {
@@ -795,5 +797,16 @@ class StateTest extends DaprTests
             json_encode(['EQ' => ['key' => 'value'], 'IN' => ['key' => ['a', 'b']]]),
             $encoded,
         );
+    }
+
+    public function testBulkKeysRetainLookupIdentity(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(
+            200,
+            body: '[{"key":"123","data":null,"etag":"e"},{"key":"name"}]',
+        )]);
+        $result = new StateHandler($stack->client, new PromiseHandler())->getBulkState('store', ['123', 'name']);
+        self::assertSame(['value' => null, 'etag' => 'e', 'found' => true], $result['123']);
+        self::assertSame(['value' => null, 'etag' => null, 'found' => false], $result['name']);
     }
 }

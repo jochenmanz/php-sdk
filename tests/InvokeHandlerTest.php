@@ -3,6 +3,7 @@
 use Dapr\Client\AppId;
 use Dapr\Client\Handlers\InvokeHandler;
 use GuzzleHttp\Psr7\Response;
+use Dapr\Client\Handlers\PromiseHandler;
 
 require_once __DIR__ . '/DaprTests.php';
 
@@ -58,5 +59,19 @@ class InvokeHandlerTest extends DaprTests
 
         $request = $stack->history[0]['request'];
         $this->assertRequestUri('/v1.0/invoke/my-app/method/users/123', $request);
+    }
+
+    public function testInvocationPreservesJsonValues(): void
+    {
+        foreach ([false, '', null] as $value) {
+            $stack = $this->getHttpClientStack([new Response(200)]);
+            new InvokeHandler($stack->client, new PromiseHandler())
+                ->invokeMethodAsync('POST', new AppId('app'), 'method', $value)
+                ->wait();
+            self::assertSame(
+                $value === null ? '' : json_encode($value),
+                (string) $stack->history[0]['request']->getBody(),
+            );
+        }
     }
 }

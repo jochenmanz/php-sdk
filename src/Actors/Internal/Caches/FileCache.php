@@ -12,7 +12,6 @@ use Dapr\State\FileWriter;
  * Class FileCache
  * @package Dapr\Actors\Internal\Caches
  */
-// @infection-ignore-all — file I/O implementation details tested only via integration
 // @mago-expect lint:cyclomatic-complexity — cache operations include filesystem safety checks
 class FileCache extends MemoryCache implements CacheInterface
 {

@@ -1,20 +1,17 @@
 #!/bin/bash
 # Generate PHP protobuf and gRPC stubs from orchestrator_service.proto
 #
-# Prerequisites:
-#   - protoc (Protocol Buffers compiler)
-#   - grpc_php_plugin (gRPC PHP plugin for protoc)
+# Prerequisites, at the versions that produced the committed src/Workflow/Proto:
+#   - protoc 36.2 (Protocol Buffers compiler)
+#   - grpc_php_plugin from gRPC 1.82 (matches grpc/grpc in composer.lock)
+# Other versions work but change the generated code: older grpc_php_plugin releases drop the
+# generic @return types on the client stub, and older protoc releases leave the metadata classes untyped.
 #
-# Install on macOS:
-#   brew install protobuf grpc
+# protoc: download the release for your platform and put bin/protoc on PATH, e.g.
+#   https://github.com/protocolbuffers/protobuf/releases/download/v36.2/protoc-36.2-linux-x86_64.zip
 #
-# Install on Linux:
-#   # protoc
-#   curl -LO https://github.com/protocolbuffers/protobuf/releases/download/v28.3/protoc-28.3-linux-x86_64.zip
-#   unzip protoc-28.3-linux-x86_64.zip -d /usr/local
-#
-#   # grpc_php_plugin (build from source or use pre-built binary)
-#   # https://github.com/grpc/grpc/blob/master/src/php/README.md
+# grpc_php_plugin has no release binary. Build it from the gRPC sources (see
+# https://github.com/grpc/grpc/blob/v1.82.0/src/php/README.md), or on macOS: brew install grpc
 
 set -euo pipefail
 

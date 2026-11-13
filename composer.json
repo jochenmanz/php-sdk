@@ -79,7 +79,6 @@
     "phpunit/phpunit": "^12.2.7",
     "psr/cache": "^3.0",
     "psr/container": "^1.1|^2.0",
-    "rector/rector": "^2.5",
     "symfony/config": "^8.1",
     "symfony/dependency-injection": "^8.1",
     "symfony/framework-bundle": "^8.1",
@@ -105,7 +104,7 @@
     "test:coverage": "phpunit -c phpunit.xml --coverage-clover coverage.xml",
     "integration-tests": [
       "Composer\\Config::disableProcessTimeout",
-      "make integration-tests"
+      "bash .github/scripts/integration.sh"
     ],
     "lint": "mago lint",
     "format": "mago fmt",

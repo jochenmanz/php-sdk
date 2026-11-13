@@ -8,7 +8,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 ### Core Components
 
-- **`DaprAppHandler`** (`src/AppCallback/DaprAppHandler.php`): PSR-15 `RequestHandlerInterface` that serves every sidecar-to-app call: actor config/methods/timers/reminders/deactivate, health, pub/sub discovery and single/bulk delivery, input bindings and jobs. It has its own route table (`routes()`), no router or container dependency, and passes unmatched requests to an optional fallback handler. See `adr/0004-app-callback-handler.md`.
+- **`DaprAppHandler`** (`src/AppCallback/DaprAppHandler.php`): PSR-15 `RequestHandlerInterface` that serves every sidecar-to-app call: actor config/methods/timers/reminders/deactivate, health, pub/sub discovery and single/bulk delivery, input bindings and jobs. It has its own route table (`routes()`), no router or container dependency, and passes unmatched requests to an optional fallback handler.
 - **`DaprAppBuilder`** (`src/AppCallback/DaprAppBuilder.php`): Builds a working `DaprAppHandler` with defaults for every collaborator and registers actors, topics, bindings and jobs. `examples/frameworkless/index.php` is the plain-PHP host; `SapiEmitter` writes the response.
 - **`DaprClient`** (`src/Client/DaprClient.php`): Facade that holds one handler per building block (`state`, `actor`, `pubsub`, ...).
 - **`DaprHttpClient`** (`src/Client/DaprHttpClient.php`): Builds the Guzzle client the handlers share. `sidecar($httpPort)` is the
@@ -140,7 +140,7 @@ Test and example only (`require-dev`): `php-di/php-di`, `monolog/monolog`, `phpu
 3. Implement changes in `src/`
 4. Run `composer test` to verify unit tests pass
 5. Run `composer lint` to verify static analysis passes
-6. Run `make` for integration tests (requires Docker)
+6. Run `composer integration-tests` for integration tests (requires Docker)
 7. Submit PR with clear description
 
 ## Common Patterns
@@ -156,10 +156,10 @@ $handler = (new \Dapr\AppCallback\DaprAppBuilder())
 ```
 
 ### Actor Definition
-1. Define interface with `#[DaprType]` attribute
-2. Extend `Actor` base class
-3. Implement interface methods
-4. Register with `DaprAppBuilder::actors()` (or the bridge's `actors` config)
+1. Define an interface for callers
+2. Extend `Actor` base class and implement the interface
+3. Register the type with `DaprAppBuilder::actors(['Type' => MyActor::class])` (or the bridge's `actors` config)
+4. Call it with `ActorProxy::get(IMyActor::class, $id, 'Type')`
 
 ### State Management
 ```php

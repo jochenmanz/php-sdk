@@ -1,9 +1,22 @@
 {
-  "name": "dapr/php-sdk",
+  "name": "jochenmanz/dapr-php-sdk",
   "type": "library",
-  "description": "Dapr Implementation in PHP",
-  "license": "MIT",
+  "description": "PHP SDK for Dapr: client, actors, workflows, app callbacks and Symfony/Laravel bridges",
+  "keywords": [
+    "dapr",
+    "microservices",
+    "actors",
+    "workflow",
+    "pubsub",
+    "sdk"
+  ],
+  "homepage": "https://github.com/jochenmanz/dapr-php-sdk",
+  "license": "Apache-2.0",
   "authors": [
+    {
+      "name": "jochenmanz",
+      "homepage": "https://github.com/jochenmanz"
+    },
     {
       "name": "Rob Landers",
       "email": "landers.robert@gmail.com"
@@ -13,6 +26,10 @@
       "email": "hendrik@ciidyr.com"
     }
   ],
+  "support": {
+    "issues": "https://github.com/jochenmanz/dapr-php-sdk/issues",
+    "source": "https://github.com/jochenmanz/dapr-php-sdk"
+  },
   "require": {
     "php": "^8.5",
     "ext-json": "*",
@@ -24,6 +41,9 @@
     "psr/http-message": "^2.0",
     "psr/http-server-handler": "^1.0",
     "psr/log": "^1.1|^2.0|^3.0.2"
+  },
+  "conflict": {
+    "dapr/php-sdk": "*"
   },
   "suggest": {
     "ext-curl": "Lets Guzzle use its cURL handler instead of the slower stream wrapper",
@@ -87,7 +107,6 @@
       "Composer\\Config::disableProcessTimeout",
       "make integration-tests"
     ],
-    "rector:attributes:dry-run": "vendor/bin/rector process --config rector-attributes.php --dry-run",
     "lint": "mago lint",
     "format": "mago fmt",
     "analyze": "mago analyze",

@@ -32,10 +32,10 @@ This example demonstrates how to run Dapr workflow orchestrators and activities 
 
 ```bash
 # Build and start the worker
-docker-compose -f docker-compose.simple.yml up --build
+docker compose -f docker-compose.simple.yml up --build
 
 # In another terminal, start a workflow
-docker-compose -f docker-compose.simple.yml run --rm workflow-client
+docker compose -f docker-compose.simple.yml run --rm workflow-client
 ```
 
 ### Local Development
@@ -136,4 +136,4 @@ This simple example uses synchronous execution. For production use, consider:
 ## Further Reading
 
 - [Dapr Workflow Documentation](https://docs.dapr.io/developing-applications/building-blocks/workflow/)
-- [Dapr PHP SDK](https://github.com/dapr/php-sdk)
+- [Dapr PHP SDK](https://github.com/jochenmanz/dapr-php-sdk)

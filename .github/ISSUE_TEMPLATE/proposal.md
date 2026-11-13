@@ -1,9 +1,9 @@
 ---
 name: Proposal
-about: Create a proposal for Dapr
+about: Create a proposal for the Dapr PHP SDK
 title: ''
 labels: kind/proposal
-assignees: 'withinboredom'
+assignees: ''
 ---
 
 ## Describe the proposal

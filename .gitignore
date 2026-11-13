@@ -1,8 +1,15 @@
 /vendor/
-/.lsync.pid
-/make/
 /.idea/
 .phpunit.result.cache
 coverage.xml
-/tools/
 /examples/*/.sdk/
+
+/infection*.log
+/var/
+/tmp/
+
+# Local agent tooling
+/.mcp.json
+/opencode.jsonc
+/.claude/
+/.codegraph/

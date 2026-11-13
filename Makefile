@@ -22,6 +22,7 @@ integration-tests-all:
 	cat /tmp/test-results.json | jq .
 
 .PHONY: stop
+stop:
 	docker compose -f .devcontainer/docker-compose.yml down -v
 
 composer.lock: composer.json

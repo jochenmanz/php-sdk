@@ -697,7 +697,7 @@ class OrchestrationExecutorTest extends DaprTests
     {
         $executor = new OrchestrationExecutor('legacy');
         $orchestrator = static function (WorkflowContext $context): \Generator {
-            $id = $context->getRandomId('entity');
+            $id = $context->getRandomId('entity', version: 1);
             yield $context->callActivity('Create', $id);
             yield $context->callActivity('Update', $id);
         };
@@ -712,14 +712,26 @@ class OrchestrationExecutorTest extends DaprTests
     {
         $executor = new OrchestrationExecutor('legacy');
         $orchestrator = static function (WorkflowContext $context): \Generator {
-            yield $context->callActivity('First', $context->getRandomId('entity'));
-            yield $context->callActivity('Second', $context->getRandomId('entity'));
+            yield $context->callActivity('First', $context->getRandomId('entity', version: 1));
+            yield $context->callActivity('Second', $context->getRandomId('entity', version: 1));
         };
         $result = $executor->execute($orchestrator, null, [
             ['type' => 'taskScheduled', 'taskId' => 1],
             ['type' => 'taskCompleted', 'taskId' => 1, 'result' => null],
         ]);
         self::assertSame(hash('sha256', 'legacy-entity-2'), $result->actions[2]->input);
+    }
+
+    public function testRandomIdDefaultsToVersionTwo(): void
+    {
+        $executor = new OrchestrationExecutor('default');
+        $orchestrator = static function (WorkflowContext $context): \Generator {
+            yield $context->callActivity('Capture', [$context->getRandomId('entity'), $context->getRandomId('entity')]);
+        };
+
+        $ids = $executor->execute($orchestrator, null)->actions[1]->input;
+
+        self::assertSame([hash('sha256', 'default-entity-0'), hash('sha256', 'default-entity-1')], $ids);
     }
 
     public function testIsReplayingFlag()

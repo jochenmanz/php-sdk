@@ -203,9 +203,33 @@ $client->state->getState('statestore', 'key', consistency: \Dapr\Consistency\Con
 | `load_state(store_name: …, key: …)` | `getState(storeName: …, key: …)`, which returns a `StateItem` (`value`, `etag`, metadata) |
 | `delete_keys()`, `save_object()`, `load_object()` | `deleteKeys()`, `saveObject()`, `loadObject()` |
 
-Custom `IManageState` implementations must rename their methods too. The repository's
-[`rector.php`](rector.php) lists the renames as `RenameMethodRector` rules you can copy into your own Rector
-configuration.
+Custom `IManageState` implementations must rename their methods too. [Rector](https://getrector.com/) can apply the
+state and actor renames for you:
+
+```php
+use Dapr\Actors\IActor;
+use Dapr\State\IManageState;
+use Rector\Config\RectorConfig;
+use Rector\Renaming\Rector\MethodCall\RenameMethodRector;
+use Rector\Renaming\ValueObject\MethodCallRename;
+
+return RectorConfig::configure()
+    ->withPaths([__DIR__ . '/src'])
+    ->withConfiguredRule(RenameMethodRector::class, [
+        new MethodCallRename(IActor::class, 'create_reminder', 'createReminder'),
+        new MethodCallRename(IActor::class, 'get_reminder', 'getReminder'),
+        new MethodCallRename(IActor::class, 'delete_reminder', 'deleteReminder'),
+        new MethodCallRename(IActor::class, 'create_timer', 'createTimer'),
+        new MethodCallRename(IActor::class, 'delete_timer', 'deleteTimer'),
+        new MethodCallRename(IManageState::class, 'save_state', 'saveState'),
+        new MethodCallRename(IManageState::class, 'load_state', 'getState'),
+        new MethodCallRename(IManageState::class, 'delete_keys', 'deleteKeys'),
+        new MethodCallRename(IManageState::class, 'save_object', 'saveObject'),
+        new MethodCallRename(IManageState::class, 'load_object', 'loadObject'),
+    ]);
+```
+
+Named arguments (`store_name:` and the others) are not renamed by these rules; update them by hand.
 
 **Failed writes throw.** `saveState()` with an ETag, `saveObject()` and `deleteKeys()` throw
 `Dapr\exceptions\SaveStateFailure` or `DeleteStateFailure` when the sidecar rejects the write, such as on an ETag

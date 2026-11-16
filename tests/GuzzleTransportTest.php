@@ -130,4 +130,20 @@ class GuzzleTransportTest extends TestCase
 
         self::assertArrayNotHasKey('timeout', $this->history[0]['options']);
     }
+
+    public function testErrorStatusesAreRejectedEvenWhenTheClientDoesNotThrowOnThem(): void
+    {
+        $client = new Client([
+            'http_errors' => false,
+            'handler' => HandlerStack::create(new MockHandler([
+                new Response(409, [], '{"errorCode":"ERR_STATE_SAVE","message":"etag mismatch"}'),
+                new Response(500),
+            ])),
+        ]);
+        $state = new \Dapr\Client\Handlers\StateHandler(new GuzzleTransport($client));
+
+        self::assertFalse($state->trySave('store', 'k', 'v', etag: 'old'), 'a conflict is not a success');
+        $this->expectException(DaprException::class);
+        $state->save('store', 'k', 'v');
+    }
 }

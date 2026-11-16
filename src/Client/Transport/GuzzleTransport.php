@@ -11,6 +11,7 @@ use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\TransferException;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\RequestOptions;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * The default {@see SidecarTransport}: a Guzzle client, normally from {@see \Dapr\Client\DaprHttpClient}. It maps
@@ -45,7 +46,10 @@ final readonly class GuzzleTransport implements SidecarTransport
 
         // @mago-expect analysis:less-specific-nested-argument-type — the SDK's option shape is a subset of Guzzle's
         return $this->client->requestAsync($method, $path, $guzzle)->then(
-            null,
+            // A client built with `http_errors => false` fulfills with the error response: the contract still rejects it
+            static fn(ResponseInterface $response): ResponseInterface => $response->getStatusCode() >= 400
+                ? throw DaprException::fromResponse($response)
+                : $response,
             static fn(\Throwable $failure): never => throw self::translate($failure),
         );
     }

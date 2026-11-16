@@ -24,7 +24,7 @@ class MetadataHandlerTest extends DaprTests
             ])),
         ]);
         $handler = $this->getNewMetadataHandler($stack->client);
-        $metadata = $handler->getMetadata();
+        $metadata = $handler->get();
 
         $this->assertInstanceOf(MetadataResponse::class, $metadata);
         $this->assertSame('my-app', $metadata->id);
@@ -52,21 +52,21 @@ class MetadataHandlerTest extends DaprTests
                 'components' => [['name' => 'echo', 'type' => 'conversation.echo']],
             ])),
         ]);
-        $metadata = $this->getNewMetadataHandler($stack->client)->getMetadata();
+        $metadata = $this->getNewMetadataHandler($stack->client)->get();
 
         $this->assertSame(0, $metadata->actors[0]->count);
         $this->assertSame('', $metadata->components[0]->version);
     }
 
-    public function testGetMetadataReturnsNullOnFailure(): void
+    public function testGetMetadataThrowsOnFailure(): void
     {
         $stack = $this->getHttpClientStack([
             new Response(500),
         ]);
         $handler = $this->getNewMetadataHandler($stack->client);
-        $metadata = $handler->getMetadata();
 
-        $this->assertNull($metadata);
+        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $handler->get();
     }
 
     public function testSetMetadataReturnsTrueOnSuccess(): void
@@ -75,9 +75,7 @@ class MetadataHandlerTest extends DaprTests
             new Response(200),
         ]);
         $handler = $this->getNewMetadataHandler($stack->client);
-        $result = $handler->setMetadata('deploy-version', '1.2.3');
-
-        $this->assertTrue($result);
+        $handler->set('deploy-version', '1.2.3');
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('PUT', $request);
@@ -86,15 +84,15 @@ class MetadataHandlerTest extends DaprTests
         $this->assertRequestBody('1.2.3', $request);
     }
 
-    public function testSetMetadataReturnsFalseOnFailure(): void
+    public function testSetMetadataThrowsOnFailure(): void
     {
         $stack = $this->getHttpClientStack([
             new Response(500),
         ]);
         $handler = $this->getNewMetadataHandler($stack->client);
-        $result = $handler->setMetadata('deploy-version', '1.2.3');
 
-        $this->assertFalse($result);
+        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $handler->set('deploy-version', '1.2.3');
     }
 
     public function testSetMetadataUrlEncodesKey(): void
@@ -103,7 +101,7 @@ class MetadataHandlerTest extends DaprTests
             new Response(200),
         ]);
         $handler = $this->getNewMetadataHandler($stack->client);
-        $handler->setMetadata('my/key', 'value');
+        $handler->set('my/key', 'value');
 
         $request = $stack->history[0]['request'];
         $this->assertRequestUri('/v1.0/metadata/my%2Fkey', $request);
@@ -120,7 +118,7 @@ class MetadataHandlerTest extends DaprTests
             ])),
         ]);
         $handler = $this->getNewMetadataHandler($stack->client);
-        $metadata = $handler->getMetadata();
+        $metadata = $handler->get();
 
         $this->assertInstanceOf(MetadataResponse::class, $metadata);
         $this->assertSame('empty-app', $metadata->id);

@@ -46,6 +46,11 @@ class SymfonyBridgeTest extends TestCase
     /** @var list<SymfonyBridgeKernel> */
     private array $kernels = [];
 
+    /** The default kernel is compiled once for the class; each test only clears what its handlers recorded. */
+    private static ?SymfonyBridgeKernel $sharedKernel = null;
+
+    private static ?HttpKernel $sharedHttp = null;
+
     private ContainerInterface $container;
 
     private HttpKernel $http;
@@ -53,7 +58,22 @@ class SymfonyBridgeTest extends TestCase
     #[\Override]
     protected function setUp(): void
     {
-        $this->http = $this->boot(self::DAPR);
+        if (self::$sharedHttp === null) {
+            self::$sharedHttp = $this->boot(self::DAPR);
+            self::$sharedKernel = array_pop($this->kernels);
+        }
+        $this->http = self::$sharedHttp;
+        $this->container = self::$sharedKernel->getContainer();
+        foreach (['topic', 'binding', 'job', 'any_job'] as $alias) {
+            $this->container->get("test.{$alias}")->received = [];
+        }
+    }
+
+    #[\Override]
+    public static function tearDownAfterClass(): void
+    {
+        self::$sharedKernel?->cleanUp();
+        self::$sharedKernel = self::$sharedHttp = null;
     }
 
     #[\Override]

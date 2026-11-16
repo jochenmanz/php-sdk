@@ -4,26 +4,84 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-abstract class Actor implements IActor
+/**
+ * What every actor implements. Extend {@see AbstractActor} for the defaults.
+ *
+ *
+ * @package Dapr
+ */
+interface Actor
 {
-    use ActorTrait;
+    /**
+     * Return the Dapr actor type name (e.g. 'SimpleActor').
+     */
+    public function getType(): string;
 
-    public function __construct(
-        protected string $id,
-    ) {}
+    /**
+     * Return the ID of the actor, passed via the constructor.
+     */
+    public function getId(): mixed;
 
-    #[\Override]
-    public function getId(): mixed
-    {
-        return $this->id;
-    }
+    /**
+     * Handle a reminder
+     *
+     * @param string $name The name of the reminder
+     * @param Reminder $data The data from passed when the reminder was setup
+     */
+    function remind(string $name, Reminder $data): void;
 
-    #[\Override]
-    public function remind(string $name, Reminder $data): void {}
+    /**
+     * Called when the actor is activated
+     */
+    function onActivation(): void;
 
-    #[\Override]
-    public function onActivation(): void {}
+    /**
+     * Called when the actor is deactivated
+     */
+    function onDeactivation(): void;
 
-    #[\Override]
-    public function onDeactivation(): void {}
+    /**
+     * Deletes a timer
+     *
+     * @param string $name The name of the timer to delete
+     *
+     * @return bool
+     */
+    function deleteTimer(string $name): bool;
+
+    /**
+     * Creates a new timer, which lasts until the actor is deactivated.
+     *
+     * @param Timer $timer
+     *
+     * @return bool
+     */
+    function createTimer(Timer $timer): bool;
+
+    /**
+     * Deletes a reminder
+     *
+     * @param string $name The name of the reminder to delete
+     *
+     * @return bool Whether the deletion was successful
+     */
+    function deleteReminder(string $name): bool;
+
+    /**
+     * Get a reminder by name
+     *
+     * @param string $name The name of the reminder
+     *
+     * @return Reminder|null Information about the reminder
+     */
+    function getReminder(string $name): ?Reminder;
+
+    /**
+     * Create a new reminder that will wake up the actor.
+     *
+     * @param Reminder $reminder
+     *
+     * @return bool Whether the reminder was successfully created
+     */
+    function createReminder(Reminder $reminder): bool;
 }

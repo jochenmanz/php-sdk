@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\AppCallback\BindingEvent;
 use Dapr\AppCallback\DeliveryStatus;
 use Dapr\AppCallback\InputBindingHandler;
@@ -19,7 +19,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\Kernel;
 
 /** Actor whose short class name differs from its Dapr type, to tell a configured `type` from the default. */
-final class SymfonyBridgeActor extends Actor
+final class SymfonyBridgeActor extends AbstractActor
 {
     #[\Override]
     public function getType(): string
@@ -34,7 +34,7 @@ final class SymfonyBridgeActor extends Actor
     }
 }
 
-final class SymfonyPlainActor extends Actor
+final class SymfonyPlainActor extends AbstractActor
 {
     #[\Override]
     public function getType(): string
@@ -145,7 +145,9 @@ final class SymfonyBridgeKernel extends Kernel
     public function cleanUp(): void
     {
         $this->shutdown();
-        new Filesystem()->remove(dirname($this->getCacheDir()));
+        new Filesystem()->remove($this->getCacheDir());
+        // Only an empty parent goes: another kernel of this run may still be using it.
+        @rmdir(dirname($this->getCacheDir()));
     }
 }
 
@@ -232,6 +234,8 @@ final class SymfonyFrameworkKernel extends Kernel
     public function cleanUp(): void
     {
         $this->shutdown();
-        new Filesystem()->remove(dirname($this->getCacheDir()));
+        new Filesystem()->remove($this->getCacheDir());
+        // Only an empty parent goes: another kernel of this run may still be using it.
+        @rmdir(dirname($this->getCacheDir()));
     }
 }

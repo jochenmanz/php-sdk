@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Fixtures\Laravel;
 
 use Closure;
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\AppCallback\BindingEvent;
 use Dapr\AppCallback\DeliveryStatus;
 use Dapr\AppCallback\InputBindingHandler;
@@ -26,7 +26,7 @@ use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Response;
 
 /** Actor whose short class name (`Counter`) differs from the type its `getType()` reports. */
-final class Counter extends Actor
+final class Counter extends AbstractActor
 {
     #[\Override]
     public function getType(): string
@@ -41,7 +41,7 @@ final class Counter extends Actor
     }
 }
 
-final class Cart extends Actor
+final class Cart extends AbstractActor
 {
     #[\Override]
     public function getType(): string

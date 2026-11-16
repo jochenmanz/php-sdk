@@ -33,7 +33,7 @@ for ($i = 1; $i <= 10; $i++) {
         'timestamp' => date('c')
     ];
 
-    $handler->publishEvent($pubsubName, $topic, $order);
+    $handler->publish($pubsubName, $topic, $order);
     echo "Published data: " . json_encode($order) . "\n";
 
     sleep(1);

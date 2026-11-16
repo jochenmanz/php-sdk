@@ -10,8 +10,8 @@ use Dapr\AppCallback\DeliveryStatus;
 use Dapr\AppCallback\HandlerResolver;
 use Dapr\AppCallback\TopicEvent;
 use Dapr\AppCallback\TopicHandler;
-use Dapr\exceptions\Http\MalformedRequest;
-use Dapr\exceptions\Http\NotFound;
+use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\Http\NotFound;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
@@ -117,6 +117,39 @@ class PubSubCallbackTest extends TestCase
             ],
             $this->json($response),
         );
+    }
+
+    public function testRoutingRulesAreDiscoveredAndEveryPathReachesTheHandler(): void
+    {
+        $topic = new RecordingTopicHandler();
+        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
+            $b->topic(
+                new Subscription('ps', 'orders', '/orders', rules: [
+                    new \Dapr\PubSub\RoutingRule('event.type == "order.created"', '/orders/created'),
+                    new \Dapr\PubSub\RoutingRule('event.type == "order.paid"', '/orders/paid'),
+                ]),
+                $topic,
+            );
+        });
+
+        self::assertSame(
+            [[
+                'pubsubname' => 'ps',
+                'topic' => 'orders',
+                'routes' => [
+                    'rules' => [
+                        ['match' => 'event.type == "order.created"', 'path' => '/orders/created'],
+                        ['match' => 'event.type == "order.paid"', 'path' => '/orders/paid'],
+                    ],
+                    'default' => '/orders',
+                ],
+            ]],
+            $this->json($handler->handle($this->request('GET', '/dapr/subscribe'))),
+        );
+        foreach (['/orders', '/orders/created', '/orders/paid'] as $path) {
+            self::assertSame(200, $handler->handle($this->request('POST', $path, self::cloudEvent()))->getStatusCode());
+        }
+        self::assertCount(3, $topic->events);
     }
 
     public function testDiscoveryOmitsOptionalKeysThatAreUnset(): void

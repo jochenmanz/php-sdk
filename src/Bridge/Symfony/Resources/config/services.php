@@ -6,9 +6,9 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
+use Dapr\Actors\Cache\CacheInterface;
+use Dapr\Actors\Cache\FileCache;
 use Dapr\Actors\HealthCheck;
-use Dapr\Actors\Internal\Caches\CacheInterface;
-use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\AppCallbacks;
 use Dapr\AppCallback\DaprAppHandler;
@@ -27,7 +27,6 @@ use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
@@ -40,7 +39,6 @@ use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
-use Dapr\State\IManageState;
 use Dapr\State\StateManager;
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\HttpFactory;
@@ -55,6 +53,9 @@ return static function (ContainerConfigurator $configurator): void {
 
     // HTTP client
     $services->set(Client::class);
+    $services->alias(\GuzzleHttp\ClientInterface::class, Client::class);
+    $services->set(\Dapr\Client\Transport\GuzzleTransport::class)->args([service(Client::class)]);
+    $services->alias(\Dapr\Client\Transport\SidecarTransport::class, \Dapr\Client\Transport\GuzzleTransport::class);
 
     // Handlers
     $services->set(StateHandler::class);
@@ -71,7 +72,6 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(JobsHandler::class);
     $services->set(LockHandler::class);
     $services->set(MetadataHandler::class);
-    $services->set(PromiseHandler::class);
 
     // Facade
     $services->set(DaprClient::class);
@@ -134,7 +134,6 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(DaprRouteLoader::class)->tag('routing.loader');
 
     // State
-    $services->alias(IManageState::class, StateManager::class);
     $services->set(StateManager::class);
 
     // Other

@@ -14,13 +14,15 @@ use Dapr\Actors\ObjectFactory;
 use Dapr\Client\DaprClient;
 use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
-use GuzzleHttp\Client;
+use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Psr7\HttpFactory;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\StreamFactoryInterface;
@@ -39,11 +41,11 @@ use Psr\Log\NullLogger;
  *         ->build();
  *
  * Defaults: Guzzle's `HttpFactory` for PSR-17, a `NullLogger`, {@see ConstructorObjectFactory}, the stock middleware
- * stack (`Tracing`, `TokenAuth`, `ActorToken`, `ApplicationJson`) and an HTTP client for the sidecar at
- * `DAPR_HTTP_PORT` (default `3500`). The default object factory knows the outbound `ActorHandler` and the logger, so
+ * stack (`Tracing`, `TokenAuth`, `ActorToken`, `ApplicationJson`) and an HTTP client for the sidecar from
+ * {@see DaprHttpClient::fromEnvironment()}. The default object factory knows the outbound `ActorHandler` and the logger, so
  * actors and states that type-hint them need no extra wiring.
  */
-// @mago-expect lint:too-many-properties — one property per overridable default
+// @mago-expect lint:too-many-properties,too-many-methods,cyclomatic-complexity — one property and one setter per overridable default or callback kind
 class DaprAppBuilder
 {
     private ?ActorConfig $actorConfig = null;
@@ -62,7 +64,9 @@ class DaprAppBuilder
 
     private ?HealthCheck $healthCheck = null;
 
-    private ?Client $httpClient = null;
+    private ?ClientInterface $httpClient = null;
+
+    private ?SidecarTransport $transport = null;
 
     private ?DaprClient $daprClient = null;
 
@@ -157,9 +161,19 @@ class DaprAppBuilder
     /**
      * Replaces the HTTP client the default `ActorHandler` uses to reach the sidecar.
      */
-    public function httpClient(Client $client): static
+    public function httpClient(ClientInterface $client): static
     {
         $this->httpClient = $client;
+
+        return $this;
+    }
+
+    /**
+     * Replaces the transport the actor handler reaches the sidecar through, for example with a fake in tests.
+     */
+    public function transport(SidecarTransport $transport): static
+    {
+        $this->transport = $transport;
 
         return $this;
     }
@@ -189,11 +203,18 @@ class DaprAppBuilder
 
     /**
      * Replaces the registry that {@see self::topic()}, {@see self::pubSubConfiguration()}, {@see self::binding()},
-     * {@see self::job()} and {@see self::anyJob()} add to. Call it before them: registrations made on the previous
-     * registry stay there.
+     * {@see self::job()}, {@see self::anyJob()} and {@see self::invocation()} add to. Call it first: those methods then add to `$callbacks`.
+     *
+     * @throws IllegalStateTransition when a registry is already in use, since its registrations would be lost
      */
     public function callbacks(AppCallbacks $callbacks): static
     {
+        if ($this->callbacks !== null && $this->callbacks !== $callbacks) {
+            throw new IllegalStateTransition(
+                'callbacks() must come before topic(), pubSubConfiguration(), binding(), job(), anyJob(), invocation() and any '
+                . 'earlier callbacks(): their registrations would be dropped. Register everything on one AppCallbacks.',
+            );
+        }
         $this->callbacks = $callbacks;
 
         return $this;
@@ -215,6 +236,21 @@ class DaprAppBuilder
     public function binding(string $name, InputBindingHandler|Closure|string $handler, ?string $route = null): static
     {
         $this->registry()->binding($name, $handler, $route);
+
+        return $this;
+    }
+
+    /**
+     * Registers a method other apps call through service invocation; see {@see AppCallbacks::invocation()}.
+     *
+     * @param non-empty-list<string> $httpMethods
+     */
+    public function invocation(
+        string $method,
+        InvocationHandler|Closure|string $handler,
+        array $httpMethods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
+    ): static {
+        $this->registry()->invocation($method, $handler, $httpMethods);
 
         return $this;
     }
@@ -270,15 +306,14 @@ class DaprAppBuilder
         $psr17 = new HttpFactory();
         $tokenContext = SharedTokenContext::resolve(
             $this->daprClient,
-            $this->httpClient,
+            $this->httpClient ?? $this->transport,
             $this->reentrancyTokenContext,
             $this->middleware,
         );
 
         $actorHandler = $this->daprClient->actor ?? new ActorHandler(
-            $this->httpClient ?? DaprHttpClient::sidecar(getenv('DAPR_HTTP_PORT') ?: null),
-            new PromiseHandler(),
-            $tokenContext,
+            $this->transport ?? new GuzzleTransport($this->httpClient ?? DaprHttpClient::fromEnvironment()),
+            reentrancyTokenContext: $tokenContext,
         );
         $objectFactory = $this->objectFactory ?? new ConstructorObjectFactory([
             ...$this->services,

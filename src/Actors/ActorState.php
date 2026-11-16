@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
+use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Actors\Internal\ActorStatePhase;
-use Dapr\Actors\Internal\Caches\CacheInterface;
-use Dapr\Actors\Internal\Caches\KeyNotFound;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\exceptions\IllegalStateTransition;
-use Dapr\exceptions\SaveStateFailure;
+use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Exceptions\KeyNotFound;
+use Dapr\Exceptions\SaveStateFailure;
 use Dapr\Helpers\Hydrator;
 use Dapr\State\Internal\DeclaredProperties;
-use Dapr\State\Internal\Transaction;
+use Dapr\State\Transaction;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
@@ -35,6 +35,10 @@ abstract class ActorState
     ) {}
 
     /**
+     * Binds the state to its actor and cache. The actor runtime calls it before the actor's turn.
+     *
+     * @internal called by {@see ActorStateManager}; application code never initializes a state itself
+     *
      * @throws IllegalStateTransition When the state is already initialized, or a property was assigned before: such a
      *                                write is plain memory and would be discarded here
      */

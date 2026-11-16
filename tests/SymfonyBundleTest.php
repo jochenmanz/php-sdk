@@ -16,6 +16,11 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * hid that it never was (defect d). The kernel compiles and dumps its container on boot.
  */
 // @mago-expect lint:too-many-methods — one test per configuration rule of the bundle
+interface SymfonyCounterClient
+{
+    public function get(): int;
+}
+
 class SymfonyBundleTest extends TestCase
 {
     /** @var list<SymfonyBridgeKernel> */
@@ -99,6 +104,31 @@ class SymfonyBundleTest extends TestCase
         $dumped = glob($kernel->getCacheDir() . '/Container*/*.php') ?: [];
         self::assertNotSame([], $dumped, 'the kernel writes the dumped container');
         self::assertInstanceOf(ActorConfig::class, $kernel->getContainer()->get('test.actor_config'));
+    }
+
+    public function testClientSettingsReachTheHttpClient(): void
+    {
+        $container = $this->boot(['client' => ['timeout' => 7, 'connect_timeout' => 1.5, 'retries' => 2, 'log_calls' => true]]);
+        $http = $container->get('test.http_client');
+
+        self::assertSame(7.0, $http->getConfig('timeout'));
+        self::assertSame(1.5, $http->getConfig('connect_timeout'));
+        self::assertInstanceOf(\GuzzleHttp\HandlerStack::class, $http->getConfig('handler'));
+    }
+
+    public function testActorProxiesLiveInTheKernelCacheAndAreWarmedThere(): void
+    {
+        $kernel = $this->kernel(['actor_proxies' => [SymfonyCounterClient::class]]);
+        $kernel->boot();
+        $proxyDir = $kernel->getCacheDir() . '/dapr/proxies';
+
+        self::assertSame([], new \Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer([SymfonyCounterClient::class], $proxyDir)
+            ->warmUp($kernel->getCacheDir()));
+        self::assertCount(1, glob($proxyDir . '/*.php') ?: []);
+
+        $proxy = $kernel->getContainer()->get('test.actor_proxy')->get(SymfonyCounterClient::class, '1', 'Counter');
+        self::assertInstanceOf(SymfonyCounterClient::class, $proxy);
+        self::assertCount(1, glob($proxyDir . '/*.php') ?: [], 'the proxy is loaded from the warmed file');
     }
 
     /**
@@ -271,6 +301,8 @@ class SymfonyBundleTest extends TestCase
                 'client' => DaprClient::class,
                 'actor_config' => ActorConfig::class,
                 'pubsub_configuration' => PubSubConfiguration::class,
+                'actor_proxy' => \Dapr\Actors\ActorProxy::class,
+                'http_client' => \GuzzleHttp\Client::class,
             ] as $alias => $id) {
                 $container->setAlias("test.{$alias}", $id)->setPublic(true);
             }

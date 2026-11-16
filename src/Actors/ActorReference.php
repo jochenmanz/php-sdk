@@ -6,21 +6,20 @@ namespace Dapr\Actors;
 
 use LogicException;
 
-final readonly class ActorReference implements IActorReference, \JsonSerializable
+final readonly class ActorReference implements \JsonSerializable
 {
     public function __construct(
         private string $id,
         private string $actorType,
     ) {}
 
-    #[\Override]
     public static function get(mixed $actor): self
     {
-        if (!$actor instanceof IActor) {
-            throw new LogicException('Actor must implement IActor');
+        if (!$actor instanceof Actor) {
+            throw new LogicException('Actor must implement Actor');
         }
 
-        // @mago-expect analysis:mixed-assignment — IActor::getId() is intentionally mixed; preserve the null check and existing string cast.
+        // @mago-expect analysis:mixed-assignment — Actor::getId() is intentionally mixed; preserve the null check and existing string cast.
         $id = $actor->getId();
         if ($id === null) {
             throw new LogicException('Actor must have an id');
@@ -37,13 +36,11 @@ final readonly class ActorReference implements IActorReference, \JsonSerializabl
         return new self(id: $data['ActorId'], actorType: $data['ActorType']);
     }
 
-    #[\Override]
     public function getActorId(): string
     {
         return $this->id;
     }
 
-    #[\Override]
     public function getActorType(): string
     {
         return $this->actorType;

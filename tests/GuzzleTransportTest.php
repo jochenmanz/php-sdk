@@ -1,0 +1,154 @@
+<?php
+
+declare(strict_types=1);
+
+use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\DaprThrowable;
+use Dapr\Exceptions\SidecarUnavailable;
+use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\TestCase;
+
+class GuzzleTransportTest extends TestCase
+{
+    /** @var list<array{request: \Psr\Http\Message\RequestInterface, options: array<string, mixed>}> */
+    private array $history = [];
+
+    private function transport(Response|\Throwable ...$responses): GuzzleTransport
+    {
+        $stack = HandlerStack::create(new MockHandler($responses));
+        $stack->push(Middleware::history($this->history));
+
+        return new GuzzleTransport(new Client(['handler' => $stack]));
+    }
+
+    public function testSendsTheCallInDaprTerms(): void
+    {
+        $response = $this->transport(new Response(200, [], '"ok"'))->request('POST', '/v1.0/state/store', [
+            'body' => '[]',
+            'query' => ['metadata.ttl' => '10'],
+            'headers' => ['If-Match' => 'e1'],
+        ])->wait();
+
+        self::assertSame('"ok"', (string) $response->getBody());
+        $request = $this->history[0]['request'];
+        self::assertSame('POST', $request->getMethod());
+        self::assertSame('/v1.0/state/store', $request->getUri()->getPath());
+        self::assertSame('metadata.ttl=10', $request->getUri()->getQuery());
+        self::assertSame('e1', $request->getHeaderLine('If-Match'));
+        self::assertSame('[]', (string) $request->getBody());
+    }
+
+    public function testAStreamIsNeverCutByTheClientTimeout(): void
+    {
+        $this->transport(new Response(200))->request('GET', '/v1.0/configuration/c/subscribe', ['stream' => true, 'unbounded' => true])->wait();
+
+        self::assertTrue($this->history[0]['options']['stream']);
+        self::assertSame(0, $this->history[0]['options']['timeout']);
+    }
+
+    public function testAnErrorStatusBecomesADaprExceptionWithTheSidecarsErrorCode(): void
+    {
+        $transport = $this->transport(new Response(
+            400,
+            [],
+            '{"errorCode":"ERR_STATE_STORE_NOT_FOUND","message":"state store missing is not found"}',
+        ));
+
+        try {
+            $transport->request('GET', '/v1.0/state/missing/key')->wait();
+            self::fail('expected a DaprException');
+        } catch (DaprException $e) {
+            self::assertSame('ERR_STATE_STORE_NOT_FOUND', $e->getDaprErrorCode());
+            self::assertSame(400, $e->getStatusCode());
+            self::assertSame('ERR_STATE_STORE_NOT_FOUND: state store missing is not found', $e->getMessage());
+            self::assertSame(
+                '{"errorCode":"ERR_STATE_STORE_NOT_FOUND","message":"state store missing is not found"}',
+                $e->getResponseBody(),
+            );
+        }
+    }
+
+    public function testABodyThatIsNoDaprErrorBecomesTheMessage(): void
+    {
+        $this->expectException(DaprException::class);
+        $this->expectExceptionMessage('{"error":"Internal Server Error"}');
+        $this->transport(new Response(500, [], '{"error":"Internal Server Error"}'))->request('GET', '/test')->wait();
+    }
+
+    public function testNoResponseBecomesSidecarUnavailable(): void
+    {
+        $failure = new ConnectException('Connection refused', new Request('GET', '/v1.0/healthz'));
+
+        try {
+            $this->transport($failure)->request('GET', '/v1.0/healthz')->wait();
+            self::fail('expected SidecarUnavailable');
+        } catch (SidecarUnavailable $e) {
+            self::assertNull($e->getStatusCode());
+            self::assertNull($e->getDaprErrorCode());
+            self::assertNull($e->getResponseBody());
+            self::assertSame($failure, $e->getPrevious());
+        }
+    }
+
+    public function testOtherFailuresPassThrough(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('generic error');
+        $this->transport(new \RuntimeException('generic error'))->request('GET', '/x')->wait();
+    }
+
+    public function testAConstructedExceptionHasNoErrorCode(): void
+    {
+        $e = new DaprException('plain');
+
+        self::assertNull($e->getDaprErrorCode());
+        self::assertNull($e->getStatusCode());
+    }
+
+    public function testEveryDeliberateSdkExceptionIsADaprThrowable(): void
+    {
+        foreach ([
+            new DaprException(),
+            new \Dapr\Exceptions\SaveStateFailure(),
+            new \Dapr\Exceptions\DeleteStateFailure(),
+            new \Dapr\Exceptions\StaleObjectEtags('X'),
+            new \Dapr\Exceptions\ObjectCreationFailed(),
+            new \Dapr\Exceptions\IllegalStateTransition(),
+            new \Dapr\Exceptions\Http\NotFound(),
+            new \Dapr\Exceptions\KeyNotFound(),
+            new \Dapr\Exceptions\WaitTimedOut(),
+        ] as $exception) {
+            self::assertInstanceOf(DaprThrowable::class, $exception, $exception::class);
+        }
+    }
+
+    public function testAStreamedCallKeepsItsTimeLimit(): void
+    {
+        $this->transport(new Response(200))->request('PUT', '/v1.0-alpha1/crypto/v/encrypt', ['stream' => true])->wait();
+
+        self::assertArrayNotHasKey('timeout', $this->history[0]['options']);
+    }
+
+    public function testErrorStatusesAreRejectedEvenWhenTheClientDoesNotThrowOnThem(): void
+    {
+        $client = new Client([
+            'http_errors' => false,
+            'handler' => HandlerStack::create(new MockHandler([
+                new Response(409, [], '{"errorCode":"ERR_STATE_SAVE","message":"etag mismatch"}'),
+                new Response(500),
+            ])),
+        ]);
+        $state = new \Dapr\Client\Handlers\StateHandler(new GuzzleTransport($client));
+
+        self::assertFalse($state->trySave('store', 'k', 'v', etag: 'old'), 'a conflict is not a success');
+        $this->expectException(DaprException::class);
+        $state->save('store', 'k', 'v');
+    }
+}

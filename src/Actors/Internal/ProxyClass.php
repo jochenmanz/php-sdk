@@ -1,0 +1,110 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Actors\Internal;
+
+use ReflectionClass;
+
+/**
+ * Generates, once per interface, a subclass of {@see InternalProxy} that implements the actor interface, so a proxy
+ * can be passed wherever the interface is type-hinted. Each interface method ({@see ProxyMethod}) forwards to the
+ * remote actor. The class is a PHP file in a cache directory ({@see ProxyCache}), never `eval()`'d code, so opcache
+ * compiles it once.
+ *
+ * @internal
+ */
+final class ProxyClass
+{
+    /** Bump when the generated source changes, so cached files of an older SDK are not reused. */
+    private const string GENERATOR_VERSION = '2';
+
+    /**
+     * The proxy class for `$interface`. Its source is written once to a PHP file in `$cacheDir` and loaded with
+     * `require`, so opcache keeps it compiled across requests.
+     *
+     * @param class-string $interface
+     * @param ?string $cacheDir where the generated files live; {@see ProxyCache::defaultDirectory()} when null
+     *
+     * @return class-string<InternalProxy>
+     *
+     * @throws \InvalidArgumentException when `$interface` is not an interface
+     * @throws \RuntimeException when the proxy file is missing and the directory is not writable
+     */
+    public static function for(string $interface, ?string $cacheDir = null): string
+    {
+        [$reflection, $short] = self::describe($interface);
+        $class = __NAMESPACE__ . '\\Generated\\' . $short;
+        if (!class_exists($class, false)) {
+            new ProxyCache(
+                $cacheDir ?? ProxyCache::defaultDirectory(),
+            )->load($short, static fn(): string => self::source($reflection, $short));
+        }
+
+        /** @var class-string<InternalProxy> $class */
+        return $class;
+    }
+
+    /**
+     * Writes the proxies of `$interfaces` to `$cacheDir` ahead of time, for example during a deployment, so requests
+     * only load them. Files that already exist are kept.
+     *
+     * @param list<class-string> $interfaces
+     *
+     * @return list<string> the proxy files, one per interface
+     *
+     * @throws \InvalidArgumentException when an entry is not an interface
+     * @throws \RuntimeException when `$cacheDir` is not writable
+     */
+    public static function warm(array $interfaces, string $cacheDir): array
+    {
+        $cache = new ProxyCache($cacheDir);
+        $files = [];
+        foreach ($interfaces as $interface) {
+            [$reflection, $short] = self::describe($interface);
+            $files[] = $cache->write($short, static fn(): string => self::source($reflection, $short));
+        }
+
+        return $files;
+    }
+
+    /**
+     * @param class-string $interface
+     *
+     * @return array{ReflectionClass<object>, string} the interface and its proxy's short class name
+     */
+    private static function describe(string $interface): array
+    {
+        if (!interface_exists($interface)) {
+            throw new \InvalidArgumentException(
+                "Cannot build an actor proxy for '{$interface}': it is not an interface. Pass the interface the actor implements.",
+            );
+        }
+
+        $reflection = new ReflectionClass($interface);
+        $version = ProxyCache::version($reflection, self::GENERATOR_VERSION);
+
+        return [$reflection, 'Proxy_' . str_replace('\\', '_', $reflection->getName()) . '_' . $version];
+    }
+
+    private static function source(ReflectionClass $interface, string $short): string
+    {
+        $base = new ReflectionClass(InternalProxy::class);
+        $methods = [];
+        foreach ($interface->getMethods() as $method) {
+            if ($base->hasMethod($method->getName()) && !$base->getMethod($method->getName())->isAbstract()) {
+                continue;
+            }
+            $methods[] = ProxyMethod::source($method);
+        }
+
+        return sprintf(
+            "namespace %s\\Generated;\n\nfinal class %s extends \\%s implements \\%s\n{\n%s\n}\n",
+            __NAMESPACE__,
+            $short,
+            InternalProxy::class,
+            $interface->getName(),
+            implode("\n", $methods),
+        );
+    }
+}

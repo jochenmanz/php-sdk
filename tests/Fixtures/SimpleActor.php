@@ -1,6 +1,6 @@
 <?php
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Reminder;
 use JetBrains\PhpStorm\Pure;
@@ -34,7 +34,7 @@ class SimpleActorState extends ActorState
     public SimpleObject $complex_object;
 }
 
-class SimpleActor extends Actor
+class SimpleActor extends AbstractActor
 {
     #[Pure] public function __construct(protected string $id, private readonly SimpleActorState $state)
     {

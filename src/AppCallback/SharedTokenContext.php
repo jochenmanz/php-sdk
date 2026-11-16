@@ -6,9 +6,10 @@ namespace Dapr\AppCallback;
 
 use Dapr\Client\DaprClient;
 use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
-use GuzzleHttp\Client;
+use GuzzleHttp\ClientInterface;
 use LogicException;
 
 /**
@@ -25,12 +26,14 @@ final class SharedTokenContext
      */
     public static function resolve(
         ?DaprClient $daprClient,
-        ?Client $httpClient,
+        ClientInterface|SidecarTransport|null $sidecar,
         ?ReentrancyTokenContext $explicit,
         ?HttpMiddlewareConfiguration $middleware,
     ): ReentrancyTokenContext {
-        if ($daprClient !== null && $httpClient !== null) {
-            throw new LogicException('daprClient() and httpClient() both replace the sidecar client; use only one');
+        if ($daprClient !== null && $sidecar !== null) {
+            throw new LogicException(
+                'daprClient() and httpClient() or transport() both replace the sidecar client; use only one',
+            );
         }
 
         $context = $daprClient === null ? $explicit : self::contextOf($daprClient, $explicit);

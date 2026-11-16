@@ -38,7 +38,7 @@ class DaprCacheDecodeTest extends TestCase
     #[DataProvider('malformedUnauthenticatedEntries')]
     public function testMalformedEntryIsAMiss(mixed $stored): void
     {
-        $this->state->method('getState')->willReturn($stored);
+        $this->state->method('get')->willReturn($stored);
 
         self::assertFalse(
             new DaprCachePool($this->state)
@@ -51,7 +51,7 @@ class DaprCacheDecodeTest extends TestCase
     {
         $serialized = serialize('payload');
         $envelope = ['codec' => 1, 'value' => base64_encode($serialized), 'expiration' => null];
-        $this->state->method('getState')->willReturnOnConsecutiveCalls(
+        $this->state->method('get')->willReturnOnConsecutiveCalls(
             $envelope,
             $envelope + ['signature' => 7],
             $envelope + ['signature' => str_repeat('0', 64)],
@@ -74,7 +74,7 @@ class DaprCacheDecodeTest extends TestCase
             unserialize($serialized)[0],
             'the fixture must be well-formed, so only the incomplete class can make it a miss',
         );
-        $this->state->method('getState')->willReturn(self::signedEnvelope($serialized));
+        $this->state->method('get')->willReturn(self::signedEnvelope($serialized));
 
         self::assertFalse(
             new DaprCachePool($this->state, serializationKey: self::SECRET)
@@ -85,7 +85,7 @@ class DaprCacheDecodeTest extends TestCase
 
     public function testSignedEntryNestedBeyondTheDepthBoundIsAMiss(): void
     {
-        $this->state->method('getState')->willReturnOnConsecutiveCalls(
+        $this->state->method('get')->willReturnOnConsecutiveCalls(
             self::signedEnvelope(serialize(self::nested(100))),
             self::signedEnvelope(serialize(self::nested(130))),
         );
@@ -98,7 +98,7 @@ class DaprCacheDecodeTest extends TestCase
     public function testValueNestedBeyondTheDepthBoundIsNotSaved(): void
     {
         $state = $this->createMock(StateHandler::class);
-        $state->expects($this->once())->method('saveState');
+        $state->expects($this->once())->method('save');
         $pool = new DaprCachePool($state, serializationKey: self::SECRET);
 
         self::assertTrue($pool->save(new DaprCacheItem('shallow')->set(self::nested(100))));
@@ -108,7 +108,7 @@ class DaprCacheDecodeTest extends TestCase
     public function testUnauthenticatedPoolRefusesEveryObject(): void
     {
         $state = $this->createMock(StateHandler::class);
-        $state->expects($this->never())->method('saveState');
+        $state->expects($this->never())->method('save');
         $pool = new DaprCachePool($state);
 
         self::assertFalse($pool->save(new DaprCacheItem('object')->set(new stdClass())));

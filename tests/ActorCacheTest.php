@@ -1,10 +1,10 @@
 <?php
 
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\Internal\Caches\CacheInterface;
-use Dapr\Actors\Internal\Caches\FileCache;
-use Dapr\Actors\Internal\Caches\KeyNotFound;
-use Dapr\Actors\Internal\Caches\MemoryCache;
+use Dapr\Actors\Cache\CacheInterface;
+use Dapr\Actors\Cache\FileCache;
+use Dapr\Exceptions\KeyNotFound;
+use Dapr\Actors\Cache\MemoryCache;
 
 require_once __DIR__.'/DaprTests.php';
 

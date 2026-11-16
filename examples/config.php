@@ -6,7 +6,7 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
-use Dapr\Actors\Internal\Caches\FileCache;
+use Dapr\Actors\Cache\FileCache;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Bridge\PhpDi\PhpDiObjectFactory;
 use Dapr\Client\DaprClient;
@@ -32,7 +32,6 @@ use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
-use Dapr\State\IManageState;
 use Dapr\State\StateManager;
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\HttpFactory;
@@ -65,6 +64,8 @@ return [
     ),
     // HTTP client
     Client::class => fn(ContainerInterface $container): Client => DaprHttpClient::sidecar($container->get('dapr.port')),
+    \GuzzleHttp\ClientInterface::class => get(Client::class),
+    \Dapr\Client\Transport\SidecarTransport::class => fn(ContainerInterface $container): \Dapr\Client\Transport\SidecarTransport => new \Dapr\Client\Transport\GuzzleTransport($container->get(Client::class)),
     // handlers
     StateHandler::class => autowire(),
     ActorHandler::class => autowire()->constructorParameter(
@@ -112,7 +113,6 @@ return [
     ActorRuntime::class => autowire(),
     ActorProxy::class => autowire(),
     ApplicationJson::class => autowire(),
-    IManageState::class => autowire(StateManager::class),
     HttpFactory::class => autowire(),
     ReentrancyTokenContext::class => autowire(),
     TokenAuth::class => autowire(),

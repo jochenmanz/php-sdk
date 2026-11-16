@@ -35,7 +35,7 @@ class DaprLockStore implements PersistingStoreInterface
         if (self::phase($key) === LockKeyPhase::Fresh) {
             $key->setState(self::TOKEN, $this->owner . ':' . bin2hex(random_bytes(32)));
         }
-        $response = $this->lockHandler->tryLock(
+        $response = $this->lockHandler->lock(
             storeName: $this->storeName,
             resourceId: $key->__toString(),
             lockOwner: $this->token($key),
@@ -66,9 +66,9 @@ class DaprLockStore implements PersistingStoreInterface
             lockOwner: $this->token($key),
         );
 
-        if ($response !== 'SUCCESS') {
+        if ($response !== \Dapr\Client\UnlockStatus::Success) {
             throw new LockReleasingException(
-                'Failed to release Dapr lock for resource ' . (string) $key . ": status {$response}",
+                'Failed to release Dapr lock for resource ' . (string) $key . ": status {$response->value}",
             );
         }
         $key->removeState(self::ACQUIRED);
@@ -79,7 +79,7 @@ class DaprLockStore implements PersistingStoreInterface
         if (self::phase($key) !== LockKeyPhase::Acquired) {
             throw new LockAcquiringException('Cannot refresh a Dapr lock without acquisition.');
         }
-        $response = $this->lockHandler->tryLock(
+        $response = $this->lockHandler->lock(
             storeName: $this->storeName,
             resourceId: $key->__toString(),
             lockOwner: $this->token($key),

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
-use Dapr\exceptions\IllegalStateTransition;
+use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Workflow\Proto;
 use Dapr\Workflow\Runtime\Action\ContinueAsNew;
 use Dapr\Workflow\Runtime\Action\FailOrchestration;

@@ -8,7 +8,7 @@ use Closure;
 use Dapr\PubSub\Subscription;
 
 /**
- * Registry of the callbacks an app handles beyond actors: topics, input bindings and jobs.
+ * Registry of the callbacks an app handles beyond actors: topics, input bindings, jobs and invoked methods.
  *
  * Registration is plain PHP: interface implementations, closures, or string identifiers that a
  * {@see HandlerResolver} turns into handlers on first dispatch. There is no container, scanning or framework type.
@@ -26,6 +26,29 @@ final class AppCallbacks
 
     /** @var list<JobRegistration> */
     private array $jobs = [];
+
+    /** @var list<InvocationRegistration> */
+    private array $invocations = [];
+
+    /**
+     * Registers a method other apps call through service invocation, like the JS SDK's `server.invoker.listen()`.
+     *
+     * The handler is an {@see InvocationHandler}, a closure with the same shape (`fn(InvocationEvent): mixed`), or an
+     * identifier for the {@see HandlerResolver}. The sidecar forwards the call to `/{$method}`; `$method` may contain
+     * `/` and template segments such as `orders/{id}`.
+     *
+     * @param non-empty-list<string> $httpMethods the HTTP methods the method accepts
+     */
+    public function invocation(
+        string $method,
+        InvocationHandler|Closure|string $handler,
+        array $httpMethods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
+    ): static {
+        // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both
+        $this->invocations[] = new InvocationRegistration($method, $httpMethods, new LazyHandler($handler));
+
+        return $this;
+    }
 
     /**
      * Registers a topic subscription.
@@ -118,5 +141,15 @@ final class AppCallbacks
     public function jobs(): array
     {
         return $this->jobs;
+    }
+
+    /**
+     * @return list<InvocationRegistration>
+     *
+     * @internal
+     */
+    public function invocations(): array
+    {
+        return $this->invocations;
     }
 }

@@ -1,0 +1,68 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Client\Transport;
+
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\SidecarUnavailable;
+use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Exception\BadResponseException;
+use GuzzleHttp\Exception\TransferException;
+use GuzzleHttp\Promise\PromiseInterface;
+use GuzzleHttp\RequestOptions;
+use Psr\Http\Message\ResponseInterface;
+
+/**
+ * The default {@see SidecarTransport}: a Guzzle client, normally from {@see \Dapr\Client\DaprHttpClient}. It maps
+ * Guzzle's failures to the SDK's exceptions, so no Guzzle exception reaches the caller.
+ */
+final readonly class GuzzleTransport implements SidecarTransport
+{
+    public function __construct(
+        private ClientInterface $client,
+    ) {}
+
+    #[\Override]
+    public function request(string $method, string $path, array $options = []): PromiseInterface
+    {
+        $guzzle = [];
+        if (array_key_exists('body', $options)) {
+            $guzzle[RequestOptions::BODY] = $options['body'];
+        }
+        if (array_key_exists('query', $options)) {
+            $guzzle[RequestOptions::QUERY] = $options['query'];
+        }
+        if (array_key_exists('headers', $options)) {
+            $guzzle[RequestOptions::HEADERS] = $options['headers'];
+        }
+        if ($options['stream'] ?? false) {
+            $guzzle[RequestOptions::STREAM] = true;
+        }
+        if ($options['unbounded'] ?? false) {
+            // A subscription stays open as long as the sidecar sends; the client's total timeout must not cut it
+            $guzzle[RequestOptions::TIMEOUT] = 0;
+        }
+
+        // @mago-expect analysis:less-specific-nested-argument-type — the SDK's option shape is a subset of Guzzle's
+        return $this->client->requestAsync($method, $path, $guzzle)->then(
+            // A client built with `http_errors => false` fulfills with the error response: the contract still rejects it
+            static fn(ResponseInterface $response): ResponseInterface => $response->getStatusCode() >= 400
+                ? throw DaprException::fromResponse($response)
+                : $response,
+            static fn(\Throwable $failure): never => throw self::translate($failure),
+        );
+    }
+
+    private static function translate(\Throwable $failure): \Throwable
+    {
+        return match (true) {
+            $failure instanceof BadResponseException => DaprException::fromResponse($failure->getResponse(), $failure),
+            $failure instanceof TransferException => new SidecarUnavailable(
+                "The Dapr sidecar could not be reached: {$failure->getMessage()}",
+                previous: $failure,
+            ),
+            default => $failure,
+        };
+    }
+}

@@ -18,7 +18,7 @@ class WorkflowTest extends DaprTests
         ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $instanceId = $handler->startWorkflow(
+        $instanceId = $handler->scheduleNewWorkflow(
             workflowName: 'OrderProcessingWorkflow',
             input: ['orderId' => 123],
             instanceId: 'test-instance-123',
@@ -40,7 +40,7 @@ class WorkflowTest extends DaprTests
         ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $instanceId = $handler->startWorkflow(workflowName: 'SimpleWorkflow');
+        $instanceId = $handler->scheduleNewWorkflow(workflowName: 'SimpleWorkflow');
 
         $this->assertSame('auto-generated-id', $instanceId);
 
@@ -98,7 +98,7 @@ class WorkflowTest extends DaprTests
         ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $handler->pauseWorkflow('test-instance-123');
+        $handler->suspendWorkflow('test-instance-123');
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -140,7 +140,7 @@ class WorkflowTest extends DaprTests
         ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $handler->raiseWorkflowEvent(instanceId: 'test-instance-123', eventName: 'approval_received', eventData: [
+        $handler->raiseEvent(instanceId: 'test-instance-123', eventName: 'approval_received', eventData: [
             'approved' => true,
         ]);
 
@@ -157,7 +157,7 @@ class WorkflowTest extends DaprTests
         ]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $handler->raiseWorkflowEvent(instanceId: 'test-instance-123', eventName: 'approval_received');
+        $handler->raiseEvent(instanceId: 'test-instance-123', eventName: 'approval_received');
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -531,5 +531,65 @@ class WorkflowTest extends DaprTests
         );
 
         return $complete;
+    }
+
+    private static function stateResponse(string $status, array $properties = []): \GuzzleHttp\Psr7\Response
+    {
+        return new \GuzzleHttp\Psr7\Response(200, body: json_encode([
+            'instanceID' => 'wf-1',
+            'workflowName' => 'Order',
+            'runtimeStatus' => $status,
+            'createdAt' => '2026-01-01T00:00:00Z',
+            'lastUpdatedAt' => '2026-01-01T00:00:01Z',
+            'properties' => (object) $properties,
+        ]));
+    }
+
+    public function testWaitForWorkflowCompletionPollsUntilTheInstanceFinishes(): void
+    {
+        $stack = $this->getHttpClientStack([
+            self::stateResponse('PENDING'),
+            self::stateResponse('RUNNING'),
+            self::stateResponse('COMPLETED', ['dapr.workflow.output' => '{"total":42}', 'dapr.workflow.input' => '"in"']),
+        ]);
+
+        $state = $this->getNewWorkflowHandler($stack->client)->waitForWorkflowCompletion('wf-1', pollIntervalMs: 0);
+
+        self::assertSame(\Dapr\Workflow\WorkflowStatus::COMPLETED, $state->runtimeStatus);
+        self::assertSame(['total' => 42], $state->getOutput());
+        self::assertSame('in', $state->getInput());
+        self::assertNull($state->getFailureMessage());
+        self::assertCount(3, $stack->history);
+    }
+
+    public function testWaitForWorkflowStartReturnsOnceTheInstanceLeftPending(): void
+    {
+        $stack = $this->getHttpClientStack([self::stateResponse('PENDING'), self::stateResponse('RUNNING')]);
+
+        $state = $this->getNewWorkflowHandler($stack->client)->waitForWorkflowStart('wf-1', pollIntervalMs: 0);
+
+        self::assertSame(\Dapr\Workflow\WorkflowStatus::RUNNING, $state->runtimeStatus);
+    }
+
+    public function testAFailedWorkflowReportsItsFailure(): void
+    {
+        $stack = $this->getHttpClientStack([self::stateResponse('FAILED', [
+            'dapr.workflow.failure.error_type' => 'TaskFailedException',
+            'dapr.workflow.failure.error_message' => 'card declined',
+        ])]);
+
+        $state = $this->getNewWorkflowHandler($stack->client)->waitForWorkflowCompletion('wf-1');
+
+        self::assertSame('TaskFailedException: card declined', $state->getFailureMessage());
+        self::assertNull($state->getOutput());
+    }
+
+    public function testWaitingPastTheTimeoutThrows(): void
+    {
+        $stack = $this->getHttpClientStack([self::stateResponse('RUNNING'), self::stateResponse('RUNNING')]);
+
+        $this->expectException(\Dapr\Exceptions\WaitTimedOut::class);
+        $this->expectExceptionMessage("Workflow 'wf-1' did not complete within 0s; it is RUNNING");
+        $this->getNewWorkflowHandler($stack->client)->waitForWorkflowCompletion('wf-1', timeoutSeconds: 0, pollIntervalMs: 0);
     }
 }

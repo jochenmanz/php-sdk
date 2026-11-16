@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Dapr\Client\Handlers\CryptoHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -16,9 +15,8 @@ class CryptoHandlerTest extends TestCase
     {
         $mock = new MockHandler($responses);
         $client = new Client(['handler' => HandlerStack::create($mock)]);
-        $promiseHandler = new PromiseHandler();
 
-        return new CryptoHandler($client, $promiseHandler);
+        return new CryptoHandler(new \Dapr\Client\Transport\GuzzleTransport($client));
     }
 
     public function testEncrypt(): void
@@ -43,5 +41,23 @@ class CryptoHandlerTest extends TestCase
         $result = $handler->decrypt('my-vault', 'my-key', 'encrypted-data');
 
         $this->assertSame('hello world', $result);
+    }
+
+    public function testStreamsAreSentAndReturnedWithoutBuffering(): void
+    {
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([new Response(200, [], 'sealed-bytes'), new Response(200, [], 'plain')]));
+        $stack->push(\GuzzleHttp\Middleware::history($history));
+        $handler = new CryptoHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => $stack])));
+
+        $sealed = $handler->encryptStream('vault', 'key', \GuzzleHttp\Psr7\Utils::streamFor('secret'), 'RSA', cipher: 'aes-gcm');
+        $plain = $handler->decryptStream('vault', 'key', $sealed);
+
+        self::assertSame('plain', (string) $plain);
+        self::assertSame('secret', (string) $history[0]['request']->getBody());
+        self::assertSame('RSA', $history[0]['request']->getHeaderLine('dapr-key-wrap-algorithm'));
+        self::assertSame('aes-gcm', $history[0]['request']->getHeaderLine('dapr-data-encryption-cipher'));
+        self::assertTrue($history[0]['options']['stream']);
+        self::assertSame('/v1.0-alpha1/crypto/vault/decrypt', $history[1]['request']->getUri()->getPath());
     }
 }

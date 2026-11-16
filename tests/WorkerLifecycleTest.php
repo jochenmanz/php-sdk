@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Dapr\exceptions\IllegalStateTransition;
+use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Workflow\Runtime\ReconnectBackoff;
 use Dapr\Workflow\Runtime\Registry;
 use Dapr\Workflow\Runtime\TaskHubGrpcWorker;

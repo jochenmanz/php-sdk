@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Conversation\ConversationMessage;
+use Dapr\Client\Conversation\ConversationResponse;
+use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Helpers\JsonHelper;
-use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -13,10 +16,25 @@ use Psr\Http\Message\ResponseInterface;
 class ConversationHandler
 {
     public function __construct(
-        private Client $httpClient,
-        private PromiseHandler $promiseHandler,
+        private SidecarTransport $transport,
     ) {}
 
+    /**
+     * Sends messages to a conversation (LLM) component, like the JS SDK's `conversation.converse()`:
+     *
+     *     $reply = $client->conversation->converse('openai', [
+     *         ConversationMessage::system('Answer in one sentence.'),
+     *         ConversationMessage::user('What is Dapr?'),
+     *     ]);
+     *     echo $reply->text();
+     *
+     * @param list<ConversationMessage>|list<array<array-key, mixed>> $inputs messages, sent as one input; or the raw
+     *                                                                         `inputs` objects of the Dapr API (not
+     *                                                                         both: mixing them throws)
+     * @param ?array<array-key, mixed> $tools tool definitions, as the Dapr API takes them
+     * @param array<array-key, mixed> $parameters provider-specific parameters
+     * @param array<array-key, mixed> $metadata
+     */
     public function converse(
         string $componentName,
         array $inputs,
@@ -27,8 +45,7 @@ class ConversationHandler
         array $metadata = [],
         ?array $tools = null,
         ?string $toolChoice = null,
-    ): array {
-        // @mago-expect analysis:mixed-return-statement — PromiseInterface has no result type; the response transform returns an array.
+    ): ConversationResponse {
         return $this->converseAsync(
             $componentName,
             $inputs,
@@ -42,6 +59,14 @@ class ConversationHandler
         )->wait(true);
     }
 
+    /**
+     * @param list<ConversationMessage|array<array-key, mixed>> $inputs
+     * @param ?array<array-key, mixed> $tools
+     * @param array<array-key, mixed> $parameters
+     * @param array<array-key, mixed> $metadata
+     *
+     * @return PromiseInterface<ConversationResponse>
+     */
     public function converseAsync(
         string $componentName,
         array $inputs,
@@ -53,8 +78,18 @@ class ConversationHandler
         ?array $tools = null,
         ?string $toolChoice = null,
     ): PromiseInterface {
+        $messages = array_values(array_filter(
+            $inputs,
+            static fn(mixed $input): bool => $input instanceof ConversationMessage,
+        ));
+        if ($messages !== [] && count($messages) !== count($inputs)) {
+            throw new \InvalidArgumentException(
+                'converse() got ConversationMessage objects mixed with raw input arrays. Pass only messages, or only '
+                . "raw inputs such as [['messages' => [...]]].",
+            );
+        }
         $body = [
-            'inputs' => $inputs,
+            'inputs' => $messages === [] ? $inputs : [['messages' => $messages, 'scrubPii' => $scrubPii]],
             'scrubPii' => $scrubPii,
         ];
 
@@ -77,18 +112,22 @@ class ConversationHandler
             $body['toolChoice'] = $toolChoice;
         }
 
-        return $this->promiseHandler->handle(
-            $this->httpClient->postAsync('/v1.0-alpha2/conversation/' . rawurlencode($componentName) . '/converse', [
-                'body' => JsonHelper::encode($body),
-            ]),
-            static function (ResponseInterface $response): array {
+        return PromiseHandler::handle(
+            $this->transport->request(
+                'POST',
+                '/v1.0-alpha2/conversation/' . rawurlencode($componentName) . '/converse',
+                [
+                    'body' => JsonHelper::encode($body),
+                ],
+            ),
+            static function (ResponseInterface $response): ConversationResponse {
                 // @mago-expect analysis:mixed-assignment — JsonHelper exposes mixed JSON values, which are narrowed immediately below.
                 $decoded = JsonHelper::decode($response->getBody()->getContents());
                 if (!is_array($decoded)) {
                     throw new \TypeError('Decoded conversation response must be an array.');
                 }
 
-                return $decoded;
+                return ConversationResponse::fromArray($decoded);
             },
         );
     }

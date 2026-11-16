@@ -321,6 +321,38 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertInstanceOf(CreateTimer::class, $result->actions[1]);
     }
 
+    public function testTimersTakeSecondsIntervalsAndTimes(): void
+    {
+        $executor = new OrchestrationExecutor('test-1');
+        $fireAts = [];
+
+        $result = $executor->execute(
+            function (WorkflowContext $ctx) use (&$fireAts) {
+                $now = $ctx->getCurrentDateTime();
+                $fireAts = [
+                    $now->modify('+5 seconds'),
+                    $now->modify('+1500 milliseconds'),
+                    $now->add(new \DateInterval('PT2M')),
+                    new \DateTimeImmutable('2030-01-01T00:00:00Z'),
+                ];
+                yield $ctx->whenAll([
+                    $ctx->createTimer(5),
+                    $ctx->createTimer(1.5),
+                    $ctx->createTimer(new \DateInterval('PT2M')),
+                    $ctx->createTimer(new \DateTime('2030-01-01T00:00:00Z')),
+                ]);
+            },
+            null,
+            [],
+            [],
+        );
+
+        foreach ([1, 2, 3, 4] as $i => $taskId) {
+            $this->assertInstanceOf(CreateTimer::class, $result->actions[$taskId]);
+            $this->assertEquals($fireAts[$i], $result->actions[$taskId]->fireAt);
+        }
+    }
+
     public function testCustomStatusSetBeforePendingTask()
     {
         $executor = new OrchestrationExecutor('test-1');

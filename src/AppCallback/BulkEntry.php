@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback;
 
-use Dapr\exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\Http\MalformedRequest;
 
 /**
  * One entry of a bulk delivery envelope.

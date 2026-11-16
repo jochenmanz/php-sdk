@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
-use Dapr\exceptions\IllegalStateTransition;
+use Dapr\Exceptions\IllegalStateTransition;
 
 /**
  * A task that runs a retry chain: attempt, retry timer, next attempt, until an attempt succeeds

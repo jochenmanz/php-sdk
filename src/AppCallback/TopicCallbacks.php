@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback;
 
-use Dapr\exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\PubSub\CloudEvent;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
@@ -29,7 +29,7 @@ final readonly class TopicCallbacks
      * @param list<TopicRegistration> $topics
      */
     public function __construct(
-        array $topics,
+        private array $topics,
         private HandlerResolver $resolver,
         private JsonResponses $responses,
         private LoggerInterface $logger,
@@ -38,6 +38,27 @@ final readonly class TopicCallbacks
             static fn(TopicRegistration $topic): array => $topic->subscription->jsonSerialize(),
             $topics,
         );
+    }
+
+    /**
+     * Adds the delivery routes of every subscription that has a handler: its route and each routing rule's path.
+     *
+     * @throws InvalidArgumentException when a route is reserved, malformed or already taken
+     */
+    public function register(RouteTable $routes): void
+    {
+        foreach ($this->topics as $topic) {
+            if ($topic->handler === null) {
+                continue;
+            }
+
+            foreach ($topic->subscription->paths() as $path) {
+                $routes->addUserRoute(
+                    new CallbackRoute(['POST'], $path),
+                    fn(ServerRequestInterface $request): ResponseInterface => $this->deliver($request, $topic),
+                );
+            }
+        }
     }
 
     public function discover(): ResponseInterface

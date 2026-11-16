@@ -4,49 +4,62 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\MetadataResponse;
+use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Helpers\JsonHelper;
-use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
 class MetadataHandler
 {
     public function __construct(
-        private Client $httpClient,
-        private PromiseHandler $promiseHandler,
+        private SidecarTransport $transport,
     ) {}
 
-    public function getMetadata(): ?MetadataResponse
+    /**
+     * The sidecar's metadata: app ID, registered components, actors and subscriptions.
+     *
+     * @throws \Dapr\Exceptions\DaprException when the sidecar cannot report it
+     */
+    public function get(): MetadataResponse
     {
-        // @mago-expect analysis:mixed-return-statement — Guzzle promises erase the callback result type
-        return $this->getMetadataAsync()->wait(true);
+        return $this->getAsync()->wait(true);
     }
 
-    public function getMetadataAsync(): PromiseInterface
+    /**
+     * @return PromiseInterface<\Dapr\Client\MetadataResponse>
+     */
+    public function getAsync(): PromiseInterface
     {
-        return $this->promiseHandler->handle(
-            $this->httpClient->getAsync('/v1.0/metadata'),
+        return PromiseHandler::handle(
+            $this->transport->request('GET', '/v1.0/metadata'),
             fn(ResponseInterface $response): MetadataResponse => $this->parseMetadata(
                 $response->getBody()->getContents(),
             ),
-            static fn(\Throwable $exception): null => null,
         );
     }
 
-    public function setMetadata(string $key, string $value): bool
+    /**
+     * Sets a custom attribute on the sidecar's metadata.
+     *
+     * @throws \Dapr\Exceptions\DaprException when the sidecar refuses it
+     */
+    public function set(string $key, string $value): void
     {
-        // @mago-expect analysis:mixed-return-statement — Guzzle promises erase the callback result type
-        return $this->setMetadataAsync($key, $value)->wait(true);
+        $this->setAsync($key, $value)->wait(true);
     }
 
-    public function setMetadataAsync(string $key, string $value): PromiseInterface
+    /**
+     * @return PromiseInterface<null>
+     */
+    public function setAsync(string $key, string $value): PromiseInterface
     {
         $key = rawurlencode($key);
-        return $this->promiseHandler->handle($this->httpClient->putAsync("/v1.0/metadata/{$key}", [
+        return PromiseHandler::handle($this->transport->request('PUT', "/v1.0/metadata/{$key}", [
             'body' => $value,
             'headers' => ['Content-Type' => 'text/plain'],
-        ]), static fn(ResponseInterface $response): bool => true, static fn(\Throwable $exception): bool => false);
+        ]), static fn(ResponseInterface $response): null => null);
     }
 
     private function parseMetadata(string $json): MetadataResponse

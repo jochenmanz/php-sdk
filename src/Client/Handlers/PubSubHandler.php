@@ -8,9 +8,9 @@ use Dapr\Client\BulkPublishFailedEntry;
 use Dapr\Client\BulkPublishResponse;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataQuery;
-use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -169,13 +169,8 @@ class PubSubHandler
 
     private function extractErrorBody(\Throwable $exception): string
     {
-        $previous = $exception->getPrevious();
-        $response = match (true) {
-            $exception instanceof BadResponseException => $exception->getResponse(),
-            $previous instanceof BadResponseException => $previous->getResponse(),
-            default => null,
-        };
-
-        return $response === null ? $exception->getMessage() : (string) $response->getBody();
+        return $exception instanceof DaprException
+            ? $exception->getResponseBody() ?? $exception->getMessage()
+            : $exception->getMessage();
     }
 }

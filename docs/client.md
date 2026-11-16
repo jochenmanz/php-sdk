@@ -18,7 +18,7 @@ reads these variables, `DAPR_API_TOKEN` and the gRPC ones for the workflow runti
 | --- | --- | --- |
 | Whole-call timeout | 60 s (configuration subscriptions are exempt) | `timeout: 10.0`, or `null` for none |
 | Connect timeout | 5 s | `connectTimeout: 2.0` |
-| Retries | none | `retries: 3`: retries GET, PUT, DELETE and HEAD calls that got no response or a `503`, with exponential backoff. Never a POST, and never a service invocation: the SDK cannot know whether another app's method is safe to repeat |
+| Retries | none | `retries: 3`: retries GET, PUT, DELETE and HEAD calls that got no response or a `503`, with exponential backoff. Never a POST, service invocation, actor call or output binding: their HTTP methods do not establish whether their effects are safe to repeat |
 | Logging | none | `logger: $psr3Logger`: one debug line per call with method, path (no query values), status and duration |
 | API token | `DAPR_API_TOKEN` | |
 
@@ -61,7 +61,7 @@ value that cannot be encoded or a JSON response that cannot be decoded (`\JsonEx
 
 | Exception | Meaning | What to do |
 | --- | --- | --- |
-| `DaprException` | The sidecar answered with an error status. `getStatusCode()` is the HTTP status and `getDaprErrorCode()` the sidecar's `errorCode`, such as `ERR_STATE_STORE_NOT_FOUND`. | Check configuration, retry or report. |
+| `DaprException` | The sidecar answered with an error status. `getStatusCode()` is the HTTP status, `getDaprErrorCode()` the sidecar's `errorCode`, such as `ERR_STATE_STORE_NOT_FOUND`, and `getResponseBody()` the raw error body with any building-block details. | Check configuration, retry or report. |
 | `SidecarUnavailable` (a `DaprException`) | No response arrived: the sidecar is not running, not reachable or timed out. | Retry later, or wait with `awaitSidecarStarted()`. |
 | `SaveStateFailure`, `DeleteStateFailure`, `StaleObjectEtags` (all `DaprException`) | A state write was rejected, for example by an ETag conflict. | Reload the state and try again. |
 | `KeyNotFound` | A requested actor state key holds no value. | Treat as absent. |

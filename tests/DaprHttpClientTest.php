@@ -148,7 +148,17 @@ class DaprHttpClientTest extends TestCase
         $client->post('/v1.0/publish/p/t');
     }
 
-    public function testServiceInvocationIsNeverRetried(): void
+    /** @return iterable<string, array{string, string}> */
+    public static function effectfulCalls(): iterable
+    {
+        yield 'service invocation' => ['PUT', '/v1.0/invoke/orders/method/charge'];
+        yield 'binding operation' => ['PUT', '/v1.0/bindings/orders'];
+        yield 'actor without arguments' => ['GET', '/v1.0/actors/Cart/one/method/charge'];
+        yield 'actor with arguments' => ['PUT', '/v1.0/actors/Cart/one/method/charge'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('effectfulCalls')]
+    public function testEffectfulCallsAreNeverRetried(string $method, string $path): void
     {
         $client = DaprHttpClient::sidecar(retries: 2);
         $mock = new \GuzzleHttp\Handler\MockHandler([new \GuzzleHttp\Psr7\Response(503), new \GuzzleHttp\Psr7\Response(200)]);
@@ -157,7 +167,7 @@ class DaprHttpClientTest extends TestCase
         $stack->setHandler($mock);
 
         try {
-            $client->put('/v1.0/invoke/orders/method/charge');
+            $client->request($method, $path);
             self::fail('expected the 503');
         } catch (\GuzzleHttp\Exception\ServerException) {
             self::assertSame(1, $mock->count(), 'the second response was not requested');

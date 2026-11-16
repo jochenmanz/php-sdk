@@ -18,12 +18,14 @@ use Throwable;
  */
 class DaprException extends RuntimeException implements DaprThrowable
 {
+    // @mago-expect lint:excessive-parameter-list — preserves RuntimeException's arguments plus sidecar error context
     public function __construct(
         string $message = '',
         int $code = 0,
         ?Throwable $previous = null,
         private readonly ?string $daprErrorCode = null,
         private readonly ?int $statusCode = null,
+        private readonly ?string $responseBody = null,
     ) {
         parent::__construct($message, $code, $previous);
     }
@@ -45,7 +47,14 @@ class DaprException extends RuntimeException implements DaprThrowable
         if (is_array($error) && is_string($error['errorCode'] ?? null)) {
             $message = is_string($error['message'] ?? null) ? $error['message'] : $error['errorCode'];
 
-            return new self("{$error['errorCode']}: {$message}", $status, $previous, $error['errorCode'], $status);
+            return new self(
+                "{$error['errorCode']}: {$message}",
+                $status,
+                $previous,
+                $error['errorCode'],
+                $status,
+                $body,
+            );
         }
 
         return new self(
@@ -54,6 +63,7 @@ class DaprException extends RuntimeException implements DaprThrowable
             $previous,
             null,
             $status,
+            $body,
         );
     }
 
@@ -71,5 +81,11 @@ class DaprException extends RuntimeException implements DaprThrowable
     public function getStatusCode(): ?int
     {
         return $this->statusCode;
+    }
+
+    /** The sidecar's raw error body, including building-block details; null when there was no response. */
+    public function getResponseBody(): ?string
+    {
+        return $this->responseBody;
     }
 }

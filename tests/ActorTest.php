@@ -90,6 +90,28 @@ class ActorTest extends DaprTests
         }
     }
 
+    public function testTheProxyCacheKeyFollowsTheInterfaceContentsNotItsTimestamp(): void
+    {
+        $file = sys_get_temp_dir() . '/dapr-proxy-iface-' . bin2hex(random_bytes(4)) . '.php';
+        $name = 'IProxyVersioned' . bin2hex(random_bytes(4));
+        try {
+            file_put_contents($file, "<?php interface {$name} { public function a(): int; }");
+            touch($file, 1_700_000_000);
+            require $file;
+            $reflection = new \ReflectionClass($name);
+            $before = \Dapr\Actors\Internal\ProxyCache::version($reflection, '1');
+
+            file_put_contents($file, "<?php interface {$name} { public function a(): int; public function b(): int; }");
+            touch($file, 1_700_000_000);
+            clearstatcache();
+
+            self::assertNotSame($before, \Dapr\Actors\Internal\ProxyCache::version($reflection, '1'));
+            self::assertNotSame($before, \Dapr\Actors\Internal\ProxyCache::version($reflection, '2'));
+        } finally {
+            @unlink($file);
+        }
+    }
+
     public function testAnUnwritableProxyDirectoryExplainsTheFix(): void
     {
         $file = tempnam(sys_get_temp_dir(), 'not-a-dir');

@@ -17,7 +17,7 @@ use ReflectionClass;
 final class ProxyClass
 {
     /** Bump when the generated source changes, so cached files of an older SDK are not reused. */
-    private const string GENERATOR_VERSION = '1';
+    private const string GENERATOR_VERSION = '2';
 
     /**
      * The proxy class for `$interface`. Its source is written once to a PHP file in `$cacheDir` and loaded with

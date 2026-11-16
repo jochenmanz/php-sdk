@@ -29,7 +29,7 @@ class ActorReferenceTest extends DaprTests
 
     public function testGetRequiresId(): void
     {
-        $actor = $this->createStub(\Dapr\Actors\IActor::class);
+        $actor = $this->createStub(\Dapr\Actors\Actor::class);
         $actor->method('getId')->willReturn(null);
         $this->expectException(\LogicException::class);
         ActorReference::get($actor);

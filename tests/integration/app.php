@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Reminder;
@@ -19,7 +19,6 @@ use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\JobsHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\ReentrancyTokenContext;
@@ -74,7 +73,7 @@ class SimpleActorState extends ActorState
     public ?SimpleObject $complex_object = null;
 }
 
-class SimpleActor extends Actor
+class SimpleActor extends AbstractActor
 {
     public function __construct(
         protected string $id,
@@ -211,15 +210,15 @@ function topic_recorder(string $source): Closure
 }
 
 $logger = new Logger('APP', [new ErrorLogHandler(level: Level::Warning)]);
-$http = DaprHttpClient::sidecar(getenv('DAPR_HTTP_PORT') ?: null);
-$promises = new PromiseHandler();
+$http = DaprHttpClient::fromEnvironment();
+$transport = new \Dapr\Client\Transport\GuzzleTransport($http);
 $tokenContext = new ReentrancyTokenContext();
-$actorProxy = new ActorProxy(new ActorHandler($http, $promises, $tokenContext), $logger);
-$stateHandler = new StateHandler($http, $promises);
+$actorProxy = new ActorProxy(new ActorHandler($transport, $tokenContext), $logger);
+$stateHandler = new StateHandler($transport);
 $stateManager = new StateManager($stateHandler);
-$pubSubHandler = new PubSubHandler($http, $promises);
-$invokeHandler = new InvokeHandler($http, $promises);
-$jobsHandler = new JobsHandler($http, $promises);
+$pubSubHandler = new PubSubHandler($transport);
+$invokeHandler = new InvokeHandler($transport);
+$jobsHandler = new JobsHandler($transport);
 
 $bulk = new BulkSubscribe(true, 10, 500);
 
@@ -312,12 +311,12 @@ $routes = [
         $tests = [];
         $key = 'test-key-' . uniqid('', true);
 
-        $stateManager->saveState('statestore', new StateItem($key, 'hello'));
-        $item = $stateManager->getState('statestore', $key);
+        $stateManager->save('statestore', new StateItem($key, 'hello'));
+        $item = $stateManager->get('statestore', $key);
         $tests[] = assert_test('save/get', $item->value === 'hello', "Expected 'hello', got '{$item->value}'");
 
         $stateManager->deleteKeys('statestore', [$key]);
-        $item = $stateManager->getState('statestore', $key);
+        $item = $stateManager->get('statestore', $key);
         $tests[] = assert_test('delete', $item->value === null, 'State not deleted');
 
         return report($tests);
@@ -326,12 +325,12 @@ $routes = [
         $tests = [];
         $key = 'concurrency-test-' . uniqid('', true);
 
-        $stateHandler->saveState('statestore', $key, 'first', Consistency::StrongFirstWrite);
-        $item = $stateHandler->getState('statestore', $key);
+        $stateHandler->save('statestore', $key, 'first', Consistency::StrongFirstWrite);
+        $item = $stateHandler->get('statestore', $key);
         $tests[] = assert_test('firstWrite', $item === 'first', "Expected 'first', got '{$item}'");
 
-        $stateHandler->saveState('statestore', $key, 'last', Consistency::StrongLastWrite);
-        $item = $stateHandler->getState('statestore', $key);
+        $stateHandler->save('statestore', $key, 'last', Consistency::StrongLastWrite);
+        $item = $stateHandler->get('statestore', $key);
         $tests[] = assert_test('lastWrite', $item === 'last', "Expected 'last', got '{$item}'");
 
         return report($tests);
@@ -365,11 +364,16 @@ $routes = [
         $tests = [];
         $testId = uniqid('', true);
 
-        $result = new Topic('pubsub', 'test_topic', $pubSubHandler, $logger)->publish([
-            'message' => 'hello',
-            'test_id' => $testId,
-        ]);
-        $tests[] = assert_test('publish', $result === true, 'Failed to publish event');
+        try {
+            new Topic('pubsub', 'test_topic', $pubSubHandler, $logger)->publish([
+                'message' => 'hello',
+                'test_id' => $testId,
+            ]);
+            $published = true;
+        } catch (\Dapr\Exceptions\DaprException) {
+            $published = false;
+        }
+        $tests[] = assert_test('publish', $published, 'Failed to publish event');
 
         $received = await_record(
             'topic',
@@ -416,7 +420,7 @@ $routes = [
 
         // The publisher's rawPayload skips the CloudEvent envelope; the subscription's rawPayload makes the sidecar
         // deliver the payload bytes base64-encoded in each bulk entry.
-        $pubSubHandler->publishEvent('pubsub', 'test_bulk_raw_topic', $payload, ['rawPayload' => 'true']);
+        $pubSubHandler->publish('pubsub', 'test_bulk_raw_topic', $payload, ['rawPayload' => 'true']);
 
         $received = await_record(
             'bulk-raw',
@@ -521,7 +525,7 @@ $routes = [
         $tests = [];
         $data = ['message' => 'hello job', 'test_id' => uniqid('', true)];
 
-        $jobsHandler->scheduleJob(name: 'integration-test-job', data: $data, dueTime: '3s', overwrite: true);
+        $jobsHandler->schedule(name: 'integration-test-job', data: $data, dueTime: '3s', overwrite: true);
 
         $received = await_record(
             'job',

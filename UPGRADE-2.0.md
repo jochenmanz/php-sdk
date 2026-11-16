@@ -34,7 +34,7 @@ from `src/lib` to `src`; this only matters if you referenced files inside the pa
 ## 3. Create the client
 
 1.x built the client with a builder and put every call on the client. 2.0 groups the calls by building block, one
-handler per property.
+handler per property, and the methods take the JavaScript SDK's short names (`save`, `get`, `publish`, ...).
 
 ```php
 // 1.x
@@ -43,7 +43,7 @@ $client->saveState(storeName: 'statestore', key: 'key', value: 'value');
 
 // 2.0
 $client = \Dapr\Client\DaprClient::create();
-$client->state->saveState(storeName: 'statestore', key: 'key', value: 'value');
+$client->state->save(storeName: 'statestore', key: 'key', value: 'value');
 ```
 
 `DaprClient::create()` talks to the sidecar on `DAPR_HTTP_PORT` (default 3500) and sends `DAPR_API_TOKEN` when it is
@@ -54,15 +54,26 @@ provider register a ready client.
 
 | 1.x method on `$client` | 2.0 |
 | --- | --- |
-| `getState`, `getStateAndEtag`, `getBulkState`, `saveState`, `trySaveState`, `saveBulkState`, `deleteState`, `tryDeleteState`, `executeStateTransaction` (and their `…Async` variants) | `$client->state->…`, same names and arguments |
-| `publishEvent` | `$client->pubsub->publishEvent` |
-| `invokeMethod` | `$client->invoke->invokeMethod` |
-| `invokeBinding` | `$client->binding->invokeBinding` |
-| `getSecret`, `getBulkSecret` | `$client->secret->…` |
+| `getState`, `getStateAndEtag`, `getBulkState` | `$client->state->get`, `getWithEtag`, `getBulk` |
+| `saveState`, `trySaveState`, `saveBulkState` | `$client->state->save`, `trySave`, `saveBulk` |
+| `deleteState`, `tryDeleteState` | `$client->state->delete`, `tryDelete` (`deleteBulk` is new) |
+| `executeStateTransaction` | `$client->state->transaction` |
+| the `…Async` variants | the same names with `Async` |
+| `publishEvent` | `$client->pubsub->publish` |
+| `invokeMethod` | `$client->invoke->invokeMethod` (the PSR-7 response), or `$client->invoke->invoke` (the decoded body) |
+| `invokeBinding` | `$client->binding->send` |
+| `getSecret`, `getBulkSecret` | `$client->secret->get`, `getBulk` |
 | `invokeActorMethod`, `getActorState`, `saveActorState`, `createActorReminder`, `getActorReminder`, `deleteActorReminder`, `createActorTimer`, `deleteActorTimer` | `$client->actor->…` |
 | `isDaprHealthy()` | `$client->sidecar->isHealthy()` |
-| `getMetadata()` | `$client->metadata->getMetadata()` |
-| `shutdown(afterRequest: …)` | `$shutdown = $client->sidecar->createShutdownHandler();` then call `$shutdown()` when your host is done |
+| `getMetadata()` | `$client->metadata->get()` |
+| `shutdown(afterRequest: …)` | `$client->sidecar->shutdown()`, or `register_shutdown_function($client->sidecar->createShutdownHandler())` |
+
+**Errors.** `DaprException` now extends `RuntimeException`. `getDaprErrorCode()` returns the sidecar's `errorCode` or
+null (1.x threw when it was unset), and `getStatusCode()` is new. A sidecar that cannot be reached throws
+`SidecarUnavailable`, a `DaprException`, instead of Guzzle's `ConnectException`. `serializeToArray()` and
+`deserializeFromArray()` are removed. Every SDK exception implements `Dapr\Exceptions\DaprThrowable`. The namespace is
+now `Dapr\Exceptions` (1.x: `Dapr\exceptions`); update your imports. See
+[Error handling](docs/client.md#error-handling).
 
 The deprecated 1.x classes are gone: `Dapr\DaprClient` and `Dapr\Client` (the old clients), `Dapr\SecretManager`,
 `Dapr\PubSub\Publish`, `Dapr\State\StateManagerOld` and `Dapr\State\TransactionalStateOld`.
@@ -100,7 +111,7 @@ $handler = (new \Dapr\AppCallback\DaprAppBuilder())
 $response = $handler->handle($serverRequest);
 ```
 
-See [Hosting the app callbacks](readme.md#hosting-the-app-callbacks) for the plain-PHP host, Symfony and Laravel.
+See [Hosting the app callbacks](docs/hosting.md#hosting-the-app-callbacks) for the plain-PHP host, Symfony and Laravel.
 
 Removed with `App`:
 
@@ -132,14 +143,15 @@ class Counter extends \Dapr\Actors\Actor implements ICounter { /* ... */ }
 $counter = $actorProxy->get(ICounter::class, $id);
 
 // 2.0
-class Counter extends \Dapr\Actors\Actor implements ICounter { /* ... */ }
+class Counter extends \Dapr\Actors\AbstractActor implements ICounter { /* ... */ }
 $builder->actors(['Counter' => Counter::class]);
 $counter = $actorProxy->get(ICounter::class, $id, 'Counter');
 ```
 
 **Proxies are built at runtime.** The proxy generators (`ProxyFactory`, `CachedGenerator`, `DynamicGenerator`,
 `FileGenerator`, `ExistingOnly`, `GenerateProxy`) and their configuration are removed. Create the proxy from the
-client's actor handler: `new \Dapr\Actors\ActorProxy($client->actor, $logger)`.
+client's actor handler: `new \Dapr\Actors\ActorProxy($client->actor)`. The proxy still implements the interface you
+pass, which must be an interface.
 
 **Methods and named arguments use camelCase.** This affects every class you extend or call:
 
@@ -148,7 +160,7 @@ client's actor handler: `new \Dapr\Actors\ActorProxy($client->actor, $logger)`.
 | `get_id()`, `on_activation()`, `on_deactivation()` | `getId()`, `onActivation()`, `onDeactivation()` |
 | `create_reminder()`, `get_reminder()`, `delete_reminder()` | `createReminder()`, `getReminder()`, `deleteReminder()` |
 | `create_timer()`, `delete_timer()` | `createTimer()`, `deleteTimer()` |
-| `IActorReference::get_actor_id()`, `get_actor_type()` | `getActorId()`, `getActorType()` |
+| `ActorReference::get_actor_id()`, `get_actor_type()` | `getActorId()`, `getActorType()` |
 | `new ActorReference(id: …, actor_type: …)` | `new ActorReference(id: …, actorType: …)` |
 | `ActorConfig(actor_name_to_type: …, idle_timeout: …, scan_interval: …, drain_timeout: …, drain_enabled: …)` | `ActorConfig(actors: …, idleTimeout: …, scanInterval: …, drainTimeout: …, drainEnabled: …)` |
 
@@ -171,7 +183,7 @@ $runtime = new \Dapr\Actors\ActorRuntime($config, new \Dapr\Actors\ActorStateMan
 
 **State objects are stricter.**
 
-- `ActorState::init()` throws `Dapr\exceptions\IllegalStateTransition` when a property was assigned before it, or when
+- `ActorState::init()` throws `Dapr\Exceptions\IllegalStateTransition` when a property was assigned before it, or when
   it runs twice. 1.x silently discarded such writes. Declare defaults on properties instead of assigning them in the
   constructor; otherwise every call to that actor type answers `404`.
 - Each constructor parameter must use its own `ActorState` subclass. `ActorConfig` rejects two parameters of the same
@@ -190,7 +202,7 @@ $client->getState('statestore', 'key', consistency: \Dapr\consistency\StrongFirs
 #[\Dapr\State\Attributes\StateStore('statestore', \Dapr\consistency\EventualLastWrite::class)]
 
 // 2.0
-$client->state->getState('statestore', 'key', consistency: \Dapr\Consistency\Consistency::StrongFirstWrite);
+$client->state->get('statestore', 'key', consistency: \Dapr\Consistency\Consistency::StrongFirstWrite);
 #[\Dapr\State\Attributes\StateStore('statestore', 'eventual-last-write')] // a Consistency value
 ```
 
@@ -199,16 +211,16 @@ $client->state->getState('statestore', 'key', consistency: \Dapr\Consistency\Con
 | 1.x | 2.0 |
 | --- | --- |
 | `new StateManager($client)` | `new StateManager($client->state)` |
-| `save_state(store_name: …, item: …)` | `saveState(storeName: …, item: …)` |
-| `load_state(store_name: …, key: …)` | `getState(storeName: …, key: …)`, which returns a `StateItem` (`value`, `etag`, metadata) |
+| `save_state(store_name: …, item: …)` | `save(storeName: …, item: …)` |
+| `load_state(store_name: …, key: …)` | `get(storeName: …, key: …)`, which returns a `StateItem` (`value`, `etag`, metadata) |
 | `delete_keys()`, `save_object()`, `load_object()` | `deleteKeys()`, `saveObject()`, `loadObject()` |
 
-Custom `IManageState` implementations must rename their methods too. [Rector](https://getrector.com/) can apply the
-state and actor renames for you:
+`IManageState` is removed: type-hint `StateManager`. [Rector](https://getrector.com/) can apply the state and actor
+method renames for you:
 
 ```php
-use Dapr\Actors\IActor;
-use Dapr\State\IManageState;
+use Dapr\Actors\Actor;
+use Dapr\State\StateManager;
 use Rector\Config\RectorConfig;
 use Rector\Renaming\Rector\MethodCall\RenameMethodRector;
 use Rector\Renaming\ValueObject\MethodCallRename;
@@ -216,23 +228,26 @@ use Rector\Renaming\ValueObject\MethodCallRename;
 return RectorConfig::configure()
     ->withPaths([__DIR__ . '/src'])
     ->withConfiguredRule(RenameMethodRector::class, [
-        new MethodCallRename(IActor::class, 'create_reminder', 'createReminder'),
-        new MethodCallRename(IActor::class, 'get_reminder', 'getReminder'),
-        new MethodCallRename(IActor::class, 'delete_reminder', 'deleteReminder'),
-        new MethodCallRename(IActor::class, 'create_timer', 'createTimer'),
-        new MethodCallRename(IActor::class, 'delete_timer', 'deleteTimer'),
-        new MethodCallRename(IManageState::class, 'save_state', 'saveState'),
-        new MethodCallRename(IManageState::class, 'load_state', 'getState'),
-        new MethodCallRename(IManageState::class, 'delete_keys', 'deleteKeys'),
-        new MethodCallRename(IManageState::class, 'save_object', 'saveObject'),
-        new MethodCallRename(IManageState::class, 'load_object', 'loadObject'),
+        new MethodCallRename(Actor::class, 'create_reminder', 'createReminder'),
+        new MethodCallRename(Actor::class, 'get_reminder', 'getReminder'),
+        new MethodCallRename(Actor::class, 'delete_reminder', 'deleteReminder'),
+        new MethodCallRename(Actor::class, 'create_timer', 'createTimer'),
+        new MethodCallRename(Actor::class, 'delete_timer', 'deleteTimer'),
+        new MethodCallRename(StateManager::class, 'save_state', 'save'),
+        new MethodCallRename(StateManager::class, 'load_state', 'get'),
+        new MethodCallRename(StateManager::class, 'delete_keys', 'deleteKeys'),
+        new MethodCallRename(StateManager::class, 'save_object', 'saveObject'),
+        new MethodCallRename(StateManager::class, 'load_object', 'loadObject'),
     ]);
 ```
 
 Named arguments (`store_name:` and the others) are not renamed by these rules; update them by hand.
 
-**Failed writes throw.** `saveState()` with an ETag, `saveObject()` and `deleteKeys()` throw
-`Dapr\exceptions\SaveStateFailure` or `DeleteStateFailure` when the sidecar rejects the write, such as on an ETag
+**Failed writes throw.** `trySave()` and `tryDelete()` (1.x: `trySaveState()`, `tryDeleteState()`) still return `false`, but only when the ETag no
+longer matches; any other failure throws `DaprException` (1.x returned `false` for every failure). `saveBulk()`
+returns nothing and throws, and `getWithEtag()` returns a `StateItem` instead of `['value' => ..., 'etag' => ...]`.
+On `StateManager`, `save()` with an ETag, `saveObject()` and `deleteKeys()` throw
+`Dapr\Exceptions\SaveStateFailure` or `DeleteStateFailure` when the sidecar rejects the write, such as on an ETag
 mismatch. 1.x returned silently. Saving the same object twice with first-write consistency without loading it again
 throws `StaleObjectEtags`: load it again first.
 
@@ -251,28 +266,42 @@ The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserializ
 `#[AsClass]` and `#[AlwaysObject]` attributes. `Dapr\Formats` is removed as well.
 
 - Outgoing values are JSON-encoded. Implement `JsonSerializable` to control a class's JSON.
-- Incoming values are hydrated into the type you ask for (`asType`, `as`, or the declared type of a property or
+- Incoming values are hydrated into the type you ask for (`as`; 1.x `StateHandler` called it `asType`; or the declared type of a property or
   parameter). A class with a static `fromArray()` builds itself. Otherwise constructor arguments and public properties
   are filled recursively from their declared types. Dates are ISO-8601 strings with six fractional digits, and backed
   enums use their value.
 - Arrays are not typed: a property declared `array` receives decoded JSON arrays. Hydrate the elements yourself, or
   wrap them in a class with `fromArray()`, where 1.x used `#[ArrayOf]`.
-- An `asType` that names no existing class and no raw type (`array`, `mixed`, `string`, `int`, `float`, `bool`,
+- An `as` type that names no existing class and no raw type (`array`, `mixed`, `string`, `int`, `float`, `bool`,
   `object`, `null`) throws `InvalidArgumentException`. 1.x returned the raw data.
 
 ## 8. Pub/Sub
 
 - `Topic` takes the pub/sub handler and a logger: `new Topic('pubsub', 'topic', $client->pubsub, $logger)`. Its
-  `publish()` argument `content_type` is now `contentType`.
-- Or publish directly with `$client->pubsub->publishEvent(...)`. `publishBulk()` is new.
+  `publish()` argument `content_type` is now `contentType`, and it throws `DaprException` on failure instead of
+  returning `false`.
+- Or publish directly with `$client->pubsub->publish(...)`. `publishBulk()` is new.
 - Subscribing moved to `DaprAppBuilder::topic()` (see step 4).
 
 ## 9. Middleware
 
-`IRequestMiddleware`, `IResponseMiddleware` and the default middleware (`ActorToken`, `TokenAuth`, `Tracing`,
+`RequestMiddleware`, `ResponseMiddleware` and the default middleware (`ActorToken`, `TokenAuth`, `Tracing`,
 `ApplicationJson`) still exist. They are configured with `Dapr\Middleware\HttpMiddlewareConfiguration` and passed to
 `DaprAppBuilder::middleware()`, instead of the `dapr.http.middleware.request` and `dapr.http.middleware.response`
 container keys. `HttpMiddlewareConfiguration::defaults()` gives you the default stack.
+
+## 10. Renamed types
+
+| 1.x | 2.0 |
+| --- | --- |
+| `Dapr\exceptions\*` | `Dapr\Exceptions\*` |
+| `Dapr\Actors\Actor` (base class) | `Dapr\Actors\AbstractActor` |
+| `Dapr\Actors\IActor` | `Dapr\Actors\Actor` |
+| `Dapr\Actors\IActorReference` | `Dapr\Actors\ActorReference` |
+| `Dapr\State\IManageState` | `Dapr\State\StateManager` |
+| `Dapr\Middleware\IRequestMiddleware`, `IResponseMiddleware` | `RequestMiddleware`, `ResponseMiddleware` |
+| `Dapr\Actors\Internal\Caches\*` (`CacheInterface`, `FileCache`, `MemoryCache`) | `Dapr\Actors\Cache\*` |
+| `getState(..., asType: ...)` and the other `asType:` arguments | `get(..., as: ...)` |
 
 ## Checklist
 
@@ -286,4 +315,6 @@ container keys. `HttpMiddlewareConfiguration::defaults()` gives you the default 
 - [ ] `Consistency` enum instead of the consistency classes.
 - [ ] No property assignments in `ActorState` or `TransactionalState` constructors.
 - [ ] Custom serializers replaced by `JsonSerializable` and `fromArray()`.
+- [ ] Renamed types and the `as:` argument updated (step 10).
+- [ ] Code that caught Guzzle exceptions from client calls catches `DaprException` or `SidecarUnavailable`.
 - [ ] Callers that expected `204` or `500` from actor and health callbacks updated.

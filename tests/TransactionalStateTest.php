@@ -1,9 +1,9 @@
 <?php
 
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\exceptions\DaprException;
-use Dapr\exceptions\StateAlreadyCommitted;
-use Dapr\exceptions\TransactionNotBegun;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\StateAlreadyCommitted;
+use Dapr\Exceptions\TransactionNotBegun;
 use DI\DependencyException;
 use DI\NotFoundException;
 use Fixtures\TestObj;
@@ -104,7 +104,7 @@ class TransactionalStateTest extends DaprTests
         $this->assertInitialLoad($stack);
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('not_exist on Fixtures\TestState is not defined and thus will not be stored.');
+        $this->expectExceptionMessage('is not a property of Fixtures\TestState, so it would not be stored.');
 
         $state->not_exist = true;
     }

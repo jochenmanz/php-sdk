@@ -14,9 +14,9 @@ class BindingHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([
             new Response(200, ['X-Custom' => 'value'], json_encode(['result' => 'ok'])),
         ]);
-        $handler = new BindingHandler($stack->client, new \Dapr\Client\Handlers\PromiseHandler());
+        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
         $request = new BindingRequest('my-binding', 'create', '{"data":"hello"}', ['key' => 'val']);
-        $response = $handler->invokeBinding($request);
+        $response = $handler->send($request);
 
         $this->assertInstanceOf(BindingResponse::class, $response);
         $this->assertSame($request, $response->request);
@@ -37,9 +37,9 @@ class BindingHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([
             new Response(200, [], json_encode([])),
         ]);
-        $handler = new BindingHandler($stack->client, new \Dapr\Client\Handlers\PromiseHandler());
+        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
         $request = new BindingRequest('simple-binding', 'read');
-        $response = $handler->invokeBinding($request);
+        $response = $handler->send($request);
 
         $this->assertSame([], $response->data);
 

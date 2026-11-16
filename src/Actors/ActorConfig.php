@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Actors\Internal\Caches\FileCache;
+use Dapr\Actors\Cache\FileCache;
 use Dapr\Helpers\IntervalHelper;
 use DateInterval;
 use InvalidArgumentException;

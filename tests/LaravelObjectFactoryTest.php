@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorRuntime;
-use Dapr\Actors\Internal\Caches\MemoryCache;
+use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\Bridge\Laravel\LaravelObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\ReentrancyTokenContext;
-use Dapr\exceptions\ObjectCreationFailed;
+use Dapr\Exceptions\ObjectCreationFailed;
 use Fixtures\ActorClass;
 use Fixtures\Laravel\Application;
 use GuzzleHttp\Client;
@@ -91,8 +90,7 @@ class LaravelObjectFactoryTest extends TestCase
         $app->instance(
             ActorHandler::class,
             new ActorHandler(
-                new Client(['handler' => HandlerStack::create($http)]),
-                new PromiseHandler(),
+                new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => HandlerStack::create($http)])),
                 new ReentrancyTokenContext(),
             ),
         );

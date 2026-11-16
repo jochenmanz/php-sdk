@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback;
 
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\HealthCheck;
-use Dapr\Actors\IActor;
 use Dapr\Actors\Reminder;
-use Dapr\exceptions\Http\MalformedRequest;
-use Dapr\exceptions\Http\NotFound;
+use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\Http\NotFound;
 use Dapr\Helpers\JsonHelper;
 use LogicException;
 use Psr\Http\Message\ResponseInterface;
@@ -100,7 +100,7 @@ final readonly class ActorCallbacks
             'repetitions' => $repetitions,
         ]) ?? throw new MalformedRequest("Reminder '{$name}' has no body");
 
-        return $this->turn($parameters, function (IActor $actor) use ($name, $reminder): ResponseInterface {
+        return $this->turn($parameters, function (Actor $actor) use ($name, $reminder): ResponseInterface {
             $actor->remind($name, $reminder);
 
             return $this->responses->empty();
@@ -112,7 +112,7 @@ final readonly class ActorCallbacks
      */
     public function deactivate(ServerRequestInterface $request, array $parameters): ResponseInterface
     {
-        return $this->turn($parameters, function (IActor $actor) use ($parameters): ResponseInterface {
+        return $this->turn($parameters, function (Actor $actor) use ($parameters): ResponseInterface {
             $this->runtime->deactivateActor($actor, $parameters['actorType']);
 
             return $this->responses->empty();
@@ -126,7 +126,7 @@ final readonly class ActorCallbacks
     {
         return $this->turn(
             $parameters,
-            fn(IActor $actor): ResponseInterface => $this->responses->json($this->runtime->doMethod(
+            fn(Actor $actor): ResponseInterface => $this->responses->json($this->runtime->doMethod(
                 $actor,
                 $method,
                 $argument,
@@ -142,7 +142,7 @@ final readonly class ActorCallbacks
      * methods or magic methods by name.
      *
      * @param array<string, string> $parameters
-     * @param callable(IActor): ResponseInterface $loan
+     * @param callable(Actor): ResponseInterface $loan
      */
     private function turn(array $parameters, callable $loan, ?string $method = null): ResponseInterface
     {

@@ -2,13 +2,13 @@
 
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\Internal\Caches\CacheInterface;
-use Dapr\Actors\Internal\Caches\MemoryCache;
+use Dapr\Actors\Cache\CacheInterface;
+use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\Internal\KeyResponse;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\exceptions\DaprException;
-use Dapr\exceptions\IllegalStateTransition;
-use Dapr\State\Internal\Transaction;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\State\Transaction;
 use DI\DependencyException;
 use DI\NotFoundException;
 use GuzzleHttp\Psr7\Response;
@@ -76,7 +76,7 @@ class ActorStateTest extends DaprTests
         try {
             $manager->commit([$first, $second]);
             $this->fail('A rejected transaction must fail the commit');
-        } catch (\Dapr\exceptions\SaveStateFailure) {
+        } catch (\Dapr\Exceptions\SaveStateFailure) {
             $this->assertCount(1, $stack->history);
         }
 
@@ -104,7 +104,7 @@ class ActorStateTest extends DaprTests
         try {
             $manager->commit([$state]);
             $this->fail('A sidecar status other than 204 must fail the commit');
-        } catch (\Dapr\exceptions\SaveStateFailure) {
+        } catch (\Dapr\Exceptions\SaveStateFailure) {
             $this->assertSame(0, $cache->flushes);
         }
 

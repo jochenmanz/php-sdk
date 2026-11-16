@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Dapr\Middleware\Defaults;
 
-use Dapr\Middleware\IRequestMiddleware;
-use Dapr\Middleware\IResponseMiddleware;
+use Dapr\Middleware\RequestMiddleware;
+use Dapr\Middleware\ResponseMiddleware;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
-class Tracing implements IRequestMiddleware, IResponseMiddleware
+class Tracing implements RequestMiddleware, ResponseMiddleware
 {
     public const string TRACE_PARENT_KEY = '_dapr_trace_parent';
     public const string TRACE_STATE_KEY = '_dapr_trace_state';

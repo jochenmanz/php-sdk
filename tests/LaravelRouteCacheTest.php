@@ -41,10 +41,13 @@ class LaravelRouteCacheTest extends TestCase
 
         $registered = $this->send(self::requests());
         $this->artisan('route:cache');
+        // Both only read the cache the command wrote, so they run side by side.
+        $list = $this->start([PHP_BINARY, 'artisan', 'route:list', '--name=dapr', '--json']);
+        $send = $this->start([PHP_BINARY, 'serve.php'], json_encode(self::requests()));
         // The readme points at this command to find the routes.
-        $listed = json_decode($this->artisan('route:list', '--name=dapr', '--json'), true, flags: JSON_THROW_ON_ERROR);
+        $listed = json_decode($this->finish($list), true, flags: JSON_THROW_ON_ERROR);
         self::assertContains('dapr.callback.0', array_column($listed, 'name'));
-        $cached = $this->send(self::requests());
+        $cached = json_decode($this->finish($send), true, flags: JSON_THROW_ON_ERROR);
 
         self::assertFileExists($cacheFile);
         self::assertStringContainsString('DaprCallbackController', (string) file_get_contents($cacheFile));
@@ -112,10 +115,33 @@ class LaravelRouteCacheTest extends TestCase
      */
     private function send(array $requests): array
     {
-        $process = new Process([PHP_BINARY, 'serve.php'], self::$app, self::environment(), json_encode($requests));
-        $process->mustRun();
+        return json_decode(
+            $this->finish($this->start([PHP_BINARY, 'serve.php'], json_encode($requests))),
+            true,
+            flags: JSON_THROW_ON_ERROR,
+        );
+    }
 
-        return json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+    /**
+     * @param list<string> $command
+     */
+    private function start(array $command, ?string $input = null): Process
+    {
+        $process = new Process($command, self::$app, self::environment(), $input);
+        $process->start();
+
+        return $process;
+    }
+
+    /**
+     * @return string the process's output
+     */
+    private function finish(Process $process): string
+    {
+        $process->wait();
+        self::assertTrue($process->isSuccessful(), $process->getErrorOutput() . $process->getOutput());
+
+        return $process->getOutput();
     }
 
     /**
@@ -125,10 +151,7 @@ class LaravelRouteCacheTest extends TestCase
      */
     private function artisan(string ...$arguments): string
     {
-        $process = new Process([PHP_BINARY, 'artisan', ...$arguments], self::$app, self::environment());
-        $process->mustRun();
-
-        return $process->getOutput();
+        return $this->finish($this->start([PHP_BINARY, 'artisan', ...$arguments]));
     }
 
     /**

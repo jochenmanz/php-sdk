@@ -11,6 +11,9 @@ use ReflectionType;
 
 // @mago-expect lint:cyclomatic-complexity — hydration centralizes reflection and scalar/date dispatch to preserve one conversion contract
 // @mago-expect lint:kan-defect — branches implement distinct supported hydration forms; splitting would obscure the shared conversion contract
+/**
+ * @internal used by the SDK's own handlers; not part of the public API
+ */
 class Hydrator
 {
     /** @template T of object

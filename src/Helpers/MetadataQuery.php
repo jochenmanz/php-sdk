@@ -6,6 +6,8 @@ namespace Dapr\Helpers;
 
 /**
  * Dapr's HTTP API takes request metadata as `metadata.<name>` query parameters.
+ *
+ * @internal used by the SDK's own handlers; not part of the public API
  */
 final class MetadataQuery
 {

@@ -8,9 +8,10 @@ use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\UpsertTransactionRequest;
 use Dapr\Consistency\Consistency;
-use Dapr\exceptions\DeleteStateFailure;
-use Dapr\exceptions\SaveStateFailure;
-use Dapr\exceptions\StaleObjectEtags;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\DeleteStateFailure;
+use Dapr\Exceptions\SaveStateFailure;
+use Dapr\Exceptions\StaleObjectEtags;
 use Dapr\Helpers\Hydrator;
 use Dapr\State\Internal\ObjectEtags;
 use Dapr\State\Internal\StateHelpers;
@@ -20,7 +21,7 @@ use Dapr\State\Internal\StateHelpers;
  * Class StateManager
  * @package Dapr\State
  */
-class StateManager implements IManageState
+class StateManager
 {
     use StateHelpers;
 
@@ -33,56 +34,86 @@ class StateManager implements IManageState
         $this->objMap = new \WeakMap();
     }
 
-    #[\Override]
-    public function saveState(string $storeName, StateItem $item): void
+    /**
+     * Save state to a state store
+     *
+     * @param string $storeName The store name
+     * @param StateItem $item
+     */
+    public function save(string $storeName, StateItem $item): void
     {
         if ($item->etag === null) {
-            $this->state->saveState($storeName, $item->key, $item->value, $item->consistency, $item->metadata);
+            $this->state->save($storeName, $item->key, $item->value, $item->consistency, $item->metadata);
             return;
         }
-        $saved = $this->state->trySaveState(
-            $storeName,
-            $item->key,
-            $item->value,
-            $item->etag,
-            $item->consistency,
-            $item->metadata,
-        );
+        try {
+            $saved = $this->state->trySave(
+                $storeName,
+                $item->key,
+                $item->value,
+                $item->etag,
+                $item->consistency,
+                $item->metadata,
+            );
+        } catch (DaprException $e) {
+            throw new SaveStateFailure("Failed to save state '{$item->key}' in store '{$storeName}'", previous: $e);
+        }
         if (!$saved) {
-            throw new SaveStateFailure("Failed to save state '{$item->key}' in store '{$storeName}'");
+            throw new SaveStateFailure(
+                "State '{$item->key}' in store '{$storeName}' changed since it was read (ETag mismatch)",
+            );
         }
     }
 
-    #[\Override]
-    public function getState(
+    /**
+     * Retrieve a StateItem wrapper from the store, including value and etag.
+     * The native mixed return type is retained for external implementor compatibility.
+     *
+     * @param string $storeName The store name
+     * @param string $key The key
+     * @param mixed $defaultValue The default value if not set
+     * @param array<array-key, mixed> $metadata Metadata to pass on to the store
+     * @param Consistency|null $consistency Whether to use strong or eventual consistency
+     *
+     * @return StateItem The wrapper; read its value property for the stored value.
+     */
+    public function get(
         string $storeName,
         string $key,
         mixed $defaultValue = null,
         array $metadata = [],
         ?Consistency $consistency = null,
     ): StateItem {
-        /** @var array{value?: mixed, etag?: string|null} $response */
-        $response = $this->state->getStateAndEtag($storeName, $key, consistency: $consistency, metadata: $metadata);
-        return new StateItem(
-            $key,
-            $response['value'] ?? $defaultValue,
-            $consistency,
-            $response['etag'] ?? '',
-            $metadata,
-        );
+        $item = $this->state->getWithEtag($storeName, $key, consistency: $consistency, metadata: $metadata);
+        return new StateItem($key, $item->value ?? $defaultValue, $consistency, $item->etag ?? '', $metadata);
     }
 
-    #[\Override]
+    /**
+     * Delete state keys
+     *
+     * @param string $storeName The store name
+     * @param list<string> $keys The keys to delete
+     * @param array<array-key, mixed> $metadata Metadata to pass on to the store
+     */
     public function deleteKeys(string $storeName, array $keys, array $metadata = []): void
     {
         foreach ($keys as $key) {
-            if (!$this->state->tryDeleteState($storeName, $key, '', metadata: $metadata)) {
-                throw new DeleteStateFailure("Failed to delete state '{$key}' in store '{$storeName}'");
+            try {
+                $this->state->delete($storeName, $key, metadata: $metadata);
+            } catch (DaprException $e) {
+                throw new DeleteStateFailure("Failed to delete state '{$key}' in store '{$storeName}'", previous: $e);
             }
         }
     }
 
-    #[\Override]
+    /**
+     * Saves an object where each property is a key in the store.
+     *
+     * @param object $item The item to store as keys
+     * @param string $prefix Prefix keys with this string
+     * @param array<array-key, mixed>|null $metadata Metadata
+     * @param Consistency|null $consistency Consistency level
+     */
     public function saveObject(
         object $item,
         string $prefix = '',
@@ -108,39 +139,52 @@ class StateManager implements IManageState
                 $metadata ?? [],
             );
         }
-        if (!$this->state->saveBulkState($store->name, $items)) {
-            throw new SaveStateFailure("Failed to save object state to store '{$store->name}'");
+        try {
+            $this->state->saveBulk($store->name, $items);
+        } catch (DaprException $e) {
+            throw new SaveStateFailure("Failed to save object state to store '{$store->name}'", previous: $e);
         }
         if ($loaded !== null) {
             $this->objMap[$item] = $loaded->spend();
         }
     }
 
-    #[\Override]
+    /**
+     * Load keys into an object
+     *
+     * @param object $into The object to load keys into
+     * @param string $prefix The prefix of the keys
+     * @param int $parallelism The amount of keys to load at one time
+     * @param array<array-key, mixed> $metadata Metadata to pass to the store
+     *
+     * @return void The loaded object
+     */
     public function loadObject(object $into, string $prefix = '', int $parallelism = 10, array $metadata = []): void
     {
         $reflection = new \ReflectionClass($into);
         $store = self::getDescription($reflection);
         $properties = $reflection->getProperties(\ReflectionProperty::IS_PUBLIC);
         $etags = [];
-        /** @var array<string, array{value: mixed, etag: int|string|null, found?: bool}> $results */
-        $results = $this->state->getBulkState(
+        $results = $this->state->getBulk(
             $store->name,
             array_map(static fn(string $key): string => $prefix . $key, array_column($properties, 'name')),
             $parallelism,
             $metadata,
         );
         foreach ($results as $key => $item) {
-            if (!($item['found'] ?? true)) {
+            if ($item->error !== null) {
+                throw new DaprException("Failed to load state '{$key}' from store '{$store->name}': {$item->error}");
+            }
+            if (!$item->found) {
                 continue;
             }
             $property = substr($key, strlen($prefix));
             // @mago-expect analysis:mixed-assignment — Hydrator returns the property's runtime value type
-            $value = Hydrator::resolveFromProperty($reflection->getProperty($property), $item['value']);
+            $value = Hydrator::resolveFromProperty($reflection->getProperty($property), $item->value);
             // @mago-expect analysis:string-member-selector — Hydration targets reflected public properties
             // @mago-expect analysis:ambiguous-object-property-access — The target class is supplied at runtime
             $into->$property = $value;
-            $etags[$property] = $item['etag'];
+            $etags[$property] = $item->etag;
         }
 
         $this->objMap[$into] = new ObjectEtags($etags);
@@ -152,7 +196,7 @@ class StateManager implements IManageState
      */
     public function executeTransaction(string $storeName, array $operations, array $metadata = []): void
     {
-        $this->state->executeStateTransaction($storeName, $operations, $metadata);
+        $this->state->transaction($storeName, $operations, $metadata);
     }
 
     /** @return array<string, int|string|null> */

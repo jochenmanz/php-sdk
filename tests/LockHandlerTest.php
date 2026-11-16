@@ -13,7 +13,7 @@ class LockHandlerTest extends DaprTests
         ]);
         $handler = $this->getNewLockHandler($stack->client);
 
-        $result = $handler->tryLock('lockstore', 'resource-1', 'owner-1', 60);
+        $result = $handler->lock('lockstore', 'resource-1', 'owner-1', 60);
 
         $this->assertTrue($result);
 
@@ -37,7 +37,7 @@ class LockHandlerTest extends DaprTests
         ]);
         $handler = $this->getNewLockHandler($stack->client);
 
-        $result = $handler->tryLock('lockstore', 'resource-1', 'owner-1', 60);
+        $result = $handler->lock('lockstore', 'resource-1', 'owner-1', 60);
 
         $this->assertFalse($result);
     }
@@ -51,7 +51,7 @@ class LockHandlerTest extends DaprTests
 
         $result = $handler->unlock('lockstore', 'resource-1', 'owner-1');
 
-        $this->assertSame('SUCCESS', $result);
+        $this->assertSame(\Dapr\Client\UnlockStatus::Success, $result);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -74,7 +74,7 @@ class LockHandlerTest extends DaprTests
 
         $result = $handler->unlock('lockstore', 'resource-1', 'owner-1');
 
-        $this->assertSame('SUCCESS', $result);
+        $this->assertSame(\Dapr\Client\UnlockStatus::Success, $result);
     }
 
     public function testUnlockReturnsInternalErrorOnMissingStatus(): void
@@ -86,6 +86,6 @@ class LockHandlerTest extends DaprTests
 
         $result = $handler->unlock('lockstore', 'resource-1', 'owner-1');
 
-        $this->assertSame('UNKNOWN', $result);
+        $this->assertSame(\Dapr\Client\UnlockStatus::InternalError, $result);
     }
 }

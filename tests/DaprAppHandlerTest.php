@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\HealthCheck;
-use Dapr\Actors\Internal\Caches\MemoryCache;
+use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\Reminder;
 use Dapr\AppCallback\CallbackRoute;
 use Dapr\AppCallback\DaprAppBuilder;
@@ -19,7 +19,6 @@ use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
@@ -32,7 +31,7 @@ use Dapr\Middleware\Defaults\Response\ApplicationJson;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
-use Dapr\Middleware\IResponseMiddleware;
+use Dapr\Middleware\ResponseMiddleware;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
@@ -49,7 +48,7 @@ class CallbackActorState extends ActorState
     public int $count = 0;
 }
 
-class CallbackActor extends Actor
+class CallbackActor extends AbstractActor
 {
     /** @var list<array{string, mixed}> */
     public static array $log = [];
@@ -149,7 +148,7 @@ final class RecordingLogger extends AbstractLogger
     }
 }
 
-final class AddHeader implements IResponseMiddleware
+final class AddHeader implements ResponseMiddleware
 {
     #[\Override]
     public function response(ResponseInterface $response): ResponseInterface
@@ -401,7 +400,7 @@ class DaprAppHandlerTest extends DaprTests
             #[\Override]
             public function handle(ServerRequestInterface $request): ResponseInterface
             {
-                throw new \Dapr\exceptions\Http\NotFound('no such order');
+                throw new \Dapr\Exceptions\Http\NotFound('no such order');
             }
         };
 
@@ -622,7 +621,7 @@ class DaprAppHandlerTest extends DaprTests
     {
         $context = new ReentrancyTokenContext();
         $this->sidecar = $this->getHttpClientStack([new Response(200, [], '"other"')]);
-        $client = $this->daprClientWith(new ActorHandler($this->sidecar->client, new PromiseHandler(), $context));
+        $client = $this->daprClientWith(new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport($this->sidecar->client), $context));
         $handler = new DaprAppBuilder()
             ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], cacheClass: MemoryCache::class))
             ->daprClient($client)
@@ -647,7 +646,7 @@ class DaprAppHandlerTest extends DaprTests
 
     public function testBuildRejectsAReplacementClientWithoutAReentrancyContext(): void
     {
-        $client = $this->daprClientWith(new ActorHandler($this->getHttpClientStack()->client, new PromiseHandler()));
+        $client = $this->daprClientWith(new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport($this->getHttpClientStack()->client)));
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('without a ReentrancyTokenContext');
@@ -658,7 +657,7 @@ class DaprAppHandlerTest extends DaprTests
     public function testBuildRejectsAContextThatDiffersFromTheReplacementClients(): void
     {
         $client = $this->daprClientWith(
-            new ActorHandler($this->getHttpClientStack()->client, new PromiseHandler(), new ReentrancyTokenContext()),
+            new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport($this->getHttpClientStack()->client), new ReentrancyTokenContext()),
         );
 
         $this->expectException(LogicException::class);
@@ -693,7 +692,7 @@ class DaprAppHandlerTest extends DaprTests
     public function testBuildRejectsTwoReplacementClients(): void
     {
         $context = new ReentrancyTokenContext();
-        $actors = new ActorHandler($this->getHttpClientStack()->client, new PromiseHandler(), $context);
+        $actors = new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport($this->getHttpClientStack()->client), $context);
 
         $this->expectException(LogicException::class);
 
@@ -766,7 +765,9 @@ class DaprAppHandlerTest extends DaprTests
             configuration: $this->createStub(ConfigurationHandler::class),
             lock: $this->createStub(LockHandler::class),
             metadata: $this->createStub(MetadataHandler::class),
-            promiseHandler: new PromiseHandler(),
+            jobs: $this->createStub(\Dapr\Client\Handlers\JobsHandler::class),
+            crypto: $this->createStub(\Dapr\Client\Handlers\CryptoHandler::class),
+            conversation: $this->createStub(\Dapr\Client\Handlers\ConversationHandler::class),
         );
     }
 

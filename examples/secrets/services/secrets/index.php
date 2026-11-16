@@ -1,6 +1,5 @@
 <?php
 
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\SecretsHandler;
 use GuzzleHttp\Psr7\Response;
 use Psr\Http\Message\ResponseInterface;
@@ -8,7 +7,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
 // The service's own routes: everything the Dapr handler does not own lands here.
-$builder->fallback(new class(new SecretsHandler($sidecar, new PromiseHandler())) implements RequestHandlerInterface {
+$builder->fallback(new class(new SecretsHandler(new \Dapr\Client\Transport\GuzzleTransport($sidecar))) implements RequestHandlerInterface {
 	public function __construct(private readonly SecretsHandler $handler) {}
 
 	public function handle(ServerRequestInterface $request): ResponseInterface
@@ -20,13 +19,13 @@ $builder->fallback(new class(new SecretsHandler($sidecar, new PromiseHandler()))
 		error_log('Fetching Secrets.');
 		try {
 			$file_secrets = [
-				'simple-secret' => $this->handler->getSecret('file-secrets', 'simple-secret')['simple-secret'],
-				'nested-secret' => $this->handler->getSecret('file-secrets', 'some-secret.nested')['some-secret.nested'],
+				'simple-secret' => $this->handler->get('file-secrets', 'simple-secret')['simple-secret'],
+				'nested-secret' => $this->handler->get('file-secrets', 'some-secret.nested')['some-secret.nested'],
 			];
-		} catch (\Dapr\exceptions\DaprException) {
+		} catch (\Dapr\Exceptions\DaprException) {
 			$k8s_secrets = [
-				'simple-secret' => $this->handler->getSecret('kubernetes', 'simple-secret')['data'],
-				'nested-secret' => $this->handler->getSecret('kubernetes', 'some-secret')['nested'],
+				'simple-secret' => $this->handler->get('kubernetes', 'simple-secret')['data'],
+				'nested-secret' => $this->handler->get('kubernetes', 'some-secret')['nested'],
 			];
 		}
 		$secrets = $file_secrets ?? $k8s_secrets ?? [];

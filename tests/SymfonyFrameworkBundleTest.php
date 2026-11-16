@@ -14,12 +14,31 @@ use Symfony\Component\HttpFoundation\Response;
 // @mago-expect lint:too-many-methods — one test per wiring concern of the compiled router
 class SymfonyFrameworkBundleTest extends TestCase
 {
+    /** Compiled once for the class: each test only clears what the handlers recorded. */
+    private static ?SymfonyFrameworkKernel $sharedKernel = null;
+
     private SymfonyFrameworkKernel $kernel;
 
     #[\Override]
     protected function setUp(): void
     {
-        $this->kernel = new SymfonyFrameworkKernel([
+        self::$sharedKernel ??= self::bootKernel();
+        $this->kernel = self::$sharedKernel;
+        foreach (['app.topic_handler', 'app.binding_handler', 'app.job_handler', 'app.any_job_handler'] as $id) {
+            $this->service($id)->received = [];
+        }
+    }
+
+    #[\Override]
+    public static function tearDownAfterClass(): void
+    {
+        self::$sharedKernel?->cleanUp();
+        self::$sharedKernel = null;
+    }
+
+    private static function bootKernel(): SymfonyFrameworkKernel
+    {
+        $kernel = new SymfonyFrameworkKernel([
             'actors' => [['class' => SymfonyBridgeActor::class, 'type' => 'Foo']],
             'actors_config' => ['idle_timeout' => 3600, 'reentrancy' => ['enabled' => true, 'max_stack_depth' => 8]],
             'subscriptions' => [
@@ -45,13 +64,9 @@ class SymfonyFrameworkBundleTest extends TestCase
             ],
             'jobs' => [['name' => 'nightly', 'handler' => 'app.job_handler'], ['name' => '*', 'handler' => 'app.any_job_handler']],
         ]);
-        $this->kernel->boot();
-    }
+        $kernel->boot();
 
-    #[\Override]
-    protected function tearDown(): void
-    {
-        $this->kernel->cleanUp();
+        return $kernel;
     }
 
     public function testActorConfigIsServedThroughTheImportedRoutes(): void

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use Dapr\Actors\ActorReference;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
@@ -32,7 +31,7 @@ class ActorTokenTest extends TestCase
         $stack = HandlerStack::create(new MockHandler([new Response(200, body: 'null')]));
         $stack->push(Middleware::history($history));
 
-        $handler = new ActorHandler(new Client(['handler' => $stack]), new PromiseHandler(), $context);
+        $handler = new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => $stack])), $context);
         $handler->invokeActorMethod('POST', new ActorReference('actor-id', 'ActorType'), 'nestedCall');
 
         self::assertSame(
@@ -63,8 +62,7 @@ class ActorTokenTest extends TestCase
         $stack->push(Middleware::history($history));
 
         $handler = new ActorHandler(
-            new Client(['handler' => $stack]),
-            new PromiseHandler(),
+            new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => $stack])),
             new ReentrancyTokenContext(),
         );
         $handler->invokeActorMethod('GET', new ActorReference('actor-id', 'ActorType'), 'nestedCall');

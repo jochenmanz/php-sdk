@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\ActorStateManager;
-use Dapr\Actors\Internal\Caches\MemoryCache;
+use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Bridge\Symfony\DependencyInjection\DaprExtension;
@@ -48,7 +48,7 @@ final class SymfonyMailingState extends ActorState
     }
 }
 
-final class SymfonyMailingActor extends Actor
+final class SymfonyMailingActor extends AbstractActor
 {
     public function __construct(
         string $id,

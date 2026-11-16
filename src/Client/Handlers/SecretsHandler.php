@@ -4,52 +4,53 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataQuery;
-use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
 class SecretsHandler
 {
     public function __construct(
-        private Client $httpClient,
-        private PromiseHandler $promiseHandler,
+        private SidecarTransport $transport,
     ) {}
 
-    public function getSecret(string $storeName, string $key, array $metadata = []): ?array
+    public function get(string $storeName, string $key, array $metadata = []): ?array
     {
-        // @mago-expect analysis:mixed-return-statement — PromiseInterface has no result type; the transform returns ?array.
-        return $this->getSecretAsync($storeName, $key, $metadata)->wait();
+        return $this->getAsync($storeName, $key, $metadata)->wait();
     }
 
-    public function getSecretAsync(string $storeName, string $key, array $metadata = []): PromiseInterface
+    /**
+     * @return PromiseInterface<array<array-key, mixed>|null>
+     */
+    public function getAsync(string $storeName, string $key, array $metadata = []): PromiseInterface
     {
         $storeName = rawurlencode($storeName);
         $key = rawurlencode($key);
-        return $this->promiseHandler->handle(
-            $this->httpClient->getAsync("/v1.0/secrets/{$storeName}/{$key}", [
+        return PromiseHandler::handle(
+            $this->transport->request('GET', "/v1.0/secrets/{$storeName}/{$key}", [
                 'query' => MetadataQuery::from($metadata),
             ]),
             static fn(ResponseInterface $response): ?array => self::decodeJson($response->getBody()->getContents()),
         );
     }
 
-    public function getBulkSecret(string $storeName, array $metadata = []): array
+    public function getBulk(string $storeName, array $metadata = []): array
     {
-        // @mago-expect analysis:mixed-return-statement — PromiseInterface has no result type; the public method requires array.
-        return $this->getBulkSecretAsync($storeName, $metadata)->wait();
+        return $this->getBulkAsync($storeName, $metadata)->wait();
     }
 
-    public function getBulkSecretAsync(string $storeName, array $metadata = []): PromiseInterface
+    /**
+     * @return PromiseInterface<array<array-key, mixed>>
+     */
+    public function getBulkAsync(string $storeName, array $metadata = []): PromiseInterface
     {
         $storeName = rawurlencode($storeName);
-        return $this->promiseHandler->handle(
-            $this->httpClient->getAsync("/v1.0/secrets/{$storeName}/bulk", [
-                'query' => MetadataQuery::from($metadata),
-            ]),
-            static fn(ResponseInterface $response): ?array => self::decodeJson($response->getBody()->getContents()),
-        );
+        return PromiseHandler::handle($this->transport->request('GET', "/v1.0/secrets/{$storeName}/bulk", [
+            'query' => MetadataQuery::from($metadata),
+        ]), static fn(ResponseInterface $response): array => self::decodeJson($response->getBody()->getContents()) ?? []);
     }
 
     private static function decodeJson(string $json): ?array

@@ -6,6 +6,14 @@ return [
     'http_port' => env('DAPR_HTTP_PORT', '3500'),
     'grpc_port' => env('DAPR_GRPC_PORT', '50001'),
     'log_level' => env('DAPR_LOG_LEVEL', 'warning'),
+    // How the client reaches the sidecar. `timeout` is in seconds for a whole call (null for no limit); `retries`
+    // repeats idempotent calls that got no response or a 503; `log_calls` logs every call at debug level.
+    'client' => [
+        'timeout' => 60.0,
+        'connect_timeout' => 5.0,
+        'retries' => 0,
+        'log_calls' => false,
+    ],
     'pubsub' => [
         'default' => env('DAPR_PUBSUB_NAME', 'pubsub'),
     ],
@@ -22,6 +30,13 @@ return [
     'actors' => [
         // ['class' => App\Actors\MyActor::class, 'type' => 'my-actor'], // `type` defaults to the short class name
     ],
+    // Actor interfaces you call through ActorProxy. `php artisan dapr:proxies` (part of `php artisan optimize`) writes
+    // their proxy classes ahead of time; others are written on first use.
+    'actor_proxies' => [
+        // App\Actors\CounterInterface::class,
+    ],
+    // Where the generated proxy classes live; defaults to storage/framework/cache/dapr-proxies.
+    'actor_proxy_cache_dir' => null,
     'actors_config' => [
         // Integer seconds or an ISO 8601 duration such as 'PT30S'; months and years are rejected.
         'idle_timeout' => null,
@@ -29,7 +44,7 @@ return [
         'drain_timeout' => null,
         'drain_enabled' => null,
         'reminders_storage_partitions' => null,
-        'cache_class' => Dapr\Actors\Internal\Caches\FileCache::class,
+        'cache_class' => Dapr\Actors\Cache\FileCache::class,
         // ['enabled' => true, 'max_stack_depth' => 8]; it replaces `reentrant_config`.
         'reentrancy' => ['enabled' => false, 'max_stack_depth' => null],
     ],

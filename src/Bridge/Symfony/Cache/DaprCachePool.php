@@ -31,7 +31,7 @@ class DaprCachePool implements CacheItemPoolInterface
 
         // StateHandler returns mixed because state stores can deserialize arbitrary values.
         // @mago-expect analysis:mixed-assignment — Validated by decodeEnvelope().
-        $payload = $this->state->getState(storeName: $this->storeName, key: $this->prefix . $key);
+        $payload = $this->state->get(storeName: $this->storeName, key: $this->prefix . $key);
         $data = $this->decodeEnvelope($key, $payload);
 
         return $data === null ? new DaprCacheItem($key) : DaprCacheItem::fromPayload($key, $data);
@@ -66,7 +66,7 @@ class DaprCachePool implements CacheItemPoolInterface
 
         unset($this->deferred[$key]);
 
-        $this->state->deleteState(storeName: $this->storeName, key: $this->prefix . $key);
+        $this->state->delete(storeName: $this->storeName, key: $this->prefix . $key);
 
         return true;
     }
@@ -103,7 +103,7 @@ class DaprCachePool implements CacheItemPoolInterface
         $payload['signature'] = $this->signature($item->getKey(), $serialized, $payload['expiration']);
         $metadata = $this->resolveTtlMetadata($item);
 
-        $this->state->saveState(
+        $this->state->save(
             storeName: $this->storeName,
             key: $this->prefix . $item->getKey(),
             value: $payload,

@@ -15,11 +15,11 @@ class ConfigurationHandlerTest extends DaprTests
             ])),
         ]);
         $handler = $this->getNewConfigurationHandler($stack->client);
-        $result = $handler->getConfiguration('my-config', ['key1', 'key2']);
+        $result = $handler->get('my-config', ['key1', 'key2']);
 
-        $this->assertSame('val1', $result['key1']['value']);
-        $this->assertSame('1', $result['key1']['version']);
-        $this->assertSame('val2', $result['key2']['value']);
+        $this->assertSame('val1', $result['key1']->value);
+        $this->assertSame('1', $result['key1']->version);
+        $this->assertSame('val2', $result['key2']->value);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('GET', $request);
@@ -33,7 +33,7 @@ class ConfigurationHandlerTest extends DaprTests
             new Response(200, body: json_encode(['key1' => ['value' => 'val1', 'version' => '1']])),
         ]);
         $handler = $this->getNewConfigurationHandler($stack->client);
-        $handler->getConfiguration('my-config', metadata: ['zone' => 'west']);
+        $handler->get('my-config', metadata: ['zone' => 'west']);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestQueryString('metadata.zone=west', $request);
@@ -45,7 +45,7 @@ class ConfigurationHandlerTest extends DaprTests
             new Response(200, body: json_encode([])),
         ]);
         $handler = $this->getNewConfigurationHandler($stack->client);
-        $result = $handler->getConfiguration('my-config');
+        $result = $handler->get('my-config');
 
         $this->assertSame([], $result);
 
@@ -88,9 +88,9 @@ class ConfigurationHandlerTest extends DaprTests
         $handler = $this->getNewConfigurationHandler($stack->client);
 
         $events = [];
-        $handler->subscribeWithKeys('my-config', ['key1'], function ($event, $stream) use (&$events): void {
+        $handler->subscribe('my-config', function ($event, $stream) use (&$events): void {
             $events[] = $event;
-        });
+        }, keys: ['key1']);
 
         $this->assertCount(1, $events);
         $request = $stack->history[0]['request'];
@@ -107,9 +107,9 @@ class ConfigurationHandlerTest extends DaprTests
         $handler = $this->getNewConfigurationHandler($stack->client);
 
         $events = [];
-        $handler->subscribeWithMetadata('my-config', ['key1'], ['zone' => 'east'], function ($event, $stream) use (&$events): void {
+        $handler->subscribe('my-config', function ($event, $stream) use (&$events): void {
             $events[] = $event;
-        });
+        }, keys: ['key1'], metadata: ['zone' => 'east']);
 
         $this->assertCount(1, $events);
         $request = $stack->history[0]['request'];
@@ -121,6 +121,7 @@ class ConfigurationHandlerTest extends DaprTests
         $sseBody = "data: {\"id\":\"1\",\"items\":{\"key1\":{\"value\":\"val1\",\"version\":\"1\"}}}\n\ndata: {\"id\":\"2\",\"items\":{\"key2\":{\"value\":\"val2\",\"version\":\"2\"}}}\n\ndata: {\"id\":\"3\",\"items\":{\"key3\":{\"value\":\"val3\",\"version\":\"3\"}}}\n\n";
         $stack = $this->getHttpClientStack([
             new Response(200, body: $sseBody, headers: ['Content-Type' => 'text/event-stream']),
+            new Response(200),
         ]);
         $handler = $this->getNewConfigurationHandler($stack->client);
 
@@ -134,5 +135,42 @@ class ConfigurationHandlerTest extends DaprTests
 
         $this->assertCount(2, $events);
         $this->assertSame('2', $events[1]->id);
+    }
+
+    public function testStoppingUnsubscribesOnTheSidecar(): void
+    {
+        $sseBody = "data: {\"id\":\"sub-1\",\"items\":{}}\n\ndata: {\"id\":\"sub-1\",\"items\":{}}\n\n";
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: $sseBody, headers: ['Content-Type' => 'text/event-stream']),
+            new Response(200),
+        ]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        $stream = $handler->subscribe('my-config', static function ($event, $stream): void {
+            $stream->stop();
+        });
+
+        $this->assertSame('sub-1', $stream->getSubscriptionId());
+        $this->assertCount(2, $stack->history);
+        $this->assertRequestUri('/v1.0/configuration/my-config/sub-1/unsubscribe', $stack->history[1]['request']);
+    }
+
+    public function testAFailedUnsubscribeStillClosesTheStream(): void
+    {
+        $body = \GuzzleHttp\Psr7\Utils::streamFor("data: {\"id\":\"sub-1\",\"items\":{}}\n\n");
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: $body, headers: ['Content-Type' => 'text/event-stream']),
+            new Response(500),
+        ]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        try {
+            $handler->subscribe('my-config', static function ($event, $stream): void {
+                $stream->stop();
+            });
+            self::fail('expected the unsubscribe failure');
+        } catch (\Dapr\Exceptions\DaprException) {
+            self::assertFalse($body->isReadable(), 'the stream is closed');
+        }
     }
 }

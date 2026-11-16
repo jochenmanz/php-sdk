@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace Dapr\Middleware\Defaults\Response;
 
-use Dapr\Middleware\IResponseMiddleware;
+use Dapr\Middleware\ResponseMiddleware;
 use Psr\Http\Message\ResponseInterface;
 
 /**
  * Class ApplicationJson
  * @package Dapr\Middleware\Defaults\Response
  */
-class ApplicationJson implements IResponseMiddleware
+class ApplicationJson implements ResponseMiddleware
 {
     #[\Override]
     public function response(ResponseInterface $response): ResponseInterface

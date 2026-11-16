@@ -176,7 +176,15 @@ class PublishTest extends DaprTests
         $this->assertRequestQueryString('metadata.source=test', $request);
     }
 
-    public function testPublishBulkReturnsFailedMessages(): void
+    /** @return iterable<string, array{bool}> */
+    public static function httpErrorSettings(): iterable
+    {
+        yield 'Guzzle rejects errors' => [true];
+        yield 'transport rejects errors' => [false];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('httpErrorSettings')]
+    public function testPublishBulkReturnsFailedMessages(bool $httpErrors): void
     {
         $container = $this->getHttpClientStack([
             new \GuzzleHttp\Psr7\Response(500, body: json_encode([
@@ -186,7 +194,10 @@ class PublishTest extends DaprTests
                 'errorCode' => 'ERR_PUBSUB_PUBLISH_MESSAGE',
             ])),
         ]);
-        $handler = $this->getNewPubSubHandler($container->client);
+        $handler = $this->getNewPubSubHandler(new \GuzzleHttp\Client([
+            'handler' => $container->client->getConfig('handler'),
+            'http_errors' => $httpErrors,
+        ]));
 
         $response = $handler->publishBulk('pubsub', 'topic', [
             ['entryId' => 'msg-1', 'event' => ['id' => 1]],

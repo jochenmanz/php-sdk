@@ -68,6 +68,10 @@ class GuzzleTransportTest extends TestCase
             self::assertSame('ERR_STATE_STORE_NOT_FOUND', $e->getDaprErrorCode());
             self::assertSame(400, $e->getStatusCode());
             self::assertSame('ERR_STATE_STORE_NOT_FOUND: state store missing is not found', $e->getMessage());
+            self::assertSame(
+                '{"errorCode":"ERR_STATE_STORE_NOT_FOUND","message":"state store missing is not found"}',
+                $e->getResponseBody(),
+            );
         }
     }
 
@@ -88,6 +92,7 @@ class GuzzleTransportTest extends TestCase
         } catch (SidecarUnavailable $e) {
             self::assertNull($e->getStatusCode());
             self::assertNull($e->getDaprErrorCode());
+            self::assertNull($e->getResponseBody());
             self::assertSame($failure, $e->getPrevious());
         }
     }

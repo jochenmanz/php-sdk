@@ -145,7 +145,9 @@ final class SymfonyBridgeKernel extends Kernel
     public function cleanUp(): void
     {
         $this->shutdown();
-        new Filesystem()->remove(dirname($this->getCacheDir()));
+        new Filesystem()->remove($this->getCacheDir());
+        // Only an empty parent goes: another kernel of this run may still be using it.
+        @rmdir(dirname($this->getCacheDir()));
     }
 }
 
@@ -232,6 +234,8 @@ final class SymfonyFrameworkKernel extends Kernel
     public function cleanUp(): void
     {
         $this->shutdown();
-        new Filesystem()->remove(dirname($this->getCacheDir()));
+        new Filesystem()->remove($this->getCacheDir());
+        // Only an empty parent goes: another kernel of this run may still be using it.
+        @rmdir(dirname($this->getCacheDir()));
     }
 }

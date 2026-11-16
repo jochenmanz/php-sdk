@@ -62,8 +62,9 @@ final readonly class ProxyCache
     }
 
     /**
-     * A key that changes when the interface, an interface it extends, or the generator changes, so a cached proxy
-     * file is never stale.
+     * A key that changes when the contents of the interface's file, of a file of an interface it extends, or the
+     * generator change, so a cached proxy file is never stale. Contents, not modification times: a deployment can
+     * replace a file without changing its timestamp.
      *
      * @param \ReflectionClass<object> $interface
      */
@@ -72,10 +73,8 @@ final readonly class ProxyCache
         $parts = [$generatorVersion, $interface->getName()];
         foreach ([$interface, ...array_values($interface->getInterfaces())] as $declared) {
             $file = $declared->getFileName();
-            $modified = $file !== false && is_file($file) ? filemtime($file) : false;
-            $parts[] = $file === false
-                ? $declared->getName()
-                : $file . '@' . ($modified === false ? '' : (string) $modified);
+            $contents = $file !== false && is_file($file) ? hash_file('xxh128', $file) : false;
+            $parts[] = $declared->getName() . '@' . ($contents === false ? '' : $contents);
         }
 
         return substr(hash('xxh128', implode('|', $parts)), 0, 16);

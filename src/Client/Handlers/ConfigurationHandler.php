@@ -4,41 +4,45 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\ConfigurationItem;
+use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\SubscribeConfigurationStream;
+use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Helpers\JsonHelper;
-use GuzzleHttp\Client;
+use Dapr\Helpers\MetadataQuery;
 use GuzzleHttp\Promise\PromiseInterface;
+use GuzzleHttp\Psr7\Query;
 use Psr\Http\Message\ResponseInterface;
 
 class ConfigurationHandler
 {
     public function __construct(
-        private Client $httpClient,
-        private PromiseHandler $promiseHandler,
+        private SidecarTransport $transport,
     ) {}
 
     /**
+     * Reads configuration items; no `$keys` reads every item the store has.
+     *
      * @param array<array-key, string|int|float|bool|null> $keys
      * @param array<array-key, string|int|float|bool|null> $metadata
-     * @return array<array-key, mixed>
+     * @return array<string, ConfigurationItem> the items by key
      */
-    public function getConfiguration(string $storeName, array $keys = [], array $metadata = []): array
+    public function get(string $storeName, array $keys = [], array $metadata = []): array
     {
-        // Guzzle's PromiseInterface::wait() does not preserve the transform's return type.
-        // @mago-expect analysis:mixed-return-statement — PromiseInterface::wait() is typed as mixed.
-        return $this->getConfigurationAsync($storeName, $keys, $metadata)->wait(true);
+        return $this->getAsync($storeName, $keys, $metadata)->wait(true);
     }
 
     /**
      * @param array<array-key, string|int|float|bool|null> $keys
      * @param array<array-key, string|int|float|bool|null> $metadata
+     * @return PromiseInterface<array<string, ConfigurationItem>>
      */
-    public function getConfigurationAsync(string $storeName, array $keys = [], array $metadata = []): PromiseInterface
+    public function getAsync(string $storeName, array $keys = [], array $metadata = []): PromiseInterface
     {
         $query = $this->buildQuery($keys, $metadata);
         $storeName = rawurlencode($storeName);
-        return $this->promiseHandler->handle(
-            $this->httpClient->getAsync("/v1.0/configuration/{$storeName}", ['query' => $query]),
+        return PromiseHandler::handle(
+            $this->transport->request('GET', "/v1.0/configuration/{$storeName}", ['query' => $query]),
             static function (ResponseInterface $response): array {
                 // @mago-expect analysis:mixed-assignment — JsonHelper::decode mirrors json_decode's mixed result before validation.
                 $configuration = JsonHelper::decode($response->getBody()->getContents());
@@ -46,12 +50,19 @@ class ConfigurationHandler
                     throw new \TypeError('Configuration response must decode to an array.');
                 }
 
-                return $configuration;
+                return ConfigurationItem::listFromArray($configuration);
             },
         );
     }
 
     /**
+     * Streams configuration changes to `$callback(SubscribeConfigurationResponse $event, SubscribeConfigurationStream
+     * $stream)` and blocks until the stream ends or the callback calls `$stream->stop()`, which also unsubscribes on
+     * the sidecar. No `$keys` subscribes to every key. This call blocks: run it in a worker process.
+     *
+     * Unlike the other `...Async` twins, {@see subscribeAsync()} resolves as soon as the stream is open, before any
+     * event: call `process()` on the stream it resolves to, to read the events.
+     *
      * @param array<array-key, string|int|float|bool|null> $keys
      * @param array<array-key, string|int|float|bool|null> $metadata
      */
@@ -61,20 +72,16 @@ class ConfigurationHandler
         array $keys = [],
         array $metadata = [],
     ): SubscribeConfigurationStream {
-        $query = $this->buildQuery($keys, $metadata);
-        $storeName = rawurlencode($storeName);
-        $response = $this->httpClient->get("/v1.0/configuration/{$storeName}/subscribe", [
-            'query' => $query,
-            'stream' => true,
-        ]);
-        $stream = new SubscribeConfigurationStream($response->getBody(), $callback(...));
+        $stream = $this->subscribeAsync($storeName, $callback, $keys, $metadata)->wait(true);
         $stream->process();
+
         return $stream;
     }
 
     /**
      * @param array<array-key, string|int|float|bool|null> $keys
      * @param array<array-key, string|int|float|bool|null> $metadata
+     * @return PromiseInterface<\Dapr\Client\SubscribeConfigurationStream>
      */
     public function subscribeAsync(
         string $storeName,
@@ -83,30 +90,45 @@ class ConfigurationHandler
         array $metadata = [],
     ): PromiseInterface {
         $query = $this->buildQuery($keys, $metadata);
+        $unsubscribe = $this->unsubscriber($storeName);
         $storeName = rawurlencode($storeName);
-        return $this->promiseHandler->handle($this->httpClient->getAsync("/v1.0/configuration/{$storeName}/subscribe", [
+        return PromiseHandler::handle($this->transport->request('GET', "/v1.0/configuration/{$storeName}/subscribe", [
             'query' => $query,
             'stream' => true,
-        ]), static fn(ResponseInterface $response): SubscribeConfigurationStream => new SubscribeConfigurationStream($response->getBody(), $callback(...)));
-    }
-
-    /** @param array<array-key, string|int|float|bool|null> $keys */
-    public function subscribeWithKeys(string $storeName, array $keys, callable $callback): SubscribeConfigurationStream
-    {
-        return $this->subscribe($storeName, $callback, keys: $keys);
+            'unbounded' => true,
+        ]), static fn(ResponseInterface $response): SubscribeConfigurationStream => new SubscribeConfigurationStream($response->getBody(), $callback(...), $unsubscribe));
     }
 
     /**
-     * @param array<array-key, string|int|float|bool|null> $keys
-     * @param array<array-key, string|int|float|bool|null> $metadata
+     * Ends a subscription on the sidecar. {@see SubscribeConfigurationStream::stop()} calls it for you.
+     *
+     * @return bool whether the sidecar ended it
      */
-    public function subscribeWithMetadata(
-        string $storeName,
-        array $keys,
-        array $metadata,
-        callable $callback,
-    ): SubscribeConfigurationStream {
-        return $this->subscribe($storeName, $callback, keys: $keys, metadata: $metadata);
+    public function unsubscribe(string $storeName, string $subscriptionId): bool
+    {
+        return $this->unsubscribeAsync($storeName, $subscriptionId)->wait(true);
+    }
+
+    /**
+     * @return PromiseInterface<bool>
+     */
+    public function unsubscribeAsync(string $storeName, string $subscriptionId): PromiseInterface
+    {
+        $path =
+            '/v1.0/configuration/' . rawurlencode($storeName) . '/' . rawurlencode($subscriptionId) . '/unsubscribe';
+
+        return PromiseHandler::handle(
+            $this->transport->request('GET', $path),
+            static fn(ResponseInterface $response): bool => $response->getStatusCode() < 300,
+        );
+    }
+
+    /**
+     * @return \Closure(string): bool
+     */
+    private function unsubscriber(string $storeName): \Closure
+    {
+        return fn(string $subscriptionId): bool => $this->unsubscribe($storeName, $subscriptionId);
     }
 
     /**
@@ -115,13 +137,9 @@ class ConfigurationHandler
      */
     private function buildQuery(array $keys, array $metadata): string
     {
-        $parts = [];
-        foreach ($keys as $key) {
-            $parts[] = 'key=' . rawurlencode((string) $key);
-        }
-        foreach ($metadata as $mk => $mv) {
-            $parts[] = 'metadata.' . rawurlencode((string) $mk) . '=' . rawurlencode((string) $mv);
-        }
-        return implode('&', $parts);
+        $query = ['key' => array_map(strval(...), array_values($keys))];
+        $metadata = array_map(static fn(string|int|float|bool|null $value): string => (string) $value, $metadata);
+
+        return Query::build($query + MetadataQuery::from($metadata), PHP_QUERY_RFC3986);
     }
 }

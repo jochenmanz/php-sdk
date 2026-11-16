@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
-use Dapr\exceptions\IllegalStateTransition;
+use Dapr\Exceptions\IllegalStateTransition;
 
 /**
  * Handle for a pending task in the workflow: an activity, child workflow, timer, event wait or

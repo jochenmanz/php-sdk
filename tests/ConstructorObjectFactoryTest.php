@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Dapr\Actors\ConstructorObjectFactory;
-use Dapr\exceptions\ObjectCreationFailed;
+use Dapr\Exceptions\ObjectCreationFailed;
 use PHPUnit\Framework\TestCase;
 
 interface ClockService

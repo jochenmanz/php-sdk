@@ -17,8 +17,8 @@ class TypedConfigurationTest extends DaprTests
 
     public function testHttpMiddlewareConfigurationWithMiddleware()
     {
-        $request = $this->createStub(\Dapr\Middleware\IRequestMiddleware::class);
-        $response = $this->createStub(\Dapr\Middleware\IResponseMiddleware::class);
+        $request = $this->createStub(\Dapr\Middleware\RequestMiddleware::class);
+        $response = $this->createStub(\Dapr\Middleware\ResponseMiddleware::class);
 
         $config = new HttpMiddlewareConfiguration(
             requestMiddleware: [$request],

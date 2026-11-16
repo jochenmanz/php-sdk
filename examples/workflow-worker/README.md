@@ -259,7 +259,7 @@ For applications that only use HTTP workflow APIs (start, status, terminate, etc
 ```php
 <?php
 // $client is a \Dapr\Client\DaprClient; call this from your own HTTP route or CLI command
-$instanceId = $client->workflow->startWorkflow('MyWorkflow', ['data' => 'value']);
+$instanceId = $client->workflow->scheduleNewWorkflow('MyWorkflow', ['data' => 'value']);
 ```
 
 Use this when:

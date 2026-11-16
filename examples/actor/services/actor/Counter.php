@@ -1,13 +1,13 @@
 <?php
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\Actors\Attributes\Get;
 use Dapr\Actors\Attributes\Post;
 
 /**
  * Class Counter
  */
-class Counter extends Actor implements ICounter
+class Counter extends AbstractActor implements ICounter
 {
 	public function __construct(string $id, private State $state)
 	{

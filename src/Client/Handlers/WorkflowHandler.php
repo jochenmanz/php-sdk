@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Exceptions\WaitTimedOut;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Workflow\WorkflowState;
 use Dapr\Workflow\WorkflowStatus;
-use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -15,19 +17,20 @@ use Psr\Http\Message\ResponseInterface;
 class WorkflowHandler
 {
     public function __construct(
-        private Client $httpClient,
-        private PromiseHandler $promiseHandler,
+        private SidecarTransport $transport,
     ) {}
 
-    public function startWorkflow(string $workflowName, mixed $input = null, ?string $instanceId = null): string
+    public function scheduleNewWorkflow(string $workflowName, mixed $input = null, ?string $instanceId = null): string
     {
-        /** @var string $result */
         // @mago-expect lint:inline-variable-return — preserve Guzzle's untyped wait() result as the handler's string contract
-        $result = $this->startWorkflowAsync($workflowName, $input, $instanceId)->wait(true);
+        $result = $this->scheduleNewWorkflowAsync($workflowName, $input, $instanceId)->wait(true);
         return $result;
     }
 
-    public function startWorkflowAsync(
+    /**
+     * @return PromiseInterface<string>
+     */
+    public function scheduleNewWorkflowAsync(
         string $workflowName,
         mixed $input = null,
         ?string $instanceId = null,
@@ -43,8 +46,8 @@ class WorkflowHandler
         ];
 
         $workflowName = rawurlencode($workflowName);
-        return $this->promiseHandler->handle(
-            $this->httpClient->postAsync("/v1.0/workflows/dapr/{$workflowName}/start", $options),
+        return PromiseHandler::handle(
+            $this->transport->request('POST', "/v1.0/workflows/dapr/{$workflowName}/start", $options),
             $this->parseStartWorkflowResponse(...),
         );
     }
@@ -58,17 +61,19 @@ class WorkflowHandler
 
     public function getWorkflowState(string $instanceId): WorkflowState
     {
-        /** @var WorkflowState $result */
         // @mago-expect lint:inline-variable-return — preserve Guzzle's untyped wait() result as the handler's state contract
         $result = $this->getWorkflowStateAsync($instanceId)->wait(true);
         return $result;
     }
 
+    /**
+     * @return PromiseInterface<\Dapr\Workflow\WorkflowState>
+     */
     public function getWorkflowStateAsync(string $instanceId): PromiseInterface
     {
         $instanceId = rawurlencode($instanceId);
-        return $this->promiseHandler->handle(
-            $this->httpClient->getAsync("/v1.0/workflows/dapr/{$instanceId}"),
+        return PromiseHandler::handle(
+            $this->transport->request('GET', "/v1.0/workflows/dapr/{$instanceId}"),
             $this->parseWorkflowStateResponse(...),
         );
     }
@@ -97,28 +102,109 @@ class WorkflowHandler
         );
     }
 
+    /**
+     * Polls until the instance has started running (or already finished), and returns its state then.
+     *
+     * @param float $timeoutSeconds how long to wait in total
+     * @param int $pollIntervalMs pause between two status checks
+     *
+     * @throws WaitTimedOut when the instance is still pending after `$timeoutSeconds`
+     */
+    public function waitForWorkflowStart(
+        string $instanceId,
+        float $timeoutSeconds = 60.0,
+        int $pollIntervalMs = 500,
+    ): WorkflowState {
+        return $this->waitFor(
+            $instanceId,
+            static fn(WorkflowState $state): bool => $state->runtimeStatus !== WorkflowStatus::PENDING,
+            'start',
+            $timeoutSeconds,
+            $pollIntervalMs,
+        );
+    }
+
+    /**
+     * Polls until the instance has completed, failed, been terminated or canceled, and returns its final state: read
+     * the result with {@see WorkflowState::getOutput()} or the cause with {@see WorkflowState::getFailureMessage()}.
+     *
+     * @param float $timeoutSeconds how long to wait in total
+     * @param int $pollIntervalMs pause between two status checks
+     *
+     * @throws WaitTimedOut when the instance is still running after `$timeoutSeconds`
+     */
+    public function waitForWorkflowCompletion(
+        string $instanceId,
+        float $timeoutSeconds = 300.0,
+        int $pollIntervalMs = 500,
+    ): WorkflowState {
+        return $this->waitFor(
+            $instanceId,
+            static fn(WorkflowState $state): bool => $state->runtimeStatus->isTerminal(),
+            'complete',
+            $timeoutSeconds,
+            $pollIntervalMs,
+        );
+    }
+
+    /**
+     * @param callable(WorkflowState): bool $reached
+     */
+    private function waitFor(
+        string $instanceId,
+        callable $reached,
+        string $goal,
+        float $timeoutSeconds,
+        int $pollIntervalMs,
+    ): WorkflowState {
+        if ($pollIntervalMs < 0 || $timeoutSeconds < 0) {
+            throw new \InvalidArgumentException('The timeout and the poll interval must not be negative');
+        }
+
+        $deadline = hrtime(true) + (int) ($timeoutSeconds * 1e9);
+        while (true) {
+            $state = $this->getWorkflowState($instanceId);
+            if ($reached($state)) {
+                return $state;
+            }
+            if (hrtime(true) >= $deadline) {
+                throw new WaitTimedOut(
+                    "Workflow '{$instanceId}' did not {$goal} within {$timeoutSeconds}s; it is {$state->runtimeStatus->value}",
+                );
+            }
+            usleep($pollIntervalMs * 1000);
+        }
+    }
+
     public function terminateWorkflow(string $instanceId): void
     {
         $this->terminateWorkflowAsync($instanceId)->wait(true);
     }
 
+    /**
+     * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
+     */
     public function terminateWorkflowAsync(string $instanceId): PromiseInterface
     {
         $instanceId = rawurlencode($instanceId);
-        return $this->promiseHandler->handle($this->httpClient->postAsync(
+        return PromiseHandler::handle($this->transport->request(
+            'POST',
             "/v1.0/workflows/dapr/{$instanceId}/terminate",
         ));
     }
 
-    public function pauseWorkflow(string $instanceId): void
+    public function suspendWorkflow(string $instanceId): void
     {
-        $this->pauseWorkflowAsync($instanceId)->wait(true);
+        $this->suspendWorkflowAsync($instanceId)->wait(true);
     }
 
-    public function pauseWorkflowAsync(string $instanceId): PromiseInterface
+    /**
+     * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
+     */
+    public function suspendWorkflowAsync(string $instanceId): PromiseInterface
     {
         $instanceId = rawurlencode($instanceId);
-        return $this->promiseHandler->handle($this->httpClient->postAsync("/v1.0/workflows/dapr/{$instanceId}/pause"));
+        return PromiseHandler::handle($this->transport->request('POST', "/v1.0/workflows/dapr/{$instanceId}/pause"));
     }
 
     public function resumeWorkflow(string $instanceId): void
@@ -126,10 +212,13 @@ class WorkflowHandler
         $this->resumeWorkflowAsync($instanceId)->wait(true);
     }
 
+    /**
+     * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
+     */
     public function resumeWorkflowAsync(string $instanceId): PromiseInterface
     {
         $instanceId = rawurlencode($instanceId);
-        return $this->promiseHandler->handle($this->httpClient->postAsync("/v1.0/workflows/dapr/{$instanceId}/resume"));
+        return PromiseHandler::handle($this->transport->request('POST', "/v1.0/workflows/dapr/{$instanceId}/resume"));
     }
 
     public function purgeWorkflow(string $instanceId): void
@@ -137,22 +226,25 @@ class WorkflowHandler
         $this->purgeWorkflowAsync($instanceId)->wait(true);
     }
 
+    /**
+     * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
+     */
     public function purgeWorkflowAsync(string $instanceId): PromiseInterface
     {
         $instanceId = rawurlencode($instanceId);
-        return $this->promiseHandler->handle($this->httpClient->postAsync("/v1.0/workflows/dapr/{$instanceId}/purge"));
+        return PromiseHandler::handle($this->transport->request('POST', "/v1.0/workflows/dapr/{$instanceId}/purge"));
     }
 
-    public function raiseWorkflowEvent(string $instanceId, string $eventName, mixed $eventData = null): void
+    public function raiseEvent(string $instanceId, string $eventName, mixed $eventData = null): void
     {
-        $this->raiseWorkflowEventAsync($instanceId, $eventName, $eventData)->wait(true);
+        $this->raiseEventAsync($instanceId, $eventName, $eventData)->wait(true);
     }
 
-    public function raiseWorkflowEventAsync(
-        string $instanceId,
-        string $eventName,
-        mixed $eventData = null,
-    ): PromiseInterface {
+    /**
+     * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
+     */
+    public function raiseEventAsync(string $instanceId, string $eventName, mixed $eventData = null): PromiseInterface
+    {
         $instanceId = rawurlencode($instanceId);
         $eventName = rawurlencode($eventName);
 
@@ -160,7 +252,8 @@ class WorkflowHandler
             'body' => $eventData !== null ? JsonHelper::encode($eventData) : null,
         ];
 
-        return $this->promiseHandler->handle($this->httpClient->postAsync(
+        return PromiseHandler::handle($this->transport->request(
+            'POST',
             "/v1.0/workflows/dapr/{$instanceId}/raiseEvent/{$eventName}",
             $options,
         ));

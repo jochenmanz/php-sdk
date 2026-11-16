@@ -22,7 +22,7 @@ class StateTransactionBodyTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
 
-        $this->getNewStateHandler($stack->client)->executeStateTransaction('store', $operations);
+        $this->getNewStateHandler($stack->client)->transaction('store', $operations);
 
         $this->assertRequestBody(json_encode(['operations' => $expected]), $stack->history[0]['request']);
     }

@@ -14,4 +14,15 @@ enum WorkflowStatus: string
     case TERMINATED = 'TERMINATED';
     case PENDING = 'PENDING';
     case SUSPENDED = 'SUSPENDED';
+
+    /**
+     * Whether the instance has finished and will not change again on its own.
+     */
+    public function isTerminal(): bool
+    {
+        return match ($this) {
+            self::COMPLETED, self::FAILED, self::TERMINATED, self::CANCELED => true,
+            default => false,
+        };
+    }
 }

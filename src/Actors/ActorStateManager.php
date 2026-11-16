@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Actors\Internal\Caches\CacheInterface;
-use Dapr\exceptions\DaprException;
-use Dapr\exceptions\ObjectCreationFailed;
-use Dapr\exceptions\SaveStateFailure;
+use Dapr\Actors\Cache\CacheInterface;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\ObjectCreationFailed;
+use Dapr\Exceptions\SaveStateFailure;
 use Psr\Log\LoggerInterface;
 
 class ActorStateManager

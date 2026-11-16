@@ -22,7 +22,7 @@ class DaprPubSubTransport implements TransportInterface
     {
         $encoded = $this->serializer->encode($envelope);
 
-        $this->pubsub->publishEvent(
+        $this->pubsub->publish(
             pubsubName: $this->pubsubName,
             topicName: $this->topic,
             data: $encoded['body'],

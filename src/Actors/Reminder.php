@@ -13,7 +13,7 @@ class Reminder implements \JsonSerializable
     public function __construct(
         public string $name,
         public DateInterval $dueTime,
-        public mixed $data,
+        public mixed $data = null,
         public ?DateInterval $period = null,
         public int $repetitions = -1,
     ) {}

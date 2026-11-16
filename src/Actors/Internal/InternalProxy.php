@@ -13,8 +13,10 @@ use Dapr\Actors\Attributes\Put;
 use Dapr\Helpers\Hydrator;
 
 /**
- * Class InternalProxy
- * @package Dapr
+ * Forwards calls on an actor interface to the remote actor through the sidecar. {@see ProxyClass} declares the
+ * interface-implementing subclass that {@see \Dapr\Actors\ActorProxy::get()} returns.
+ *
+ * @internal
  */
 #[AllowDynamicProperties]
 class InternalProxy
@@ -24,14 +26,24 @@ class InternalProxy
     /**
      * @param class-string $interface
      */
-    public function __construct(
+    final public function __construct(
         private readonly string $interface,
     ) {}
 
     /**
-     * Invokes the interface method on the remote actor via the Dapr sidecar.
+     * Rejects names the interface does not declare, with the same message a declared but unsupported method gets.
      */
     public function __call(string $name, array $arguments): mixed
+    {
+        return $this->invokeRemote($name, $arguments);
+    }
+
+    /**
+     * Invokes the interface method on the remote actor via the Dapr sidecar.
+     *
+     * @param array<array-key, mixed> $arguments
+     */
+    protected function invokeRemote(string $name, array $arguments): mixed
     {
         $interface = new \ReflectionClass($this->interface);
         if (!$interface->hasMethod($name)) {

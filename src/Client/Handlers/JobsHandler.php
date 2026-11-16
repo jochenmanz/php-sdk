@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Job;
+use Dapr\Client\JobFailurePolicy;
+use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Helpers\JsonHelper;
-use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -13,11 +16,18 @@ use Psr\Http\Message\ResponseInterface;
 class JobsHandler
 {
     public function __construct(
-        private Client $httpClient,
-        private PromiseHandler $promiseHandler,
+        private SidecarTransport $transport,
     ) {}
 
-    public function scheduleJob(
+    /**
+     * Schedules a job; the sidecar calls the app's job handler ({@see \Dapr\AppCallback\DaprAppBuilder::job()}) when it
+     * is due.
+     *
+     * @param ?string $schedule a cron expression or `@every 1m`-style period
+     * @param ?string $dueTime when to trigger first: an RFC 3339 time or a Go duration such as `10s`
+     * @param JobFailurePolicy|array<string, mixed>|null $failurePolicy what to do when the app fails to handle it
+     */
+    public function schedule(
         string $name,
         mixed $data = null,
         ?string $schedule = null,
@@ -25,14 +35,15 @@ class JobsHandler
         ?int $repeats = null,
         ?string $ttl = null,
         ?bool $overwrite = null,
-        ?array $failurePolicy = null,
+        JobFailurePolicy|array|null $failurePolicy = null,
     ): void {
-        $this->scheduleJobAsync($name, $data, $schedule, $dueTime, $repeats, $ttl, $overwrite, $failurePolicy)->wait(
-            true,
-        );
+        $this->scheduleAsync($name, $data, $schedule, $dueTime, $repeats, $ttl, $overwrite, $failurePolicy)->wait(true);
     }
 
-    public function scheduleJobAsync(
+    /**
+     * @return PromiseInterface<null>
+     */
+    public function scheduleAsync(
         string $name,
         mixed $data = null,
         ?string $schedule = null,
@@ -40,7 +51,7 @@ class JobsHandler
         ?int $repeats = null,
         ?string $ttl = null,
         ?bool $overwrite = null,
-        ?array $failurePolicy = null,
+        JobFailurePolicy|array|null $failurePolicy = null,
     ): PromiseInterface {
         $body = [];
         if ($data !== null) {
@@ -65,51 +76,56 @@ class JobsHandler
             $body['failure_policy'] = $failurePolicy;
         }
 
-        return $this->promiseHandler->handle($this->httpClient->postAsync('/v1.0/jobs/' . rawurlencode($name), [
+        return PromiseHandler::handle($this->transport->request('POST', '/v1.0/jobs/' . rawurlencode($name), [
             'body' => JsonHelper::encode($body),
         ]), static fn(ResponseInterface $response): null => null);
     }
 
-    public function getJob(string $name): ?array
+    /**
+     * The job named `$name`; null when no such job exists.
+     */
+    public function get(string $name): ?Job
     {
-        // @mago-expect analysis:mixed-return-statement — Guzzle PromiseInterface::wait() is typed as mixed.
-        return $this->getJobAsync($name)->wait(true);
+        return $this->getAsync($name)->wait(true);
     }
 
-    public function getJobAsync(string $name): PromiseInterface
+    /**
+     * @return PromiseInterface<Job|null>
+     */
+    public function getAsync(string $name): PromiseInterface
     {
-        return $this->promiseHandler->handle(
-            $this->httpClient->getAsync('/v1.0/jobs/' . rawurlencode($name)),
-            static fn(ResponseInterface $response): ?array => $response->getStatusCode() === 200
+        return PromiseHandler::handle(
+            $this->transport->request('GET', '/v1.0/jobs/' . rawurlencode($name)),
+            static fn(ResponseInterface $response): ?Job => $response->getStatusCode() === 200
                 ? self::decodeJob($response->getBody()->getContents())
                 : null,
         );
     }
 
-    /**
-     * @return array<array-key, mixed>|null
-     */
-    private static function decodeJob(string $json): ?array
+    private static function decodeJob(string $json): ?Job
     {
         // @mago-expect analysis:mixed-assignment — JSON decoding is mixed by contract; the result is narrowed below.
         $job = JsonHelper::decode($json);
 
-        if (!is_array($job) && $job !== null) {
-            throw new \TypeError('A decoded job must be an array or null.');
-        }
-
-        return $job;
+        return match (true) {
+            $job === null => null,
+            is_array($job) => Job::fromArray($job),
+            default => throw new \TypeError('A decoded job must be an array or null.'),
+        };
     }
 
-    public function deleteJob(string $name): void
+    public function delete(string $name): void
     {
-        $this->deleteJobAsync($name)->wait(true);
+        $this->deleteAsync($name)->wait(true);
     }
 
-    public function deleteJobAsync(string $name): PromiseInterface
+    /**
+     * @return PromiseInterface<null>
+     */
+    public function deleteAsync(string $name): PromiseInterface
     {
-        return $this->promiseHandler->handle(
-            $this->httpClient->deleteAsync('/v1.0/jobs/' . rawurlencode($name)),
+        return PromiseHandler::handle(
+            $this->transport->request('DELETE', '/v1.0/jobs/' . rawurlencode($name)),
             static fn(ResponseInterface $response): null => null,
         );
     }

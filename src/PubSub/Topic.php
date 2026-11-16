@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Dapr\PubSub;
 
 use Dapr\Client\Handlers\PubSubHandler;
-use Dapr\exceptions\DaprException;
+use Dapr\Exceptions\DaprException;
 use Psr\Log\LoggerInterface;
 
 /**
- * Class Topic
- * @package Dapr\PubSub
+ * One topic of one pub/sub component, to publish to repeatedly. Equivalent to
+ * `$client->pubsub->publish($pubsub, $topic, ...)`.
  */
 class Topic
 {
@@ -28,9 +28,9 @@ class Topic
      * @param array|null $metadata Additional metadata to pass to the component
      * @param string $contentType The header to include in the publish request. Ignored when $event is a CloudEvent
      *
-     * @return bool Whether the event was successfully dispatched
+     * @throws DaprException when the sidecar rejects the event or cannot be reached
      */
-    public function publish(mixed $event, ?array $metadata = null, string $contentType = 'application/json'): bool
+    public function publish(mixed $event, ?array $metadata = null, string $contentType = 'application/json'): void
     {
         $this->logger->debug('Sending {event} to {topic}', ['event' => $event, 'topic' => $this->topic]);
 
@@ -40,11 +40,6 @@ class Topic
             // CloudEvent implements JsonSerializable — PubSubHandler will encode it
         }
 
-        try {
-            $this->pubSubHandler->publishEvent($this->pubsub, $this->topic, $event, $metadata ?? [], $contentType);
-            return true;
-        } catch (DaprException) {
-            return false;
-        }
+        $this->pubSubHandler->publish($this->pubsub, $this->topic, $event, $metadata ?? [], $contentType);
     }
 }

@@ -8,7 +8,6 @@ use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Mocks\MockedHttpClientContainer;
@@ -110,47 +109,47 @@ abstract class DaprTests extends TestCase
 
     protected function getNewActorHandler(Client $httpClient): ActorHandler
     {
-        return new ActorHandler($httpClient, new PromiseHandler(), new ReentrancyTokenContext());
+        return new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient), new ReentrancyTokenContext());
     }
 
     protected function getNewStateHandler(Client $httpClient): StateHandler
     {
-        return new StateHandler($httpClient, new PromiseHandler());
+        return new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
     }
 
     protected function getNewPubSubHandler(Client $httpClient): \Dapr\Client\Handlers\PubSubHandler
     {
-        return new \Dapr\Client\Handlers\PubSubHandler($httpClient, new PromiseHandler());
+        return new \Dapr\Client\Handlers\PubSubHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
     }
 
     protected function getNewSecretsHandler(Client $httpClient): \Dapr\Client\Handlers\SecretsHandler
     {
-        return new \Dapr\Client\Handlers\SecretsHandler($httpClient, new PromiseHandler());
+        return new \Dapr\Client\Handlers\SecretsHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
     }
 
     protected function getNewWorkflowHandler(Client $httpClient): \Dapr\Client\Handlers\WorkflowHandler
     {
-        return new \Dapr\Client\Handlers\WorkflowHandler($httpClient, new PromiseHandler());
+        return new \Dapr\Client\Handlers\WorkflowHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
     }
 
     protected function getNewSidecarHandler(Client $httpClient): \Dapr\Client\Handlers\SidecarHandler
     {
-        return new \Dapr\Client\Handlers\SidecarHandler($httpClient, new \Psr\Log\NullLogger());
+        return new \Dapr\Client\Handlers\SidecarHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
     }
 
     protected function getNewConfigurationHandler(Client $httpClient): ConfigurationHandler
     {
-        return new ConfigurationHandler($httpClient, new PromiseHandler());
+        return new ConfigurationHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
     }
 
     protected function getNewLockHandler(Client $httpClient): LockHandler
     {
-        return new LockHandler($httpClient, new PromiseHandler());
+        return new LockHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
     }
 
     protected function getNewMetadataHandler(Client $httpClient): MetadataHandler
     {
-        return new MetadataHandler($httpClient, new PromiseHandler());
+        return new MetadataHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
     }
 
     /**

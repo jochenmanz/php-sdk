@@ -6,9 +6,10 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\BulkPublishFailedEntry;
 use Dapr\Client\BulkPublishResponse;
+use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataQuery;
-use GuzzleHttp\Client;
 use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -17,21 +18,23 @@ use Psr\Http\Message\ResponseInterface;
 class PubSubHandler
 {
     public function __construct(
-        private Client $httpClient,
-        private PromiseHandler $promiseHandler,
+        private SidecarTransport $transport,
     ) {}
 
-    public function publishEvent(
+    public function publish(
         string $pubsubName,
         string $topicName,
         mixed $data,
         array $metadata = [],
         string $contentType = 'application/json',
     ): void {
-        $this->publishEventAsync($pubsubName, $topicName, $data, $metadata, $contentType)->wait(true);
+        $this->publishAsync($pubsubName, $topicName, $data, $metadata, $contentType)->wait(true);
     }
 
-    public function publishEventAsync(
+    /**
+     * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
+     */
+    public function publishAsync(
         string $pubsubName,
         string $topicName,
         mixed $data,
@@ -48,7 +51,8 @@ class PubSubHandler
         ];
         $pubsubName = rawurlencode($pubsubName);
         $topicName = rawurlencode($topicName);
-        return $this->promiseHandler->handle($this->httpClient->postAsync(
+        return PromiseHandler::handle($this->transport->request(
+            'POST',
             "/v1.0/publish/{$pubsubName}/{$topicName}",
             $options,
         ));
@@ -61,12 +65,14 @@ class PubSubHandler
         array $metadata = [],
     ): BulkPublishResponse {
         // @mago-expect lint:inline-variable-return — Guzzle promises expose wait() as mixed
-        /** @var BulkPublishResponse $response */
         $response = $this->publishBulkAsync($pubsubName, $topicName, $messages, $metadata)->wait(true);
 
         return $response;
     }
 
+    /**
+     * @return PromiseInterface<\Dapr\Client\BulkPublishResponse>
+     */
     public function publishBulkAsync(
         string $pubsubName,
         string $topicName,
@@ -86,8 +92,8 @@ class PubSubHandler
             'body' => JsonHelper::encode($entries),
             'query' => MetadataQuery::from($metadata),
         ];
-        return $this->promiseHandler->handle(
-            $this->httpClient->postAsync("/v1.0/publish/bulk/{$pubsubName}/{$topicName}", $options),
+        return PromiseHandler::handle(
+            $this->transport->request('POST', "/v1.0/publish/bulk/{$pubsubName}/{$topicName}", $options),
             fn(ResponseInterface $response): BulkPublishResponse => $this->parseBulkResponse($response, $entries),
             fn(\Throwable $exception): BulkPublishResponse => $this->parseBulkError($exception, $entries),
         );
@@ -163,11 +169,13 @@ class PubSubHandler
 
     private function extractErrorBody(\Throwable $exception): string
     {
-        if (!$exception instanceof BadResponseException) {
-            return $exception->getMessage();
-        }
-        $response = $exception->getResponse();
+        $previous = $exception->getPrevious();
+        $response = match (true) {
+            $exception instanceof BadResponseException => $exception->getResponse(),
+            $previous instanceof BadResponseException => $previous->getResponse(),
+            default => null,
+        };
 
-        return $response->getBody()->getContents();
+        return $response === null ? $exception->getMessage() : (string) $response->getBody();
     }
 }

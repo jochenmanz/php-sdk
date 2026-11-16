@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use Dapr\Bridge\PhpDi\PhpDiObjectFactory;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
-use Dapr\exceptions\ObjectCreationFailed;
+use Dapr\Exceptions\ObjectCreationFailed;
 use DI\ContainerBuilder;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerExceptionInterface;

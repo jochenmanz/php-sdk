@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\DaprHttpClient;
 use Dapr\Workflow\WorkflowState;
@@ -31,10 +30,7 @@ class WorkflowIntegrationTest extends TestCase
         ]);
         self::assertSame(204, $this->daprHttpClient->get('/v1.0/healthz')->getStatusCode());
 
-        $this->workflowHandler = new WorkflowHandler(
-            $this->daprHttpClient,
-            new PromiseHandler(),
-        );
+        $this->workflowHandler = new WorkflowHandler(new \Dapr\Client\Transport\GuzzleTransport($this->daprHttpClient));
 
         $this->workerProcess = proc_open(
             [PHP_BINARY, __DIR__ . '/workflow-worker.php'],
@@ -71,18 +67,18 @@ class WorkflowIntegrationTest extends TestCase
     public function testWorkflowLifecycle(): void
     {
         $instanceId = 'integration-' . bin2hex(random_bytes(8));
-        $this->workflowHandler->startWorkflow('IntegrationWaitForEvent', instanceId: $instanceId);
+        $this->workflowHandler->scheduleNewWorkflow('IntegrationWaitForEvent', instanceId: $instanceId);
         try {
             $this->waitForStatus($instanceId, WorkflowStatus::RUNNING);
 
-            $this->workflowHandler->pauseWorkflow($instanceId);
+            $this->workflowHandler->suspendWorkflow($instanceId);
             $this->waitForStatus($instanceId, WorkflowStatus::SUSPENDED);
 
             $this->workflowHandler->resumeWorkflow($instanceId);
             $this->waitForStatus($instanceId, WorkflowStatus::RUNNING);
 
             $eventData = ['approved' => true, 'source' => 'integration-test'];
-            $this->workflowHandler->raiseWorkflowEvent($instanceId, 'complete', $eventData);
+            $this->workflowHandler->raiseEvent($instanceId, 'complete', $eventData);
             $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
             $output = json_decode(
                 $completed->properties['dapr.workflow.output'] ?? 'null',
@@ -95,7 +91,7 @@ class WorkflowIntegrationTest extends TestCase
         }
 
         $terminatedId = 'integration-' . bin2hex(random_bytes(8));
-        $this->workflowHandler->startWorkflow('IntegrationWaitForEvent', instanceId: $terminatedId);
+        $this->workflowHandler->scheduleNewWorkflow('IntegrationWaitForEvent', instanceId: $terminatedId);
         try {
             $this->waitForStatus($terminatedId, WorkflowStatus::RUNNING);
             $this->workflowHandler->terminateWorkflow($terminatedId);
@@ -110,7 +106,7 @@ class WorkflowIntegrationTest extends TestCase
         $instanceId = 'integration-' . bin2hex(random_bytes(8));
         $input = ['value' => 'child-workflow'];
 
-        $this->workflowHandler->startWorkflow('IntegrationParent', $input, $instanceId);
+        $this->workflowHandler->scheduleNewWorkflow('IntegrationParent', $input, $instanceId);
         try {
             $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
             $output = json_decode(
@@ -128,7 +124,7 @@ class WorkflowIntegrationTest extends TestCase
     {
         $instanceId = 'integration-' . bin2hex(random_bytes(8));
 
-        $this->workflowHandler->startWorkflow('IntegrationWaitWithTimeout', instanceId: $instanceId);
+        $this->workflowHandler->scheduleNewWorkflow('IntegrationWaitWithTimeout', instanceId: $instanceId);
         try {
             $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
             $output = json_decode(
@@ -147,10 +143,10 @@ class WorkflowIntegrationTest extends TestCase
         $instanceId = 'integration-' . bin2hex(random_bytes(8));
         $eventData = ['approved' => true];
 
-        $this->workflowHandler->startWorkflow('IntegrationWaitWithEventTimeout', instanceId: $instanceId);
+        $this->workflowHandler->scheduleNewWorkflow('IntegrationWaitWithEventTimeout', instanceId: $instanceId);
         try {
             $this->waitForStatus($instanceId, WorkflowStatus::RUNNING);
-            $this->workflowHandler->raiseWorkflowEvent($instanceId, 'complete', $eventData);
+            $this->workflowHandler->raiseEvent($instanceId, 'complete', $eventData);
             $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
             $output = json_decode(
                 $completed->properties['dapr.workflow.output'] ?? 'null',
@@ -167,7 +163,7 @@ class WorkflowIntegrationTest extends TestCase
     {
         $instanceId = 'integration-' . bin2hex(random_bytes(8));
 
-        $this->workflowHandler->startWorkflow(
+        $this->workflowHandler->scheduleNewWorkflow(
             'IntegrationFanOut',
             ['numbers' => ['a' => 1, 'b' => 2, 'c' => 3]],
             $instanceId,
@@ -191,10 +187,10 @@ class WorkflowIntegrationTest extends TestCase
         $instanceId = 'integration-' . bin2hex(random_bytes(8));
         $eventData = ['approved' => true];
 
-        $this->workflowHandler->startWorkflow('IntegrationWhenAny', ['timerSeconds' => 30], $instanceId);
+        $this->workflowHandler->scheduleNewWorkflow('IntegrationWhenAny', ['timerSeconds' => 30], $instanceId);
         try {
             $this->waitForStatus($instanceId, WorkflowStatus::RUNNING);
-            $this->workflowHandler->raiseWorkflowEvent($instanceId, 'complete', $eventData);
+            $this->workflowHandler->raiseEvent($instanceId, 'complete', $eventData);
             $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
             $output = json_decode(
                 $completed->properties['dapr.workflow.output'] ?? 'null',
@@ -211,7 +207,7 @@ class WorkflowIntegrationTest extends TestCase
     {
         $instanceId = 'integration-' . bin2hex(random_bytes(8));
 
-        $this->workflowHandler->startWorkflow('IntegrationWhenAny', ['timerSeconds' => 2], $instanceId);
+        $this->workflowHandler->scheduleNewWorkflow('IntegrationWhenAny', ['timerSeconds' => 2], $instanceId);
         try {
             $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
             $output = json_decode(
@@ -229,7 +225,7 @@ class WorkflowIntegrationTest extends TestCase
     {
         $instanceId = 'integration-' . bin2hex(random_bytes(8));
 
-        $this->workflowHandler->startWorkflow('IntegrationTaskExecutionId', instanceId: $instanceId);
+        $this->workflowHandler->scheduleNewWorkflow('IntegrationTaskExecutionId', instanceId: $instanceId);
         try {
             $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
             $output = (string) ($completed->properties['dapr.workflow.output'] ?? '');
@@ -287,7 +283,7 @@ class WorkflowIntegrationTest extends TestCase
         $instanceId = 'integration-' . bin2hex(random_bytes(8));
         $input = ['token' => $instanceId];
 
-        $this->workflowHandler->startWorkflow('IntegrationChildRetry', $input, $instanceId);
+        $this->workflowHandler->scheduleNewWorkflow('IntegrationChildRetry', $input, $instanceId);
         try {
             $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
 
@@ -308,7 +304,7 @@ class WorkflowIntegrationTest extends TestCase
     {
         $instanceId = 'integration-' . bin2hex(random_bytes(8));
 
-        $this->workflowHandler->startWorkflow('IntegrationRetry', $input, $instanceId);
+        $this->workflowHandler->scheduleNewWorkflow('IntegrationRetry', $input, $instanceId);
         try {
             $completed = $this->waitForStatus($instanceId, WorkflowStatus::COMPLETED);
 

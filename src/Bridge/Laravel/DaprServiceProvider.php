@@ -8,13 +8,14 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
+use Dapr\Actors\Cache\CacheInterface;
+use Dapr\Actors\Cache\FileCache;
 use Dapr\Actors\HealthCheck;
-use Dapr\Actors\Internal\Caches\CacheInterface;
-use Dapr\Actors\Internal\Caches\FileCache;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\AppCallbacks;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\HandlerResolver;
+use Dapr\Bridge\Laravel\Console\GenerateActorProxies;
 use Dapr\Bridge\Laravel\Routing\DaprRouteRegistrar;
 use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\Client\DaprClient;
@@ -28,7 +29,6 @@ use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
@@ -42,7 +42,6 @@ use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
-use Dapr\State\IManageState;
 use Dapr\State\StateManager;
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\HttpFactory;
@@ -58,7 +57,7 @@ use TypeError;
 
 /**
  * Registers the Dapr services and, on boot, the routes that host the sidecar's callbacks (actors, subscriptions,
- * input bindings and jobs) through {@see DaprAppHandler}. See the readme for the `config/dapr.php` reference.
+ * input bindings and jobs) through {@see DaprAppHandler}. See docs/hosting.md for the `config/dapr.php` reference.
  */
 // @mago-expect lint:too-many-methods — one registration method per service group
 // @mago-expect lint:cyclomatic-complexity — configuration values need type checks at the Laravel boundary
@@ -71,6 +70,12 @@ class DaprServiceProvider extends ServiceProvider
         ], 'dapr-config');
 
         $this->registerRoutes();
+
+        // @mago-expect analysis:redundant-logical-operation — the provider also runs on a bare container (illuminate/* without the framework)
+        if ($this->app instanceof \Illuminate\Contracts\Foundation\Application && $this->app->runningInConsole()) {
+            $this->commands([GenerateActorProxies::class]);
+            $this->optimizes(optimize: 'dapr:proxies');
+        }
     }
 
     public function register(): void
@@ -180,25 +185,40 @@ class DaprServiceProvider extends ServiceProvider
 
     private function registerHttpClient(): void
     {
-        $this->app->singleton(
-            Client::class,
+        $this->app->singleton(Client::class, static function (Container $app): Client {
+            $config = self::config($app);
+            // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
+            $timeout = $config->get('dapr.client.timeout', DaprHttpClient::DEFAULT_TIMEOUT);
+            // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
+            $connect = $config->get('dapr.client.connect_timeout', DaprHttpClient::DEFAULT_CONNECT_TIMEOUT);
+            // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
+            $retries = $config->get('dapr.client.retries', 0);
+
             // @mago-expect analysis:mixed-argument — Laravel config values are untyped; DaprHttpClient::sidecar() takes a string or int port.
-            static fn(Container $app): Client => DaprHttpClient::sidecar(self::config($app)->get(
-                'dapr.http_port',
-                '3500',
-            )),
+            return DaprHttpClient::sidecar(
+                $config->get('dapr.http_port', '3500'),
+                timeout: is_numeric($timeout) ? (float) $timeout : null,
+                connectTimeout: is_numeric($connect) ? (float) $connect : DaprHttpClient::DEFAULT_CONNECT_TIMEOUT,
+                logger: $config->get('dapr.client.log_calls', false) === true
+                    ? $app->make(LoggerInterface::class)
+                    : null,
+                retries: is_int($retries) ? $retries : 0,
+            );
+        });
+        $this->app->alias(Client::class, \GuzzleHttp\ClientInterface::class);
+        $this->app->singleton(
+            \Dapr\Client\Transport\SidecarTransport::class,
+            static fn(Container $app): \Dapr\Client\Transport\SidecarTransport => new \Dapr\Client\Transport\GuzzleTransport($app->make(Client::class)),
         );
     }
 
     private function registerHandlers(): void
     {
-        $this->app->singleton(PromiseHandler::class);
         $this->app->singleton(StateHandler::class);
         $this->app->singleton(
             ActorHandler::class,
             static fn(Container $app): ActorHandler => new ActorHandler(
-                $app->make(Client::class),
-                $app->make(PromiseHandler::class),
+                $app->make(\Dapr\Client\Transport\SidecarTransport::class),
                 $app->make(ReentrancyTokenContext::class),
             ),
         );
@@ -247,7 +267,14 @@ class DaprServiceProvider extends ServiceProvider
         );
         $this->app->singleton(ActorStateManager::class);
         $this->app->singleton(ActorRuntime::class);
-        $this->app->singleton(ActorProxy::class);
+        $this->app->singleton(
+            ActorProxy::class,
+            static fn(Container $app): ActorProxy => new ActorProxy(
+                $app->make(ActorHandler::class),
+                $app->make(LoggerInterface::class),
+                GenerateActorProxies::directory(self::config($app)),
+            ),
+        );
 
         $this->app->bind(CacheInterface::class, static function (Container $app): CacheInterface {
             $cacheClass = self::stringConfig($app, 'dapr.actors_config.cache_class', FileCache::class);
@@ -328,7 +355,6 @@ class DaprServiceProvider extends ServiceProvider
     private function registerState(): void
     {
         $this->app->singleton(StateManager::class);
-        $this->app->bind(IManageState::class, StateManager::class);
     }
 
     private function registerMiddleware(): void

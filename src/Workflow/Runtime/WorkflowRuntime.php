@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+use Dapr\Client\SidecarConfig;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -15,10 +16,7 @@ use Psr\Log\NullLogger;
  *
  * Usage:
  * ```php
- * $runtime = new WorkflowRuntime(
- *     daprHost: 'localhost',
- *     daprPort: '50001'
- * );
+ * $runtime = new WorkflowRuntime(); // finds the sidecar through DAPR_GRPC_ENDPOINT or DAPR_GRPC_PORT
  *
  * // Register workflows
  * $runtime->registerWorkflow('OrderProcessing', function(WorkflowContext $ctx, $input) {
@@ -43,24 +41,32 @@ class WorkflowRuntime
     private bool $running = false;
 
     /**
+     * Omitted connection settings come from the environment, like every Dapr SDK: `DAPR_GRPC_ENDPOINT` (such as
+     * `https://dapr.example.com:443`, where `https` turns on TLS), otherwise `localhost` on `DAPR_GRPC_PORT`
+     * (default 50001) without TLS.
+     *
      * @param ?TaskHubGrpcWorker $worker The worker that serves the sidecar. Pass one to customize how it connects
      *                                   (a subclass); `$daprHost`, `$daprPort`, `$useTls` and `$logger` then
      *                                   configure nothing, because they only build the default worker.
      */
     public function __construct(
-        string $daprHost = 'localhost',
-        string $daprPort = '50001',
-        bool $useTls = false,
+        ?string $daprHost = null,
+        ?string $daprPort = null,
+        ?bool $useTls = null,
         ?LoggerInterface $logger = null,
         ?TaskHubGrpcWorker $worker = null,
     ) {
         $this->registry = new Registry();
-        $this->worker = $worker ?? new TaskHubGrpcWorker(
-            daprHost: $daprHost,
-            daprPort: $daprPort,
-            useTls: $useTls,
-            logger: $logger ?? new NullLogger(),
-        );
+        if ($worker === null) {
+            $sidecar = SidecarConfig::fromEnvironment();
+            $worker = new TaskHubGrpcWorker(
+                daprHost: $daprHost ?? $sidecar->grpcHost,
+                daprPort: $daprPort ?? $sidecar->grpcPort,
+                useTls: $useTls ?? $sidecar->grpcTls,
+                logger: $logger ?? new NullLogger(),
+            );
+        }
+        $this->worker = $worker;
     }
 
     /**
@@ -144,8 +150,8 @@ class WorkflowRuntime
     }
 
     /**
-     * Create a workflow runtime; omitted options use the constructor defaults
-     * (localhost, 50001, no TLS, no logging).
+     * Create a workflow runtime; omitted options use the constructor defaults (the sidecar from the environment, no
+     * logging).
      *
      * @param array{
      *     daprHost?: string,
@@ -157,9 +163,9 @@ class WorkflowRuntime
     public static function create(array $options = []): self
     {
         return new self(
-            daprHost: $options['daprHost'] ?? 'localhost',
-            daprPort: $options['daprPort'] ?? '50001',
-            useTls: $options['useTls'] ?? false,
+            daprHost: $options['daprHost'] ?? null,
+            daprPort: $options['daprPort'] ?? null,
+            useTls: $options['useTls'] ?? null,
             logger: $options['logger'] ?? null,
         );
     }

@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\ConstructorObjectFactory;
-use Dapr\Actors\Internal\Caches\FileCache;
+use Dapr\Actors\Cache\FileCache;
 use Dapr\Client\Handlers\ActorHandler;
 use GuzzleHttp\Psr7\Response;
 use Psr\Log\NullLogger;
@@ -21,7 +21,7 @@ final class LifecycleState extends ActorState
     public ?string $value = null;
 }
 
-final class LifecycleActor extends Actor
+final class LifecycleActor extends AbstractActor
 {
     public static bool $writeOnDeactivation = false;
     public static bool $throwOnDeactivation = false;

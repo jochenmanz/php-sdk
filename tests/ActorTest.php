@@ -3,11 +3,11 @@
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorRuntime;
-use Dapr\Actors\IActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\Reminder;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\exceptions\SaveStateFailure;
-use Dapr\exceptions\Http\NotFound;
+use Dapr\Exceptions\SaveStateFailure;
+use Dapr\Exceptions\Http\NotFound;
 use DI\DependencyException;
 use DI\NotFoundException;
 use Fixtures\ActorClass;
@@ -29,8 +29,97 @@ interface INoArgumentPostActor
     public function write(): int;
 }
 
+interface IFullActor extends Actor
+{
+    public function count(?int $by = null): int;
+
+    public function same(): self;
+
+    public function reset(): void;
+}
+
 class ActorTest extends DaprTests
 {
+    public function testActorProxyImplementsTheInterface(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '["ok"]')]);
+        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client)))
+            ->get(ITestActor::class, 'id-1', 'TestActor');
+
+        self::assertInstanceOf(ITestActor::class, $proxy);
+        $typed = static fn(ITestActor $actor): array => $actor->aFunction(['foo' => 'bar']);
+        self::assertSame(['ok'], $typed($proxy));
+        self::assertSame(
+            \get_class($proxy),
+            \get_class((new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client)))
+                ->get(ITestActor::class, 'id-2', 'TestActor')),
+        );
+    }
+
+    public function testActorProxyImplementsActorInterfaces(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '3'), new Response(200, body: 'null')]);
+        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client)))
+            ->get(IFullActor::class, 'id-1', 'Full');
+
+        self::assertSame('id-1', $proxy->getId());
+        self::assertSame('Full', $proxy->getType());
+        self::assertSame(3, $proxy->count(2));
+        $this->assertRequestBody('2', $stack->history[0]['request']);
+        $proxy->reset();
+        $this->assertRequestUri('/v1.0/actors/Full/id-1/method/reset', $stack->history[1]['request']);
+
+        $this->expectException(\BadMethodCallException::class);
+        $this->expectExceptionMessage('onActivation() is called by the actor runtime');
+        $proxy->onActivation();
+    }
+
+    public function testProxyClassesAreCachedFilesNotEval(): void
+    {
+        $dir = sys_get_temp_dir() . '/dapr-proxy-test-' . bin2hex(random_bytes(4));
+        try {
+            $files = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $dir);
+
+            self::assertCount(1, $files);
+            self::assertFileExists($files[0]);
+            self::assertStringStartsWith("<?php\n\ndeclare(strict_types=1);", (string) file_get_contents($files[0]));
+            self::assertSame($files, \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $dir));
+        } finally {
+            array_map(unlink(...), glob($dir . '/*') ?: []);
+            @rmdir($dir);
+        }
+    }
+
+    public function testAnUnwritableProxyDirectoryExplainsTheFix(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'not-a-dir');
+        try {
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessage('Cannot write actor proxy classes');
+            \Dapr\Actors\Internal\ProxyClass::for(IMultiArgumentActor::class, $file . '/proxies');
+        } finally {
+            unlink($file);
+        }
+    }
+
+    public function testTheActorTypeDefaultsToTheInterfaceName(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '3')]);
+        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client)))->get(IFullActor::class, 'id-1');
+
+        self::assertSame('FullActor', $proxy->getType());
+        $proxy->count(1);
+        $this->assertRequestUri('/v1.0/actors/FullActor/id-1/method/count', $stack->history[0]['request']);
+    }
+
+    public function testActorProxyRejectsAClass(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('it is not an interface');
+        (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($this->getHttpClientStack([])->client)))
+            ->get(ActorClass::class, 'id-1', 'TestActor');
+    }
+
     public function testActorProxyInvokesRemoteMethod(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '["ok"]')]);

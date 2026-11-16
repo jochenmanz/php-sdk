@@ -1,7 +1,7 @@
 <?php
 
 use Dapr\Client\Handlers\SecretsHandler;
-use Dapr\exceptions\DaprException;
+use Dapr\Exceptions\DaprException;
 use DI\DependencyException;
 use DI\NotFoundException;
 
@@ -25,7 +25,7 @@ class SecretTest extends DaprTests
             ]
         );
         $handler = $this->getNewSecretsHandler($container->client);
-        $secret = $handler->getSecret('store', 'test', ['meta' => 'data']);
+        $secret = $handler->get('store', 'test', ['meta' => 'data']);
         $this->assertSame(['secret' => 'my_secret'], $secret);
 
         $request = $container->history[0]['request'];
@@ -51,7 +51,7 @@ class SecretTest extends DaprTests
             ]
         );
         $handler = $this->getNewSecretsHandler($container->client);
-        $secrets = $handler->getBulkSecret('store', ['meta' => 'data']);
+        $secrets = $handler->getBulk('store', ['meta' => 'data']);
         $this->assertSame(['secret1' => ['key1' => 'value1'], 'secret2' => ['key2' => 'value2']], $secrets);
         $request = $container->history[0]['request'];
         $this->assertRequestQueryString('metadata.meta=data', $request);
@@ -75,7 +75,7 @@ class SecretTest extends DaprTests
             ]
         );
         $handler = $this->getNewSecretsHandler($container->client);
-        $secret = $handler->getSecret('store', 'test', ['meta' => 'data']);
+        $secret = $handler->get('store', 'test', ['meta' => 'data']);
         $this->assertNull($secret);
         $request = $container->history[0]['request'];
         $this->assertRequestQueryString('metadata.meta=data', $request);

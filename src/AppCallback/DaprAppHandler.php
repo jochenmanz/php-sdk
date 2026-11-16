@@ -8,13 +8,13 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\HealthCheck;
 use Dapr\Client\ReentrancyTokenContext;
-use Dapr\exceptions\Http\MalformedRequest;
-use Dapr\exceptions\Http\NotFound;
-use Dapr\exceptions\Http\Unauthorized;
+use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\Http\NotFound;
+use Dapr\Exceptions\Http\Unauthorized;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
-use Dapr\Middleware\IRequestMiddleware;
-use Dapr\Middleware\IResponseMiddleware;
+use Dapr\Middleware\RequestMiddleware;
+use Dapr\Middleware\ResponseMiddleware;
 use LogicException;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -64,10 +64,10 @@ class DaprAppHandler implements RequestHandlerInterface
     ) {
         $this->responses = new JsonResponses($responseFactory, $streamFactory);
         $actors = new ActorCallbacks($runtime, $actorConfig, $healthCheck, $this->responses);
-        $registrations = $callbacks->topics();
-        $topics = new TopicCallbacks($registrations, $handlerResolver, $this->responses, $logger);
+        $topics = new TopicCallbacks($callbacks->topics(), $handlerResolver, $this->responses, $logger);
         $bindings = new BindingCallbacks($callbacks->bindings(), $handlerResolver, $this->responses);
         $jobs = new JobCallbacks($callbacks->jobs(), $handlerResolver, $this->responses, $logger);
+        $invocations = new InvocationCallbacks($callbacks->invocations(), $handlerResolver, $this->responses);
 
         $this->routes = new RouteTable();
         $this->routes->add(new CallbackRoute(['GET'], '/dapr/config'), $actors->config(...));
@@ -88,21 +88,9 @@ class DaprAppHandler implements RequestHandlerInterface
         );
         $this->routes->add(new CallbackRoute(['POST'], '/job/{name}'), $jobs->trigger(...));
 
-        foreach ($registrations as $registration) {
-            if ($registration->handler === null) {
-                continue;
-            }
-
-            $this->routes->addUserRoute(
-                new CallbackRoute(['POST'], $registration->subscription->route),
-                static fn(ServerRequestInterface $request): ResponseInterface => $topics->deliver(
-                    $request,
-                    $registration,
-                ),
-            );
-        }
-
+        $topics->register($this->routes);
         $bindings->register($this->routes);
+        $invocations->register($this->routes);
     }
 
     /**
@@ -120,7 +108,7 @@ class DaprAppHandler implements RequestHandlerInterface
     {
         try {
             try {
-                /** @var array<array-key, IRequestMiddleware> $requestMiddleware */
+                /** @var array<array-key, RequestMiddleware> $requestMiddleware */
                 $requestMiddleware = $this->middleware->requestMiddleware;
                 foreach ($requestMiddleware as $middleware) {
                     $request = $this->asServerRequest($middleware->request($request));
@@ -131,7 +119,7 @@ class DaprAppHandler implements RequestHandlerInterface
             }
 
             $response = $this->propagateTraceHeaders($request, $response);
-            /** @var array<array-key, IResponseMiddleware> $responseMiddleware */
+            /** @var array<array-key, ResponseMiddleware> $responseMiddleware */
             $responseMiddleware = $this->middleware->responseMiddleware;
             foreach ($responseMiddleware as $middleware) {
                 $response = $middleware->response($response);

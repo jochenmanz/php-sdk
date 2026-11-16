@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Psr11;
 
 use Dapr\Actors\ConstructorObjectFactory;
-use Dapr\exceptions\ObjectCreationFailed;
+use Dapr\Exceptions\ObjectCreationFailed;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\ContainerInterface;
 

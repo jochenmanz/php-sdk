@@ -8,16 +8,40 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 ### Core Components
 
-- **`DaprAppHandler`** (`src/AppCallback/DaprAppHandler.php`): PSR-15 `RequestHandlerInterface` that serves every sidecar-to-app call: actor config/methods/timers/reminders/deactivate, health, pub/sub discovery and single/bulk delivery, input bindings and jobs. It has its own route table (`routes()`), no router or container dependency, and passes unmatched requests to an optional fallback handler.
+- **`DaprAppHandler`** (`src/AppCallback/DaprAppHandler.php`): PSR-15 `RequestHandlerInterface` that serves every sidecar-to-app call: actor config/methods/timers/reminders/deactivate, health, pub/sub discovery and single/bulk delivery (including routing-rule paths), input bindings, jobs and invoked methods. The topic, binding and invocation callbacks (`TopicCallbacks`, `BindingCallbacks`, `InvocationCallbacks`) register their own routes. It has its own route table (`routes()`), no router or container dependency, and passes unmatched requests to an optional fallback handler.
 - **`DaprAppBuilder`** (`src/AppCallback/DaprAppBuilder.php`): Builds a working `DaprAppHandler` with defaults for every collaborator and registers actors, topics, bindings and jobs. `examples/frameworkless/index.php` is the plain-PHP host; `SapiEmitter` writes the response.
 - **`DaprClient`** (`src/Client/DaprClient.php`): Facade that holds one handler per building block (`state`, `actor`, `pubsub`, ...).
-- **`DaprHttpClient`** (`src/Client/DaprHttpClient.php`): Builds the Guzzle client the handlers share. `sidecar($httpPort)` is the
-  canonical client for the local sidecar and adds `DAPR_API_TOKEN` when set; `create($config)` takes any Guzzle config.
+- **`DaprHttpClient`** (`src/Client/DaprHttpClient.php`): Builds the Guzzle client behind `GuzzleTransport`, with the
+  default 60 s timeout, 5 s connect timeout, opt-in retries of idempotent calls and request logging.
+  `fromEnvironment()` is the canonical client (`DAPR_HTTP_ENDPOINT`, else `DAPR_HTTP_PORT` on localhost), `sidecar($port)`
+  the localhost one, and `create($config)` takes any Guzzle config; all add `DAPR_API_TOKEN` when set.
+
+### Contracts every handler follows
+
+- **Errors.** Every SDK exception implements `Dapr\Exceptions\DaprThrowable`. `GuzzleTransport` turns an error response
+  into `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and a request without a response
+  into `SidecarUnavailable`. Blocking calls `wait()` on their async twin, so no Guzzle exception reaches the caller.
+- **Transport.** Handlers depend only on `Client\Transport\SidecarTransport::request($method, $path, $options)` with
+  the SDK's own options (`body`, `query`, `headers`, `stream`); `GuzzleTransport` is the default and maps Guzzle's
+  failures to `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and `SidecarUnavailable`.
+  The internal, static `PromiseHandler::handle()` only maps results with typed generics; it is never a constructor
+  argument. Never use Guzzle in a handler.
+- **Configuration.** `Client\SidecarConfig::fromEnvironment()` is the only reader of `DAPR_*` variables, for HTTP
+  (`DaprHttpClient`) and gRPC (`WorkflowRuntime`) alike.
+- **Typed promises.** Every `...Async` method declares `@return PromiseInterface<T>`, where `T` is what its blocking
+  twin returns; `mago analyze` checks it. Do not add `@var` casts or `@mago-expect` for `wait()` results.
+- **Public API.** Classes in an `Internal` namespace and classes marked `@internal` (such as `Dapr\Helpers`) may
+  change; nothing public may take or return them. `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
+  public because `ActorHandler` uses them.
+- **Actor proxies.** `ActorProxy::get()` returns an instance of a class that `Actors\Internal\ProxyClass` generates
+  once per interface (methods by `ProxyMethod`) and `ProxyCache` writes to a PHP file and `require`s, so opcache keeps
+  it; never `eval()`. The file name carries a version of the interface files and `GENERATOR_VERSION` (bump it when the
+  generated source changes). Symfony warms the files in `ActorProxyCacheWarmer`, Laravel in `dapr:proxies`.
 
 ### Building Blocks
 
 1. **State Management** (`src/State/`): StateManager, StateItem, TransactionalState
-2. **Actors** (`src/Actors/`): Actor base class, ActorProxy, ActorRuntime, ActorConfig
+2. **Actors** (`src/Actors/`): `Actor` interface, `AbstractActor` base class, ActorProxy, ActorRuntime, ActorConfig
 3. **Pub/Sub** (`src/PubSub/`): Topic, Subscription, CloudEvent
 4. **Bindings** (`src/Client/Handlers/BindingHandler.php`): Input/Output bindings
 5. **Secrets** (`src/Client/Handlers/SecretsHandler.php`): Secret store access
@@ -33,7 +57,7 @@ field: `TransactionPhase` (`TransactionalState`), `ActorStatePhase`, `Activation
 (`ActorRuntime`), `WorkerPhase` and `ReconnectBackoff` (`TaskHubGrpcWorker`), `OrchestrationPhase` (`ReplayState`),
 `TaskOutcome` and `TaskKind` (`Task`), `AttemptInFlight`/`RetryTimerInFlight` (`RetryingTask`), `ObjectEtags`
 (`StateManager`) and `LockKeyPhase` (`DaprLockStore`). The object that holds the state guards its transitions and throws
-`Dapr\exceptions\IllegalStateTransition` for misuse by the caller; input from the sidecar (history events, callbacks) is
+`Dapr\Exceptions\IllegalStateTransition` for misuse by the caller; input from the sidecar (history events, callbacks) is
 tolerated, never rejected. The decisions that need outside facts stay in the orchestrating class, so
 `OrchestrationExecutor` still allocates every sequence ID: do not move an allocation or change the order in which
 transitions apply, replays depend on it.
@@ -46,11 +70,17 @@ The core needs no container. `DaprAppBuilder` wires the handler directly, and ac
 
 ### Client Handlers
 
-`DaprClient` composes one handler per building block in `src/Client/Handlers/`, all built on the same Guzzle client and
-`PromiseHandler`: `StateHandler`, `ActorHandler`, `PubSubHandler`, `BindingHandler`, `SecretsHandler`, `InvokeHandler`,
+`DaprClient` composes one handler per building block in `src/Client/Handlers/`, each constructed with the shared
+`SidecarTransport`: `StateHandler`, `ActorHandler`, `PubSubHandler`, `BindingHandler`, `SecretsHandler`, `InvokeHandler`,
 `WorkflowHandler`, `ConfigurationHandler`, `LockHandler`, `MetadataHandler`, `SidecarHandler`, `JobsHandler`,
 `CryptoHandler` and `ConversationHandler`. Each operation has a synchronous method and an `...Async` method that returns
 a promise. Request metadata becomes `metadata.<name>` query parameters through `Helpers\MetadataQuery::from()`.
+
+## Documentation
+
+`readme.md` is the landing page (support matrix, quick start, guide index). The guides are in `docs/`: `client.md`,
+`building-blocks.md`, `pubsub.md`, `hosting.md`, `actors.md`, `workflows.md`, `serialization.md`. Update the guide
+and the JavaScript name table in `docs/client.md` when a public method changes.
 
 ## Code Style
 
@@ -157,14 +187,16 @@ $handler = (new \Dapr\AppCallback\DaprAppBuilder())
 
 ### Actor Definition
 1. Define an interface for callers
-2. Extend `Actor` base class and implement the interface
+2. Extend the `AbstractActor` base class (or implement the `Actor` interface with `ActorTrait`) and implement the
+   interface
 3. Register the type with `DaprAppBuilder::actors(['Type' => MyActor::class])` (or the bridge's `actors` config)
-4. Call it with `ActorProxy::get(IMyActor::class, $id, 'Type')`
+4. Call it with `new ActorProxy($client->actor)->get(IMyActor::class, $id, 'Type')`
 
 ### State Management
 ```php
-$stateManager->saveState('store', new StateItem('key', $value, $consistency));
-$item = $stateManager->getState('store', 'key');
+$stateManager = new StateManager($client->state);
+$stateManager->save('store', new StateItem('key', $value, $consistency));
+$item = $stateManager->get('store', 'key');
 $value = $item->value;
 ```
 

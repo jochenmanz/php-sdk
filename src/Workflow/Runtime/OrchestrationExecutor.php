@@ -664,11 +664,15 @@ class OrchestrationExecutor
      */
     public function createTimer(int $seconds): Task
     {
-        $taskId = $this->allocate(
-            TaskKind::Timer,
-            null,
-            fn(): OrchestrationAction => new CreateTimer($this->getCurrentDateTime()->modify("+{$seconds} seconds")),
-        );
+        return $this->createTimerAt($this->getCurrentDateTime()->modify("+{$seconds} seconds"));
+    }
+
+    /**
+     * A timer that fires at `$fireAt`; a time in the past fires on the next turn.
+     */
+    public function createTimerAt(\DateTimeImmutable $fireAt): Task
+    {
+        $taskId = $this->allocate(TaskKind::Timer, null, static fn(): OrchestrationAction => new CreateTimer($fireAt));
 
         return new Task(taskId: $taskId, type: TaskKind::Timer, name: 'timer');
     }

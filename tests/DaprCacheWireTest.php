@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use Dapr\Bridge\Symfony\Cache\DaprCacheItem;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\StateHandler;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
@@ -21,10 +20,10 @@ class DaprCacheWireTest extends TestCase
         $history = [];
         $stack = HandlerStack::create($mock);
         $stack->push(Middleware::history($history));
-        $state = new StateHandler(new Client([
+        $state = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
             'handler' => $stack,
             'base_uri' => 'http://localhost',
-        ]), new PromiseHandler());
+        ])));
         $pool = new DaprCachePool($state, serializationKey: 'secret');
         foreach ([
             new CachePrivateWireValue(),
@@ -71,9 +70,9 @@ class DaprCacheWireTest extends TestCase
 
     public function testInternalContainersAreRejectedWithoutPosting(): void
     {
-        $state = new StateHandler(new Client([
+        $state = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
             'handler' => HandlerStack::create(new MockHandler()),
-        ]), new PromiseHandler());
+        ])));
         $container = new ArrayObject();
         $pool = new DaprCachePool($state, serializationKey: 'secret');
         self::assertFalse($pool->save(new DaprCacheItem('key')->set($container)));
@@ -82,9 +81,9 @@ class DaprCacheWireTest extends TestCase
     public function testAuthenticatedExpiredAndCorruptEntriesAreMisses(): void
     {
         $mock = new MockHandler();
-        $pool = new DaprCachePool(new StateHandler(new Client([
+        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
             'handler' => HandlerStack::create($mock),
-        ]), new PromiseHandler()), serializationKey: 'secret');
+        ]))), serializationKey: 'secret');
         foreach ([
             [serialize('expired'),          946684800],
             ['invalid serialized bytes',       null],
@@ -114,9 +113,9 @@ class DaprCacheWireTest extends TestCase
         $history = [];
         $stack = HandlerStack::create($mock);
         $stack->push(Middleware::history($history));
-        $pool = new DaprCachePool(new StateHandler(new Client([
+        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
             'handler' => $stack,
-        ]), new PromiseHandler()), serializationKey: 'secret');
+        ]))), serializationKey: 'secret');
         $item = $pool->getItem('key');
         self::assertTrue($item->isHit());
         self::assertSame(['legacy' => true], $item->get());
@@ -140,14 +139,14 @@ class DaprCacheWireTest extends TestCase
         $history = [];
         $stack = HandlerStack::create($mock);
         $stack->push(Middleware::history($history));
-        $pool = new DaprCachePool(new StateHandler(new Client(['handler' => $stack]), new PromiseHandler()));
+        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => $stack]))));
         foreach (['first', 'failing', 'later'] as $key) {
             self::assertTrue($pool->saveDeferred(new DaprCacheItem($key)->set($key)));
         }
         try {
             $pool->commit();
             self::fail('Expected the state save to throw');
-        } catch (\Dapr\exceptions\DaprException) {
+        } catch (\Dapr\Exceptions\DaprException) {
             self::assertCount(2, $history);
         }
         self::assertTrue($pool->commit());
@@ -168,9 +167,9 @@ class DaprCacheWireTest extends TestCase
     public function testUserSerializationHookIsNeverInvoked(): void
     {
         CacheWireHook::$calls = 0;
-        $pool = new DaprCachePool(new StateHandler(new Client([
+        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
             'handler' => HandlerStack::create(new MockHandler()),
-        ]), new PromiseHandler()), serializationKey: 'secret');
+        ]))), serializationKey: 'secret');
         self::assertFalse($pool->save(new DaprCacheItem('key')->set(new CacheWireHook())));
         self::assertSame(0, CacheWireHook::$calls);
         self::assertFalse($pool->save(new DaprCacheItem('key')->set(new CacheWireDate())));

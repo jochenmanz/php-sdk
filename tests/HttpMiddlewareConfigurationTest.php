@@ -61,7 +61,7 @@ class HttpMiddlewareConfigurationTest extends TestCase
                 try {
                     $auth->request(new \GuzzleHttp\Psr7\Request('POST', '/', $headers));
                     self::fail('Expected unauthorized request');
-                } catch (\Dapr\exceptions\Http\Unauthorized) {
+                } catch (\Dapr\Exceptions\Http\Unauthorized) {
                     self::assertTrue(true);
                 }
             }

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Dapr\exceptions\IllegalStateTransition;
+use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Workflow\Runtime\CompositeTask;
 use Dapr\Workflow\Runtime\EventWaitTask;
 use Dapr\Workflow\Runtime\RetryingTask;

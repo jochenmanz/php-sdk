@@ -8,17 +8,15 @@ use Dapr\Client\StateQueryResult;
 use Dapr\Client\StateQuerySort;
 use Dapr\Consistency\Consistency;
 use Dapr\State\Attributes\StateStore;
-use Dapr\State\IManageState;
 use Dapr\State\StateItem;
 use Dapr\State\StateManager;
-use Dapr\exceptions\DeleteStateFailure;
-use Dapr\exceptions\SaveStateFailure;
-use Dapr\exceptions\StaleObjectEtags;
+use Dapr\Exceptions\DeleteStateFailure;
+use Dapr\Exceptions\SaveStateFailure;
+use Dapr\Exceptions\StaleObjectEtags;
 use DI\DependencyException;
 use DI\NotFoundException;
 use Fixtures\TestState;
 use GuzzleHttp\Psr7\Response;
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\StateHandler;
 
 class StateTest extends DaprTests
@@ -103,7 +101,7 @@ class StateTest extends DaprTests
         );
         $handler = $this->getNewStateHandler($stack->client);
         $stateManager = new StateManager($handler);
-        $data = $stateManager->getState('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta']);
+        $data = $stateManager->get('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta']);
         $this->assertEquals(
             new StateItem('a-key', 'data', Consistency::StrongLastWrite, 'abc', ['test' => 'meta']),
             $data
@@ -116,7 +114,7 @@ class StateTest extends DaprTests
 
         $this->assertEquals(
             new StateItem('a-key', 1, Consistency::StrongLastWrite, null, ['test' => 'meta']),
-            $stateManager->getState('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta'])
+            $stateManager->get('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta'])
         );
         $request = $stack->history[1]['request'];
         $this->assertRequestQueryString('metadata.test=meta', $request);
@@ -204,7 +202,7 @@ class StateTest extends DaprTests
         );
         $handler = $this->getNewStateHandler($stack->client);
         $stateManager = new StateManager($handler);
-        $stateManager->saveState(
+        $stateManager->save(
             'store',
             new StateItem('a-key', 'a-value', Consistency::StrongLastWrite, '123', ['ok' => 'test'])
         );
@@ -240,7 +238,7 @@ class StateTest extends DaprTests
         $state = new class {
             public $never;
         };
-        $stateManager = $this->resolve(IManageState::class);
+        $stateManager = $this->resolve(StateManager::class);
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('Tried to load state without a Dapr\State\Attributes\StateStore attribute');
@@ -300,13 +298,13 @@ class StateTest extends DaprTests
         $this->assertRequestMethod('DELETE', $request);
     }
 
-    public function testSaveBulkStateReturnsTrueOn200(): void
+    public function testSaveBulkStateSucceedsOn200(): void
     {
         $stack = $this->getHttpClientStack([new Response(200)]);
         $handler = $this->getNewStateHandler($stack->client);
         $item = new \Dapr\State\StateItem('key', 'value');
-        $result = $handler->saveBulkState('store', [$item]);
-        $this->assertTrue($result);
+        $handler->saveBulk('store', [$item]);
+        $this->assertCount(1, $stack->history);
     }
 
     public function testGetStateReturnsNullForMissingKey(): void
@@ -314,7 +312,7 @@ class StateTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $this->assertNull($handler->getState('store', 'missing'));
+        $this->assertNull($handler->get('store', 'missing'));
     }
 
     public function testDeleteStateThrowsOnError(): void
@@ -322,8 +320,8 @@ class StateTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(500, body: '{"errorCode":"ERR_STATE_DELETE"}')]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $this->expectException(\Dapr\exceptions\DaprException::class);
-        $handler->deleteState('store', 'key');
+        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $handler->delete('store', 'key');
     }
 
     public function testTryDeleteStateSendsEtagAndMetadata(): void
@@ -331,7 +329,7 @@ class StateTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $this->assertTrue($handler->tryDeleteState('store', 'key', '7', metadata: ['partitionKey' => 'p']));
+        $this->assertTrue($handler->tryDelete('store', 'key', '7', metadata: ['partitionKey' => 'p']));
 
         $request = $stack->history[0]['request'];
         $this->assertRequestHasHeaders(['If-Match' => '7'], $request);
@@ -343,7 +341,7 @@ class StateTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $handler->executeStateTransaction('store', [new \Dapr\Client\UpsertTransactionRequest('k', 42)]);
+        $handler->transaction('store', [new \Dapr\Client\UpsertTransactionRequest('k', 42)]);
 
         $this->assertRequestBody(
             json_encode(['operations' => [['operation' => 'upsert', 'request' => ['key' => 'k', 'value' => 42]]]]),
@@ -356,7 +354,7 @@ class StateTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $stateManager = new StateManager($this->getNewStateHandler($stack->client));
 
-        $stateManager->saveState('store', new StateItem('key', 'value'));
+        $stateManager->save('store', new StateItem('key', 'value'));
 
         $this->assertRequestBody(json_encode([['key' => 'key', 'value' => 'value']]), $stack->history[0]['request']);
     }
@@ -371,22 +369,39 @@ class StateTest extends DaprTests
         $this->assertRequestUri('/v1.0/state/store/bulk', $stack->history[0]['request']);
     }
 
-    public function testSaveBulkStateReturnsTrueOn204(): void
+    public function testSaveBulkStateSucceedsOn204(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewStateHandler($stack->client);
         $item = new \Dapr\State\StateItem('key', 'value');
-        $result = $handler->saveBulkState('store', [$item]);
-        $this->assertTrue($result);
+        $handler->saveBulk('store', [$item]);
+        $this->assertCount(1, $stack->history);
     }
 
-    public function testSaveBulkStateReturnsFalseOnError(): void
+    public function testSaveBulkStateThrowsOnError(): void
     {
         $stack = $this->getHttpClientStack([new Response(500)]);
         $handler = $this->getNewStateHandler($stack->client);
         $item = new \Dapr\State\StateItem('key', 'value');
-        $result = $handler->saveBulkState('store', [$item]);
-        $this->assertFalse($result);
+
+        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $handler->saveBulk('store', [$item]);
+    }
+
+    public function testTryWritesReturnFalseOnlyOnAnEtagConflict(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(409, body: '{"errorCode":"ERR_STATE_SAVE","message":"possible etag mismatch"}'),
+            new Response(409),
+            new Response(500, body: '{"errorCode":"ERR_STATE_SAVE","message":"store down"}'),
+        ]);
+        $handler = $this->getNewStateHandler($stack->client);
+
+        self::assertFalse($handler->trySave('store', 'k', 'v', etag: 'old'));
+        self::assertFalse($handler->tryDelete('store', 'k', etag: 'old'));
+        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $this->expectExceptionMessage('ERR_STATE_SAVE: store down');
+        $handler->trySave('store', 'k', 'v', etag: 'old');
     }
 
     public function testLoadIntRoundTrip()
@@ -487,7 +502,7 @@ class StateTest extends DaprTests
         $stateManager = new StateManager($this->getNewStateHandler($stack->client));
 
         $this->expectException(SaveStateFailure::class);
-        $stateManager->saveState('store', new StateItem('key', 'value', etag: 'stale'));
+        $stateManager->save('store', new StateItem('key', 'value', etag: 'stale'));
     }
 
     public function testDeleteKeysThrowsWhenPersistenceFails(): void
@@ -575,7 +590,7 @@ class StateTest extends DaprTests
         ]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $result = $handler->query('store', [
+        $result = $handler->queryRaw('store', [
             'filter' => ['EQ' => ['key' => 'value']],
             'page' => ['limit' => 10],
         ]);
@@ -601,7 +616,7 @@ class StateTest extends DaprTests
         ]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $handler->query('store', ['page' => ['limit' => 5]], metadata: ['zone' => 'east']);
+        $handler->queryRaw('store', ['page' => ['limit' => 5]], metadata: ['zone' => 'east']);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestQueryString('metadata.zone=east', $request);
@@ -673,7 +688,7 @@ class StateTest extends DaprTests
             page: new StateQueryPagination(limit: 10),
         );
 
-        $result = $handler->queryTyped('store', $query);
+        $result = $handler->query('store', $query);
 
         $this->assertInstanceOf(StateQueryResponse::class, $result);
         $this->assertCount(1, $result->results);
@@ -803,10 +818,24 @@ class StateTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(
             200,
-            body: '[{"key":"123","data":null,"etag":"e"},{"key":"name"}]',
+            body: '[{"key":"123","data":null,"etag":"e"},{"key":"name"},{"key":"bad","error":"timeout"}]',
         )]);
-        $result = new StateHandler($stack->client, new PromiseHandler())->getBulkState('store', ['123', 'name']);
-        self::assertSame(['value' => null, 'etag' => 'e', 'found' => true], $result['123']);
-        self::assertSame(['value' => null, 'etag' => null, 'found' => false], $result['name']);
+        $result = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->getBulk('store', ['123', 'name', 'bad']);
+        self::assertEquals(new \Dapr\Client\BulkStateItem('123', null, 'e', true), $result['123']);
+        self::assertEquals(new \Dapr\Client\BulkStateItem('name'), $result['name']);
+        self::assertSame('timeout', $result['bad']->error);
+        self::assertFalse($result['bad']->found);
+    }
+
+    public function testDeleteBulkStateDeletesEveryKeyWithItsEtag(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+
+        new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->deleteBulk('store', ['a' => 'e1', 'b' => 'e2']);
+
+        self::assertCount(2, $stack->history);
+        $this->assertRequestMethod('DELETE', $stack->history[0]['request']);
+        $this->assertRequestUri('/v1.0/state/store/a', $stack->history[0]['request']);
+        self::assertSame('e1', $stack->history[0]['request']->getHeaderLine('If-Match'));
     }
 }

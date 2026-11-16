@@ -30,6 +30,23 @@ class Configuration implements ConfigurationInterface
         $httpPort->defaultValue('%env(default::DAPR_HTTP_PORT)%');
         $httpPort->info('Dapr sidecar HTTP port');
 
+        $client = $children->arrayNode('client');
+        $client->addDefaultsIfNotSet();
+        $client->info('How the client reaches the sidecar');
+        $clientChildren = $client->children();
+        $timeout = $clientChildren->floatNode('timeout');
+        $timeout->defaultValue(60.0)->min(0);
+        $timeout->info('Seconds a whole call may take; 0 for no limit');
+        $connectTimeout = $clientChildren->floatNode('connect_timeout');
+        $connectTimeout->defaultValue(5.0)->min(0);
+        $connectTimeout->info('Seconds to wait for the connection to the sidecar');
+        $retries = $clientChildren->integerNode('retries');
+        $retries->defaultValue(0)->min(0);
+        $retries->info('Retries of idempotent calls that got no response or a 503');
+        $logCalls = $clientChildren->booleanNode('log_calls');
+        $logCalls->defaultFalse();
+        $logCalls->info('Log every sidecar call at debug level through the logger service');
+
         $grpcPort = $children->scalarNode('grpc_port');
         $grpcPort->defaultValue('%env(default::DAPR_GRPC_PORT)%');
         $grpcPort->info('Dapr sidecar gRPC port');
@@ -39,6 +56,14 @@ class Configuration implements ConfigurationInterface
         $logLevel->info('Log level for the Dapr logger');
 
         $children->append($this->actors());
+
+        $proxies = $children->arrayNode('actor_proxies');
+        $proxies->info('Actor interfaces called through ActorProxy; cache:warmup generates their proxy classes');
+        $proxy = $proxies->scalarPrototype();
+        $proxy
+            ->validate()
+            ->ifTrue(static fn(mixed $interface): bool => !is_string($interface) || !interface_exists($interface))
+            ->thenInvalid('Actor proxy interface %s does not exist.');
         $children->append($this->subscriptions());
         $children->append($this->bindings());
         $children->append($this->jobs());
@@ -133,7 +158,7 @@ class Configuration implements ConfigurationInterface
         $partitions->defaultNull();
         $partitions->min(1);
         $cacheClass = $children->scalarNode('cache_class');
-        $cacheClass->defaultValue('Dapr\Actors\Internal\Caches\FileCache');
+        $cacheClass->defaultValue('Dapr\Actors\Cache\FileCache');
         $cacheClass
             ->validate()
             ->ifTrue(static fn(mixed $class): bool => !is_string($class) || !class_exists($class))

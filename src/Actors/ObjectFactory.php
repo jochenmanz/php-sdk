@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\exceptions\ObjectCreationFailed;
+use Dapr\Exceptions\ObjectCreationFailed;
 
 /**
  * Builds the objects the actor runtime owns: actors, their state objects and cache objects.

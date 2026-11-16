@@ -6,7 +6,7 @@ use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\AppCallback\HandlerResolver;
 use Dapr\AppCallback\LazyHandler;
 use Dapr\AppCallback\ObjectFactoryHandlerResolver;
-use Dapr\exceptions\ObjectCreationFailed;
+use Dapr\Exceptions\ObjectCreationFailed;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\PhpDi;
 
 use Dapr\Actors\ObjectFactory;
-use Dapr\exceptions\ObjectCreationFailed;
+use Dapr\Exceptions\ObjectCreationFailed;
 use DI\FactoryInterface;
 use Psr\Container\ContainerExceptionInterface;
 

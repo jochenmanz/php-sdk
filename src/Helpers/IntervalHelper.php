@@ -8,6 +8,9 @@ use DateInterval;
 use DateTimeImmutable;
 use LogicException;
 
+/**
+ * @internal used by the SDK's own handlers; not part of the public API
+ */
 class IntervalHelper
 {
     public const string FROM_INTERVAL = '%hh%im%ss%fus';

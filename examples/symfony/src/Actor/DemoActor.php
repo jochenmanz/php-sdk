@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Actor;
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 
-class DemoActor extends Actor
+class DemoActor extends AbstractActor
 {
     public DemoActorState $state;
 

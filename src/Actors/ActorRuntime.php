@@ -6,7 +6,7 @@ namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\ActivationPhase;
 use Dapr\Actors\Internal\ActorActivation;
-use Dapr\exceptions\Http\NotFound;
+use Dapr\Exceptions\Http\NotFound;
 use Dapr\Helpers\Hydrator;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
@@ -25,7 +25,7 @@ class ActorRuntime
         private LoggerInterface $logger,
     ) {}
 
-    /** @param callable(IActor): mixed $loan */
+    /** @param callable(Actor): mixed $loan */
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
         try {
@@ -34,7 +34,7 @@ class ActorRuntime
                 throw new NotFound("No actor registered for type '{$reference->getActorType()}'");
             }
 
-            if (!is_subclass_of($class, IActor::class) || !new ReflectionClass($class)->isInstantiable()) {
+            if (!is_subclass_of($class, Actor::class) || !new ReflectionClass($class)->isInstantiable()) {
                 throw new NotFound("Actor class '{$class}' is not a valid actor implementation");
             }
 
@@ -148,7 +148,7 @@ class ActorRuntime
      *
      * @throws ReflectionException
      */
-    public function doMethod(IActor $actor, string $method, mixed $arg): mixed
+    public function doMethod(Actor $actor, string $method, mixed $arg): mixed
     {
         $reflection = new ReflectionClass($actor);
         $method = $reflection->getMethod($method);
@@ -177,7 +177,7 @@ class ActorRuntime
      * An `onDeactivation()` that throws does not keep the actor or its cache alive: the deactivation was already
      * requested, so the failed turn still clears the cache, and outside a turn the actor is dropped all the same.
      */
-    public function deactivateActor(IActor $actor, ?string $actorType = null): void
+    public function deactivateActor(Actor $actor, ?string $actorType = null): void
     {
         $reference = ActorReference::get($actor);
         $activationKey = $this->activationKey(

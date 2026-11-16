@@ -11,7 +11,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorState;
 use Dapr\AppCallback\BindingEvent;
 use Dapr\AppCallback\DaprAppBuilder;
@@ -33,7 +33,7 @@ class CounterState extends ActorState
 }
 
 // @mago-expect lint:single-class-per-file — the actor sits next to the host so the example reads top to bottom
-class Counter extends Actor
+class Counter extends AbstractActor
 {
     public function __construct(
         string $id,

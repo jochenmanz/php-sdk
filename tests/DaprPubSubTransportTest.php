@@ -26,7 +26,7 @@ class DaprPubSubTransportTest extends TestCase
             ->willReturn(['body' => ['msg' => 'hello'], 'headers' => ['type' => 'order']]);
 
         $this->pubsub->expects($this->once())
-            ->method('publishEvent')
+            ->method('publish')
             ->with('pubsub', 'orders', ['msg' => 'hello'], ['type' => 'order']);
 
         $transport = new DaprPubSubTransport($this->pubsub, $this->serializer, 'pubsub', 'orders');
@@ -38,7 +38,7 @@ class DaprPubSubTransportTest extends TestCase
         $this->serializer->method('encode')->willReturn(['body' => []]);
 
         $this->pubsub->expects($this->once())
-            ->method('publishEvent')
+            ->method('publish')
             ->with('pubsub', 'messages', [], []);
 
         $transport = new DaprPubSubTransport($this->pubsub, $this->serializer);

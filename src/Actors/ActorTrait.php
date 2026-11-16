@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Dapr\Actors;
 
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\exceptions\DaprException;
+use Dapr\Exceptions\DaprException;
 
 /**
  * Trait Actor
  *
- * Implements most of IActor and provides access to timers and reminders.
+ * Implements most of Actor and provides access to timers and reminders.
  *
  * @package Dapr
  */

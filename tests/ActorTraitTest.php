@@ -1,7 +1,7 @@
 <?php
 
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\IActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;
@@ -86,7 +86,7 @@ class ActorTraitTest extends DaprTests
     }
 }
 
-class TraitTestActor implements IActor
+class TraitTestActor implements Actor
 {
     use \Dapr\Actors\ActorTrait;
 

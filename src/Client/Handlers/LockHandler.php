@@ -4,38 +4,35 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\UnlockStatus;
 use Dapr\Helpers\JsonHelper;
-use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
 class LockHandler
 {
     public function __construct(
-        private Client $httpClient,
-        private PromiseHandler $promiseHandler,
+        private SidecarTransport $transport,
     ) {}
 
-    public function tryLock(string $storeName, string $resourceId, string $lockOwner, int $expiryInSeconds): bool
+    public function lock(string $storeName, string $resourceId, string $lockOwner, int $expiryInSeconds): bool
     {
-        // @mago-expect analysis:mixed-assignment — Guzzle wait() is untyped; the result is narrowed immediately below.
-        $result = $this->tryLockAsync($storeName, $resourceId, $lockOwner, $expiryInSeconds)->wait(true);
-
-        if (!is_bool($result)) {
-            throw new \TypeError('Lock result must be a bool.');
-        }
-
-        return $result;
+        return $this->lockAsync($storeName, $resourceId, $lockOwner, $expiryInSeconds)->wait(true);
     }
 
-    public function tryLockAsync(
+    /**
+     * @return PromiseInterface<bool>
+     */
+    public function lockAsync(
         string $storeName,
         string $resourceId,
         string $lockOwner,
         int $expiryInSeconds,
     ): PromiseInterface {
-        return $this->promiseHandler->handle(
-            $this->httpClient->postAsync('/v1.0-alpha1/lock/' . rawurlencode($storeName), [
+        return PromiseHandler::handle(
+            $this->transport->request('POST', '/v1.0-alpha1/lock/' . rawurlencode($storeName), [
                 'body' => JsonHelper::encode([
                     'resourceId' => $resourceId,
                     'lockOwner' => $lockOwner,
@@ -55,41 +52,29 @@ class LockHandler
         );
     }
 
-    public function unlock(string $storeName, string $resourceId, string $lockOwner): string
+    /**
+     * Releases a lock this owner holds; check the result: only {@see UnlockStatus::Success} released it.
+     */
+    public function unlock(string $storeName, string $resourceId, string $lockOwner): UnlockStatus
     {
-        // @mago-expect analysis:mixed-assignment — Guzzle wait() is untyped; the result is narrowed immediately below.
-        $result = $this->unlockAsync($storeName, $resourceId, $lockOwner)->wait(true);
-
-        if (!is_string($result)) {
-            throw new \TypeError('Unlock result must be a string.');
-        }
-
-        return $result;
+        return $this->unlockAsync($storeName, $resourceId, $lockOwner)->wait(true);
     }
 
+    /**
+     * @return PromiseInterface<UnlockStatus>
+     */
     public function unlockAsync(string $storeName, string $resourceId, string $lockOwner): PromiseInterface
     {
-        return $this->promiseHandler->handle(
-            $this->httpClient->postAsync('/v1.0-alpha1/unlock/' . rawurlencode($storeName), [
+        return PromiseHandler::handle(
+            $this->transport->request('POST', '/v1.0-alpha1/unlock/' . rawurlencode($storeName), [
                 'body' => JsonHelper::encode([
                     'resourceId' => $resourceId,
                     'lockOwner' => $lockOwner,
                 ]),
             ]),
-            fn(ResponseInterface $response): string => $this->parseLockStatus(
+            static fn(ResponseInterface $response): UnlockStatus => UnlockStatus::fromSidecar(
                 JsonHelper::decode($response->getBody()->getContents())['status'] ?? null,
             ),
         );
-    }
-
-    private function parseLockStatus(mixed $status): string
-    {
-        return match (true) {
-            $status === 0 => 'SUCCESS',
-            $status === 1 => 'LOCK_DOES_NOT_EXIST',
-            $status === 2 => 'LOCK_BELONGS_TO_OTHERS',
-            is_string($status) => $status,
-            default => 'UNKNOWN',
-        };
     }
 }

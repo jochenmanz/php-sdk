@@ -11,7 +11,7 @@ echo "=== Dapr Workflow Example ===\n\n";
 
 // Start a workflow
 echo "1. Starting workflow...\n";
-$instanceId = $handler->startWorkflow(
+$instanceId = $handler->scheduleNewWorkflow(
     workflowName: 'OrderProcessingWorkflow',
     input: ['orderId' => 123, 'product' => 'Widget', 'quantity' => 5],
     instanceId: 'order-workflow-123'
@@ -27,7 +27,7 @@ echo "   Created: {$status->createdAt->format('Y-m-d H:i:s')}\n\n";
 
 // Pause workflow
 echo "3. Pausing workflow...\n";
-$handler->pauseWorkflow($instanceId);
+$handler->suspendWorkflow($instanceId);
 echo "   Workflow paused\n\n";
 
 // Get status after pause
@@ -41,7 +41,7 @@ echo "   Workflow resumed\n\n";
 
 // Raise event
 echo "5. Raising approval event...\n";
-$handler->raiseWorkflowEvent(
+$handler->raiseEvent(
     instanceId: $instanceId,
     eventName: 'approval_received',
     eventData: ['approved' => true, 'approver' => 'admin', 'timestamp' => date('c')]

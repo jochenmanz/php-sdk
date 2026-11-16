@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Middleware\Defaults;
 
 use Dapr\Client\ReentrancyTokenContext;
-use Dapr\Middleware\IRequestMiddleware;
-use Dapr\Middleware\IResponseMiddleware;
+use Dapr\Middleware\RequestMiddleware;
+use Dapr\Middleware\ResponseMiddleware;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -16,7 +16,7 @@ use Psr\Http\Message\ResponseInterface;
  * Uses ReentrancyTokenContext for request-scoped token storage,
  * replacing the previous static mutable state.
  */
-class ActorToken implements IRequestMiddleware, IResponseMiddleware
+class ActorToken implements RequestMiddleware, ResponseMiddleware
 {
     public function __construct(
         public readonly ReentrancyTokenContext $tokenContext,

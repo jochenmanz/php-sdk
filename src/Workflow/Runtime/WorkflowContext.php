@@ -137,13 +137,23 @@ class WorkflowContext
     }
 
     /**
-     * Create a timer that fires after the specified delay.
+     * Create a timer, like the JS SDK's `createTimer(fireAt | seconds)`. Yield it to wait.
      *
-     * @param int $seconds Number of seconds to wait
+     * @param int|float|\DateInterval|\DateTimeInterface $delay seconds (fractions allowed) or an interval, both counted
+     *                                                       from {@see getCurrentDateTime()}, or the time to fire at.
+     *                                                       Never derive it from the wall clock: replays must compute
+     *                                                       the same value.
      */
-    public function createTimer(int $seconds): Task
+    public function createTimer(int|float|\DateInterval|\DateTimeInterface $delay): Task
     {
-        return $this->executor->createTimer($seconds);
+        $now = $this->executor->getCurrentDateTime();
+        $fireAt = match (true) {
+            $delay instanceof \DateTimeInterface => \DateTimeImmutable::createFromInterface($delay),
+            $delay instanceof \DateInterval => $now->add($delay),
+            default => $now->modify(sprintf('%+d microseconds', (int) round($delay * 1_000_000))),
+        };
+
+        return $this->executor->createTimerAt($fireAt);
     }
 
     /**
@@ -216,13 +226,5 @@ class WorkflowContext
     public function continueAsNew(mixed $newInput): never
     {
         throw new ContinueAsNewException($newInput);
-    }
-
-    /**
-     * Get the internal executor (for replay).
-     */
-    public function getExecutor(): OrchestrationExecutor
-    {
-        return $this->executor;
     }
 }

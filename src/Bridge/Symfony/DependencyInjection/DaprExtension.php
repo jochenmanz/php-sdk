@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Symfony\DependencyInjection;
 
 use Dapr\Actors\ActorConfig;
+use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ReentrantConfig;
 use Dapr\AppCallback\AppCallbacks;
 use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
+use Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory;
@@ -40,7 +42,9 @@ use Symfony\Component\DependencyInjection\Reference;
  *     http_port: string,
  *     grpc_port: string,
  *     log_level: string,
+ *     client: array{timeout: float, connect_timeout: float, retries: int, log_calls: bool},
  *     actors: list<array{class: class-string, type: string}>,
+ *     actor_proxies: list<class-string>,
  *     actors_config: array{
  *         idle_timeout: int|string|null,
  *         scan_interval: int|string|null,
@@ -72,7 +76,19 @@ class DaprExtension extends Extension
         $container
             ->getDefinition(Client::class)
             ->setFactory([DaprHttpClient::class, 'sidecar'])
-            ->setArgument('$httpPort', $config['http_port']);
+            ->setArgument('$httpPort', $config['http_port'])
+            ->setArgument('$timeout', $config['client']['timeout'] > 0 ? $config['client']['timeout'] : null)
+            ->setArgument('$connectTimeout', $config['client']['connect_timeout'])
+            ->setArgument('$retries', $config['client']['retries'])
+            ->setArgument(
+                '$logger',
+                $config['client']['log_calls']
+                    ? new Reference(
+                        'logger',
+                        \Symfony\Component\DependencyInjection\ContainerInterface::NULL_ON_INVALID_REFERENCE,
+                    )
+                    : null,
+            );
 
         $container->setParameter('dapr.http_port', $config['http_port']);
         $container->setParameter('dapr.grpc_port', $config['grpc_port']);
@@ -113,6 +129,15 @@ class DaprExtension extends Extension
             $container,
             $dependencies,
         ));
+
+        // Generated proxy classes are PHP files in the kernel cache, so cache:clear drops them and opcache keeps them
+        $proxyCacheDir = '%kernel.cache_dir%/dapr/proxies';
+        $container->getDefinition(ActorProxy::class)->setArgument('$proxyCacheDir', $proxyCacheDir);
+        $container
+            ->register(ActorProxyCacheWarmer::class, ActorProxyCacheWarmer::class)
+            ->setArgument('$interfaces', $config['actor_proxies'])
+            ->setArgument('$proxyCacheDir', $proxyCacheDir)
+            ->addTag('kernel.cache_warmer');
     }
 
     /**

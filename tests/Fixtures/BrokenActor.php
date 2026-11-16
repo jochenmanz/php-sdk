@@ -2,13 +2,13 @@
 
 namespace Fixtures;
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\IActor;
+use Dapr\Actors\Actor;
 use Dapr\Client\Handlers\ActorHandler;
 use Psr\Log\LoggerInterface;
 
-interface IBrokenActor extends IActor
+interface IBrokenActor extends Actor
 {
 }
 
@@ -27,7 +27,7 @@ class BrokenActorState extends ActorState
     }
 }
 
-class BrokenActorWithState extends Actor implements IActor
+class BrokenActorWithState extends AbstractActor implements Actor
 {
     public function __construct(protected string $id, private BrokenActorState $state)
     {

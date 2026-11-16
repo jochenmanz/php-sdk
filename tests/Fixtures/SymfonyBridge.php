@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\AppCallback\BindingEvent;
 use Dapr\AppCallback\DeliveryStatus;
 use Dapr\AppCallback\InputBindingHandler;
@@ -19,7 +19,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\Kernel;
 
 /** Actor whose short class name differs from its Dapr type, to tell a configured `type` from the default. */
-final class SymfonyBridgeActor extends Actor
+final class SymfonyBridgeActor extends AbstractActor
 {
     #[\Override]
     public function getType(): string
@@ -34,7 +34,7 @@ final class SymfonyBridgeActor extends Actor
     }
 }
 
-final class SymfonyPlainActor extends Actor
+final class SymfonyPlainActor extends AbstractActor
 {
     #[\Override]
     public function getType(): string

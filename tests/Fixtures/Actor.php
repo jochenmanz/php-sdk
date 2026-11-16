@@ -2,7 +2,7 @@
 
 namespace Fixtures;
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorState;
 use Dapr\Deserialization\Attributes\ArrayOf;
 use Dapr\Deserialization\Attributes\AsClass;
@@ -31,7 +31,7 @@ class TestActorState extends ActorState
     public string $value = "";
 }
 
-class ActorClass extends Actor implements ITestActor
+class ActorClass extends AbstractActor implements ITestActor
 {
     #[Pure] public function __construct(protected string $id, private readonly TestActorState $state)
     {

@@ -49,9 +49,9 @@ class HttpMiddlewareConfiguration
     {
         // @mago-expect analysis:mixed-assignment — Iteration intentionally accepts untrusted elements before interface validation.
         foreach ($this->requestMiddleware as $index => $middleware) {
-            if (!$middleware instanceof IRequestMiddleware) {
+            if (!$middleware instanceof RequestMiddleware) {
                 throw new InvalidArgumentException(
-                    "Request middleware at index {$index} must implement " . IRequestMiddleware::class . ', got '
+                    "Request middleware at index {$index} must implement " . RequestMiddleware::class . ', got '
                         . get_debug_type($middleware),
                 );
             }
@@ -59,9 +59,9 @@ class HttpMiddlewareConfiguration
 
         // @mago-expect analysis:mixed-assignment — Iteration intentionally accepts untrusted elements before interface validation.
         foreach ($this->responseMiddleware as $index => $middleware) {
-            if (!$middleware instanceof IResponseMiddleware) {
+            if (!$middleware instanceof ResponseMiddleware) {
                 throw new InvalidArgumentException(
-                    "Response middleware at index {$index} must implement " . IResponseMiddleware::class . ', got '
+                    "Response middleware at index {$index} must implement " . ResponseMiddleware::class . ', got '
                         . get_debug_type($middleware),
                 );
             }

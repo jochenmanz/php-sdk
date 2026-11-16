@@ -17,6 +17,11 @@ use PHPUnit\Framework\TestCase;
  * types, `DateInterval`s and reentrancy that `ActorConfig` takes, and the subscriptions the callbacks register.
  * The routes and the requests that cross them are in `LaravelRoutesTest`.
  */
+interface LaravelCounterClient
+{
+    public function get(): int;
+}
+
 class LaravelProviderTest extends TestCase
 {
     public function testDefaultMiddlewareHonorsContainerBindings(): void
@@ -28,6 +33,33 @@ class LaravelProviderTest extends TestCase
         $middleware = $app->make(\Dapr\Middleware\HttpMiddlewareConfiguration::class);
 
         self::assertSame($tokenAuth, $middleware->requestMiddleware[1]);
+    }
+
+    public function testActorProxiesAreWrittenToTheConfiguredCacheDirectory(): void
+    {
+        $dir = sys_get_temp_dir() . '/dapr-laravel-proxies-' . bin2hex(random_bytes(4));
+        try {
+            $app = $this->app(['actor_proxy_cache_dir' => $dir]);
+            $app->instance(\Psr\Log\LoggerInterface::class, new \Psr\Log\NullLogger());
+
+            $proxy = $app->make(\Dapr\Actors\ActorProxy::class)->get(LaravelCounterClient::class, '1', 'Counter');
+
+            self::assertInstanceOf(LaravelCounterClient::class, $proxy);
+            self::assertCount(1, glob($dir . '/*.php') ?: []);
+        } finally {
+            array_map(unlink(...), glob($dir . '/*') ?: []);
+            @rmdir($dir);
+        }
+    }
+
+    public function testClientSettingsReachTheHttpClient(): void
+    {
+        $http = $this->app(['client' => ['timeout' => 7, 'connect_timeout' => 1.5, 'retries' => 2]])
+            ->make(\GuzzleHttp\Client::class);
+
+        self::assertSame(7.0, $http->getConfig('timeout'));
+        self::assertSame(1.5, $http->getConfig('connect_timeout'));
+        self::assertInstanceOf(\GuzzleHttp\HandlerStack::class, $http->getConfig('handler'));
     }
 
     public function testActorsAsAListOfClassAndTypeGiveActorConfigByType(): void

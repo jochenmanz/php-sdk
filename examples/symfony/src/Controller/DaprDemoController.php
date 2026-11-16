@@ -6,13 +6,11 @@ namespace App\Controller;
 
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\IActorReference;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\BindingRequest;
 use Dapr\Client\DaprClient;
 use Dapr\Client\StateTransactionRequest;
-use Dapr\Helpers\IntervalHelper;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -30,35 +28,35 @@ class DaprDemoController extends AbstractController
     #[Route('/state/save/{key}/{value}', methods: ['GET'])]
     public function stateSave(string $key, string $value): JsonResponse
     {
-        $this->dapr->state->saveState('statestore', $key, $value);
+        $this->dapr->state->save('statestore', $key, $value);
         return new JsonResponse(['saved' => true, 'key' => $key, 'value' => $value]);
     }
 
     #[Route('/state/get/{key}', methods: ['GET'])]
     public function stateGet(string $key): JsonResponse
     {
-        $value = $this->dapr->state->getState('statestore', $key);
+        $value = $this->dapr->state->get('statestore', $key);
         return new JsonResponse(['key' => $key, 'value' => $value]);
     }
 
     #[Route('/state/delete/{key}', methods: ['GET'])]
     public function stateDelete(string $key): JsonResponse
     {
-        $this->dapr->state->deleteState('statestore', $key);
+        $this->dapr->state->delete('statestore', $key);
         return new JsonResponse(['deleted' => true, 'key' => $key]);
     }
 
     #[Route('/state/bulk', methods: ['GET'])]
     public function stateBulk(): JsonResponse
     {
-        $results = $this->dapr->state->getBulkState('statestore', ['key1', 'key2', 'key3']);
+        $results = $this->dapr->state->getBulk('statestore', ['key1', 'key2', 'key3']);
         return new JsonResponse($results);
     }
 
     #[Route('/state/query', methods: ['GET'])]
     public function stateQuery(): JsonResponse
     {
-        $results = $this->dapr->state->query('statestore', [
+        $results = $this->dapr->state->queryRaw('statestore', [
             'filter' => ['EQ' => ['key' => 'value']],
             'page' => ['limit' => 10],
         ]);
@@ -68,7 +66,7 @@ class DaprDemoController extends AbstractController
     #[Route('/state/transaction', methods: ['GET'])]
     public function stateTransaction(): JsonResponse
     {
-        $this->dapr->state->executeStateTransaction('statestore', [
+        $this->dapr->state->transaction('statestore', [
             StateTransactionRequest::upsert('tx-key', 'tx-value'),
             StateTransactionRequest::upsert('tx-key2', ['nested' => 'data']),
         ]);
@@ -97,8 +95,8 @@ class DaprDemoController extends AbstractController
         $ref = new ActorReference($actorId, 'DemoActor');
         $reminder = new Reminder(
             name: $name,
-            dueTime: IntervalHelper::fromSeconds(5),
-            period: IntervalHelper::fromSeconds(10),
+            dueTime: new \DateInterval('PT5S'),
+            period: new \DateInterval('PT10S'),
         );
         $this->dapr->actor->createActorReminder($ref, $reminder);
         return new JsonResponse(['reminder' => 'created', 'name' => $name]);
@@ -110,10 +108,9 @@ class DaprDemoController extends AbstractController
         $ref = new ActorReference($actorId, 'DemoActor');
         $timer = new Timer(
             name: $name,
-            dueTime: IntervalHelper::fromSeconds(3),
-            period: IntervalHelper::fromSeconds(10),
+            dueTime: new \DateInterval('PT3S'),
+            period: new \DateInterval('PT10S'),
             callback: 'increment',
-            data: null,
         );
         $this->dapr->actor->createActorTimer($ref, $timer);
         return new JsonResponse(['timer' => 'created', 'name' => $name]);
@@ -123,7 +120,7 @@ class DaprDemoController extends AbstractController
     public function actorSaveState(string $actorId): JsonResponse
     {
         $ref = new ActorReference($actorId, 'DemoActor');
-        $transaction = new \Dapr\State\Internal\Transaction();
+        $transaction = new \Dapr\State\Transaction();
         $transaction->upsert('counter', 42);
         $success = $this->dapr->actor->saveActorState($ref, $transaction);
         return new JsonResponse(['saved' => $success]);
@@ -132,7 +129,7 @@ class DaprDemoController extends AbstractController
     #[Route('/pubsub/publish/{topic}', methods: ['GET'])]
     public function pubsubPublish(string $topic): JsonResponse
     {
-        $this->dapr->pubsub->publishEvent('pubsub', $topic, [
+        $this->dapr->pubsub->publish('pubsub', $topic, [
             'message' => 'Hello from Symfony!',
             'timestamp' => date('c'),
         ]);
@@ -153,7 +150,7 @@ class DaprDemoController extends AbstractController
     public function pubsubHandleOrder(Request $request): JsonResponse
     {
         $data = json_decode($request->getContent(), true);
-        $this->dapr->state->saveState('statestore', 'last-order', $data);
+        $this->dapr->state->save('statestore', 'last-order', $data);
         return new JsonResponse(['received' => true, 'order' => $data]);
     }
 
@@ -174,21 +171,21 @@ class DaprDemoController extends AbstractController
     #[Route('/secrets/{storeName}/{key}', methods: ['GET'])]
     public function getSecret(string $storeName, string $key): JsonResponse
     {
-        $secret = $this->dapr->secret->getSecret($storeName, $key);
+        $secret = $this->dapr->secret->get($storeName, $key);
         return new JsonResponse(['secret' => $secret]);
     }
 
     #[Route('/secrets/{storeName}', methods: ['GET'])]
     public function getBulkSecret(string $storeName): JsonResponse
     {
-        $secrets = $this->dapr->secret->getBulkSecret($storeName);
+        $secrets = $this->dapr->secret->getBulk($storeName);
         return new JsonResponse($secrets);
     }
 
     #[Route('/binding/{bindingName}', methods: ['GET'])]
     public function invokeBinding(string $bindingName): JsonResponse
     {
-        $response = $this->dapr->binding->invokeBinding(
+        $response = $this->dapr->binding->send(
             new BindingRequest($bindingName, 'create', json_encode(['data' => 'test'])),
         );
         return new JsonResponse([
@@ -200,7 +197,7 @@ class DaprDemoController extends AbstractController
     #[Route('/config/{storeName}', methods: ['GET'])]
     public function getConfiguration(string $storeName): JsonResponse
     {
-        $config = $this->dapr->configuration->getConfiguration($storeName);
+        $config = $this->dapr->configuration->get($storeName);
         return new JsonResponse($config);
     }
 
@@ -208,7 +205,7 @@ class DaprDemoController extends AbstractController
     public function tryLock(string $storeName, string $resourceId): JsonResponse
     {
         $owner = 'symfony-demo-' . getmypid();
-        $acquired = $this->dapr->lock->tryLock($storeName, $resourceId, $owner, 30);
+        $acquired = $this->dapr->lock->lock($storeName, $resourceId, $owner, 30);
         return new JsonResponse([
             'acquired' => $acquired,
             'owner' => $owner,
@@ -222,7 +219,7 @@ class DaprDemoController extends AbstractController
         $owner = 'symfony-demo-' . getmypid();
         $status = $this->dapr->lock->unlock($storeName, $resourceId, $owner);
         return new JsonResponse([
-            'status' => $status,
+            'status' => $status->value,
             'resourceId' => $resourceId,
         ]);
     }
@@ -230,7 +227,7 @@ class DaprDemoController extends AbstractController
     #[Route('/metadata', methods: ['GET'])]
     public function metadata(): JsonResponse
     {
-        $metadata = $this->dapr->metadata->getMetadata();
+        $metadata = $this->dapr->metadata->get();
         return new JsonResponse([
             'id' => $metadata?->id,
             'actors' => $metadata?->actors,
@@ -248,7 +245,7 @@ class DaprDemoController extends AbstractController
     #[Route('/workflow/start/{workflowName}', methods: ['GET'])]
     public function workflowStart(string $workflowName): JsonResponse
     {
-        $instanceId = $this->dapr->workflow->startWorkflow($workflowName, [
+        $instanceId = $this->dapr->workflow->scheduleNewWorkflow($workflowName, [
             'orderId' => 123,
             'product' => 'Widget',
             'quantity' => 5,
@@ -271,7 +268,7 @@ class DaprDemoController extends AbstractController
     #[Route('/workflow/pause/{instanceId}', methods: ['GET'])]
     public function workflowPause(string $instanceId): JsonResponse
     {
-        $this->dapr->workflow->pauseWorkflow($instanceId);
+        $this->dapr->workflow->suspendWorkflow($instanceId);
         return new JsonResponse(['paused' => true]);
     }
 
@@ -285,7 +282,7 @@ class DaprDemoController extends AbstractController
     #[Route('/workflow/raise-event/{instanceId}/{eventName}', methods: ['GET'])]
     public function workflowRaiseEvent(string $instanceId, string $eventName): JsonResponse
     {
-        $this->dapr->workflow->raiseWorkflowEvent($instanceId, $eventName, ['approved' => true]);
+        $this->dapr->workflow->raiseEvent($instanceId, $eventName, ['approved' => true]);
         return new JsonResponse(['eventRaised' => true]);
     }
 
@@ -310,11 +307,11 @@ class DaprDemoController extends AbstractController
 
         $results['health'] = $this->dapr->sidecar->isHealthy();
 
-        $this->dapr->state->saveState('statestore', 'demo-key', 'demo-value');
-        $results['state_get'] = $this->dapr->state->getState('statestore', 'demo-key');
-        $this->dapr->state->deleteState('statestore', 'demo-key');
+        $this->dapr->state->save('statestore', 'demo-key', 'demo-value');
+        $results['state_get'] = $this->dapr->state->get('statestore', 'demo-key');
+        $this->dapr->state->delete('statestore', 'demo-key');
 
-        $results['metadata'] = $this->dapr->metadata->getMetadata()?->id;
+        $results['metadata'] = $this->dapr->metadata->get()->id;
 
         return new JsonResponse($results);
     }

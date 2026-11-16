@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace Dapr\Middleware\Defaults;
 
-use Dapr\exceptions\Http\Unauthorized;
-use Dapr\Middleware\IRequestMiddleware;
+use Dapr\Exceptions\Http\Unauthorized;
+use Dapr\Middleware\RequestMiddleware;
 use Psr\Http\Message\RequestInterface;
 
 /**
  * Class TokenAuth
  * @package Dapr\Middleware\Defaults
  */
-class TokenAuth implements IRequestMiddleware
+class TokenAuth implements RequestMiddleware
 {
     #[\Override]
     public function request(RequestInterface $request): RequestInterface

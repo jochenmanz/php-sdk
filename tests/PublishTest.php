@@ -305,4 +305,16 @@ class PublishTest extends DaprTests
         $this->assertTrue($event->validate());
         $this->assertSame('data', $event->data);
     }
+
+    public function testAFailedPublishThrows(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(404, body: '{"errorCode":"ERR_PUBSUB_NOT_FOUND","message":"pubsub nope not found"}'),
+        ]);
+        $topic = new Topic('nope', 'topic', $this->getNewPubSubHandler($container->client), new \Psr\Log\NullLogger());
+
+        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $this->expectExceptionMessage('ERR_PUBSUB_NOT_FOUND: pubsub nope not found');
+        $topic->publish(['my' => 'event']);
+    }
 }

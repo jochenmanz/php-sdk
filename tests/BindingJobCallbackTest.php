@@ -11,7 +11,7 @@ use Dapr\AppCallback\InputBindingHandler;
 use Dapr\AppCallback\JobEvent;
 use Dapr\AppCallback\JobHandler;
 use Dapr\AppCallback\TopicEvent;
-use Dapr\exceptions\Http\NotFound;
+use Dapr\Exceptions\Http\NotFound;
 use Dapr\PubSub\Subscription;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
@@ -437,6 +437,15 @@ class BindingJobCallbackTest extends TestCase
 
         self::assertSame(404, $handler->handle($this->request('OPTIONS', '/late'))->getStatusCode());
         self::assertSame(404, $handler->handle($this->request('POST', '/job/late'))->getStatusCode());
+    }
+
+    public function testReplacingTheRegistryAfterARegistrationIsRejected(): void
+    {
+        $builder = new DaprAppBuilder()->job('nightly', static fn() => null);
+
+        $this->expectException(\Dapr\Exceptions\IllegalStateTransition::class);
+        $this->expectExceptionMessage('callbacks() must come before');
+        $builder->callbacks(new \Dapr\AppCallback\AppCallbacks());
     }
 
     public function testTheRegistryTakesBindingsAndJobsDirectly(): void

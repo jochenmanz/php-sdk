@@ -6,12 +6,11 @@ namespace Dapr\State;
 
 use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\UpsertTransactionRequest;
-use Dapr\exceptions\IllegalStateTransition;
-use Dapr\exceptions\StateAlreadyCommitted;
-use Dapr\exceptions\TransactionNotBegun;
+use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Exceptions\StateAlreadyCommitted;
+use Dapr\Exceptions\TransactionNotBegun;
 use Dapr\State\Internal\DeclaredProperties;
 use Dapr\State\Internal\StateHelpers;
-use Dapr\State\Internal\Transaction;
 use Dapr\State\Internal\TransactionPhase;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
@@ -86,7 +85,7 @@ abstract class TransactionalState
                 'key' => $key,
             ]);
             throw new InvalidArgumentException(
-                "{$key} does not_exist on " . static::class . ' is not defined and thus will not be stored.',
+                "{$key} is not a property of " . static::class . ', so it would not be stored.',
             );
         }
         $this->values[$key] = $value;

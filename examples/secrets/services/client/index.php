@@ -2,14 +2,13 @@
 
 use Dapr\Client\AppId;
 use Dapr\Client\Handlers\InvokeHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use GuzzleHttp\Psr7\Response;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
 // The client's own routes: everything the Dapr handler does not own lands here.
-$builder->fallback(new class(new InvokeHandler($sidecar, new PromiseHandler())) implements RequestHandlerInterface {
+$builder->fallback(new class(new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($sidecar))) implements RequestHandlerInterface {
     public function __construct(private readonly InvokeHandler $handler) {}
 
     public function handle(ServerRequestInterface $request): ResponseInterface

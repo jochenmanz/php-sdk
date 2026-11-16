@@ -5,7 +5,7 @@ declare(strict_types=1);
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
-use Dapr\State\Internal\Transaction;
+use Dapr\State\Transaction;
 use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';

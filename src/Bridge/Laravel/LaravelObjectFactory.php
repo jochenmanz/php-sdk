@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Laravel;
 
 use Dapr\Actors\ObjectFactory;
-use Dapr\exceptions\ObjectCreationFailed;
+use Dapr\Exceptions\ObjectCreationFailed;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\Container;
 

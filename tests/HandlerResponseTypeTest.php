@@ -6,7 +6,6 @@ use Dapr\Client\Handlers\StateHandler;
 use Dapr\Actors\ActorReference;
 use Dapr\Client\BindingRequest;
 use Dapr\Client\Handlers\BindingHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
@@ -33,11 +32,11 @@ class HandlerResponseTypeTest extends DaprTests
         $actor = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('id', 'Actor');
         $results = [
-            (new StateHandler($stack->client, new PromiseHandler()))->getState('store', 'key', \DateTimeImmutable::class),
+            (new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client)))->get('store', 'key', \DateTimeImmutable::class),
             $actor->invokeActorMethod('POST', $reference, 'method', as: \DateTimeImmutable::class),
             $actor->getActorState($reference, 'key', \DateTimeImmutable::class),
-            (new BindingHandler($stack->client, new PromiseHandler()))
-                ->invokeBinding(new BindingRequest('binding', 'get'), \DateTimeImmutable::class)->data,
+            (new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client)))
+                ->send(new BindingRequest('binding', 'get'), \DateTimeImmutable::class)->data,
         ];
         foreach ($results as $result) {
             self::assertEquals(new \DateTimeImmutable($date), $result);
@@ -63,13 +62,13 @@ class HandlerResponseTypeTest extends DaprTests
     public function testStateResponseHonorsRequestedTypeAndPreservesEtag(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, ['Etag' => 'version'], '{"name":"typed"}')]);
-        $handler = new StateHandler($stack->client, new PromiseHandler());
+        $handler = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
 
-        $result = $handler->getStateAndEtagAsync('store', 'key', HandlerResponseDto::class)->wait();
+        $result = $handler->getWithEtagAsync('store', 'key', HandlerResponseDto::class)->wait();
 
-        self::assertInstanceOf(HandlerResponseDto::class, $result['value']);
-        self::assertSame('typed', $result['value']->name);
-        self::assertSame('version', $result['etag']);
+        self::assertInstanceOf(HandlerResponseDto::class, $result->value);
+        self::assertSame('typed', $result->value->name);
+        self::assertSame('version', $result->etag);
     }
 
     public function testActorStateHonorsRequestedResponseType(): void
@@ -90,9 +89,9 @@ class HandlerResponseTypeTest extends DaprTests
     public function testBindingResponseHonorsRequestedDataType(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '{"name":"binding"}')]);
-        $handler = new BindingHandler($stack->client, new PromiseHandler());
+        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
 
-        $result = $handler->invokeBinding(
+        $result = $handler->send(
             new BindingRequest('binding', 'get'),
             HandlerResponseDto::class,
         );

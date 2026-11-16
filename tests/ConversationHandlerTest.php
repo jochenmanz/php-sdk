@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Dapr\Client\Handlers\ConversationHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -16,9 +15,8 @@ class ConversationHandlerTest extends TestCase
     {
         $mock = new MockHandler($responses);
         $client = new Client(['handler' => HandlerStack::create($mock)]);
-        $promiseHandler = new PromiseHandler();
 
-        return new ConversationHandler($client, $promiseHandler);
+        return new ConversationHandler(new \Dapr\Client\Transport\GuzzleTransport($client));
     }
 
     public function testConverse(): void
@@ -42,7 +40,8 @@ class ConversationHandlerTest extends TestCase
             ],
         );
 
-        $this->assertSame('Hello!', $result['outputs'][0]['choices'][0]['message']['content']);
+        $this->assertSame('Hello!', $result->text());
+        $this->assertSame('stop', $result->choices[0]->finishReason);
     }
 
     public function testConverseWithContext(): void
@@ -57,6 +56,46 @@ class ConversationHandlerTest extends TestCase
             temperature: 0.7,
         );
 
-        $this->assertSame('Reply', $result['outputs'][0]['choices'][0]['message']['content']);
+        $this->assertSame('Reply', $result->text());
+    }
+
+    public function testMessagesAreSentAsOneInputAndToolCallsComeBackTyped(): void
+    {
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([new Response(200, [], json_encode([
+            'contextId' => 'c1',
+            'outputs' => [['choices' => [[
+                'finishReason' => 'tool_calls',
+                'message' => ['toolCalls' => [['id' => 't1', 'function' => ['name' => 'weather', 'arguments' => '{}']]]],
+            ]]]],
+        ]))]));
+        $stack->push(\GuzzleHttp\Middleware::history($history));
+        $handler = new ConversationHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => $stack])));
+
+        $result = $handler->converse('openai', [
+            \Dapr\Client\Conversation\ConversationMessage::system('Be brief.'),
+            \Dapr\Client\Conversation\ConversationMessage::user('Weather?'),
+        ]);
+
+        $this->assertSame(
+            ['inputs' => [['messages' => [
+                ['ofSystem' => ['content' => [['text' => 'Be brief.']]]],
+                ['ofUser' => ['content' => [['text' => 'Weather?']]]],
+            ], 'scrubPii' => false]], 'scrubPii' => false],
+            json_decode((string) $history[0]['request']->getBody(), true),
+        );
+        $this->assertNull($result->text());
+        $this->assertSame('c1', $result->contextId);
+        $this->assertSame('t1', $result->toolCalls()[0]['id']);
+    }
+
+    public function testMixingMessagesWithRawInputsIsRejected(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('mixed with raw input arrays');
+        $this->createHandler([])->converse('openai', [
+            \Dapr\Client\Conversation\ConversationMessage::system('Be brief.'),
+            ['messages' => [['ofUser' => ['content' => [['text' => 'Hi']]]]]],
+        ]);
     }
 }

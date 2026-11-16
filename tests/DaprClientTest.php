@@ -10,7 +10,6 @@ use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
-use Dapr\Client\Handlers\PromiseHandler;
 use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
@@ -42,7 +41,6 @@ class DaprClientTest extends TestCase
         $jobs = $this->createMock(JobsHandler::class);
         $crypto = $this->createMock(CryptoHandler::class);
         $conversation = $this->createMock(ConversationHandler::class);
-        $promiseHandler = $this->createMock(PromiseHandler::class);
 
         $client = new DaprClient(
             state: $state,
@@ -59,7 +57,6 @@ class DaprClientTest extends TestCase
             jobs: $jobs,
             crypto: $crypto,
             conversation: $conversation,
-            promiseHandler: $promiseHandler,
         );
 
         $this->assertSame($state, $client->state);
@@ -76,26 +73,6 @@ class DaprClientTest extends TestCase
         $this->assertSame($jobs, $client->jobs);
         $this->assertSame($crypto, $client->crypto);
         $this->assertSame($conversation, $client->conversation);
-        $this->assertSame($promiseHandler, $client->promiseHandler);
-
-        $legacyClient = new DaprClient(
-            $state,
-            $actor,
-            $pubsub,
-            $secret,
-            $binding,
-            $invoke,
-            $sidecar,
-            $workflow,
-            $configuration,
-            $lock,
-            $metadata,
-            $promiseHandler,
-        );
-        $this->assertSame($promiseHandler, $legacyClient->promiseHandler);
-        $this->assertNull($legacyClient->jobs);
-        $this->assertNull($legacyClient->crypto);
-        $this->assertNull($legacyClient->conversation);
     }
 
     public function testDefaultContainerProvidesNewBuildingBlocksOnFacade(): void
@@ -121,8 +98,8 @@ class DaprClientTest extends TestCase
 
         $client = DaprClient::create(new Client(['handler' => $stack]), reentrancyTokenContext: $context);
 
-        $this->assertSame('value', $client->state->getState('store', 'key'));
-        $client->pubsub->publishEvent('pubsub', 'topic', ['a' => 1]);
+        $this->assertSame('value', $client->state->get('store', 'key'));
+        $client->pubsub->publish('pubsub', 'topic', ['a' => 1]);
         $this->assertSame('/v1.0/state/store/key', $history[0]['request']->getUri()->getPath());
         $this->assertSame('/v1.0/publish/pubsub/topic', $history[1]['request']->getUri()->getPath());
         $this->assertSame($context, $client->actor->getReentrancyTokenContext());
@@ -134,5 +111,12 @@ class DaprClientTest extends TestCase
     public function testCreateGivesTheActorHandlerAReentrancyContextByDefault(): void
     {
         $this->assertNotNull(DaprClient::create(new Client())->actor->getReentrancyTokenContext());
+    }
+
+    public function testSettingsThatCannotApplyAreRejected(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('configure the default HTTP client');
+        DaprClient::create(httpClient: new \GuzzleHttp\Client(), retries: 3);
     }
 }

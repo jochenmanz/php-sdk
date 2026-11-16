@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Dapr\Actors\Internal;
 
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\IActor;
-use Dapr\exceptions\IllegalStateTransition;
+use Dapr\Exceptions\IllegalStateTransition;
 
 /**
  * One activated actor with its states, and the turns running on it.
@@ -30,7 +30,7 @@ final class ActorActivation
      * @param array<string, ActorState> $states
      */
     public function __construct(
-        public readonly IActor $actor,
+        public readonly Actor $actor,
         public readonly array $states,
     ) {}
 

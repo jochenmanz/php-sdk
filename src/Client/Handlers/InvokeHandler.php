@@ -5,68 +5,152 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\Client\AppId;
-use Dapr\exceptions\DaprException;
+use Dapr\Client\HttpMethod;
+use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Exceptions\DaprException;
+use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
-use GuzzleHttp\Client;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\StreamInterface;
 
 class InvokeHandler
 {
     public function __construct(
-        private Client $httpClient,
-        private PromiseHandler $promiseHandler,
+        private SidecarTransport $transport,
     ) {}
 
     /**
-     * @throws DaprException
-     * @param array<string, string|non-empty-array<array-key, string>> $metadata
+     * Calls a method on another Dapr app and returns its decoded response body, the way the JS SDK's
+     * `invoker.invoke()` does. Use {@see invokeMethod()} for the status and headers.
+     *
+     * @param AppId|string $appId the target app ID, or an {@see AppId} with a namespace
+     * @param string $as the type to hydrate the JSON response into; `mixed` keeps decoded JSON, and an empty or
+     *                   body the app labels as something other than JSON comes back as the raw string (an empty body as null)
+     * @param array<string, string|list<string>> $query query parameters for the called method
+     * @param array<string, string|non-empty-array<array-key, string>> $headers
+     *
+     * @throws DaprException when the sidecar or the called app answers with an error status
+     * @throws \JsonException when a JSON (or unlabelled) response body is not valid JSON
      */
-    public function invokeMethod(
-        string $httpMethod,
-        AppId $appId,
+    // @mago-expect lint:excessive-parameter-list — target, body and the request options, all but two optional
+    public function invoke(
+        AppId|string $appId,
         string $methodName,
         mixed $data = null,
-        array $metadata = [],
-    ): \Psr\Http\Message\ResponseInterface {
-        return $this->responseFromPromise(
-            $this->promiseHandler
-                ->handle($this->invokeMethodAsync($httpMethod, $appId, $methodName, $data, $metadata))
-                ->wait(),
+        HttpMethod|string $httpMethod = HttpMethod::Post,
+        string $as = 'mixed',
+        array $query = [],
+        array $headers = [],
+    ): mixed {
+        return $this->invokeAsync($appId, $methodName, $data, $httpMethod, $as, $query, $headers)->wait(true);
+    }
+
+    /**
+     * @param array<string, string|list<string>> $query
+     * @param array<string, string|non-empty-array<array-key, string>> $headers
+     *
+     * @return PromiseInterface<mixed> rejects with what {@see invoke()} throws
+     */
+    // @mago-expect lint:excessive-parameter-list — target, body and the request options, all but two optional
+    public function invokeAsync(
+        AppId|string $appId,
+        string $methodName,
+        mixed $data = null,
+        HttpMethod|string $httpMethod = HttpMethod::Post,
+        string $as = 'mixed',
+        array $query = [],
+        array $headers = [],
+    ): PromiseInterface {
+        $appId = is_string($appId) ? new AppId($appId) : $appId;
+
+        return PromiseHandler::handle(
+            $this->invokeMethodAsync($httpMethod, $appId, $methodName, $data, $headers, $query),
+            static function (ResponseInterface $response) use ($as): mixed {
+                $body = (string) $response->getBody();
+                $contentType = strtolower($response->getHeaderLine('Content-Type'));
+
+                return match (true) {
+                    $body === '' => null,
+                    $contentType !== '' && !str_contains($contentType, 'json') => $body,
+                    default => Hydrator::hydrate($as, JsonHelper::decode($body)),
+                };
+            },
         );
     }
 
     /**
-     * @param array<string, string|non-empty-array<array-key, string>> $metadata
+     * Calls a method on another Dapr app and returns the app's HTTP response.
+     *
+     * The body is sent as JSON, unless `$data` is a PSR-7 stream, or a string with a non-JSON `$contentType`: those
+     * are sent as they are, for binary or form payloads.
+     *
+     * @param array<string, string|non-empty-array<array-key, string>> $metadata headers sent to the called app
+     * @param array<string, string|list<string>> $query query parameters for the called method
+     *
+     * @throws DaprException when the sidecar or the called app answers with an error status
      */
-    public function invokeMethodAsync(
-        string $httpMethod,
+    // @mago-expect lint:excessive-parameter-list — mirrors the HTTP request: method, target, body, headers, query, type
+    public function invokeMethod(
+        HttpMethod|string $httpMethod,
         AppId $appId,
         string $methodName,
         mixed $data = null,
         array $metadata = [],
-    ): PromiseInterface {
-        $options = [];
-        if ($data !== null) {
-            $options['body'] = JsonHelper::encode($data);
-        }
-        $options['headers'] = $metadata;
-        $appId = rawurlencode($appId->getAddress());
-        $methodName = rawurlencode($methodName);
-        $methodName = str_replace('%2F', '/', $methodName);
-        return $this->promiseHandler->handle($this->httpClient->requestAsync(
+        array $query = [],
+        ?string $contentType = null,
+    ): ResponseInterface {
+        return $this->invokeMethodAsync(
             $httpMethod,
+            $appId,
+            $methodName,
+            $data,
+            $metadata,
+            $query,
+            $contentType,
+        )->wait();
+    }
+
+    /**
+     * @param array<string, string|non-empty-array<array-key, string>> $metadata
+     * @param array<string, string|list<string>> $query
+     *
+     * @return PromiseInterface<ResponseInterface>
+     */
+    // @mago-expect lint:excessive-parameter-list — mirrors the HTTP request: method, target, body, headers, query, type
+    public function invokeMethodAsync(
+        HttpMethod|string $httpMethod,
+        AppId $appId,
+        string $methodName,
+        mixed $data = null,
+        array $metadata = [],
+        array $query = [],
+        ?string $contentType = null,
+    ): PromiseInterface {
+        $options = ['headers' => $metadata];
+        $body = match (true) {
+            $data === null => null,
+            $data instanceof StreamInterface => $data,
+            is_string($data) && $contentType !== null && !str_contains($contentType, 'json') => $data,
+            default => JsonHelper::encode($data),
+        };
+        if ($body !== null) {
+            $options['body'] = $body;
+        }
+        if ($contentType !== null) {
+            $options['headers']['Content-Type'] = $contentType;
+        }
+        if ($query !== []) {
+            $options['query'] = $query;
+        }
+        $appId = rawurlencode($appId->getAddress());
+        $methodName = str_replace('%2F', '/', rawurlencode($methodName));
+
+        return PromiseHandler::handle($this->transport->request(
+            $httpMethod instanceof HttpMethod ? $httpMethod->value : strtoupper($httpMethod),
             "/v1.0/invoke/{$appId}/method/{$methodName}",
             $options,
         ));
-    }
-
-    private function responseFromPromise(mixed $response): ResponseInterface
-    {
-        if (!$response instanceof ResponseInterface) {
-            throw new \UnexpectedValueException('Invocation promise did not resolve to an HTTP response.');
-        }
-
-        return $response;
     }
 }

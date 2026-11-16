@@ -21,6 +21,37 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
 - **Building blocks.** Jobs, cryptography, conversation, configuration (get and subscribe), distributed lock,
   metadata, state queries and bulk publish.
 - `DaprClient::create()` builds a complete client without a container.
+- Typed promises: every `...Async` method declares what it resolves to (`PromiseInterface<T>`).
+- `ActorProxy::get()` returns an object that implements the actor interface. Its class is generated once into a PHP
+  file (opcache-friendly, no `eval`); the Symfony cache warmer and `php artisan dapr:proxies` generate them ahead of
+  time.
+- Service invocation: `$client->invoke->call()` returns the decoded body; `invokeMethod()` takes query parameters, a
+  content type and raw or stream bodies; `DaprAppBuilder::invocation()` serves methods that other apps invoke.
+- Workflow management: `waitForWorkflowStart()`, `waitForWorkflowCompletion()` and `WorkflowState::getOutput()`,
+  `getInput()`, `getCustomStatus()` and `getFailureMessage()`.
+- Pub/sub routing rules (`Subscription::$rules`, `RoutingRule`).
+- Typed results: `getBulk()` returns `BulkStateItem`s that keep per-key errors, `unlock()` returns `UnlockStatus`,
+  and `converse()` takes `ConversationMessage`s and returns a `ConversationResponse`. `deleteBulk()` is new.
+- `$client->sidecar->shutdown()`; `examples/quickstart` is a complete app in one file.
+- The documentation is split into `docs/` guides; `readme.md` is the landing page.
+- A transport boundary: handlers send through `SidecarTransport` (`GuzzleTransport` by default), and
+  `DaprClient::create(transport: ...)` replaces it, for example with a fake sidecar in tests.
+- `SidecarConfig` reads `DAPR_HTTP_ENDPOINT`, `DAPR_HTTP_PORT`, `DAPR_GRPC_ENDPOINT`, `DAPR_GRPC_PORT` and
+  `DAPR_API_TOKEN` for both the HTTP client and the workflow runtime.
+- `DaprClient::create()` has a 60 s default timeout (subscriptions exempt) and opt-in `retries` of idempotent calls,
+  never of service invocations. The Symfony and Laravel configuration take the same settings under `client`.
+- `invoke->invokeAsync()`.
+- `crypto->encryptStream()` / `decryptStream()`, `configuration->unsubscribeAsync()`, and the `HttpMethod` enum for
+  service invocation.
+- `ActorProxy::get()` defaults the actor type to the interface name (`ICounter` calls `Counter`).
+- `WorkflowContext::createTimer()` takes seconds (with fractions), a `DateInterval` or a time to fire at.
+- Typed jobs (`Job`, `JobFailurePolicy`) and configuration items; stopping a configuration subscription unsubscribes on
+  the sidecar.
+- The client and the workflow runtime find the sidecar through `DAPR_HTTP_ENDPOINT`/`DAPR_HTTP_PORT` and
+  `DAPR_GRPC_ENDPOINT`/`DAPR_GRPC_PORT`. `DaprClient::create()` takes a `timeout`, and its logger records every
+  sidecar call at debug level.
+- One error contract: every SDK exception implements `DaprThrowable`; `DaprException` carries the sidecar's HTTP
+  status and `errorCode`; `SidecarUnavailable` reports a sidecar that could not be reached.
 - `WorkflowContext::getRandomId()` returns a distinct replay-stable ID on every call (version 2 by default).
 
 ### Changed
@@ -28,6 +59,21 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
 - Requires PHP 8.5 and targets Dapr 1.19. Guzzle 8.
 - The client groups its calls by building block (`$client->state`, `$client->pubsub`, …).
 - SDK methods and named arguments use camelCase.
+- Exceptions live in `Dapr\Exceptions` (1.x: `Dapr\exceptions`).
+- Interfaces drop the `I` prefix: `IActor` is `Actor` (the base class is now `AbstractActor`), `IRequestMiddleware`
+  and `IResponseMiddleware` are `RequestMiddleware` and `ResponseMiddleware`. `IActorReference` and `IManageState` are
+  removed in favour of `ActorReference` and `StateManager`.
+- The actor state caches are public: `Dapr\Actors\Cache\CacheInterface`, `FileCache`, `MemoryCache`.
+- The hydration target is named `as` everywhere (`StateHandler` used `asType`).
+- Client methods use the JS SDK's names: `state->save/get/delete/getBulk/saveBulk/deleteBulk/transaction/query`
+  (`trySave`, `tryDelete`, `getWithEtag`, `queryRaw`), `pubsub->publish`, `secret->get/getBulk`, `binding->send`,
+  `lock->lock/unlock`, `invoke->invoke`, `configuration->get`, `jobs->schedule/get/delete`, `metadata->get/set`, and
+  `workflow->scheduleNewWorkflow/suspendWorkflow/raiseEvent`. `StateManager` has `save` and `get`.
+- Handlers take a `SidecarTransport` instead of a Guzzle client and a `PromiseHandler`.
+- No client call hides a failure: `trySave()` and `tryDelete()` return `false` only on an ETag mismatch and
+  throw otherwise; `saveBulk()` and `set()` return nothing and throw; `get()` never returns null.
+  `getWithEtag()` returns a `StateItem`.
+- `invoke->call()` decodes JSON responses only and throws `JsonException` on a malformed one.
 - Consistency is the `Dapr\Consistency\Consistency` enum.
 - Actor types are configured when an actor is registered and called, not with an attribute.
 - Values are JSON-encoded and hydrated from declared types, without a configurable serializer.

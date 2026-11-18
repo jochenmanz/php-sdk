@@ -7,7 +7,8 @@ test_dir=$(mktemp -d)
 export DAPR_TEST_COMPONENTS="$test_dir/components"
 mkdir "$DAPR_TEST_COMPONENTS"
 for component in tests/integration/components/*.yaml; do
-    sed 's/redis:6379/127.0.0.1:6379/g' "$component" > "$DAPR_TEST_COMPONENTS/$(basename "$component")"
+    sed -e 's/redis:6379/127.0.0.1:6379/g' -e 's/meilisearch:7700/127.0.0.1:7700/g' \
+        "$component" > "$DAPR_TEST_COMPONENTS/$(basename "$component")"
 done
 
 compose=(docker compose -p sdk-integration-ci -f .github/integration.compose.yml)
@@ -37,8 +38,13 @@ PHP_CLI_SERVER_WORKERS=8 setsid php -S 127.0.0.1:9502 tests/integration/app.php 
 app_pid=$!
 "${compose[@]}" up -d --no-build
 for _ in $(seq 1 60); do
-    if curl --fail --silent http://localhost:3500/v1.0/healthz > /dev/null; then
-        DAPR_TEST_BASE_URL=http://localhost:9502 vendor/bin/phpunit -c tests/integration/phpunit.xml --testdox --fail-on-skipped
+    if curl --fail --silent http://localhost:3500/v1.0/healthz > /dev/null \
+        && curl --fail --silent http://localhost:7700/health > /dev/null \
+        && curl --fail --silent -H 'dapr-api-token: sdk-integration-token' http://localhost:3501/v1.0/healthz > /dev/null; then
+        DAPR_TEST_BASE_URL=http://localhost:9502 \
+            DAPR_TEST_BINARY_STORE=binarystore DAPR_TEST_SEARCH_STORE=search DAPR_TEST_VECTOR_STORE=vector \
+            DAPR_TEST_AUTH_GRPC_ENDPOINT=localhost:50002 DAPR_TEST_AUTH_TOKEN=sdk-integration-token \
+            vendor/bin/phpunit -c tests/integration/phpunit.xml --testdox --fail-on-skipped
         exit 0
     fi
     sleep 1

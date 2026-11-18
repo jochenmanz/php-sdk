@@ -28,7 +28,7 @@ This request authorizes implementation and local commits. It does not request a 
 - [x] Streaming pub/sub subscriptions.
 - [x] Binary store, search and vector operations.
 - [x] Integrated verification and documentation.
-- [ ] Independent Sol review and repair.
+- [x] Independent Sol review and repair.
 
 Verification before review: all 1,190 unit tests passed without ext-grpc (4,602 assertions). With ext-grpc loaded,
 the suite passed with 4,594 assertions and four conditional dependency tests skipped; those ran in the no-extension
@@ -41,3 +41,7 @@ cancellation as unverified. A coordinator-run subprocess confirmed that an unbou
 signal handlers. The public streaming factory now accepts an optional overall deadline; a real SIGTERM integration
 test verifies cancellation of an idle stream within that explicit bound. The default stays unbounded. Documentation
 explains the native limitation, deadline expiry and deliberate reconnection; a fresh review covers this follow-up.
+
+The second independent Sol review approved the complete result through `25f38d8` with no must-fix, should-fix or
+optional findings. Both reviews were read-only and assessed the coordinator-run evidence. All requested outcomes
+are implemented and verified within the environment limits above; no publication or merge was performed.

@@ -108,4 +108,3 @@ class DecryptRequestOptions extends \Google\Protobuf\Internal\Message
     }
 
 }
-

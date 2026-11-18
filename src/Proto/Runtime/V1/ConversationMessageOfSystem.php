@@ -99,4 +99,3 @@ class ConversationMessageOfSystem extends \Google\Protobuf\Internal\Message
     }
 
 }
-

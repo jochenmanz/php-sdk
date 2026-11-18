@@ -113,4 +113,3 @@ class GetActorStateRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

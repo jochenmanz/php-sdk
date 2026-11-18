@@ -32,4 +32,3 @@ class DeleteJobsByPrefixResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

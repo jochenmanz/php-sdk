@@ -83,4 +83,3 @@ class UnsubscribeConfigurationResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

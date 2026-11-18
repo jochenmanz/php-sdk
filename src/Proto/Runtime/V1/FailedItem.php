@@ -106,4 +106,3 @@ class FailedItem extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -84,4 +84,3 @@ class ListIndexesRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

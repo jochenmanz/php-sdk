@@ -22,4 +22,3 @@ class Metadata
         static::$is_initialized = true;
     }
 }
-

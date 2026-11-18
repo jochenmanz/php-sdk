@@ -142,4 +142,3 @@ class SubscribeConfigurationRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -113,4 +113,3 @@ class ExecuteActorStateTransactionRequest extends \Google\Protobuf\Internal\Mess
     }
 
 }
-

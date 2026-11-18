@@ -123,4 +123,3 @@ class JobFailurePolicyConstant extends \Google\Protobuf\Internal\Message
     }
 
 }
-

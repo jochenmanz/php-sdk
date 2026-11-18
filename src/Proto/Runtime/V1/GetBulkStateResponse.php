@@ -66,4 +66,3 @@ class GetBulkStateResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

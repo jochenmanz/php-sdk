@@ -93,4 +93,3 @@ class NamedActorReminder extends \Google\Protobuf\Internal\Message
     }
 
 }
-

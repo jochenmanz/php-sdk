@@ -115,4 +115,3 @@ class GetActorTimerRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -298,4 +298,3 @@ class SubscribeActorEventsRequestInitialAlpha1 extends \Google\Protobuf\Internal
     }
 
 }
-

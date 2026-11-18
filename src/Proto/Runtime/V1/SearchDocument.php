@@ -162,4 +162,3 @@ class SearchDocument extends \Google\Protobuf\Internal\Message
     }
 
 }
-

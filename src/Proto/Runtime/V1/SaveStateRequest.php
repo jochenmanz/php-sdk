@@ -100,4 +100,3 @@ class SaveStateRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

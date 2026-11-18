@@ -181,4 +181,3 @@ class DeleteVectorsRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

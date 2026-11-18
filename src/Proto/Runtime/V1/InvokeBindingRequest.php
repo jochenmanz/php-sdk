@@ -188,4 +188,3 @@ class InvokeBindingRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

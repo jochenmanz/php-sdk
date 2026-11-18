@@ -59,4 +59,3 @@ class InvokeActorResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

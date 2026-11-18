@@ -181,4 +181,3 @@ class IndexDocumentsRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

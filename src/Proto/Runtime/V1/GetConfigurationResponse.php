@@ -60,4 +60,3 @@ class GetConfigurationResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

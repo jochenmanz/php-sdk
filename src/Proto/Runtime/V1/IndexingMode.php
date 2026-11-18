@@ -60,4 +60,3 @@ class IndexingMode
         return constant($const);
     }
 }
-

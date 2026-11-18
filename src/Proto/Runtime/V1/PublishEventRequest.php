@@ -210,4 +210,3 @@ class PublishEventRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -95,4 +95,3 @@ class JobFailurePolicy extends \Google\Protobuf\Internal\Message
     }
 
 }
-

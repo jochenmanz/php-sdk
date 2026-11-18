@@ -103,4 +103,3 @@ class VectorMatch extends \Google\Protobuf\Internal\Message
     }
 
 }
-

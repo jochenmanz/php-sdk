@@ -104,4 +104,3 @@ class SubtleGetKeyResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -30,4 +30,3 @@ class UnregisterActorRemindersByTypeResponse extends \Google\Protobuf\Internal\M
     }
 
 }
-

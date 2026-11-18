@@ -98,4 +98,3 @@ class SubscribeConfigurationResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

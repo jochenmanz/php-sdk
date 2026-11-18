@@ -167,4 +167,3 @@ class InvokeActorRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

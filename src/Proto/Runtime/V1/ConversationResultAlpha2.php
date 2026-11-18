@@ -155,4 +155,3 @@ class ConversationResultAlpha2 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

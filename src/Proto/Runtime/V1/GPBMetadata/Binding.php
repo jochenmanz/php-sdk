@@ -22,4 +22,3 @@ class Binding
         static::$is_initialized = true;
     }
 }
-

@@ -107,4 +107,3 @@ class SetBinaryFileRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

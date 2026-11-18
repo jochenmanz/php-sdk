@@ -59,4 +59,3 @@ class IndexAck
         return constant($const);
     }
 }
-

@@ -259,4 +259,3 @@ class EncryptRequestOptions extends \Google\Protobuf\Internal\Message
     }
 
 }
-

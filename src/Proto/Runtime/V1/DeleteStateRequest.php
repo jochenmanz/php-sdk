@@ -228,4 +228,3 @@ class DeleteStateRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -152,4 +152,3 @@ class PauseWorkflowRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

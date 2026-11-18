@@ -63,4 +63,3 @@ class ConversationMessageContent extends \Google\Protobuf\Internal\Message
     }
 
 }
-

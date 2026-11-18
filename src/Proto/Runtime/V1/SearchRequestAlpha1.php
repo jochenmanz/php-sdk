@@ -154,4 +154,3 @@ class SearchRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

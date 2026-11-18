@@ -32,4 +32,3 @@ class JobFailurePolicyDrop extends \Google\Protobuf\Internal\Message
     }
 
 }
-

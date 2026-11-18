@@ -53,4 +53,3 @@ class StateConcurrency
         return constant($const);
     }
 }
-

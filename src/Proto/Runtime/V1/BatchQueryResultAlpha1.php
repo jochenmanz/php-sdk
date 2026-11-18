@@ -100,4 +100,3 @@ class BatchQueryResultAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

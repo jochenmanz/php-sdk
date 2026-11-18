@@ -134,4 +134,3 @@ class ConversationMessageOfAssistant extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -101,4 +101,3 @@ class TopicEventBulkResponseEntry extends \Google\Protobuf\Internal\Message
     }
 
 }
-

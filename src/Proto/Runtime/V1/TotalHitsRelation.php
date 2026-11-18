@@ -56,4 +56,3 @@ class TotalHitsRelation
         return constant($const);
     }
 }
-

@@ -168,4 +168,3 @@ class BulkPublishRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

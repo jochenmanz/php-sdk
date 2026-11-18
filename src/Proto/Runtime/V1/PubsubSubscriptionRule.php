@@ -84,4 +84,3 @@ class PubsubSubscriptionRule extends \Google\Protobuf\Internal\Message
     }
 
 }
-

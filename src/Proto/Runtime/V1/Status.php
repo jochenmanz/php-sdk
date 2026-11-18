@@ -184,4 +184,3 @@ class Status extends \Google\Protobuf\Internal\Message
     }
 
 }
-

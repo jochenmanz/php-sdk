@@ -66,4 +66,3 @@ class TopicEventBulkResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

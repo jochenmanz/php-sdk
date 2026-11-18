@@ -98,4 +98,3 @@ class UnregisterActorRemindersByTypeRequest extends \Google\Protobuf\Internal\Me
     }
 
 }
-

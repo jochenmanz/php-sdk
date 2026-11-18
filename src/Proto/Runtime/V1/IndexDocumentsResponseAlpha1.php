@@ -98,4 +98,3 @@ class IndexDocumentsResponseAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

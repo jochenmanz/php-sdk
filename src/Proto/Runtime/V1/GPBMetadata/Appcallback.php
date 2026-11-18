@@ -26,4 +26,3 @@ class Appcallback
         static::$is_initialized = true;
     }
 }
-

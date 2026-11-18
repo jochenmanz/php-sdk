@@ -224,4 +224,3 @@ class StateItem extends \Google\Protobuf\Internal\Message
     }
 
 }
-

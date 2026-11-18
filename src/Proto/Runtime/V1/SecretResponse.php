@@ -59,4 +59,3 @@ class SecretResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

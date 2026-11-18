@@ -111,4 +111,3 @@ class GetIndexRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

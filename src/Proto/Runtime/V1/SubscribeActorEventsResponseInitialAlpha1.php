@@ -34,4 +34,3 @@ class SubscribeActorEventsResponseInitialAlpha1 extends \Google\Protobuf\Interna
     }
 
 }
-

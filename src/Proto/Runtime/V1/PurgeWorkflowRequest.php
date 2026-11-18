@@ -152,4 +152,3 @@ class PurgeWorkflowRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -207,4 +207,3 @@ class BulkStateItem extends \Google\Protobuf\Internal\Message
     }
 
 }
-

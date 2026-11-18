@@ -138,4 +138,3 @@ class GetStateResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

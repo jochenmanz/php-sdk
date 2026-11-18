@@ -23,4 +23,3 @@ class Crypto
         static::$is_initialized = true;
     }
 }
-

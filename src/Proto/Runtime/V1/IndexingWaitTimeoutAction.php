@@ -57,4 +57,3 @@ class IndexingWaitTimeoutAction
         return constant($const);
     }
 }
-

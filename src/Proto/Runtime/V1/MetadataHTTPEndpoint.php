@@ -57,4 +57,3 @@ class MetadataHTTPEndpoint extends \Google\Protobuf\Internal\Message
     }
 
 }
-

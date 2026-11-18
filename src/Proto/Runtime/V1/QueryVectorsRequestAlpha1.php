@@ -154,4 +154,3 @@ class QueryVectorsRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

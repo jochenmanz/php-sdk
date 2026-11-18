@@ -61,4 +61,3 @@ class MetadataWorkflowAccessPolicy extends \Google\Protobuf\Internal\Message
     }
 
 }
-

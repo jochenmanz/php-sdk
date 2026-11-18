@@ -25,14 +25,14 @@ class ConversationToolsFunction extends \Google\Protobuf\Internal\Message
      */
     protected $name = '';
     /**
-     * A description of what the function does, 
+     * A description of what the function does,
      * used by the model to choose when and how to call the function.
      *
      * Generated from protobuf field <code>optional string description = 2;</code>
      */
     protected $description = null;
     /**
-     * The parameters the functions accepts, described as a JSON Schema object. 
+     * The parameters the functions accepts, described as a JSON Schema object.
      * See the [guide](https://platform.openai.com/docs/guides/function-calling) for examples,
      * and the [JSON Schema reference](https://json-schema.org/understanding-json-schema/) for documentation about the format.
      * Omitting `parameters` defines a function with an empty parameter list.
@@ -50,10 +50,10 @@ class ConversationToolsFunction extends \Google\Protobuf\Internal\Message
      *     @type string $name
      *           The name of the function to be called.
      *     @type string $description
-     *           A description of what the function does, 
+     *           A description of what the function does,
      *           used by the model to choose when and how to call the function.
      *     @type \Google\Protobuf\Struct $parameters
-     *           The parameters the functions accepts, described as a JSON Schema object. 
+     *           The parameters the functions accepts, described as a JSON Schema object.
      *           See the [guide](https://platform.openai.com/docs/guides/function-calling) for examples,
      *           and the [JSON Schema reference](https://json-schema.org/understanding-json-schema/) for documentation about the format.
      *           Omitting `parameters` defines a function with an empty parameter list.
@@ -92,7 +92,7 @@ class ConversationToolsFunction extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * A description of what the function does, 
+     * A description of what the function does,
      * used by the model to choose when and how to call the function.
      *
      * Generated from protobuf field <code>optional string description = 2;</code>
@@ -114,7 +114,7 @@ class ConversationToolsFunction extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * A description of what the function does, 
+     * A description of what the function does,
      * used by the model to choose when and how to call the function.
      *
      * Generated from protobuf field <code>optional string description = 2;</code>
@@ -130,7 +130,7 @@ class ConversationToolsFunction extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The parameters the functions accepts, described as a JSON Schema object. 
+     * The parameters the functions accepts, described as a JSON Schema object.
      * See the [guide](https://platform.openai.com/docs/guides/function-calling) for examples,
      * and the [JSON Schema reference](https://json-schema.org/understanding-json-schema/) for documentation about the format.
      * Omitting `parameters` defines a function with an empty parameter list.
@@ -154,7 +154,7 @@ class ConversationToolsFunction extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The parameters the functions accepts, described as a JSON Schema object. 
+     * The parameters the functions accepts, described as a JSON Schema object.
      * See the [guide](https://platform.openai.com/docs/guides/function-calling) for examples,
      * and the [JSON Schema reference](https://json-schema.org/understanding-json-schema/) for documentation about the format.
      * Omitting `parameters` defines a function with an empty parameter list.
@@ -171,4 +171,3 @@ class ConversationToolsFunction extends \Google\Protobuf\Internal\Message
     }
 
 }
-

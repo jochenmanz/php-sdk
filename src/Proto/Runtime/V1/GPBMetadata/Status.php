@@ -23,4 +23,3 @@ class Status
         static::$is_initialized = true;
     }
 }
-

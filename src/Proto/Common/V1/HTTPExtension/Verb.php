@@ -90,4 +90,3 @@ class Verb
         return constant($const);
     }
 }
-

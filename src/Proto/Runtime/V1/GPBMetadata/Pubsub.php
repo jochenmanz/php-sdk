@@ -23,4 +23,3 @@ class Pubsub
         static::$is_initialized = true;
     }
 }
-

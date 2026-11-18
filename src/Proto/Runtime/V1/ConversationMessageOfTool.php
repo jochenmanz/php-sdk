@@ -140,4 +140,3 @@ class ConversationMessageOfTool extends \Google\Protobuf\Internal\Message
     }
 
 }
-

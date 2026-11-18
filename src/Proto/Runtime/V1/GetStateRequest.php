@@ -168,4 +168,3 @@ class GetStateRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -58,4 +58,3 @@ class ActorRuntimeStatus
         return constant($const);
     }
 }
-

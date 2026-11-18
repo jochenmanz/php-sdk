@@ -118,4 +118,3 @@ class UnlockRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

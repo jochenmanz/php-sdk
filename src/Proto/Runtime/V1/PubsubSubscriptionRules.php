@@ -57,4 +57,3 @@ class PubsubSubscriptionRules extends \Google\Protobuf\Internal\Message
     }
 
 }
-

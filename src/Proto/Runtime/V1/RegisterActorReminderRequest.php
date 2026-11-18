@@ -319,4 +319,3 @@ class RegisterActorReminderRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

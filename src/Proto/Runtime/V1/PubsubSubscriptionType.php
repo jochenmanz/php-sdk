@@ -66,4 +66,3 @@ class PubsubSubscriptionType
         return constant($const);
     }
 }
-

@@ -198,4 +198,3 @@ class TopicEventBulkRequestEntry extends \Google\Protobuf\Internal\Message
     }
 
 }
-

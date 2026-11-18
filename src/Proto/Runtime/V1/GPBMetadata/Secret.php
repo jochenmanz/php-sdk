@@ -22,4 +22,3 @@ class Secret
         static::$is_initialized = true;
     }
 }
-

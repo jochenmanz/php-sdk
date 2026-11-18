@@ -100,4 +100,3 @@ class BulkPublishResponseFailedEntry extends \Google\Protobuf\Internal\Message
     }
 
 }
-

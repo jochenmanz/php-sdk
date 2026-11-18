@@ -33,4 +33,3 @@ class SubscribeTopicEventsResponseInitialAlpha1 extends \Google\Protobuf\Interna
     }
 
 }
-

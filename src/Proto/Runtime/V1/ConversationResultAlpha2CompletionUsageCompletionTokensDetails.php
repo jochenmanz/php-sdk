@@ -185,4 +185,3 @@ class ConversationResultAlpha2CompletionUsageCompletionTokensDetails extends \Go
     }
 
 }
-

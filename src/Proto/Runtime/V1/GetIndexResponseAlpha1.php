@@ -129,4 +129,3 @@ class GetIndexResponseAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

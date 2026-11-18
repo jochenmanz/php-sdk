@@ -25,4 +25,3 @@ class Ai
         static::$is_initialized = true;
     }
 }
-

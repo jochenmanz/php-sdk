@@ -101,4 +101,3 @@ class ConversationResultAlpha2CompletionUsagePromptTokensDetails extends \Google
     }
 
 }
-

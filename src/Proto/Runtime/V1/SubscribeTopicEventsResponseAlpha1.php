@@ -96,4 +96,3 @@ class SubscribeTopicEventsResponseAlpha1 extends \Google\Protobuf\Internal\Messa
     }
 
 }
-

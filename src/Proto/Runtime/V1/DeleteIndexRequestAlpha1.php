@@ -111,4 +111,3 @@ class DeleteIndexRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

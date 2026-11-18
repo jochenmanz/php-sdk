@@ -23,4 +23,3 @@ class Workflow
         static::$is_initialized = true;
     }
 }
-

@@ -32,4 +32,3 @@ class GetMetadataRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

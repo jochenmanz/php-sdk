@@ -114,4 +114,3 @@ class TopicRule extends \Google\Protobuf\Internal\Message
     }
 
 }
-

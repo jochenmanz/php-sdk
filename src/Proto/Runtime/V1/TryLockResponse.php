@@ -56,4 +56,3 @@ class TryLockResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

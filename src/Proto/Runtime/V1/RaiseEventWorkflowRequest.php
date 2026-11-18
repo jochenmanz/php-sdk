@@ -220,4 +220,3 @@ class RaiseEventWorkflowRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

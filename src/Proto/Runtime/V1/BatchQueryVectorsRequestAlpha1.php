@@ -152,4 +152,3 @@ class BatchQueryVectorsRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

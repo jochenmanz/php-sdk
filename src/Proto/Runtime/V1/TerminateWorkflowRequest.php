@@ -152,4 +152,3 @@ class TerminateWorkflowRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

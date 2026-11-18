@@ -204,4 +204,3 @@ class ActorEntityConfig extends \Google\Protobuf\Internal\Message
     }
 
 }
-

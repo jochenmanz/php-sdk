@@ -211,4 +211,3 @@ class SubscribeActorEventsResponseInvokeRequestAlpha1 extends \Google\Protobuf\I
     }
 
 }
-

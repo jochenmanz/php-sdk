@@ -18,9 +18,9 @@ use Google\Protobuf\RepeatedField;
 class TopicEventRequest extends \Google\Protobuf\Internal\Message
 {
     /**
-     * id identifies the event. Producers MUST ensure that source + id 
+     * id identifies the event. Producers MUST ensure that source + id
      * is unique for each distinct event. If a duplicate event is re-sent
-     * (e.g. due to a network error) it MAY have the same id. 
+     * (e.g. due to a network error) it MAY have the same id.
      *
      * Generated from protobuf field <code>string id = 1;</code>
      */
@@ -36,13 +36,13 @@ class TopicEventRequest extends \Google\Protobuf\Internal\Message
      */
     protected $source = '';
     /**
-     * The type of event related to the originating occurrence. 
+     * The type of event related to the originating occurrence.
      *
      * Generated from protobuf field <code>string type = 3;</code>
      */
     protected $type = '';
     /**
-     * The version of the CloudEvents specification. 
+     * The version of the CloudEvents specification.
      *
      * Generated from protobuf field <code>string spec_version = 4;</code>
      */
@@ -92,9 +92,9 @@ class TopicEventRequest extends \Google\Protobuf\Internal\Message
      *     Optional. Data for populating the Message object.
      *
      *     @type string $id
-     *           id identifies the event. Producers MUST ensure that source + id 
+     *           id identifies the event. Producers MUST ensure that source + id
      *           is unique for each distinct event. If a duplicate event is re-sent
-     *           (e.g. due to a network error) it MAY have the same id. 
+     *           (e.g. due to a network error) it MAY have the same id.
      *     @type string $source
      *           source identifies the context in which an event happened.
      *           Often this will include information such as the type of the
@@ -102,9 +102,9 @@ class TopicEventRequest extends \Google\Protobuf\Internal\Message
      *           that produced the event. The exact syntax and semantics behind
      *           the data encoded in the URI is defined by the event producer.
      *     @type string $type
-     *           The type of event related to the originating occurrence. 
+     *           The type of event related to the originating occurrence.
      *     @type string $spec_version
-     *           The version of the CloudEvents specification. 
+     *           The version of the CloudEvents specification.
      *     @type string $data_content_type
      *           The content type of data value.
      *     @type string $data
@@ -127,9 +127,9 @@ class TopicEventRequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * id identifies the event. Producers MUST ensure that source + id 
+     * id identifies the event. Producers MUST ensure that source + id
      * is unique for each distinct event. If a duplicate event is re-sent
-     * (e.g. due to a network error) it MAY have the same id. 
+     * (e.g. due to a network error) it MAY have the same id.
      *
      * Generated from protobuf field <code>string id = 1;</code>
      * @return string
@@ -140,9 +140,9 @@ class TopicEventRequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * id identifies the event. Producers MUST ensure that source + id 
+     * id identifies the event. Producers MUST ensure that source + id
      * is unique for each distinct event. If a duplicate event is re-sent
-     * (e.g. due to a network error) it MAY have the same id. 
+     * (e.g. due to a network error) it MAY have the same id.
      *
      * Generated from protobuf field <code>string id = 1;</code>
      * @param string $var
@@ -191,7 +191,7 @@ class TopicEventRequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The type of event related to the originating occurrence. 
+     * The type of event related to the originating occurrence.
      *
      * Generated from protobuf field <code>string type = 3;</code>
      * @return string
@@ -202,7 +202,7 @@ class TopicEventRequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The type of event related to the originating occurrence. 
+     * The type of event related to the originating occurrence.
      *
      * Generated from protobuf field <code>string type = 3;</code>
      * @param string $var
@@ -217,7 +217,7 @@ class TopicEventRequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The version of the CloudEvents specification. 
+     * The version of the CloudEvents specification.
      *
      * Generated from protobuf field <code>string spec_version = 4;</code>
      * @return string
@@ -228,7 +228,7 @@ class TopicEventRequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The version of the CloudEvents specification. 
+     * The version of the CloudEvents specification.
      *
      * Generated from protobuf field <code>string spec_version = 4;</code>
      * @param string $var
@@ -410,4 +410,3 @@ class TopicEventRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

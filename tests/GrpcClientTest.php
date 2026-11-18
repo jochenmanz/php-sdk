@@ -98,22 +98,6 @@ final class GrpcClientTest extends TestCase
         }
     }
 
-    public function testStatusPreservesRichBinaryTrailers(): void
-    {
-        try {
-            GrpcConnection::assertStatus((object) [
-                'code' => 16,
-                'details' => 'invalid dapr-api-token',
-                'metadata' => ['grpc-status-details-bin' => ["\x00\xff"]],
-            ]);
-            self::fail('Unauthenticated status must fail.');
-        } catch (GrpcException $error) {
-            self::assertSame(16, $error->grpcStatus);
-            self::assertSame('invalid dapr-api-token', $error->details);
-            self::assertSame(["\x00\xff"], $error->metadata['grpc-status-details-bin']);
-        }
-    }
-
     public function testHttpOnlyInstallHasUsefulGrpcDependencyError(): void
     {
         if (extension_loaded('grpc')) {

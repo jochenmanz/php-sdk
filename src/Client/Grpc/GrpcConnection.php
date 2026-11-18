@@ -4,19 +4,18 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Grpc;
 
+use Dapr\Client\Grpc\Internal\RpcResponse;
 use Dapr\Client\SidecarConfig;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\GrpcException;
 use Google\Protobuf\Internal\Message;
 use Grpc\BidiStreamingCall;
 use Grpc\ChannelCredentials;
 use Grpc\ServerStreamingCall;
-use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\RejectedPromise;
 
 /** One authenticated connection, finite deadlines, and no automatic retries. */
-// @mago-expect lint:cyclomatic-complexity — connection validation and status/auth boundaries are kept together
+// @mago-expect lint:cyclomatic-complexity — connection validation, authentication and deadline settings stay together
 final class GrpcConnection implements RpcInvoker
 {
     private readonly RuntimeStub $stub;
@@ -75,32 +74,7 @@ final class GrpcConnection implements RpcInvoker
             );
             return $rejected;
         }
-        /** @var Promise<T> $promise */
-        $promise = new Promise(
-            static function () use (&$promise, $call, $responseType): void {
-                /** @var Promise<T> $promise */
-                try {
-                    [$response, $status] = $call->wait();
-                    self::assertStatus($status);
-                    if (!$response instanceof $responseType) {
-                        throw new DaprException('The gRPC sidecar returned no response message.');
-                    }
-                    $promise->resolve($response);
-                } catch (\Throwable $error) {
-                    $promise->reject(
-                        $error instanceof DaprException
-                            ? $error
-                            : new DaprException('gRPC call failed: ' . $error->getMessage(), previous: $error),
-                    );
-                }
-            },
-            static function () use (&$promise, $call): void {
-                $call->cancel();
-                $promise->reject(new GrpcException(1, 'The gRPC call was cancelled.'));
-            },
-        );
-
-        return $promise;
+        return RpcResponse::promise($call, $responseType);
     }
 
     /**
@@ -148,21 +122,7 @@ final class GrpcConnection implements RpcInvoker
     /** Stream consumers must check the terminal status after reading the stream. */
     public static function assertStatus(\stdClass $status): void
     {
-        $code = is_int($status->code ?? null) ? $status->code : 2;
-        if ($code !== 0) {
-            $details = is_string($status->details ?? null) ? $status->details : 'Unknown gRPC failure';
-            $metadata = [];
-            if (is_array($status->metadata ?? null)) {
-                // @mago-expect analysis:mixed-assignment — native grpc trailers are untyped and narrowed below
-                foreach ($status->metadata as $key => $values) {
-                    if (!is_string($key) || !is_array($values)) {
-                        continue;
-                    }
-                    $metadata[$key] = array_values(array_filter($values, is_string(...)));
-                }
-            }
-            throw new GrpcException($code, $details, $metadata);
-        }
+        RpcResponse::assertStatus($status);
     }
 
     /**

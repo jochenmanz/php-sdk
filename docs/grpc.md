@@ -19,7 +19,6 @@ generated request and response classes under `Dapr\Proto\Runtime\V1` and `Dapr\P
 $reply = $client->getState(new \Dapr\Proto\Runtime\V1\GetStateRequest([
     'store_name' => 'statestore',
     'key' => 'greeting',
-    'metadata' => ['consistency' => 'strong'],
 ]));
 echo $reply->getData();
 ```

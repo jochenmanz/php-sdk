@@ -32,6 +32,12 @@ This request authorizes implementation and local commits. It does not request a 
 
 Verification before review: all 1,190 unit tests passed without ext-grpc (4,602 assertions). With ext-grpc loaded,
 the suite passed with 4,594 assertions and four conditional dependency tests skipped; those ran in the no-extension
-suite. All 37 integration tests passed with 173 assertions and no skips against native Dapr 1.19.0, Redis 8.0.2 and
+suite. All 38 integration tests passed with 178 assertions and no skips against native Dapr 1.19.0, Redis 8.0.2 and
 Meilisearch 1.15.2, including a second token-protected sidecar. Mago lint, analysis, formatting, Composer validation,
 shell syntax and component/compose YAML parsing passed. The Docker wrapper and TLS handshake were not exercised.
+
+The first independent Sol review approved `b26066e` with no actionable findings and identified idle native signal
+cancellation as unverified. A coordinator-run subprocess confirmed that an unbounded native gRPC read delays PHP
+signal handlers. The public streaming factory now accepts an optional overall deadline; a real SIGTERM integration
+test verifies cancellation of an idle stream within that explicit bound. The default stays unbounded. Documentation
+explains the native limitation, deadline expiry and deliberate reconnection; a fresh review covers this follow-up.

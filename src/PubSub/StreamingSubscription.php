@@ -53,6 +53,7 @@ final class StreamingSubscription
     /**
      * @param array<string, string> $metadata Subscription component options, e.g. rawPayload.
      * @param array<string, list<string>> $rpcMetadata Additional gRPC metadata; connection supplies authentication.
+     * @param ?float $timeout Optional overall stream deadline in seconds; null keeps the stream unbounded.
      */
     // @mago-expect lint:excessive-parameter-list — component options and RPC metadata have distinct wire contracts.
     public static function connect(
@@ -62,12 +63,14 @@ final class StreamingSubscription
         array $metadata = [],
         ?string $deadLetterTopic = null,
         array $rpcMetadata = [],
+        ?float $timeout = null,
     ): self {
         return new self(
             new GrpcTopicEventStream($connection->bidiStream(
                 '/dapr.proto.runtime.v1.Dapr/SubscribeTopicEventsAlpha1',
                 SubscribeTopicEventsResponseAlpha1::class,
                 $rpcMetadata,
+                $timeout,
             )),
             $pubsubName,
             $topic,

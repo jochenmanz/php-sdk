@@ -17,7 +17,7 @@ composer require jochenmanz/dapr-php-sdk
 The package only requires Guzzle and the PSR interfaces it uses. Integrations are optional and
 installed on demand:
 
-- Workflow runtime: `ext-grpc`, `grpc/grpc` and `google/protobuf`. `WorkflowRuntime::start()` fails with a
+- gRPC clients, streaming pub/sub and workflow runtime: `ext-grpc`, `grpc/grpc` and `google/protobuf`. `WorkflowRuntime::start()` fails with a
   message naming whatever is missing.
 - `Dapr\Bridge\PhpDi`: `php-di/php-di`. `Dapr\Bridge\Psr11`: any PSR-11 container.
 - `Dapr\Bridge\Symfony` and `Dapr\Bridge\Laravel`: the Symfony or Laravel components you already use.
@@ -29,6 +29,8 @@ installed on demand:
 | Receive pub/sub events, input bindings, jobs or actor calls from the sidecar | [Hosting the app callbacks](docs/hosting.md#hosting-the-app-callbacks), with [Symfony](docs/hosting.md#symfony) or [Laravel](docs/hosting.md#laravel) |
 | Host actors, or call them | [Actors](docs/actors.md#actors), [Calling an Actor](docs/actors.md#calling-an-actor) |
 | Run durable workflows | [Workflows](docs/workflows.md#workflows) |
+| Call native gRPC APIs | [gRPC client](docs/grpc.md) |
+| Store binary objects, search documents or query vectors | [Data APIs](docs/data-apis.md) |
 | Handle failures | [Error handling](docs/client.md#error-handling) |
 | Upgrade from `dapr/php-sdk` 1.x | [UPGRADE-2.0.md](UPGRADE-2.0.md) |
 | Contribute or run the tests | [CONTRIBUTING.md](CONTRIBUTING.md) |
@@ -41,7 +43,7 @@ installed on demand:
 | State: CRUD, bulk, ETags, consistency, transactions | Supported | |
 | State query | Supported | Dapr alpha API (`/v1.0-alpha1/state/.../query`) |
 | Pub/sub: publish, bulk publish, subscriptions (bulk, dead letter, routing rules) | Supported | Callback subscriptions |
-| Pub/sub streaming subscription without an app server | Not yet | Needs the gRPC protocol |
+| Pub/sub streaming subscription without an app server | Supported | Optional gRPC alpha stream; individual deliveries |
 | Bindings, secrets, metadata, health, shutdown | Supported | |
 | Configuration: get, subscribe, unsubscribe | Supported | HTTP stream |
 | Distributed lock | Supported | Dapr alpha API (`/v1.0-alpha1/lock`) |
@@ -49,9 +51,9 @@ installed on demand:
 | Jobs (schedule, get, delete, callbacks) | Supported | |
 | Conversation (LLM) | Supported | Dapr alpha API (`/v1.0-alpha2/conversation`) |
 | Actors: host and typed client proxies | Supported | |
-| Workflows: authoring and management | Supported | The worker needs `ext-grpc` |
-| gRPC client protocol | Not yet | All building blocks use HTTP |
-| Binary store, search, vector | Not yet | Dapr 1.19 alpha APIs |
+| Workflows: authoring and management | Supported | History, instance listing and rerun use the optional gRPC `WorkflowClient` |
+| gRPC client protocol | Supported | Separate typed runtime client; HTTP remains the default |
+| Binary store, search, vector | Supported | Dapr 1.19 alpha APIs; provider capabilities vary |
 
 # Quick start
 
@@ -75,6 +77,8 @@ is not retried; `DaprClient::create(timeout: 10.0, retries: 3)` changes both.
 | Guide | Covers |
 | --- | --- |
 | [The Dapr client](docs/client.md) | Configuration, timeouts, retries, logging, error handling, async calls, testing with a fake sidecar, the JavaScript-to-PHP name table, API stability |
+| [The gRPC client](docs/grpc.md) | Optional dependencies, native request/response types, endpoint, authentication, deadlines and errors |
+| [Data APIs](docs/data-apis.md) | Binary streams, search documents, vector records and partial failures |
 | [Building blocks](docs/building-blocks.md) | Service invocation, state, secrets, bindings, configuration, locks, jobs, cryptography, conversation |
 | [Pub/sub](docs/pubsub.md) | Publishing, subscriptions, bulk delivery, routing rules |
 | [Hosting the app callbacks](docs/hosting.md) | The plain-PHP host, Symfony bundle, Laravel provider |

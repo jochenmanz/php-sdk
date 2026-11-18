@@ -2,6 +2,63 @@
 
 Publish with the client; receive through the app callback handler, which the sidecar calls for each event.
 
+## Streaming without an HTTP server
+
+A standalone worker can receive individual messages over Dapr's gRPC alpha subscription API. Install the optional
+gRPC dependencies described in the [gRPC guide](grpc.md). This API uses the same endpoint, TLS and API-token settings
+as other gRPC clients.
+
+```php
+use Dapr\AppCallback\DeliveryStatus;
+use Dapr\Client\Grpc\GrpcConnection;
+use Dapr\PubSub\StreamingMessage;
+use Dapr\PubSub\StreamingSubscription;
+
+$subscription = StreamingSubscription::connect(
+    GrpcConnection::fromEnvironment(),
+    'pubsub',
+    'orders',
+    deadLetterTopic: 'orders-dead',
+);
+
+try {
+    while ($subscription->processNext(static function (StreamingMessage $message): DeliveryStatus {
+        $order = $message->json(); // Throws for invalid JSON; data remains available as raw bytes.
+        // Process the order idempotently before returning success.
+        return DeliveryStatus::SUCCESS;
+    })) {
+    }
+} finally {
+    $subscription->cancel();
+}
+```
+
+`processNext()` blocks until one delivery or the stream ends. Return `SUCCESS`, `RETRY` or `DROP` explicitly; the SDK
+sends the corresponding acknowledgement. A handler or JSON-decoding exception requests retry and propagates to the
+caller. If writing an acknowledgement fails, the SDK does not replay the handler locally. Broker redelivery remains
+possible, so handlers must be idempotent.
+
+Configure an inbound Dapr resiliency retry policy for the pub/sub component when you rely on `RETRY`. Actual
+redelivery and dead-letter behavior depend on that policy and the broker component; the SDK sends the requested
+status but does not implement its own retry loop. The integration configuration includes a bounded example in
+`tests/integration/components/resiliency.yaml`.
+
+`StreamingMessage` preserves the raw data bytes, CloudEvent attributes and extension fields. `json()` is an optional
+decoding helper. Subscription `metadata` contains component options, while `rpcMetadata` contains additional gRPC
+headers. The connection supplies authentication. The Dapr 1.19 stream has no bulk-delivery or routing-rule fields;
+use HTTP callbacks for those capabilities.
+
+Streams have no implicit overall deadline. The subscription owner must cancel on shutdown; cancellation during a
+handler waits for its explicit result before closing. There is no automatic reconnect: a terminal error is surfaced
+to the caller, which can apply its own backoff and open a new subscription.
+
+PHP's native gRPC read blocks PHP signal dispatch while an idle stream waits for a message. Calling `cancel()` from
+a signal handler therefore cannot interrupt an unbounded idle read immediately. For a signal-managed worker, use
+`StreamingSubscription::connect(..., timeout: 5.0)` to bound this wait. The optional deadline covers the whole stream,
+not each read. On expiry, a pending cancellation can complete; otherwise the client reports gRPC deadline-exceeded
+(status 4). The worker must deliberately open a new subscription if it wants to keep consuming. A finite deadline
+does not replay a handler locally, but broker redelivery is still possible.
+
 ## Publishing
 
 ```php

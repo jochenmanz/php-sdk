@@ -6,12 +6,14 @@ paths = ["src"]
 includes = [
   "vendor",
   "src/Workflow/Proto",
+  "src/Proto",
 ]
 excludes = ["src/Actors/.phpstorm.meta.php"]
 
 [linter]
 excludes = [
   "src/Workflow/Proto",
+  "src/Proto",
   "src/Actors/.phpstorm.meta.php",
 ]
 

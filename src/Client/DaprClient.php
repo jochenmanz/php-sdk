@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client;
 
 use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Handlers\ConversationHandler;
@@ -14,9 +15,11 @@ use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
 use Dapr\Client\Handlers\PubSubHandler;
+use Dapr\Client\Handlers\SearchHandler;
 use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\Client\Handlers\VectorHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Client\Transport\SidecarTransport;
@@ -56,6 +59,9 @@ class DaprClient
         public readonly JobsHandler $jobs,
         public readonly CryptoHandler $crypto,
         public readonly ConversationHandler $conversation,
+        public readonly BinaryStoreHandler $binaryStore,
+        public readonly SearchHandler $search,
+        public readonly VectorHandler $vector,
     ) {}
 
     /**
@@ -128,6 +134,15 @@ class DaprClient
             jobs: new JobsHandler($transport),
             crypto: new CryptoHandler($transport),
             conversation: new ConversationHandler($transport),
+            binaryStore: new BinaryStoreHandler($transport),
+            search: new SearchHandler($transport),
+            vector: new VectorHandler($transport),
         );
+    }
+
+    /** Create the typed gRPC runtime client, sharing the canonical sidecar environment settings. */
+    public static function grpc(float $timeout = 60.0): DaprGrpcClient
+    {
+        return DaprGrpcClient::fromEnvironment($timeout);
     }
 }

@@ -57,6 +57,9 @@ class DaprClientTest extends TestCase
             jobs: $jobs,
             crypto: $crypto,
             conversation: $conversation,
+            binaryStore: $this->createStub(\Dapr\Client\Handlers\BinaryStoreHandler::class),
+            search: $this->createStub(\Dapr\Client\Handlers\SearchHandler::class),
+            vector: $this->createStub(\Dapr\Client\Handlers\VectorHandler::class),
         );
 
         $this->assertSame($state, $client->state);
@@ -84,6 +87,9 @@ class DaprClientTest extends TestCase
         $this->assertInstanceOf(JobsHandler::class, $client->jobs);
         $this->assertInstanceOf(CryptoHandler::class, $client->crypto);
         $this->assertInstanceOf(ConversationHandler::class, $client->conversation);
+        $this->assertInstanceOf(\Dapr\Client\Handlers\BinaryStoreHandler::class, $client->binaryStore);
+        $this->assertInstanceOf(\Dapr\Client\Handlers\SearchHandler::class, $client->search);
+        $this->assertInstanceOf(\Dapr\Client\Handlers\VectorHandler::class, $client->vector);
     }
 
     public function testCreateBuildsEveryBuildingBlockOnOneHttpClient(): void

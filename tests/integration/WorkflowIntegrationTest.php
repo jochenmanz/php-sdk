@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\DaprHttpClient;
+use Dapr\Client\Handlers\WorkflowHandler;
+use Dapr\Workflow\WorkflowClient;
 use Dapr\Workflow\WorkflowState;
 use Dapr\Workflow\WorkflowStatus;
 use GuzzleHttp\Client;
@@ -61,7 +62,6 @@ class WorkflowIntegrationTest extends TestCase
             }
             proc_close($this->workerProcess);
         }
-
     }
 
     public function testWorkflowLifecycle(): void
@@ -98,6 +98,66 @@ class WorkflowIntegrationTest extends TestCase
             $this->waitForStatus($terminatedId, WorkflowStatus::TERMINATED);
         } finally {
             $this->workflowHandler->purgeWorkflow($terminatedId);
+        }
+    }
+
+    public function testManagementHistoryPaginationAndRerunUseTheLiveSidecar(): void
+    {
+        $management = WorkflowClient::fromEnvironment(30.0);
+        $prefix = 'management-' . bin2hex(random_bytes(8));
+        $source = $prefix . '-source';
+        $fork = $prefix . '-fork';
+        $instances = [];
+        try {
+            $this->workflowHandler->scheduleNewWorkflow('IntegrationManagement', 2, $source);
+            $instances[] = $source;
+            self::assertSame(4, $this->waitForStatus($source, WorkflowStatus::COMPLETED)->getOutput());
+            $history = $management->getWorkflowHistory($source);
+            self::assertSame($source, $history->instanceId);
+            $tasks = array_values(array_filter(
+                $history->events,
+                static fn($event): bool => $event->type === 'taskScheduled',
+            ));
+            self::assertCount(1, $tasks);
+            self::assertSame('IntegrationDouble', $tasks[0]->data['name']);
+            self::assertNotNull($tasks[0]->timestamp);
+
+            $rerun = $management->rerunWorkflow($source, $tasks[0]->eventId, $fork, 7, true);
+            $instances[] = $rerun->newInstanceId;
+            self::assertSame($fork, $rerun->newInstanceId);
+            self::assertSame(14, $this->waitForStatus($fork, WorkflowStatus::COMPLETED)->getOutput());
+            self::assertSame(4, $this->workflowHandler->getWorkflowState($source)->getOutput());
+
+            $ids = [];
+            $token = null;
+            $finished = false;
+            // A bounded scan catches repeated tokens without allowing a broken pagination response to hang CI.
+            for ($page = 0; $page < 10; $page++) {
+                $result = $management->listWorkflowInstances(1, $token, $prefix);
+                self::assertLessThanOrEqual(1, count($result->instanceIds));
+                foreach ($result->instanceIds as $id) {
+                    self::assertStringStartsWith($prefix, $id);
+                    self::assertNotContains($id, $ids);
+                    $ids[] = $id;
+                }
+                $token = $result->continuationToken;
+                if ($token === null) {
+                    $finished = true;
+                    break;
+                }
+            }
+            self::assertTrue($finished, 'The workflow listing did not finish within ten pages.');
+            self::assertEqualsCanonicalizing([$source, $fork], $ids);
+            self::assertNotEmpty($management->getWorkflowHistoryAsync($fork)->wait()->events);
+        } finally {
+            foreach (array_unique($instances) as $id) {
+                $state = $this->workflowHandler->getWorkflowState($id);
+                if (!$state->runtimeStatus->isTerminal()) {
+                    $this->workflowHandler->terminateWorkflow($id);
+                    $this->waitForStatus($id, WorkflowStatus::TERMINATED);
+                }
+                $this->workflowHandler->purgeWorkflow($id);
+            }
         }
     }
 

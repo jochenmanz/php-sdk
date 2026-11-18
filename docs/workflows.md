@@ -40,6 +40,57 @@ $client->workflow->raiseEvent($id, 'approved', ['by' => 'ada']);
 $client->workflow->suspendWorkflow($id);   // also resumeWorkflow, terminateWorkflow, purgeWorkflow
 ```
 
+### History, listing and rerun
+
+These operations use the optional gRPC workflow client. Install `ext-grpc`, `grpc/grpc` and `google/protobuf`;
+the existing HTTP lifecycle handler above remains available. The connection reads `DAPR_GRPC_ENDPOINT` or
+`DAPR_GRPC_PORT`, TLS and `DAPR_API_TOKEN` through the shared sidecar configuration.
+
+```php
+$management = \Dapr\Workflow\WorkflowClient::fromEnvironment(timeout: 30.0);
+$history = $management->getWorkflowHistory($id);
+foreach ($history->events as $event) {
+    echo $event->eventId, ' ', $event->type, PHP_EOL;
+    // $event->timestamp and $event->data contain the time and event-specific fields.
+}
+
+$page = $management->listWorkflowInstances(pageSize: 50, instanceIdPrefix: 'order-');
+foreach ($page->instanceIds as $instanceId) {
+    // Fetch each instance's state separately if needed.
+}
+if ($page->continuationToken !== null) {
+    $next = $management->listWorkflowInstances(
+        pageSize: 50,
+        continuationToken: $page->continuationToken,
+        instanceIdPrefix: 'order-',
+    );
+}
+```
+
+Listing returns IDs and an opaque continuation token; the Dapr 1.19 RPC supports a prefix filter, not status or date
+filters. History preserves event order and the sidecar's event IDs. Event-specific data follows protobuf JSON
+encoding, so embedded bytes are base64 strings and 64-bit integer fields can be strings.
+
+Rerun forks persisted history at an activity or child-workflow event ID. Use an actual `eventId` from the history,
+not the event's offset in the array. Supply a new instance ID to identify the fork; the result returns the identity
+the sidecar actually selected and whether the rerun is staged. Existing history is retained.
+
+```php
+$fork = $management->rerunWorkflow(
+    instanceId: $id,
+    eventId: $activityEventId,
+    newInstanceId: 'order-repaired-123',
+    input: ['amount' => 100],
+    overwriteInput: true,
+);
+echo $fork->newInstanceId;
+```
+
+Input replacement applies only with `overwriteInput: true`; `input: null` then explicitly replaces the selected
+operation's input with JSON null. Reruns are never automatically retried. Each operation has a typed `...Async`
+counterpart and uses the shared gRPC error contract. Read the timed external-event limitation below before rerunning
+such a workflow.
+
 ## Determinism rules
 
 The engine re-runs your workflow function from the start on every turn and resolves each yielded task from recorded

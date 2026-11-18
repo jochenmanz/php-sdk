@@ -768,6 +768,9 @@ class DaprAppHandlerTest extends DaprTests
             jobs: $this->createStub(\Dapr\Client\Handlers\JobsHandler::class),
             crypto: $this->createStub(\Dapr\Client\Handlers\CryptoHandler::class),
             conversation: $this->createStub(\Dapr\Client\Handlers\ConversationHandler::class),
+            binaryStore: $this->createStub(\Dapr\Client\Handlers\BinaryStoreHandler::class),
+            search: $this->createStub(\Dapr\Client\Handlers\SearchHandler::class),
+            vector: $this->createStub(\Dapr\Client\Handlers\VectorHandler::class),
         );
     }
 

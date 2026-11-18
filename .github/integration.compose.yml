@@ -3,6 +3,12 @@ services:
     image: redis:7-alpine
     ports:
       - "127.0.0.1:6379:6379"
+  meilisearch:
+    image: getmeili/meilisearch:v1.15.2
+    environment:
+      MEILI_NO_ANALYTICS: "true"
+    ports:
+      - "127.0.0.1:7700:7700"
   placement:
     image: daprio/dapr:${DAPR_VERSION:-1.19.0}
     command: ["./placement", "-port", "50006"]
@@ -32,5 +38,23 @@ services:
       - ${DAPR_TEST_COMPONENTS:?Run .github/scripts/integration.sh}:/components:ro
     depends_on:
       - redis
+      - meilisearch
       - placement
       - scheduler
+  daprd-auth:
+    image: daprio/daprd:${DAPR_VERSION:-1.19.0}
+    network_mode: host
+    environment:
+      DAPR_API_TOKEN: sdk-integration-token
+    command:
+      - ./daprd
+      - --app-id
+      - sdk-auth-check
+      - --dapr-http-port
+      - "3501"
+      - --dapr-grpc-port
+      - "50002"
+      - --dapr-internal-grpc-port
+      - "50003"
+      - --metrics-port
+      - "9093"

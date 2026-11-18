@@ -72,6 +72,9 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(JobsHandler::class);
     $services->set(LockHandler::class);
     $services->set(MetadataHandler::class);
+    $services->set(\Dapr\Client\Handlers\BinaryStoreHandler::class);
+    $services->set(\Dapr\Client\Handlers\SearchHandler::class);
+    $services->set(\Dapr\Client\Handlers\VectorHandler::class);
 
     // Facade
     $services->set(DaprClient::class);

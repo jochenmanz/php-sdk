@@ -1,0 +1,25 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Client\Vector;
+
+use Dapr\Client\Internal\AlphaResponse;
+
+final readonly class VectorQueryResult
+{
+    /** @param list<VectorMatch> $matches */
+    public function __construct(
+        public array $matches,
+        public string $metric,
+    ) {}
+
+    /** @param array<array-key, mixed> $value */
+    public static function fromArray(array $value): self
+    {
+        return new self(
+            array_map(VectorMatch::fromArray(...), AlphaResponse::objects($value, 'matches')),
+            AlphaResponse::string($value, 'metric'),
+        );
+    }
+}

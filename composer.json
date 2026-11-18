@@ -47,9 +47,9 @@
   },
   "suggest": {
     "ext-curl": "Lets Guzzle use its cURL handler instead of the slower stream wrapper",
-    "ext-grpc": "Required for the workflow runtime (Dapr\\Workflow\\Runtime)",
-    "grpc/grpc": "Required for the workflow runtime (Dapr\\Workflow\\Runtime)",
-    "google/protobuf": "Required for the workflow runtime (Dapr\\Workflow\\Runtime)",
+    "ext-grpc": "Required for DaprGrpcClient, WorkflowClient and the workflow runtime",
+    "grpc/grpc": "Required for DaprGrpcClient, WorkflowClient and the workflow runtime",
+    "google/protobuf": "Required for DaprGrpcClient, WorkflowClient and the workflow runtime",
     "php-di/php-di": "Required for Dapr\\Bridge\\PhpDi",
     "psr/container": "Required for Dapr\\Bridge\\Psr11 and Dapr\\Bridge\\PhpDi; any PSR-11 container already depends on it",
     "illuminate/support": "Required for Dapr\\Bridge\\Laravel",

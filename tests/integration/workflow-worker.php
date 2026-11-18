@@ -70,6 +70,14 @@ $runtime->registerActivity(
 );
 
 $runtime->registerWorkflow(
+    'IntegrationManagement',
+    static fn(WorkflowContext $context, mixed $input): \Generator => yield $context->callActivity(
+        'IntegrationDouble',
+        $input,
+    ),
+);
+
+$runtime->registerWorkflow(
     'IntegrationFanOut',
     static function (WorkflowContext $context, mixed $input): \Generator {
         $tasks = [];

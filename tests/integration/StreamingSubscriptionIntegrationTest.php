@@ -16,6 +16,50 @@ use PHPUnit\Framework\TestCase;
 
 final class StreamingSubscriptionIntegrationTest extends TestCase
 {
+    public function testSignalCancellationOfAnIdleStreamHasABoundedDeadline(): void
+    {
+        $script = <<<'PHP'
+            require $argv[1];
+            pcntl_async_signals(true);
+            $subscription = \Dapr\PubSub\StreamingSubscription::connect(
+                \Dapr\Client\Grpc\GrpcConnection::fromEnvironment(),
+                'pubsub',
+                'sdk-idle-cancel-' . getmypid(),
+                timeout: 2.0,
+            );
+            pcntl_signal(SIGTERM, static function () use ($subscription): void {
+                echo "SIGNAL\n";
+                $subscription->cancel();
+            });
+            echo "READY\n";
+            $delivered = $subscription->processNext(static fn(): \Dapr\AppCallback\DeliveryStatus => \Dapr\AppCallback\DeliveryStatus::SUCCESS);
+            echo $delivered ? "UNEXPECTED_DELIVERY\n" : "CANCELLED\n";
+            PHP;
+        $worker = proc_open(
+            [PHP_BINARY, '-r', $script, __DIR__ . '/../../vendor/autoload.php'],
+            [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
+            $pipes,
+        );
+        self::assertIsResource($worker);
+        try {
+            stream_set_timeout($pipes[1], 5);
+            self::assertSame("READY\n", fgets($pipes[1]), 'The subscriber must initialize before signalling it.');
+            // Give the subscriber time to enter the native read with no publisher on this unique topic.
+            usleep(100_000);
+            self::assertTrue(proc_terminate($worker, SIGTERM));
+            self::assertSame("SIGNAL\n", fgets($pipes[1]), 'The deadline must let PHP dispatch the pending signal.');
+            self::assertSame("CANCELLED\n", fgets($pipes[1]), 'Cancellation must return without dispatching a delivery.');
+        } finally {
+            if (proc_get_status($worker)['running']) {
+                proc_terminate($worker, SIGKILL);
+            }
+            foreach ($pipes as $pipe) {
+                fclose($pipe);
+            }
+            proc_close($worker);
+        }
+    }
+
     public function testRetryRedeliversAndDropCompletesBeforeCancellation(): void
     {
         $topic = 'php-stream-retry-' . bin2hex(random_bytes(8));

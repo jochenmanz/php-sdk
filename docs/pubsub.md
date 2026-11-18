@@ -52,6 +52,13 @@ Streams have no implicit overall deadline. The subscription owner must cancel on
 handler waits for its explicit result before closing. There is no automatic reconnect: a terminal error is surfaced
 to the caller, which can apply its own backoff and open a new subscription.
 
+PHP's native gRPC read blocks PHP signal dispatch while an idle stream waits for a message. Calling `cancel()` from
+a signal handler therefore cannot interrupt an unbounded idle read immediately. For a signal-managed worker, use
+`StreamingSubscription::connect(..., timeout: 5.0)` to bound this wait. The optional deadline covers the whole stream,
+not each read. On expiry, a pending cancellation can complete; otherwise the client reports gRPC deadline-exceeded
+(status 4). The worker must deliberately open a new subscription if it wants to keep consuming. A finite deadline
+does not replay a handler locally, but broker redelivery is still possible.
+
 ## Publishing
 
 ```php

@@ -234,6 +234,9 @@ class DaprServiceProvider extends ServiceProvider
         $this->app->singleton(JobsHandler::class);
         $this->app->singleton(LockHandler::class);
         $this->app->singleton(MetadataHandler::class);
+        $this->app->singleton(\Dapr\Client\Handlers\BinaryStoreHandler::class);
+        $this->app->singleton(\Dapr\Client\Handlers\SearchHandler::class);
+        $this->app->singleton(\Dapr\Client\Handlers\VectorHandler::class);
     }
 
     private function registerFacade(): void

@@ -8,7 +8,11 @@ $client->pubsub->publish(pubsubName: 'pubsub', topicName: 'orders', data: ['id' 
 ```
 
 The client groups its calls by building block: `state`, `actor`, `pubsub`, `secret`, `binding`, `invoke`, `sidecar`,
-`workflow`, `configuration`, `lock`, `metadata`, `jobs`, `crypto` and `conversation`.
+`workflow`, `configuration`, `lock`, `metadata`, `jobs`, `crypto`, `conversation`, `binaryStore`, `search` and `vector`.
+
+Use [DaprGrpcClient](grpc.md) for the native gRPC protocol, [WorkflowClient](workflows.md#history-listing-and-rerun)
+for workflow history/list/rerun, and [StreamingSubscription](pubsub.md#streaming-without-an-http-server) for a pub/sub
+worker without an HTTP server. These optional clients reuse the same endpoint/token configuration.
 
 `create()` finds the sidecar the way every Dapr SDK does: `DAPR_HTTP_ENDPOINT` when it is set (such as
 `https://dapr.example.com`), otherwise `http://localhost:$DAPR_HTTP_PORT` (default 3500). `Dapr\Client\SidecarConfig`
@@ -119,16 +123,20 @@ The building blocks have the same names and do the same things; calls are blocki
 | `client.jobs.schedule / get / delete` | `$client->jobs->schedule / get / delete` |
 | `client.health.isHealthy`, `client.sidecar.shutdown` | `$client->sidecar->isHealthy / shutdown` |
 | `client.conversation.converse` | `$client->conversation->converse` with `ConversationMessage::user(...)` |
+| Binary store operations | `$client->binaryStore->set / get / getStream / delete` ([guide](data-apis.md#binary-store)) |
+| Search operations | `$client->search->createIndex / getIndex / listIndexes / deleteIndex / indexDocuments / getDocuments / deleteDocuments / search` |
+| Vector operations | `$client->vector->createCollection / getCollection / listCollections / deleteCollection / upsertVectors / getVectors / deleteVectors / queryVectors / batchQueryVectors` |
+| Workflow history / listing / rerun | `Dapr\Workflow\WorkflowClient::getWorkflowHistory / listWorkflowInstances / rerunWorkflow` |
+| `client.pubsub.subscribeStream` | `Dapr\PubSub\StreamingSubscription` ([guide](pubsub.md#streaming-without-an-http-server)) |
 | `DaprWorkflowClient.scheduleNewWorkflow / getWorkflowState / waitForWorkflowStart / waitForWorkflowCompletion / raiseEvent / terminateWorkflow / suspendWorkflow / resumeWorkflow / purgeWorkflow` | the same names on `$client->workflow` |
 | `client.workflow.start / get / raise / terminate / pause / resume / purge` (the `DaprClient` surface) | `$client->workflow->scheduleNewWorkflow / getWorkflowState / raiseEvent / terminateWorkflow / suspendWorkflow / resumeWorkflow / purgeWorkflow` |
 | `new WorkflowRuntime().registerWorkflow(...).registerActivity(...).start()` | the same on `Dapr\Workflow\Runtime\WorkflowRuntime`; workflows are generators that `yield` tasks |
 | `new ActorProxyBuilder(ICounter, client).build(new ActorId(id))` | `new ActorProxy($client->actor)->get(ICounter::class, $id)` |
 | `new DaprServer()`, `server.pubsub.subscribe`, `server.binding.receive`, `server.invoker.listen`, `server.actor.registerActor` | `new DaprAppBuilder()->topic(...)->binding(...)->invocation(...)->actors([...])->build()`, served by your PHP host, Symfony or Laravel |
 
-Not available yet (see [What is supported](../readme.md#what-is-supported)): the gRPC client protocol, streaming pub/sub
-subscriptions without an app server (`client.pubsub.subscribeStream`, gRPC only; callback subscriptions such as
-`server.pubsub.subscribeWithOptions` map to `DaprAppBuilder::topic()`), and the alpha binary store, search and vector
-APIs.
+Callback subscriptions such as `server.pubsub.subscribeWithOptions` map to `DaprAppBuilder::topic()`. The Dapr 1.19
+streaming subscription RPC supports individual events, metadata and dead letters; use callback subscriptions when
+you need bulk delivery or routing rules. See the [support matrix](../readme.md#what-is-supported) for protocol notes.
 
 ## Testing code that uses the client
 

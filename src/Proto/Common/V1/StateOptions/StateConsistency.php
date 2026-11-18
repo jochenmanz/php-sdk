@@ -53,4 +53,3 @@ class StateConsistency
         return constant($const);
     }
 }
-

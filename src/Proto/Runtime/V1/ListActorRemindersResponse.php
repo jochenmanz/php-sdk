@@ -57,4 +57,3 @@ class ListActorRemindersResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

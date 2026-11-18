@@ -84,4 +84,3 @@ class ActiveActorsCount extends \Google\Protobuf\Internal\Message
     }
 
 }
-

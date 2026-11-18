@@ -299,4 +299,3 @@ class ConversationRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

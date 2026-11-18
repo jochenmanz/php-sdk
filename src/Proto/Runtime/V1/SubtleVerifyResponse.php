@@ -65,4 +65,3 @@ class SubtleVerifyResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

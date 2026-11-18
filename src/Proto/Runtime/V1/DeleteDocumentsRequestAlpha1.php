@@ -181,4 +181,3 @@ class DeleteDocumentsRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

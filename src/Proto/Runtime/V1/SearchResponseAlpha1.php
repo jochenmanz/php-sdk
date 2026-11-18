@@ -183,4 +183,3 @@ class SearchResponseAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

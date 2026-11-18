@@ -64,4 +64,3 @@ class GetDocumentsResponseAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

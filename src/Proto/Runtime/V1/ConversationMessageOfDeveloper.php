@@ -106,4 +106,3 @@ class ConversationMessageOfDeveloper extends \Google\Protobuf\Internal\Message
     }
 
 }
-

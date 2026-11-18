@@ -138,4 +138,3 @@ class AppConnectionHealthProperties extends \Google\Protobuf\Internal\Message
     }
 
 }
-

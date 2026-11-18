@@ -108,4 +108,3 @@ class ScheduleJobRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -194,4 +194,3 @@ class CreateCollectionRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

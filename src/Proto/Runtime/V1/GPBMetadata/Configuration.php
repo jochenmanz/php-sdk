@@ -23,4 +23,3 @@ class Configuration
         static::$is_initialized = true;
     }
 }
-

@@ -223,4 +223,3 @@ class SubscribeActorEventsRequestAlpha1 extends \Google\Protobuf\Internal\Messag
     }
 
 }
-

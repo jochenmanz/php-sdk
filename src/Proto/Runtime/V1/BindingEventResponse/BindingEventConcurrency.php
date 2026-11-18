@@ -8,7 +8,7 @@ namespace Dapr\Proto\Runtime\V1\BindingEventResponse;
 use UnexpectedValueException;
 
 /**
- * BindingEventConcurrency is the kind of concurrency 
+ * BindingEventConcurrency is the kind of concurrency
  *
  * Protobuf type <code>dapr.proto.runtime.v1.BindingEventResponse.BindingEventConcurrency</code>
  */
@@ -52,4 +52,3 @@ class BindingEventConcurrency
         return constant($const);
     }
 }
-

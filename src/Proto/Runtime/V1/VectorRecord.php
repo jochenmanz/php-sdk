@@ -182,4 +182,3 @@ class VectorRecord extends \Google\Protobuf\Internal\Message
     }
 
 }
-

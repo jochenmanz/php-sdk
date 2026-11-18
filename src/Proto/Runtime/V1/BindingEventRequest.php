@@ -134,4 +134,3 @@ class BindingEventRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

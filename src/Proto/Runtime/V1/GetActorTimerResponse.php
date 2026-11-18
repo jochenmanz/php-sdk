@@ -270,4 +270,3 @@ class GetActorTimerResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

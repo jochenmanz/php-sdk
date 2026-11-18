@@ -100,4 +100,3 @@ class InvokeBindingResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

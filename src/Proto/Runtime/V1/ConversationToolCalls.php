@@ -115,4 +115,3 @@ class ConversationToolCalls extends \Google\Protobuf\Internal\Message
     }
 
 }
-

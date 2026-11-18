@@ -32,4 +32,3 @@ class DeleteBinaryFileResponseAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

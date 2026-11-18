@@ -32,4 +32,3 @@ class JobEventResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

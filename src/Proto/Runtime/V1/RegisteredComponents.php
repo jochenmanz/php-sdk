@@ -138,4 +138,3 @@ class RegisteredComponents extends \Google\Protobuf\Internal\Message
     }
 
 }
-

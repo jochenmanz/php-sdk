@@ -133,4 +133,3 @@ class BulkSubscribeConfig extends \Google\Protobuf\Internal\Message
     }
 
 }
-

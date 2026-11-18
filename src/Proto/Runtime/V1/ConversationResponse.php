@@ -111,4 +111,3 @@ class ConversationResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -51,4 +51,3 @@ class SortOrder
         return constant($const);
     }
 }
-

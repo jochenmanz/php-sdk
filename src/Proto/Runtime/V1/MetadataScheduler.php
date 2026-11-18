@@ -67,4 +67,3 @@ class MetadataScheduler extends \Google\Protobuf\Internal\Message
     }
 
 }
-

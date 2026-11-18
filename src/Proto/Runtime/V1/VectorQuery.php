@@ -375,4 +375,3 @@ class VectorQuery extends \Google\Protobuf\Internal\Message
     }
 
 }
-

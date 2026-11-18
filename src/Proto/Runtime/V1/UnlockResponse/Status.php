@@ -56,4 +56,3 @@ class Status
         return constant($const);
     }
 }
-

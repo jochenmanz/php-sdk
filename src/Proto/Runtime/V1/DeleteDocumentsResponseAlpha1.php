@@ -64,4 +64,3 @@ class DeleteDocumentsResponseAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

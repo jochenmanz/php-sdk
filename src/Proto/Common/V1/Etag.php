@@ -66,4 +66,3 @@ class Etag extends \Google\Protobuf\Internal\Message
     }
 
 }
-

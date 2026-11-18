@@ -25,4 +25,3 @@ class Search
         static::$is_initialized = true;
     }
 }
-

@@ -152,4 +152,3 @@ class ResumeWorkflowRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

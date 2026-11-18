@@ -111,4 +111,3 @@ class DeleteCollectionRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

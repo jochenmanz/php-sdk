@@ -383,4 +383,3 @@ class SearchQuery extends \Google\Protobuf\Internal\Message
     }
 
 }
-

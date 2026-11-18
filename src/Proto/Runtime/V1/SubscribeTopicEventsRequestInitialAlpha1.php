@@ -191,4 +191,3 @@ class SubscribeTopicEventsRequestInitialAlpha1 extends \Google\Protobuf\Internal
     }
 
 }
-

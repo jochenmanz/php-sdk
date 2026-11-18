@@ -489,4 +489,3 @@ class GetMetadataResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

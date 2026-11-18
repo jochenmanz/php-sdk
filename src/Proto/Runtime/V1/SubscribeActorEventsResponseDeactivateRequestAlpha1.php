@@ -114,4 +114,3 @@ class SubscribeActorEventsResponseDeactivateRequestAlpha1 extends \Google\Protob
     }
 
 }
-

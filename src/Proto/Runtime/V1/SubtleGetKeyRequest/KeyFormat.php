@@ -50,4 +50,3 @@ class KeyFormat
         return constant($const);
     }
 }
-

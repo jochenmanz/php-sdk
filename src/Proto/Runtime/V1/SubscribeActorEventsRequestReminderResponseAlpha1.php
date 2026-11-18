@@ -87,4 +87,3 @@ class SubscribeActorEventsRequestReminderResponseAlpha1 extends \Google\Protobuf
     }
 
 }
-

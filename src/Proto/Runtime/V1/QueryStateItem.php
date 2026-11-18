@@ -170,4 +170,3 @@ class QueryStateItem extends \Google\Protobuf\Internal\Message
     }
 
 }
-

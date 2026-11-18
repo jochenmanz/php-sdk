@@ -152,4 +152,3 @@ class SetBinaryFileRequestInitialAlpha1 extends \Google\Protobuf\Internal\Messag
     }
 
 }
-

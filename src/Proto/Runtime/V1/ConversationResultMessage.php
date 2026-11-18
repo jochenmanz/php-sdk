@@ -101,4 +101,3 @@ class ConversationResultMessage extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -165,4 +165,3 @@ class ActorRuntime extends \Google\Protobuf\Internal\Message
     }
 
 }
-

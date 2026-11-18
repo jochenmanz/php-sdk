@@ -168,4 +168,3 @@ class GetBulkStateRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

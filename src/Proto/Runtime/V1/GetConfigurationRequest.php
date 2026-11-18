@@ -142,4 +142,3 @@ class GetConfigurationRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

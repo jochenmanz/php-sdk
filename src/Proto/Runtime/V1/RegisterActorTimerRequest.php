@@ -248,4 +248,3 @@ class RegisterActorTimerRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

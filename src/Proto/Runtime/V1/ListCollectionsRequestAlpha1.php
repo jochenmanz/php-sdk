@@ -84,4 +84,3 @@ class ListCollectionsRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -179,4 +179,3 @@ class SubscribeActorEventsResponseAlpha1 extends \Google\Protobuf\Internal\Messa
     }
 
 }
-

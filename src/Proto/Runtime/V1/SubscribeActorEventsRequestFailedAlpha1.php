@@ -115,4 +115,3 @@ class SubscribeActorEventsRequestFailedAlpha1 extends \Google\Protobuf\Internal\
     }
 
 }
-

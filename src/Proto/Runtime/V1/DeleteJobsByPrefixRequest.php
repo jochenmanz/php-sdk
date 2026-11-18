@@ -80,4 +80,3 @@ class DeleteJobsByPrefixRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

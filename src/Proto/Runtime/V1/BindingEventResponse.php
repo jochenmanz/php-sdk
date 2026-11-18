@@ -207,4 +207,3 @@ class BindingEventResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

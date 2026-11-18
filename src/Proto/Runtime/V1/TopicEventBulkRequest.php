@@ -47,7 +47,7 @@ class TopicEventBulkRequest extends \Google\Protobuf\Internal\Message
      */
     protected $pubsub_name = '';
     /**
-     * The type of event related to the originating occurrence. 
+     * The type of event related to the originating occurrence.
      *
      * Generated from protobuf field <code>string type = 6;</code>
      */
@@ -77,7 +77,7 @@ class TopicEventBulkRequest extends \Google\Protobuf\Internal\Message
      *     @type string $pubsub_name
      *           The name of the pubsub the publisher sent to.
      *     @type string $type
-     *           The type of event related to the originating occurrence. 
+     *           The type of event related to the originating occurrence.
      *     @type string $path
      *           The matching path from TopicSubscription/routes (if specified) for this event.
      *           This value is used by OnTopicEvent to "switch" inside the handler.
@@ -220,7 +220,7 @@ class TopicEventBulkRequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The type of event related to the originating occurrence. 
+     * The type of event related to the originating occurrence.
      *
      * Generated from protobuf field <code>string type = 6;</code>
      * @return string
@@ -231,7 +231,7 @@ class TopicEventBulkRequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The type of event related to the originating occurrence. 
+     * The type of event related to the originating occurrence.
      *
      * Generated from protobuf field <code>string type = 6;</code>
      * @param string $var
@@ -274,4 +274,3 @@ class TopicEventBulkRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

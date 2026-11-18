@@ -134,4 +134,3 @@ class ExecuteStateTransactionRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

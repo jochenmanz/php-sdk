@@ -109,4 +109,3 @@ class InvokeServiceRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

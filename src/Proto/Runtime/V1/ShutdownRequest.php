@@ -32,4 +32,3 @@ class ShutdownRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

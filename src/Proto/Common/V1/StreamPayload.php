@@ -113,4 +113,3 @@ class StreamPayload extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -70,4 +70,3 @@ class ConversationTools extends \Google\Protobuf\Internal\Message
     }
 
 }
-

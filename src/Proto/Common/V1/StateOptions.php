@@ -86,4 +86,3 @@ class StateOptions extends \Google\Protobuf\Internal\Message
     }
 
 }
-

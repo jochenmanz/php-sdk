@@ -23,4 +23,3 @@ class Binarystore
         static::$is_initialized = true;
     }
 }
-

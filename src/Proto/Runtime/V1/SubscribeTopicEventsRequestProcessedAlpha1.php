@@ -110,4 +110,3 @@ class SubscribeTopicEventsRequestProcessedAlpha1 extends \Google\Protobuf\Intern
     }
 
 }
-

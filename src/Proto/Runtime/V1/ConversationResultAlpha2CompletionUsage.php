@@ -221,4 +221,3 @@ class ConversationResultAlpha2CompletionUsage extends \Google\Protobuf\Internal\
     }
 
 }
-

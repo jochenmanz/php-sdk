@@ -84,4 +84,3 @@ class SortClause extends \Google\Protobuf\Internal\Message
     }
 
 }
-

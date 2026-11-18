@@ -113,4 +113,3 @@ class GetActorReminderRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

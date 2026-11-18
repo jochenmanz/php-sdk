@@ -65,4 +65,3 @@ class DistanceMetric
         return constant($const);
     }
 }
-

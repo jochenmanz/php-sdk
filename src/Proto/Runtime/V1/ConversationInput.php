@@ -154,4 +154,3 @@ class ConversationInput extends \Google\Protobuf\Internal\Message
     }
 
 }
-

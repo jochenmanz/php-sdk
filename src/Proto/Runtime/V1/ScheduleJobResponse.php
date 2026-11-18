@@ -32,4 +32,3 @@ class ScheduleJobResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

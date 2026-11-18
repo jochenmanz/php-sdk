@@ -164,4 +164,3 @@ class TransactionalActorStateOperation extends \Google\Protobuf\Internal\Message
     }
 
 }
-

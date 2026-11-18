@@ -43,8 +43,8 @@ class ConversationRequestAlpha2 extends \Google\Protobuf\Internal\Message
      */
     private $parameters;
     /**
-     * Set of 16 key-value pairs that can be attached to the conversation. 
-     * This can be useful for storing additional information about the object in a structured format, 
+     * Set of 16 key-value pairs that can be attached to the conversation.
+     * This can be useful for storing additional information about the object in a structured format,
      * and querying for objects via API or the dashboard.
      * Keys are strings with a maximum length of 64 characters.
      * Values are strings with a maximum length of 512 characters.
@@ -75,8 +75,8 @@ class ConversationRequestAlpha2 extends \Google\Protobuf\Internal\Message
      */
     private $tools;
     /**
-     * Controls which (if any) tool is called by the model. 
-     * `none` means the model will not call any tool and instead generates a message. 
+     * Controls which (if any) tool is called by the model.
+     * `none` means the model will not call any tool and instead generates a message.
      * `auto` means the model can pick between generating a message or calling one or more tools.
      * Alternatively, a specific tool name may be used here, and casing/syntax must match on tool name.
      * `none` is the default when no tools are present.
@@ -140,8 +140,8 @@ class ConversationRequestAlpha2 extends \Google\Protobuf\Internal\Message
      *     @type array|\Google\Protobuf\Internal\MapField $parameters
      *           Parameters for all custom fields.
      *     @type array|\Google\Protobuf\Internal\MapField $metadata
-     *           Set of 16 key-value pairs that can be attached to the conversation. 
-     *           This can be useful for storing additional information about the object in a structured format, 
+     *           Set of 16 key-value pairs that can be attached to the conversation.
+     *           This can be useful for storing additional information about the object in a structured format,
      *           and querying for objects via API or the dashboard.
      *           Keys are strings with a maximum length of 64 characters.
      *           Values are strings with a maximum length of 512 characters.
@@ -156,8 +156,8 @@ class ConversationRequestAlpha2 extends \Google\Protobuf\Internal\Message
      *           The tools available during the first round of the conversation
      *           may be different than tools specified later on.
      *     @type string $tool_choice
-     *           Controls which (if any) tool is called by the model. 
-     *           `none` means the model will not call any tool and instead generates a message. 
+     *           Controls which (if any) tool is called by the model.
+     *           `none` means the model will not call any tool and instead generates a message.
      *           `auto` means the model can pick between generating a message or calling one or more tools.
      *           Alternatively, a specific tool name may be used here, and casing/syntax must match on tool name.
      *           `none` is the default when no tools are present.
@@ -312,8 +312,8 @@ class ConversationRequestAlpha2 extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * Set of 16 key-value pairs that can be attached to the conversation. 
-     * This can be useful for storing additional information about the object in a structured format, 
+     * Set of 16 key-value pairs that can be attached to the conversation.
+     * This can be useful for storing additional information about the object in a structured format,
      * and querying for objects via API or the dashboard.
      * Keys are strings with a maximum length of 64 characters.
      * Values are strings with a maximum length of 512 characters.
@@ -328,8 +328,8 @@ class ConversationRequestAlpha2 extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * Set of 16 key-value pairs that can be attached to the conversation. 
-     * This can be useful for storing additional information about the object in a structured format, 
+     * Set of 16 key-value pairs that can be attached to the conversation.
+     * This can be useful for storing additional information about the object in a structured format,
      * and querying for objects via API or the dashboard.
      * Keys are strings with a maximum length of 64 characters.
      * Values are strings with a maximum length of 512 characters.
@@ -450,8 +450,8 @@ class ConversationRequestAlpha2 extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * Controls which (if any) tool is called by the model. 
-     * `none` means the model will not call any tool and instead generates a message. 
+     * Controls which (if any) tool is called by the model.
+     * `none` means the model will not call any tool and instead generates a message.
      * `auto` means the model can pick between generating a message or calling one or more tools.
      * Alternatively, a specific tool name may be used here, and casing/syntax must match on tool name.
      * `none` is the default when no tools are present.
@@ -479,8 +479,8 @@ class ConversationRequestAlpha2 extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * Controls which (if any) tool is called by the model. 
-     * `none` means the model will not call any tool and instead generates a message. 
+     * Controls which (if any) tool is called by the model.
+     * `none` means the model will not call any tool and instead generates a message.
      * `auto` means the model can pick between generating a message or calling one or more tools.
      * Alternatively, a specific tool name may be used here, and casing/syntax must match on tool name.
      * `none` is the default when no tools are present.
@@ -644,4 +644,3 @@ class ConversationRequestAlpha2 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

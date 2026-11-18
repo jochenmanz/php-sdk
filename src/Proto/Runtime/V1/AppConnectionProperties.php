@@ -174,4 +174,3 @@ class AppConnectionProperties extends \Google\Protobuf\Internal\Message
     }
 
 }
-

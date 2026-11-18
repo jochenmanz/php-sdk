@@ -100,4 +100,3 @@ class GetBulkSecretRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

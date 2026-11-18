@@ -100,4 +100,3 @@ class DeleteBulkStateRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

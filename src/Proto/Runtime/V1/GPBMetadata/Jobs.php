@@ -24,4 +24,3 @@ class Jobs
         static::$is_initialized = true;
     }
 }
-

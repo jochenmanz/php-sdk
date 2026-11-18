@@ -231,4 +231,3 @@ class ActorReminder extends \Google\Protobuf\Internal\Message
     }
 
 }
-

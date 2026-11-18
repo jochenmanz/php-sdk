@@ -25,4 +25,3 @@ class Actors
         static::$is_initialized = true;
     }
 }
-

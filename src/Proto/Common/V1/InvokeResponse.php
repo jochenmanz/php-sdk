@@ -112,4 +112,3 @@ class InvokeResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

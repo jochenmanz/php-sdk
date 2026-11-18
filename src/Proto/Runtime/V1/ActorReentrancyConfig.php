@@ -95,4 +95,3 @@ class ActorReentrancyConfig extends \Google\Protobuf\Internal\Message
     }
 
 }
-

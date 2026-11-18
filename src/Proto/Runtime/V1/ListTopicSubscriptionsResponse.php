@@ -66,4 +66,3 @@ class ListTopicSubscriptionsResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

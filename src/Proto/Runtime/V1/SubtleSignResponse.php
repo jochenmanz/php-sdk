@@ -66,4 +66,3 @@ class SubtleSignResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

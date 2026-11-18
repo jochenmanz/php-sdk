@@ -109,4 +109,3 @@ class TransactionalStateOperation extends \Google\Protobuf\Internal\Message
     }
 
 }
-

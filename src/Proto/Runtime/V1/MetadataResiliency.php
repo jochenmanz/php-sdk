@@ -61,4 +61,3 @@ class MetadataResiliency extends \Google\Protobuf\Internal\Message
     }
 
 }
-

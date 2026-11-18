@@ -32,7 +32,7 @@ class ConversationMessage extends \Google\Protobuf\Internal\Message
      *     @type \Dapr\Proto\Runtime\V1\ConversationMessageOfUser $of_user
      *     @type \Dapr\Proto\Runtime\V1\ConversationMessageOfAssistant $of_assistant
      *     @type \Dapr\Proto\Runtime\V1\ConversationMessageOfTool $of_tool
-     *           Note: there could be a ConversationMessageOfFunction type here too, 
+     *           Note: there could be a ConversationMessageOfFunction type here too,
      *           but that is deprecated in openai, so we will not support this.
      * }
      */
@@ -147,7 +147,7 @@ class ConversationMessage extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * Note: there could be a ConversationMessageOfFunction type here too, 
+     * Note: there could be a ConversationMessageOfFunction type here too,
      * but that is deprecated in openai, so we will not support this.
      *
      * Generated from protobuf field <code>.dapr.proto.runtime.v1.ConversationMessageOfTool of_tool = 5;</code>
@@ -164,7 +164,7 @@ class ConversationMessage extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * Note: there could be a ConversationMessageOfFunction type here too, 
+     * Note: there could be a ConversationMessageOfFunction type here too,
      * but that is deprecated in openai, so we will not support this.
      *
      * Generated from protobuf field <code>.dapr.proto.runtime.v1.ConversationMessageOfTool of_tool = 5;</code>
@@ -187,4 +187,3 @@ class ConversationMessage extends \Google\Protobuf\Internal\Message
     }
 
 }
-

@@ -134,4 +134,3 @@ class ConfigurationItem extends \Google\Protobuf\Internal\Message
     }
 
 }
-

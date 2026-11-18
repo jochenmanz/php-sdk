@@ -98,4 +98,3 @@ class TopicRoutes extends \Google\Protobuf\Internal\Message
     }
 
 }
-

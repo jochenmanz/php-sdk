@@ -104,4 +104,3 @@ class HTTPExtension extends \Google\Protobuf\Internal\Message
     }
 
 }
-

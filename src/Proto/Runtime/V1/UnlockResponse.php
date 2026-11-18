@@ -57,4 +57,3 @@ class UnlockResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

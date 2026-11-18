@@ -240,4 +240,3 @@ class SubtleEncryptRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

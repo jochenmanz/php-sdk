@@ -32,4 +32,3 @@ class ListJobsRequestAlpha1 extends \Google\Protobuf\Internal\Message
     }
 
 }
-

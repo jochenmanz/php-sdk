@@ -23,4 +23,3 @@ class Invoke
         static::$is_initialized = true;
     }
 }
-

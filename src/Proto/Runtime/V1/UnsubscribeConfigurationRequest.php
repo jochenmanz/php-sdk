@@ -100,4 +100,3 @@ class UnsubscribeConfigurationRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

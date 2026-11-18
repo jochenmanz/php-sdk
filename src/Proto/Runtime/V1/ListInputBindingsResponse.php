@@ -66,4 +66,3 @@ class ListInputBindingsResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

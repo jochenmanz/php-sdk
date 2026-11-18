@@ -41,6 +41,9 @@ with tempfile.TemporaryDirectory() as temp:
     shutil.rmtree(target, ignore_errors=True)
     shutil.move(str(ROOT / 'src/Dapr/Proto'), target)
     (ROOT / 'src/Dapr').rmdir()
+    # Normalize compiler-emitted comment whitespace and final blank lines reproducibly.
+    for generated in target.rglob('*.php'):
+        generated.write_text('\n'.join(line.rstrip() for line in generated.read_text().splitlines()).rstrip() + '\n')
     methods = re.findall(r'rpc\s+(\w+)\s*\(\s*(stream\s+)?([\w.]+)\s*\)\s*returns\s*\(\s*(stream\s+)?([\w.]+)', files['dapr/proto/runtime/v1/dapr.proto'])
     def typename(name):
         if name == 'google.protobuf.Empty':

@@ -57,4 +57,3 @@ class MetadataMCPServer extends \Google\Protobuf\Internal\Message
     }
 
 }
-

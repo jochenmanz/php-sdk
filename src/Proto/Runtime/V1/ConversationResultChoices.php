@@ -164,4 +164,3 @@ class ConversationResultChoices extends \Google\Protobuf\Internal\Message
     }
 
 }
-

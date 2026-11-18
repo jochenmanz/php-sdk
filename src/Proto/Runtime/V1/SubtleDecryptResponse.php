@@ -66,4 +66,3 @@ class SubtleDecryptResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

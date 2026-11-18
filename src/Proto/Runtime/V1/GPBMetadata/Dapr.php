@@ -40,4 +40,3 @@ class Dapr
         static::$is_initialized = true;
     }
 }
-

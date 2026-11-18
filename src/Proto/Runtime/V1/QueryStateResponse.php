@@ -134,4 +134,3 @@ class QueryStateResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

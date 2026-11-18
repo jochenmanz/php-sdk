@@ -234,4 +234,3 @@ class JobEventRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

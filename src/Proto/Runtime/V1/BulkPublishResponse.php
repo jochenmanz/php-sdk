@@ -66,4 +66,3 @@ class BulkPublishResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

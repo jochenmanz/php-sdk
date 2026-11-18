@@ -84,4 +84,3 @@ class SetMetadataRequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

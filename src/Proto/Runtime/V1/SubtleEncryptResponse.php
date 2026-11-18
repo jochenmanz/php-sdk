@@ -104,4 +104,3 @@ class SubtleEncryptResponse extends \Google\Protobuf\Internal\Message
     }
 
 }
-

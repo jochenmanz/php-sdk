@@ -258,4 +258,3 @@ class TopicSubscription extends \Google\Protobuf\Internal\Message
     }
 
 }
-

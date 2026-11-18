@@ -29,13 +29,13 @@ class TopicEventCERequest extends \Google\Protobuf\Internal\Message
      */
     protected $source = '';
     /**
-     * The type of event related to the originating occurrence. 
+     * The type of event related to the originating occurrence.
      *
      * Generated from protobuf field <code>string type = 3;</code>
      */
     protected $type = '';
     /**
-     * The version of the CloudEvents specification. 
+     * The version of the CloudEvents specification.
      *
      * Generated from protobuf field <code>string spec_version = 4;</code>
      */
@@ -70,9 +70,9 @@ class TopicEventCERequest extends \Google\Protobuf\Internal\Message
      *     @type string $source
      *           source identifies the context in which an event happened.
      *     @type string $type
-     *           The type of event related to the originating occurrence. 
+     *           The type of event related to the originating occurrence.
      *     @type string $spec_version
-     *           The version of the CloudEvents specification. 
+     *           The version of the CloudEvents specification.
      *     @type string $data_content_type
      *           The content type of data value.
      *     @type string $data
@@ -140,7 +140,7 @@ class TopicEventCERequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The type of event related to the originating occurrence. 
+     * The type of event related to the originating occurrence.
      *
      * Generated from protobuf field <code>string type = 3;</code>
      * @return string
@@ -151,7 +151,7 @@ class TopicEventCERequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The type of event related to the originating occurrence. 
+     * The type of event related to the originating occurrence.
      *
      * Generated from protobuf field <code>string type = 3;</code>
      * @param string $var
@@ -166,7 +166,7 @@ class TopicEventCERequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The version of the CloudEvents specification. 
+     * The version of the CloudEvents specification.
      *
      * Generated from protobuf field <code>string spec_version = 4;</code>
      * @return string
@@ -177,7 +177,7 @@ class TopicEventCERequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The version of the CloudEvents specification. 
+     * The version of the CloudEvents specification.
      *
      * Generated from protobuf field <code>string spec_version = 4;</code>
      * @param string $var
@@ -279,4 +279,3 @@ class TopicEventCERequest extends \Google\Protobuf\Internal\Message
     }
 
 }
-

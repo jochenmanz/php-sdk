@@ -57,4 +57,3 @@ class MetadataWorkflows extends \Google\Protobuf\Internal\Message
     }
 
 }
-

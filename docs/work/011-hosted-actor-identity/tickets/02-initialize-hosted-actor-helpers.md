@@ -63,3 +63,24 @@ itself or through its factory.
 
 Regressions: the Symfony and Laravel hosted tests, `ActorTraitTest`, and the `ActorProxy` cases in `ActorTest`,
 `LaravelProviderTest` and `SymfonyBundleTest` pass unchanged, within the focused run of 498 tests.
+
+## Round 2 repair (011-R6, 011-R7)
+
+Implemented on top of `321fd2a75ac8b4ee66674b209137701f603a6ec0`. `initHelpers()` now only binds the host handler when
+the trait's handler is unbound. `withHelperReference()` sets the trait's `reference` for `onActivation()` and for each
+turn, keyed per instance in a `WeakMap`. When a scope ends, it restores the innermost remaining scope on that instance,
+if one remains. A non-reused instance therefore keeps its inbound reference, as before.
+
+Red, observed with base `src/` and the new test:
+`testHelpersOfAnInstanceTheFactoryReusesAddressTheTurnTheyRunIn`. A `HostedReusingFactory` hands one instance to
+`AliasA` and `AliasB`, and `PUT AliasA/.../timers` runs a nested `PUT AliasB/.../timers` between its two timers. The
+last timer went to `/v1.0/actors/AliasB/{id}/timers/after` instead of `AliasA`. Green: the six timer requests address
+`AliasA` tick and before, `AliasB` tick, before and after, then `AliasA` after. Removing the restore of the enclosing
+scope failed this test.
+
+011-R7: the `ActorRuntime` constructor docblock and `docs/actors.md` now state that four-argument construction leaves
+only unbound helpers uninitialized. A handler the factory bound addresses the inbound reference.
+`testAFourArgumentRuntimeKeepsTheHandlerTheFactoryBoundAndAddressesTheRegisteredAliasAndId` covers that path. It
+passes at the base as well; it pins existing behavior.
+
+We kept the factory's behavior. A scope mechanism is proportionate here: two private methods and one `WeakMap`.

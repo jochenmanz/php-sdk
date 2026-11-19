@@ -60,8 +60,11 @@ changes. Assigning the key again replaces the delete. `AbstractActor` provides t
 `ActorTrait`. The runtime sets up these timer and reminder helpers before `onActivation()` runs. They address the
 actor by the type and ID the sidecar called, so a class registered under several types sets its timers and reminders
 on the right one. When your object factory already called `init()` with its own `ActorHandler`, the runtime keeps
-that handler and only sets the type and ID. An actor that declares its own `init()`, even one that keeps the trait's
-method under another name, sets up its helpers itself or through its factory: the runtime calls neither method.
+that handler and only sets the type and ID, also when it was built without an `ActorHandler` of its own. If the
+factory hands one instance to several activations, the helpers address the activation whose turn is running, and
+after a reentrant turn on another activation they address the enclosing one again. An actor that declares its own
+`init()`, even one that keeps the trait's method under another name, sets up its helpers itself or through its
+factory: the runtime calls neither method.
 
 ## Building actors without a container
 
@@ -84,7 +87,7 @@ $runtime = new \Dapr\Actors\ActorRuntime(
     new \Dapr\Actors\ActorStateManager($config, $factory, $logger),
     $factory,
     $logger,
-    $actorHandler, // serves the timer and reminder helpers; without it they are unavailable to hosted actors
+    $actorHandler, // serves the timer and reminder helpers the factory left unbound; without it they stay unbound
 );
 ```
 
@@ -111,7 +114,10 @@ side effect over the distributed actor's lifetime.
 `ActorRuntime::deactivateActor($actor)` deactivates an instance the runtime holds under the type and ID the sidecar
 activated it with, whatever `getType()` and `getId()` answer. For an instance the runtime does not hold, it runs
 `onDeactivation()` and clears the cache of the given type, or else the declared type, and the instance's ID, unless
-another instance is active under that type and ID. That activation and its cache are kept.
+another instance is active under that type and ID once `onDeactivation()` returned. That activation and its cache are
+kept. The deactivate callback also goes through `deactivateActor()`, so a host can override it in an `ActorRuntime`
+subclass; the base method then deactivates the type and ID the sidecar addressed, such as `007` for an actor whose
+`getId()` answers 7.
 
 ## Calling an Actor
 

@@ -117,7 +117,9 @@ activated it with, whatever `getType()` and `getId()` answer. For an instance th
 another instance is active under that type and ID once `onDeactivation()` returned. That activation and its cache are
 kept. The deactivate callback also goes through `deactivateActor()`, so a host can override it in an `ActorRuntime`
 subclass; the base method then deactivates the type and ID the sidecar addressed, such as `007` for an actor whose
-`getId()` answers 7.
+`getId()` answers 7. Called from a turn on the instance, including a turn the override starts, it deactivates the
+activation of that turn. When a turn begins on the activation while its `onDeactivation()` waits on a Fiber, the
+activation is dropped and its cache cleared once that turn committed.
 
 ## Calling an Actor
 

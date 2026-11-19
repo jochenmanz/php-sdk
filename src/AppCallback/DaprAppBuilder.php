@@ -327,6 +327,7 @@ class DaprAppBuilder
             new ActorStateManager($actorConfig, $objectFactory, $logger),
             $objectFactory,
             $logger,
+            $actorHandler,
         );
 
         return new DaprAppHandler(

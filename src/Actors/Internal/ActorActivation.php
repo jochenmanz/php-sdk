@@ -21,16 +21,19 @@ final class ActorActivation
 {
     public private(set) ActivationPhase $phase = ActivationPhase::Idle;
 
-    /** The actor's own reference, whose cache the deactivation clears. */
+    /** Set once a deactivation was requested: the reference whose cache is cleared when the activation is dropped. */
     public private(set) ?ActorReference $cacheOwner = null;
 
     private int $turns = 0;
 
     /**
+     * @param ActorReference $reference The type and id the sidecar activated the actor under. Its states and cache
+     *                                  belong to this identity, which can be an alias of the type the class declares.
      * @param array<string, ActorState> $states
      */
     public function __construct(
         public readonly Actor $actor,
+        public readonly ActorReference $reference,
         public readonly array $states,
     ) {}
 
@@ -55,14 +58,14 @@ final class ActorActivation
      *
      * @throws IllegalStateTransition Outside a turn, where the actor is deactivated at once instead
      */
-    public function requestDeactivation(ActorReference $cacheOwner): void
+    public function requestDeactivation(): void
     {
         if ($this->phase === ActivationPhase::Idle) {
             throw IllegalStateTransition::of($this, $this->phase, 'requestDeactivation');
         }
 
         $this->phase = ActivationPhase::DeactivationRequested;
-        $this->cacheOwner = $cacheOwner;
+        $this->cacheOwner = $this->reference;
     }
 
     /**

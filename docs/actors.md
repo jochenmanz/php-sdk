@@ -57,7 +57,9 @@ throws. A key the store does not hold reads as the property's declared default, 
 changes. Assigning the key again replaces the delete. `AbstractActor` provides the ID, timers and reminders
 (`createTimer()`, `createReminder()`, ...) and empty
 `onActivation()`, `onDeactivation()` and `remind()` hooks; a class can instead implement the `Actor` interface with
-`ActorTrait`.
+`ActorTrait`. The runtime sets up these timer and reminder helpers before `onActivation()` runs. They address the
+actor by the type and ID the sidecar called, so a class registered under several types sets its timers and reminders
+on the right one. An `init()` method that an actor declares itself is not called.
 
 ## Building actors without a container
 
@@ -80,6 +82,7 @@ $runtime = new \Dapr\Actors\ActorRuntime(
     new \Dapr\Actors\ActorStateManager($config, $factory, $logger),
     $factory,
     $logger,
+    $actorHandler, // serves the timer and reminder helpers; without it they are unavailable to hosted actors
 );
 ```
 

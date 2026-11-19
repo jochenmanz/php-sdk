@@ -6,6 +6,13 @@ namespace Dapr\Client;
 
 use Psr\Http\Message\StreamInterface;
 
+/**
+ * A Server-Sent Events stream of configuration changes, from the deprecated
+ * {@see \Dapr\Client\Handlers\ConfigurationHandler::subscribe()}. Dapr 1.19 does not stream over HTTP.
+ *
+ * @deprecated use {@see \Dapr\Client\Handlers\ConfigurationHandler::register()} with a mounted
+ *             {@see \Dapr\AppCallback\ConfigurationReceiver}; removed in the next major version
+ */
 // @mago-expect lint:cyclomatic-complexity — Server-Sent Events require branching by line and event type
 class SubscribeConfigurationStream
 {

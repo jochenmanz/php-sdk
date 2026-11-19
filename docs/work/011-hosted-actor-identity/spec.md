@@ -27,8 +27,9 @@ top of `2bba195` in `2e78910` (see the renewed review round 3 section). Fresh re
 the repairs of 011-R17 to 011-R22 do not hold on every schedule, accepted 011-R23, and added 011-R24 and 011-R25. They
 are repaired in `1f95af3` (see the fresh review round 1 section). Fresh review round 2 on `1f95af3` found that the
 repairs of 011-R18, 011-R19 and 011-R24 do not hold on every path, and added 011-R26 to 011-R28. They are repaired on
-top of `1f95af3` (see the fresh review round 2 section). Fresh review round 3 found no production blockers and
-requested three regression test improvements, recorded below. Each ticket's execution record holds its evidence.
+top of `1f95af3` (see the fresh review round 2 section). Both tickets are approved at
+`df8f03c91f5170331673f10f4097211ad2be31ed` after Sol's whole-spec review and its follow-up on the three regression
+tests. Each ticket's execution record holds its evidence.
 
 Verification of the first implementation: focused actor, cache, lifecycle, callback and bridge tests passed 247 tests
 with 742 assertions. Full PHPUnit passed 1,208 tests with 4,680 assertions; its 27 notices are the same as at the base.
@@ -654,6 +655,10 @@ The verdict was conditional approval with three should-fix findings, all confine
   logging returns fails that assertion.
 - R28 tests both resumption orders on an idle activation and a vacant key. When the waiting hook resumes before a
   replacement arrives, moving the cleanup claim after the clear produces two attempts and fails both new cases.
+
+Sol independently rechecked the test and work-document delta at `df8f03c91f5170331673f10f4097211ad2be31ed`,
+confirmed that all three conditions were satisfied, and approved both tickets. The production code is identical to
+the whole-spec review revision.
 
 The test changes passed 1,290 tests and 5,440 assertions with the same 27 PHPUnit notices. Pinned lint, analysis,
 formatting and the diff check passed. The three mutations ran with temporary source copies.

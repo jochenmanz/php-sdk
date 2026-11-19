@@ -166,3 +166,5 @@ The helper setup and the timer and reminder tests of this ticket are unchanged.
 The R24 test checks that the stale cache is already gone while the activation failure logger is suspended. It
 fails if logging holds the reservation and defers the clear. The native Dapr smoke run verified that timers use the
 registered alias. See the spec for the exact revision and workflow results.
+
+Sol approved the final test changes and closed R24 at `df8f03c91f5170331673f10f4097211ad2be31ed`.

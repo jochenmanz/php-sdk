@@ -12,8 +12,17 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
 - Optional native gRPC client (`DaprGrpcClient`) with typed runtime RPC requests/results, byte-preserving shortcuts,
   token authentication, deadlines and SDK status exceptions. Runtime protobuf generation is pinned and reproducible.
 - Workflow history, paginated instance-ID listing and rerun through the optional gRPC `WorkflowClient`.
+- The workflow worker sends `DAPR_API_TOKEN` on every sidecar call (`TaskHubGrpcWorker` takes it as `apiToken`). Its
+  call failures are `GrpcException`s with the sidecar's status and trailers, and a rejected token (UNAUTHENTICATED
+  or PERMISSION_DENIED) ends `WorkflowRuntime::start()` at once instead of reconnecting.
 - Streaming pub/sub subscriptions without an HTTP app server, with explicit success/retry/drop acknowledgements
   and cancellation. The Dapr 1.19 alpha stream supports individual events; callback subscriptions retain bulk/routing.
+- Configuration subscriptions that match Dapr 1.19 over HTTP: `configuration->register()` and `registerAsync()` return
+  a `ConfigurationSubscription` with the sidecar's ID, and `Dapr\AppCallback\ConfigurationReceiver`, a PSR-15 handler
+  for one store that you mount, passes each change as a typed `ConfigurationUpdate` (current items and deleted keys,
+  keys read from the payload). Registration and unsubscribe are never retried automatically. The SSE
+  `configuration->subscribe()`, `subscribeAsync()` and `SubscribeConfigurationStream` are deprecated; given Dapr's
+  finite registration, they unsubscribe it and throw `ConfigurationStreamUnsupported` instead of leaking it.
 - Binary store, search and vector HTTP handlers with typed results, stream/binary support, partial-write failures
   and independent vector batch-query errors. These operations use the Dapr 1.19 alpha APIs.
 - **Workflows.** An orchestration and activity runtime over gRPC (`Dapr\Workflow\Runtime\WorkflowRuntime`) with replay

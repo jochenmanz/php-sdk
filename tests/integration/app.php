@@ -17,6 +17,7 @@ use Dapr\AppCallback\TopicEvent;
 use Dapr\Client\AppId;
 use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\PubSubHandler;
@@ -219,6 +220,7 @@ $stateManager = new StateManager($stateHandler);
 $pubSubHandler = new PubSubHandler($transport);
 $invokeHandler = new InvokeHandler($transport);
 $jobsHandler = new JobsHandler($transport);
+$configurationHandler = new ConfigurationHandler($transport);
 
 $bulk = new BulkSubscribe(true, 10, 500);
 
@@ -540,6 +542,17 @@ $routes = [
 
         return report($tests);
     },
+    'GET /test/configuration' => static function () use ($configurationHandler): array {
+        // Dapr answers 204 without a body when none of the requested keys exist
+        $key = 'missing-' . uniqid('', true);
+        $sync = $configurationHandler->get('configstore', [$key]);
+        $async = $configurationHandler->getAsync('configstore', [$key])->wait();
+
+        return report([
+            assert_test('missing key', $sync === [], 'Expected no items, got ' . json_encode($sync)),
+            assert_test('missing key, async', $async === [], 'Expected no items, got ' . json_encode($async)),
+        ]);
+    },
     'GET /do_tests' => static function () use ($invokeHandler): array {
         $results = [];
         $testRoutes = [
@@ -555,6 +568,7 @@ $routes = [
             'test/invoke',
             'test/binding',
             'test/jobs',
+            'test/configuration',
         ];
 
         foreach ($testRoutes as $route) {

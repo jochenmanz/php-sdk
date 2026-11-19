@@ -1,5 +1,8 @@
 <?php
 
+use Dapr\Client\ConfigurationSubscription;
+use Dapr\Exceptions\ConfigurationStreamUnsupported;
+use Dapr\Exceptions\DaprException;
 use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
@@ -52,6 +55,302 @@ class ConfigurationHandlerTest extends DaprTests
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('GET', $request);
         $this->assertRequestUri('/v1.0/configuration/my-config', $request);
+    }
+
+    public function testAnEmptyReadIsAnEmptyMap(): void
+    {
+        // Dapr 1.19 answers 204 without a body when none of the requested keys exist
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        $this->assertSame([], $handler->get('my-config', ['missing']));
+        $this->assertSame([], $handler->getAsync('my-config', ['missing'])->wait());
+    }
+
+    /** @return iterable<string, array{string, class-string<\Throwable>}> */
+    public static function malformedReads(): iterable
+    {
+        yield 'empty body' => ['', \JsonException::class];
+        yield 'not JSON' => ['{', \JsonException::class];
+        yield 'a JSON scalar' => ['"text"', \TypeError::class];
+    }
+
+    /** @param class-string<\Throwable> $failure */
+    #[\PHPUnit\Framework\Attributes\DataProvider('malformedReads')]
+    public function testAMalformedSuccessfulReadStillFails(string $body, string $failure): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: $body)]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        $this->expectException($failure);
+        $handler->get('my-config', ['key1']);
+    }
+
+    public function testAFailedReadStillRaisesTheSidecarError(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(500, body: json_encode(['errorCode' => 'ERR_CONFIGURATION_GET', 'message' => 'boom'])),
+        ]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        try {
+            $handler->getAsync('my-config', ['key1'])->wait();
+            self::fail('expected the sidecar error');
+        } catch (\Dapr\Exceptions\DaprException $e) {
+            self::assertSame(500, $e->getStatusCode());
+            self::assertSame('ERR_CONFIGURATION_GET', $e->getDaprErrorCode());
+        }
+    }
+
+    public function testRegistrationReturnsTheSidecarsSubscription(): void
+    {
+        // Dapr 1.19 answers a registration with a finite JSON body that holds only the ID
+        $stack = $this->getHttpClientStack([
+            new Response(200, ['Content-Type' => 'application/json'], "{\"id\":\"sub-1\"}\n"),
+        ]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        $subscription = $handler->register('team/config', ['flag a', 'b'], ['zone' => 'west']);
+
+        self::assertEquals(new ConfigurationSubscription('team/config', 'sub-1'), $subscription);
+        $request = $stack->history[0]['request'];
+        $this->assertRequestMethod('GET', $request);
+        $this->assertRequestUri('/v1.0/configuration/team%2Fconfig/subscribe', $request);
+        $this->assertRequestQueryString('key=flag%20a&key=b&metadata.zone=west', $request);
+    }
+
+    public function testAsyncRegistrationResolvesToTheSubscription(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '{"id":"sub-2"}')]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        $subscription = $handler->registerAsync('config')->wait();
+
+        self::assertSame('sub-2', $subscription->id);
+        self::assertSame('config', $subscription->storeName);
+        self::assertSame('', $stack->history[0]['request']->getUri()->getQuery(), 'no keys subscribes to every key');
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function registrationsWithoutAnId(): iterable
+    {
+        yield 'no id' => ['{}'];
+        yield 'empty id' => ['{"id":""}'];
+        yield 'numeric id' => ['{"id":7}'];
+        yield 'a JSON list' => ['["sub-1"]'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('registrationsWithoutAnId')]
+    public function testARegistrationWithoutAnIdFails(string $body): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: $body)]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        try {
+            $handler->register('config', ['a']);
+            self::fail('expected the missing ID to fail');
+        } catch (DaprException $e) {
+            self::assertSame(200, $e->getStatusCode());
+            self::assertSame($body, $e->getResponseBody());
+            self::assertStringContainsString('subscription ID', $e->getMessage());
+        }
+    }
+
+    public function testAnUndecodableRegistrationFailsLikeAnyJsonResponse(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '{')]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        $this->expectException(\JsonException::class);
+        $handler->register('config');
+    }
+
+    public function testARejectedRegistrationRaisesTheSidecarError(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(500, body: json_encode(['errorCode' => 'ERR_APP_CHANNEL_NIL', 'message' => 'no app'])),
+        ]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        try {
+            $handler->register('config', ['a']);
+            self::fail('expected the sidecar error');
+        } catch (DaprException $e) {
+            self::assertSame('ERR_APP_CHANNEL_NIL', $e->getDaprErrorCode());
+            self::assertCount(1, $stack->history);
+        }
+    }
+
+    public function testASubscriptionNeedsAStoreAndAnId(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new ConfigurationSubscription('config', '');
+    }
+
+    public function testUnsubscribeSendsTheSubscriptionId(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '{"ok":true}')]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+        $subscription = new ConfigurationSubscription('team/config', 'sub 1');
+
+        self::assertTrue($handler->unsubscribe($subscription->storeName, $subscription->id));
+        $this->assertRequestMethod('GET', $stack->history[0]['request']);
+        $this->assertRequestUri('/v1.0/configuration/team%2Fconfig/sub%201/unsubscribe', $stack->history[0]['request']);
+    }
+
+    public function testTheLegacySubscribeUnsubscribesAFiniteJsonRegistrationAndNamesTheMigration(): void
+    {
+        $body = \GuzzleHttp\Psr7\Utils::streamFor("{\"id\":\"sub-1\"}\n");
+        $stack = $this->getHttpClientStack([
+            new Response(200, ['Content-Type' => 'application/json'], $body),
+            new Response(200, body: '{"ok":true}'),
+        ]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+        $events = 0;
+
+        try {
+            $handler->subscribe('config', static function () use (&$events): void {
+                $events++;
+            }, ['a']);
+            self::fail('expected the migration failure');
+        } catch (ConfigurationStreamUnsupported $e) {
+            self::assertSame('config', $e->storeName);
+            self::assertSame('sub-1', $e->subscriptionId);
+            self::assertTrue($e->cleanedUp);
+            self::assertNull($e->getPrevious());
+            self::assertStringContainsString('register()', $e->getMessage());
+            self::assertStringContainsString('ConfigurationReceiver', $e->getMessage());
+        }
+
+        self::assertSame(0, $events);
+        self::assertFalse($body->isReadable(), 'the registration response is released');
+        self::assertCount(2, $stack->history, 'one unsubscribe, no retry');
+        $this->assertRequestUri('/v1.0/configuration/config/sub-1/unsubscribe', $stack->history[1]['request']);
+    }
+
+    public function testAFailedLegacyCleanupKeepsTheIdAndTheCleanupFailure(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, ['Content-Type' => 'application/json; charset=utf-8'], '{"id":"sub-1"}'),
+            new Response(500, body: '{"message":"failed to unsubscribe"}'),
+        ]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        try {
+            $handler->subscribeAsync('config', static fn() => null)->wait();
+            self::fail('expected the migration failure');
+        } catch (ConfigurationStreamUnsupported $e) {
+            self::assertSame('sub-1', $e->subscriptionId);
+            self::assertFalse($e->cleanedUp);
+            self::assertInstanceOf(DaprException::class, $e->getPrevious());
+            self::assertSame(500, $e->getPrevious()->getStatusCode());
+            self::assertStringContainsString("unsubscribe('config', 'sub-1')", $e->getMessage());
+            self::assertStringContainsString('did not confirm', $e->getMessage());
+            self::assertStringContainsString('failed to unsubscribe', $e->getMessage());
+        }
+
+        self::assertCount(2, $stack->history, 'the cleanup is attempted once');
+    }
+
+    public function testAnUnconfirmedLegacyCleanupIsNotReportedAsCleanedUp(): void
+    {
+        // A 3xx is not an error for the transport, so unsubscribe() returns false instead of throwing
+        $stack = $this->getHttpClientStack([
+            new Response(200, ['Content-Type' => 'application/json'], '{"id":"sub-1"}'),
+            new Response(304),
+        ]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        try {
+            $handler->subscribe('config', static fn() => null);
+            self::fail('expected the migration failure');
+        } catch (ConfigurationStreamUnsupported $e) {
+            self::assertSame('sub-1', $e->subscriptionId);
+            self::assertFalse($e->cleanedUp);
+            self::assertNull($e->getPrevious());
+            self::assertSame(200, $e->getStatusCode());
+            self::assertSame('{"id":"sub-1"}', $e->getResponseBody());
+            self::assertStringContainsString("unsubscribe('config', 'sub-1')", $e->getMessage());
+            self::assertStringContainsString('did not confirm', $e->getMessage());
+        }
+
+        self::assertCount(2, $stack->history, 'the cleanup is attempted once');
+    }
+
+    /**
+     * @return iterable<string, array{list<Response>, bool, bool}> the cleanup answers, then whether cleanup is confirmed
+     *                                                             and whether its failure is the previous exception
+     */
+    public static function legacyCleanupOutcomes(): iterable
+    {
+        yield 'confirmed' => [[new Response(200, body: '{"ok":true}')], true, false];
+        yield 'not confirmed (false)' => [[new Response(304)], false, false];
+        yield 'failed' => [[new Response(500, body: '{"message":"failed to unsubscribe"}')], false, true];
+        yield 'no ID to clean up' => [[], false, false];
+    }
+
+    /**
+     * @param list<Response> $cleanup
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('legacyCleanupOutcomes')]
+    public function testALegacyFailureKeepsTheRegistrationsOwnStatus(
+        array $cleanup,
+        bool $cleanedUp,
+        bool $hasPrevious,
+    ): void {
+        // A 2xx other than 200 is a success for the transport, so it reaches the legacy cleanup like a 200 does
+        $body = $cleanup === [] ? '{"ok":1}' : '{"id":"sub-1"}';
+        $stack = $this->getHttpClientStack([
+            new Response(202, ['Content-Type' => 'application/json'], $body),
+            ...$cleanup,
+        ]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        try {
+            $handler->subscribe('config', static fn() => null);
+            self::fail('expected the migration failure');
+        } catch (ConfigurationStreamUnsupported $e) {
+            self::assertSame(202, $e->getStatusCode());
+            self::assertSame(202, $e->getCode());
+            self::assertSame($body, $e->getResponseBody());
+            self::assertSame($cleanedUp, $e->cleanedUp);
+            self::assertSame($hasPrevious, $e->getPrevious() !== null);
+        }
+    }
+
+    public function testALegacyRegistrationWithoutAnIdCannotBeCleanedUp(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, ['Content-Type' => 'application/json'], '{"ok":1}')]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+
+        try {
+            $handler->subscribe('config', static fn() => null);
+            self::fail('expected the migration failure');
+        } catch (ConfigurationStreamUnsupported $e) {
+            self::assertNull($e->subscriptionId);
+            self::assertFalse($e->cleanedUp);
+            self::assertStringContainsString('register()', $e->getMessage());
+        }
+
+        self::assertCount(1, $stack->history, 'no unsubscribe without an ID');
+    }
+
+    public function testAStreamWithoutAContentTypeIsStillReadAsServerSentEvents(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: "data: {\"id\":\"sub-1\",\"items\":{\"a\":{\"value\":\"1\",\"version\":\"1\"}}}\n\n"),
+        ]);
+        $handler = $this->getNewConfigurationHandler($stack->client);
+        $events = [];
+
+        $stream = $handler->subscribe('config', static function ($event) use (&$events): void {
+            $events[] = $event;
+        });
+
+        self::assertCount(1, $events);
+        self::assertSame('1', $events[0]->items['a']->value);
+        self::assertSame('sub-1', $stream->getSubscriptionId());
+        self::assertCount(1, $stack->history);
     }
 
     public function testSubscribeProcessesSseEvents(): void

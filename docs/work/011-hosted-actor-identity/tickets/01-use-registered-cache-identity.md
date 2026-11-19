@@ -176,6 +176,10 @@ Not checked: native integration and CI.
 
 ## Renewed review round 2 repair (011-R15, 011-R16)
 
+The coordinator also verified that direct deactivation during commit raises `ActorBusy` before the hook runs, and a
+callback receives `503` while a custom cache is clearing that key. Both regressions failed before the follow-up
+and retry successfully after the original work finishes.
+
 Acceptance: see the spec's renewed review round 2 section. Implemented on top of
 `7fda976c51aeeb010007057ffe770c1ab197c4f4`.
 

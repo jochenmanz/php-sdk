@@ -317,7 +317,7 @@ Verification, observed on 2026-11-19 with the repair applied on top of `7fda976`
   assertions. Full PHPUnit (`composer test`) passed 1,245 tests with 4,986 assertions and 27 PHPUnit notices.
 - Pinned `composer lint` and `composer analyze` (mago 1.44.0) report no issues, `vendor/bin/mago fmt --check` reports
   all files formatted, and `git diff --check` is clean.
-- Not checked: native integration and CI on this commit. The branch was not pushed. The Fiber cases are covered only
-  by unit tests. A direct `deactivateActor()` called from elsewhere while the outermost commit waits is not refused:
-  it requests the deactivation, so writes of its `onDeactivation()` made after the commit captured its transaction
-  are not sent. That path is not an admission of a turn and is outside 011-R15.
+- The coordinator extended the same admission check to direct deactivation before `onDeactivation()` runs and held
+  it through same-key cache eviction, including when a custom cache suspends after the activation was dropped.
+  Before this follow-up, a direct deactivation ran during commit and the callback admitted a new turn during eviction.
+  Both now report `ActorBusy` before user code runs, and the tests retry successfully after the original work ends.

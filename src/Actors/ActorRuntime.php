@@ -25,6 +25,9 @@ class ActorRuntime
     /** @var array<string, ActorActivation> An actor is active exactly while it is in this map */
     private array $activeActors = [];
 
+    /** @var array<string, true> Keys whose old cache is still being cleared. */
+    private array $clearingCaches = [];
+
     /**
      * The scope an instance's {@see ActorTrait} helpers take their reference from, for each instance whose helpers this
      * runtime set up. An object factory can hand one instance to several activations, so each activation and turn
@@ -78,10 +81,6 @@ class ActorRuntime
     {
         $activationKey = $this->inboundActivationKey($reference);
         $activation = $this->resolveActivation($activationKey, $reference);
-        // Refused rather than queued: a synchronous call cannot wait for the Fiber that commits, which its host runs.
-        if ($activation->ending) {
-            throw new ActorBusy($reference);
-        }
 
         $activation->enterTurn();
         $turn = $this->turns[$activation->actor] ?? new ReferenceScope();
@@ -103,6 +102,15 @@ class ActorRuntime
         return $result;
     }
 
+    private function assertAvailable(string $activationKey, ActorReference $reference): void
+    {
+        $activation = $this->activeActors[$activationKey] ?? null;
+        // A synchronous call cannot wait for the Fiber that its host runs.
+        if ($activation?->ending === true || array_key_exists($activationKey, $this->clearingCaches)) {
+            throw new ActorBusy($reference);
+        }
+    }
+
     /** A turn that returned ends. Only the outermost turn commits the states. */
     private function succeedTurn(string $activationKey, ActorActivation $activation): void
     {
@@ -119,7 +127,7 @@ class ActorRuntime
         }
     }
 
-    /** @throws NotFound When no valid actor is registered for the type, or building or activating the actor failed */
+    /** @throws NotFound|ActorBusy */
     private function resolveActivation(string $activationKey, ActorReference $reference): ActorActivation
     {
         try {
@@ -132,6 +140,7 @@ class ActorRuntime
                 throw new NotFound("Actor class '{$class}' is not a valid actor implementation");
             }
 
+            $this->assertAvailable($activationKey, $reference);
             $activation = $this->activeActors[$activationKey] ?? null;
             if ($activation !== null) {
                 return $activation;
@@ -141,7 +150,7 @@ class ActorRuntime
             $actor = $this->factory->make($class, [...$states, 'id' => $reference->getActorId()]);
             $this->initHelpers($actor, $reference);
             $this->withHelperReference($actor, $reference, static fn(Actor $actor) => $actor->onActivation());
-        } catch (NotFound $e) {
+        } catch (NotFound|ActorBusy $e) {
             throw $e;
         } catch (\Throwable $exception) {
             $this->logger->critical('Failed to resolve actor: {message}', ['message' => $exception->getMessage()]);
@@ -207,10 +216,15 @@ class ActorRuntime
             return;
         }
 
-        $this->stateManager->getCacheForActor($clearCacheOf, '')->clearActor(
-            $clearCacheOf->getActorType(),
-            $clearCacheOf->getActorId(),
-        );
+        $this->clearingCaches[$activationKey] = true;
+        try {
+            $this->stateManager->getCacheForActor($clearCacheOf, '')->clearActor(
+                $clearCacheOf->getActorType(),
+                $clearCacheOf->getActorId(),
+            );
+        } finally {
+            unset($this->clearingCaches[$activationKey]);
+        }
     }
 
     /**
@@ -328,6 +342,8 @@ class ActorRuntime
      * implementation deactivates the instance under the exact type and id the sidecar addressed, such as `007` for an
      * actor whose `getId()` answers 7, unless `$actorType` names another type. A turn on the instance that the
      * callback nests, say on `7`, deactivates its own activation from inside it.
+     *
+     * @throws ActorBusy While the outermost turn is ending or the actor's cache is being cleared, before the hook runs
      */
     public function deactivateActor(Actor $actor, ?string $actorType = null): void
     {
@@ -388,6 +404,7 @@ class ActorRuntime
     private function deactivateUnder(ActorReference $reference, Actor $actor): void
     {
         $activationKey = $this->activationKey($reference);
+        $this->assertAvailable($activationKey, $reference);
         $activation = $this->activeActors[$activationKey] ?? null;
         $onDeactivation = static fn(Actor $actor) => $actor->onDeactivation();
         if ($activation !== null && $activation->actor === $actor && $activation->phase !== ActivationPhase::Idle) {

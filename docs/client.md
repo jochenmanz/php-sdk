@@ -20,9 +20,9 @@ reads these variables, `DAPR_API_TOKEN` and the gRPC ones for the workflow runti
 
 | Setting | Default | Argument of `create()` |
 | --- | --- | --- |
-| Whole-call timeout | 60 s (configuration subscriptions are exempt) | `timeout: 10.0`, or `null` for none |
+| Whole-call timeout | 60 s (the deprecated configuration stream is exempt) | `timeout: 10.0`, or `null` for none |
 | Connect timeout | 5 s | `connectTimeout: 2.0` |
-| Retries | none | `retries: 3`: retries GET, PUT, DELETE and HEAD calls that got no response or a `503`, with exponential backoff. Never a POST, service invocation, actor call or output binding: their HTTP methods do not establish whether their effects are safe to repeat |
+| Retries | none | `retries: 3`: retries GET, PUT, DELETE and HEAD calls that got no response or a `503`, with exponential backoff. Never a POST, service invocation, actor call, output binding, configuration registration or configuration unsubscribe: their HTTP methods do not establish whether their effects are safe to repeat |
 | Logging | none | `logger: $psr3Logger`: one debug line per call with method, path (no query values), status and duration |
 | API token | `DAPR_API_TOKEN` | |
 
@@ -68,6 +68,7 @@ value that cannot be encoded or a JSON response that cannot be decoded (`\JsonEx
 | `DaprException` | The sidecar answered with an error status. `getStatusCode()` is the HTTP status, `getDaprErrorCode()` the sidecar's `errorCode`, such as `ERR_STATE_STORE_NOT_FOUND`, and `getResponseBody()` the raw error body with any building-block details. | Check configuration, retry or report. |
 | `SidecarUnavailable` (a `DaprException`) | No response arrived: the sidecar is not running, not reachable or timed out. | Retry later, or wait with `awaitSidecarStarted()`. |
 | `SaveStateFailure`, `DeleteStateFailure`, `StaleObjectEtags` (all `DaprException`) | A state write was rejected, for example by an ETag conflict. | Reload the state and try again. |
+| `ConfigurationStreamUnsupported` (a `DaprException`) | The deprecated `configuration->subscribe()` got Dapr 1.19's finite registration instead of a stream. `cleanedUp` says whether the sidecar confirmed that the SDK unsubscribed it; if not, `subscriptionId` (when known) is the ID to unsubscribe. | Move to `register()` and a mounted `ConfigurationReceiver`. |
 | `KeyNotFound` | A requested actor state key holds no value. | Treat as absent. |
 | `IllegalStateTransition` | Your code used an object out of order, such as committing a transaction twice. | Fix the calling code. |
 | `ObjectCreationFailed` | An actor, state or handler could not be built from its dependencies. | Register the missing service. |
@@ -91,8 +92,9 @@ Every call that is one request to the sidecar has an `...Async` twin that return
 what the blocking method returns, and rejects with the same exceptions. Three kinds of method are blocking only,
 because they are loops or streams and not one request: `workflow->waitForWorkflowStart()` and
 `waitForWorkflowCompletion()` (they poll), `crypto->encryptStream()` and `decryptStream()`, and
-`sidecar->awaitSidecarStarted()`. `configuration->subscribeAsync()` resolves when the stream opens, and you call
-`process()` on it to read events, whereas the blocking `subscribe()` reads them until the stream stops. The promises are typed (`PromiseInterface<StateQueryResponse>`), so
+`sidecar->awaitSidecarStarted()`. The deprecated `configuration->subscribeAsync()` resolves when its stream opens,
+and you call `process()` on it to read events, whereas the blocking `subscribe()` reads them until the stream stops;
+use `registerAsync()` instead. The promises are typed (`PromiseInterface<StateQueryResponse>`), so
 static analysis and IDEs see the result. Start several calls, then wait for all of them:
 
 ```php
@@ -117,7 +119,8 @@ The building blocks have the same names and do the same things; calls are blocki
 | `client.invoker.invoke(appId, method, verb, body)` | `$client->invoke->invoke($appId, $method, $body, $verb)` |
 | `client.binding.send` | `$client->binding->send` |
 | `client.secret.get / getBulk` | `$client->secret->get / getBulk` |
-| `client.configuration.get / subscribe` | `$client->configuration->get / subscribe` |
+| `client.configuration.get` | `$client->configuration->get` |
+| `client.configuration.subscribe / subscribeWithKeys / subscribeWithMetadata`, `stream.stop()` | `$client->configuration->register($store, $keys, $metadata)` returns a `ConfigurationSubscription`; `unsubscribe($store, $id)` ends it. Changes arrive at a mounted `Dapr\AppCallback\ConfigurationReceiver` ([guide](hosting.md#configuration-updates)), not a stream; `subscribe()` is deprecated |
 | `client.lock.lock / unlock` | `$client->lock->lock / unlock` |
 | `client.crypto.encrypt / decrypt` | `$client->crypto->encrypt / decrypt` |
 | `client.jobs.schedule / get / delete` | `$client->jobs->schedule / get / delete` |

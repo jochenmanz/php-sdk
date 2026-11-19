@@ -41,12 +41,11 @@ use Dapr\Client\JobFailurePolicy;
 // Output bindings
 $response = $client->binding->send(new BindingRequest('email', 'create', data: 'hello', metadata: ['to' => 'ada@example.com']));
 
-// Configuration: read, then stream changes until the callback stops (which also unsubscribes)
-$items = $client->configuration->get(storeName: 'config', keys: ['beta']);   // ['beta' => ConfigurationItem]
-$client->configuration->subscribe('config', static function ($event, $stream): void {
-    foreach ($event->items as $key => $item) { /* $item->value, $item->version */ }
-    $stream->stop();
-}, keys: ['beta']);
+// Configuration: read, then register for changes, which the sidecar POSTs to the app's mounted ConfigurationReceiver
+$items = $client->configuration->get(storeName: 'config', keys: ['beta']);   // ['beta' => ConfigurationItem]; [] when absent
+$subscription = $client->configuration->register(storeName: 'config', keys: ['beta']);   // needs an app channel
+// ... keep $subscription->id; when done:
+$client->configuration->unsubscribe($subscription->storeName, $subscription->id);
 
 // Distributed lock
 if ($client->lock->lock(storeName: 'lockstore', resourceId: 'report', lockOwner: 'worker-1', expiryInSeconds: 30)) {
@@ -72,6 +71,27 @@ $reply = $client->conversation->converse('openai', [
 ]);
 echo $reply->text();            // $reply->toolCalls(), $reply->choices, $reply->raw['usage']
 ```
+
+## Configuration
+
+`register()` and `registerAsync()` ask the sidecar to POST every change of the given keys (or of the whole store, with
+no keys) to the app, and return a `ConfigurationSubscription` with the store name and the sidecar's opaque `id`. The
+sidecar needs an app channel (`--app-port`); without one, registration fails with `ERR_APP_CHANNEL_NIL`. Mount a
+`Dapr\AppCallback\ConfigurationReceiver` to receive the changes ([hosting](hosting.md#configuration-updates)).
+
+The subscription lasts until `unsubscribe($storeName, $id)` ends it or the sidecar restarts, so keep the ID or
+unsubscribe in a `finally` block. One registration covers all its keys; a rejected one creates nothing. Neither call
+is retried by the client's `retries` option: a repeated registration could create a second subscription, and a repeated
+unsubscribe answers that the subscription does not exist. When either call fails without a response
+(`SidecarUnavailable`), treat the outcome as unknown.
+
+`subscribe()`, `subscribeAsync()` and `SubscribeConfigurationStream` are deprecated. They read a Server-Sent Events
+stream, which Dapr 1.19 does not send over HTTP: it answers with a finite JSON registration. They then unsubscribe that
+registration and throw `Dapr\Exceptions\ConfigurationStreamUnsupported`, which names the migration. `cleanedUp` is
+true only when the sidecar confirmed the unsubscribe. When it did not, `cleanedUp` is false and `subscriptionId` holds
+the ID to unsubscribe later. The previous exception is the failure when the unsubscribe threw, and absent when it got
+an answer that is not a success, such as a 3xx. `getStatusCode()` and `getResponseBody()` are those of the
+registration response in every case. A transport that really streams events keeps working until the next major version removes the stream.
 
 ## Accessing Secrets
 

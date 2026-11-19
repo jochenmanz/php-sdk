@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Grpc;
 
+use Dapr\Client\Grpc\Internal\CallMetadata;
 use Dapr\Client\Grpc\Internal\RpcResponse;
 use Dapr\Client\SidecarConfig;
 use Dapr\Exceptions\DaprException;
@@ -15,7 +16,6 @@ use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\RejectedPromise;
 
 /** One authenticated connection, finite deadlines, and no automatic retries. */
-// @mago-expect lint:cyclomatic-complexity — connection validation, authentication and deadline settings stay together
 final class GrpcConnection implements RpcInvoker
 {
     private readonly RuntimeStub $stub;
@@ -131,12 +131,7 @@ final class GrpcConnection implements RpcInvoker
      */
     private function metadata(array $metadata): array
     {
-        $metadata = array_change_key_case($metadata, CASE_LOWER);
-        if ($this->config->apiToken !== null) {
-            $metadata['dapr-api-token'] = [$this->config->apiToken];
-        }
-
-        return $metadata;
+        return CallMetadata::authenticated($metadata, $this->config->apiToken);
     }
 
     /** @return array{timeout: int} */

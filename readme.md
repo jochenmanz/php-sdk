@@ -45,7 +45,7 @@ installed on demand:
 | Pub/sub: publish, bulk publish, subscriptions (bulk, dead letter, routing rules) | Supported | Callback subscriptions |
 | Pub/sub streaming subscription without an app server | Supported | Optional gRPC alpha stream; individual deliveries |
 | Bindings, secrets, metadata, health, shutdown | Supported | |
-| Configuration: get, subscribe, unsubscribe | Supported | HTTP stream |
+| Configuration: get, subscribe, unsubscribe | Supported | HTTP registration with app callbacks (`ConfigurationReceiver`), which need an app channel; the SSE `subscribe()` is deprecated |
 | Distributed lock | Supported | Dapr alpha API (`/v1.0-alpha1/lock`) |
 | Cryptography: encrypt, decrypt, streams | Supported | Dapr alpha API (`/v1.0-alpha1/crypto`) |
 | Jobs (schedule, get, delete, callbacks) | Supported | |

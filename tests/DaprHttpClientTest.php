@@ -155,6 +155,103 @@ class DaprHttpClientTest extends TestCase
         yield 'binding operation' => ['PUT', '/v1.0/bindings/orders'];
         yield 'actor without arguments' => ['GET', '/v1.0/actors/Cart/one/method/charge'];
         yield 'actor with arguments' => ['PUT', '/v1.0/actors/Cart/one/method/charge'];
+        // A registration creates a sidecar subscription; a lost answer would leave one the caller cannot unsubscribe
+        yield 'configuration subscription' => ['GET', '/v1.0/configuration/config/subscribe'];
+        yield 'alpha configuration subscription' => ['GET', '/v1.0-alpha1/configuration/config/subscribe'];
+        // A repeated unsubscribe after a lost 200 gets "does not exist" and hides whether the first one worked
+        yield 'configuration unsubscribe' => ['GET', '/v1.0/configuration/config/sub-1/unsubscribe'];
+        yield 'alpha configuration unsubscribe' => ['GET', '/v1.0-alpha1/configuration/config/sub-1/unsubscribe'];
+    }
+
+    public function testAConfigurationRegistrationThroughRegisterIsSentOnce(): void
+    {
+        $client = DaprHttpClient::sidecar(retries: 2);
+        $mock = new MockHandler([new Response(503), new Response(200, body: '{"id":"sub-1"}')]);
+        /** @var HandlerStack $stack */
+        $stack = $client->getConfig('handler');
+        $stack->setHandler($mock);
+        $configuration = new \Dapr\Client\Handlers\ConfigurationHandler(
+            new \Dapr\Client\Transport\GuzzleTransport($client),
+        );
+
+        try {
+            $configuration->register('team/config', ['key1']);
+            self::fail('expected the 503');
+        } catch (\Dapr\Exceptions\DaprException $e) {
+            self::assertSame(503, $e->getStatusCode());
+            self::assertSame(1, $mock->count(), 'the second response was not requested');
+        }
+    }
+
+    public function testALostUnsubscribeAnswerIsReportedAndNotRetried(): void
+    {
+        $client = DaprHttpClient::sidecar(retries: 2);
+        $sent = new \GuzzleHttp\Psr7\Request('GET', 'http://localhost/v1.0/configuration/config/sub-1/unsubscribe');
+        $mock = new MockHandler([
+            new \GuzzleHttp\Exception\ConnectException('connection reset', $sent),
+            new Response(500, body: '{"message":"subscription with id sub-1 does not exist"}'),
+        ]);
+        /** @var HandlerStack $stack */
+        $stack = $client->getConfig('handler');
+        $stack->setHandler($mock);
+        $configuration = new \Dapr\Client\Handlers\ConfigurationHandler(
+            new \Dapr\Client\Transport\GuzzleTransport($client),
+        );
+
+        try {
+            $configuration->unsubscribeAsync('team/config', 'sub-1')->wait();
+            self::fail('expected the lost answer');
+        } catch (\Dapr\Exceptions\SidecarUnavailable $e) {
+            // The outcome is unknown: the original failure, not the "does not exist" of a repeat
+            self::assertStringContainsString('connection reset', $e->getMessage());
+            self::assertSame(1, $mock->count(), 'the second response was not requested');
+            self::assertSame(
+                '/v1.0/configuration/team%2Fconfig/sub-1/unsubscribe',
+                $mock->getLastRequest()?->getUri()->getPath(),
+            );
+        }
+    }
+
+    public function testAConfigurationSubscriptionIsSentOnceAndFailsWithTheSidecarsError(): void
+    {
+        $client = DaprHttpClient::sidecar(retries: 2);
+        $error = json_encode(['errorCode' => 'ERR_CONFIGURATION_SUBSCRIBE', 'message' => 'unavailable']);
+        $mock = new MockHandler([new Response(503, body: $error), new Response(200)]);
+        /** @var HandlerStack $stack */
+        $stack = $client->getConfig('handler');
+        $stack->setHandler($mock);
+        $configuration = new \Dapr\Client\Handlers\ConfigurationHandler(
+            new \Dapr\Client\Transport\GuzzleTransport($client),
+        );
+
+        try {
+            // The encoded slash keeps the store name one path segment
+            $configuration->subscribeAsync('team/config', static function (): void {}, ['key1'])->wait();
+            self::fail('expected the 503');
+        } catch (\Dapr\Exceptions\DaprException $e) {
+            self::assertSame(503, $e->getStatusCode());
+            self::assertSame('ERR_CONFIGURATION_SUBSCRIBE', $e->getDaprErrorCode());
+            self::assertSame(1, $mock->count(), 'the second response was not requested');
+            self::assertSame('/v1.0/configuration/team%2Fconfig/subscribe', $mock->getLastRequest()?->getUri()->getPath());
+        }
+    }
+
+    public function testAConfigurationReadIsStillRetried(): void
+    {
+        $client = DaprHttpClient::sidecar(retries: 2);
+        $mock = new MockHandler([
+            new Response(503),
+            new Response(200, body: json_encode(['key1' => ['value' => 'v', 'version' => '1']])),
+        ]);
+        /** @var HandlerStack $stack */
+        $stack = $client->getConfig('handler');
+        $stack->setHandler($mock);
+        $configuration = new \Dapr\Client\Handlers\ConfigurationHandler(
+            new \Dapr\Client\Transport\GuzzleTransport($client),
+        );
+
+        self::assertSame('v', $configuration->get('team/config', ['key1'])['key1']->value);
+        self::assertSame(0, $mock->count());
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('effectfulCalls')]

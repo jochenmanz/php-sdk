@@ -9,6 +9,7 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\HealthCheck;
+use Dapr\Actors\Internal\CallbackLoan;
 use Dapr\Actors\Reminder;
 use Dapr\Exceptions\Http\ActorBusy;
 use Dapr\Exceptions\Http\MalformedRequest;
@@ -151,12 +152,7 @@ final readonly class ActorCallbacks
     private function turn(array $parameters, callable $loan, ?string $method = null): ResponseInterface
     {
         $type = $parameters['actorType'];
-        $ran = false;
-        $run = static function (Actor $actor) use ($loan, &$ran): ResponseInterface {
-            $ran = true;
-
-            return $loan($actor);
-        };
+        $run = new CallbackLoan(new ActorReference($parameters['actorId'], $type), $loan(...));
 
         try {
             $class = $this->config->getActorClass($type);
@@ -170,13 +166,14 @@ final readonly class ActorCallbacks
             }
 
             // @mago-expect analysis:mixed-assignment — resolveActor returns whatever the loan returns; checked below
-            $response = $this->runtime->resolveActor(new ActorReference($parameters['actorId'], $type), $run);
+            $response = $this->runtime->resolveActor($run->reference, $run);
         } catch (NotFound $exception) {
             return $this->responses->error(404, 'ERR_ACTOR_NOT_FOUND', $exception->getMessage());
         } catch (ActorBusy $exception) {
-            // Only this call's own refusal, before the actor ran, is safe to repeat. A busy actor that the turn called
-            // fails it like any other exception: the turn may have changed something already.
-            if ($ran) {
+            // Only the runtime's refusal of this very call, before the actor ran, is safe to repeat. Any other busy
+            // actor, one that the turn, a hook or a runtime override called, fails the call like any other exception:
+            // something may have changed already.
+            if (!$run->wasRefusedWith($exception)) {
                 throw $exception;
             }
 

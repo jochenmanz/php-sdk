@@ -220,3 +220,25 @@ and `testADeactivationThatEndsWhileTheOutermostTurnCommitsHappensAfterTheCommit`
 transition (011-R23).
 
 Not checked: native integration and CI.
+
+## Fresh review round 1 repair (011-R17 to 011-R22, 011-R24, 011-R25)
+
+Acceptance, dispositions and the full evidence: see the spec's fresh review round 1 section. Implemented on top of
+`2e78910e4376d12a3030250ee10e14bb3a243baa`.
+
+`ActorRuntime` splits the former `heldKeys` into an activation reservation per key, which holds the instance once
+built, and an eviction claim per vacant key. A deactivation that runs its hook outside a turn registers a
+`PendingDeactivation` before the hook can wait. Every cache clearing of the key marks those records, so a finalizer
+that resumes after a sibling cleared the key leaves it alone (011-R17, 011-R22). One that resumes while the key is
+being activated defers its clearing to the reservation, which clears once if the activation fails (011-R24). The owner
+lookup includes reservations, and `onActivation()` runs in the instance's turn scope (011-R21). Several owners that
+the type does not narrow to one are refused with `IllegalStateTransition` instead of falling back to the declared type
+(011-R18). `ActorCallbacks` passes a `CallbackLoan` and answers `503` only for the base admission's own refusal of it
+(011-R19). `ActorActivation::leaveTurn()` checks before it decrements (011-R20). A failing configuration lookup is
+`NotFound` again (011-R25).
+
+Red with `2e78910` `src/`: 11 new `HostedActorIdentityTest` cases failed, one raised an error, and both
+`ActorActivationTest` cases failed. Green: all pass, and full PHPUnit passed 1,275 tests. Pinned lint, analyze and
+format are clean.
+
+Not checked: native integration and CI.

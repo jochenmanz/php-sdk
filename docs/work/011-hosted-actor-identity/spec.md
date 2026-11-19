@@ -23,8 +23,10 @@ repaired in `f4390e9`. Renewed review round 1 resolved R12 and found 011-R13 and
 (see the renewed review round 1 section). Renewed review round 2 resolved R1 to R14 and found 011-R15 and the
 optional 011-R16, repaired on top of `7fda976` (see the renewed review round 2 section). Renewed review round 3 on
 `2bba195` found 011-R17 to 011-R20. An author audit of the whole spec added 011-R21 to 011-R23. All are repaired on
-top of `2bba195` (see the renewed review round 3 section). Awaiting an independent review of that repair. Each
-ticket's execution record holds its evidence.
+top of `2bba195` in `2e78910` (see the renewed review round 3 section). Fresh review round 1 on `2e78910` found that
+the repairs of 011-R17 to 011-R22 do not hold on every schedule, accepted 011-R23, and added 011-R24 and 011-R25. They
+are repaired on top of `2e78910` (see the fresh review round 1 section). Awaiting fresh review round 2. Each ticket's
+execution record holds its evidence.
 
 Verification of the first implementation: focused actor, cache, lifecycle, callback and bridge tests passed 247 tests
 with 742 assertions. Full PHPUnit passed 1,208 tests with 4,680 assertions; its 27 notices are the same as at the base.
@@ -431,3 +433,117 @@ Observed on 2026-11-19 with the repair applied on top of `2bba195`:
   `@mago-expect lint:kan-defect`, as other lifecycle classes do.
 - Not checked: native integration and CI on this commit. No Docker was available, and the branch was not pushed.
   The Fiber schedules are covered only by unit tests.
+
+## Fresh review round 1 repair
+
+Recorded 2026-11-19. Base `2e78910e4376d12a3030250ee10e14bb3a243baa`, which passed both GitHub workflows and the native
+actor smoke test (coordinator). Fresh review round 1 accepted 011-R23 and found that 011-R17 to 011-R22 still fail on
+some schedules. It added 011-R24 (must fix) and 011-R25 (should fix). The repair replaces per-schedule patches with
+three ownership records in `ActorRuntime`, each guarded synchronously between its check and its change:
+
+- An activation reservation (`Internal\ActivationReservation`) per key while the actor is built and `onActivation()`
+  runs. It holds the instance once the factory produced it. It refuses turns and deactivations of the key. It replaces
+  the activation half of the former `heldKeys`.
+- An eviction claim (`evicting`) per vacant key while the cache of an instance the runtime does not hold, or no longer
+  holds, is cleared. It replaces the other half of `heldKeys`.
+- A pending-deactivation record (`Internal\PendingDeactivation`) per deactivation that runs `onDeactivation()` outside
+  a turn. It is registered before the hook can wait and removed when the deactivation ends. Every cache clearing of a
+  key (retirement, vacant-key clearing, or the clearing after a failed activation) marks the records of that key first.
+  Only running deactivations keep a record, so nothing accumulates per key.
+
+### Findings and dispositions
+
+- 011-R17 and 011-R22 (must fix). A deactivation whose hook returned after another deactivation had already cleared
+  the key and removed the activation found the key vacant and cleared it a second time. This happened with two direct
+  deactivations, or a direct one and the deactivate callback, of an owned activation, and with two deactivations of a
+  vacant key. While clearing, it also refused turns again. Repaired: the finalizer first checks its own record. When
+  any operation cleared the key's cache since the hook began, the finalizer leaves the key alone. A replacement that
+  is live by then is kept (011-R1), as before. The path where eviction fails after the commit is unchanged. Tests:
+  `testADeactivationWhoseHookReturnsAfterAnotherClearedTheActivationLeavesTheKeyAlone` covers direct and callback,
+  during and after clearing. `testADeactivationOfAnUnheldInstanceLeavesTheKeyAloneOnceAnotherClearedIt` covers during
+  and after clearing.
+- 011-R24 (must fix). A deactivation of an instance the runtime does not hold found the vacant key when it began and
+  waited in its hook. An activation of that key then began and waited. The deactivation saw the key held and returned,
+  and when the activation failed, the stale cache remained for the next activation. Repaired: a deactivation that ends
+  while the key is reserved for activation defers its clearing to that reservation. A successful activation keeps the
+  cache, as for any activation started during such a hook (011-R1), and logs the warning. A failed activation clears
+  the cache once, for every deferred deactivation, before it releases the key, and still throws its own `NotFound`
+  with the root error as `previous`. A clearing that fails there is logged, and the activation failure is reported.
+  Test: `testADeactivationThatEndsWhileTheKeyActivatesLeavesTheCacheToThatActivation` covers success and failure.
+- 011-R18 (must fix). One instance was held by `AliasA`, which was retiring, and by `AliasB`, which was idle. An
+  unnamed `deactivateActor($instance)` outside a turn found two owners and fell back to the declared type: it ran the
+  hook again and cleared `HostedDeclared`. Decision: an instance that several activations hold, including a retiring
+  activation or an activating one, is ambiguous. Unless a turn or the addressed callback scope applies, or
+  `$actorType` picks exactly one owner, `deactivateActor()` throws `IllegalStateTransition` before the hook runs. The
+  message names the owners. The declared-type fallback now applies only to an instance that no activation holds. The
+  exact addressed reference, the innermost turn and explicit type selection keep their precedence. A retry once the
+  retiring activation is gone finds a single owner. Test:
+  `testAnUnnamedDeactivationOfAnInstanceThatSeveralActivationsHoldIsRefused`.
+- 011-R19 (must fix). The callback's `$ran` marker treated any `ActorBusy` before its loan ran as its own refusal.
+  An example is a `resolveActor()` override that worked and then resolved a busy dependency. Repaired: the callback
+  passes an internal `CallbackLoan` as the callable. The base `resolveActor()` records on it the exact `ActorBusy`
+  with which its admission refused that loan. It does so only when the reference is the callback's own reference
+  object and the loan has not run. The callback answers `503` only for that exception object. Any other `ActorBusy`
+  is rethrown and answers `500`. Virtual dispatch and the public signatures are unchanged. A subclass that wraps the
+  loan in its own closure gets `500` for every busy refusal. That is the safe side. Tests:
+  `testABusyActorThatAResolveActorOverrideResolvesFailsTheCallback`, plus
+  `testTheCallbackThroughARuntimeSubclassAnswers503WhenItsOwnCallIsRefused` and the existing 503 and failure-mapping
+  tests as guards.
+- 011-R21 (must fix). Between the factory and the end of `onActivation()`, the instance had no turn and no owner.
+  `deactivateActor($this)` from the hook, or from another Fiber, fell back to the declared type and cleared it.
+  Repaired: the reservation holds the instance, so the owner lookup finds the key being activated in any Fiber. Also,
+  `onActivation()` runs as the innermost entry of the instance's turn scope. A reused instance therefore addresses the
+  key being activated, and not another activation that also holds it. The reserved key refuses the deactivation with
+  `ActorBusy`, so the activation fails with `404`. This works for actors with and without helper setup. The scope
+  unwinds and the reservation is released in `finally`. Tests:
+  `testADeactivationOfItselfThatOnActivationRequestsIsRefusedUnderItsKey` (callback with helpers, and a four-argument
+  runtime without helpers), `testADeactivationThatOnActivationRequestsOnAReusedInstanceAddressesTheKeyBeingActivated`,
+  and `testADeactivationOfAnInstanceWhileItIsActivatedIsRefused` (own instance: `ActorBusy` under `AliasA`; shared
+  instance: ambiguous).
+- 011-R20 (should fix). `ActorActivation::leaveTurn()` decremented before it checked, so a call with no running turn
+  drove the count negative. Repaired: the outcome is decided before the count changes, and a call with no running turn
+  throws `IllegalStateTransition`. Tests: `ActorActivationTest` (two cases).
+- 011-R25 (should fix). A host `ActorConfig` whose `getActorClass()` throws escaped `resolveActor()` raw. The base
+  mapped it to `NotFound`. Repaired: the registration lookup maps any failure other than `NotFound` to `NotFound`,
+  logged as before. It runs before admission, so a real `ActorBusy` stays separate. 011-R12 still validates before an
+  activation is reused. Test: `testAConfigurationLookupThatFailsIsNotFound`, before activation and on reuse.
+- 011-R23: accepted by the review, unchanged.
+
+### Remaining decided gaps
+
+These are unchanged from the renewed review round 3 list. They are outside this spec's scope: the nested `NotFound`
+mapping, a hook that runs once per overlapping deactivation, the call that fails when eviction after a commit fails,
+and a destroyed Fiber that never leaves its turn. Also:
+
+- The ambiguity rejection (011-R18) is a behavior change for a factory that reuses one instance across live
+  activations and an untyped `deactivateActor()` outside a turn. Before, such a call cleared the declared type. Now it
+  throws.
+- A `resolveActor()` override that admits the callback's own call only after its own work, and is then refused,
+  still answers `503`. The work of an override is its own responsibility. Only refusals it did not cause are
+  distinguished.
+
+### Verification
+
+Observed on 2026-11-19 with the repair applied on top of `2e78910`:
+
+- Red, with `2e78910` `src/` and the new tests: 11 `HostedActorIdentityTest` cases failed, and one raised an error.
+  The R17 cases (direct and callback, after clearing) and the R22 case (after clearing) did not end when their hook
+  returned: the first deactivation waited in a second clearing of the vacant key. In the R24 failure case the failed
+  activation cleared nothing, so no clearing refused the next turn. In the R18 case no exception was raised. In the R21
+  cases no refusal was raised: the callback case answered `200` instead of `404`, and the reused-instance case
+  activated instead of failing. The R19 override case answered `503` instead of `500`. The R25 case raised the raw
+  `RuntimeException`. Both `ActorActivationTest` cases failed, because `leaveTurn()` was accepted with no running turn.
+  The during-clearing variants, the R24 success case and the subclass `503` case passed at `2e78910` as guards.
+- Mutations, each restored and confirmed with `cmp`, failed the named tests. Ignoring the pending-deactivation record
+  failed the after-clearing cases and the existing unheld case. Not deferring to the reservation failed the R24
+  failure case. Running `onActivation()` outside the turn scope failed the reused-instance R21 case. Leaving
+  reservations out of the owner lookup failed both other-Fiber R21 cases. Removing the `leaveTurn()` guard failed both
+  `ActorActivationTest` cases.
+- Green: `HostedActorIdentityTest` passed 67 tests and `ActorActivationTest` passed 2. The focused filter
+  `/Actor|Callback|Cache|Laravel|Symfony|AppHandler|ObjectFactory|ReferenceScope/` passed 555 tests with 2,147
+  assertions. Full PHPUnit (`composer test`) passed 1,275 tests with 5,265 assertions and 27 PHPUnit notices, the
+  same notices as at the base.
+- Pinned `composer lint` and `composer analyze` (mago 1.44.0) report no issues. `vendor/bin/mago fmt --check` reports
+  all files formatted, and `git diff --check` is clean.
+- Not checked: native integration and CI on this commit. The branch was not pushed. The Fiber schedules are covered
+  only by unit tests.

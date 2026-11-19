@@ -145,3 +145,11 @@ activation. Green: refused, one activation, and the retry runs on it.
 other hook failure. `testABusyCallThatOnActivationMakesFailsTheActivation` answered `503` with `2bba195` `src/`.
 
 Not checked: native integration and CI.
+
+## Fresh review round 1 repair (011-R21)
+
+See the spec's fresh review round 1 section. `onActivation()` now runs as the innermost entry of the instance's turn
+scope, next to the helper scope that this ticket added. The activation reservation holds the instance from the moment
+the factory produced it. A `deactivateActor($this)` from the hook therefore addresses the key being activated, with or
+without helper setup, and is refused there. The helper reference during `onActivation()` is unchanged. The timer and
+reminder tests of this ticket pass unchanged.

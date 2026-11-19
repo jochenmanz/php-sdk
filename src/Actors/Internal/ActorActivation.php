@@ -64,20 +64,25 @@ final class ActorActivation
 
     /**
      * @return bool Whether this was the outermost turn
+     *
+     * @throws IllegalStateTransition When no turn runs. The count and the phase stay as they were.
      */
     public function leaveTurn(): bool
     {
-        if (--$this->turns !== 0) {
-            return false;
-        }
-
-        $this->phase = match ($this->phase) {
-            ActivationPhase::InTurn => ActivationPhase::Committing,
-            ActivationPhase::DeactivationRequested, ActivationPhase::Failed => ActivationPhase::Ending,
+        // Checked before the count changes, so a refused call leaves it as it was.
+        $outermost = $this->turns === 1;
+        $this->phase = match (true) {
+            $this->turns === 0 => throw IllegalStateTransition::of($this, $this->phase, 'leaveTurn'),
+            !$outermost => $this->phase,
+            $this->phase === ActivationPhase::InTurn => ActivationPhase::Committing,
+            $this->phase === ActivationPhase::DeactivationRequested,
+            $this->phase === ActivationPhase::Failed,
+                => ActivationPhase::Ending,
             default => throw IllegalStateTransition::of($this, $this->phase, 'leaveTurn'),
         };
+        --$this->turns;
 
-        return true;
+        return $outermost;
     }
 
     /**

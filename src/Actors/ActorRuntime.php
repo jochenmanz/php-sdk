@@ -72,7 +72,7 @@ class ActorRuntime
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
         $activationKey = $this->inboundActivationKey($reference);
-        $activation = $this->activeActors[$activationKey] ?? $this->activate($activationKey, $reference);
+        $activation = $this->resolveActivation($activationKey, $reference);
 
         $activation->enterTurn();
         $turn = $this->turns[$activation->actor] ?? new ReferenceScope();
@@ -111,7 +111,7 @@ class ActorRuntime
     }
 
     /** @throws NotFound When no valid actor is registered for the type, or building or activating the actor failed */
-    private function activate(string $activationKey, ActorReference $reference): ActorActivation
+    private function resolveActivation(string $activationKey, ActorReference $reference): ActorActivation
     {
         try {
             $class = $this->actorConfig->getActorClass($reference->getActorType());
@@ -121,6 +121,11 @@ class ActorRuntime
 
             if (!is_subclass_of($class, Actor::class) || !new ReflectionClass($class)->isInstantiable()) {
                 throw new NotFound("Actor class '{$class}' is not a valid actor implementation");
+            }
+
+            $activation = $this->activeActors[$activationKey] ?? null;
+            if ($activation !== null) {
+                return $activation;
             }
 
             $states = $this->stateManager->resolveStates($class, $reference);

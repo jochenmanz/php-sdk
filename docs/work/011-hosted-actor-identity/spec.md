@@ -231,3 +231,16 @@ Verification of the round 4 repair, observed on 2026-11-19 with the repair appli
 - Pinned `composer lint` and `composer analyze` (mago 1.44.0) report no issues, `vendor/bin/mago fmt --check`
   reports all files formatted, and `git diff --check` is clean.
 - Not checked: native integration and CI on this commit. The branch was not pushed.
+
+## Round 5 review and repair
+
+The independent review of `af7de16` verified 011-R1 through 011-R11 and found 011-R12. Reusing an activation
+bypassed registration validation. A host whose `ActorConfig` withdrew a registered alias could still invoke that
+actor and commit its writes. The runtime now validates the registration before reusing or creating the activation.
+The public callback regression returned 200 before the repair. It now returns `404 ERR_ACTOR_NOT_FOUND` and sends
+no further state request. The behavioral repair is pending independent sign-off after round 5.
+
+On `795153a`, the workflows passed after the PHP jobs were updated to regenerate the Composer classmap on cache
+hits. A disposable Dapr 1.19.0 fixture also verified timer delivery through both aliases, targeted cache eviction,
+and the malformed-ID 404. [All Tests](https://github.com/jochenmanz/dapr-php-sdk/actions/runs/44550862971) ·
+[Integration Tests](https://github.com/jochenmanz/dapr-php-sdk/actions/runs/44550862778)

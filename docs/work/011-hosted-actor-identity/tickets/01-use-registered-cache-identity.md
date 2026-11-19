@@ -144,3 +144,8 @@ turn's own `JsonException` passes through.
 activation's cache while the old deactivation runs, and asserts that it survives. The cache is written directly,
 because the reused instance writes into its first activation's state. Mutation, reverted with `cmp`: comparing only
 the instance after the hook failed on that cache assertion.
+
+Round 5 found 011-R12. `testAWithdrawnAliasCannotInvokeACachedActivation` first warms the activation through the
+public callback, then withdraws the alias. The callback returned 200 before the repair. After restoring
+registration validation before activation reuse, it returns `404 ERR_ACTOR_NOT_FOUND` without a second sidecar
+request. Independent sign-off on this repair is pending.

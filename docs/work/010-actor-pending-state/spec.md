@@ -19,3 +19,8 @@ Reviewed at `8334987a43758c7f51745c01a0aa87b63086eb4d`. All three findings were 
 early declaration validation for cold `isset()` (010-R1), verifies persisted cache contents across a rejected and
 retried delete (010-R2), and explains `isset()` with a non-null default in the actor guide (010-R3).
 The [ticket execution record](tickets/01-honor-pending-deletes.md#round-1-repair-verification) holds the new evidence.
+
+## Final review
+
+Sol approved spec 010 and its ticket in round 2 at `90c548b315f17eba716a3402bb2067de86cef599`.
+010-R1 through 010-R3 are resolved. Live sidecar integration and custom cache implementations remain unverified.

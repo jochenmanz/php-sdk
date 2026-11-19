@@ -22,6 +22,19 @@ new `WorkflowRuntime` to serve again.
 
 `examples/workflow-worker` is a complete worker with a Docker setup and a script that starts workflows.
 
+### Token-protected sidecars
+
+When the sidecar requires an API token (`DAPR_API_TOKEN` set on `daprd`), set the same `DAPR_API_TOKEN` for the
+worker process. The default runtime sends it as `dapr-api-token` on every worker call; without it nothing changes, so
+unprotected sidecars keep working. A worker you construct yourself and pass as `worker:` gets the token through its
+constructor: `new TaskHubGrpcWorker(..., apiToken: $token)`.
+
+A missing or wrong token ends `start()` at once with a `Dapr\Exceptions\GrpcException` that carries the sidecar's
+status (`grpcStatus`, `details` and trailer `metadata`). Dapr 1.19 answers both with 16 (UNAUTHENTICATED) and
+`Unauthorized`. The worker does not reconnect after UNAUTHENTICATED or PERMISSION_DENIED (7), because the same token
+would be rejected again. Other failures, such as a sidecar restart (14, UNAVAILABLE), still reconnect with backoff
+and end `start()` after five quick failures in a row.
+
 ## Managing workflows
 
 Any process can start and manage instances through the client, without gRPC:

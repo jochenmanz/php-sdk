@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Workflow\Runtime\ReconnectBackoff;
 use Dapr\Workflow\Runtime\Registry;
@@ -11,17 +12,19 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Plays the sidecar's streams from a script: each entry is how many milliseconds a stream stayed up before it dropped
- * with an error, or null for a stream that ends because the worker was asked to stop.
+ * with an error, the error a stream fails with at once, or null for a stream that ends because the worker was asked to
+ * stop.
  */
 final class ScriptedWorker extends TaskHubGrpcWorker
 {
     public int $connects = 0;
     public int $hellos = 0;
     public int $streams = 0;
+    public int $delays = 0;
     public bool $stopWhileConnecting = false;
     public ?\Closure $duringStream = null;
 
-    /** @var list<int|null> */
+    /** @var list<int|Throwable|null> */
     public array $script = [];
 
     private int $clockMs = 0;
@@ -47,6 +50,8 @@ final class ScriptedWorker extends TaskHubGrpcWorker
     #[\Override]
     protected function retryDelayMs(int $retryCount): int
     {
+        ++$this->delays;
+
         return 0;
     }
 
@@ -69,6 +74,9 @@ final class ScriptedWorker extends TaskHubGrpcWorker
             $this->stop();
 
             return;
+        }
+        if ($upMs instanceof Throwable) {
+            throw $upMs;
         }
 
         $this->clockMs += $upMs;
@@ -127,6 +135,69 @@ class WorkerLifecycleTest extends TestCase
 
         $this->expectException(RuntimeException::class);
         $worker->start(new Registry());
+    }
+
+    /** @return iterable<string, array{int}> */
+    public static function credentialRejections(): iterable
+    {
+        // Dapr 1.19 answers a missing or wrong API token with UNAUTHENTICATED; PERMISSION_DENIED is its authorization
+        // counterpart. Neither changes by reconnecting.
+        yield 'unauthenticated' => [16];
+        yield 'permission denied' => [7];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('credentialRejections')]
+    public function testCredentialRejectionEndsTheRunWithoutAReconnectDelay(int $code): void
+    {
+        $rejection = new GrpcException($code, 'Unauthorized');
+        $worker = new ScriptedWorker();
+        $worker->script = [$rejection, null];
+
+        try {
+            $worker->start(new Registry());
+            self::fail('A rejected credential must end the run');
+        } catch (GrpcException $failure) {
+            self::assertSame($rejection, $failure);
+        }
+
+        self::assertSame(1, $worker->streams);
+        self::assertSame(0, $worker->delays);
+    }
+
+    public function testCredentialRejectionAfterTransientFailuresStillEndsTheRunAtOnce(): void
+    {
+        $worker = new ScriptedWorker();
+        $worker->script = [new GrpcException(14, 'unavailable'), new GrpcException(16, 'Unauthorized'), null];
+
+        $this->expectExceptionObject(new GrpcException(16, 'Unauthorized'));
+        try {
+            $worker->start(new Registry());
+        } finally {
+            self::assertSame(2, $worker->streams);
+            self::assertSame(1, $worker->delays);
+        }
+    }
+
+    /** @return iterable<string, array{Throwable}> */
+    public static function transientDisconnects(): iterable
+    {
+        yield 'unavailable' => [new GrpcException(14, 'connection reset')];
+        yield 'deadline exceeded' => [new GrpcException(4, 'deadline exceeded')];
+        yield 'unknown' => [new GrpcException(2, 'Unknown gRPC failure')];
+        yield 'not a gRPC status' => [new RuntimeException('stream dropped')];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('transientDisconnects')]
+    public function testTransientDisconnectReconnectsAfterADelay(Throwable $disconnect): void
+    {
+        $worker = new ScriptedWorker();
+        $worker->script = [$disconnect, null];
+
+        $worker->start(new Registry());
+
+        self::assertSame(2, $worker->hellos);
+        self::assertSame(2, $worker->streams);
+        self::assertSame(1, $worker->delays);
     }
 
     public function testCleanStreamEndResetsTheStreak(): void

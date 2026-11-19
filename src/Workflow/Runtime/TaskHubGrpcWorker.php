@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+use Dapr\Client\Grpc\Internal\CallMetadata;
+use Dapr\Client\Grpc\Internal\RpcResponse;
+use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Workflow\Proto;
 use Dapr\Workflow\Runtime\Action\ContinueAsNew;
@@ -30,6 +33,8 @@ class TaskHubGrpcWorker
     private const int RETRY_BASE_DELAY_MS = 1000;
     private const int RETRY_MAX_DELAY_MS = 30_000;
     private const int MAX_CONSECUTIVE_FAILURES = 5;
+    private const int GRPC_PERMISSION_DENIED = 7;
+    private const int GRPC_UNAUTHENTICATED = 16;
 
     private WorkerPhase $phase = WorkerPhase::Idle;
 
@@ -37,11 +42,17 @@ class TaskHubGrpcWorker
     protected ?Proto\TaskHubSidecarServiceClient $client = null;
     protected LoggerInterface $logger;
 
+    /**
+     * @param ?string $apiToken Sent as `dapr-api-token` on every sidecar call when set. {@see WorkflowRuntime} passes
+     *                          `DAPR_API_TOKEN`; a worker you construct yourself sends only the token you give it.
+     */
     public function __construct(
         private readonly string $daprHost = 'localhost',
         private readonly string $daprPort = '50001',
         private readonly bool $useTls = false,
         ?LoggerInterface $logger = null,
+        #[\SensitiveParameter]
+        private readonly ?string $apiToken = null,
     ) {
         $this->logger = $logger ?? new NullLogger();
     }
@@ -52,7 +63,12 @@ class TaskHubGrpcWorker
      *
      * A stop requested before this call cancels it: nothing connects and the registry stays open.
      *
+     * A failed connection is retried with backoff, up to five quick failures in a row. A sidecar that rejects the
+     * worker's credentials (gRPC UNAUTHENTICATED or PERMISSION_DENIED) ends the run at once with that status.
+     *
      * @throws IllegalStateTransition When the worker is already serving
+     * @throws GrpcException When the sidecar rejects the worker's credentials
+     * @throws \Throwable The last connection failure once retries are exhausted
      */
     public function start(Registry $registry): void
     {
@@ -99,6 +115,14 @@ class TaskHubGrpcWorker
                 $this->getWorkItems($registry);
                 $backoff->succeeded();
             } catch (\Throwable $e) {
+                if (self::isCredentialRejection($e)) {
+                    $this->logger->error('The sidecar rejected the worker; check DAPR_API_TOKEN', [
+                        'error' => $e->getMessage(),
+                    ]);
+
+                    throw $e;
+                }
+
                 $failures = $backoff->failed($this->monotonicMs() - $connectedAt);
                 $this->logger->error('Worker error', [
                     'error' => $e->getMessage(),
@@ -247,11 +271,40 @@ class TaskHubGrpcWorker
         return $this->client ?? throw new \LogicException('The sidecar client is not initialized. Call start() first.');
     }
 
-    private function assertOk(\stdClass $status, string $call): void
+    /**
+     * The metadata of every sidecar call, built like the native client's.
+     *
+     * @return array<string, list<string>>
+     */
+    private function callMetadata(): array
     {
-        if (($status->code ?? \Grpc\STATUS_OK) !== \Grpc\STATUS_OK) {
-            throw new \RuntimeException("{$call} failed: [{$status->code}] {$status->details}");
+        // A subclass may set the protected logger and client itself and skip this constructor, leaving no token.
+        return CallMetadata::authenticated([], $this->apiToken ?? null);
+    }
+
+    /**
+     * @throws GrpcException When the call ended with any status but OK, or with a status that has no integer code
+     * @throws InvalidSidecarMessageException When the call returned no status record at all
+     */
+    private function assertOk(mixed $status, string $call): void
+    {
+        if (!$status instanceof \stdClass) {
+            throw new InvalidSidecarMessageException("{$call} returned no gRPC status.");
         }
+
+        RpcResponse::assertStatus($status);
+    }
+
+    /**
+     * A rejected credential stays rejected however often the worker reconnects.
+     */
+    private static function isCredentialRejection(\Throwable $error): bool
+    {
+        if (!$error instanceof GrpcException) {
+            return false;
+        }
+
+        return in_array($error->grpcStatus, [self::GRPC_UNAUTHENTICATED, self::GRPC_PERMISSION_DENIED], true);
     }
 
     protected function hello(): void
@@ -260,7 +313,7 @@ class TaskHubGrpcWorker
 
         [, $status] = $this
             ->client()
-            ->Hello(new \Google\Protobuf\GPBEmpty())
+            ->Hello(new \Google\Protobuf\GPBEmpty(), $this->callMetadata())
             ->wait();
         $this->assertOk($status, 'Hello');
 
@@ -274,7 +327,7 @@ class TaskHubGrpcWorker
         $request = new Proto\GetWorkItemsRequest();
         $request->setCapabilities([Proto\WorkerCapability::WORKER_CAPABILITY_HEALTH_PING]);
 
-        $stream = $this->client()->GetWorkItems($request);
+        $stream = $this->client()->GetWorkItems($request, $this->callMetadata());
 
         foreach ($this->workItems($stream) as $workItem) {
             if ($this->isStopRequested()) {
@@ -496,7 +549,7 @@ class TaskHubGrpcWorker
 
     protected function sendWorkflowResponse(Proto\WorkflowResponse $response): void
     {
-        [, $status] = $this->client()->CompleteWorkflowTask($response)->wait();
+        [, $status] = $this->client()->CompleteWorkflowTask($response, $this->callMetadata())->wait();
         $this->assertOk($status, 'CompleteWorkflowTask');
     }
 
@@ -516,7 +569,7 @@ class TaskHubGrpcWorker
 
     protected function sendActivityResponse(Proto\ActivityResponse $response): void
     {
-        [, $status] = $this->client()->CompleteActivityTask($response)->wait();
+        [, $status] = $this->client()->CompleteActivityTask($response, $this->callMetadata())->wait();
         $this->assertOk($status, 'CompleteActivityTask');
     }
 

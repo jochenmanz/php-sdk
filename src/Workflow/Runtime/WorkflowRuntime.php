@@ -43,11 +43,12 @@ class WorkflowRuntime
     /**
      * Omitted connection settings come from the environment, like every Dapr SDK: `DAPR_GRPC_ENDPOINT` (such as
      * `https://dapr.example.com:443`, where `https` turns on TLS), otherwise `localhost` on `DAPR_GRPC_PORT`
-     * (default 50001) without TLS.
+     * (default 50001) without TLS. The default worker sends `DAPR_API_TOKEN` on every call when it is set.
      *
      * @param ?TaskHubGrpcWorker $worker The worker that serves the sidecar. Pass one to customize how it connects
-     *                                   (a subclass); `$daprHost`, `$daprPort`, `$useTls` and `$logger` then
-     *                                   configure nothing, because they only build the default worker.
+     *                                   (a subclass); `$daprHost`, `$daprPort`, `$useTls`, `$logger` and
+     *                                   `DAPR_API_TOKEN` then configure nothing, because they only build the
+     *                                   default worker. Give your worker the token through its `apiToken`.
      */
     public function __construct(
         ?string $daprHost = null,
@@ -64,6 +65,7 @@ class WorkflowRuntime
                 daprPort: $daprPort ?? $sidecar->grpcPort,
                 useTls: $useTls ?? $sidecar->grpcTls,
                 logger: $logger ?? new NullLogger(),
+                apiToken: $sidecar->apiToken,
             );
         }
         $this->worker = $worker;
@@ -95,7 +97,8 @@ class WorkflowRuntime
      * Start the runtime and begin processing work items.
      *
      * This method blocks and processes workflow/activity requests from the
-     * Dapr sidecar via gRPC. It returns after `stop()`, or throws when the worker gives up reconnecting.
+     * Dapr sidecar via gRPC. It returns after `stop()`, or throws when the worker gives up reconnecting or the sidecar
+     * rejects its credentials (a `GrpcException` with the sidecar's status, without retrying).
      *
      * A runtime serves once. The registry stays closed to new registrations once the worker has started, so a
      * second `start()` throws instead of serving a catalogue that may have changed. Create a new runtime to serve

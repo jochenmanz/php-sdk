@@ -139,6 +139,15 @@ final class HostedNumericActor extends AbstractActor
         self::$activatedIds[] = $this->getActorReference()->getActorId();
     }
 
+    /** @var list<string> The id each deactivation addressed, as its helpers see it in `onDeactivation()` */
+    public static array $deactivatedIds = [];
+
+    #[\Override]
+    public function onDeactivation(): void
+    {
+        self::$deactivatedIds[] = $this->getActorReference()->getActorId();
+    }
+
     public function put(string $value): void
     {
         $this->state->value = $value;
@@ -412,6 +421,7 @@ final class HostedActorIdentityTest extends DaprTests
         HostedAliasActor::$activations = 0;
         HostedAliasActor::$deactivations = 0;
         HostedNumericActor::$activatedIds = [];
+        HostedNumericActor::$deactivatedIds = [];
         HostedOwnInitActor::$inits = 0;
         HostedOverriddenInitActor::$inits = 0;
         HostedAliasActor::$whileDeactivating = null;
@@ -764,6 +774,107 @@ final class HostedActorIdentityTest extends DaprTests
             HostedNumericActor::$activatedIds,
             'both ids were deactivated and start afresh',
         );
+    }
+
+    /**
+     * The factory hands one instance to `00{n}` and `{n}`. While the deactivate callback of `00{n}` runs, the host's
+     * `deactivateActor()` override makes a reentrant call that deactivates the instance from a turn on `{n}`. That call
+     * deactivates `{n}`, the activation of its own turn, and the callback still deactivates `00{n}` once it has.
+     */
+    public function testADeactivationInATurnThatTheDeactivateCallbackNestsDeactivatesTheActivationOfThatTurn(): void
+    {
+        $stack = $this->getHttpClientStack([]);
+        [$runtime, $handler] = $this->recordingHost($stack, ['Numbered' => HostedNumericActor::class], true);
+        $padded = new ActorReference($this->paddedId, 'Numbered');
+        $plain = new ActorReference($this->plainId, 'Numbered');
+        // The reused instance writes into the state of its first activation, so each id's cache is written here.
+        $this->writeCache($padded, 'padded');
+        $this->writeCache($plain, 'plain');
+        $this->instance($handler, $this->paddedId);
+        $this->instance($handler, $this->plainId);
+        self::assertSame([$this->paddedId, $this->plainId], HostedNumericActor::$activatedIds, 'both ids are active');
+        $afterNestedTurn = null;
+        $runtime->beforeDeactivating = function () use ($runtime, $plain, &$afterNestedTurn): void {
+            $runtime->beforeDeactivating = null;
+            $runtime->resolveActor($plain, static fn(Actor $actor) => $runtime->deactivateActor($actor));
+            $afterNestedTurn = [
+                'deactivated' => HostedNumericActor::$deactivatedIds,
+                'plain cache' => $this->cacheFiles('Numbered', $this->plainId),
+                'padded cache' => $this->cachedState('Numbered', $this->paddedId),
+            ];
+        };
+
+        $response = $this->call($handler, 'DELETE', "/actors/Numbered/{$this->paddedId}");
+
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame(
+            ['deactivated' => [$this->plainId], 'plain cache' => [], 'padded cache' => ['value' => 'padded']],
+            $afterNestedTurn,
+            'once the nested turn ended, its own id was deactivated and the addressed one not yet',
+        );
+        self::assertSame(
+            [[$this->plainId, null], [$this->plainId, 'Numbered']],
+            $runtime->deactivations,
+            'the override saw the nested call, then the callback',
+        );
+        self::assertSame([$this->plainId, $this->paddedId], HostedNumericActor::$deactivatedIds);
+        self::assertSame([], $this->cacheFiles('Numbered', $this->paddedId), 'the addressed id left no cache');
+        $this->instance($handler, $this->paddedId);
+        $this->instance($handler, $this->plainId);
+        self::assertSame(
+            [$this->paddedId, $this->plainId, $this->paddedId, $this->plainId],
+            HostedNumericActor::$activatedIds,
+            'both ids were deactivated and start afresh',
+        );
+    }
+
+    /**
+     * `deactivateActor()` finds `AliasA` idle, and its `onDeactivation()` waits on a Fiber. Meanwhile a turn on that
+     * activation begins in another Fiber, writes and waits. The deactivation neither drops the activation nor clears
+     * its cache under the running turn: both happen once that turn committed, and the hook does not run again.
+     */
+    public function testAnActivationThatATurnEntersWhileItsDeactivationWaitsIsDeactivatedAfterThatTurnCommits(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        $runtime = $this->runtime($stack);
+        $reference = new ActorReference($this->id, 'AliasA');
+        $actor = $this->put($runtime, $reference, 'a');
+        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
+        HostedAliasActor::$whileDeactivating = static function (): void {
+            HostedAliasActor::$whileDeactivating = null;
+            Fiber::suspend();
+        };
+        $deactivation = new Fiber(static fn() => $runtime->deactivateActor($actor));
+        $turn = new Fiber(static fn(): mixed => $runtime->resolveActor(
+            $reference,
+            static function (Actor $actor) use ($runtime): Actor {
+                $runtime->doMethod($actor, 'put', 'b');
+                Fiber::suspend();
+
+                return $actor;
+            },
+        ));
+
+        $deactivation->start();
+        $turn->start();
+        $deactivation->resume();
+
+        self::assertTrue($deactivation->isTerminated());
+        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'), 'the cache stays while the turn runs');
+        self::assertCount(1, $stack->history, 'the turn has not committed');
+
+        $turn->resume();
+
+        self::assertSame($actor, $turn->getReturn(), 'the turn ran on the activation being deactivated');
+        self::assertCount(2, $stack->history);
+        $this->assertRequestUri("/v1.0/actors/AliasA/{$this->id}/state", $stack->history[1]['request']);
+        $this->assertRequestBody(
+            '[{"operation":"upsert","request":{"key":"value","value":"b"}}]',
+            $stack->history[1]['request'],
+        );
+        self::assertSame([], $this->cacheFiles('AliasA'), 'the cache is cleared after the commit');
+        self::assertSame(1, HostedAliasActor::$deactivations, 'the hook ran once');
+        self::assertNotSame($actor, $runtime->resolveActor($reference, fn($actor) => $actor), 'activated afresh');
     }
 
     /**

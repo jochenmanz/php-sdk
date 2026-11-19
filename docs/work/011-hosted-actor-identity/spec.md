@@ -18,8 +18,10 @@ four are repaired in `321fd2a75ac8b4ee66674b209137701f603a6ec0`. Whole-spec revi
 `51e2251`, which changes no PHP). Whole-spec review round 3 accepted R2 to R4 and R7, and found that the round 2
 repairs of R1, R5 and R6 do not hold under Fiber-interleaved turns or a reused instance. It also added 011-R8. Those
 four are repaired in `bb2e8396b77bac3f7fd59018c5c0641f03bb8c3e`. Review round 4 accepted 011-R9 to 011-R11 and a
-stronger R1 regression. They are repaired on top of `bb2e839` (see the round 4 section). Awaiting review round 5. Each
-ticket's execution record holds its evidence.
+stronger R1 regression. They are repaired on top of `bb2e839` (see the round 4 section). Round 5 found 011-R12,
+repaired in `f4390e9`. Renewed review round 1 resolved R12 and found 011-R13 and 011-R14, repaired on top of `f0544e5`
+(see the renewed review round 1 section). Awaiting renewed review round 2. Each ticket's execution record holds its
+evidence.
 
 Verification of the first implementation: focused actor, cache, lifecycle, callback and bridge tests passed 247 tests
 with 742 assertions. Full PHPUnit passed 1,208 tests with 4,680 assertions; its 27 notices are the same as at the base.
@@ -244,3 +246,37 @@ On `795153a`, the workflows passed after the PHP jobs were updated to regenerate
 hits. A disposable Dapr 1.19.0 fixture also verified timer delivery through both aliases, targeted cache eviction,
 and the malformed-ID 404. [All Tests](https://github.com/jochenmanz/dapr-php-sdk/actions/runs/44550862971) ·
 [Integration Tests](https://github.com/jochenmanz/dapr-php-sdk/actions/runs/44550862778)
+
+## Renewed review round 1 repair
+
+Recorded 2026-11-19. Base `f0544e5f1bc54bb3f2a1f2d78fedc08ae66fe8b4`. Renewed review round 1 resolved 011-R12 and
+found 011-R13 and 011-R14, both must fix and both confirmed by the coordinator's source inspection.
+
+- 011-R13: `deactivateAddressed()` no longer keeps its own `addressed` scope. It enters the addressed reference as the
+  innermost entry of the per-instance, per-Fiber turn scope that 011-R10 added. The addressed reference therefore
+  belongs to the callback turn that invoked it. When a `deactivateActor()` override nests a turn on the same instance
+  under another id, such as `Numbered/7` inside `DELETE Numbered/007`, a direct `deactivateActor($actor)` in that turn
+  deactivates `7`. Once the nested turn ended, the override's call to the base implementation deactivates `007`
+  again. The rest is unchanged: the exact inbound id on a plain `DELETE`, the override contract, `$actorType` naming
+  another type (owner lookup), overlapping Fibers (the scope is per Fiber), and the unwind on return or throw.
+- 011-R14: when `deactivateActor()` found the activation idle, `onDeactivation()` can wait on a Fiber while another
+  Fiber begins a turn on that same activation. The cleanup after the hook rechecks the live activation. When it is
+  still the activation found before the hook, on this instance, and no longer idle, the cleanup calls
+  `requestDeactivation()` on it instead of dropping it. The activation is then dropped and its cache cleared after the
+  outermost commit of that turn, through the existing turn path. The hook does not run again. A fresh activation that
+  the hook started (011-R1) is still kept, and a vacant or still-idle key is still forgotten at once.
+
+Verification, observed on 2026-11-19 with the repair applied on top of `f0544e5`:
+
+- Red, with base `src/` and the new tests:
+  `testADeactivationInATurnThatTheDeactivateCallbackNestsDeactivatesTheActivationOfThatTurn` recorded, after the
+  nested turn, a deactivation of `00{n}` instead of `{n}`, and the `{n}` cache file stayed.
+  `testAnActivationThatATurnEntersWhileItsDeactivationWaitsIsDeactivatedAfterThatTurnCommits` found no `AliasA` cache
+  file while the turn was still running: the cleanup had cleared it before the commit.
+- Green: `HostedActorIdentityTest` passed 35 tests with 272 assertions. `ReferenceScopeTest` and `ActorLifecycleTest`
+  passed 16 tests with 37 assertions. Full PHPUnit (`composer test`) passed 1,241 tests with 4,940 assertions and 27
+  PHPUnit notices.
+- Pinned `composer lint` and `composer analyze` (mago 1.44.0) report no issues, `vendor/bin/mago fmt --check` reports
+  all files formatted, and `git diff --check` is clean.
+- Not checked: native integration and CI on this commit. The branch was not pushed. The Fiber cases are covered only
+  by unit tests.

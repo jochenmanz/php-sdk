@@ -149,3 +149,27 @@ Round 5 found 011-R12. `testAWithdrawnAliasCannotInvokeACachedActivation` first 
 public callback, then withdraws the alias. The callback returned 200 before the repair. After restoring
 registration validation before activation reuse, it returns `404 ERR_ACTOR_NOT_FOUND` without a second sidecar
 request. Independent sign-off on this repair is pending.
+
+## Renewed review round 1 repair (011-R13, 011-R14)
+
+Acceptance: see the spec's renewed review round 1 section. Implemented on top of
+`f0544e5f1bc54bb3f2a1f2d78fedc08ae66fe8b4`.
+
+011-R13: `deactivateAddressed()` enters the addressed reference in the turn scope, and the separate `addressed`
+`WeakMap` is removed. `testADeactivationInATurnThatTheDeactivateCallbackNestsDeactivatesTheActivationOfThatTurn` runs
+`DELETE /actors/Numbered/00{n}` through `DaprAppHandler` with a `HostedRecordingRuntime` and a factory that reuses one
+instance for `00{n}` and `{n}`. The override's first call resolves a turn on `{n}` and calls `deactivateActor($actor)`
+in it. The test records, after that nested turn, which id `onDeactivation()` addressed and the cache files of both
+ids. Red, with base `src/`: the nested call deactivated `00{n}`, and the `{n}` cache stayed. Green: the nested call
+deactivated `{n}`, whose cache is gone, while `00{n}` keeps its cache until the callback. The callback then
+deactivates `00{n}`, both ids activate afresh, and the override saw `[{n}, null]`, then `[{n}, 'Numbered']`.
+
+011-R14: `forgetUnlessAnotherIsActive()` requests the deactivation of the same live activation when a turn runs on it,
+and no longer drops it. `testAnActivationThatATurnEntersWhileItsDeactivationWaitsIsDeactivatedAfterThatTurnCommits`
+uses `AliasA` with the `FileCache`. A direct `deactivateActor($actor)` finds the activation idle, and its hook
+suspends its Fiber. A turn in a second Fiber writes `b` and suspends. Red, with base `src/`: when the hook resumed, the
+`AliasA` cache was already gone while the turn had not committed. Green: the cache still holds `a` at that point, and
+only one commit was sent. After the turn resumes, its commit sends the write `b`, the cache is gone, the hook ran
+once, and `AliasA` activates afresh.
+
+Not checked: native integration and CI.

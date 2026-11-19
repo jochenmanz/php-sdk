@@ -25,13 +25,6 @@ class ActorRuntime
     private array $activeActors = [];
 
     /**
-     * The reference the deactivate callback addressed, per instance, while {@see deactivateActor()} runs for it.
-     *
-     * @var WeakMap<Actor, ReferenceScope>
-     */
-    private WeakMap $addressed;
-
-    /**
      * The scope an instance's {@see ActorTrait} helpers take their reference from, for each instance whose helpers this
      * runtime set up. An object factory can hand one instance to several activations, so each activation and turn
      * running on it sets the reference for its own Fiber.
@@ -42,8 +35,11 @@ class ActorRuntime
 
     /**
      * The reference of the turn running on an instance, per instance and per Fiber, so that {@see deactivateActor()}
-     * on an instance one factory handed to several activations deactivates the one whose turn calls it. Kept apart from
-     * the helper scopes: `onDeactivation()` scopes the helpers to the reference it deactivates, which is not a turn.
+     * on an instance one factory handed to several activations deactivates the one whose turn calls it. The deactivate
+     * callback enters the exact reference it addressed here too, see {@see deactivateAddressed()}, so a turn that it
+     * nests on the instance applies inside that turn, and the addressed reference again once the turn ended. Kept
+     * apart from the helper scopes: `onDeactivation()` scopes the helpers to the reference it deactivates, which is not
+     * a turn.
      *
      * @var WeakMap<Actor, ReferenceScope>
      */
@@ -63,7 +59,6 @@ class ActorRuntime
         private LoggerInterface $logger,
         private ?ActorHandler $actorHandler = null,
     ) {
-        $this->addressed = new WeakMap();
         $this->helperScopes = new WeakMap();
         $this->turns = new WeakMap();
     }
@@ -317,17 +312,11 @@ class ActorRuntime
      *
      * The deactivate callback calls this method too, so a subclass can override it. While the callback runs, the base
      * implementation deactivates the instance under the exact type and id the sidecar addressed, such as `007` for an
-     * actor whose `getId()` answers 7, unless `$actorType` names another type.
+     * actor whose `getId()` answers 7, unless `$actorType` names another type. A turn on the instance that the
+     * callback nests, say on `7`, deactivates its own activation from inside it.
      */
     public function deactivateActor(Actor $actor, ?string $actorType = null): void
     {
-        $reference = ($this->addressed[$actor] ?? null)?->current();
-        if ($reference !== null && ($actorType === null || $actorType === $reference->getActorType())) {
-            $this->deactivateUnder($reference, $actor);
-
-            return;
-        }
-
         $turn = ($this->turns[$actor] ?? null)?->current();
         if ($turn !== null && ($actorType === null || $actorType === $turn->getActorType())) {
             $this->deactivateUnder($turn, $actor);
@@ -363,15 +352,16 @@ class ActorRuntime
     /**
      * Calls {@see deactivateActor()}, an override included, while the base implementation knows `$reference`, the
      * exact type and id the sidecar addressed: an actor that normalizes its id (`007` to `7`) no longer reports it.
-     * The reference applies only to `$actor`, only in the current Fiber, and only until this call returns or throws,
-     * so callbacks that overlap on one instance, such as an override that waits on a Fiber, each keep their own.
+     * The reference is entered as the innermost turn on `$actor`: it applies only to `$actor`, only in the current
+     * Fiber, and only until this call returns or throws, so callbacks that overlap on one instance, such as an override
+     * that waits on a Fiber, each keep their own. A turn the override nests on the instance applies inside that turn.
      *
      * @internal Called by the deactivate callback with the actor its turn resolved. Use {@see deactivateActor()}.
      */
     final public function deactivateAddressed(ActorReference $reference, Actor $actor): void
     {
-        $scope = $this->addressed[$actor] ?? new ReferenceScope();
-        $this->addressed[$actor] = $scope;
+        $scope = $this->turns[$actor] ?? new ReferenceScope();
+        $this->turns[$actor] = $scope;
         $scope->run($reference, fn() => $this->deactivateActor($actor, $reference->getActorType()));
     }
 
@@ -403,6 +393,11 @@ class ActorRuntime
     /**
      * Checked when the deactivation ends, not when it begins: `onDeactivation()` can start an activation there, even
      * one the factory hands the same instance, so the activation is compared and not only its instance.
+     *
+     * The activation found idle at first may run a turn by then, begun in another Fiber while `onDeactivation()` waited.
+     * Dropping it now would clear the cache before that turn commits, and its commit would write the cache again. The
+     * deactivation is requested instead, so it happens after that turn's outermost commit, as for a deactivation asked
+     * for inside a turn. The hook already ran and does not run again.
      */
     private function forgetUnlessAnotherIsActive(
         string $activationKey,
@@ -411,7 +406,14 @@ class ActorRuntime
         Actor $actor,
     ): void {
         $live = $this->activeActors[$activationKey] ?? null;
-        if ($live === null || $live === $before && $live->actor === $actor) {
+        $stillBefore = $live !== null && $live === $before && $live->actor === $actor;
+        if ($stillBefore && $live->phase !== ActivationPhase::Idle) {
+            $live->requestDeactivation();
+
+            return;
+        }
+
+        if ($live === null || $stillBefore) {
             $this->forget($activationKey, $reference);
 
             return;

@@ -2106,13 +2106,16 @@ final class HostedActorIdentityTest extends DaprTests
         $activation->resume();
         self::assertFalse($activation->isTerminated(), 'the logger waits');
         $deactivation->resume();
+        self::assertTrue($deactivation->isTerminated());
+        self::assertTrue($activation->isSuspended());
+        self::assertSame(1, HostedFaultyFileCache::$clearAttempts, 'the cache clears while the logger waits');
+        self::assertSame([], $this->cacheFiles('AliasA'));
         $failure = null;
         try {
             $activation->resume();
         } catch (\Dapr\Exceptions\Http\NotFound $failure) {
         }
 
-        self::assertTrue($deactivation->isTerminated());
         self::assertSame('onActivation failed', $failure?->getPrevious()?->getMessage());
         self::assertSame(1, HostedFaultyFileCache::$clearAttempts);
         self::assertSame([], $this->cacheFiles('AliasA'));
@@ -2194,15 +2197,26 @@ final class HostedActorIdentityTest extends DaprTests
         yield 'a vacant key, for an instance the runtime does not hold' => [true];
     }
 
+    /** @return iterable<string, array{bool, bool}> */
+    public static function failedClearSchedules(): iterable
+    {
+        foreach (self::clearedKeys() as $key => [$vacant]) {
+            yield "$key, replacement first" => [$vacant, true];
+            yield "$key, waiting hook first" => [$vacant, false];
+        }
+    }
+
     /**
      * 011-R28 (fresh round 2). Two deactivations of `AliasA` overlap, and the first one's hook waits. The second one's
-     * clearing fails, and its caller gets that failure. A replacement activates and writes its cache. Then the first
-     * hook resumes and throws, and its caller gets that error. The clearing was attempted once: the first deactivation
-     * leaves the key, and the replacement, alone.
+     * clearing fails, and its caller gets that failure. The first hook resumes and throws, and its caller gets that
+     * error. Whether the replacement activates before or after the first hook resumes, the clearing is attempted once
+     * and the replacement keeps its cache.
      */
-    #[\PHPUnit\Framework\Attributes\DataProvider('clearedKeys')]
-    public function testAClearingThatFailsWhileAnotherDeactivationWaitsReportsEachFailureToItsOwnCaller(bool $vacant): void
-    {
+    #[\PHPUnit\Framework\Attributes\DataProvider('failedClearSchedules')]
+    public function testAClearingThatFailsWhileAnotherDeactivationWaitsReportsEachFailureToItsOwnCaller(
+        bool $vacant,
+        bool $replacementFirst,
+    ): void {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204), new Response(204)]);
         $runtime = $this->runtime($stack, cacheClass: HostedFaultyFileCache::class);
         $reference = new ActorReference($this->id, 'AliasA');
@@ -2228,7 +2242,7 @@ final class HostedActorIdentityTest extends DaprTests
             $runtime->deactivateActor($actor, 'AliasA');
         } catch (RuntimeException $second) {
         }
-        $replacement = $this->put($runtime, $reference, 'r');
+        $replacement = $replacementFirst ? $this->put($runtime, $reference, 'r') : null;
         $firstFailure = null;
         try {
             $first->resume();
@@ -2240,6 +2254,7 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertTrue($first->isTerminated());
         self::assertSame(2, HostedAliasActor::$deactivations);
         self::assertSame(1, HostedFaultyFileCache::$clearAttempts, 'the first deactivation did not clear again');
+        $replacement ??= $this->put($runtime, $reference, 'r');
         self::assertNotSame($actor, $replacement);
         self::assertSame($replacement, $runtime->resolveActor($reference, fn($actor) => $actor), 'still active');
         self::assertSame(['value' => 'r'], $this->cachedState('AliasA'), 'the replacement keeps its cache');

@@ -13,7 +13,9 @@ use Dapr\Exceptions\IllegalStateTransition;
  * One activated actor with its states, and the turns running on it.
  *
  * Turns can nest when a reentrant actor call arrives while a turn waits on a Fiber, so the activation counts them and
- * only the outermost turn commits.
+ * only the outermost turn commits. Once it left, no turn may begin until the activation is kept or gone: the commit
+ * resets the shared states once the sidecar accepted it, and a dropped activation never commits again, so the writes
+ * of a turn that began meanwhile would be lost while it reports success.
  *
  * @internal
  */
@@ -21,15 +23,8 @@ final class ActorActivation
 {
     public private(set) ActivationPhase $phase = ActivationPhase::Idle;
 
-    /** Set once a deactivation was requested: the reference whose cache is cleared when the activation is dropped. */
+    /** Set once a deactivation was requested: the reference whose cache is cleared when the activation retires. */
     public private(set) ?ActorReference $cacheOwner = null;
-
-    /**
-     * Set once the outermost turn left, while it commits and the activation is kept or dropped. No turn may begin
-     * then: the commit resets the shared states once the sidecar accepted it, and a dropped activation never commits
-     * again, so the writes of a turn that began meanwhile would be lost while it reports success.
-     */
-    public private(set) bool $ending = false;
 
     private int $turns = 0;
 
@@ -44,8 +39,23 @@ final class ActorActivation
         public readonly array $states,
     ) {}
 
+    /** Whether a turn may begin, or a deactivation start: not from the moment the outermost turn left. */
+    public function admitsTurns(): bool
+    {
+        return !in_array(
+            $this->phase,
+            [ActivationPhase::Committing, ActivationPhase::Ending, ActivationPhase::Retiring],
+            true,
+        );
+    }
+
+    /** @throws IllegalStateTransition Once the outermost turn left: the runtime refuses the turn before */
     public function enterTurn(): void
     {
+        if (!$this->admitsTurns()) {
+            throw IllegalStateTransition::of($this, $this->phase, 'enterTurn');
+        }
+
         ++$this->turns;
         if ($this->phase === ActivationPhase::Idle) {
             $this->phase = ActivationPhase::InTurn;
@@ -61,23 +71,29 @@ final class ActorActivation
             return false;
         }
 
-        $this->ending = true;
+        $this->phase = match ($this->phase) {
+            ActivationPhase::InTurn => ActivationPhase::Committing,
+            ActivationPhase::DeactivationRequested, ActivationPhase::Failed => ActivationPhase::Ending,
+            default => throw IllegalStateTransition::of($this, $this->phase, 'leaveTurn'),
+        };
 
         return true;
     }
 
     /**
-     * Deactivate when the outermost turn ends, after it committed: nothing may write the cache again by then.
+     * Deactivate when the outermost turn ended, after it committed: nothing may write the cache again by then. Also
+     * accepted while that turn commits or rolls back, before the activation is kept or dropped.
      *
-     * @throws IllegalStateTransition Outside a turn, where the actor is deactivated at once instead
+     * @throws IllegalStateTransition Outside a turn, where the actor is deactivated at once instead, and once retiring
      */
     public function requestDeactivation(): void
     {
-        if ($this->phase === ActivationPhase::Idle) {
-            throw IllegalStateTransition::of($this, $this->phase, 'requestDeactivation');
-        }
-
-        $this->phase = ActivationPhase::DeactivationRequested;
+        $this->phase = match ($this->phase) {
+            ActivationPhase::InTurn, ActivationPhase::DeactivationRequested => ActivationPhase::DeactivationRequested,
+            ActivationPhase::Failed => ActivationPhase::Failed,
+            ActivationPhase::Committing, ActivationPhase::Ending => ActivationPhase::Ending,
+            default => throw IllegalStateTransition::of($this, $this->phase, 'requestDeactivation'),
+        };
         $this->cacheOwner = $this->reference;
     }
 
@@ -92,21 +108,19 @@ final class ActorActivation
     }
 
     /**
-     * A nested turn failed while an enclosing turn is still running on this activation. The states are rolled back, and
-     * the activation is dropped when the outermost turn ends.
+     * A turn failed, or the outermost turn's commit did. The activation is dropped once the outermost turn ended; a
+     * deactivation that was requested still happens.
      */
     public function fail(): void
     {
-        $this->phase = ActivationPhase::Failed;
-    }
-
-    /**
-     * Whether the activation is dropped, and its cache cleared if a deactivation was requested, when the outermost turn
-     * ends.
-     */
-    public function endsWithTheTurn(): bool
-    {
-        return $this->phase === ActivationPhase::DeactivationRequested || $this->phase === ActivationPhase::Failed;
+        $this->phase = match ($this->phase) {
+            ActivationPhase::InTurn,
+            ActivationPhase::DeactivationRequested,
+            ActivationPhase::Failed,
+                => ActivationPhase::Failed,
+            ActivationPhase::Committing, ActivationPhase::Ending => ActivationPhase::Ending,
+            default => throw IllegalStateTransition::of($this, $this->phase, 'fail'),
+        };
     }
 
     /**
@@ -114,7 +128,24 @@ final class ActorActivation
      */
     public function settle(): void
     {
+        if ($this->phase !== ActivationPhase::Committing) {
+            throw IllegalStateTransition::of($this, $this->phase, 'settle');
+        }
+
         $this->phase = ActivationPhase::Idle;
-        $this->ending = false;
+    }
+
+    /**
+     * The activation is dropped: after its outermost turn ended, or, from idle, because it is deactivated outside any
+     * turn, which clears its cache too.
+     */
+    public function retire(): void
+    {
+        $this->cacheOwner = match ($this->phase) {
+            ActivationPhase::Idle => $this->reference,
+            ActivationPhase::Ending => $this->cacheOwner,
+            default => throw IllegalStateTransition::of($this, $this->phase, 'retire'),
+        };
+        $this->phase = ActivationPhase::Retiring;
     }
 }

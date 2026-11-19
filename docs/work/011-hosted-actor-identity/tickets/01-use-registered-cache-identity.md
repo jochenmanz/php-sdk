@@ -199,3 +199,24 @@ sends `c`.
 011-R16: the misplaced comment was removed.
 
 Not checked: native integration and CI.
+
+## Renewed review round 3 and author audit (011-R17 to 011-R20, 011-R22, 011-R23)
+
+Acceptance, dispositions and the full evidence: see the spec's renewed review round 3 section. Implemented on top of
+`2bba195cf7032cb8b7bc77fc2e4ee33ee4a99e66`.
+
+`ActorActivation` replaces its `ending` flag with the phases `Committing`, `Ending` and `Retiring` (011-R20).
+`ActorRuntime::retire()` replaces `forget()`. It keeps the activation in the map, refusing turns and deactivations,
+until its own cache clearing ended, and only then removes it (011-R17, 011-R18). `succeedTurn()` abandons the
+activation only when the commit fails. A failed eviction after the commit propagates without a rollback or a second
+retirement (011-R17). The cache of an instance the runtime does not hold is cleared under a held key that only its
+holder releases (011-R22). `ActorCallbacks` answers `503` only when its loan never ran (011-R19).
+
+The new tests use `HostedSuspendingFileCache`, which now waits only inside a Fiber, and `HostedFaultyFileCache`, whose
+next `clearActor()` fails and whose next `reset()` waits. Red with `2bba195` `src/`: the overlapping-deactivation case
+and the unheld-instance case lost the replacement's cache. The eviction case dropped the replacement. The retiring
+alias case raised no `ActorBusy`, and the hook ran again. The nested-busy callback answered `503`. Green: all pass,
+and `testADeactivationThatEndsWhileTheOutermostTurnCommitsHappensAfterTheCommit` covers the `Committing` to `Ending`
+transition (011-R23).
+
+Not checked: native integration and CI.

@@ -21,8 +21,10 @@ four are repaired in `bb2e8396b77bac3f7fd59018c5c0641f03bb8c3e`. Review round 4 
 stronger R1 regression. They are repaired on top of `bb2e839` (see the round 4 section). Round 5 found 011-R12,
 repaired in `f4390e9`. Renewed review round 1 resolved R12 and found 011-R13 and 011-R14, repaired on top of `f0544e5`
 (see the renewed review round 1 section). Renewed review round 2 resolved R1 to R14 and found 011-R15 and the
-optional 011-R16, repaired on top of `7fda976` (see the renewed review round 2 section). Awaiting renewed review round
-3. Each ticket's execution record holds its evidence.
+optional 011-R16, repaired on top of `7fda976` (see the renewed review round 2 section). Renewed review round 3 on
+`2bba195` found 011-R17 to 011-R20. An author audit of the whole spec added 011-R21 to 011-R23. All are repaired on
+top of `2bba195` (see the renewed review round 3 section). Awaiting an independent review of that repair. Each
+ticket's execution record holds its evidence.
 
 Verification of the first implementation: focused actor, cache, lifecycle, callback and bridge tests passed 247 tests
 with 742 assertions. Full PHPUnit passed 1,208 tests with 4,680 assertions; its 27 notices are the same as at the base.
@@ -321,3 +323,111 @@ Verification, observed on 2026-11-19 with the repair applied on top of `7fda976`
   it through same-key cache eviction, including when a custom cache suspends after the activation was dropped.
   Before this follow-up, a direct deactivation ran during commit and the callback admitted a new turn during eviction.
   Both now report `ActorBusy` before user code runs, and the tests retry successfully after the original work ends.
+
+## Renewed review round 3 and author audit
+
+Recorded 2026-11-19. Base `2bba195cf7032cb8b7bc77fc2e4ee33ee4a99e66`, which passed both GitHub workflows (1,247 unit
+tests with 5,005 assertions and 27 notices; 38 integration tests with 178 assertions). Renewed review round 3 found
+011-R17 to 011-R20. At the user's request, the author then audited the whole spec and both tickets: activation
+admission; the idle, in-turn, ending and retiring states; error paths; cache and registration identity; hooks across
+Fibers and nested turns; disposal and fresh replacement; both entry points; and proxy and bridge compatibility. For
+each user-defined factory, cache, hook, transport and logger, the audit asked whether it can suspend between a check
+and the change that depends on it. Representative schedules were reproduced as failing tests first.
+
+### Lifecycle
+
+`ActorActivation` holds one `ActivationPhase` and no boolean (011-R20). While turns run, the phase says what happens
+when the outermost turn ends: `InTurn` (kept), `DeactivationRequested` (dropped, cache cleared) or `Failed` (dropped).
+When the outermost turn leaves, `InTurn` becomes `Committing` and the other two become `Ending`. A deactivation that
+is requested during the commit moves `Committing` to `Ending`. A failed commit also moves it to `Ending`. After the
+commit, `Committing` settles to `Idle`, and `Ending` retires. An idle activation that a direct deactivation drops
+retires at once. `Retiring` keeps the activation, and the reference whose cache it clears, in the runtime's map until
+the clearing ended. `Committing`, `Ending` and `Retiring` refuse turns and deactivations with `ActorBusy`. The
+activation guards each transition and throws `IllegalStateTransition` for any other one, such as a turn entering or a
+second retirement.
+
+### Findings and dispositions
+
+- 011-R17 (must fix, Sol). Two operations could both clear one activation's cache, and either one released the
+  boolean marker while the other was still clearing. A replacement admitted then lost its cache. Repaired: a retiring
+  activation stays in the map until its own retirement removed it, and only that retirement clears the cache. A
+  direct deactivation whose hook returns while the activation retires leaves the cleanup to that retirement. The
+  commit and the eviction after it are now separate. A failed commit abandons the activation (rollback, then
+  retirement). A failed eviction after a successful commit fails the call, but nothing is rolled back and the
+  activation is not retired a second time. Tests: `testOnlyOneOfTwoOverlappingDeactivationsClearsTheCacheOfTheActivation`
+  and `testAnEvictionThatFailsAfterTheCommitLeavesTheReplacementAlone`.
+- 011-R18 (must fix, Sol). While an alias activation's cache was cleared, a direct `deactivateActor($instance)` no
+  longer found its owner. It fell back to the declared type, ran `onDeactivation()` again, and could clear that type's
+  cache. Repaired by the same rule: the retiring activation is still the owner and refuses the call with `ActorBusy`
+  under the alias. After the clearing ended, the runtime no longer holds the instance, and the documented fallback for
+  such an instance applies. Test: `testADirectDeactivationOfAnInstanceWhoseCacheIsBeingClearedIsRefused`.
+- 011-R19 (must fix, Sol). The callback answered `503 ERR_ACTOR_BUSY` for any `ActorBusy`, including one that a nested
+  call raised after the turn had already acted, and one from `onActivation()`. Repaired: `ActorCallbacks` answers
+  `503` only when its own loan never ran. An `ActorBusy` from the loan or after it is rethrown, and the app handler
+  answers `500 ERR_CALLBACK_FAILED`. `resolveActivation()` no longer passes an `ActorBusy` from the factory, the cache
+  or `onActivation()` through: it becomes `NotFound` (`404 ERR_ACTOR_NOT_FOUND`), as for any failed activation.
+  Direct `ActorBusy` from `resolveActor()` and `deactivateActor()`, both public signatures, subclass dispatch and the
+  `NotFound` mapping of registration errors are unchanged. Tests:
+  `testABusyCallThatAnActorMakesAndDoesNotHandleFailsItsCallback`, `testABusyCallThatOnActivationMakesFailsTheActivation`
+  and `testAnEvictionThatFailsAfterTheDeactivateCallbackCommittedAnswers500`. The last one passed at `2bba195` as well
+  and guards against a cleanup failure being reported as busy.
+- 011-R20 (should fix, Sol). `ActorActivation::$ending` is replaced by the phases above. Requested deactivation and
+  failure survive every transition: `cacheOwner` is set by `requestDeactivation()` and by the idle retirement, and it
+  is read only when the activation retires.
+- 011-R21 (must fix, author audit). While a new actor was built and `onActivation()` ran, the key had no entry in the
+  map. A turn that arrived meanwhile, for example while a timer that `onActivation()` creates through the helpers
+  waited on the sidecar, activated a second instance with the same cache files. The later activation then replaced the
+  earlier one in the map. This is present at the base, but 011 makes it reachable through the documented helper path.
+  Repaired: the runtime holds the key while it builds and activates the actor, and refuses turns and deactivations
+  for it with `ActorBusy`. The key is released in `finally`. Consequence: a call that `onActivation()` makes to its own
+  key, or a deactivation of itself, now fails the activation with `404`. Before, a call to its own key recursed without
+  end. Test: `testATurnThatArrivesWhileItsActorActivatesIsRefused`.
+- 011-R22 (should fix, author audit). 011-R17 on the path for an instance the runtime does not hold: two such
+  deactivations of a vacant key could both clear it, and the first released the marker while the second was still
+  clearing. Repaired: the key is held for the clearing, only the operation that took it releases it, and a
+  deactivation that finds it held leaves the clearing to its holder. Test:
+  `testOnlyOneOfTwoDeactivationsOfAnUnheldInstanceClearsTheCache`.
+- 011-R23 (should fix, test gap, author audit). No test covered a deactivation requested while the outermost turn
+  commits (`Committing` to `Ending`). A mutation that ignored the request kept every test green. Added
+  `testADeactivationThatEndsWhileTheOutermostTurnCommitsHappensAfterTheCommit`. It passes at `2bba195` too.
+
+### Pre-existing follow-ups, not fixed here
+
+Each of these is present at `e113fde` and is outside this spec's scope. They are recorded for a later work item.
+
+- A `NotFound` that escapes a turn, such as a nested call to an unregistered type, still answers
+  `404 ERR_ACTOR_NOT_FOUND`, as at the base. It is the `NotFound` counterpart of 011-R19.
+- Overlapping deactivations of one activation each run `onDeactivation()`. Examples are a direct call whose hook waits
+  while the deactivate callback runs, or two direct calls from separate Fibers. The base runs the hook on every call.
+- When the cache cannot be cleared after a deactivating commit, the call fails although the commit stands. The sidecar
+  may then retry a call that already committed, and the cache files stay for the next activation. The base behaves the
+  same, and it also rolled the states back.
+- By inspection only, not reproduced: a Fiber that is destroyed while its turn waits never leaves the turn, so the
+  activation never commits or retires.
+
+### Verification
+
+Observed on 2026-11-19 with the repair applied on top of `2bba195`:
+
+- Red, with `2bba195` `src/` and the new tests: seven cases failed for the reported reasons. In the R17 case the
+  replacement's cache was cleared (0 files). In the eviction case the replacement was dropped. In the unheld-instance
+  case (R22) the replacement's cache was cleared. In the R18 case no `ActorBusy` was raised, and the hook ran again. In
+  the nested-busy case the callback answered `503` instead of `500`, and in the `onActivation()` case `503` instead of
+  `404`. In the R21 case no `ActorBusy` was raised, and a second instance was activated. The R19 eviction case and the
+  R23 case passed at `2bba195` as guards. Red against `e113fde` is not practical, because the tests use `ActorBusy`
+  and `deactivateAddressed()`, which do not exist there.
+- Mutations, each restored and confirmed with `cmp`, failed the named tests. The mutations were: removing the
+  activation from the map before clearing; clearing again from a retiring activation; evicting inside the commit's
+  `try`; dropping the loan check in `ActorCallbacks`; passing `ActorBusy` through from the hook; not holding the key
+  during activation; admitting turns while `Committing`; ignoring a deactivation requested while `Committing`; and
+  clearing an unheld key without exclusive ownership.
+- Green: `HostedActorIdentityTest` passed 50 tests with 393 assertions. With `ReferenceScopeTest` and
+  `ActorLifecycleTest` it passed 66 tests with 430 assertions. The focused filter
+  `/Actor|Callback|Cache|Laravel|Symfony|AppHandler|ObjectFactory|ReferenceScope/` passed 536 tests with 1,943
+  assertions. Full PHPUnit (`composer test`) passed 1,256 tests with 5,061 assertions and 27 PHPUnit notices, the
+  same notices as at the base.
+- Pinned `composer lint` and `composer analyze` (mago 1.44.0) report no issues, `vendor/bin/mago fmt --check`
+  reports all files formatted, and `git diff --check` is clean. `ActorRuntime` carries a new
+  `@mago-expect lint:kan-defect`, as other lifecycle classes do.
+- Not checked: native integration and CI on this commit. No Docker was available, and the branch was not pushed.
+  The Fiber schedules are covered only by unit tests.

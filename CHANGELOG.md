@@ -12,6 +12,9 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
 - Optional native gRPC client (`DaprGrpcClient`) with typed runtime RPC requests/results, byte-preserving shortcuts,
   token authentication, deadlines and SDK status exceptions. Runtime protobuf generation is pinned and reproducible.
 - Workflow history, paginated instance-ID listing and rerun through the optional gRPC `WorkflowClient`.
+- The workflow worker sends `DAPR_API_TOKEN` on every sidecar call (`TaskHubGrpcWorker` takes it as `apiToken`). Its
+  call failures are `GrpcException`s with the sidecar's status and trailers, and a rejected token (UNAUTHENTICATED
+  or PERMISSION_DENIED) ends `WorkflowRuntime::start()` at once instead of reconnecting.
 - Streaming pub/sub subscriptions without an HTTP app server, with explicit success/retry/drop acknowledgements
   and cancellation. The Dapr 1.19 alpha stream supports individual events; callback subscriptions retain bulk/routing.
 - Binary store, search and vector HTTP handlers with typed results, stream/binary support, partial-write failures

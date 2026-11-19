@@ -540,8 +540,7 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $worker = new StreamingTestWorker();
         $worker->useStream([], code: 14, details: 'sidecar gone');
 
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('GetWorkItems failed: [14] sidecar gone');
+        $this->expectExceptionObject(new Dapr\Exceptions\GrpcException(14, 'sidecar gone'));
 
         $worker->pull(new Registry());
     }

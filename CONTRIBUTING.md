@@ -22,9 +22,13 @@ The script uses local ports 6379, 7700, 9502, 3500, 3501, 50001, 50002, 50003, 5
 and PHP workers when it exits. The full suite fails if any test is skipped.
 
 The alpha-data tests exercise the in-memory binary store and Meilisearch search/vector components. A second sidecar
-with a fixed test-only API token checks gRPC authentication. For a native local stack, set `DAPR_TEST_BINARY_STORE`,
-`DAPR_TEST_SEARCH_STORE`, `DAPR_TEST_VECTOR_STORE`, `DAPR_TEST_AUTH_GRPC_ENDPOINT` and `DAPR_TEST_AUTH_TOKEN` to your
-configured component names and authenticated sidecar. The compose script supplies these settings automatically.
+with a fixed test-only API token checks gRPC authentication and runs an authenticated workflow worker. For a native
+local stack, set `DAPR_TEST_BINARY_STORE`, `DAPR_TEST_SEARCH_STORE`, `DAPR_TEST_VECTOR_STORE`,
+`DAPR_TEST_AUTH_GRPC_ENDPOINT`, `DAPR_TEST_AUTH_HTTP_URL` and `DAPR_TEST_AUTH_TOKEN` to your configured component
+names and the authenticated sidecar's gRPC endpoint, HTTP URL and a made-up test token. Start that sidecar with
+`DAPR_API_TOKEN` set to the same token, an actor state store component (`actorStateStore: "true"`), and the
+placement and scheduler addresses, because its workflow test needs all three. The compose script supplies these
+settings automatically.
 
 The actor and secrets example jobs use the prebuilt `serversideup/php:8.5-frankenphp` image, pinned
 to a tested digest. Prepare their dependencies with `php scripts/update-examples.php`, then start either

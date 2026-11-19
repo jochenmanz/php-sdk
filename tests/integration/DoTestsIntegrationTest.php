@@ -26,6 +26,7 @@ class DoTestsIntegrationTest extends IntegrationTestCase
             'test/invoke',
             'test/binding',
             'test/jobs',
+            'test/configuration',
         ] as $route) {
             $this->assertRouteInDoTests($results, $route);
         }

@@ -247,3 +247,131 @@ Things to know:
 - Invalid config fails with an `InvalidArgumentException` that names the key, when the object built from it is first
   resolved: `ActorConfig` for `actors` and `actors_config`, the callback registry for the rest. Durations also take the
   digit string that `env()` returns, such as `env('DAPR_IDLE_TIMEOUT', 3600)`.
+
+## Configuration updates
+
+After `$client->configuration->register()` ([building blocks](building-blocks.md#configuration)), the sidecar POSTs
+every change of a subscribed key to `/configuration/{store}/{key}` on the app. `Dapr\AppCallback\ConfigurationReceiver`
+serves these calls for one store. It is a PSR-15 handler that you mount yourself; the route table of
+`DaprAppHandler` and the Symfony and Laravel route loaders do not include it.
+
+```php
+use Dapr\AppCallback\ConfigurationReceiver;
+use Dapr\AppCallback\ConfigurationUpdate;
+
+$receiver = new ConfigurationReceiver('configstore', static function (ConfigurationUpdate $update) use ($flags): void {
+    foreach ($update->items as $key => $item) {
+        $flags->set($key, $item->value, $item->version);   // $item->metadata when the store sends it
+    }
+    foreach ($update->deletedKeys as $key) {
+        $flags->remove($key);
+    }
+}, fallback: $app, logger: $logger);
+
+$handler = new DaprAppBuilder()->actors([...])->fallback($receiver)->build();
+```
+
+As the fallback of `DaprAppHandler`, the receiver gets every request the handler does not own, and passes the ones
+that are not its store's updates to its own `fallback` (your routes, or the receiver of another store), or answers
+`404`. The handler's `APP_API_TOKEN` check and tracing then cover it as well.
+
+In Symfony or Laravel, add a route for the store's prefix that takes the rest of the path, slashes included. A route of
+your app does not get the handler's token check, so check the `dapr-api-token` header yourself when `APP_API_TOKEN` is
+set; `Dapr\Middleware\Defaults\TokenAuth` does exactly that:
+
+```php
+// Symfony: a controller; the converter is a service of the bundle, and $receiver a service you define
+use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
+use Dapr\Exceptions\Http\Unauthorized;
+use Dapr\Middleware\Defaults\TokenAuth;
+
+#[Route('/configuration/configstore/{key}', requirements: ['key' => '.*'], defaults: ['key' => ''], methods: ['POST'])]
+public function __invoke(Request $request, ConfigurationReceiver $receiver, HttpFoundationPsr7Converter $converter): Response
+{
+    $psrRequest = $converter->toPsrRequest($request);
+    try {
+        new TokenAuth()->request($psrRequest);
+    } catch (Unauthorized) {
+        return new Response('', 401);
+    }
+
+    return $converter->toHttpFoundationResponse($receiver->handle($psrRequest));
+}
+```
+
+In Laravel, the sidecar calls the root path, so the route belongs in neither `routes/web.php`, whose `web` group
+refuses the POST with its CSRF check, nor `routes/api.php`, whose routes live under `/api`. Register it in the `then`
+callback of `withRouting()` in `bootstrap/app.php`, which adds routes outside both groups, and bind the receiver in a
+service provider. The converter and `TokenAuth` need no binding.
+
+```php
+// app/Http/Controllers/ConfigurationController.php
+use Dapr\AppCallback\ConfigurationReceiver;
+use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
+use Dapr\Exceptions\Http\Unauthorized;
+use Dapr\Middleware\Defaults\TokenAuth;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+final readonly class ConfigurationController
+{
+    public function __construct(
+        private ConfigurationReceiver $receiver,
+        private HttpFoundationPsr7Converter $converter,
+        private TokenAuth $tokenAuth,
+    ) {}
+
+    public function __invoke(Request $request): Response
+    {
+        $psrRequest = $this->converter->toPsrRequest($request);
+        try {
+            $this->tokenAuth->request($psrRequest);
+        } catch (Unauthorized) {
+            return new Response('', 401);
+        }
+
+        return $this->converter->toHttpFoundationResponse($this->receiver->handle($psrRequest));
+    }
+}
+
+// bootstrap/app.php
+return Application::configure(basePath: dirname(__DIR__))
+    ->withRouting(
+        web: __DIR__ . '/../routes/web.php',
+        then: static function (): void {
+            Route::post('/configuration/configstore/{key?}', ConfigurationController::class)->where('key', '.*');
+        },
+    )
+    // ...
+    ->create();
+
+// app/Providers/AppServiceProvider.php, in register()
+$this->app->singleton(ConfigurationReceiver::class, static fn(Application $app): ConfigurationReceiver =>
+    new ConfigurationReceiver('configstore', $app->make(ApplyFlagUpdate::class), logger: $app->make(LoggerInterface::class)));
+```
+
+The `then` routes load after `routes/web.php`, so a `web` route that also matches a POST to that path, such as an
+`any()` catch-all, takes it first.
+
+Things to know:
+
+- **Keys come from the body.** Dapr 1.19 appends the raw key to the path: a key with `/` adds path segments, a key with
+  `?` starts a query string and `#` and everything after it are lost, and a key that is not a valid URL escape (such as
+  `a%zz`) is never delivered. The receiver reads every key from the JSON body and never from the path. Prefer keys
+  without `/`, `?`, `#` and `%`.
+- **One update per changed key.** Changes arrive one key at a time, in no guaranteed order, and every subscription
+  that covers a key gets its own update. `$update->subscriptionId` names the registration; route by it when one app
+  registers several subscriptions.
+- **Deletions.** `deletedKeys` lists the keys whose item arrived as an empty JSON object, which is what the Redis store
+  sends for a deleted key. Dapr omits empty fields, so with Redis a key set to an empty value arrives the same way, and
+  a read of it answers that it does not exist. An item with a present empty string value stays in `items`.
+- **At most once.** The receiver answers `200` once your callback returned and `500` when it threw (it logs the
+  exception). In the tested Dapr 1.19 and Redis setup, the sidecar logs a `500` and does not deliver that change
+  again; the subscription stays active. Whether a change is delivered or repeated depends on the sidecar and the
+  configuration store, so read the current values with `get()` after a restart or when you need certainty. A change
+  made at once after `register()` returned was once not delivered in testing, so read the current values after
+  registering as well.
+- **Malformed calls.** A body that is not `{"id": "...", "items": {...}}` gets `400` and your callback is not called.
+  Another method gets `405`.
+- **Cleanup.** A subscription lasts until `unsubscribe($store, $id)` ends it or the sidecar restarts. Keep the ID, or
+  unsubscribe in a `finally` block: a subscription whose ID is lost keeps calling the app.

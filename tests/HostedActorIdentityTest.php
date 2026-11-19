@@ -878,6 +878,195 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     /**
+     * 011-R15. `deactivateActor()` finds `AliasA` idle and its hook waits. Turn B begins and writes, the hook returns and
+     * requests the deactivation, and B's outermost commit waits on the sidecar. Turn C on `AliasA` arrives then. Its
+     * write would be wiped when B's commit resets the shared states and the activation is dropped, so C is refused
+     * before it runs. Its retry after B ended sends its write on a fresh activation.
+     */
+    public function testATurnThatArrivesWhileADeactivatedActivationCommitsIsRefusedAndItsRetrySendsItsWrite(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(204),
+            self::waitingSidecar(new Response(204)),
+            new Response(204),
+            new Response(204),
+        ]);
+        $runtime = $this->runtime($stack);
+        $reference = new ActorReference($this->id, 'AliasA');
+        $actor = $this->put($runtime, $reference, 'a');
+        HostedAliasActor::$whileDeactivating = static function (): void {
+            HostedAliasActor::$whileDeactivating = null;
+            Fiber::suspend();
+        };
+        $deactivation = new Fiber(static fn() => $runtime->deactivateActor($actor));
+        $turnB = new Fiber(static fn(): mixed => $runtime->resolveActor(
+            $reference,
+            static function (Actor $actor) use ($runtime): void {
+                $runtime->doMethod($actor, 'put', 'b');
+                Fiber::suspend();
+            },
+        ));
+
+        $deactivation->start();
+        $turnB->start();
+        $deactivation->resume();
+        $turnB->resume();
+        self::assertFalse($turnB->isTerminated(), 'turn B waits for the sidecar to accept its commit');
+
+        $turnC = $this->startTurnC($runtime, $reference, 'c');
+        $this->put($runtime, new ActorReference($this->id, 'AliasB'), 'other');
+        $turnB->resume();
+
+        self::assertTrue($turnB->isTerminated());
+        $this->assertTurnCWasRefused($turnC, $reference, $stack);
+        self::assertCount(3, $stack->history);
+        $this->assertRequestUri("/v1.0/actors/AliasB/{$this->id}/state", $stack->history[1]['request']);
+        $this->assertRequestBody(
+            '[{"operation":"upsert","request":{"key":"value","value":"b"}}]',
+            $stack->history[2]['request'],
+        );
+        self::assertSame([], $this->cacheFiles('AliasA'), 'turn B committed, then the activation was dropped');
+        self::assertSame(['value' => 'other'], $this->cachedState('AliasB'), 'another key was not refused');
+
+        self::assertNotSame($actor, $this->put($runtime, $reference, 'c'), 'the retry activates afresh');
+        self::assertSame(3, HostedAliasActor::$activations, 'AliasA twice, AliasB once');
+        self::assertSame(1, HostedAliasActor::$deactivations);
+        self::assertCount(4, $stack->history);
+        $this->assertRequestUri("/v1.0/actors/AliasA/{$this->id}/state", $stack->history[3]['request']);
+        $this->assertRequestBody(
+            '[{"operation":"upsert","request":{"key":"value","value":"c"}}]',
+            $stack->history[3]['request'],
+        );
+    }
+
+    /**
+     * 011-R15. Any outermost commit resets the shared states once the sidecar accepted it, so a turn that arrives while
+     * it waits is refused, whether the commit succeeds or fails. Afterwards the key admits turns again: after a
+     * success on the same activation, after a failure on a fresh one.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith([204, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([500, true])]
+    public function testATurnThatArrivesWhileAnOutermostTurnCommitsIsRefusedUntilTheCommitEnded(
+        int $commitStatus,
+        bool $freshAfterwards,
+    ): void {
+        $stack = $this->getHttpClientStack([
+            new Response(204),
+            self::waitingSidecar(new Response($commitStatus)),
+            new Response(204),
+        ]);
+        $runtime = $this->runtime($stack);
+        $reference = new ActorReference($this->id, 'AliasA');
+        $actor = $this->put($runtime, $reference, 'a');
+        $turnB = new Fiber(fn(): Actor => $this->put($runtime, $reference, 'b'));
+
+        $turnB->start();
+        $turnC = $this->startTurnC($runtime, $reference, 'c');
+        $failure = null;
+        try {
+            $turnB->resume();
+        } catch (\Dapr\Exceptions\SaveStateFailure $failure) {
+        }
+
+        $this->assertTurnCWasRefused($turnC, $reference, $stack);
+        self::assertCount(2, $stack->history);
+        self::assertSame($commitStatus !== 204, $failure !== null, 'turn B fails exactly when its commit fails');
+        $retried = $this->put($runtime, $reference, 'c');
+        self::assertSame($freshAfterwards, $retried !== $actor);
+        self::assertCount(3, $stack->history);
+        $this->assertRequestBody(
+            '[{"operation":"upsert","request":{"key":"value","value":"c"}}]',
+            $stack->history[2]['request'],
+        );
+        self::assertSame(['value' => 'c'], $this->cachedState('AliasA'));
+    }
+
+    /** 011-R15 through the callback: the refused turn answers a retryable `503`, and its retry answers `200`. */
+    public function testTheCallbackOfATurnThatArrivesWhileAnOutermostTurnCommitsAnswers503(): void
+    {
+        $stack = $this->getHttpClientStack([
+            self::waitingSidecar(new Response(204)),
+            new Response(204),
+        ]);
+        $handler = $this->handler($stack, FileCache::class);
+        $path = "/actors/AliasA/{$this->id}/method/put";
+        $turnB = new Fiber(fn() => $this->call($handler, 'PUT', $path, '"b"'));
+
+        $turnB->start();
+        $refused = $this->call($handler, 'PUT', $path, '"c"');
+        $turnB->resume();
+
+        self::assertSame(503, $refused->getStatusCode(), (string) $refused->getBody());
+        self::assertStringContainsString('ERR_ACTOR_BUSY', (string) $refused->getBody());
+        self::assertSame(200, $turnB->getReturn()->getStatusCode());
+        self::assertCount(1, $stack->history, 'the refused turn sent nothing');
+
+        self::assertSame(200, $this->call($handler, 'PUT', $path, '"c"')->getStatusCode());
+        self::assertCount(2, $stack->history);
+        $this->assertRequestBody(
+            '[{"operation":"upsert","request":{"key":"value","value":"c"}}]',
+            $stack->history[1]['request'],
+        );
+        self::assertSame(1, HostedAliasActor::$activations, 'the retry ran on the same activation');
+    }
+
+    /** A sidecar transport that suspends the Fiber of the request until it is resumed, then answers `$response`. */
+    private static function waitingSidecar(Response $response): Closure
+    {
+        return static function () use ($response): Response {
+            Fiber::suspend();
+
+            return $response;
+        };
+    }
+
+    /**
+     * Starts turn C in its own Fiber. Admitted, it writes `$value` and waits, as a turn that calls another actor would.
+     *
+     * @return Fiber Returns the refusal, or null when the turn ended successfully
+     */
+    private function startTurnC(ActorRuntime $runtime, ActorReference $reference, string $value): Fiber
+    {
+        $turn = new Fiber(static function () use ($runtime, $reference, $value): ?\Dapr\Exceptions\Http\ActorBusy {
+            try {
+                $runtime->resolveActor($reference, static function (Actor $actor) use ($runtime, $value): void {
+                    $runtime->doMethod($actor, 'put', $value);
+                    Fiber::suspend();
+                });
+            } catch (\Dapr\Exceptions\Http\ActorBusy $busy) {
+                return $busy;
+            }
+
+            return null;
+        });
+        $turn->start();
+
+        return $turn;
+    }
+
+    /** Lets turn C finish, if it still waits, and asserts it was refused before it ran rather than reporting success. */
+    private function assertTurnCWasRefused(Fiber $turnC, ActorReference $reference, MockedHttpClientContainer $stack): void
+    {
+        if (!$turnC->isTerminated()) {
+            $turnC->resume();
+        }
+        $sent = array_map(static function (array $entry): string {
+            $body = $entry['request']->getBody();
+            $sent = (string) $body;
+            $body->rewind();
+
+            return $sent;
+        }, $stack->history);
+
+        self::assertInstanceOf(
+            \Dapr\Exceptions\Http\ActorBusy::class,
+            $turnC->getReturn(),
+            'turn C reported success, and the sidecar received ' . json_encode($sent),
+        );
+        self::assertSame($reference, $turnC->getReturn()->reference);
+    }
+
+    /**
      * The factory hands one instance to `AliasA` and `AliasB`. A turn on `AliasA` that resumes in its Fiber while a turn
      * on `AliasB` waits in another addresses `AliasA`.
      */
@@ -1133,7 +1322,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(3, HostedAliasActor::$activations, 'the alias of the turn starts afresh');
     }
 
-    /** An id that is not valid UTF-8 answers 404, as before the runtime keyed activations by JSON. */
     public function testAWithdrawnAliasCannotInvokeACachedActivation(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);

@@ -173,3 +173,25 @@ only one commit was sent. After the turn resumes, its commit sends the write `b`
 once, and `AliasA` activates afresh.
 
 Not checked: native integration and CI.
+
+## Renewed review round 2 repair (011-R15, 011-R16)
+
+Acceptance: see the spec's renewed review round 2 section. Implemented on top of
+`7fda976c51aeeb010007057ffe770c1ab197c4f4`.
+
+011-R15: the tests use a sidecar transport that suspends the Fiber of the commit request until the test resumes it.
+`testATurnThatArrivesWhileADeactivatedActivationCommitsIsRefusedAndItsRetrySendsItsWrite` follows the reported
+sequence. The idle deactivation's hook waits, turn B writes `b` and waits, the hook returns and requests the
+deactivation, and B's commit waits on the sidecar. Turn C on `AliasA` starts in its own Fiber, writes `c` and waits.
+A turn on `AliasB` meanwhile commits normally. Red, with base `src/`: C reported success, and the sidecar received
+only `a`, `other` and `b`. Green: C is refused with `ActorBusy` before its loan runs, and B commits `b`. The `AliasA`
+cache is cleared after that commit. The retry of `c` sends `c` on a fresh activation, and the hook ran once.
+`testATurnThatArrivesWhileAnOutermostTurnCommitsIsRefusedUntilTheCommitEnded` covers a plain commit that succeeds
+(the retry reuses the activation) and one that fails with `500` (B throws `SaveStateFailure`, and the retry activates
+afresh). Both were red at the base in the same way. `testTheCallbackOfATurnThatArrivesWhileAnOutermostTurnCommitsAnswers503`
+answered `200` at the base. It now answers `503 ERR_ACTOR_BUSY` and sends nothing, and its retry answers `200` and
+sends `c`.
+
+011-R16: the misplaced comment was removed.
+
+Not checked: native integration and CI.

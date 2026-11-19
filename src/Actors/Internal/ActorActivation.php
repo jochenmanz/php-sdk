@@ -24,6 +24,13 @@ final class ActorActivation
     /** Set once a deactivation was requested: the reference whose cache is cleared when the activation is dropped. */
     public private(set) ?ActorReference $cacheOwner = null;
 
+    /**
+     * Set once the outermost turn left, while it commits and the activation is kept or dropped. No turn may begin
+     * then: the commit resets the shared states once the sidecar accepted it, and a dropped activation never commits
+     * again, so the writes of a turn that began meanwhile would be lost while it reports success.
+     */
+    public private(set) bool $ending = false;
+
     private int $turns = 0;
 
     /**
@@ -50,7 +57,13 @@ final class ActorActivation
      */
     public function leaveTurn(): bool
     {
-        return --$this->turns === 0;
+        if (--$this->turns !== 0) {
+            return false;
+        }
+
+        $this->ending = true;
+
+        return true;
     }
 
     /**
@@ -97,10 +110,11 @@ final class ActorActivation
     }
 
     /**
-     * The outermost turn ended and nothing asked for a deactivation.
+     * The outermost turn committed and nothing asked for a deactivation, so the activation takes turns again.
      */
     public function settle(): void
     {
         $this->phase = ActivationPhase::Idle;
+        $this->ending = false;
     }
 }

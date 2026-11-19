@@ -9,6 +9,7 @@ use Dapr\Actors\Internal\ActorActivation;
 use Dapr\Actors\Internal\HelperReferences;
 use Dapr\Actors\Internal\ReferenceScope;
 use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Exceptions\Http\ActorBusy;
 use Dapr\Exceptions\Http\NotFound;
 use Dapr\Helpers\Hydrator;
 use Psr\Log\LoggerInterface;
@@ -63,11 +64,24 @@ class ActorRuntime
         $this->turns = new WeakMap();
     }
 
-    /** @param callable(Actor): mixed $loan */
+    /**
+     * Runs `$loan` as a turn on the activation of `$reference`, activating the actor first if needed. Turns that begin
+     * while another runs, such as reentrant calls, nest in it, and the outermost one commits.
+     *
+     * @param callable(Actor): mixed $loan
+     *
+     * @throws NotFound When no valid actor is registered for the type, or building or activating the actor failed
+     * @throws ActorBusy While the outermost turn on the activation commits or ends it, before `$loan` runs. Retry the
+     *                   call once that turn ended.
+     */
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
         $activationKey = $this->inboundActivationKey($reference);
         $activation = $this->resolveActivation($activationKey, $reference);
+        // Refused rather than queued: a synchronous call cannot wait for the Fiber that commits, which its host runs.
+        if ($activation->ending) {
+            throw new ActorBusy($reference);
+        }
 
         $activation->enterTurn();
         $turn = $this->turns[$activation->actor] ?? new ReferenceScope();

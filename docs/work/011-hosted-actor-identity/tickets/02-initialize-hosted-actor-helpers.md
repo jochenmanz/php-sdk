@@ -84,3 +84,34 @@ only unbound helpers uninitialized. A handler the factory bound addresses the in
 passes at the base as well; it pins existing behavior.
 
 We kept the factory's behavior. A scope mechanism is proportionate here: two private methods and one `WeakMap`.
+
+## Round 3 repair (011-R6, 011-R8)
+
+Acceptance: see the spec's round 3 section and its compatibility decisions. Implemented on top of
+`25c0b29feaeb0adc27f9d46b0517478fd8a16c2b`.
+
+011-R6: `initHelpers()` binds the handler as before, writes the trait's `reference` once per activation, and installs
+one `ReferenceScope` per instance in the trait's new `helperReferenceScope` property. An instance the factory hands
+out again keeps its scope. `withHelperReference()` runs each activation hook and turn inside that scope, found
+through a `WeakMap` without reflection. `ActorTrait::getActorReference()` answers the scope's reference for the
+current Fiber, or else `reference`. 011-R8: `deactivateUnder()` runs `onDeactivation()` inside the scope of the
+reference it deactivates, on both paths.
+
+Red, observed with base `src/` and the new tests:
+
+- `testATurnResumedInItsFiberAddressesItsOwnAliasWhileAnotherTurnOnTheInstanceWaits`: turns on `AliasA` and `AliasB`
+  of one reused instance each suspend in their own Fiber, then create a timer. The `AliasA` timer went to
+  `/v1.0/actors/AliasB/{id}/timers/earlier`.
+- `testDeactivatingTheIdleAliasOfAReusedInstanceScopesItsHelpersToThatAlias`, both data sets (outside any turn, and
+  inside a turn on `AliasB` that creates a timer afterwards): `deactivateActor($actor, 'AliasA')` on the idle `AliasA`
+  sent the `onDeactivation()` timer to `/v1.0/actors/AliasB/{id}/timers/deactivate`.
+
+Green: all pass. Inside the `AliasB` turn, the timer after the deactivation still addresses `AliasB`.
+`testHelpersAddressTheEnclosingTurnAgainAfterANestedTurnOnTheInstanceThrows` and the round 2 nested-return test pass
+before and after. `ReferenceScopeTest` covers nesting, unwinding on throw and Fiber isolation of the type itself. The
+prebound-handler, four-argument, custom `init()`, `ActorTraitTest` and proxy cases pass unchanged in the full run.
+
+Mutation checks: a `ReferenceScope` that ignores the Fiber failed the R6 test and the Fiber `ReferenceScopeTest` case.
+Running `onDeactivation()` outside the helper scope failed both R8 cases. Both reverted and confirmed with `cmp`.
+
+Not checked: native integration and CI.

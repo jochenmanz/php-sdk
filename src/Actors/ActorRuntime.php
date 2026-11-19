@@ -6,6 +6,7 @@ namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\ActivationPhase;
 use Dapr\Actors\Internal\ActorActivation;
+use Dapr\Actors\Internal\ReferenceScope;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Http\NotFound;
 use Dapr\Helpers\Hydrator;
@@ -23,21 +24,20 @@ class ActorRuntime
     private array $activeActors = [];
 
     /**
-     * The references the deactivate callback addressed, per instance, while {@see deactivateActor()} runs for them.
+     * The reference the deactivate callback addressed, per instance, while {@see deactivateActor()} runs for it.
      *
-     * @var WeakMap<Actor, array<int, ActorReference>>
+     * @var WeakMap<Actor, ReferenceScope>
      */
     private WeakMap $addressed;
 
     /**
-     * The references an instance's {@see ActorTrait} helpers address, one per activation or turn running on it. An object
-     * factory can hand one instance to several activations, so the innermost turn decides.
+     * The scope an instance's {@see ActorTrait} helpers take their reference from, for each instance whose helpers this
+     * runtime set up. An object factory can hand one instance to several activations, so each activation and turn
+     * running on it sets the reference for its own Fiber.
      *
-     * @var WeakMap<Actor, array<int, ActorReference>>
+     * @var WeakMap<Actor, ReferenceScope>
      */
     private WeakMap $helperScopes;
-
-    private int $scopes = 0;
 
     /**
      * @param ActorHandler|null $actorHandler Serves the timer and reminder helpers of actors that use
@@ -183,9 +183,10 @@ class ActorRuntime
     }
 
     /**
-     * Binds this runtime's handler to the {@see ActorTrait} helpers of a new actor, unless the object factory already
-     * bound one through `init()`. Which type and id the helpers address is set for each activation and turn by
-     * {@see withHelperReference()}.
+     * Sets up the {@see ActorTrait} helpers of a new actor: binds this runtime's handler, unless the object factory
+     * already bound one through `init()`, and points them at `$reference`. From then on, the helpers address the
+     * activation or turn running in the current Fiber, see {@see withHelperReference()}, and otherwise the reference of
+     * the latest activation.
      *
      * Only the trait's own `init()` is called. An actor that declares its own `init()`, even one that keeps the trait's
      * method under another name, sets up its helpers itself or through its factory, and the runtime leaves it alone.
@@ -193,19 +194,36 @@ class ActorRuntime
     private function initHelpers(Actor $actor, ActorReference $reference): void
     {
         $init = $this->traitInit($actor);
-        if ($init === null || $this->actorHandler === null) {
+        // The trait's properties belong to the class that uses it, which declares the method.
+        $class = $init?->getDeclaringClass();
+        if ($init === null || $class === null) {
             return;
         }
 
-        if (!$init->getDeclaringClass()->getProperty('actorHandler')->isInitialized($actor)) {
+        if (!$class->getProperty('actorHandler')->isInitialized($actor)) {
+            if ($this->actorHandler === null) {
+                return;
+            }
+
             $init->invoke($actor, $this->actorHandler, $reference);
         }
+        $class->getProperty('reference')->setValue($actor, $reference);
+
+        // An instance the factory hands out again keeps its scope: turns of earlier activations may still run on it.
+        $property = $class->getProperty('helperReferenceScope');
+        // @mago-expect analysis:mixed-assignment — reflection reads the trait's property untyped; checked below.
+        $scope = $property->getValue($actor);
+        if (!$scope instanceof ReferenceScope) {
+            $scope = new ReferenceScope();
+            $property->setValue($actor, $scope);
+        }
+        $this->helperScopes[$actor] = $scope;
     }
 
     /**
-     * Runs `$run` while the {@see ActorTrait} helpers of `$actor` address `$reference`, the type and id the sidecar
-     * called, and afterwards points them back at the enclosing activation or turn on the same instance, if any. An
-     * instance whose helpers are not bound, or that set them up itself, is left alone.
+     * Runs `$run` while the {@see ActorTrait} helpers of `$actor` address `$reference` in the current Fiber. Enclosing
+     * activations and turns, and those in other Fibers, keep their own reference. An instance whose helpers this runtime
+     * did not set up is left alone.
      *
      * @template T
      *
@@ -215,24 +233,9 @@ class ActorRuntime
      */
     private function withHelperReference(Actor $actor, ActorReference $reference, callable $run): mixed
     {
-        $init = $this->traitInit($actor);
-        // The trait's properties belong to the class that uses it, which declares the method.
-        $class = $init?->getDeclaringClass();
-        if ($class === null || !$class->getProperty('actorHandler')->isInitialized($actor)) {
-            return $run($actor);
-        }
+        $scope = $this->helperScopes[$actor] ?? null;
 
-        $property = $class->getProperty('reference');
-        $scope = $this->enterScope($this->helperScopes, $actor, $reference);
-        $property->setValue($actor, $reference);
-        try {
-            return $run($actor);
-        } finally {
-            $enclosing = $this->leaveScope($this->helperScopes, $actor, $scope);
-            if ($enclosing !== null) {
-                $property->setValue($actor, $enclosing);
-            }
-        }
+        return $scope === null ? $run($actor) : $scope->run($reference, static fn(): mixed => $run($actor));
     }
 
     /** The {@see ActorTrait} `init()` of `$actor`, or null when it has none or declares its own. */
@@ -249,43 +252,6 @@ class ActorRuntime
         && $init->getStartLine() === $traitInit->getStartLine()
             ? $init
             : null;
-    }
-
-    /**
-     * @param WeakMap<Actor, array<int, ActorReference>> $scopes
-     *
-     * @return int The scope's key, for {@see leaveScope()}
-     */
-    private function enterScope(WeakMap $scopes, Actor $actor, ActorReference $reference): int
-    {
-        $key = ++$this->scopes;
-        $references = $scopes[$actor] ?? [];
-        $references[$key] = $reference;
-        $scopes[$actor] = $references;
-
-        return $key;
-    }
-
-    /**
-     * Removes the scope by its key, not by position: turns that wait on Fibers need not end in the order they began.
-     *
-     * @param WeakMap<Actor, array<int, ActorReference>> $scopes
-     *
-     * @return ActorReference|null The innermost scope that remains on `$actor`
-     */
-    private function leaveScope(WeakMap $scopes, Actor $actor, int $key): ?ActorReference
-    {
-        $remaining = $scopes[$actor] ?? [];
-        unset($remaining[$key]);
-        if ($remaining === []) {
-            unset($scopes[$actor]);
-
-            return null;
-        }
-
-        $scopes[$actor] = $remaining;
-
-        return $remaining[array_key_last($remaining)];
     }
 
     /**
@@ -337,8 +303,7 @@ class ActorRuntime
      */
     public function deactivateActor(Actor $actor, ?string $actorType = null): void
     {
-        $addressed = $this->addressed[$actor] ?? [];
-        $reference = $addressed === [] ? null : $addressed[array_key_last($addressed)];
+        $reference = ($this->addressed[$actor] ?? null)?->current();
         if ($reference !== null && ($actorType === null || $actorType === $reference->getActorType())) {
             $this->deactivateUnder($reference, $actor);
 
@@ -373,54 +338,61 @@ class ActorRuntime
     /**
      * Calls {@see deactivateActor()}, an override included, while the base implementation knows `$reference`, the
      * exact type and id the sidecar addressed: an actor that normalizes its id (`007` to `7`) no longer reports it.
-     * The reference applies only to `$actor`, and only until this call returns.
+     * The reference applies only to `$actor`, only in the current Fiber, and only until this call returns or throws,
+     * so callbacks that overlap on one instance, such as an override that waits on a Fiber, each keep their own.
      *
      * @internal Called by the deactivate callback with the actor its turn resolved. Use {@see deactivateActor()}.
      */
     final public function deactivateAddressed(ActorReference $reference, Actor $actor): void
     {
-        $scope = $this->enterScope($this->addressed, $actor, $reference);
-        try {
-            $this->deactivateActor($actor, $reference->getActorType());
-        } finally {
-            $this->leaveScope($this->addressed, $actor, $scope);
-        }
+        $scope = $this->addressed[$actor] ?? new ReferenceScope();
+        $this->addressed[$actor] = $scope;
+        $scope->run($reference, fn() => $this->deactivateActor($actor, $reference->getActorType()));
     }
 
     /**
-     * Deactivates `$actor` under `$reference`. An `$actor` that is not the instance active there has its cache cleared
-     * under `$reference`, unless another instance is active there once `onDeactivation()` returned (it may have
-     * activated one): that activation and its cache are kept.
+     * Deactivates `$actor` under `$reference`, with its helpers addressing `$reference` while `onDeactivation()` runs.
+     * An `$actor` that is not the instance active there has its cache cleared under `$reference`, unless an activation
+     * other than the one found there at first is active once `onDeactivation()` returned (it may have started one):
+     * that activation and its cache are kept.
      */
     private function deactivateUnder(ActorReference $reference, Actor $actor): void
     {
         $activationKey = $this->activationKey($reference);
         $activation = $this->activeActors[$activationKey] ?? null;
+        $onDeactivation = static fn(Actor $actor) => $actor->onDeactivation();
         if ($activation !== null && $activation->actor === $actor && $activation->phase !== ActivationPhase::Idle) {
             $activation->requestDeactivation();
-            $actor->onDeactivation();
+            $this->withHelperReference($actor, $reference, $onDeactivation);
 
             return;
         }
 
         try {
-            $actor->onDeactivation();
+            $this->withHelperReference($actor, $reference, $onDeactivation);
         } finally {
-            $this->forgetUnlessAnotherIsActive($activationKey, $reference, $actor);
+            $this->forgetUnlessAnotherIsActive($activationKey, $reference, $activation, $actor);
         }
     }
 
-    /** Checked when the deactivation ends, not when it begins: `onDeactivation()` can activate an actor there. */
-    private function forgetUnlessAnotherIsActive(string $activationKey, ActorReference $reference, Actor $actor): void
-    {
+    /**
+     * Checked when the deactivation ends, not when it begins: `onDeactivation()` can start an activation there, even
+     * one the factory hands the same instance, so the activation is compared and not only its instance.
+     */
+    private function forgetUnlessAnotherIsActive(
+        string $activationKey,
+        ActorReference $reference,
+        ?ActorActivation $before,
+        Actor $actor,
+    ): void {
         $live = $this->activeActors[$activationKey] ?? null;
-        if ($live === null || $live->actor === $actor) {
+        if ($live === null || $live === $before && $live->actor === $actor) {
             $this->forget($activationKey, $reference);
 
             return;
         }
 
-        $this->logger->warning('Deactivating an instance of actor {type}/{id} that is not the active one; the active one is kept', [
+        $this->logger->warning('Deactivating actor {type}/{id} outside its active activation; that activation is kept', [
             'type' => $reference->getActorType(),
             'id' => $reference->getActorId(),
         ]);

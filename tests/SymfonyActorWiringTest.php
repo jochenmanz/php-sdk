@@ -8,12 +8,20 @@ use Dapr\Actors\ActorState;
 use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ObjectFactory;
+use Dapr\Actors\Timer;
+use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Bridge\Symfony\DependencyInjection\DaprExtension;
 use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Client\Transport\SidecarTransport;
+use GuzzleHttp\Promise\Create;
+use GuzzleHttp\Promise\PromiseInterface;
+use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
@@ -45,6 +53,42 @@ final class SymfonyMailingState extends ActorState
     public function auditLog(): ?SymfonyUnregisteredAuditLog
     {
         return $this->auditLog;
+    }
+}
+
+/** Sets a timer as soon as it is activated, through the helper `AbstractActor` brings. */
+final class SymfonyTimerActor extends AbstractActor
+{
+    #[\Override]
+    public function getType(): string
+    {
+        return 'SymfonyTimerDeclared';
+    }
+
+    #[\Override]
+    public function onActivation(): void
+    {
+        $this->createTimer(new Timer('tick', new DateInterval('PT1S'), new DateInterval('PT1M'), 'run'));
+    }
+
+    public function run(): string
+    {
+        return 'ran';
+    }
+}
+
+/** Stands in for the sidecar: records each outbound call and accepts it. */
+final class SymfonyRecordingTransport implements SidecarTransport
+{
+    /** @var list<array{string, string}> */
+    public static array $requests = [];
+
+    #[\Override]
+    public function request(string $method, string $path, array $options = []): PromiseInterface
+    {
+        self::$requests[] = [$method, $path];
+
+        return Create::promiseFor(new Response(204));
     }
 }
 
@@ -81,9 +125,23 @@ class SymfonyActorWiringTest extends TestCase
         $builder->registerExtension(new DaprExtension());
         $builder->loadFromExtension('dapr', [
             'http_port' => '3500',
-            'actors' => [['class' => SymfonyMailingActor::class]],
+            'actors' => [
+                ['class' => SymfonyMailingActor::class],
+                ['class' => SymfonyTimerActor::class, 'type' => 'SymfonyTimerAlias'],
+            ],
             'actors_config' => ['cache_class' => MemoryCache::class],
         ]);
+
+        // Runs after the extension's services are merged and before autowiring, so every handler gets the recorder.
+        $builder->addCompilerPass(new class implements CompilerPassInterface {
+            #[\Override]
+            public function process(ContainerBuilder $container): void
+            {
+                $container->register('test.transport', SymfonyRecordingTransport::class);
+                $container->setAlias(SidecarTransport::class, 'test.transport');
+            }
+        });
+        $builder->setAlias('test.app_handler', DaprAppHandler::class)->setPublic(true);
 
         $builder->register(LoggerInterface::class, NullLogger::class);
         // Private and referenced by no other service: only the actor locator can reach it.
@@ -131,6 +189,21 @@ class SymfonyActorWiringTest extends TestCase
 
         self::assertNull($actor->auditLog);
         self::assertNull($actor->state->auditLog());
+    }
+
+    public function testTheHostedRuntimeGivesOnActivationTimersTheRegisteredAliasAndId(): void
+    {
+        SymfonyRecordingTransport::$requests = [];
+
+        $response = self::$container->get('test.app_handler')->handle(
+            new ServerRequest('PUT', '/actors/SymfonyTimerAlias/sym-1/method/run'),
+        );
+
+        self::assertSame('"ran"', (string) $response->getBody());
+        self::assertSame(
+            [['POST', '/v1.0/actors/SymfonyTimerAlias/sym-1/timers/tick']],
+            SymfonyRecordingTransport::$requests,
+        );
     }
 
     private function makeActor(string $id): SymfonyMailingActor

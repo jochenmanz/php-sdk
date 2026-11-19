@@ -6,11 +6,13 @@ namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\ActivationPhase;
 use Dapr\Actors\Internal\ActorActivation;
+use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Http\NotFound;
 use Dapr\Helpers\Hydrator;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionException;
+use ReflectionMethod;
 
 // @mago-expect lint:cyclomatic-complexity — one place decides how a turn ends: commit, deactivate or roll back
 class ActorRuntime
@@ -18,11 +20,17 @@ class ActorRuntime
     /** @var array<string, ActorActivation> An actor is active exactly while it is in this map */
     private array $activeActors = [];
 
+    /**
+     * @param ActorHandler|null $actorHandler Serves the timer and reminder helpers of actors that use
+     *                                        {@see ActorTrait}, from `onActivation()` on. Without it, those helpers
+     *                                        stay uninitialized as before.
+     */
     public function __construct(
         private ActorConfig $actorConfig,
         private ActorStateManager $stateManager,
         private ObjectFactory $factory,
         private LoggerInterface $logger,
+        private ?ActorHandler $actorHandler = null,
     ) {}
 
     /** @param callable(Actor): mixed $loan */
@@ -42,8 +50,9 @@ class ActorRuntime
             if (!array_key_exists($activationKey, $this->activeActors)) {
                 $states = $this->stateManager->resolveStates($class, $reference);
                 $actor = $this->factory->make($class, [...$states, 'id' => $reference->getActorId()]);
+                $this->initHelpers($actor, $reference);
                 $actor->onActivation();
-                $this->activeActors[$activationKey] = new ActorActivation($actor, $states);
+                $this->activeActors[$activationKey] = new ActorActivation($actor, $reference, $states);
             }
             $activation = $this->activeActors[$activationKey];
         } catch (NotFound $e) {
@@ -127,17 +136,37 @@ class ActorRuntime
     private function forget(string $activationKey, ?ActorReference $clearCacheOf): void
     {
         unset($this->activeActors[$activationKey]);
-        if ($clearCacheOf !== null) {
-            $this->clearCache($clearCacheOf);
+        if ($clearCacheOf === null) {
+            return;
         }
+
+        $this->stateManager->getCacheForActor($clearCacheOf, '')->clearActor(
+            $clearCacheOf->getActorType(),
+            $clearCacheOf->getActorId(),
+        );
     }
 
-    private function clearCache(ActorReference $reference): void
+    /**
+     * Gives an actor that takes its timer and reminder helpers from {@see ActorTrait} the handler and the identity the
+     * sidecar addressed, so `onActivation()` can already use them. Only the trait's own `init()` is called: an `init()`
+     * an actor declares itself is not the SDK's and is left alone.
+     */
+    private function initHelpers(Actor $actor, ActorReference $reference): void
     {
-        $this->stateManager->getCacheForActor($reference, '')->clearActor(
-            $reference->getActorType(),
-            $reference->getActorId(),
-        );
+        if ($this->actorHandler === null || !method_exists($actor, 'init')) {
+            return;
+        }
+
+        $init = new ReflectionMethod($actor, 'init');
+        $traitInit = new ReflectionMethod(ActorTrait::class, 'init');
+        if (
+            $init->getFileName() !== $traitInit->getFileName()
+            || $init->getStartLine() !== $traitInit->getStartLine()
+        ) {
+            return;
+        }
+
+        $init->invoke($actor, $this->actorHandler, $reference);
     }
 
     /**
@@ -176,17 +205,21 @@ class ActorRuntime
      *
      * An `onDeactivation()` that throws does not keep the actor or its cache alive: the deactivation was already
      * requested, so the failed turn still clears the cache, and outside a turn the actor is dropped all the same.
+     *
+     * The cache cleared is that of the registered type the actor was activated under, `$actorType` for the deactivate
+     * callback, so one class registered under several types keeps the caches of its other activations. An actor this
+     * runtime does not hold under that type has its cache cleared under the type it declares.
      */
     public function deactivateActor(Actor $actor, ?string $actorType = null): void
     {
-        $reference = ActorReference::get($actor);
+        $declared = ActorReference::get($actor);
         $activationKey = $this->activationKey(
-            new ActorReference((string) $actor->getId(), $actorType ?? $reference->getActorType()),
+            new ActorReference($declared->getActorId(), $actorType ?? $declared->getActorType()),
         );
 
         $activation = $this->activeActors[$activationKey] ?? null;
         if ($activation !== null && $activation->phase !== ActivationPhase::Idle) {
-            $activation->requestDeactivation($reference);
+            $activation->requestDeactivation();
             $actor->onDeactivation();
 
             return;
@@ -195,7 +228,7 @@ class ActorRuntime
         try {
             $actor->onDeactivation();
         } finally {
-            $this->forget($activationKey, $reference);
+            $this->forget($activationKey, $activation->reference ?? $declared);
         }
     }
 

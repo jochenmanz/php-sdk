@@ -2,7 +2,7 @@ name: All Tests
 
 on:
   push:
-    branches: [ main ]
+    branches: ['**']
   pull_request:
     branches: [ main ]
 
@@ -24,7 +24,6 @@ jobs:
         run: composer validate
 
       - name: Cache Composer packages
-        id: composer-cache
         uses: actions/cache@v4
         with:
           path: vendor
@@ -33,7 +32,7 @@ jobs:
             ${{ runner.os }}-php-
 
       - name: Install dependencies
-        if: steps.composer-cache.outputs.cache-hit != 'true'
+        # Regenerate autoload files for this checkout even when the packages are cached.
         run: composer install --prefer-dist --no-progress
 
       - name: Run test suite
@@ -61,7 +60,6 @@ jobs:
         run: composer validate
 
       - name: Cache Composer packages
-        id: composer-cache
         uses: actions/cache@v4
         with:
           path: vendor
@@ -70,7 +68,6 @@ jobs:
             ${{ runner.os }}-php-
 
       - name: Install dependencies
-        if: steps.composer-cache.outputs.cache-hit != 'true'
         run: composer install --prefer-dist --no-progress
 
       - name: Lint

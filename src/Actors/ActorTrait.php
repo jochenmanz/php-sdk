@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
+use Dapr\Actors\Internal\HelperReferences;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\DaprException;
 
@@ -25,9 +26,14 @@ trait ActorTrait
         $this->reference = $reference;
     }
 
+    /**
+     * The type and id the helpers address: those of the activation or turn the hosted runtime runs on this instance in
+     * the current Fiber, which can differ by Fiber when an object factory hands one instance to several activations,
+     * or else the reference given to {@see init()}.
+     */
     protected function getActorReference(): ActorReference
     {
-        return $this->reference;
+        return HelperReferences::current($this) ?? $this->reference;
     }
 
     /**

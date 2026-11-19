@@ -1023,6 +1023,31 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     /** An id that is not valid UTF-8 answers 404, as before the runtime keyed activations by JSON. */
+    public function testAWithdrawnAliasCannotInvokeACachedActivation(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        $config = new class (['AliasA' => HostedAliasActor::class], cacheClass: MemoryCache::class) extends ActorConfig {
+            public bool $withdrawn = false;
+
+            #[\Override]
+            public function getActorClass(string $daprType): ?string
+            {
+                return $this->withdrawn ? null : parent::getActorClass($daprType);
+            }
+        };
+        $handler = new DaprAppBuilder()->actorConfig($config)->httpClient($stack->client)->build();
+        $path = "/actors/AliasA/{$this->id}/method/put";
+        self::assertSame(200, $this->call($handler, 'PUT', $path, '"first"')->getStatusCode());
+        self::assertSame(1, HostedAliasActor::$activations);
+
+        $config->withdrawn = true;
+        $response = $this->call($handler, 'PUT', $path, '"second"');
+
+        self::assertSame(404, $response->getStatusCode(), (string) $response->getBody());
+        self::assertStringContainsString('ERR_ACTOR_NOT_FOUND', (string) $response->getBody());
+        self::assertCount(1, $stack->history);
+    }
+
     public function testAnIdThatIsNotValidUtf8IsNotFoundBeforeAnythingRuns(): void
     {
         HostedAliasActor::$timerOnActivation = true;

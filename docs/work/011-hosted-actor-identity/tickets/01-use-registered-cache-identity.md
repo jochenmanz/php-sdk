@@ -269,3 +269,5 @@ The R19 test checks the exact refusal from a distinct reference object. The R28 
 both before and after replacement activation, for an idle activation and a vacant key. The pre-replacement cases
 catch a second cache clear when the first attempt throws and loses its claim. See the spec for the mutation results
 and native verification.
+
+Sol approved the final test changes and closed R19 and R28 at `df8f03c91f5170331673f10f4097211ad2be31ed`.

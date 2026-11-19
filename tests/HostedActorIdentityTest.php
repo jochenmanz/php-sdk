@@ -13,13 +13,18 @@ use Dapr\Actors\ActorTrait;
 use Dapr\Actors\Cache\FileCache;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Actors\HealthCheck;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
+use Dapr\AppCallback\AppCallbacks;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
+use Dapr\AppCallback\ObjectFactoryHandlerResolver;
 use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\Mocks\MockedHttpClientContainer;
+use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 use Psr\Log\LoggerInterface;
@@ -38,6 +43,12 @@ final class HostedAliasActor extends AbstractActor
     public static bool $timerOnActivation = false;
     public static bool $writeOnDeactivation = false;
     public static int $deactivations = 0;
+
+    /** Runs inside `onDeactivation()`, as an actor call that reenters the runtime would. */
+    public static ?Closure $whileDeactivating = null;
+
+    /** Runs between the two timers of `timers()`, as a reentrant call to another actor would. */
+    public static ?Closure $betweenTimers = null;
 
     public function __construct(
         string $id,
@@ -67,11 +78,26 @@ final class HostedAliasActor extends AbstractActor
         if (self::$writeOnDeactivation) {
             $this->state->value = 'goodbye';
         }
+        if (self::$whileDeactivating !== null) {
+            (self::$whileDeactivating)();
+        }
     }
 
     public function put(string $value): void
     {
         $this->state->value = $value;
+    }
+
+    /** Creates the timer `before`, runs the reentrant call, if any, then creates the timer `after`. */
+    public function timers(): void
+    {
+        $this->createTimer(new Timer('before', new DateInterval('PT1S'), new DateInterval('PT1M'), 'put'));
+        $nested = self::$betweenTimers;
+        self::$betweenTimers = null;
+        if ($nested !== null) {
+            $nested();
+        }
+        $this->createTimer(new Timer('after', new DateInterval('PT1S'), new DateInterval('PT1M'), 'put'));
     }
 }
 
@@ -111,6 +137,51 @@ final class HostedNumericActor extends AbstractActor
     public function instance(): int
     {
         return $this->instance;
+    }
+
+    /** Runs inside a turn, as a reentrant call back into the app would. */
+    public static ?Closure $inTurn = null;
+
+    public function reenter(): void
+    {
+        if (self::$inTurn !== null) {
+            (self::$inTurn)();
+        }
+    }
+}
+
+/** A runtime a host subclassed to observe deactivations: the deactivate callback still goes through its override. */
+final class HostedRecordingRuntime extends ActorRuntime
+{
+    /** @var list<array{string, ?string}> The id each instance reports and the type the override was given */
+    public array $deactivations = [];
+
+    #[\Override]
+    public function deactivateActor(Actor $actor, ?string $actorType = null): void
+    {
+        $this->deactivations[] = [(string) $actor->getId(), $actorType];
+        parent::deactivateActor($actor, $actorType);
+    }
+}
+
+/** Hands out one instance per class, as a container that shares its actor service would. */
+final class HostedReusingFactory implements ObjectFactory
+{
+    /** @var array<string, object> */
+    private array $instances = [];
+
+    public function __construct(
+        private readonly ObjectFactory $inner,
+    ) {}
+
+    #[\Override]
+    public function make(string $class, array $parameters = []): object
+    {
+        if (!is_subclass_of($class, Actor::class)) {
+            return $this->inner->make($class, $parameters);
+        }
+
+        return $this->instances[$class] ??= $this->inner->make($class, $parameters);
     }
 }
 
@@ -316,6 +387,9 @@ final class HostedActorIdentityTest extends DaprTests
         HostedAliasActor::$deactivations = 0;
         HostedOwnInitActor::$inits = 0;
         HostedOverriddenInitActor::$inits = 0;
+        HostedAliasActor::$whileDeactivating = null;
+        HostedAliasActor::$betweenTimers = null;
+        HostedNumericActor::$inTurn = null;
         // Every test owns its actor ids, so the file cache entries it creates and removes are its own. They are all
         // registered for removal here, before any turn can fail.
         $this->id = 'hosted-' . bin2hex(random_bytes(6));
@@ -427,9 +501,8 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('deactivationEntryPoints')]
-    public function testAnUnownedInstanceDoesNotDeactivateTheLiveActivationItsIdentityCollidesWith(
-        bool $addressed,
-    ): void {
+    public function testAnUnownedInstanceDoesNotDeactivateTheLiveActivationItsIdentityCollidesWith(bool $addressed): void
+    {
         $stack = $this->getHttpClientStack([new Response(204)]);
         $runtime = $this->runtime($stack);
         $reference = new ActorReference($this->id, 'AliasA');
@@ -509,6 +582,143 @@ final class HostedActorIdentityTest extends DaprTests
         $this->assertRequestUri("/v1.0/actors/AliasA/{$this->id}/state", $host->history[0]['request']);
     }
 
+    /** @return iterable<string, array{bool}> */
+    public static function deactivateCallbacks(): iterable
+    {
+        yield 'in a turn of its own' => [false];
+        yield 'inside a turn on the same actor' => [true];
+    }
+
+    /**
+     * A host that subclasses `ActorRuntime` sees the callback in its `deactivateActor()` override, and the base
+     * implementation still acts on the id the sidecar addressed (`00{n}`), not the one the actor reports (`{n}`).
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('deactivateCallbacks')]
+    public function testTheDeactivateCallbackGoesThroughAnOverriddenDeactivateActorAndKeepsTheAddressedId(bool $nested): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        [$runtime, $handler] = $this->recordingHost($stack, ['Numbered' => HostedNumericActor::class]);
+        $this->call($handler, 'PUT', "/actors/Numbered/{$this->paddedId}/method/put", '"padded"');
+        $this->call($handler, 'PUT', "/actors/Numbered/{$this->plainId}/method/put", '"plain"');
+        $padded = $this->instance($handler, $this->paddedId);
+        $plain = $this->instance($handler, $this->plainId);
+        $delete = fn(): \Psr\Http\Message\ResponseInterface => $this->call(
+            $handler,
+            'DELETE',
+            "/actors/Numbered/{$this->paddedId}",
+        );
+
+        if ($nested) {
+            HostedNumericActor::$inTurn = static function () use ($delete): void {
+                self::assertSame(200, $delete()->getStatusCode());
+            };
+            $response = $this->call($handler, 'PUT', "/actors/Numbered/{$this->paddedId}/method/reenter");
+        } else {
+            $response = $delete();
+        }
+
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame([[$this->plainId, 'Numbered']], $runtime->deactivations, 'the override was called');
+        self::assertSame([], $this->cacheFiles('Numbered', $this->paddedId), 'the addressed actor left no cache');
+        self::assertSame(['value' => 'plain'], $this->cachedState('Numbered', $this->plainId), 'the other id kept its');
+        self::assertSame($plain, $this->instance($handler, $this->plainId), 'the other id stays active');
+        self::assertNotSame($padded, $this->instance($handler, $this->paddedId), 'the addressed id starts afresh');
+    }
+
+    /**
+     * The factory hands one instance to `00{n}` and `{n}`, so the instance alone cannot tell which activation the
+     * sidecar deactivates: the base `deactivateActor()` must act on the id the callback addressed.
+     */
+    public function testAnOverriddenDeactivateActorDeactivatesTheAddressedIdOfAnInstanceTheFactoryReuses(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        [$runtime, $handler] = $this->recordingHost($stack, ['Numbered' => HostedNumericActor::class], true);
+        $this->call($handler, 'PUT', "/actors/Numbered/{$this->paddedId}/method/put", '"padded"');
+        $shared = $this->instance($handler, $this->paddedId);
+        self::assertSame($shared, $this->instance($handler, $this->plainId), 'both ids share the instance');
+        self::assertSame(['value' => 'padded'], $this->cachedState('Numbered', $this->paddedId));
+
+        $response = $this->call($handler, 'DELETE', "/actors/Numbered/{$this->paddedId}");
+
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame([[$this->plainId, 'Numbered']], $runtime->deactivations, 'the override was called');
+        self::assertSame([], $this->cacheFiles('Numbered', $this->paddedId), 'the addressed id left no cache');
+    }
+
+    /**
+     * Nothing is active under the stranger's identity when its deactivation begins, but its `onDeactivation()`
+     * activates an actor there. That activation and the cache it wrote outlive the stranger's deactivation.
+     */
+    public function testAnActivationThatAnUnownedInstanceStartsWhileDeactivatingIsKept(): void
+    {
+        $runtime = $this->runtime($this->getHttpClientStack([new Response(204)]));
+        $reference = new ActorReference($this->id, 'AliasA');
+        $stranger = $this->runtime($this->getHttpClientStack([]))->resolveActor($reference, fn($actor) => $actor);
+        $fresh = null;
+        HostedAliasActor::$whileDeactivating = function () use ($runtime, $reference, &$fresh): void {
+            HostedAliasActor::$whileDeactivating = null;
+            $fresh = $this->put($runtime, $reference, 'fresh');
+        };
+
+        $runtime->deactivateActor($stranger, 'AliasA');
+
+        self::assertInstanceOf(HostedAliasActor::class, $fresh);
+        self::assertNotSame($stranger, $fresh);
+        self::assertSame(['value' => 'fresh'], $this->cachedState('AliasA'), 'the new activation keeps its cache');
+        self::assertSame($fresh, $runtime->resolveActor($reference, fn($actor) => $actor), 'and stays active');
+    }
+
+    /**
+     * A factory that hands one instance to `AliasA` and `AliasB` makes it serve both activations. A reentrant call to
+     * `AliasB` inside a turn on `AliasA` must not leave the helpers addressing `AliasB` once the turn resumes.
+     */
+    public function testHelpersOfAnInstanceTheFactoryReusesAddressTheTurnTheyRunIn(): void
+    {
+        HostedAliasActor::$timerOnActivation = true;
+        $stack = $this->getHttpClientStack(array_fill(0, 6, new Response(204)));
+        $factory = new HostedReusingFactory(new ConstructorObjectFactory([
+            ActorHandler::class => $this->getNewActorHandler($stack->client),
+            LoggerInterface::class => new NullLogger(),
+        ]));
+        $handler = $this->handler($stack, MemoryCache::class, factory: $factory);
+        HostedAliasActor::$betweenTimers = function () use ($handler): void {
+            $nested = $this->call($handler, 'PUT', "/actors/AliasB/{$this->id}/method/timers");
+            self::assertSame(200, $nested->getStatusCode(), (string) $nested->getBody());
+        };
+
+        $response = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/timers");
+
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame(
+            [
+                "/v1.0/actors/AliasA/{$this->id}/timers/tick",
+                "/v1.0/actors/AliasA/{$this->id}/timers/before",
+                "/v1.0/actors/AliasB/{$this->id}/timers/tick",
+                "/v1.0/actors/AliasB/{$this->id}/timers/before",
+                "/v1.0/actors/AliasB/{$this->id}/timers/after",
+                "/v1.0/actors/AliasA/{$this->id}/timers/after",
+            ],
+            array_map(static fn(array $entry): string => $entry['request']->getUri()->getPath(), $stack->history),
+        );
+    }
+
+    /** Without a handler of its own, the runtime still points a handler the factory bound at the alias and id called. */
+    public function testAFourArgumentRuntimeKeepsTheHandlerTheFactoryBoundAndAddressesTheRegisteredAliasAndId(): void
+    {
+        HostedAliasActor::$timerOnActivation = true;
+        $host = $this->getHttpClientStack([new Response(204)]);
+        $custom = $this->getHttpClientStack([new Response(204)]);
+        $runtime = $this->runtime($host, boundHandler: $this->getNewActorHandler($custom->client));
+
+        $this->put($runtime, new ActorReference($this->id, 'AliasA'), 'x');
+
+        self::assertCount(1, $custom->history, 'the timer went through the handler the factory bound');
+        $this->assertRequestMethod('POST', $custom->history[0]['request']);
+        $this->assertRequestUri("/v1.0/actors/AliasA/{$this->id}/timers/tick", $custom->history[0]['request']);
+        self::assertCount(1, $host->history, 'the state commit went through the host');
+        $this->assertRequestUri("/v1.0/actors/AliasA/{$this->id}/state", $host->history[0]['request']);
+    }
+
     public function testAnActorThatOverridesTheTraitInitIsLeftToSetUpItsOwnHelpers(): void
     {
         $handler = $this->handler($this->getHttpClientStack([]), MemoryCache::class, [
@@ -583,9 +793,17 @@ final class HostedActorIdentityTest extends DaprTests
         return ($factory === null ? $builder : $builder->objectFactory($factory))->build();
     }
 
-    /** @param array<string, class-string>|null $actors */
-    private function runtime(MockedHttpClientContainer $stack, ?array $actors = null): ActorRuntime
-    {
+    /**
+     * A runtime built with the four constructor arguments, so it has no `ActorHandler` of its own.
+     *
+     * @param array<string, class-string>|null $actors
+     * @param ActorHandler|null $boundHandler Bound to `HostedAliasActor` helpers by the object factory, as by a container
+     */
+    private function runtime(
+        MockedHttpClientContainer $stack,
+        ?array $actors = null,
+        ?ActorHandler $boundHandler = null,
+    ): ActorRuntime {
         $logger = new NullLogger();
         $config = new ActorConfig(
             $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
@@ -595,8 +813,60 @@ final class HostedActorIdentityTest extends DaprTests
             ActorHandler::class => $this->getNewActorHandler($stack->client),
             LoggerInterface::class => $logger,
         ]);
+        if ($boundHandler !== null) {
+            $factory = new HostedBindingFactory($factory, $boundHandler);
+        }
 
         return new ActorRuntime($config, new ActorStateManager($config, $factory, $logger), $factory, $logger);
+    }
+
+    /**
+     * Wires a {@see HostedRecordingRuntime} into the app handler, as a container that binds `ActorRuntime` to a subclass
+     * does.
+     *
+     * @param array<string, class-string> $actors
+     * @param bool $reuseInstances Whether the object factory hands one actor instance to every activation
+     *
+     * @return array{HostedRecordingRuntime, DaprAppHandler}
+     */
+    private function recordingHost(
+        MockedHttpClientContainer $stack,
+        array $actors,
+        bool $reuseInstances = false,
+    ): array {
+        $logger = new NullLogger();
+        $config = new ActorConfig($actors, cacheClass: FileCache::class);
+        $actorHandler = $this->getNewActorHandler($stack->client);
+        $factory = new ConstructorObjectFactory([
+            ActorHandler::class => $actorHandler,
+            LoggerInterface::class => $logger,
+        ]);
+        if ($reuseInstances) {
+            $factory = new HostedReusingFactory($factory);
+        }
+        $runtime = new HostedRecordingRuntime(
+            $config,
+            new ActorStateManager($config, $factory, $logger),
+            $factory,
+            $logger,
+            $actorHandler,
+        );
+        $psr17 = new HttpFactory();
+
+        return [
+            $runtime,
+            new DaprAppHandler(
+                $runtime,
+                $config,
+                new HealthCheck(),
+                $psr17,
+                $psr17,
+                $logger,
+                new HttpMiddlewareConfiguration(),
+                new AppCallbacks(),
+                new ObjectFactoryHandlerResolver($factory),
+            ),
+        ];
     }
 
     /** Writes `$value` in one turn and returns the instance that ran it. */

@@ -13,8 +13,9 @@ Verify callback activation for an aliased actor with a timer or reminder call an
 
 Status: both tickets implemented in `65a9f7f1bda5cd699a979444231f6897cc7ff11c` against base
 `e113fde46b8d16ec31f589c81e2763356797a98a`. Whole-spec review round 1 accepted four findings (011-R1 to 011-R4). All
-four are repaired on top of `49496cb23c55ef63aa3ae9d01de7b1cf496044b9`. Awaiting whole-spec review round 2. Each
-ticket's execution record holds its evidence.
+four are repaired in `321fd2a75ac8b4ee66674b209137701f603a6ec0`. Whole-spec review round 2 accepted 011-R5 to
+011-R7 and the CI-only pinned analyzer findings. They are repaired on top of `321fd2a` (committed after the CI-only
+`51e2251`, which changes no PHP). Awaiting whole-spec review round 3. Each ticket's execution record holds its evidence.
 
 Verification of the first implementation: focused actor, cache, lifecycle, callback and bridge tests passed 247 tests
 with 742 assertions. Full PHPUnit passed 1,208 tests with 4,680 assertions; its 27 notices are the same as at the base.
@@ -62,7 +63,7 @@ Constraints:
 Recorded 2026-11-19 for the 011 commit on `fix/actor-state-and-hosted-identity`.
 
 - `ActorRuntime::__construct()` takes an optional fifth parameter, `?ActorHandler $actorHandler = null`. Existing
-  four-argument calls still work and keep the old behavior: helpers stay uninitialized. `DaprAppBuilder` passes its
+  four-argument calls still work: helpers the factory left unbound stay uninitialized. `DaprAppBuilder` passes its
   actor handler. The Laravel and Symfony containers autowire their `ActorHandler` service, which carries the shared
   `ReentrancyTokenContext`.
 - The runtime calls `init()` only when the actor's `init` method is the `ActorTrait` method itself, checked by its
@@ -79,8 +80,49 @@ Recorded 2026-11-19 for the 011 commit on `fix/actor-state-and-hosted-identity`.
   activated with. `$actorType` only chooses between activations if a factory handed one instance to several. Without
   an owning activation, the cache is cleared under `$actorType`, or else the declared type, and the reported ID, as
   before. A different live instance under that key is neither dropped nor cleared.
-- `ActorRuntime::deactivateAddressed(ActorReference $reference, Actor $actor)` is new, public and marked `@internal`.
-  The deactivate callback calls it with the inbound reference. A subclass that overrides `deactivateActor()` is no
-  longer called by the deactivate callback.
+- `ActorRuntime::deactivateAddressed(ActorReference $reference, Actor $actor)` is new, public, `final` and marked
+  `@internal`. The deactivate callback calls it with the inbound reference. It calls `deactivateActor($actor, type)`,
+  so a subclass override is still called (round 2, 011-R5), while the base implementation reads the addressed
+  reference from a scope keyed by the actor instance. The scope ends when the call returns or throws, applies to no
+  other instance, and is ignored when the override passes another type.
 - `ActorRuntime` carries a `@mago-expect lint:too-many-methods` for the added entry point.
 - An `onActivation()` failure still answers the callback with `404 ERR_ACTOR_NOT_FOUND`, and nothing is activated.
+
+## Round 2 repair acceptance
+
+Recorded 2026-11-19. Base `321fd2a75ac8b4ee66674b209137701f603a6ec0`.
+
+- 011-R5: the deactivate callback calls a subclass's `deactivateActor()` override with the actor and the addressed
+  type. The base implementation then acts on the exact addressed reference, such as `Numbered/007`, also inside a
+  nested turn and when the factory hands one instance to `007` and `7`. The scope does not reach other instances or
+  outlive the callback.
+- 011-R1: for an instance the runtime does not hold, the live owner of the key is checked when `onDeactivation()` has
+  returned. An activation that the hook started under the key, which was vacant at the start, keeps its instance and
+  its cache. The warning is logged at that point.
+- 011-R6: the helper reference of `ActorTrait` is scoped to each activation and turn on an instance. When a factory
+  reuses one instance for `AliasA` and `AliasB`, a turn on `AliasA` addresses `AliasA` again after a nested `AliasB`
+  turn. The helper reference is restored for the enclosing scope only. After the outermost scope it keeps its value,
+  so the behavior of an instance that is not reused does not change. Scopes are removed by key, not by position,
+  because Fiber-interleaved turns need not end in order. We chose a per-instance `WeakMap` over replacing the
+  factory's behavior because it is small and needs no coordinator decision.
+- 011-R7: the constructor docblock and `docs/actors.md` state that a handler the factory bound addresses the inbound
+  reference even with four arguments. A test covers that path.
+- CI analyzer (`composer analyze`, mago 1.44.0): the two `ReflectionProperty` class-string errors are removed. The
+  trait's properties are now read through `ReflectionMethod::getDeclaringClass()->getProperty()`. The two nullable
+  access errors are removed with an explicit `$activation !== null` check. Turn completion moved into `succeedTurn()`,
+  and activation into `activate()`, so that `resolveActor()` stays within the pinned Halstead lint threshold.
+
+
+Verification of the round 2 repair, observed on 2026-11-19 with the repair applied on top of `321fd2a`:
+
+- Red before the repair: pinned `composer analyze` (mago 1.44.0) reported 4 errors in `src/Actors/ActorRuntime.php`.
+  They were two `possibly-invalid-argument` at lines 176 and 177, then `possibly-null-property-access` at line 267 and
+  `possible-method-access-on-null` at line 268. Pinned `mago lint` and `mago fmt --check` reported no issues.
+- Green after the repair: pinned `composer analyze`, `composer lint` and `vendor/bin/mago fmt --check` report no
+  issues. Global mago 1.60.2 still reports the same 18 findings as at `49496cb`, none in `ActorRuntime.php`.
+- `HostedActorIdentityTest` passed 20 tests with 148 assertions. With only the test file applied on top of `321fd2a`,
+  the four new regressions for R5, R1 and R6 failed (see the tickets). The focused actor, callback, cache and bridge
+  filter passed 516 tests with 1,714 assertions. Full PHPUnit passed 1,223 tests with 4,808 assertions and 27 PHPUnit
+  notices, against 1,217 tests at `321fd2a` with the same notices.
+- Not checked: native integration. The PHP process segfault after all 38 assertions pass is investigated separately
+  by the coordinator.

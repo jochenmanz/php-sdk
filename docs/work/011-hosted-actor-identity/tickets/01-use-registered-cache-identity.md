@@ -67,3 +67,29 @@ collision cases.
 
 Regressions: the 13 `ActorLifecycleTest` cases and `ActorTest`, `ActorRuntimeWithoutContainerTest` pass unchanged.
 Not checked: native integration; no Docker or Dapr CLI was available.
+
+## Round 2 repair (011-R5, 011-R1)
+
+Implemented on top of `321fd2a75ac8b4ee66674b209137701f603a6ec0`. `deactivateAddressed()` is now `final`. It pushes
+the inbound reference into a `WeakMap` scope keyed by the actor instance, then calls `$this->deactivateActor($actor,
+type)`, so an override is called. Base `deactivateActor()` uses the innermost scoped reference of that instance when
+`$actorType` is null or equal to its type. Otherwise it uses the owner lookup as before. The unowned path, now in the
+private `deactivateUnder()`, decides in `forgetUnlessAnotherIsActive()` whether to forget the key. That check runs
+after `onDeactivation()`, not before.
+
+Red, observed with base `src/Actors/ActorRuntime.php` from `321fd2a` and the new tests:
+
+- `testTheDeactivateCallbackGoesThroughAnOverriddenDeactivateActorAndKeepsTheAddressedId`, both data sets (a
+  `DELETE /actors/Numbered/00{n}` of its own and one sent from inside a turn on that actor). The tests use a
+  `HostedRecordingRuntime` wired into `DaprAppHandler`. The override recorded `[]`.
+- `testAnOverriddenDeactivateActorDeactivatesTheAddressedIdOfAnInstanceTheFactoryReuses`: the override recorded `[]`.
+- `testAnActivationThatAnUnownedInstanceStartsWhileDeactivatingIsKept`: `deactivateActor($stranger, 'AliasA')` with
+  `AliasA` vacant. The stranger's `onDeactivation()` activates `AliasA` and writes `fresh`. The new activation's cache
+  was cleared (0 files).
+
+Green: all pass. Mutation checks, each reverted and confirmed with `cmp` against the fixed copy:
+
+- Ignoring the scoped reference failed the reused-instance test: the owner lookup alone cannot tell `00{n}` from `{n}`.
+- Forgetting regardless of the live owner failed the R1 test and both cases of the existing collision test.
+
+Not checked: native integration.

@@ -173,7 +173,7 @@ abstract class ActorState
     private function currentValue(string $key): mixed
     {
         if ($this->transaction->hasPendingDelete($key)) {
-            return $this->absentValue($key);
+            return self::absentValue($this->reflection->getProperty($key));
         }
 
         try {
@@ -184,10 +184,8 @@ abstract class ActorState
     }
 
     /** What a key the sidecar does not hold reads as: the declared default, or null without one. */
-    private function absentValue(string $key): mixed
+    private static function absentValue(ReflectionProperty $property): mixed
     {
-        $property = $this->reflection->getProperty($key);
-
         return $property->hasDefaultValue() ? $property->getDefaultValue() : null;
     }
 
@@ -205,12 +203,14 @@ abstract class ActorState
 
     private function loadKey(string $key): mixed
     {
+        $property = $this->reflection->getProperty($key);
+
         try {
             // @mago-expect analysis:mixed-assignment — actor state values are intentionally untyped payloads
             $state = $this->actorHandler->getActorState($this->reference, $key);
         } catch (KeyNotFound) {
             // @mago-expect analysis:mixed-assignment — reflected state defaults may have any declared type
-            $state = $this->absentValue($key);
+            $state = self::absentValue($property);
         }
 
         $this->cache->setKey($key, $state);

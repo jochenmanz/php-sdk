@@ -101,6 +101,19 @@ final class ActorPendingDeleteTest extends DaprTests
         self::assertSame(['state'], $this->sidecar->reads);
     }
 
+    public function testIssetOnAnUndeclaredPropertyDoesNotReadTheSidecar(): void
+    {
+        $this->sidecar->store = ['removed' => 'old value'];
+        $state = $this->activate();
+
+        try {
+            isset($state->removed);
+            self::fail('An undeclared property must fail before fetching its value');
+        } catch (\ReflectionException) {
+            self::assertSame([], $this->sidecar->reads);
+        }
+    }
+
     public function testRollBackDiscardsThePendingDeleteAndReadsTheCommittedValue(): void
     {
         $this->sidecar->store = ['state' => 'remote'];
@@ -141,7 +154,11 @@ final class ActorPendingDeleteTest extends DaprTests
 
     public function testFailedCommitKeepsThePendingDeleteForTheRetry(): void
     {
-        $this->sidecar->store = ['state' => 'remote'];
+        $previousTurn = $this->activate();
+        $previousTurn->state = 'remote';
+        $previousTurn->saveState();
+        self::assertSame('remote', $this->freshCache()->getKey('state'));
+
         $state = $this->activate();
         unset($state->state);
         $this->sidecar->rejectCommits = 1;
@@ -156,12 +173,15 @@ final class ActorPendingDeleteTest extends DaprTests
 
         self::assertSame(['state' => 'remote'], $this->sidecar->store);
         self::assertSame('initial', $state->state);
-        self::assertFalse($this->freshCache()->hasKey('state'), 'a failed commit flushes nothing');
+        $cache = $this->freshCache();
+        self::assertTrue($cache->hasKey('state'), 'a rejected delete leaves the cache intact');
+        self::assertSame('remote', $cache->getKey('state'));
 
         $state->saveState();
 
         self::assertSame([], $this->sidecar->store);
         self::assertSame([], $this->sidecar->reads);
+        self::assertFalse($this->freshCache()->hasKey('state'), 'an acknowledged delete evicts the persisted value');
         self::assertSame('initial', $this->activate()->state);
     }
 

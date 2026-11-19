@@ -20,8 +20,9 @@ repairs of R1, R5 and R6 do not hold under Fiber-interleaved turns or a reused i
 four are repaired in `bb2e8396b77bac3f7fd59018c5c0641f03bb8c3e`. Review round 4 accepted 011-R9 to 011-R11 and a
 stronger R1 regression. They are repaired on top of `bb2e839` (see the round 4 section). Round 5 found 011-R12,
 repaired in `f4390e9`. Renewed review round 1 resolved R12 and found 011-R13 and 011-R14, repaired on top of `f0544e5`
-(see the renewed review round 1 section). Awaiting renewed review round 2. Each ticket's execution record holds its
-evidence.
+(see the renewed review round 1 section). Renewed review round 2 resolved R1 to R14 and found 011-R15 and the
+optional 011-R16, repaired on top of `7fda976` (see the renewed review round 2 section). Awaiting renewed review round
+3. Each ticket's execution record holds its evidence.
 
 Verification of the first implementation: focused actor, cache, lifecycle, callback and bridge tests passed 247 tests
 with 742 assertions. Full PHPUnit passed 1,208 tests with 4,680 assertions; its 27 notices are the same as at the base.
@@ -280,3 +281,43 @@ Verification, observed on 2026-11-19 with the repair applied on top of `f0544e5`
   all files formatted, and `git diff --check` is clean.
 - Not checked: native integration and CI on this commit. The branch was not pushed. The Fiber cases are covered only
   by unit tests.
+
+## Renewed review round 2 repair
+
+Recorded 2026-11-19. Base `7fda976c51aeeb010007057ffe770c1ab197c4f4`, which passed both GitHub workflows (All Tests
+44576406589, Integration Tests 44576406815). Renewed review round 2 resolved 011-R1 to 011-R14 and found 011-R15
+(must fix) and 011-R16 (optional).
+
+- 011-R15: once the outermost turn on an activation returned or threw, no turn may begin on that activation until the
+  turn committed or rolled back and the activation was kept or dropped. Before the repair, turn C could begin while
+  turn B's outermost commit waited on the sidecar in another Fiber. B's commit then reset the shared states and, with
+  a deactivation requested, dropped the activation. C reported success, but its write was never sent. The same loss
+  happened without a deactivation, because the reset also discards what C wrote.
+- Admission decision: the conflicting turn is refused, not queued. A synchronous PHP call cannot wait for a Fiber that
+  its host runs. `resolveActor()` throws the new `Dapr\Exceptions\Http\ActorBusy` before the activation's turn count
+  changes and before the loan runs. The exception carries the `reference` that was called. The actor callback answers
+  `503 ERR_ACTOR_BUSY`. The SDK's `IdempotentRetry` already treats `503` as retryable, but never retries actor calls
+  itself, so the caller decides to retry. The refused call changed nothing. Its retry, after the turn ended, runs on the same activation after a successful commit. It runs on a fresh
+  activation after a requested deactivation or a failure, and the dropped activation is never reused.
+- Constraints: nested and reentrant turns during the loan are unchanged, because the guard applies only while the turn
+  count is zero after the outermost turn. A deactivation that ends during the commit still requests deactivation
+  (011-R14). Other actor types and ids are not affected. The guard is the `ending` flag of the internal
+  `ActorActivation`. `leaveTurn()` sets it for the outermost turn, and `settle()` clears it. A dropped activation
+  leaves the runtime's map, so no flag outlives the activation. No scheduler or queue was added.
+- 011-R16: the misplaced comment about ids that are not valid UTF-8 above
+  `testAWithdrawnAliasCannotInvokeACachedActivation` is removed.
+
+Verification, observed on 2026-11-19 with the repair applied on top of `7fda976`:
+
+- Red, with base `src/` plus only the new `ActorBusy` class, so that the tests could name it: all four new cases
+  failed. A turn C that writes `c` and waits in its own Fiber reported success, and the sidecar received only `a`,
+  `other` and `b`, or `a` and `b`, never `c`. The callback answered `200` instead of `503`.
+- Mutation, reverted and confirmed with `cmp`: removing the reset of `ending` in `settle()` failed all four cases.
+- Green: `HostedActorIdentityTest`, `ReferenceScopeTest` and `ActorLifecycleTest` passed 55 tests with 355
+  assertions. Full PHPUnit (`composer test`) passed 1,245 tests with 4,986 assertions and 27 PHPUnit notices.
+- Pinned `composer lint` and `composer analyze` (mago 1.44.0) report no issues, `vendor/bin/mago fmt --check` reports
+  all files formatted, and `git diff --check` is clean.
+- Not checked: native integration and CI on this commit. The branch was not pushed. The Fiber cases are covered only
+  by unit tests. A direct `deactivateActor()` called from elsewhere while the outermost commit waits is not refused:
+  it requests the deactivation, so writes of its `onDeactivation()` made after the commit captured its transaction
+  are not sent. That path is not an admission of a turn and is outside 011-R15.

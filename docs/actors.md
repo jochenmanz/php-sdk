@@ -121,6 +121,14 @@ subclass; the base method then deactivates the type and ID the sidecar addressed
 activation of that turn. When a turn begins on the activation while its `onDeactivation()` waits on a Fiber, the
 activation is dropped and its cache cleared once that turn committed.
 
+Turns that begin while another turn on the same activation runs, such as reentrant calls, nest in it, and the
+outermost turn commits. Once the outermost turn returned or threw, it commits or rolls back and keeps or drops the
+activation. A turn on that activation that begins meanwhile, in another Fiber while the commit waits on the sidecar,
+is refused before it runs. `resolveActor()` throws `Dapr\Exceptions\Http\ActorBusy`, and the actor callback answers
+`503` with `ERR_ACTOR_BUSY`. The refused call changed nothing, so retry it. Once the turn ended, the retry runs on the
+same activation, or on a fresh one when that turn deactivated the actor or failed. Other actors and other IDs are not
+affected. The runtime does not queue the call: a synchronous PHP call cannot wait for a Fiber that its host runs.
+
 ## Calling an Actor
 
 Describe the actor's methods in an interface, and ask `ActorProxy` for a client of it. The proxy implements that

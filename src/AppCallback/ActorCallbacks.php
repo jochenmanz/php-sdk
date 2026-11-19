@@ -10,6 +10,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Reminder;
+use Dapr\Exceptions\Http\ActorBusy;
 use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\Exceptions\Http\NotFound;
 use Dapr\Helpers\JsonHelper;
@@ -166,6 +167,9 @@ final readonly class ActorCallbacks
             $response = $this->runtime->resolveActor(new ActorReference($parameters['actorId'], $type), $loan);
         } catch (NotFound $exception) {
             return $this->responses->error(404, 'ERR_ACTOR_NOT_FOUND', $exception->getMessage());
+        } catch (ActorBusy $exception) {
+            // The turn did not run, so the call is safe to repeat.
+            return $this->responses->error(503, 'ERR_ACTOR_BUSY', $exception->getMessage());
         }
 
         return $response instanceof ResponseInterface

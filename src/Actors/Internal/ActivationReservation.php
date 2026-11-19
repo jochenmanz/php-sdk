@@ -6,6 +6,7 @@ namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
+use Dapr\Exceptions\IllegalStateTransition;
 
 /**
  * A key whose actor the runtime builds and activates. The factory, the cache and `onActivation()` can wait on a Fiber,
@@ -20,21 +21,28 @@ use Dapr\Actors\ActorReference;
  */
 final class ActivationReservation
 {
-    public private(set) ?Actor $actor = null;
+    /** The instance being activated, once the factory produced it. */
+    public private(set) Actor|ReservedInstance $instance = ReservedInstance::Building;
 
-    public private(set) bool $evictionDeferred = false;
+    public private(set) ReservedCache $cache = ReservedCache::Kept;
 
     public function __construct(
         public readonly ActorReference $reference,
     ) {}
 
+    /** @throws IllegalStateTransition Once it holds an instance */
     public function hold(Actor $actor): void
     {
-        $this->actor = $actor;
+        if ($this->instance !== ReservedInstance::Building) {
+            throw IllegalStateTransition::of($this, 'holding an instance', 'hold');
+        }
+
+        $this->instance = $actor;
     }
 
+    /** A deactivation of the key ended while it is reserved. Several may. */
     public function deferEviction(): void
     {
-        $this->evictionDeferred = true;
+        $this->cache = ReservedCache::ClearedIfActivationFails;
     }
 }

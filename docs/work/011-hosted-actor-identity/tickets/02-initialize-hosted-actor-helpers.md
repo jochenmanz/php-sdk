@@ -153,3 +153,10 @@ scope, next to the helper scope that this ticket added. The activation reservati
 the factory produced it. A `deactivateActor($this)` from the hook therefore addresses the key being activated, with or
 without helper setup, and is refused there. The helper reference during `onActivation()` is unchanged. The timer and
 reminder tests of this ticket pass unchanged.
+
+## Fresh review round 2 repair (011-R24)
+
+See the spec's fresh review round 2 section. An `onActivation()` that fails, also after a timer or reminder call
+through the helpers, answers `404` with its own error as the cause even when the logger throws or waits while it
+records the failure. The cache that a deactivation left to the activation is cleared before the failure is logged.
+The helper setup and the timer and reminder tests of this ticket are unchanged.

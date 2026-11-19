@@ -51,7 +51,9 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
 
 Every constructor parameter typed with an `ActorState` subclass receives that actor's state; use one class per
 parameter. Changes made during a method call are saved in one transaction when the call returns, and discarded when it
-throws. `AbstractActor` provides the ID, timers and reminders (`createTimer()`, `createReminder()`, ...) and empty
+throws. A key the store does not hold reads as the property's declared default, or `null` without one. After
+`unset($this->state->count)` the key reads that way for the rest of the call, `isset()` included, and the delete is
+saved with the other changes; assigning the key again replaces the delete. `AbstractActor` provides the ID, timers and reminders (`createTimer()`, `createReminder()`, ...) and empty
 `onActivation()`, `onDeactivation()` and `remind()` hooks; a class can instead implement the `Actor` interface with
 `ActorTrait`.
 

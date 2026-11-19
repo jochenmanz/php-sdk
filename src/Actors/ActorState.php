@@ -160,18 +160,35 @@ abstract class ActorState
     {
         $this->assertReady('read');
         if ($this->reflection->hasProperty($key)) {
-            try {
-                // @mago-expect analysis:mixed-assignment — cached actor state values are intentionally untyped payloads
-                $value = $this->cache->getKey($key);
-            } catch (KeyNotFound) {
-                // @mago-expect analysis:mixed-assignment — loaded actor state values are intentionally untyped payloads
-                $value = $this->loadKey($key);
-            }
-
-            return Hydrator::resolveFromProperty($this->reflection->getProperty($key), $value);
+            return Hydrator::resolveFromProperty($this->reflection->getProperty($key), $this->currentValue($key));
         }
 
         return null;
+    }
+
+    /**
+     * The value this turn sees. A pending delete reads like a key the sidecar does not hold. The sidecar keeps the old
+     * value until the commit, so it is neither fetched nor cached, and the flush after the commit cannot restore it.
+     */
+    private function currentValue(string $key): mixed
+    {
+        if ($this->transaction->hasPendingDelete($key)) {
+            return $this->absentValue($key);
+        }
+
+        try {
+            return $this->cache->getKey($key);
+        } catch (KeyNotFound) {
+            return $this->loadKey($key);
+        }
+    }
+
+    /** What a key the sidecar does not hold reads as: the declared default, or null without one. */
+    private function absentValue(string $key): mixed
+    {
+        $property = $this->reflection->getProperty($key);
+
+        return $property->hasDefaultValue() ? $property->getDefaultValue() : null;
     }
 
     public function __set(string $key, mixed $value): void
@@ -188,14 +205,12 @@ abstract class ActorState
 
     private function loadKey(string $key): mixed
     {
-        $property = $this->reflection->getProperty($key);
-
         try {
             // @mago-expect analysis:mixed-assignment — actor state values are intentionally untyped payloads
             $state = $this->actorHandler->getActorState($this->reference, $key);
         } catch (KeyNotFound) {
             // @mago-expect analysis:mixed-assignment — reflected state defaults may have any declared type
-            $state = $property->hasDefaultValue() ? $property->getDefaultValue() : null;
+            $state = $this->absentValue($key);
         }
 
         $this->cache->setKey($key, $state);
@@ -206,11 +221,8 @@ abstract class ActorState
     public function __isset(string $key): bool
     {
         $this->assertReady('read');
-        try {
-            return $this->cache->getKey($key) !== null;
-        } catch (KeyNotFound) {
-            return $this->loadKey($key) !== null;
-        }
+
+        return $this->currentValue($key) !== null;
     }
 
     public function __unset(string $key): void

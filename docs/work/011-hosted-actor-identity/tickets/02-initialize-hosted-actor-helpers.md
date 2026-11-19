@@ -129,3 +129,19 @@ turn went to `/v1.0/actors/AliasB/{id}/timers/original`. The fixture `tests/Fixt
 declares `private array $helperReferenceScope` and failed to compose. Green: the original addresses `AliasA` before,
 inside and after the nested turn, and the clone addresses `AliasB`. The fixture activates, its `onActivation()`
 reminder addresses `PropertyName/{id}`, and its property keeps its own value.
+
+## Author audit (011-R21, 011-R19)
+
+Acceptance and evidence: see the spec's renewed review round 3 section. Implemented on top of
+`2bba195cf7032cb8b7bc77fc2e4ee33ee4a99e66`.
+
+011-R21: this ticket lets `onActivation()` create timers and reminders through the sidecar, and such a call can wait
+on a Fiber. While it waited, a turn on the same key activated a second instance. `resolveActivation()` now holds the
+key while it builds and activates the actor, and refuses turns and deactivations for it with `ActorBusy`.
+`testATurnThatArrivesWhileItsActorActivatesIsRefused` was red with `2bba195` `src/`: no refusal, and a second
+activation. Green: refused, one activation, and the retry runs on it.
+
+011-R19: an `ActorBusy` that `onActivation()` raises fails the activation with `404 ERR_ACTOR_NOT_FOUND`, like any
+other hook failure. `testABusyCallThatOnActivationMakesFailsTheActivation` answered `503` with `2bba195` `src/`.
+
+Not checked: native integration and CI.

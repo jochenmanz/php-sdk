@@ -124,11 +124,18 @@ activation is dropped and its cache cleared once that turn committed.
 Turns that begin while another turn on the same activation runs, such as reentrant calls, nest in it, and the
 outermost turn commits. Once the outermost turn returned or threw, it commits or rolls back and keeps or drops the
 activation. A turn on that activation that begins meanwhile, in another Fiber while the commit waits on the sidecar,
-is refused before it runs. The same applies while the cache is being cleared. `resolveActor()` and direct
-`deactivateActor()` calls throw `Dapr\Exceptions\Http\ActorBusy`, and the actor callback answers `503` with
-`ERR_ACTOR_BUSY`. The refused call changed nothing, so retry it. Once the turn ended, the retry runs on the
-same activation, or on a fresh one when that turn deactivated the actor or failed. Other actors and other IDs are not
-affected. The runtime does not queue the call: a synchronous PHP call cannot wait for a Fiber that its host runs.
+is refused before it runs. The same applies while the actor is being activated, for example while a timer that
+`onActivation()` creates waits on the sidecar, and while its cache is being cleared. `resolveActor()` and direct
+`deactivateActor()` calls throw `Dapr\Exceptions\Http\ActorBusy`, also for an instance whose cache is still being
+cleared, and the actor callback answers `503` with `ERR_ACTOR_BUSY`. The refused call changed nothing, so retry it.
+Once the turn ended, the retry runs on the same activation, or on a fresh one when that turn deactivated the actor or
+failed. Other actors and other IDs are not affected. The runtime does not queue the call: a synchronous PHP call cannot
+wait for a Fiber that its host runs.
+
+Only that refusal answers `503`. An `ActorBusy` that an actor's own call to another actor throws, and that the actor
+does not handle, fails the turn like any other exception, because the turn may have changed something already: the
+callback answers `500`. Thrown from `onActivation()`, it fails the activation, which answers `404`. When the cache
+cannot be cleared after a deactivating turn committed, the call fails, but the commit stands.
 
 ## Calling an Actor
 

@@ -37,13 +37,43 @@ final class HostedAliasState extends ActorState
     public ?string $value = null;
 }
 
+/** Clears an actor's entries only after the Fiber that asked was resumed, as a cache on a remote store may. */
 final class HostedSuspendingFileCache extends FileCache
 {
     #[\Override]
     public function clearActor(string $daprType, string $actorId): void
     {
-        Fiber::suspend();
+        if (Fiber::getCurrent() !== null) {
+            Fiber::suspend();
+        }
         parent::clearActor($daprType, $actorId);
+    }
+}
+
+/** A file cache whose next `clearActor()` fails, and whose next `reset()` waits until its Fiber is resumed. */
+final class HostedFaultyFileCache extends FileCache
+{
+    public static bool $failNextClear = false;
+    public static bool $suspendNextReset = false;
+
+    #[\Override]
+    public function clearActor(string $daprType, string $actorId): void
+    {
+        if (self::$failNextClear) {
+            self::$failNextClear = false;
+            throw new RuntimeException('the cache store is unavailable');
+        }
+        parent::clearActor($daprType, $actorId);
+    }
+
+    #[\Override]
+    public function reset(): void
+    {
+        if (self::$suspendNextReset && Fiber::getCurrent() !== null) {
+            self::$suspendNextReset = false;
+            Fiber::suspend();
+        }
+        parent::reset();
     }
 }
 
@@ -54,6 +84,9 @@ final class HostedAliasActor extends AbstractActor
     public static bool $writeOnDeactivation = false;
     public static int $activations = 0;
     public static int $deactivations = 0;
+
+    /** Runs inside `onActivation()`, as a call to the sidecar or to another actor would. */
+    public static ?Closure $whileActivating = null;
 
     /** Runs inside `onDeactivation()`, as an actor call that reenters the runtime would. */
     public static ?Closure $whileDeactivating = null;
@@ -80,6 +113,9 @@ final class HostedAliasActor extends AbstractActor
         ++self::$activations;
         if (self::$timerOnActivation) {
             $this->createTimer(new Timer('tick', new DateInterval('PT1S'), new DateInterval('PT1M'), 'put'));
+        }
+        if (self::$whileActivating !== null) {
+            (self::$whileActivating)();
         }
     }
 
@@ -434,8 +470,11 @@ final class HostedActorIdentityTest extends DaprTests
         HostedNumericActor::$deactivatedIds = [];
         HostedOwnInitActor::$inits = 0;
         HostedOverriddenInitActor::$inits = 0;
+        HostedAliasActor::$whileActivating = null;
         HostedAliasActor::$whileDeactivating = null;
         HostedAliasActor::$betweenTimers = null;
+        HostedFaultyFileCache::$failNextClear = false;
+        HostedFaultyFileCache::$suspendNextReset = false;
         HostedNumericActor::$inTurn = null;
         // Every test owns its actor ids, so the file cache entries it creates and removes are its own. They are all
         // registered for removal here, before any turn can fail.
@@ -1074,6 +1113,285 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(1, HostedAliasActor::$activations, 'the retry ran on the same activation');
     }
 
+    /**
+     * 011-R17. A direct deactivation finds `AliasA` idle and its hook waits. The deactivate callback deactivates the same
+     * activation meanwhile, and its cache clearing waits. The direct deactivation then leaves the cleanup to the
+     * callback: the key stays refused until that one clearing ended, and a replacement activated afterwards keeps its
+     * cache.
+     */
+    public function testOnlyOneOfTwoOverlappingDeactivationsClearsTheCacheOfTheActivation(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        $runtime = $this->runtime($stack, cacheClass: HostedSuspendingFileCache::class);
+        $reference = new ActorReference($this->id, 'AliasA');
+        $actor = $this->put($runtime, $reference, 'a');
+        HostedAliasActor::$whileDeactivating = static function (): void {
+            HostedAliasActor::$whileDeactivating = null;
+            Fiber::suspend();
+        };
+        $direct = new Fiber(static fn() => $runtime->deactivateActor($actor));
+        $callback = new Fiber(static fn(): mixed => $runtime->resolveActor(
+            $reference,
+            static fn(Actor $actor) => $runtime->deactivateAddressed($reference, $actor),
+        ));
+
+        $direct->start();
+        $callback->start();
+        $direct->resume();
+        $whileClearing = $this->refusal(fn(): Actor => $this->put($runtime, $reference, 'early'));
+        $callback->resume();
+        $replacement = $this->put($runtime, $reference, 'r');
+        if (!$direct->isTerminated()) {
+            $direct->resume();
+        }
+
+        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $whileClearing);
+        self::assertTrue($callback->isTerminated());
+        self::assertNotSame($actor, $replacement);
+        self::assertSame(['value' => 'r'], $this->cachedState('AliasA'), 'the replacement keeps its cache');
+        self::assertSame($replacement, $runtime->resolveActor($reference, fn($actor) => $actor), 'and stays active');
+    }
+
+    /**
+     * 011-R17. A turn writes `b`, deactivates `AliasA` and commits, then clearing the cache fails. The commit stands: the
+     * failure is reported, but the states are not rolled back and the activation is not discarded a second time. A
+     * replacement activated once the failure was reported keeps its activation and its cache.
+     */
+    public function testAnEvictionThatFailsAfterTheCommitLeavesTheReplacementAlone(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204), new Response(204)]);
+        $runtime = $this->runtime($stack, cacheClass: HostedFaultyFileCache::class);
+        $reference = new ActorReference($this->id, 'AliasA');
+        $actor = $this->put($runtime, $reference, 'a');
+        HostedFaultyFileCache::$failNextClear = true;
+        HostedFaultyFileCache::$suspendNextReset = true;
+        $turn = new Fiber(static fn(): mixed => $runtime->resolveActor(
+            $reference,
+            static function (Actor $actor) use ($runtime): void {
+                $runtime->doMethod($actor, 'put', 'b');
+                $runtime->deactivateActor($actor);
+            },
+        ));
+
+        $failure = null;
+        try {
+            $turn->start();
+        } catch (RuntimeException $failure) {
+        }
+        $replacement = $this->put($runtime, $reference, 'r');
+        try {
+            if (!$turn->isTerminated()) {
+                $turn->resume();
+            }
+        } catch (RuntimeException $failure) {
+        }
+
+        self::assertSame('the cache store is unavailable', $failure?->getMessage());
+        self::assertCount(3, $stack->history);
+        $this->assertRequestBody(
+            '[{"operation":"upsert","request":{"key":"value","value":"b"}}]',
+            $stack->history[1]['request'],
+        );
+        self::assertNotSame($actor, $replacement);
+        self::assertSame($replacement, $runtime->resolveActor($reference, fn($actor) => $actor), 'still active');
+        self::assertSame(['value' => 'r'], $this->cachedState('AliasA'), 'the replacement keeps its cache');
+    }
+
+    /**
+     * 011-R20. A direct deactivation finds `AliasA` idle and its hook waits. A turn writes `b`, and its outermost commit
+     * waits on the sidecar when the hook returns. The deactivation is still requested: once that commit ended, the
+     * activation is dropped and its cache cleared.
+     */
+    public function testADeactivationThatEndsWhileTheOutermostTurnCommitsHappensAfterTheCommit(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), self::waitingSidecar(new Response(204))]);
+        $runtime = $this->runtime($stack);
+        $reference = new ActorReference($this->id, 'AliasA');
+        $actor = $this->put($runtime, $reference, 'a');
+        HostedAliasActor::$whileDeactivating = static function (): void {
+            HostedAliasActor::$whileDeactivating = null;
+            Fiber::suspend();
+        };
+        $deactivation = new Fiber(static fn() => $runtime->deactivateActor($actor));
+        $turn = new Fiber(fn(): Actor => $this->put($runtime, $reference, 'b'));
+
+        $deactivation->start();
+        $turn->start();
+        $deactivation->resume();
+        self::assertTrue($deactivation->isTerminated());
+        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'), 'the commit has not ended');
+        $turn->resume();
+
+        self::assertSame($actor, $turn->getReturn());
+        $this->assertRequestBody(
+            '[{"operation":"upsert","request":{"key":"value","value":"b"}}]',
+            $stack->history[1]['request'],
+        );
+        self::assertSame([], $this->cacheFiles('AliasA'), 'cleared after the commit');
+        self::assertSame(1, HostedAliasActor::$deactivations);
+        self::assertNotSame($actor, $runtime->resolveActor($reference, fn($actor) => $actor), 'activated afresh');
+    }
+
+    /**
+     * 011-R17 for an instance the runtime does not hold. Two such deactivations of the vacant `AliasA` wait in their
+     * hooks, then the first clears the cache and waits. The second leaves the clearing to the first, so a replacement
+     * activated once it ended keeps its cache.
+     */
+    public function testOnlyOneOfTwoDeactivationsOfAnUnheldInstanceClearsTheCache(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $runtime = $this->runtime($stack, cacheClass: HostedSuspendingFileCache::class);
+        $reference = new ActorReference($this->id, 'AliasA');
+        $stranger = $this->runtime($this->getHttpClientStack([]))->resolveActor($reference, fn($actor) => $actor);
+        HostedAliasActor::$whileDeactivating = static fn() => Fiber::suspend();
+        $first = new Fiber(static fn() => $runtime->deactivateActor($stranger, 'AliasA'));
+        $second = new Fiber(static fn() => $runtime->deactivateActor($stranger, 'AliasA'));
+
+        $first->start();
+        $second->start();
+        $first->resume();
+        $second->resume();
+        $first->resume();
+        HostedAliasActor::$whileDeactivating = null;
+        $replacement = $this->put($runtime, $reference, 'r');
+        if (!$second->isTerminated()) {
+            $second->resume();
+        }
+
+        self::assertTrue($first->isTerminated());
+        self::assertSame(['value' => 'r'], $this->cachedState('AliasA'), 'the replacement keeps its cache');
+        self::assertSame($replacement, $runtime->resolveActor($reference, fn($actor) => $actor));
+    }
+
+    /** 011-R19. Clearing the cache after the deactivate callback committed fails: the callback fails, it is not busy. */
+    public function testAnEvictionThatFailsAfterTheDeactivateCallbackCommittedAnswers500(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->handler($stack, HostedFaultyFileCache::class);
+        $path = "/actors/AliasA/{$this->id}";
+        self::assertSame(200, $this->call($handler, 'PUT', $path . '/method/put', '"a"')->getStatusCode());
+        HostedFaultyFileCache::$failNextClear = true;
+
+        $response = $this->call($handler, 'DELETE', $path);
+
+        self::assertSame(500, $response->getStatusCode(), (string) $response->getBody());
+        self::assertStringContainsString('ERR_CALLBACK_FAILED', (string) $response->getBody());
+        self::assertSame(1, HostedAliasActor::$deactivations);
+    }
+
+    /**
+     * 011-R18. A deactivation dropped `AliasA` and waits while its cache is cleared. A direct deactivation of the same
+     * instance meanwhile still finds the activation it retires, under the alias: it is refused, the hook does not run
+     * again, and the cache of the type the class declares is not touched.
+     */
+    public function testADirectDeactivationOfAnInstanceWhoseCacheIsBeingClearedIsRefused(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $runtime = $this->runtime(
+            $stack,
+            ['AliasA' => HostedAliasActor::class, 'HostedDeclared' => HostedAliasActor::class],
+            cacheClass: HostedSuspendingFileCache::class,
+        );
+        $reference = new ActorReference($this->id, 'AliasA');
+        $actor = $this->put($runtime, $reference, 'a');
+        $this->writeCache(new ActorReference($this->id, 'HostedDeclared'), 'd');
+        $deactivation = new Fiber(static fn() => $runtime->deactivateActor($actor));
+        $deactivation->start();
+
+        $refusal = $this->refusal(static fn() => $runtime->deactivateActor($actor));
+        $deactivation->resume();
+
+        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
+        self::assertSame('AliasA', $refusal->reference->getActorType());
+        self::assertSame(1, HostedAliasActor::$deactivations, 'the hook did not run again');
+        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'), 'the declared type keeps its cache');
+        self::assertSame([], $this->cacheFiles('AliasA'));
+    }
+
+    /**
+     * 011-R19. Only a callback refused before its actor ran answers `503`. `AliasA` creates a timer, then calls
+     * `AliasB`, which commits in another Fiber, and does not handle that refusal. The timer exists, so repeating the
+     * call is not safe: the callback fails like any failing turn.
+     */
+    public function testABusyCallThatAnActorMakesAndDoesNotHandleFailsItsCallback(): void
+    {
+        $stack = $this->getHttpClientStack([self::waitingSidecar(new Response(204)), new Response(204)]);
+        [$runtime, $handler] = $this->recordingHost($stack, [
+            'AliasA' => HostedAliasActor::class,
+            'AliasB' => HostedAliasActor::class,
+        ]);
+        $other = new ActorReference($this->id, 'AliasB');
+        $turnB = new Fiber(fn(): Actor => $this->put($runtime, $other, 'b'));
+        $turnB->start();
+        HostedAliasActor::$betweenTimers = static fn(): mixed => $runtime->resolveActor($other, static fn() => null);
+
+        $response = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/timers");
+        $turnB->resume();
+
+        self::assertSame(500, $response->getStatusCode(), (string) $response->getBody());
+        self::assertStringContainsString('ERR_CALLBACK_FAILED', (string) $response->getBody());
+        self::assertContains("/v1.0/actors/AliasA/{$this->id}/timers/before", $this->paths($stack));
+    }
+
+    /** 011-R19. A busy call that `onActivation()` makes fails the activation, which answers `404` as before. */
+    public function testABusyCallThatOnActivationMakesFailsTheActivation(): void
+    {
+        $stack = $this->getHttpClientStack([self::waitingSidecar(new Response(204))]);
+        [$runtime, $handler] = $this->recordingHost($stack, [
+            'AliasA' => HostedAliasActor::class,
+            'AliasB' => HostedAliasActor::class,
+        ]);
+        $other = new ActorReference($this->id, 'AliasB');
+        $turnB = new Fiber(fn(): Actor => $this->put($runtime, $other, 'b'));
+        $turnB->start();
+        HostedAliasActor::$whileActivating = static fn(): mixed => $runtime->resolveActor($other, static fn() => null);
+
+        $response = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"a"');
+        HostedAliasActor::$whileActivating = null;
+        $turnB->resume();
+
+        self::assertSame(404, $response->getStatusCode(), (string) $response->getBody());
+        self::assertStringContainsString('ERR_ACTOR_NOT_FOUND', (string) $response->getBody());
+    }
+
+    /**
+     * 011-R21. `onActivation()` of `AliasA` waits on a Fiber, as a timer it creates through a remote sidecar would. A
+     * turn on the same key that arrives meanwhile is refused instead of activating a second instance, and its retry
+     * runs on the activation that finished.
+     */
+    public function testATurnThatArrivesWhileItsActorActivatesIsRefused(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        $runtime = $this->runtime($stack);
+        $reference = new ActorReference($this->id, 'AliasA');
+        HostedAliasActor::$whileActivating = static function (): void {
+            HostedAliasActor::$whileActivating = null;
+            Fiber::suspend();
+        };
+        $first = new Fiber(fn(): Actor => $this->put($runtime, $reference, 'a'));
+        $first->start();
+
+        $refusal = $this->refusal(fn(): Actor => $this->put($runtime, $reference, 'b'));
+        $first->resume();
+
+        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
+        self::assertSame(1, HostedAliasActor::$activations);
+        self::assertSame($first->getReturn(), $this->put($runtime, $reference, 'b'), 'the retry ran on that activation');
+        self::assertSame(['value' => 'b'], $this->cachedState('AliasA'));
+    }
+
+    /** Runs `$call` and returns the `ActorBusy` it threw, or null when it was admitted. */
+    private function refusal(Closure $call): ?\Dapr\Exceptions\Http\ActorBusy
+    {
+        try {
+            $call();
+        } catch (\Dapr\Exceptions\Http\ActorBusy $busy) {
+            return $busy;
+        }
+
+        return null;
+    }
+
     /** A sidecar transport that suspends the Fiber of the request until it is resumed, then answers `$response`. */
     private static function waitingSidecar(Response $response): Closure
     {
@@ -1547,17 +1865,19 @@ final class HostedActorIdentityTest extends DaprTests
      * @param array<string, class-string>|null $actors
      * @param ActorHandler|null $boundHandler Bound to `HostedAliasActor` helpers by the object factory, as by a container
      * @param bool $reuseInstances Whether the object factory hands one actor instance to every activation
+     * @param class-string<\Dapr\Actors\Cache\CacheInterface> $cacheClass
      */
     private function runtime(
         MockedHttpClientContainer $stack,
         ?array $actors = null,
         ?ActorHandler $boundHandler = null,
         bool $reuseInstances = false,
+        string $cacheClass = FileCache::class,
     ): ActorRuntime {
         $logger = new NullLogger();
         $config = new ActorConfig(
             $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
-            cacheClass: FileCache::class,
+            cacheClass: $cacheClass,
         );
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $this->getNewActorHandler($stack->client),

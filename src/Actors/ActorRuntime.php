@@ -19,14 +19,24 @@ use ReflectionMethod;
 use WeakMap;
 
 // @mago-expect lint:cyclomatic-complexity — one place decides how a turn ends: commit, deactivate or roll back
+// @mago-expect lint:kan-defect — follows from that: admission, turn end and retirement guard one map of activations
 // @mago-expect lint:too-many-methods — activation, turns, helper setup and both deactivation entry points share one map
 class ActorRuntime
 {
-    /** @var array<string, ActorActivation> An actor is active exactly while it is in this map */
+    /**
+     * @var array<string, ActorActivation> An actor is active exactly while it is in this map. A retiring activation
+     *                                     stays until its cache is cleared, refusing turns, so no replacement writes
+     *                                     cache files that the clearing removes.
+     */
     private array $activeActors = [];
 
-    /** @var array<string, true> Keys whose old cache is still being cleared. */
-    private array $clearingCaches = [];
+    /**
+     * @var array<string, true> Keys that an operation holds while no activation is in the map for them: while the
+     *                          actor is built and activated, and while the cache of an instance this runtime does not
+     *                          hold is cleared. Both can wait on a Fiber, so turns are refused meanwhile. Only the
+     *                          operation that took a key releases it.
+     */
+    private array $heldKeys = [];
 
     /**
      * The scope an instance's {@see ActorTrait} helpers take their reference from, for each instance whose helpers this
@@ -74,8 +84,9 @@ class ActorRuntime
      * @param callable(Actor): mixed $loan
      *
      * @throws NotFound When no valid actor is registered for the type, or building or activating the actor failed
-     * @throws ActorBusy While the outermost turn on the activation commits or ends it, before `$loan` runs. Retry the
-     *                   call once that turn ended.
+     * @throws ActorBusy While the actor is being activated, or the outermost turn on the activation commits or ends it,
+     *                   before anything runs. Retry the call once that ended. An `ActorBusy` that `$loan` throws, from
+     *                   a call to another actor, passes through as its failure.
      */
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
@@ -102,11 +113,16 @@ class ActorRuntime
         return $result;
     }
 
+    /**
+     * Refuses a turn or a deactivation that cannot start now. A synchronous call cannot wait for the Fiber that its
+     * host runs.
+     *
+     * @throws ActorBusy
+     */
     private function assertAvailable(string $activationKey, ActorReference $reference): void
     {
         $activation = $this->activeActors[$activationKey] ?? null;
-        // A synchronous call cannot wait for the Fiber that its host runs.
-        if ($activation?->ending === true || array_key_exists($activationKey, $this->clearingCaches)) {
+        if (array_key_exists($activationKey, $this->heldKeys) || $activation?->admitsTurns() === false) {
             throw new ActorBusy($reference);
         }
     }
@@ -120,44 +136,72 @@ class ActorRuntime
 
         try {
             $this->stateManager->commit($activation->states);
-            $this->endOutermostTurn($activationKey, $activation);
         } catch (\Throwable $exception) {
+            $activation->fail();
             $this->abandon($activationKey, $activation);
             throw $exception;
         }
+
+        // The sidecar holds the writes now. A cache that cannot be cleared from here on fails the call, but nothing is
+        // rolled back and the activation is not dropped a second time.
+        $this->endOutermostTurn($activationKey, $activation);
     }
 
     /** @throws NotFound|ActorBusy */
     private function resolveActivation(string $activationKey, ActorReference $reference): ActorActivation
     {
+        $class = $this->registeredClass($reference);
+        $this->assertAvailable($activationKey, $reference);
+        $activation = $this->activeActors[$activationKey] ?? null;
+        if ($activation !== null) {
+            return $activation;
+        }
+
+        // The factory, the cache and `onActivation()` can wait on a Fiber. A turn that arrives meanwhile is refused
+        // rather than activating a second instance with the same cache.
+        $this->heldKeys[$activationKey] = true;
         try {
-            $class = $this->actorConfig->getActorClass($reference->getActorType());
-            if ($class === null || !class_exists($class)) {
-                throw new NotFound("No actor registered for type '{$reference->getActorType()}'");
-            }
-
-            if (!is_subclass_of($class, Actor::class) || !new ReflectionClass($class)->isInstantiable()) {
-                throw new NotFound("Actor class '{$class}' is not a valid actor implementation");
-            }
-
-            $this->assertAvailable($activationKey, $reference);
-            $activation = $this->activeActors[$activationKey] ?? null;
-            if ($activation !== null) {
-                return $activation;
-            }
-
             $states = $this->stateManager->resolveStates($class, $reference);
             $actor = $this->factory->make($class, [...$states, 'id' => $reference->getActorId()]);
             $this->initHelpers($actor, $reference);
             $this->withHelperReference($actor, $reference, static fn(Actor $actor) => $actor->onActivation());
-        } catch (NotFound|ActorBusy $e) {
+        } catch (NotFound $e) {
             throw $e;
         } catch (\Throwable $exception) {
-            $this->logger->critical('Failed to resolve actor: {message}', ['message' => $exception->getMessage()]);
-            throw new NotFound('Actor could not be located', previous: $exception);
+            // Also an `ActorBusy` from a call the hook made: the activation failed, it was not refused.
+            throw $this->notLocated($exception);
+        } finally {
+            unset($this->heldKeys[$activationKey]);
         }
 
         return $this->activeActors[$activationKey] = new ActorActivation($actor, $reference, $states);
+    }
+
+    /**
+     * @return class-string<Actor>
+     *
+     * @throws NotFound
+     */
+    private function registeredClass(ActorReference $reference): string
+    {
+        // `ActorConfig` loaded every registered class when it was built, so these checks do not autoload.
+        $class = $this->actorConfig->getActorClass($reference->getActorType());
+        if ($class === null || !class_exists($class)) {
+            throw new NotFound("No actor registered for type '{$reference->getActorType()}'");
+        }
+
+        if (!is_subclass_of($class, Actor::class) || !new ReflectionClass($class)->isInstantiable()) {
+            throw new NotFound("Actor class '{$class}' is not a valid actor implementation");
+        }
+
+        return $class;
+    }
+
+    private function notLocated(\Throwable $exception): NotFound
+    {
+        $this->logger->critical('Failed to resolve actor: {message}', ['message' => $exception->getMessage()]);
+
+        return new NotFound('Actor could not be located', previous: $exception);
     }
 
     /**
@@ -170,14 +214,14 @@ class ActorRuntime
      */
     private function failTurn(string $activationKey, ActorActivation $activation): void
     {
+        // Marked first: a cache that throws while resetting must not leave the enclosing turn thinking all is well.
+        $activation->fail();
         if ($activation->leaveTurn()) {
             $this->abandon($activationKey, $activation);
 
             return;
         }
 
-        // Marked first: a cache that throws while resetting must not leave the enclosing turn thinking all is well.
-        $activation->fail();
         $activation->rollBack();
     }
 
@@ -190,41 +234,63 @@ class ActorRuntime
         try {
             $activation->rollBack();
         } finally {
-            $this->forget($activationKey, $activation->cacheOwner);
+            $this->retire($activationKey, $activation);
         }
     }
 
     private function endOutermostTurn(string $activationKey, ActorActivation $activation): void
     {
-        if (!$activation->endsWithTheTurn()) {
+        if ($activation->phase === ActivationPhase::Committing) {
             $activation->settle();
 
             return;
         }
 
-        $this->forget($activationKey, $activation->cacheOwner);
+        $this->retire($activationKey, $activation);
     }
 
     /**
-     * Drops the activation, and clears the actor's cache when given the reference that owns it. Clearing comes after the
-     * last commit, so nothing can write the cache files again.
+     * Drops the activation, after clearing its cache if a deactivation was requested. Clearing comes after the last
+     * commit, so nothing can write the cache files again. The activation stays in the map, refusing turns and
+     * deactivations, until the clearing ended. So no replacement can take the key meanwhile, and the operation that
+     * retires the activation is the only one that clears its cache and removes it: retiring it twice is refused.
      */
-    private function forget(string $activationKey, ?ActorReference $clearCacheOf): void
+    private function retire(string $activationKey, ActorActivation $activation): void
     {
-        unset($this->activeActors[$activationKey]);
-        if ($clearCacheOf === null) {
+        $activation->retire();
+        try {
+            if ($activation->cacheOwner !== null) {
+                $this->clearCache($activation->cacheOwner);
+            }
+        } finally {
+            unset($this->activeActors[$activationKey]);
+        }
+    }
+
+    /**
+     * Clears the cache under the key of an instance this runtime does not hold, while the key is vacant. The key is
+     * held meanwhile. If another operation holds it, that operation activates the actor or clears the cache itself.
+     */
+    private function clearUnheldCache(string $activationKey, ActorReference $reference): void
+    {
+        if (array_key_exists($activationKey, $this->heldKeys)) {
             return;
         }
 
-        $this->clearingCaches[$activationKey] = true;
+        $this->heldKeys[$activationKey] = true;
         try {
-            $this->stateManager->getCacheForActor($clearCacheOf, '')->clearActor(
-                $clearCacheOf->getActorType(),
-                $clearCacheOf->getActorId(),
-            );
+            $this->clearCache($reference);
         } finally {
-            unset($this->clearingCaches[$activationKey]);
+            unset($this->heldKeys[$activationKey]);
         }
+    }
+
+    private function clearCache(ActorReference $reference): void
+    {
+        $this->stateManager->getCacheForActor($reference, '')->clearActor(
+            $reference->getActorType(),
+            $reference->getActorId(),
+        );
     }
 
     /**
@@ -343,7 +409,9 @@ class ActorRuntime
      * actor whose `getId()` answers 7, unless `$actorType` names another type. A turn on the instance that the
      * callback nests, say on `7`, deactivates its own activation from inside it.
      *
-     * @throws ActorBusy While the outermost turn is ending or the actor's cache is being cleared, before the hook runs
+     * @throws ActorBusy While the actor is being activated, its outermost turn is ending or its cache is being cleared,
+     *                   before the hook runs. An instance whose activation retires is refused under the type and id it
+     *                   was activated with until its cache is cleared, and is not held by the runtime afterwards.
      */
     public function deactivateActor(Actor $actor, ?string $actorType = null): void
     {
@@ -428,7 +496,8 @@ class ActorRuntime
      * The activation found idle at first may run a turn by then, begun in another Fiber while `onDeactivation()` waited.
      * Dropping it now would clear the cache before that turn commits, and its commit would write the cache again. The
      * deactivation is requested instead, so it happens after that turn's outermost commit, as for a deactivation asked
-     * for inside a turn. The hook already ran and does not run again.
+     * for inside a turn. The hook already ran and does not run again. When another deactivation already retires it, that
+     * one owns the cleanup, and this one leaves it alone.
      */
     private function forgetUnlessAnotherIsActive(
         string $activationKey,
@@ -437,15 +506,19 @@ class ActorRuntime
         Actor $actor,
     ): void {
         $live = $this->activeActors[$activationKey] ?? null;
-        $stillBefore = $live !== null && $live === $before && $live->actor === $actor;
-        if ($stillBefore && $live->phase !== ActivationPhase::Idle) {
-            $live->requestDeactivation();
+        if ($live === null) {
+            $this->clearUnheldCache($activationKey, $reference);
 
             return;
         }
 
-        if ($live === null || $stillBefore) {
-            $this->forget($activationKey, $reference);
+        if ($live === $before && $live->actor === $actor) {
+            match ($live->phase) {
+                ActivationPhase::Idle => $this->retire($activationKey, $live),
+                // Another deactivation retires it meanwhile, and that one clears the cache.
+                ActivationPhase::Retiring => null,
+                default => $live->requestDeactivation(),
+            };
 
             return;
         }
@@ -467,8 +540,7 @@ class ActorRuntime
         try {
             return $this->activationKey($reference);
         } catch (\JsonException $exception) {
-            $this->logger->critical('Failed to resolve actor: {message}', ['message' => $exception->getMessage()]);
-            throw new NotFound('Actor could not be located', previous: $exception);
+            throw $this->notLocated($exception);
         }
     }
 

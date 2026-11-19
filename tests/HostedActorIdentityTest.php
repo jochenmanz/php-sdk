@@ -37,6 +37,16 @@ final class HostedAliasState extends ActorState
     public ?string $value = null;
 }
 
+final class HostedSuspendingFileCache extends FileCache
+{
+    #[\Override]
+    public function clearActor(string $daprType, string $actorId): void
+    {
+        Fiber::suspend();
+        parent::clearActor($daprType, $actorId);
+    }
+}
+
 /** One class registered under several Dapr types, among them, in some tests, the type it declares. */
 final class HostedAliasActor extends AbstractActor
 {
@@ -979,6 +989,60 @@ final class HostedActorIdentityTest extends DaprTests
             $stack->history[2]['request'],
         );
         self::assertSame(['value' => 'c'], $this->cachedState('AliasA'));
+    }
+
+    public function testDirectDeactivationDuringCommitIsRefusedBeforeItsHookRuns(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(204),
+            self::waitingSidecar(new Response(204)),
+        ]);
+        $runtime = $this->runtime($stack);
+        $reference = new ActorReference($this->id, 'AliasA');
+        $actor = $this->put($runtime, $reference, 'a');
+        $turn = new Fiber(fn(): Actor => $this->put($runtime, $reference, 'b'));
+        $turn->start();
+
+        $refusal = null;
+        try {
+            $runtime->deactivateActor($actor);
+        } catch (\Dapr\Exceptions\Http\ActorBusy $busy) {
+            $refusal = $busy;
+        } finally {
+            $turn->resume();
+        }
+
+        self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
+        self::assertSame($reference, $refusal->reference);
+        self::assertSame(0, HostedAliasActor::$deactivations);
+        self::assertSame(['value' => 'b'], $this->cachedState('AliasA'));
+        $runtime->deactivateActor($actor);
+        self::assertSame(1, HostedAliasActor::$deactivations);
+        self::assertSame([], $this->cacheFiles('AliasA'));
+    }
+
+    public function testTheCallbackCannotActivateTheSameKeyWhileItsCacheIsBeingCleared(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        $handler = $this->handler($stack, HostedSuspendingFileCache::class);
+        $actorPath = "/actors/AliasA/{$this->id}";
+        $putPath = $actorPath . '/method/put';
+        self::assertSame(200, $this->call($handler, 'PUT', $putPath, '"a"')->getStatusCode());
+        $deactivation = new Fiber(fn() => $this->call($handler, 'DELETE', $actorPath));
+        $deactivation->start();
+
+        try {
+            $refused = $this->call($handler, 'PUT', $putPath, '"b"');
+        } finally {
+            $deactivation->resume();
+        }
+
+        self::assertSame(503, $refused->getStatusCode(), (string) $refused->getBody());
+        self::assertSame(200, $deactivation->getReturn()->getStatusCode());
+        self::assertCount(1, $stack->history);
+        self::assertSame([], $this->cacheFiles('AliasA'));
+        self::assertSame(200, $this->call($handler, 'PUT', $putPath, '"b"')->getStatusCode());
+        self::assertSame(['value' => 'b'], $this->cachedState('AliasA'));
     }
 
     /** 011-R15 through the callback: the refused turn answers a retryable `503`, and its retry answers `200`. */

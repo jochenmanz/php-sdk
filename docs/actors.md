@@ -59,7 +59,9 @@ changes. Assigning the key again replaces the delete. `AbstractActor` provides t
 `onActivation()`, `onDeactivation()` and `remind()` hooks; a class can instead implement the `Actor` interface with
 `ActorTrait`. The runtime sets up these timer and reminder helpers before `onActivation()` runs. They address the
 actor by the type and ID the sidecar called, so a class registered under several types sets its timers and reminders
-on the right one. An `init()` method that an actor declares itself is not called.
+on the right one. When your object factory already called `init()` with its own `ActorHandler`, the runtime keeps
+that handler and only sets the type and ID. An actor that declares its own `init()`, even one that keeps the trait's
+method under another name, sets up its helpers itself or through its factory: the runtime calls neither method.
 
 ## Building actors without a container
 
@@ -105,6 +107,11 @@ to preserve activation-local fields. A fresh runtime (including ordinary
 per-request PHP) creates a fresh local activation; hooks must therefore be
 idempotent across process restarts and must not promise a once-only external
 side effect over the distributed actor's lifetime.
+
+`ActorRuntime::deactivateActor($actor)` deactivates an instance the runtime holds under the type and ID the sidecar
+activated it with, whatever `getType()` and `getId()` answer. For an instance the runtime does not hold, it runs
+`onDeactivation()` and clears the cache of the given type, or else the declared type, and the instance's ID, unless
+another instance is active under that type and ID. That activation and its cache are kept.
 
 ## Calling an Actor
 

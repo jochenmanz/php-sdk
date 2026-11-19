@@ -13,6 +13,7 @@ use Dapr\Actors\ActorTrait;
 use Dapr\Actors\Cache\FileCache;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Actors\ObjectFactory;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\AppCallback\DaprAppBuilder;
@@ -31,11 +32,12 @@ final class HostedAliasState extends ActorState
     public ?string $value = null;
 }
 
-/** One class registered under two Dapr types. Its declared type is neither of them. */
+/** One class registered under several Dapr types, among them, in some tests, the type it declares. */
 final class HostedAliasActor extends AbstractActor
 {
     public static bool $timerOnActivation = false;
     public static bool $writeOnDeactivation = false;
+    public static int $deactivations = 0;
 
     public function __construct(
         string $id,
@@ -61,6 +63,7 @@ final class HostedAliasActor extends AbstractActor
     #[\Override]
     public function onDeactivation(): void
     {
+        ++self::$deactivations;
         if (self::$writeOnDeactivation) {
             $this->state->value = 'goodbye';
         }
@@ -69,6 +72,113 @@ final class HostedAliasActor extends AbstractActor
     public function put(string $value): void
     {
         $this->state->value = $value;
+    }
+}
+
+/** Normalizes the id it is given, as an actor with a numeric id may: `getId()` answers 7 for the inbound id `007`. */
+final class HostedNumericActor extends AbstractActor
+{
+    private static int $instances = 0;
+
+    private int $instance;
+
+    public function __construct(
+        string $id,
+        private HostedAliasState $state,
+    ) {
+        parent::__construct($id);
+        $this->instance = ++self::$instances;
+    }
+
+    #[\Override]
+    public function getType(): string
+    {
+        return 'Numbered';
+    }
+
+    #[\Override]
+    public function getId(): mixed
+    {
+        return (int) $this->id;
+    }
+
+    public function put(string $value): void
+    {
+        $this->state->value = $value;
+    }
+
+    /** Which instance answered, so a test can tell a retained activation from a recreated one. */
+    public function instance(): int
+    {
+        return $this->instance;
+    }
+}
+
+/**
+ * Uses `ActorTrait` but declares its own `init()`, keeping the trait's method under another name. Its setup is its own
+ * or its factory's business: the hosted runtime calls neither method.
+ */
+final class HostedOverriddenInitActor implements Actor
+{
+    use ActorTrait {
+        init as private sdkInit;
+    }
+
+    public static int $inits = 0;
+
+    public function __construct(
+        private string $id,
+    ) {}
+
+    public function init(mixed ...$anything): void
+    {
+        ++self::$inits;
+    }
+
+    #[\Override]
+    public function getType(): string
+    {
+        return 'HostedOverriddenInit';
+    }
+
+    #[\Override]
+    public function getId(): mixed
+    {
+        return $this->id;
+    }
+
+    #[\Override]
+    public function remind(string $name, Reminder $data): void {}
+
+    #[\Override]
+    public function onActivation(): void {}
+
+    #[\Override]
+    public function onDeactivation(): void {}
+
+    public function helpersBound(): bool
+    {
+        return isset($this->actorHandler) || isset($this->reference);
+    }
+}
+
+/** Builds actors like a container whose factory hands them its own `ActorHandler` and a reference of its choosing. */
+final readonly class HostedBindingFactory implements ObjectFactory
+{
+    public function __construct(
+        private ObjectFactory $inner,
+        private ActorHandler $handler,
+    ) {}
+
+    #[\Override]
+    public function make(string $class, array $parameters = []): object
+    {
+        $object = $this->inner->make($class, $parameters);
+        if ($object instanceof HostedAliasActor) {
+            $object->init($this->handler, new ActorReference('factory-id', 'FactoryType'));
+        }
+
+        return $object;
     }
 }
 
@@ -193,22 +303,37 @@ final class HostedActorIdentityTest extends DaprTests
 
     private string $id;
 
+    /** Two ids that one actor class normalizes to the same `getId()`: `00{n}` and `{n}`. */
+    private string $paddedId;
+    private string $plainId;
+
     #[\Override]
     public function setUp(): void
     {
         parent::setUp();
         HostedAliasActor::$timerOnActivation = false;
         HostedAliasActor::$writeOnDeactivation = false;
+        HostedAliasActor::$deactivations = 0;
         HostedOwnInitActor::$inits = 0;
-        // Every test owns its actor id, so the file cache entries it creates and removes are its own.
+        HostedOverriddenInitActor::$inits = 0;
+        // Every test owns its actor ids, so the file cache entries it creates and removes are its own. They are all
+        // registered for removal here, before any turn can fail.
         $this->id = 'hosted-' . bin2hex(random_bytes(6));
+        $this->plainId = (string) random_int(100_000_000, 999_999_999);
+        $this->paddedId = '00' . $this->plainId;
+        foreach (['AliasA', 'AliasB', 'HostedDeclared'] as $type) {
+            $this->cacheDirectories[] = $this->cacheDirectory($type, $this->id);
+        }
+        foreach ([$this->paddedId, $this->plainId] as $id) {
+            $this->cacheDirectories[] = $this->cacheDirectory('Numbered', $id);
+        }
     }
 
     #[\Override]
     public function tearDown(): void
     {
         foreach ($this->cacheDirectories as $directory) {
-            foreach (glob($directory . '/*') ?: [] as $file) {
+            foreach (glob($directory . '/*.actor') ?: [] as $file) {
                 unlink($file);
             }
             if (is_dir($directory)) {
@@ -249,11 +374,151 @@ final class HostedActorIdentityTest extends DaprTests
         $actor = $runtime->resolveActor($a, fn($actor) => $actor);
         $runtime->resolveActor($a, fn($actor) => $runtime->doMethod($actor, 'put', 'a'));
         $runtime->resolveActor($b, fn($actor) => $runtime->doMethod($actor, 'put', 'b'));
+        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'), 'the alias to deactivate has a cache');
 
         $runtime->deactivateActor($actor, 'AliasA');
 
         self::assertSame([], $this->cacheFiles('AliasA'));
         self::assertSame(['value' => 'b'], $this->cachedState('AliasB'));
+    }
+
+    /**
+     * The class declares `HostedDeclared` and is also registered under it. Deactivating the `AliasA` instance without
+     * naming a type must not reach the `HostedDeclared` activation with the same id, nor must naming that type.
+     *
+     * @return iterable<string, array{?string}>
+     */
+    public static function typeArguments(): iterable
+    {
+        yield 'without a type' => [null];
+        yield 'with the alias it was activated under' => ['AliasA'];
+        yield 'with the type of another live activation' => ['HostedDeclared'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('typeArguments')]
+    public function testDirectDeactivationOfAnOwnedInstanceUsesTheAliasItWasActivatedUnder(?string $actorType): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        $runtime = $this->runtime($stack, [
+            'AliasA' => HostedAliasActor::class,
+            'HostedDeclared' => HostedAliasActor::class,
+        ]);
+        $alias = new ActorReference($this->id, 'AliasA');
+        $declared = new ActorReference($this->id, 'HostedDeclared');
+        $aliasActor = $this->put($runtime, $alias, 'a');
+        $declaredActor = $this->put($runtime, $declared, 'd');
+        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
+        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'));
+
+        $runtime->deactivateActor($aliasActor, $actorType);
+
+        self::assertSame(1, HostedAliasActor::$deactivations);
+        self::assertSame([], $this->cacheFiles('AliasA'), 'the deactivated alias left no cache behind');
+        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'), 'the declared type keeps its cache');
+        self::assertSame($declaredActor, $runtime->resolveActor($declared, fn($actor) => $actor), 'still active');
+        self::assertNotSame($aliasActor, $runtime->resolveActor($alias, fn($actor) => $actor), 'activated afresh');
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function deactivationEntryPoints(): iterable
+    {
+        yield 'deactivateActor() with the type' => [false];
+        yield 'deactivateAddressed() with the reference' => [true];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('deactivationEntryPoints')]
+    public function testAnUnownedInstanceDoesNotDeactivateTheLiveActivationItsIdentityCollidesWith(
+        bool $addressed,
+    ): void {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $runtime = $this->runtime($stack);
+        $reference = new ActorReference($this->id, 'AliasA');
+        $live = $this->put($runtime, $reference, 'a');
+        // Same class, alias and id, built by another runtime: this one does not hold it.
+        $stranger = $this->runtime($this->getHttpClientStack([]))->resolveActor($reference, fn($actor) => $actor);
+
+        if ($addressed) {
+            $runtime->deactivateAddressed($reference, $stranger);
+        } else {
+            $runtime->deactivateActor($stranger, 'AliasA');
+        }
+
+        self::assertSame(1, HostedAliasActor::$deactivations, 'the stranger was told to deactivate');
+        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'), 'the live activation keeps its cache');
+        self::assertSame($live, $runtime->resolveActor($reference, fn($actor) => $actor), 'and stays active');
+    }
+
+    public function testAnUnownedInstanceWithoutATypeHasTheCacheOfItsDeclaredTypeCleared(): void
+    {
+        $actors = ['HostedDeclared' => HostedAliasActor::class];
+        $declared = new ActorReference($this->id, 'HostedDeclared');
+        $stranger = $this->put($this->runtime($this->getHttpClientStack([new Response(204)]), $actors), $declared, 'd');
+        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'));
+
+        $this->runtime($this->getHttpClientStack([]), $actors)->deactivateActor($stranger);
+
+        self::assertSame(1, HostedAliasActor::$deactivations);
+        self::assertSame([], $this->cacheFiles('HostedDeclared'));
+    }
+
+    public function testTheDeactivateCallbackRoutesByTheInboundIdNotTheIdTheActorNormalizes(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        $handler = $this->handler($stack, FileCache::class, ['Numbered' => HostedNumericActor::class]);
+        $this->call($handler, 'PUT', "/actors/Numbered/{$this->paddedId}/method/put", '"padded"');
+        $this->call($handler, 'PUT', "/actors/Numbered/{$this->plainId}/method/put", '"plain"');
+        $padded = $this->instance($handler, $this->paddedId);
+        $plain = $this->instance($handler, $this->plainId);
+        self::assertSame(['value' => 'padded'], $this->cachedState('Numbered', $this->paddedId));
+
+        $response = $this->call($handler, 'DELETE', "/actors/Numbered/{$this->paddedId}");
+
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame([], $this->cacheFiles('Numbered', $this->paddedId), 'the addressed actor left no cache');
+        self::assertSame(['value' => 'plain'], $this->cachedState('Numbered', $this->plainId), 'the other id kept its');
+        self::assertSame($plain, $this->instance($handler, $this->plainId), 'the other id stays active');
+        self::assertNotSame(
+            $padded,
+            $this->instance($handler, $this->paddedId),
+            'the addressed id is activated afresh',
+        );
+    }
+
+    public function testAHandlerTheObjectFactoryBoundIsKeptAndAddressesTheRegisteredAliasAndId(): void
+    {
+        HostedAliasActor::$timerOnActivation = true;
+        $host = $this->getHttpClientStack([new Response(204)]);
+        $custom = $this->getHttpClientStack([new Response(204)]);
+        $factory = new HostedBindingFactory(new ConstructorObjectFactory([
+            ActorHandler::class => $this->getNewActorHandler($host->client),
+            LoggerInterface::class => new NullLogger(),
+        ]), $this->getNewActorHandler($custom->client));
+
+        $response = $this->call(
+            $this->handler($host, MemoryCache::class, factory: $factory),
+            'PUT',
+            "/actors/AliasA/{$this->id}/method/put",
+            '"x"',
+        );
+
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertCount(1, $custom->history, 'the timer went through the handler the factory bound');
+        $this->assertRequestMethod('POST', $custom->history[0]['request']);
+        $this->assertRequestUri("/v1.0/actors/AliasA/{$this->id}/timers/tick", $custom->history[0]['request']);
+        self::assertCount(1, $host->history, 'the host handler only committed the state');
+        $this->assertRequestUri("/v1.0/actors/AliasA/{$this->id}/state", $host->history[0]['request']);
+    }
+
+    public function testAnActorThatOverridesTheTraitInitIsLeftToSetUpItsOwnHelpers(): void
+    {
+        $handler = $this->handler($this->getHttpClientStack([]), MemoryCache::class, [
+            'Overridden' => HostedOverriddenInitActor::class,
+        ]);
+
+        $response = $this->call($handler, 'PUT', "/actors/Overridden/{$this->id}/method/helpersBound");
+
+        self::assertSame('false', (string) $response->getBody(), 'neither its init() nor the trait method ran');
+        self::assertSame(0, HostedOverriddenInitActor::$inits);
     }
 
     public function testATimerCreatedInOnActivationAddressesTheRegisteredAliasAndId(): void
@@ -300,22 +565,30 @@ final class HostedActorIdentityTest extends DaprTests
      * @param class-string<\Dapr\Actors\Cache\CacheInterface> $cacheClass
      * @param array<string, class-string> $actors
      */
-    private function handler(MockedHttpClientContainer $stack, string $cacheClass, ?array $actors = null): DaprAppHandler
-    {
-        return new DaprAppBuilder()
-            ->actorConfig(new ActorConfig(
-                $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
-                cacheClass: $cacheClass,
-            ))
-            ->httpClient($stack->client)
-            ->build();
+    private function handler(
+        MockedHttpClientContainer $stack,
+        string $cacheClass,
+        ?array $actors = null,
+        ?ObjectFactory $factory = null,
+    ): DaprAppHandler {
+        $builder = new DaprAppBuilder()
+            ->actorConfig(
+                new ActorConfig(
+                    $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
+                    cacheClass: $cacheClass,
+                ),
+            )
+            ->httpClient($stack->client);
+
+        return ($factory === null ? $builder : $builder->objectFactory($factory))->build();
     }
 
-    private function runtime(MockedHttpClientContainer $stack): ActorRuntime
+    /** @param array<string, class-string>|null $actors */
+    private function runtime(MockedHttpClientContainer $stack, ?array $actors = null): ActorRuntime
     {
         $logger = new NullLogger();
         $config = new ActorConfig(
-            ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
+            $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
             cacheClass: FileCache::class,
         );
         $factory = new ConstructorObjectFactory([
@@ -326,34 +599,48 @@ final class HostedActorIdentityTest extends DaprTests
         return new ActorRuntime($config, new ActorStateManager($config, $factory, $logger), $factory, $logger);
     }
 
-    private function call(DaprAppHandler $handler, string $method, string $path, string $body = ''): \Psr\Http\Message\ResponseInterface
+    /** Writes `$value` in one turn and returns the instance that ran it. */
+    private function put(ActorRuntime $runtime, ActorReference $reference, string $value): Actor
     {
+        return $runtime->resolveActor($reference, static function (Actor $actor) use ($runtime, $value): Actor {
+            $runtime->doMethod($actor, 'put', $value);
+
+            return $actor;
+        });
+    }
+
+    private function instance(DaprAppHandler $handler, string $id): int
+    {
+        return (int) (string) $this->call($handler, 'PUT', "/actors/Numbered/{$id}/method/instance")->getBody();
+    }
+
+    private function call(
+        DaprAppHandler $handler,
+        string $method,
+        string $path,
+        string $body = '',
+    ): \Psr\Http\Message\ResponseInterface {
         return $handler->handle(new ServerRequest($method, $path, ['Content-Type' => 'application/json'], $body));
     }
 
-    private function cacheDirectory(string $actorType): string
+    /** Where `FileCache` keeps the entries of one actor. Only directories registered in `setUp()` are removed. */
+    private function cacheDirectory(string $actorType, string $id): string
     {
-        $directory = sys_get_temp_dir()
-        . '/actor-cache/'
-        . hash('sha256', $actorType)
-        . '/'
-        . hash('sha256', $this->id);
-        if (!in_array($directory, $this->cacheDirectories, true)) {
-            $this->cacheDirectories[] = $directory;
-        }
-
-        return $directory;
+        return sys_get_temp_dir() . '/actor-cache/' . hash('sha256', $actorType) . '/' . hash('sha256', $id);
     }
 
     /** @return list<string> */
-    private function cacheFiles(string $actorType): array
+    private function cacheFiles(string $actorType, ?string $id = null): array
     {
-        return glob($this->cacheDirectory($actorType) . '/*.actor') ?: [];
+        $directory = $this->cacheDirectory($actorType, $id ?? $this->id);
+        self::assertContains($directory, $this->cacheDirectories, 'tearDown() removes this cache directory');
+
+        return glob($directory . '/*.actor') ?: [];
     }
 
-    private function cachedState(string $actorType): mixed
+    private function cachedState(string $actorType, ?string $id = null): mixed
     {
-        $files = $this->cacheFiles($actorType);
+        $files = $this->cacheFiles($actorType, $id);
         self::assertCount(1, $files);
 
         return json_decode((string) file_get_contents($files[0]), true);

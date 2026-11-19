@@ -113,7 +113,10 @@ final readonly class ActorCallbacks
     public function deactivate(ServerRequestInterface $request, array $parameters): ResponseInterface
     {
         return $this->turn($parameters, function (Actor $actor) use ($parameters): ResponseInterface {
-            $this->runtime->deactivateActor($actor, $parameters['actorType']);
+            $this->runtime->deactivateAddressed(
+                new ActorReference($parameters['actorId'], $parameters['actorType']),
+                $actor,
+            );
 
             return $this->responses->empty();
         });

@@ -118,8 +118,15 @@ another instance is active under that type and ID once `onDeactivation()` return
 kept. The deactivate callback also goes through `deactivateActor()`, so a host can override it in an `ActorRuntime`
 subclass; the base method then deactivates the type and ID the sidecar addressed, such as `007` for an actor whose
 `getId()` answers 7. Called from a turn on the instance, including a turn the override starts, it deactivates the
-activation of that turn. When a turn begins on the activation while its `onDeactivation()` waits on a Fiber, the
-activation is dropped and its cache cleared once that turn committed.
+activation of that turn. Called from `onActivation()`, it addresses the type and ID being activated, which refuses it
+(see below), so the activation fails. When a factory hands one instance to several activations, outside a turn on it,
+pass the type: without one, `deactivateActor()` throws `Dapr\Exceptions\IllegalStateTransition` before
+`onDeactivation()` runs, instead of guessing, and a retiring activation still counts until its cache is cleared. When
+a turn begins on the activation while its `onDeactivation()` waits on a Fiber, the activation is dropped and its cache
+cleared once that turn committed. When several deactivations of one type and ID overlap, the cache is cleared once:
+a deactivation whose `onDeactivation()` returns after another cleared the cache leaves it alone. One that returns
+while the type and ID are being activated leaves the cache to that activation: kept if it succeeds, cleared if it
+fails.
 
 Turns that begin while another turn on the same activation runs, such as reentrant calls, nest in it, and the
 outermost turn commits. Once the outermost turn returned or threw, it commits or rolls back and keeps or drops the
@@ -134,7 +141,8 @@ wait for a Fiber that its host runs.
 
 Only that refusal answers `503`. An `ActorBusy` that an actor's own call to another actor throws, and that the actor
 does not handle, fails the turn like any other exception, because the turn may have changed something already: the
-callback answers `500`. Thrown from `onActivation()`, it fails the activation, which answers `404`. When the cache
+callback answers `500`. So does one from an `ActorRuntime` subclass whose `resolveActor()` override calls another
+actor before it passes the callback's call on; the base answers `503` only for its refusal of the callback's own call. Thrown from `onActivation()`, it fails the activation, which answers `404`. When the cache
 cannot be cleared after a deactivating turn committed, the call fails, but the commit stands.
 
 ## Calling an Actor

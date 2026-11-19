@@ -31,3 +31,39 @@ deactivation in a nested turn, rejected commits, a throwing `onDeactivation()` a
 
 Not checked: native integration (`composer integration-tests`). No Docker or Dapr CLI was available. The GitHub
 workflow runs only on pull requests to `main`.
+
+## Round 1 repair (011-R1, 011-R4)
+
+Acceptance: a direct `deactivateActor()` on an instance the runtime holds uses that activation's stored inbound
+reference, with or without `$actorType`. The deactivate callback routes by the full inbound reference and acts on the
+activation only when it holds the resolved actor. An instance the runtime does not hold keeps the declared-reference
+fallback but never drops or clears a different live activation. Test cache directories are registered before any turn.
+
+Implemented on top of `49496cb23c55ef63aa3ae9d01de7b1cf496044b9`. `deactivateActor()` finds the activation that holds
+the instance and passes its reference to the new `@internal` `deactivateAddressed()`, which the deactivate callback
+calls with the inbound reference. Without an owning activation, it falls back to `$actorType` or the declared type.
+`deactivateAddressed()` skips `forget()` and logs a warning when a different instance is active under that key.
+
+Red, observed with only the tests applied:
+
+- `testDirectDeactivationOfAnOwnedInstanceUsesTheAliasItWasActivatedUnder` (declared type `HostedDeclared` and
+  `AliasA` registered for one class): without a type, and with `HostedDeclared`, the `AliasA` cache stayed and the
+  `HostedDeclared` activation was dropped.
+- `testTheDeactivateCallbackRoutesByTheInboundIdNotTheIdTheActorNormalizes` (`DELETE /actors/Numbered/00{n}` while
+  `{n}` is also active, `getId()` answers the integer): the addressed cache stayed.
+- `testAnUnownedInstanceDoesNotDeactivateTheLiveActivationItsIdentityCollidesWith` (`deactivateActor()` variant): the
+  live activation lost its cache.
+
+Green: `HostedActorIdentityTest` passes 14 tests. The tests check the cache files of both identities, that the other
+activation returns the same instance and that the deactivated one is recreated. `HostedNumericActor::instance()`
+identifies instances through the PSR-15 handler. `testAnUnownedInstanceWithoutATypeHasTheCacheOfItsDeclaredTypeCleared`
+covers the fallback. Mutation checks, each reverted and confirmed identical: removing the ownership check in
+`deactivateAddressed()` failed the `deactivateAddressed()` collision case, and forcing `$collides = false` failed both
+collision cases.
+
+011-R4: `setUp()` registers the `AliasA`, `AliasB`, `HostedDeclared` and both `Numbered` directories before any turn.
+`cacheFiles()` asserts that a directory is registered. The existing direct test asserts that `AliasA` held
+`{"value":"a"}` before deactivation. Teardown removes only `*.actor` files and the registered per-ID directories.
+
+Regressions: the 13 `ActorLifecycleTest` cases and `ActorTest`, `ActorRuntimeWithoutContainerTest` pass unchanged.
+Not checked: native integration; no Docker or Dapr CLI was available.

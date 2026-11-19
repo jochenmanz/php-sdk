@@ -262,3 +262,10 @@ Red with `1f95af3` `src/`: 7 of the 10 new `HostedActorIdentityTest` cases faile
 pass, `ActorRuntimeRecordsTest` passes, and full PHPUnit passed 1,288 tests. Pinned lint, analyze and format are clean.
 
 Not checked: native integration and CI.
+
+## Fresh review round 3 coverage
+
+The R19 test checks the exact refusal from a distinct reference object. The R28 test resumes the waiting hook
+both before and after replacement activation, for an idle activation and a vacant key. The pre-replacement cases
+catch a second cache clear when the first attempt throws and loses its claim. See the spec for the mutation results
+and native verification.

@@ -27,8 +27,8 @@ top of `2bba195` in `2e78910` (see the renewed review round 3 section). Fresh re
 the repairs of 011-R17 to 011-R22 do not hold on every schedule, accepted 011-R23, and added 011-R24 and 011-R25. They
 are repaired in `1f95af3` (see the fresh review round 1 section). Fresh review round 2 on `1f95af3` found that the
 repairs of 011-R18, 011-R19 and 011-R24 do not hold on every path, and added 011-R26 to 011-R28. They are repaired on
-top of `1f95af3` (see the fresh review round 2 section). Awaiting fresh review round 3. Each ticket's execution record
-holds its evidence.
+top of `1f95af3` (see the fresh review round 2 section). Fresh review round 3 found no production blockers and
+requested three regression test improvements, recorded below. Each ticket's execution record holds its evidence.
 
 Verification of the first implementation: focused actor, cache, lifecycle, callback and bridge tests passed 247 tests
 with 742 assertions. Full PHPUnit passed 1,208 tests with 4,680 assertions; its 27 notices are the same as at the base.
@@ -642,3 +642,24 @@ Observed on 2026-11-19 with the repair applied on top of `1f95af3`:
   lint:no-empty-catch-clause` with its reason.
 - Not checked: native integration and CI on this commit. The branch was not pushed. The Fiber schedules are covered
   only by unit tests.
+
+## Fresh review round 3
+
+Sol reviewed `c64e3941eb21c80baafe315ea7b53cce1dece552` against `e113fde46b8d16ec31f589c81e2763356797a98a`.
+The verdict was conditional approval with three should-fix findings, all confined to test coverage.
+
+- R19 checks the exact exception passed with a distinct reference object holding the same actor address. Removing
+  the reference identity guard fails the assertion.
+- R24 checks the clear count and cache contents while the logger remains suspended. Holding the reservation until
+  logging returns fails that assertion.
+- R28 tests both resumption orders on an idle activation and a vacant key. When the waiting hook resumes before a
+  replacement arrives, moving the cleanup claim after the clear produces two attempts and fails both new cases.
+
+The test changes passed 1,290 tests and 5,440 assertions with the same 27 PHPUnit notices. Pinned lint, analysis,
+formatting and the diff check passed. The three mutations ran with temporary source copies.
+
+At `c64e394`, both GitHub workflows passed, including 38 integration tests with 178 assertions. A native Dapr 1.19
+smoke run confirmed timers use each registered alias, DELETE clears the addressed cache, pending deletes read as
+absent, and an invalid UTF-8 ID receives 404. The overlapping Fiber schedules run in PHPUnit.
+[All Tests](https://github.com/jochenmanz/dapr-php-sdk/actions/runs/44593168352) ·
+[Integration Tests](https://github.com/jochenmanz/dapr-php-sdk/actions/runs/44593167997)

@@ -78,8 +78,10 @@ final class ActorRuntimeRecordsTest extends TestCase
         $loan = new CallbackLoan($reference, static fn() => null);
         $refusal = new ActorBusy($reference);
 
-        $loan->refuse(new ActorReference('1', 'RecordsTest'), new ActorBusy($reference));
-        self::assertFalse($loan->wasRefusedWith($refusal), 'nothing refused its own reference object');
+        $otherReference = new ActorReference('1', 'RecordsTest');
+        $otherRefusal = new ActorBusy($otherReference);
+        $loan->refuse($otherReference, $otherRefusal);
+        self::assertFalse($loan->wasRefusedWith($otherRefusal), 'the refusal came from a different reference object');
 
         $loan->refuse($reference, $refusal);
         self::assertTrue($loan->wasRefusedWith($refusal));

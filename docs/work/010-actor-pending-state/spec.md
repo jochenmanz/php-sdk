@@ -1,0 +1,14 @@
+# Honor pending deletes in actor state reads
+
+Audit follow-up on 2026-11-19 at `cb4e017c82fa809428027185bbac8976149e16dd`. No work-item dependencies.
+
+`ActorState` evicts a value and queues a delete on `unset()`. A subsequent read or `isset()` can treat the eviction as a cache miss, reload the pre-commit value from the sidecar, and put that value back into the cache. The successful delete then flushes the stale value to disk. [ActorState](../../../src/Actors/ActorState.php) · [ActorStateTest](../../../tests/ActorStateTest.php)
+
+The state owner must distinguish a pending delete from a cache miss. Reads and presence checks observe the pending operation, with documented absent/default semantics. An upsert after delete is visible and commits normally. Preserve rollback, failed-commit behavior, and the single outermost actor transaction.
+
+Verify unset, read, successful commit, and a fresh file-cache load in one scenario. Cover `isset()`, rollback, and an upsert after unset. The persisted delete must stay visible to a fresh activation even if the first turn read the property.
+
+- [010/01 Keep pending deletes authoritative](tickets/01-honor-pending-deletes.md)
+
+Status: [010/01](tickets/01-honor-pending-deletes.md) implemented and verified locally on 2026-11-19; awaiting
+independent review. Its execution record holds the evidence and compatibility decisions.

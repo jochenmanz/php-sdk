@@ -24,3 +24,10 @@ The [ticket execution record](tickets/01-honor-pending-deletes.md#round-1-repair
 
 Sol approved spec 010 and its ticket in round 2 at `90c548b315f17eba716a3402bb2067de86cef599`.
 010-R1 through 010-R3 are resolved. Live sidecar integration and custom cache implementations remain unverified.
+
+## Live sidecar follow-up
+
+A disposable Dapr 1.19.0 and Redis 7.2.6 fixture exercised an actor write, an unset followed by a same-turn read,
+and a read from a fresh PHP request backed by `FileCache`. At `3d18eb8`, both reads returned the old value.
+At the reviewed `90c548b` revision, both read the declared default. Each run used a fresh sidecar fixture and
+separate cache directory.

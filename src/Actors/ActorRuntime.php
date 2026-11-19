@@ -9,14 +9,17 @@ use Dapr\Actors\Internal\ActivationReservation;
 use Dapr\Actors\Internal\ActorActivation;
 use Dapr\Actors\Internal\CallbackLoan;
 use Dapr\Actors\Internal\HelperReferences;
+use Dapr\Actors\Internal\PendingClearing;
 use Dapr\Actors\Internal\PendingDeactivation;
 use Dapr\Actors\Internal\ReferenceScope;
+use Dapr\Actors\Internal\ReservedCache;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Http\ActorBusy;
 use Dapr\Exceptions\Http\NotFound;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Helpers\Hydrator;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 use ReflectionClass;
 use ReflectionException;
 use ReflectionMethod;
@@ -48,7 +51,7 @@ class ActorRuntime
 
     /**
      * @var array<string, array<int, PendingDeactivation>> The deactivations that run `onDeactivation()` outside a turn,
-     *                                                      per key, while they run. Clearing a key's cache marks them.
+     *                                                      per key, while they run. Clearing a key's cache claims them.
      */
     private array $pendingDeactivations = [];
 
@@ -106,15 +109,7 @@ class ActorRuntime
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
         $activationKey = $this->inboundActivationKey($reference);
-        try {
-            $activation = $this->resolveActivation($activationKey, $reference);
-        } catch (ActorBusy $busy) {
-            // Tells the actor callback that this refusal is its own, see CallbackLoan.
-            if ($loan instanceof CallbackLoan) {
-                $loan->refuse($reference, $busy);
-            }
-            throw $busy;
-        }
+        $activation = $this->resolveActivation($activationKey, $reference, $loan);
 
         $activation->enterTurn();
         try {
@@ -137,18 +132,28 @@ class ActorRuntime
      * Refuses a turn or a deactivation that cannot start now. A synchronous call cannot wait for the Fiber that its
      * host runs.
      *
+     * @param callable|null $loan The loan of a turn. When it is the actor callback's, it records this very refusal, so
+     *                            the callback can tell it from any other `ActorBusy`, see {@see CallbackLoan}.
+     *
      * @throws ActorBusy
      */
-    private function assertAvailable(string $activationKey, ActorReference $reference): void
+    private function assertAvailable(string $activationKey, ActorReference $reference, ?callable $loan = null): void
     {
         $activation = $this->activeActors[$activationKey] ?? null;
         if (
-            array_key_exists($activationKey, $this->activating)
-            || array_key_exists($activationKey, $this->evicting)
-            || $activation?->admitsTurns() === false
+            !array_key_exists($activationKey, $this->activating)
+            && !array_key_exists($activationKey, $this->evicting)
+            && $activation?->admitsTurns() !== false
         ) {
-            throw new ActorBusy($reference);
+            return;
         }
+
+        $busy = new ActorBusy($reference);
+        if ($loan instanceof CallbackLoan) {
+            $loan->refuse($reference, $busy);
+        }
+
+        throw $busy;
     }
 
     /** The turn scope of `$actor`, see {@see $turns}. */
@@ -177,11 +182,18 @@ class ActorRuntime
         $this->endOutermostTurn($activationKey, $activation);
     }
 
-    /** @throws NotFound|ActorBusy */
-    private function resolveActivation(string $activationKey, ActorReference $reference): ActorActivation
-    {
+    /**
+     * @param callable(Actor): mixed $loan
+     *
+     * @throws NotFound|ActorBusy
+     */
+    private function resolveActivation(
+        string $activationKey,
+        ActorReference $reference,
+        callable $loan,
+    ): ActorActivation {
         $class = $this->registeredClass($reference);
-        $this->assertAvailable($activationKey, $reference);
+        $this->assertAvailable($activationKey, $reference, $loan);
         $activation = $this->activeActors[$activationKey] ?? null;
         if ($activation !== null) {
             return $activation;
@@ -194,10 +206,15 @@ class ActorRuntime
         try {
             $activation = $this->activate($class, $reservation);
         } catch (\Throwable $exception) {
-            throw $this->activationFailed($activationKey, $reservation, $exception);
-        } finally {
+            // Neither step throws. The clearing runs while the key is still reserved, so no turn reads the stale cache;
+            // the failure is logged once the key is released, so a deactivation that ends while the logger waits finds
+            // the key vacant and clears it itself.
+            $clearing = $this->clearAfterFailedActivation($activationKey, $reservation);
             unset($this->activating[$activationKey]);
+
+            throw $this->activationFailed($reservation->reference, $exception, $clearing);
         }
+        unset($this->activating[$activationKey]);
 
         return $this->activeActors[$activationKey] = $activation;
     }
@@ -221,7 +238,7 @@ class ActorRuntime
             $reference,
             static fn(Actor $actor) => $actor->onActivation(),
         ));
-        if ($reservation->evictionDeferred) {
+        if ($reservation->cache === ReservedCache::ClearedIfActivationFails) {
             $this->keptWhileDeactivating($reference);
         }
 
@@ -229,28 +246,42 @@ class ActorRuntime
     }
 
     /**
-     * The activation failed, also with an `ActorBusy` from a call the hook made: it was not refused. A deactivation that
-     * ended meanwhile and left the key's cache to this activation has it cleared now, while the key is still reserved,
-     * so no turn reads the stale cache. Clearing that fails is logged; the activation's failure is what the call reports.
+     * A deactivation that ended during the failed activation and left the key's cache to it has it cleared now, once,
+     * for every such deactivation. Returns what the clearing threw instead of throwing it: the activation's own failure
+     * is what the call reports.
      */
-    private function activationFailed(
-        string $activationKey,
-        ActivationReservation $reservation,
-        \Throwable $exception,
-    ): NotFound {
-        $failure = $exception instanceof NotFound ? $exception : $this->notLocated($exception);
-        if (!$reservation->evictionDeferred) {
-            return $failure;
+    private function clearAfterFailedActivation(string $activationKey, ActivationReservation $reservation): ?\Throwable
+    {
+        if ($reservation->cache !== ReservedCache::ClearedIfActivationFails) {
+            return null;
         }
 
         try {
             $this->clearCacheOf($activationKey, $reservation->reference);
         } catch (\Throwable $clearing) {
-            $this->logger->error('Failed to clear the cache of actor {type}/{id} after its activation failed: {message}', [
-                'type' => $reservation->reference->getActorType(),
-                'id' => $reservation->reference->getActorId(),
-                'message' => $clearing->getMessage(),
-            ]);
+            return $clearing;
+        }
+
+        return null;
+    }
+
+    /**
+     * The activation failed, also with an `ActorBusy` from a call the hook made: it was not refused. The call reports
+     * this `NotFound`, with the root error as its cause, whatever the logger does.
+     */
+    private function activationFailed(ActorReference $reference, \Throwable $exception, ?\Throwable $clearing): NotFound
+    {
+        $failure = $exception instanceof NotFound ? $exception : $this->notLocated($exception);
+        if ($clearing !== null) {
+            $this->diagnose(
+                LogLevel::ERROR,
+                'Failed to clear the cache of actor {type}/{id} after its activation failed: {message}',
+                [
+                    'type' => $reference->getActorType(),
+                    'id' => $reference->getActorId(),
+                    'message' => $clearing->getMessage(),
+                ],
+            );
         }
 
         return $failure;
@@ -295,9 +326,26 @@ class ActorRuntime
 
     private function notLocated(\Throwable $exception): NotFound
     {
-        $this->logger->critical('Failed to resolve actor: {message}', ['message' => $exception->getMessage()]);
+        $this->diagnose(LogLevel::CRITICAL, 'Failed to resolve actor: {message}', [
+            'message' => $exception->getMessage(),
+        ]);
 
         return new NotFound('Actor could not be located', previous: $exception);
+    }
+
+    /**
+     * Logs a failure that the call reports anyway. A logger that throws, for example because it called a busy actor,
+     * must not replace that failure, so what it throws is dropped.
+     *
+     * @param array<string, mixed> $context
+     */
+    private function diagnose(string $level, string $message, array $context): void
+    {
+        try {
+            $this->logger->log($level, $message, $context);
+        } catch (\Throwable) { // @mago-expect lint:no-empty-catch-clause — the failure being logged is what the caller gets
+            // A logger failure has nowhere else to go: logging it would call the same logger.
+        }
     }
 
     /**
@@ -379,13 +427,14 @@ class ActorRuntime
 
     /**
      * Clears the cache of `$reference`, whose key is `$activationKey`. The deactivations of the key that run their hook
-     * are marked first: this clearing is theirs too, and whatever the key holds after it belongs to a later activation.
-     * When the clearing fails, the operation that clears reports it, and they still leave the key alone.
+     * are claimed first: this clearing is theirs too, and whatever the key holds after it belongs to a later activation.
+     * When the clearing fails, the operation that clears reports it to its own caller, and they still leave the key
+     * alone: the clearing is attempted once.
      */
     private function clearCacheOf(string $activationKey, ActorReference $reference): void
     {
         foreach ($this->pendingDeactivations[$activationKey] ?? [] as $pending) {
-            $pending->markCacheCleared();
+            $pending->claim();
         }
         $this->clearCache($reference);
     }
@@ -507,7 +556,8 @@ class ActorRuntime
      * in the current Fiber, unless `$actorType` names another type. Otherwise `$actorType` picks between the activations
      * that hold the instance, should a factory have handed it to several. Any other instance has its cache cleared under
      * `$actorType`, or else the type it declares, and the id it reports, unless a different instance is active under
-     * that identity when `onDeactivation()` returned: that activation and its cache are left alone.
+     * that identity when `onDeactivation()` returned: that activation and its cache are left alone. An activation that
+     * takes the instance while `getId()` or `getType()` runs is its owner from then on, and is addressed instead.
      *
      * The deactivate callback calls this method too, so a subclass can override it. While the callback runs, the base
      * implementation deactivates the instance under the exact type and id the sidecar addressed, such as `007` for an
@@ -518,8 +568,8 @@ class ActorRuntime
      *                   before the hook runs. An instance whose activation retires is refused under the type and id it
      *                   was activated with until its cache is cleared, and is not held by the runtime afterwards.
      * @throws IllegalStateTransition When several activations hold the instance, outside a turn on it, and `$actorType`
-     *                                does not pick one, before the hook runs. A retiring activation still holds it.
-     *                                Name the type: the type the class declares may belong to neither of them.
+     *                                does not pick exactly one, before the hook runs, also when it names a type none of
+     *                                them has, such as the declared one. A retiring activation still holds it.
      */
     public function deactivateActor(Actor $actor, ?string $actorType = null): void
     {
@@ -530,54 +580,55 @@ class ActorRuntime
             return;
         }
 
-        $owners = $this->ownersOf($actor);
-        if (count($owners) > 1 && $actorType !== null) {
-            $owners = array_values(array_filter(
-                $owners,
-                static fn(ActorReference $owner): bool => $owner->getActorType() === $actorType,
-            ));
+        $owner = $this->ownerOf($actor, $actorType);
+        if ($owner === null) {
+            // `getId()` and `getType()` are the actor's own and can wait on a Fiber, while an activation takes the
+            // instance. Its owner, if it has one by now, is addressed as it would have been at the start.
+            $declared = ActorReference::get($actor);
+            $owner = $this->ownerOf($actor, $actorType) ?? new ActorReference(
+                $declared->getActorId(),
+                $actorType ?? $declared->getActorType(),
+            );
         }
 
-        if (count($owners) > 1) {
-            throw new IllegalStateTransition(sprintf(
-                'Actor instance %s is held by several activations (%s); name the actor type to deactivate',
-                $actor::class,
-                implode(', ', array_map(
-                    static fn(ActorReference $owner): string => "{$owner->getActorType()}/{$owner->getActorId()}",
-                    $owners,
-                )),
-            ));
-        }
-
-        if ($owners !== []) {
-            $this->deactivateUnder($owners[0], $actor);
-
-            return;
-        }
-
-        $declared = ActorReference::get($actor);
-        $this->deactivateUnder(
-            new ActorReference($declared->getActorId(), $actorType ?? $declared->getActorType()),
-            $actor,
-        );
+        $this->deactivateUnder($owner, $actor);
     }
 
     /**
-     * The references under which this runtime holds `$actor`: its activations, retiring ones included, and the keys it
-     * is being activated under once the factory produced it.
+     * The reference under which this runtime holds `$actor`, or null when it does not hold it. The holders are its
+     * activations, retiring ones included, and the keys it is being activated under once the factory produced it. A
+     * single holder is the owner whatever `$actorType` names. Of several, `$actorType` must pick exactly one.
      *
-     * @return list<ActorReference>
+     * @throws IllegalStateTransition When several hold it and `$actorType` picks none of them, or more than one
      */
-    private function ownersOf(Actor $actor): array
+    private function ownerOf(Actor $actor, ?string $actorType): ?ActorReference
     {
-        $holders = array_filter(
-            [...array_values($this->activeActors), ...array_values($this->activating)],
-            static fn(ActorActivation|ActivationReservation $holder): bool => $holder->actor === $actor,
-        );
+        $owners = [];
+        foreach ([...array_values($this->activeActors), ...array_values($this->activating)] as $holder) {
+            $instance = $holder instanceof ActorActivation ? $holder->actor : $holder->instance;
+            if ($instance === $actor) {
+                $owners[] = $holder->reference;
+            }
+        }
+        if (count($owners) <= 1) {
+            return $owners[0] ?? null;
+        }
 
-        return array_values(array_map(
-            static fn(ActorActivation|ActivationReservation $holder): ActorReference => $holder->reference,
-            $holders,
+        $picked = array_values(array_filter(
+            $owners,
+            static fn(ActorReference $owner): bool => $owner->getActorType() === $actorType,
+        ));
+        if (count($picked) === 1) {
+            return $picked[0];
+        }
+
+        throw new IllegalStateTransition(sprintf(
+            'Actor instance %s is held by several activations (%s); name the actor type of one to deactivate',
+            $actor::class,
+            implode(', ', array_map(
+                static fn(ActorReference $owner): string => "{$owner->getActorType()}/{$owner->getActorId()}",
+                $owners,
+            )),
         ));
     }
 
@@ -631,7 +682,7 @@ class ActorRuntime
 
     /**
      * Runs a deactivation of `$activationKey` as pending, see {@see PendingDeactivation}. It is registered before the
-     * hook can wait, so whatever clears the key's cache meanwhile marks it, and removed when it ended.
+     * hook can wait, so whatever clears the key's cache meanwhile claims it, and completed and removed when it ended.
      *
      * @param callable(PendingDeactivation): void $deactivation
      */
@@ -643,6 +694,7 @@ class ActorRuntime
         try {
             $deactivation($pending);
         } finally {
+            $pending->complete();
             unset($this->pendingDeactivations[$activationKey][$id]);
             if ($this->pendingDeactivations[$activationKey] === []) {
                 unset($this->pendingDeactivations[$activationKey]);
@@ -672,7 +724,7 @@ class ActorRuntime
         Actor $actor,
         PendingDeactivation $pending,
     ): void {
-        if ($pending->cacheCleared) {
+        if ($pending->clearing === PendingClearing::Claimed) {
             return;
         }
 

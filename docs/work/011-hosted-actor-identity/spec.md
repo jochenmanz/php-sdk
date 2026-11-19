@@ -25,8 +25,10 @@ optional 011-R16, repaired on top of `7fda976` (see the renewed review round 2 s
 `2bba195` found 011-R17 to 011-R20. An author audit of the whole spec added 011-R21 to 011-R23. All are repaired on
 top of `2bba195` in `2e78910` (see the renewed review round 3 section). Fresh review round 1 on `2e78910` found that
 the repairs of 011-R17 to 011-R22 do not hold on every schedule, accepted 011-R23, and added 011-R24 and 011-R25. They
-are repaired on top of `2e78910` (see the fresh review round 1 section). Awaiting fresh review round 2. Each ticket's
-execution record holds its evidence.
+are repaired in `1f95af3` (see the fresh review round 1 section). Fresh review round 2 on `1f95af3` found that the
+repairs of 011-R18, 011-R19 and 011-R24 do not hold on every path, and added 011-R26 to 011-R28. They are repaired on
+top of `1f95af3` (see the fresh review round 2 section). Awaiting fresh review round 3. Each ticket's execution record
+holds its evidence.
 
 Verification of the first implementation: focused actor, cache, lifecycle, callback and bridge tests passed 247 tests
 with 742 assertions. Full PHPUnit passed 1,208 tests with 4,680 assertions; its 27 notices are the same as at the base.
@@ -545,5 +547,98 @@ Observed on 2026-11-19 with the repair applied on top of `2e78910`:
   same notices as at the base.
 - Pinned `composer lint` and `composer analyze` (mago 1.44.0) report no issues. `vendor/bin/mago fmt --check` reports
   all files formatted, and `git diff --check` is clean.
+- Not checked: native integration and CI on this commit. The branch was not pushed. The Fiber schedules are covered
+  only by unit tests.
+
+## Fresh review round 2 repair
+
+Recorded 2026-11-19. Base `1f95af30d7b6bfb37363471ed0565e9e8cc57b5e`, which passed both GitHub workflows and the
+native actor smoke test (coordinator). Fresh review round 2 found six findings. Each was confirmed by a failing test
+or, for 011-R27 and 011-R28, by inspection, before the repair.
+
+### Findings and dispositions
+
+- 011-R18 (must fix). One instance was held by `AliasA`, which was retiring, and by `AliasB`, which was idle.
+  `deactivateActor($instance, 'HostedDeclared')` filtered the two owners to none and fell back to the declared type:
+  it ran the hook and cleared `HostedDeclared`. Repaired: `ownerOf()` returns the single holder whatever `$actorType`
+  names, as before. Of several holders, `$actorType` must pick exactly one. Picking none or several throws
+  `IllegalStateTransition` before the hook runs. The addressed callback reference and the innermost turn still come
+  first, and a named type that picks exactly one owner still selects it. Test:
+  `testADeactivationNamingATypeThatNoneOfTheInstancesActivationsHasIsRefused`.
+- 011-R26 (must fix). The owner lookup found no holder, and `deactivateActor()` then called the actor's own
+  `getId()` and `getType()`, which can wait on a Fiber. A factory that hands out the same instance could give it to an
+  activation meanwhile. The call then routed to the declared type. Repaired: `ownerOf()` runs again once both getters
+  returned, immediately before the declared-type fallback. A reserved or retiring owner refuses the call with
+  `ActorBusy`, and an idle owner is deactivated. One function serves both checks. Test:
+  `testADeactivationAddressesTheActivationThatTookTheInstanceWhileItsTypeWasAskedFor` (reserved, idle, retiring).
+- 011-R24 (must fix). The failure diagnostics of an activation ran before the deferred clearing and could throw or
+  wait. A logger that threw on `critical` skipped the clearing and replaced the `NotFound`. A logger that threw on
+  `error`, after a failed clearing, also replaced it. Repaired: a failed activation first clears the cache that a
+  deactivation left to it, while the key is still reserved. That clearing never throws to the caller. The key is
+  released next, and only then is the failure logged. Logging goes through `diagnose()`, which drops what the logger
+  throws, so the call always reports the activation's `NotFound` with the root error as `previous`. A deactivation
+  that ends while the logger waits finds the key vacant and clears it itself, once. A deferral cannot arrive during the
+  clearing: it claims every pending deactivation of the key first, and the reserved key refuses new ones. The same
+  `diagnose()` covers the `critical` record of an unregistered type and of an id that is not valid UTF-8. Decision:
+  a logger failure while it records a failure is dropped, because the failure being recorded is what the caller must
+  get. The success-path warning, logged while the key is reserved, is unchanged. A logger that throws there fails the
+  activation, which then clears the deferred cache consistently. Tests:
+  `testAFailedActivationClearsTheCacheLeftToItAndReportsItsFailureWhenTheLoggerThrows` (cleared, and clearing failed)
+  and `testADeactivationThatEndsWhileAFailedActivationIsLoggedClearsTheCacheOnce`. The second one passed at `1f95af3`
+  as well and guards the ordering.
+- 011-R19 (must fix). The admission refusal was attributed by a `catch` around all of `resolveActivation()`. An
+  `ActorBusy` that a logger raised while it recorded a failed activation, for example because it called another busy
+  actor, was tagged as the callback's own refusal and answered `503`. Repaired: `assertAvailable()` records the refusal
+  on the callback's `CallbackLoan` where it throws it. Nothing else is tagged. Virtual `resolveActor()` dispatch, the
+  reference-object identity check and the other failure mappings are unchanged. Test:
+  `testABusyCallThatTheLoggerMakesWhileAnActivationFailsIsNotTheCallbacksRefusal` (`404`, was `503`). Kept as
+  documented: the runtime vouches only for the base admission of the callback's own reference and loan before the loan
+  runs. Work that an override does before it passes the call on, or while it propagates the refusal, is the override's
+  own retry responsibility. An override that wraps the loan gets `500` for every refusal. The actor guide states this.
+- 011-R27 (should fix). The ownership records used nullable fields and booleans as state. Repaired with enums and an
+  exact variant, each guarding its transitions:
+  - `ActivationReservation::$instance` is `Actor|ReservedInstance`: `Building` until `hold()`, which accepts one
+    instance only. `$cache` is `ReservedCache`: `Kept`, or `ClearedIfActivationFails` once a deactivation deferred to
+    it.
+  - `PendingDeactivation::$clearing` is `PendingClearing`. It is `Unclaimed` while the hook runs, and `Claimed` once
+    another operation took over the clearing. The claim stands whether that clearing succeeds, waits or throws.
+    `Completed` follows when the deactivation ended, and no transition follows it.
+  - `CallbackLoan` holds `LoanPhase|ActorBusy`: `Waiting`, `Invoked`, or the exact `ActorBusy` of the base refusal.
+    A refusal after the loan ran is ignored. A later refusal before it ran replaces the earlier one.
+  Test: `ActorRuntimeRecordsTest` (three cases).
+- 011-R28 (should fix, test gap). Two deactivations of `AliasA` overlap. The second one's clearing throws while the
+  first one's hook still waits. A replacement then activates and writes its cache, and the first hook resumes and
+  throws. Verified: each caller gets its own error, the clearing is attempted once, and the replacement keeps its
+  activation and its cache. This holds both for an idle activation and for a vacant key. Test:
+  `testAClearingThatFailsWhileAnotherDeactivationWaitsReportsEachFailureToItsOwnCaller`. It passed at `1f95af3` too.
+  There, the replacement is live when the first hook ends, so the 011-R1 rule keeps it. The claim itself is guarded by
+  the existing after-clearing tests. The existing success and both-order tests pass unchanged.
+
+### Remaining decided gaps
+
+The list of the fresh review round 1 section stands. Also, a logger that throws while it records a failure loses that
+record. A logger that throws on the success-path warning of an activation fails that activation.
+
+### Verification
+
+Observed on 2026-11-19 with the repair applied on top of `1f95af3`:
+
+- Red, with `1f95af3` `src/` and the new tests: 7 of 10 new `HostedActorIdentityTest` cases failed. The R18 case
+  raised no exception. All three R26 cases deactivated `HostedDeclared` and cleared its cache. Both R24 logger cases
+  ended with the logger's `RuntimeException` instead of `NotFound`. The R19 case answered `503 ERR_ACTOR_BUSY`
+  instead of `404`. The R28 cases and the waiting-logger case passed as guards.
+- Mutations, each restored and confirmed with `cmp`, failed the named tests. The mutations were: no owner recheck
+  after the getters (all three R26 cases); falling back when a named type picks no owner (R18); a `diagnose()` that
+  rethrows (both R24 logger cases and R19); logging while the key is still reserved (the waiting-logger case);
+  ignoring the claim in the finalizer (the four existing after-clearing cases); and no refusal recorded by
+  `assertAvailable()` (both `503` cases).
+- Green: `HostedActorIdentityTest` passed 77 tests with 723 assertions. `ActorRuntimeRecordsTest` and
+  `ActorActivationTest` passed 5 tests with 22 assertions. The focused filter
+  `/Actor|Callback|Cache|Laravel|Symfony|AppHandler|ObjectFactory|ReferenceScope/` passed 568 tests with 2,295
+  assertions. Full PHPUnit (`composer test`) passed 1,288 tests with 5,413 assertions and 27 PHPUnit notices, the same
+  notices as at the base.
+- Pinned `composer lint` and `composer analyze` (mago 1.44.0) report no issues. `vendor/bin/mago fmt --check` reports
+  all files formatted, and `git diff --check` is clean. `diagnose()` carries a `@mago-expect
+  lint:no-empty-catch-clause` with its reason.
 - Not checked: native integration and CI on this commit. The branch was not pushed. The Fiber schedules are covered
   only by unit tests.

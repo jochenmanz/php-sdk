@@ -242,3 +242,23 @@ Red with `2e78910` `src/`: 11 new `HostedActorIdentityTest` cases failed, one ra
 format are clean.
 
 Not checked: native integration and CI.
+
+## Fresh review round 2 repair (011-R18, 011-R19, 011-R24, 011-R26 to 011-R28)
+
+Acceptance, dispositions and the full evidence: see the spec's fresh review round 2 section. Implemented on top of
+`1f95af30d7b6bfb37363471ed0565e9e8cc57b5e`.
+
+`ActorRuntime::ownerOf()` replaces `ownersOf()`. It returns the single holder of an instance, or the one holder that
+`$actorType` picks among several, and refuses a pick of none or several (011-R18). `deactivateActor()` calls it again
+after the actor's own `getId()` and `getType()` returned, right before the declared-type fallback (011-R26).
+`assertAvailable()` records the refusal on the callback's loan where it throws it, and `resolveActor()` no longer
+catches `ActorBusy` (011-R19). A failed activation clears the deferred cache while still reserved, releases the key,
+and only then logs through `diagnose()`, which drops logger failures, so `NotFound` with its root error always reaches
+the caller (011-R24). The reservation, the pending-deactivation record and the callback loan hold enums or the exact
+refusal instead of nullable fields and booleans (011-R27). A failed clearing during an overlapping deactivation reports
+each error to its own caller and is not repeated (011-R28).
+
+Red with `1f95af3` `src/`: 7 of the 10 new `HostedActorIdentityTest` cases failed for the reported reasons. Green: all
+pass, `ActorRuntimeRecordsTest` passes, and full PHPUnit passed 1,288 tests. Pinned lint, analyze and format are clean.
+
+Not checked: native integration and CI.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
+use Dapr\Actors\Internal\ReferenceScope;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\DaprException;
 
@@ -19,6 +20,12 @@ trait ActorTrait
     private \Dapr\Client\Handlers\ActorHandler $actorHandler;
     private ActorReference $reference;
 
+    /**
+     * Set by the hosted runtime: the type and id of the activation or turn running now, which can differ by Fiber when
+     * an object factory hands one instance to several activations.
+     */
+    private ?ReferenceScope $helperReferenceScope = null;
+
     public function init(ActorHandler $actorHandler, ActorReference $reference): void
     {
         $this->actorHandler = $actorHandler;
@@ -27,7 +34,7 @@ trait ActorTrait
 
     protected function getActorReference(): ActorReference
     {
-        return $this->reference;
+        return $this->helperReferenceScope?->current() ?? $this->reference;
     }
 
     /**

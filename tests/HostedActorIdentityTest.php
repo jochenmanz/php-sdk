@@ -42,6 +42,7 @@ final class HostedAliasActor extends AbstractActor
 {
     public static bool $timerOnActivation = false;
     public static bool $writeOnDeactivation = false;
+    public static int $activations = 0;
     public static int $deactivations = 0;
 
     /** Runs inside `onDeactivation()`, as an actor call that reenters the runtime would. */
@@ -66,6 +67,7 @@ final class HostedAliasActor extends AbstractActor
     #[\Override]
     public function onActivation(): void
     {
+        ++self::$activations;
         if (self::$timerOnActivation) {
             $this->createTimer(new Timer('tick', new DateInterval('PT1S'), new DateInterval('PT1M'), 'put'));
         }
@@ -128,6 +130,15 @@ final class HostedNumericActor extends AbstractActor
         return (int) $this->id;
     }
 
+    /** @var list<string> The id each activation addressed, as its helpers see it in `onActivation()` */
+    public static array $activatedIds = [];
+
+    #[\Override]
+    public function onActivation(): void
+    {
+        self::$activatedIds[] = $this->getActorReference()->getActorId();
+    }
+
     public function put(string $value): void
     {
         $this->state->value = $value;
@@ -156,9 +167,15 @@ final class HostedRecordingRuntime extends ActorRuntime
     /** @var list<array{string, ?string}> The id each instance reports and the type the override was given */
     public array $deactivations = [];
 
+    /** Runs before the override calls the base implementation, as an override that waits on a Fiber would. */
+    public ?Closure $beforeDeactivating = null;
+
     #[\Override]
     public function deactivateActor(Actor $actor, ?string $actorType = null): void
     {
+        if ($this->beforeDeactivating !== null) {
+            ($this->beforeDeactivating)();
+        }
         $this->deactivations[] = [(string) $actor->getId(), $actorType];
         parent::deactivateActor($actor, $actorType);
     }
@@ -384,7 +401,9 @@ final class HostedActorIdentityTest extends DaprTests
         parent::setUp();
         HostedAliasActor::$timerOnActivation = false;
         HostedAliasActor::$writeOnDeactivation = false;
+        HostedAliasActor::$activations = 0;
         HostedAliasActor::$deactivations = 0;
+        HostedNumericActor::$activatedIds = [];
         HostedOwnInitActor::$inits = 0;
         HostedOverriddenInitActor::$inits = 0;
         HostedAliasActor::$whileDeactivating = null;
@@ -669,6 +688,182 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     /**
+     * As above, but the factory hands the instance being deactivated to the activation its `onDeactivation()` starts.
+     * That activation is new even though its instance is not, so it stays.
+     */
+    public function testAnActivationOfTheSameInstanceThatItsOwnDeactivationStartsIsKept(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        [$runtime] = $this->recordingHost($stack, ['AliasA' => HostedAliasActor::class], reuseInstances: true);
+        $reference = new ActorReference($this->id, 'AliasA');
+        $actor = $this->put($runtime, $reference, 'a');
+        $runtime->deactivateActor($actor);
+        self::assertSame([], $this->cacheFiles('AliasA'), 'the instance is no longer held, and its cache is gone');
+        HostedAliasActor::$whileDeactivating = function () use ($runtime, $reference, $actor): void {
+            HostedAliasActor::$whileDeactivating = null;
+            self::assertSame($actor, $runtime->resolveActor($reference, fn($actor) => $actor), 'the factory reuses it');
+        };
+
+        $runtime->deactivateActor($actor, 'AliasA');
+
+        self::assertSame(2, HostedAliasActor::$activations, 'onDeactivation() activated it again');
+        self::assertSame($actor, $runtime->resolveActor($reference, fn($actor) => $actor));
+        self::assertSame(2, HostedAliasActor::$activations, 'that activation is still the live one');
+    }
+
+    /**
+     * The factory hands one instance to `00{n}` and `{n}`, and the host's `deactivateActor()` override waits on a Fiber
+     * before it calls the base implementation. Each deactivate callback still deactivates the id it addressed, not the
+     * one whose callback began last.
+     */
+    public function testOverlappingDeactivateCallbacksOnAReusedInstanceEachDeactivateTheIdTheyAddressed(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        [$runtime, $handler] = $this->recordingHost($stack, ['Numbered' => HostedNumericActor::class], true);
+        $this->call($handler, 'PUT', "/actors/Numbered/{$this->paddedId}/method/put", '"padded"');
+        $this->instance($handler, $this->plainId);
+        self::assertSame([$this->paddedId, $this->plainId], HostedNumericActor::$activatedIds, 'both ids are active');
+        self::assertSame(['value' => 'padded'], $this->cachedState('Numbered', $this->paddedId));
+
+        $runtime->beforeDeactivating = static fn() => Fiber::suspend();
+        $padded = new Fiber(fn() => $this->call($handler, 'DELETE', "/actors/Numbered/{$this->paddedId}"));
+        $plain = new Fiber(fn() => $this->call($handler, 'DELETE', "/actors/Numbered/{$this->plainId}"));
+        try {
+            $padded->start();
+            $plain->start();
+            $padded->resume();
+            self::assertSame(200, $padded->getReturn()->getStatusCode(), (string) $padded->getReturn()->getBody());
+            self::assertSame(
+                [],
+                $this->cacheFiles('Numbered', $this->paddedId),
+                'the leading-zero id left no cache once its own callback ended',
+            );
+            $plain->resume();
+        } finally {
+            $runtime->beforeDeactivating = null;
+        }
+
+        self::assertSame(200, $plain->getReturn()->getStatusCode(), (string) $plain->getReturn()->getBody());
+        self::assertSame([[$this->plainId, 'Numbered'], [$this->plainId, 'Numbered']], $runtime->deactivations);
+        $this->instance($handler, $this->paddedId);
+        $this->instance($handler, $this->plainId);
+        self::assertSame(
+            [$this->paddedId, $this->plainId, $this->paddedId, $this->plainId],
+            HostedNumericActor::$activatedIds,
+            'both ids were deactivated and start afresh',
+        );
+    }
+
+    /**
+     * The factory hands one instance to `AliasA` and `AliasB`. A turn on `AliasA` that resumes in its Fiber while a turn
+     * on `AliasB` waits in another addresses `AliasA`.
+     */
+    public function testATurnResumedInItsFiberAddressesItsOwnAliasWhileAnotherTurnOnTheInstanceWaits(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        [$runtime] = $this->recordingHost($stack, [
+            'AliasA' => HostedAliasActor::class,
+            'AliasB' => HostedAliasActor::class,
+        ], reuseInstances: true);
+        $id = $this->id;
+        $turn = static fn(string $alias, string $timer): Fiber => new Fiber(static fn() => $runtime->resolveActor(
+            new ActorReference($id, $alias),
+            static function (HostedAliasActor $actor) use ($timer): void {
+                Fiber::suspend();
+                $actor->createTimer(new Timer($timer, new DateInterval('PT1S'), new DateInterval('PT1M'), 'put'));
+            },
+        ));
+        $earlier = $turn('AliasA', 'earlier');
+        $later = $turn('AliasB', 'later');
+
+        $earlier->start();
+        $later->start();
+        $earlier->resume();
+        $later->resume();
+
+        self::assertSame(
+            ["/v1.0/actors/AliasA/{$this->id}/timers/earlier", "/v1.0/actors/AliasB/{$this->id}/timers/later"],
+            $this->paths($stack),
+        );
+    }
+
+    public function testHelpersAddressTheEnclosingTurnAgainAfterANestedTurnOnTheInstanceThrows(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        [$runtime] = $this->recordingHost($stack, [
+            'AliasA' => HostedAliasActor::class,
+            'AliasB' => HostedAliasActor::class,
+        ], reuseInstances: true);
+
+        $runtime->resolveActor(
+            new ActorReference($this->id, 'AliasA'),
+            function (HostedAliasActor $actor) use ($runtime): void {
+                try {
+                    $runtime->resolveActor(
+                        new ActorReference($this->id, 'AliasB'),
+                        static function (HostedAliasActor $actor): never {
+                            $actor->createTimer(new Timer('nested', new DateInterval('PT1S'), new DateInterval('PT1M'), 'put'));
+
+                            throw new \RuntimeException('the nested turn fails');
+                        },
+                    );
+                } catch (\RuntimeException) {
+                }
+                $actor->createTimer(new Timer('enclosing', new DateInterval('PT1S'), new DateInterval('PT1M'), 'put'));
+            },
+        );
+
+        self::assertSame(
+            ["/v1.0/actors/AliasB/{$this->id}/timers/nested", "/v1.0/actors/AliasA/{$this->id}/timers/enclosing"],
+            $this->paths($stack),
+        );
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function idleDeactivationSites(): iterable
+    {
+        yield 'outside any turn' => [false];
+        yield 'inside a turn on the other alias' => [true];
+    }
+
+    /**
+     * The factory hands one instance to `AliasA` and `AliasB`. Deactivating the idle `AliasA` after, or inside, a turn
+     * on `AliasB` runs `onDeactivation()` with helpers that address `AliasA`; the enclosing `AliasB` turn keeps its own.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('idleDeactivationSites')]
+    public function testDeactivatingTheIdleAliasOfAReusedInstanceScopesItsHelpersToThatAlias(bool $insideTurn): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        [$runtime] = $this->recordingHost($stack, [
+            'AliasA' => HostedAliasActor::class,
+            'AliasB' => HostedAliasActor::class,
+        ], reuseInstances: true);
+        $b = new ActorReference($this->id, 'AliasB');
+        $actor = $runtime->resolveActor(new ActorReference($this->id, 'AliasA'), fn($actor) => $actor);
+        self::assertSame($actor, $runtime->resolveActor($b, fn($actor) => $actor), 'both aliases share the instance');
+        HostedAliasActor::$whileDeactivating = static fn() => $actor->createTimer(
+            new Timer('deactivate', new DateInterval('PT1S'), new DateInterval('PT1M'), 'put'),
+        );
+
+        if ($insideTurn) {
+            $runtime->resolveActor($b, static function (HostedAliasActor $actor) use ($runtime): void {
+                $runtime->deactivateActor($actor, 'AliasA');
+                $actor->createTimer(new Timer('after', new DateInterval('PT1S'), new DateInterval('PT1M'), 'put'));
+            });
+        } else {
+            $runtime->deactivateActor($actor, 'AliasA');
+        }
+
+        self::assertSame(
+            [
+                "/v1.0/actors/AliasA/{$this->id}/timers/deactivate",
+                ...($insideTurn ? ["/v1.0/actors/AliasB/{$this->id}/timers/after"] : []),
+            ],
+            $this->paths($stack),
+        );
+    }
+
+    /**
      * A factory that hands one instance to `AliasA` and `AliasB` makes it serve both activations. A reentrant call to
      * `AliasB` inside a turn on `AliasA` must not leave the helpers addressing `AliasB` once the turn resumes.
      */
@@ -698,8 +893,14 @@ final class HostedActorIdentityTest extends DaprTests
                 "/v1.0/actors/AliasB/{$this->id}/timers/after",
                 "/v1.0/actors/AliasA/{$this->id}/timers/after",
             ],
-            array_map(static fn(array $entry): string => $entry['request']->getUri()->getPath(), $stack->history),
+            $this->paths($stack),
         );
+    }
+
+    /** @return list<string> The path of each request the stack recorded, in order */
+    private function paths(MockedHttpClientContainer $stack): array
+    {
+        return array_map(static fn(array $entry): string => $entry['request']->getUri()->getPath(), $stack->history);
     }
 
     /** Without a handler of its own, the runtime still points a handler the factory bound at the alias and id called. */

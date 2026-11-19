@@ -15,7 +15,10 @@ Status: both tickets implemented in `65a9f7f1bda5cd699a979444231f6897cc7ff11c` a
 `e113fde46b8d16ec31f589c81e2763356797a98a`. Whole-spec review round 1 accepted four findings (011-R1 to 011-R4). All
 four are repaired in `321fd2a75ac8b4ee66674b209137701f603a6ec0`. Whole-spec review round 2 accepted 011-R5 to
 011-R7 and the CI-only pinned analyzer findings. They are repaired on top of `321fd2a` (committed after the CI-only
-`51e2251`, which changes no PHP). Awaiting whole-spec review round 3. Each ticket's execution record holds its evidence.
+`51e2251`, which changes no PHP). Whole-spec review round 3 accepted R2 to R4 and R7, and found that the round 2
+repairs of R1, R5 and R6 do not hold under Fiber-interleaved turns or a reused instance. It also added 011-R8. Those
+four are repaired on top of `25c0b29feaeb0adc27f9d46b0517478fd8a16c2b`. Awaiting review of that repair. Each ticket's
+execution record holds its evidence.
 
 Verification of the first implementation: focused actor, cache, lifecycle, callback and bridge tests passed 247 tests
 with 742 assertions. Full PHPUnit passed 1,208 tests with 4,680 assertions; its 27 notices are the same as at the base.
@@ -83,8 +86,18 @@ Recorded 2026-11-19 for the 011 commit on `fix/actor-state-and-hosted-identity`.
 - `ActorRuntime::deactivateAddressed(ActorReference $reference, Actor $actor)` is new, public, `final` and marked
   `@internal`. The deactivate callback calls it with the inbound reference. It calls `deactivateActor($actor, type)`,
   so a subclass override is still called (round 2, 011-R5), while the base implementation reads the addressed
-  reference from a scope keyed by the actor instance. The scope ends when the call returns or throws, applies to no
-  other instance, and is ignored when the override passes another type.
+  reference from a scope keyed by the actor instance and, since round 3, by the current Fiber. The scope ends when
+  the call returns or throws, applies to no other instance or Fiber, and is ignored when the override passes another
+  type.
+- Round 3: `ActorTrait` has a third private property, `?ReferenceScope $helperReferenceScope = null`, and
+  `getActorReference()` answers its reference for the current Fiber, or else the `reference` property. The hosted
+  runtime sets it for the actors whose helpers it sets up. A class that uses the trait and declares a property of
+  that name with another type or default no longer compiles. `ReferenceScope` is internal. Proxies, custom `init()`
+  actors and actors the runtime does not set up never get a scope, so they behave as before.
+- Round 3: the trait's `reference` property is written once per activation and no longer per turn. Helper calls and
+  `getActorReference()` address the turn running in the current Fiber. Code that reads `$this->reference` directly,
+  in a class that uses the trait itself, sees the latest activation's reference. For an instance that serves one
+  activation, as with the default factories, nothing changes.
 - `ActorRuntime` carries a `@mago-expect lint:too-many-methods` for the added entry point.
 - An `onActivation()` failure still answers the callback with `404 ERR_ACTOR_NOT_FOUND`, and nothing is activated.
 
@@ -126,3 +139,45 @@ Verification of the round 2 repair, observed on 2026-11-19 with the repair appli
   notices, against 1,217 tests at `321fd2a` with the same notices.
 - Not checked: native integration. The PHP process segfault after all 38 assertions pass is investigated separately
   by the coordinator.
+
+## Round 3 repair acceptance
+
+Recorded 2026-11-19. Base `25c0b29feaeb0adc27f9d46b0517478fd8a16c2b`.
+
+- 011-R5: deactivate callbacks that overlap on one instance in separate Fibers, for example `DELETE Numbered/007` and
+  `DELETE Numbered/7` with a factory that reuses the instance and a `deactivateActor()` override that waits on a Fiber
+  before it calls the base implementation, each deactivate the activation they addressed. The leading-zero
+  activation and its cache are gone when its own callback ends. The override is still called, and the scope unwinds
+  when the call returns or throws.
+- 011-R6: helper calls resolve the reference at call time, for the current Fiber. A turn on `AliasA` that resumes
+  while a turn on `AliasB` of the same instance waits addresses `AliasA`. A nested turn that returns or throws leaves
+  the enclosing turn's reference in place. A handler the factory bound, proxies and actors with their own `init()`
+  behave as before. Per turn, the runtime does no reflection: it looks the scope up in a per-instance `WeakMap`.
+  Scopes are per instance and per Fiber and are emptied when their call ends, so no global scope accumulates.
+- 011-R8: `onDeactivation()` runs with helpers that address the activation that is deactivated, also for an idle
+  `AliasA` on an instance that served an `AliasB` turn since. When that deactivation runs inside an `AliasB` turn, the
+  turn addresses `AliasB` again afterwards.
+- 011-R1: for an instance the runtime does not hold, the key is forgotten after `onDeactivation()` only when it is
+  vacant or still holds the activation found before the hook, holding this instance. An activation that the hook
+  started is kept with its cache, also when the factory handed it the same instance.
+
+Both scopes use one internal type, `Dapr\Actors\Internal\ReferenceScope`. It follows the Fiber-local pattern of
+`Client\ReentrancyTokenContext`: a `WeakMap` of stacks keyed by Fiber, plus a stack for code outside any Fiber. Calls
+on one Fiber nest strictly, so it pops by position. The round 2 key counter and `enterScope()`/`leaveScope()` are
+removed.
+
+Verification of the round 3 repair, observed on 2026-11-19 with the repair applied on top of `25c0b29`:
+
+- Red, with base `src/` and the new tests: five `HostedActorIdentityTest` cases failed for the expected reasons (see
+  the tickets). `testHelpersAddressTheEnclosingTurnAgainAfterANestedTurnOnTheInstanceThrows` passed at the base as
+  well; it guards the nested-throw path.
+- Green: `HostedActorIdentityTest` passed 26 tests with 170 assertions, and `ReferenceScopeTest` 3 tests with 8
+  assertions. Full PHPUnit (`composer test`) passed 1,232 tests with 4,838 assertions and 27 PHPUnit notices, against
+  1,223 tests and the same notices at round 2.
+- Pinned `composer lint` and `composer analyze` (mago 1.44.0) report no issues, and `vendor/bin/mago fmt --check`
+  reports all files formatted. `git diff --check` is clean.
+- Mutation checks, each reverted and confirmed with `cmp`: a `ReferenceScope` that ignores the Fiber failed the R5,
+  R6 and Fiber `ReferenceScopeTest` cases. Comparing only the instance after the hook failed the R1 same-instance
+  case. Running `onDeactivation()` outside the helper scope failed both R8 cases.
+- Not checked: native integration (`composer integration-tests`) and CI. The branch was not pushed. The Fiber cases
+  are covered only by these unit tests; the integration suite does not interleave turns.

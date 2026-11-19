@@ -93,3 +93,31 @@ Green: all pass. Mutation checks, each reverted and confirmed with `cmp` against
 - Forgetting regardless of the live owner failed the R1 test and both cases of the existing collision test.
 
 Not checked: native integration.
+
+## Round 3 repair (011-R5, 011-R1)
+
+Acceptance: see the spec's round 3 section. Implemented on top of `25c0b29feaeb0adc27f9d46b0517478fd8a16c2b`.
+
+011-R5: `deactivateAddressed()` runs the override through a per-instance `ReferenceScope`, so the base
+`deactivateActor()` reads the reference of the callback in its own Fiber. The scope unwinds in `finally`.
+011-R1: `deactivateUnder()` passes the activation it found before `onDeactivation()` to
+`forgetUnlessAnotherIsActive()`, which forgets the key only when it is vacant or still holds that activation with
+this instance.
+
+Red, observed with base `src/` and the new tests:
+
+- `testOverlappingDeactivateCallbacksOnAReusedInstanceEachDeactivateTheIdTheyAddressed`: one reused
+  `HostedNumericActor` is active as `00{n}` and `{n}`. `DELETE /actors/Numbered/00{n}` and `DELETE .../{n}` run through
+  the normal `DaprAppHandler` in two Fibers, and the `HostedRecordingRuntime` override suspends before calling the base
+  implementation. Failed with "the leading-zero id left no cache once its own callback ended": its `FileCache` entry
+  stayed. Green: the entry is gone at that point, the override recorded both callbacks, and both ids start afresh
+  (their `onActivation()` sees `00{n}` and then `{n}` again).
+- `testAnActivationOfTheSameInstanceThatItsOwnDeactivationStartsIsKept`: a reusing factory hands the no-longer-held
+  instance to the `AliasA` activation that its `onDeactivation()` starts. Failed with 3 activations instead of 2: the
+  fresh activation was forgotten. The different-instance case,
+  `testAnActivationThatAnUnownedInstanceStartsWhileDeactivatingIsKept`, still passes.
+
+Mutation checks: a `ReferenceScope` that ignores the Fiber failed the R5 test. Comparing only the instance after the
+hook failed the R1 same-instance test. Both reverted and confirmed with `cmp`.
+
+Not checked: native integration and CI.

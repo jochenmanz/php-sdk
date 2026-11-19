@@ -57,3 +57,15 @@ Verification:
 
 Not checked: native integration (`composer integration-tests`, Docker and a live sidecar). Other `CacheInterface`
 implementations are not exercised, but the change only stops writing deleted keys to the cache.
+
+## Round 1 repair verification
+
+- 010-R1: a cold `isset()` on an undeclared property raises the original reflection error with no sidecar read,
+  even if the sidecar holds the old key. The regression failed at `8334987` and passes after the repair.
+- 010-R2: the rejected-delete test first persists the old value through an acknowledged turn. The old value
+  remains in a fresh file cache after rejection and disappears after the acknowledged retry. Temporary source
+  mutations that flushed on rejection or skipped the successful delete flush each failed this test.
+- 010-R3: the actor guide explains that `isset()` reports a non-null default, including the example's zero.
+
+Focused PHPUnit passed 63 tests with 199 assertions. Full PHPUnit passed 1,201 tests with 4,656 assertions.
+Mago lint, changed-file formatting and diff checks passed. Live sidecar integration remains unverified.

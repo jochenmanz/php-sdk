@@ -12,3 +12,10 @@ Verify unset, read, successful commit, and a fresh file-cache load in one scenar
 
 Status: [010/01](tickets/01-honor-pending-deletes.md) implemented and verified locally on 2026-11-19; awaiting
 independent review. Its execution record holds the evidence and compatibility decisions.
+
+## Round 1 repairs
+
+Reviewed at `8334987a43758c7f51745c01a0aa87b63086eb4d`. All three findings were accepted. The repair restores
+early declaration validation for cold `isset()` (010-R1), verifies persisted cache contents across a rejected and
+retried delete (010-R2), and explains `isset()` with a non-null default in the actor guide (010-R3).
+The [ticket execution record](tickets/01-honor-pending-deletes.md#round-1-repair-verification) holds the new evidence.

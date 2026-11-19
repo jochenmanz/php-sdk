@@ -2,7 +2,7 @@ name: Integration Tests
 
 on:
   push:
-    branches: [ main ]
+    branches: ['**']
   pull_request:
     branches: [ main ]
 
@@ -21,5 +21,8 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
       - name: Run integration tests
+        env:
+          # Keep grpc loaded until the process exits so its background shutdown can finish.
+          ZEND_DONT_UNLOAD_MODULES: '1'
         timeout-minutes: 8
         run: bash .github/scripts/integration.sh

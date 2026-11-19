@@ -160,18 +160,33 @@ abstract class ActorState
     {
         $this->assertReady('read');
         if ($this->reflection->hasProperty($key)) {
-            try {
-                // @mago-expect analysis:mixed-assignment — cached actor state values are intentionally untyped payloads
-                $value = $this->cache->getKey($key);
-            } catch (KeyNotFound) {
-                // @mago-expect analysis:mixed-assignment — loaded actor state values are intentionally untyped payloads
-                $value = $this->loadKey($key);
-            }
-
-            return Hydrator::resolveFromProperty($this->reflection->getProperty($key), $value);
+            return Hydrator::resolveFromProperty($this->reflection->getProperty($key), $this->currentValue($key));
         }
 
         return null;
+    }
+
+    /**
+     * The value this turn sees. A pending delete reads like a key the sidecar does not hold. The sidecar keeps the old
+     * value until the commit, so it is neither fetched nor cached, and the flush after the commit cannot restore it.
+     */
+    private function currentValue(string $key): mixed
+    {
+        if ($this->transaction->hasPendingDelete($key)) {
+            return self::absentValue($this->reflection->getProperty($key));
+        }
+
+        try {
+            return $this->cache->getKey($key);
+        } catch (KeyNotFound) {
+            return $this->loadKey($key);
+        }
+    }
+
+    /** What a key the sidecar does not hold reads as: the declared default, or null without one. */
+    private static function absentValue(ReflectionProperty $property): mixed
+    {
+        return $property->hasDefaultValue() ? $property->getDefaultValue() : null;
     }
 
     public function __set(string $key, mixed $value): void
@@ -195,7 +210,7 @@ abstract class ActorState
             $state = $this->actorHandler->getActorState($this->reference, $key);
         } catch (KeyNotFound) {
             // @mago-expect analysis:mixed-assignment — reflected state defaults may have any declared type
-            $state = $property->hasDefaultValue() ? $property->getDefaultValue() : null;
+            $state = self::absentValue($property);
         }
 
         $this->cache->setKey($key, $state);
@@ -206,11 +221,8 @@ abstract class ActorState
     public function __isset(string $key): bool
     {
         $this->assertReady('read');
-        try {
-            return $this->cache->getKey($key) !== null;
-        } catch (KeyNotFound) {
-            return $this->loadKey($key) !== null;
-        }
+
+        return $this->currentValue($key) !== null;
     }
 
     public function __unset(string $key): void

@@ -121,3 +121,26 @@ Mutation checks: a `ReferenceScope` that ignores the Fiber failed the R5 test. C
 hook failed the R1 same-instance test. Both reverted and confirmed with `cmp`.
 
 Not checked: native integration and CI.
+
+## Round 4 repair (011-R10, 011-R11, 011-R1 regression)
+
+Acceptance: see the spec's round 4 section. Implemented on top of `bb2e8396b77bac3f7fd59018c5c0641f03bb8c3e`.
+
+011-R10: `resolveActor()` runs each loan inside a per-instance turn `ReferenceScope`. Base `deactivateActor()` uses
+the turn's reference, after the addressed reference and before the owner lookup, when `$actorType` is null or names
+the turn's type. Red, with base `src/`:
+`testDeactivatingAReusedInstanceInATurnDeactivatesTheActivationOfThatTurn` has one reused instance live as `AliasA`
+and `HostedDeclared`. It calls `deactivateActor($actor)` in an `AliasA` turn, after a nested `HostedDeclared` turn
+returned. With helpers set up, the `onDeactivation()` timer went to `HostedDeclared`. With a four-argument runtime
+and no helper setup, the `AliasA` cache stayed. Green: the hook ran once and addressed `AliasA`, the `AliasA` cache is
+gone and that alias activates afresh, and `HostedDeclared` keeps its cache and its activation.
+
+011-R11: red, `PUT /actors/AliasA/%FF/method/put` through `DaprAppHandler` answered 500 `ERR_CALLBACK_FAILED`.
+Green: 404 `ERR_ACTOR_NOT_FOUND`, no activation and no sidecar request.
+`testAJsonExceptionATurnThrowsIsNotMappedToNotFound` checks that the loan does not run for the bad id and that a
+turn's own `JsonException` passes through.
+
+011-R1 regression: `testAnActivationOfTheSameInstanceThatItsOwnDeactivationStartsIsKept` now writes the new
+activation's cache while the old deactivation runs, and asserts that it survives. The cache is written directly,
+because the reused instance writes into its first activation's state. Mutation, reverted with `cmp`: comparing only
+the instance after the hook failed on that cache assertion.

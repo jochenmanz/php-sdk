@@ -6,6 +6,7 @@ namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\ActivationPhase;
 use Dapr\Actors\Internal\ActorActivation;
+use Dapr\Actors\Internal\HelperReferences;
 use Dapr\Actors\Internal\ReferenceScope;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Http\NotFound;
@@ -40,6 +41,15 @@ class ActorRuntime
     private WeakMap $helperScopes;
 
     /**
+     * The reference of the turn running on an instance, per instance and per Fiber, so that {@see deactivateActor()}
+     * on an instance one factory handed to several activations deactivates the one whose turn calls it. Kept apart from
+     * the helper scopes: `onDeactivation()` scopes the helpers to the reference it deactivates, which is not a turn.
+     *
+     * @var WeakMap<Actor, ReferenceScope>
+     */
+    private WeakMap $turns;
+
+    /**
      * @param ActorHandler|null $actorHandler Serves the timer and reminder helpers of actors that use
      *                                        {@see ActorTrait} and whose object factory left them unbound, from
      *                                        `onActivation()` on. Without it, such helpers stay uninitialized as
@@ -55,18 +65,25 @@ class ActorRuntime
     ) {
         $this->addressed = new WeakMap();
         $this->helperScopes = new WeakMap();
+        $this->turns = new WeakMap();
     }
 
     /** @param callable(Actor): mixed $loan */
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
-        $activationKey = $this->activationKey($reference);
+        $activationKey = $this->inboundActivationKey($reference);
         $activation = $this->activeActors[$activationKey] ?? $this->activate($activationKey, $reference);
 
         $activation->enterTurn();
+        $turn = $this->turns[$activation->actor] ?? new ReferenceScope();
+        $this->turns[$activation->actor] = $turn;
         try {
             // @mago-expect analysis:mixed-assignment — callbacks may return any value, which resolveActor returns unchanged.
-            $result = $this->withHelperReference($activation->actor, $activation->reference, $loan);
+            $result = $turn->run($activation->reference, fn(): mixed => $this->withHelperReference(
+                $activation->actor,
+                $activation->reference,
+                $loan,
+            ));
         } catch (\Throwable $exception) {
             $this->failTurn($activationKey, $activation);
             throw $exception;
@@ -210,14 +227,8 @@ class ActorRuntime
         $class->getProperty('reference')->setValue($actor, $reference);
 
         // An instance the factory hands out again keeps its scope: turns of earlier activations may still run on it.
-        $property = $class->getProperty('helperReferenceScope');
-        // @mago-expect analysis:mixed-assignment — reflection reads the trait's property untyped; checked below.
-        $scope = $property->getValue($actor);
-        if (!$scope instanceof ReferenceScope) {
-            $scope = new ReferenceScope();
-            $property->setValue($actor, $scope);
-        }
-        $this->helperScopes[$actor] = $scope;
+        // The scope is held by the instance's identity, not in a property, so a clone of the instance gets its own.
+        $this->helperScopes[$actor] = HelperReferences::scopeOf($actor);
     }
 
     /**
@@ -292,10 +303,12 @@ class ActorRuntime
      * requested, so the failed turn still clears the cache, and outside a turn the actor is dropped all the same.
      *
      * An instance this runtime activated is deactivated under the type and id the sidecar activated it with, so one
-     * class registered under several types keeps its other activations and their caches. `$actorType` only picks
-     * between activations should a factory have handed the same instance to several. Any other instance has its cache
-     * cleared under `$actorType`, or else the type it declares, and the id it reports, unless a different instance is
-     * active under that identity when `onDeactivation()` returned: that activation and its cache are left alone.
+     * class registered under several types keeps its other activations and their caches. Called from a turn on the
+     * instance, it deactivates the activation of that turn, the innermost one in the current Fiber, unless
+     * `$actorType` names another type. Otherwise `$actorType` only picks between activations should a factory have
+     * handed the same instance to several. Any other instance has its cache cleared under `$actorType`, or else the
+     * type it declares, and the id it reports, unless a different instance is active under that identity when
+     * `onDeactivation()` returned: that activation and its cache are left alone.
      *
      * The deactivate callback calls this method too, so a subclass can override it. While the callback runs, the base
      * implementation deactivates the instance under the exact type and id the sidecar addressed, such as `007` for an
@@ -306,6 +319,13 @@ class ActorRuntime
         $reference = ($this->addressed[$actor] ?? null)?->current();
         if ($reference !== null && ($actorType === null || $actorType === $reference->getActorType())) {
             $this->deactivateUnder($reference, $actor);
+
+            return;
+        }
+
+        $turn = ($this->turns[$actor] ?? null)?->current();
+        if ($turn !== null && ($actorType === null || $actorType === $turn->getActorType())) {
+            $this->deactivateUnder($turn, $actor);
 
             return;
         }
@@ -396,6 +416,22 @@ class ActorRuntime
             'type' => $reference->getActorType(),
             'id' => $reference->getActorId(),
         ]);
+    }
+
+    /**
+     * The activation key of a reference a callback addressed. An id that is not valid UTF-8, such as `%FF` decoded,
+     * has no key, and the actor answers as not found, before anything is activated or sent to the sidecar.
+     *
+     * @throws NotFound
+     */
+    private function inboundActivationKey(ActorReference $reference): string
+    {
+        try {
+            return $this->activationKey($reference);
+        } catch (\JsonException $exception) {
+            $this->logger->critical('Failed to resolve actor: {message}', ['message' => $exception->getMessage()]);
+            throw new NotFound('Actor could not be located', previous: $exception);
+        }
     }
 
     private function activationKey(ActorReference $reference): string

@@ -115,3 +115,17 @@ Mutation checks: a `ReferenceScope` that ignores the Fiber failed the R6 test an
 Running `onDeactivation()` outside the helper scope failed both R8 cases. Both reverted and confirmed with `cmp`.
 
 Not checked: native integration and CI.
+
+## Round 4 repair (011-R9)
+
+Supersedes the round 3 note that `initHelpers()` installs the scope in the trait's `helperReferenceScope` property.
+That property is removed. `initHelpers()` registers the instance in the internal `HelperReferences` weak registry,
+and `ActorTrait::getActorReference()` reads the scope from it, so a clone that a factory makes of a set-up instance
+does not share the original's scope. See the spec's round 4 section.
+
+Red, with base `src/`: in `testTheHelpersOfAnInstanceAndOfItsCloneEachAddressTheirOwnTurn`, a `HostedReusingFactory`
+in cloning mode hands `AliasB` a clone of the `AliasA` instance. A timer of the original inside the nested `AliasB`
+turn went to `/v1.0/actors/AliasB/{id}/timers/original`. The fixture `tests/Fixtures/HostedPropertyNameActor.php`
+declares `private array $helperReferenceScope` and failed to compose. Green: the original addresses `AliasA` before,
+inside and after the nested turn, and the clone addresses `AliasB`. The fixture activates, its `onActivation()`
+reminder addresses `PropertyName/{id}`, and its property keeps its own value.

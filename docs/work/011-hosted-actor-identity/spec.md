@@ -17,8 +17,9 @@ four are repaired in `321fd2a75ac8b4ee66674b209137701f603a6ec0`. Whole-spec revi
 011-R7 and the CI-only pinned analyzer findings. They are repaired on top of `321fd2a` (committed after the CI-only
 `51e2251`, which changes no PHP). Whole-spec review round 3 accepted R2 to R4 and R7, and found that the round 2
 repairs of R1, R5 and R6 do not hold under Fiber-interleaved turns or a reused instance. It also added 011-R8. Those
-four are repaired on top of `25c0b29feaeb0adc27f9d46b0517478fd8a16c2b`. Awaiting review of that repair. Each ticket's
-execution record holds its evidence.
+four are repaired in `bb2e8396b77bac3f7fd59018c5c0641f03bb8c3e`. Review round 4 accepted 011-R9 to 011-R11 and a
+stronger R1 regression. They are repaired on top of `bb2e839` (see the round 4 section). Awaiting review round 5. Each
+ticket's execution record holds its evidence.
 
 Verification of the first implementation: focused actor, cache, lifecycle, callback and bridge tests passed 247 tests
 with 742 assertions. Full PHPUnit passed 1,208 tests with 4,680 assertions; its 27 notices are the same as at the base.
@@ -89,11 +90,14 @@ Recorded 2026-11-19 for the 011 commit on `fix/actor-state-and-hosted-identity`.
   reference from a scope keyed by the actor instance and, since round 3, by the current Fiber. The scope ends when
   the call returns or throws, applies to no other instance or Fiber, and is ignored when the override passes another
   type.
-- Round 3: `ActorTrait` has a third private property, `?ReferenceScope $helperReferenceScope = null`, and
-  `getActorReference()` answers its reference for the current Fiber, or else the `reference` property. The hosted
-  runtime sets it for the actors whose helpers it sets up. A class that uses the trait and declares a property of
-  that name with another type or default no longer compiles. `ReferenceScope` is internal. Proxies, custom `init()`
-  actors and actors the runtime does not set up never get a scope, so they behave as before.
+- Superseded in round 4 (011-R9): ~~Round 3: `ActorTrait` has a third private property, `?ReferenceScope
+  $helperReferenceScope = null`~~. `ActorTrait` keeps its two properties of the base. `getActorReference()` asks the
+  internal `Dapr\Actors\Internal\HelperReferences` registry for the reference of the current Fiber, or else answers
+  the `reference` property. The registry is a static `WeakMap` keyed by the actor instance itself, so a clone gets no
+  scope from the instance it was cloned from, and a class that uses the trait may declare a property of any name. The
+  hosted runtime registers a scope for the actors whose helpers it sets up. `ReferenceScope` and `HelperReferences`
+  are internal. Proxies, custom `init()` actors and actors the runtime does not set up never get a scope, so they
+  behave as before.
 - Round 3: the trait's `reference` property is written once per activation and no longer per turn. Helper calls and
   `getActorReference()` address the turn running in the current Fiber. Code that reads `$this->reference` directly,
   in a class that uses the trait itself, sees the latest activation's reference. For an instance that serves one
@@ -181,3 +185,49 @@ Verification of the round 3 repair, observed on 2026-11-19 with the repair appli
   case. Running `onDeactivation()` outside the helper scope failed both R8 cases.
 - Not checked: native integration (`composer integration-tests`) and CI. The branch was not pushed. The Fiber cases
   are covered only by these unit tests; the integration suite does not interleave turns.
+
+## Round 4 repair acceptance
+
+Recorded 2026-11-19. Base `bb2e8396b77bac3f7fd59018c5c0641f03bb8c3e`, which passed both GitHub workflows.
+
+- 011-R9: helper scopes live in `HelperReferences`, a weak registry keyed by the actor object, and no longer in a
+  trait property. Round 3 stored the scope in `ActorTrait::$helperReferenceScope`. A factory that clones a set-up
+  instance copied that property shallowly, so the clone shared the original's scope, and a nested turn on the clone
+  redirected the helpers of the original to the clone's alias. The property also made a class that declares one of
+  that name fail to compose. `initHelpers()` still runs only for the trait's own `init()`, binds the host handler only
+  when the helpers are unbound, and writes `reference`. `getActorReference()` falls back to `reference` outside any
+  scope.
+- 011-R10: `deactivateActor($actor)` called from a turn on `$actor` deactivates the activation of the innermost turn
+  on that instance in the current Fiber. This holds when a factory hands the instance to that alias and to the
+  declared type, both live. The runtime keeps a per-instance, per-Fiber turn scope (a `WeakMap` of `ReferenceScope`)
+  that each turn enters around its loan, for every actor, with or without helper setup. It is separate from the
+  helper scope, which `onDeactivation()` points at the reference it deactivates. Precedence: the reference a deactivate
+  callback addressed, then the turn, then the owner lookup and the declared-type fallback. `$actorType` naming a type
+  other than the turn's still selects among the owners. A nested turn on the instance unwinds, so the enclosing turn
+  applies again.
+- 011-R11: `resolveActor()` maps only a `JsonException` from the activation key, as for an id that is not valid
+  UTF-8 such as a decoded `%FF`, to `NotFound`, logged as before. The callback answers `404 ERR_ACTOR_NOT_FOUND`
+  again, as before 011, before any activation, sidecar request or user callback. Exceptions from activation, from
+  lifecycle hooks and from turns behave as before. A `JsonException` that a turn throws passes through unchanged.
+- 011-R1 regression: the same-instance case now also asserts that the cache which the new activation wrote while the
+  old deactivation ran survives that deactivation, not only the activation.
+
+Verification of the round 4 repair, observed on 2026-11-19 with the repair applied on top of `bb2e839`:
+
+- Red, with base `src/` and the new tests: `testTheHelpersOfAnInstanceAndOfItsCloneEachAddressTheirOwnTurn` sent the
+  original's timer to `AliasB`. `testDeactivatingAReusedInstanceInATurnDeactivatesTheActivationOfThatTurn` failed in
+  both data sets. With helpers set up, the hook's timer went to `HostedDeclared`. Without helper setup, the `AliasA`
+  cache stayed. `testAnIdThatIsNotValidUtf8IsNotFoundBeforeAnythingRuns` answered 500 `ERR_CALLBACK_FAILED`.
+  `testAJsonExceptionATurnThrowsIsNotMappedToNotFound` failed with an uncaught `JsonException`. Loading
+  `HostedPropertyNameActor` was a fatal composition error ("define the same property ($helperReferenceScope) ...
+  incompatible"), so `testAnActorThatUsesActorTraitMayDeclareAPropertyNamedLikeTheRuntimeScope` ended the PHPUnit
+  process.
+- Mutation: comparing only the instance after the hook in `forgetUnlessAnotherIsActive()` failed the strengthened
+  R1 case on its new cache assertion. Reverted and confirmed with `cmp`.
+- Green: `HostedActorIdentityTest` and `ReferenceScopeTest` passed 35 tests with 242 assertions. The filter
+  `/Actor|Callback|Cache|Laravel|Symfony|AppHandler|ObjectFactory|ReferenceScope/` passed 518 tests with 1,784
+  assertions. Full PHPUnit (`composer test`) passed 1,238 tests with 4,902 assertions and 27 PHPUnit notices,
+  against 1,232 tests and the same notices at round 3.
+- Pinned `composer lint` and `composer analyze` (mago 1.44.0) report no issues, `vendor/bin/mago fmt --check`
+  reports all files formatted, and `git diff --check` is clean.
+- Not checked: native integration and CI on this commit. The branch was not pushed.

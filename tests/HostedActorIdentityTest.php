@@ -181,7 +181,10 @@ final class HostedRecordingRuntime extends ActorRuntime
     }
 }
 
-/** Hands out one instance per class, as a container that shares its actor service would. */
+/**
+ * Hands out one instance per class, as a container that shares its actor service would, or, when cloning, a clone of
+ * the first instance it built, as a container that keeps a prototype would.
+ */
 final class HostedReusingFactory implements ObjectFactory
 {
     /** @var array<string, object> */
@@ -189,6 +192,7 @@ final class HostedReusingFactory implements ObjectFactory
 
     public function __construct(
         private readonly ObjectFactory $inner,
+        private readonly bool $cloning = false,
     ) {}
 
     #[\Override]
@@ -196,6 +200,10 @@ final class HostedReusingFactory implements ObjectFactory
     {
         if (!is_subclass_of($class, Actor::class)) {
             return $this->inner->make($class, $parameters);
+        }
+
+        if ($this->cloning && isset($this->instances[$class])) {
+            return clone $this->instances[$class];
         }
 
         return $this->instances[$class] ??= $this->inner->make($class, $parameters);
@@ -693,7 +701,7 @@ final class HostedActorIdentityTest extends DaprTests
      */
     public function testAnActivationOfTheSameInstanceThatItsOwnDeactivationStartsIsKept(): void
     {
-        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        $stack = $this->getHttpClientStack([new Response(204)]);
         [$runtime] = $this->recordingHost($stack, ['AliasA' => HostedAliasActor::class], reuseInstances: true);
         $reference = new ActorReference($this->id, 'AliasA');
         $actor = $this->put($runtime, $reference, 'a');
@@ -702,11 +710,15 @@ final class HostedActorIdentityTest extends DaprTests
         HostedAliasActor::$whileDeactivating = function () use ($runtime, $reference, $actor): void {
             HostedAliasActor::$whileDeactivating = null;
             self::assertSame($actor, $runtime->resolveActor($reference, fn($actor) => $actor), 'the factory reuses it');
+            // The reused instance writes into the state of its first activation, so the new one's cache is written
+            // here, as its own flush would write it.
+            $this->writeCache($reference, 'fresh');
         };
 
         $runtime->deactivateActor($actor, 'AliasA');
 
         self::assertSame(2, HostedAliasActor::$activations, 'onDeactivation() activated it again');
+        self::assertSame(['value' => 'fresh'], $this->cachedState('AliasA'), 'the new activation keeps its cache');
         self::assertSame($actor, $runtime->resolveActor($reference, fn($actor) => $actor));
         self::assertSame(2, HostedAliasActor::$activations, 'that activation is still the live one');
     }
@@ -897,6 +909,153 @@ final class HostedActorIdentityTest extends DaprTests
         );
     }
 
+    /**
+     * A factory that clones the instance it built first hands the `AliasB` activation a clone of the `AliasA` instance,
+     * made after the runtime set up the original's helpers. A nested turn on the clone does not redirect the helpers of
+     * the original, whose `AliasA` turn encloses it, and the clone addresses `AliasB`.
+     */
+    public function testTheHelpersOfAnInstanceAndOfItsCloneEachAddressTheirOwnTurn(): void
+    {
+        $stack = $this->getHttpClientStack(array_fill(0, 4, new Response(204)));
+        [$runtime] = $this->recordingHost($stack, [
+            'AliasA' => HostedAliasActor::class,
+            'AliasB' => HostedAliasActor::class,
+        ], cloneInstances: true);
+        $timer = static fn(string $name): Timer => new Timer($name, new DateInterval('PT1S'), new DateInterval('PT1M'), 'put');
+
+        $runtime->resolveActor(
+            new ActorReference($this->id, 'AliasA'),
+            function (HostedAliasActor $original) use ($runtime, $timer): void {
+                $original->createTimer($timer('before'));
+                $runtime->resolveActor(
+                    new ActorReference($this->id, 'AliasB'),
+                    static function (HostedAliasActor $clone) use ($original, $timer): void {
+                        self::assertNotSame($original, $clone, 'the factory cloned the instance');
+                        $original->createTimer($timer('original'));
+                        $clone->createTimer($timer('clone'));
+                    },
+                );
+                $original->createTimer($timer('after'));
+            },
+        );
+
+        self::assertSame(
+            [
+                "/v1.0/actors/AliasA/{$this->id}/timers/before",
+                "/v1.0/actors/AliasA/{$this->id}/timers/original",
+                "/v1.0/actors/AliasB/{$this->id}/timers/clone",
+                "/v1.0/actors/AliasA/{$this->id}/timers/after",
+            ],
+            $this->paths($stack),
+        );
+    }
+
+    /** `ActorTrait` keeps no state of the runtime's, so a class that uses it may declare any property name. */
+    public function testAnActorThatUsesActorTraitMayDeclareAPropertyNamedLikeTheRuntimeScope(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->handler($stack, MemoryCache::class, ['PropertyName' => HostedPropertyNameActor::class]);
+
+        $response = $this->call($handler, 'PUT', "/actors/PropertyName/{$this->id}/method/own");
+
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame('["the actor\'s own"]', (string) $response->getBody());
+        $this->assertRequestUri("/v1.0/actors/PropertyName/{$this->id}/reminders/wake", $stack->history[0]['request']);
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function helperSetups(): iterable
+    {
+        yield 'with helpers the runtime set up' => [true];
+        yield 'with helpers left uninitialized' => [false];
+    }
+
+    /**
+     * The factory hands one instance to `AliasA` and to `HostedDeclared`, the type the class declares, and both are
+     * live. `deactivateActor($actor)` in a turn on `AliasA` deactivates `AliasA`, also after a nested turn on
+     * `HostedDeclared` returned, and leaves `HostedDeclared` active with its cache.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('helperSetups')]
+    public function testDeactivatingAReusedInstanceInATurnDeactivatesTheActivationOfThatTurn(bool $helpers): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $actors = ['AliasA' => HostedAliasActor::class, 'HostedDeclared' => HostedAliasActor::class];
+        $runtime = $helpers
+            ? $this->recordingHost($stack, $actors, reuseInstances: true)[0]
+            : $this->runtime($stack, $actors, reuseInstances: true);
+        $alias = new ActorReference($this->id, 'AliasA');
+        $declared = new ActorReference($this->id, 'HostedDeclared');
+        // The reused instance writes into the state of its first activation, so each activation loads a cache
+        // written here.
+        $this->writeCache($alias, 'a');
+        $this->writeCache($declared, 'd');
+        $actor = $runtime->resolveActor($declared, static fn(Actor $actor): mixed => $actor);
+        self::assertSame($actor, $runtime->resolveActor($alias, static fn(Actor $actor): mixed => $actor), 'shared');
+        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
+        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'));
+        if ($helpers) {
+            HostedAliasActor::$whileDeactivating = static fn() => $actor->createTimer(
+                new Timer('deactivate', new DateInterval('PT1S'), new DateInterval('PT1M'), 'put'),
+            );
+        }
+
+        $runtime->resolveActor($alias, static function (Actor $actor) use ($runtime, $declared): void {
+            $runtime->resolveActor($declared, static fn(Actor $actor): mixed => $actor);
+            $runtime->deactivateActor($actor);
+        });
+
+        self::assertSame(1, HostedAliasActor::$deactivations, 'the hook ran once');
+        self::assertCount($helpers ? 1 : 0, $stack->history);
+        if ($helpers) {
+            self::assertSame(
+                "/v1.0/actors/AliasA/{$this->id}/timers/deactivate",
+                $stack->history[0]['request']->getUri()->getPath(),
+                'the hook addressed the alias of the turn',
+            );
+        }
+        self::assertSame([], $this->cacheFiles('AliasA'), 'the alias of the turn left no cache');
+        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'), 'the declared type keeps its cache');
+        self::assertSame(2, HostedAliasActor::$activations);
+        $runtime->resolveActor($declared, static fn(Actor $actor): mixed => $actor);
+        self::assertSame(2, HostedAliasActor::$activations, 'the declared type is still active');
+        $runtime->resolveActor($alias, static fn(Actor $actor): mixed => $actor);
+        self::assertSame(3, HostedAliasActor::$activations, 'the alias of the turn starts afresh');
+    }
+
+    /** An id that is not valid UTF-8 answers 404, as before the runtime keyed activations by JSON. */
+    public function testAnIdThatIsNotValidUtf8IsNotFoundBeforeAnythingRuns(): void
+    {
+        HostedAliasActor::$timerOnActivation = true;
+        $stack = $this->getHttpClientStack([]);
+        $handler = $this->handler($stack, MemoryCache::class);
+
+        $response = $this->call($handler, 'PUT', '/actors/AliasA/%FF/method/put', '"x"');
+
+        self::assertSame(404, $response->getStatusCode(), (string) $response->getBody());
+        self::assertStringContainsString('ERR_ACTOR_NOT_FOUND', (string) $response->getBody());
+        self::assertSame(0, HostedAliasActor::$activations, 'nothing was activated');
+        self::assertSame([], $stack->history, 'nothing reached the sidecar');
+    }
+
+    /** Only the activation key is mapped to not found: an exception the turn throws passes through as it is. */
+    public function testAJsonExceptionATurnThrowsIsNotMappedToNotFound(): void
+    {
+        $runtime = $this->runtime($this->getHttpClientStack([]));
+        $called = false;
+
+        try {
+            $runtime->resolveActor(new ActorReference("\xFF", 'AliasA'), static function () use (&$called): void {
+                $called = true;
+            });
+            self::fail('an id that is not valid UTF-8 is not found');
+        } catch (\Dapr\Exceptions\Http\NotFound) {
+            self::assertFalse($called, 'the turn did not run');
+        }
+
+        $this->expectException(\JsonException::class);
+        $runtime->resolveActor(new ActorReference($this->id, 'AliasA'), static fn(): never => throw new \JsonException('the turn\'s own'));
+    }
+
     /** @return list<string> The path of each request the stack recorded, in order */
     private function paths(MockedHttpClientContainer $stack): array
     {
@@ -999,11 +1158,13 @@ final class HostedActorIdentityTest extends DaprTests
      *
      * @param array<string, class-string>|null $actors
      * @param ActorHandler|null $boundHandler Bound to `HostedAliasActor` helpers by the object factory, as by a container
+     * @param bool $reuseInstances Whether the object factory hands one actor instance to every activation
      */
     private function runtime(
         MockedHttpClientContainer $stack,
         ?array $actors = null,
         ?ActorHandler $boundHandler = null,
+        bool $reuseInstances = false,
     ): ActorRuntime {
         $logger = new NullLogger();
         $config = new ActorConfig(
@@ -1017,6 +1178,9 @@ final class HostedActorIdentityTest extends DaprTests
         if ($boundHandler !== null) {
             $factory = new HostedBindingFactory($factory, $boundHandler);
         }
+        if ($reuseInstances) {
+            $factory = new HostedReusingFactory($factory);
+        }
 
         return new ActorRuntime($config, new ActorStateManager($config, $factory, $logger), $factory, $logger);
     }
@@ -1027,6 +1191,8 @@ final class HostedActorIdentityTest extends DaprTests
      *
      * @param array<string, class-string> $actors
      * @param bool $reuseInstances Whether the object factory hands one actor instance to every activation
+     * @param bool $cloneInstances Whether the object factory hands every activation after the first a clone of the
+     *                             first instance
      *
      * @return array{HostedRecordingRuntime, DaprAppHandler}
      */
@@ -1034,6 +1200,7 @@ final class HostedActorIdentityTest extends DaprTests
         MockedHttpClientContainer $stack,
         array $actors,
         bool $reuseInstances = false,
+        bool $cloneInstances = false,
     ): array {
         $logger = new NullLogger();
         $config = new ActorConfig($actors, cacheClass: FileCache::class);
@@ -1042,8 +1209,8 @@ final class HostedActorIdentityTest extends DaprTests
             ActorHandler::class => $actorHandler,
             LoggerInterface::class => $logger,
         ]);
-        if ($reuseInstances) {
-            $factory = new HostedReusingFactory($factory);
+        if ($reuseInstances || $cloneInstances) {
+            $factory = new HostedReusingFactory($factory, $cloneInstances);
         }
         $runtime = new HostedRecordingRuntime(
             $config,
@@ -1107,6 +1274,15 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertContains($directory, $this->cacheDirectories, 'tearDown() removes this cache directory');
 
         return glob($directory . '/*.actor') ?: [];
+    }
+
+    /** Writes the value of `HostedAliasState` to the file cache of `$reference`, as a flush of its state would. */
+    private function writeCache(ActorReference $reference, string $value): void
+    {
+        $cache = new FileCache($reference, HostedAliasState::class);
+        $cache->setKey('value', $value);
+        $cache->flushCache();
+        self::assertSame(['value' => $value], $this->cachedState($reference->getActorType(), $reference->getActorId()));
     }
 
     private function cachedState(string $actorType, ?string $id = null): mixed

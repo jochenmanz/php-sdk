@@ -53,8 +53,9 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 ### Explicit lifecycles
 
 State that changes over an object's life is an enum or a small set of readonly variants, not a bool or a nullable
-field: `TransactionPhase` (`TransactionalState`), `ActorStatePhase`, `ActivationPhase` with `ActorActivation`
-(`ActorRuntime`), `WorkerPhase` and `ReconnectBackoff` (`TaskHubGrpcWorker`), `OrchestrationPhase` (`ReplayState`),
+field: `TransactionPhase` (`TransactionalState`), `ActorStatePhase`, `KeyLedger`, its slot variants (`Activating`,
+`Active`, `RollingBackNested`, `Settling`, `Clearing`, `Evicting`) and `Retention` (`ActorRuntime`), `WorkerPhase` and
+`ReconnectBackoff` (`TaskHubGrpcWorker`), `OrchestrationPhase` (`ReplayState`),
 `TaskOutcome` and `TaskKind` (`Task`), `AttemptInFlight`/`RetryTimerInFlight` (`RetryingTask`), `ObjectEtags`
 (`StateManager`) and `LockKeyPhase` (`DaprLockStore`). The object that holds the state guards its transitions and throws
 `Dapr\Exceptions\IllegalStateTransition` for misuse by the caller; input from the sidecar (history events, callbacks) is

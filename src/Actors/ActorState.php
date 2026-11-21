@@ -28,11 +28,22 @@ abstract class ActorState
     private ReflectionClass $reflection;
     private ActorReference $reference;
     private CacheInterface $cache;
+    private bool $lastCommitCacheClean = true;
 
     public function __construct(
         private ActorHandler $actorHandler,
         private LoggerInterface $logger,
     ) {}
+
+    /**
+     * Whether the most recent committed batch flushed this state's cache without error.
+     *
+     * @internal
+     */
+    public function isLastCommitCacheClean(): bool
+    {
+        return $this->lastCommitCacheClean;
+    }
 
     /**
      * Binds the state to its actor and cache. The actor runtime calls it before the actor's turn.
@@ -131,10 +142,12 @@ abstract class ActorState
         // The sidecar holds the operations now, so they are never sent again, even when a cache cannot be written.
         foreach ($states as $state) {
             $state->transaction = new Transaction();
+            $state->lastCommitCacheClean = true;
 
             try {
                 $state->cache->flushCache();
             } catch (Throwable $flushError) {
+                $state->lastCommitCacheClean = false;
                 $state->logger->error('Actor state cache flush failed after commit', ['exception' => $flushError]);
 
                 // A cache that missed the committed values would serve stale state, so empty it in memory and storage.

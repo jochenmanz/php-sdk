@@ -60,11 +60,10 @@ changes. Assigning the key again replaces the delete. `AbstractActor` provides t
 `ActorTrait`. The runtime sets up these timer and reminder helpers before `onActivation()` runs. They address the
 actor by the type and ID the sidecar called, so a class registered under several types sets its timers and reminders
 on the right one. When your object factory already called `init()` with its own `ActorHandler`, the runtime keeps
-that handler and only sets the type and ID, also when it was built without an `ActorHandler` of its own. If the
-factory hands one instance to several activations, the helpers address the activation whose turn is running, and
-after a reentrant turn on another activation they address the enclosing one again. An actor that declares its own
-`init()`, even one that keeps the trait's method under another name, sets up its helpers itself or through its
-factory: the runtime calls neither method.
+that handler and only sets the type and ID, also when it was built without an `ActorHandler` of its own. Each live
+activation owns one fresh `Actor` instance, so its helpers stay bound to that activation's type and ID for its entire
+lifetime. An actor that declares its own `init()`, even one that keeps the trait's method under another name, sets up
+its helpers itself or through its factory: the runtime calls neither method.
 
 ## Building actors without a container
 
@@ -111,48 +110,51 @@ per-request PHP) creates a fresh local activation; hooks must therefore be
 idempotent across process restarts and must not promise a once-only external
 side effect over the distributed actor's lifetime.
 
-`ActorRuntime::deactivateActor($actor)` deactivates an instance the runtime holds under the type and ID the sidecar
-activated it with, whatever `getType()` and `getId()` answer. For an instance the runtime does not hold, it runs
-`onDeactivation()` and clears the cache of the given type, or else the declared type, and the instance's ID, unless
-another instance is active under that type and ID once `onDeactivation()` returned. That activation and its cache are
-kept. The deactivate callback also goes through `deactivateActor()`, so a host can override it in an `ActorRuntime`
-subclass; the base method then deactivates the type and ID the sidecar addressed, such as `007` for an actor whose
-`getId()` answers 7. Called from a turn on the instance, including a turn the override starts, it deactivates the
-activation of that turn. Called from `onActivation()`, it addresses the type and ID being activated, which refuses it
-(see below), so the activation fails. When a factory hands one instance to several activations, outside a turn on it,
-pass the type of one of them: without one, or with a type that none of them has, such as the declared type,
-`deactivateActor()` throws `Dapr\Exceptions\IllegalStateTransition` before `onDeactivation()` runs, instead of
-guessing, and a retiring activation still counts until its cache is cleared. When an activation takes the instance
-while `deactivateActor()` asks it for its ID and type, that activation is deactivated, or refuses the call, as if it
-had held the instance from the start. When
-a turn begins on the activation while its `onDeactivation()` waits on a Fiber, the activation is dropped and its cache
-cleared once that turn committed. When several deactivations of one type and ID overlap, the cache is cleared once:
-a deactivation whose `onDeactivation()` returns after another cleared the cache leaves it alone. One that returns
-while the type and ID are being activated leaves the cache to that activation: kept if it succeeds, cleared if it
-fails.
+Each live activation requires one fresh `Actor` instance. If an `ObjectFactory` or DI container returns an instance
+that is already held by another live activation (including one whose cache is still being cleared), the new activation
+fails with `404 ERR_ACTOR_NOT_FOUND` while the existing activation keeps its instance and cache. Sequential reuse of
+an instance after its prior activation finished clearing, or cloning a prototype instance, is allowed.
+
+`ActorRuntime::deactivateActor($actor)` on an instance the runtime holds runs as a turn under the type and ID the
+sidecar activated it with, whatever `getType()` and `getId()` answer. `onDeactivation()` runs at most once per
+activation generation, and any state writes made inside `onDeactivation()` commit when the outermost turn leaves before
+the cache is cleared. The deactivate callback (`DELETE /actors/{type}/{id}`) also goes through `deactivateActor()`, so
+a host can override it in an `ActorRuntime` subclass; the base method still deactivates the type and ID the sidecar
+addressed, such as `007` for an actor whose `getId()` answers `7`. Called from `onActivation()`, it addresses the type
+and ID being activated, which refuses it with `ActorBusy`, failing the activation. When a turn runs on the activation
+while `onDeactivation()` waits on a Fiber, the activation commits and clears its cache once the outermost turn ends.
+
+For an instance the runtime does not hold, `deactivateActor($actor, $actorType)` targets the given type (or else the
+declared type) and the instance's ID. When that key is vacant, `deactivateActor()` holds the key while
+`onDeactivation()` and cache clearing run, refusing concurrent turns, activations, and deactivations on that key with
+`Dapr\Exceptions\Http\ActorBusy` (`503` on callbacks). When another instance is live on that key, `onDeactivation()`
+runs on the unheld instance while the live activation and its cache are kept (and if the key is currently activating
+and fails, the deferred cache clear runs once). If an activation claims the instance while `deactivateActor()` asks it
+for its ID and type, that activation is deactivated, or refuses the call, as if it had held the instance from the
+start.
 
 Turns that begin while another turn on the same activation runs, such as reentrant calls, nest in it, and the
 outermost turn commits. Once the outermost turn returned or threw, it commits or rolls back and keeps or drops the
-activation. A turn on that activation that begins meanwhile, in another Fiber while the commit waits on the sidecar,
-is refused before it runs. The same applies while the actor is being activated, for example while a timer that
-`onActivation()` creates waits on the sidecar, and while its cache is being cleared. `resolveActor()` and direct
-`deactivateActor()` calls throw `Dapr\Exceptions\Http\ActorBusy`, also for an instance whose cache is still being
-cleared, and the actor callback answers `503` with `ERR_ACTOR_BUSY`. The refused call changed nothing, so retry it.
-Once the turn ended, the retry runs on the same activation, or on a fresh one when that turn deactivated the actor or
-failed. Other actors and other IDs are not affected. The runtime does not queue the call: a synchronous PHP call cannot
-wait for a Fiber that its host runs.
+activation. A turn or deactivation on that key that begins while the actor is activating, rolling back a failed nested
+turn, committing or rolling back the outermost turn, clearing its cache, or evicting a vacant key is refused before it
+runs. `resolveActor()` and direct `deactivateActor()` calls throw `Dapr\Exceptions\Http\ActorBusy`, and the actor
+callback answers `503` with `ERR_ACTOR_BUSY`. The refused call changed nothing, so retry it. Once the exclusive phase
+ended, the retry runs on the same activation, or on a fresh one when that turn deactivated the actor or failed. Other
+actors and other IDs are not affected. The runtime does not queue the call: a synchronous PHP call cannot wait for a
+Fiber that its host runs.
 
-Only that refusal answers `503`. An `ActorBusy` that an actor's own call to another actor throws, and that the actor
-does not handle, fails the turn like any other exception, because the turn may have changed something already: the
-callback answers `500`. The runtime can only vouch for its own admission: it answers `503` when the base
-`resolveActor()` refused the callback's own reference and call before the call ran. An `ActorRuntime` subclass whose
-`resolveActor()` override works before it passes the call on, or while it propagates the refusal, owns the retry
-safety of that work: an `ActorBusy` the override raises itself, such as from a call to another actor, answers `500`,
-and so does every refusal when the override passes the base its own wrapper of the call. Thrown from
-`onActivation()`, it fails the activation, which answers `404`. A failed activation answers `404` with its own error
-as the cause even when the logger throws while recording it, and the cache it was left to clear is cleared whatever
-the logger does. When the cache cannot be cleared after a deactivating turn committed, the call fails, but the commit
-stands.
+Both `503 ERR_ACTOR_BUSY` and `404 ERR_ACTOR_NOT_FOUND` are returned only when the callback's own call was refused or
+not found (lookup, registration, invalid key, missing public method, or activation failure) before the turn ran. An
+uncaught `ActorBusy` or `NotFound` escaping a turn (such as from calling a busy or unregistered peer actor) fails the
+callback with `500 ERR_CALLBACK_FAILED`, because the turn may have changed something already. The same applies to an
+`ActorBusy` or `NotFound` raised for another reference in an `ActorRuntime` subclass's `resolveActor()` override, or
+when the override passes the base its own wrapper of the call. An `ActorBusy` thrown from `onActivation()` fails the
+activation, which answers `404 ERR_ACTOR_NOT_FOUND`. Diagnostic logging failures never alter state ownership, cleanup,
+or HTTP status codes.
+
+When a commit fails, when post-commit cache clearing fails (the commit stands and the failure propagates as
+`500 ERR_CALLBACK_FAILED`), or when a suspended Fiber is destroyed mid-operation, the key is marked dirty so the next
+activation clears stale cache before reading state.
 
 ## Calling an Actor
 

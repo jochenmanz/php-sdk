@@ -115,10 +115,7 @@ final readonly class ActorCallbacks
     public function deactivate(ServerRequestInterface $request, array $parameters): ResponseInterface
     {
         return $this->turn($parameters, function (Actor $actor) use ($parameters): ResponseInterface {
-            $this->runtime->deactivateAddressed(
-                new ActorReference($parameters['actorId'], $parameters['actorType']),
-                $actor,
-            );
+            $this->runtime->deactivateActor($actor, $parameters['actorType']);
 
             return $this->responses->empty();
         });
@@ -155,19 +152,26 @@ final readonly class ActorCallbacks
         $run = new CallbackLoan(new ActorReference($parameters['actorId'], $type), $loan(...));
 
         try {
-            $class = $this->config->getActorClass($type);
-            if (
-                $method !== null
-                && $class !== null
-                && class_exists($class)
-                && !self::isPublicInstanceMethod($class, $method)
-            ) {
-                throw new NotFound("Actor '{$type}' has no method '{$method}'");
+            if ($method !== null) {
+                $class = $this->config->getActorClass($type);
+                if ($class !== null && class_exists($class) && !self::isPublicInstanceMethod($class, $method)) {
+                    return $this->responses->error(
+                        404,
+                        'ERR_ACTOR_NOT_FOUND',
+                        "Actor '{$type}' has no method '{$method}'",
+                    );
+                }
             }
 
             // @mago-expect analysis:mixed-assignment — resolveActor returns whatever the loan returns; checked below
             $response = $this->runtime->resolveActor($run->reference, $run);
         } catch (NotFound $exception) {
+            // Only the runtime's own lookup, registration or activation failure of this very call before the actor ran
+            // answers 404. A `NotFound` from inside the turn or from a runtime override fails the callback with 500.
+            if (!$run->wasNotFoundWith($exception)) {
+                throw new CallbackFailed($exception);
+            }
+
             return $this->responses->error(404, 'ERR_ACTOR_NOT_FOUND', $exception->getMessage());
         } catch (ActorBusy $exception) {
             // Only the runtime's refusal of this very call, before the actor ran, is safe to repeat. Any other busy

@@ -1,0 +1,37 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Actors\Internal;
+
+use Dapr\Actors\Actor;
+use Dapr\Actors\ActorReference;
+use Dapr\Actors\ActorState;
+
+/**
+ * Exclusive slot while a failed nested turn rolls back shared `$states` (`CacheInterface::reset()`).
+ *
+ * Refuses new turns and deactivations with `ActorBusy`. Any already-running enclosing turn that exits while this
+ * rollback is in flight poisons the generation and leaves settlement to the rollback owner once `$turns === 0`.
+ *
+ * @internal
+ */
+final readonly class RollingBackNested
+{
+    /**
+     * @param array<string, ActorState> $states
+     * @param array<int, true> $openTurns
+     */
+    // @mago-expect lint:excessive-parameter-list — readonly slot snapshot carrying rollback ownership and enclosing turns
+    public function __construct(
+        public int $gen,
+        public ActorReference $reference,
+        public Actor $actor,
+        public array $states,
+        public int $turns,
+        public Retention $retention,
+        public bool $hookCalled,
+        public array $openTurns = [],
+        public int $stepId = 0,
+    ) {}
+}

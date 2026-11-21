@@ -12,7 +12,7 @@ use Dapr\State\FileWriter;
  * Class FileCache
  * @package Dapr\Actors\Cache
  */
-// @mago-expect lint:cyclomatic-complexity — cache operations include filesystem safety checks
+// @mago-expect lint:cyclomatic-complexity,kan-defect — cache operations include filesystem safety checks
 class FileCache extends MemoryCache implements CacheInterface
 {
     private readonly string $cache_file;
@@ -80,21 +80,66 @@ class FileCache extends MemoryCache implements CacheInterface
     public function clearActor(string $daprType, string $actorId): void
     {
         $path = self::getBasePath($daprType, $actorId);
-        $root = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'actor-cache';
-        if (is_link($root) || is_link(dirname($path)) || is_link($path) || !is_dir($path)) {
+        $typeDir = dirname($path);
+        $root = dirname($typeDir);
+        if (is_link($root) || is_link($typeDir) || is_link($path)) {
+            throw new \RuntimeException('Symlink in actor cache path');
+        }
+        if (!self::directoryHasChild(dirname($root), basename($root), $root)) {
             return;
         }
+        if (!self::directoryHasChild($root, basename($typeDir), $typeDir)) {
+            return;
+        }
+        if (!self::directoryHasChild($typeDir, basename($path), $path)) {
+            return;
+        }
+        if (!is_readable($path)) {
+            throw new \RuntimeException('Unable to read actor cache directory');
+        }
         $files = scandir($path);
-        foreach ($files === false ? [] : $files as $file) {
+        if ($files === false) {
+            throw new \RuntimeException('Unable to read actor cache directory');
+        }
+        foreach ($files as $file) {
             if ($file === '.' || $file === '..') {
                 continue;
             }
             $entry = $path . DIRECTORY_SEPARATOR . $file;
-            if (is_file($entry) || is_link($entry)) {
-                unlink($entry);
+            if (!is_file($entry) && !is_link($entry) || !unlink($entry) && (file_exists($entry) || is_link($entry))) {
+                throw new \RuntimeException('Unable to clear actor cache entry');
             }
         }
-        rmdir($path);
+        if (!rmdir($path) || is_dir($path)) {
+            throw new \RuntimeException('Unable to remove actor cache directory');
+        }
+    }
+
+    /**
+     * Verifies `$parent` is a readable directory and checks whether `$childName` exists inside it as an accessible
+     * directory `$childPath`. Throws when `$parent` cannot be read or `$childName` exists but is not an accessible
+     * directory (for example, a non-directory file or an ancestor that lost search permission).
+     */
+    private static function directoryHasChild(string $parent, string $childName, string $childPath): bool
+    {
+        if (!is_dir($parent)) {
+            throw new \RuntimeException('Actor cache ancestor is not an accessible directory');
+        }
+        if (!is_readable($parent)) {
+            throw new \RuntimeException('Unable to read actor cache ancestor directory');
+        }
+        $entries = scandir($parent);
+        if ($entries === false) {
+            throw new \RuntimeException('Unable to read actor cache ancestor directory');
+        }
+        if (!in_array($childName, $entries, true)) {
+            return false;
+        }
+        if (!is_dir($childPath)) {
+            throw new \RuntimeException('Actor cache path is not an accessible directory');
+        }
+
+        return true;
     }
 
     /**
@@ -118,8 +163,8 @@ class FileCache extends MemoryCache implements CacheInterface
             throw new \RuntimeException('Symlink in actor cache path');
         }
         if ($this->data === []) {
-            if (file_exists($this->cache_file)) {
-                unlink($this->cache_file);
+            if (file_exists($this->cache_file) && !unlink($this->cache_file) && file_exists($this->cache_file)) {
+                throw new \RuntimeException('Unable to remove empty actor cache file');
             }
 
             return;

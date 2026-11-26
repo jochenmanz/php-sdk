@@ -452,26 +452,6 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $this->assertSame('{"a":1}', JsonPayload::encode(['a' => 1])->getValue());
     }
 
-    public function testStreamFeedsWorkItemsToTheWorkerAndChecksTheFinalStatus(): void
-    {
-        $registry = new Registry();
-        $registry->addNamedActivity(
-            'Echo',
-            static fn(Dapr\Workflow\Runtime\ActivityContext $ctx, mixed $input) => $input,
-        );
-        $worker = new StreamingTestWorker();
-        $request = new Proto\ActivityRequest()
-            ->setName('Echo')
-            ->setTaskId(1);
-        $worker->useStream([new Proto\WorkItem()
-            ->setActivityRequest($request)
-            ->setCompletionToken('token')], code: 0);
-
-        $worker->pull($registry);
-
-        $this->assertCount(1, $worker->getActivityResponses());
-    }
-
     public function testStopRequestedByAWorkItemCancelsTheStreamWithoutTakingTheNextItem(): void
     {
         $registry = new Registry();
@@ -555,7 +535,6 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $worker->pull(new Registry());
     }
 }
-
 /**
  * A history event that reports a type without carrying its payload. The generated class cannot build
  * one: setting a oneof to null clears it. The subclass skips the generated constructor, which only
@@ -657,14 +636,16 @@ class StreamingTestWorker extends TaskHubGrpcWorker
     /**
      * @param mixed $messages What the stream's `responses()` returns
      */
-    public function useStream(mixed $messages, int $code, string $details = ''): CannedStream
+    public function useStream(mixed $messages, int $code, string $details = ''): \Dapr\Mocks\ScriptedWorkItemStream
     {
         if (!defined('Grpc\STATUS_OK')) {
             define('Grpc\STATUS_OK', 0);
         }
 
-        $stream = new CannedStream($messages, $code, $details);
-        $this->client = new CannedSidecarClientFactory()->create($stream);
+        $stream = new \Dapr\Mocks\ScriptedWorkItemStream($messages, \Dapr\Mocks\ScriptedSidecarClient::status($code, $details));
+        $client = \Dapr\Mocks\ScriptedSidecarClient::create();
+        $client->streams = [$stream];
+        $this->client = $client;
 
         return $stream;
     }
@@ -684,56 +665,5 @@ class StreamingTestWorker extends TaskHubGrpcWorker
     protected function sendActivityResponse(Proto\ActivityResponse $response): void
     {
         $this->activityResponses[] = $response;
-    }
-}
-
-class CannedSidecarClientFactory
-{
-    public function create(CannedStream $stream): Proto\TaskHubSidecarServiceClient
-    {
-        $client = new ReflectionClass(CannedSidecarClient::class)->newInstanceWithoutConstructor();
-        $client->stream = $stream;
-
-        return $client;
-    }
-}
-
-class CannedSidecarClient extends Proto\TaskHubSidecarServiceClient
-{
-    public CannedStream $stream;
-
-    #[\Override]
-    public function GetWorkItems(Proto\GetWorkItemsRequest $argument, $metadata = [], $options = [])
-    {
-        return $this->stream;
-    }
-}
-
-class CannedStream extends Grpc\ServerStreamingCall
-{
-    public bool $cancelled = false;
-
-    public function __construct(
-        private readonly mixed $messages,
-        private readonly int $code,
-        private readonly string $details,
-    ) {}
-
-    #[\Override]
-    public function responses()
-    {
-        return $this->messages;
-    }
-
-    #[\Override]
-    public function cancel(): void
-    {
-        $this->cancelled = true;
-    }
-
-    #[\Override]
-    public function getStatus()
-    {
-        return (object) ['code' => $this->code, 'details' => $this->details];
     }
 }

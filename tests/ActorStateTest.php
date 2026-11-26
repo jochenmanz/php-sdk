@@ -255,7 +255,7 @@ class ActorStateTest extends DaprTests
         $handler = $this->getNewActorHandler($stack->client);
         $state = $this->getStartedState('type', uniqid(), $handler);
         $state->saveState();
-        $this->assertTrue(true);
+        $this->assertCount(0, $stack->history);
     }
 
     private function getStartedState(

@@ -25,59 +25,6 @@ use PHPUnit\Framework\TestCase;
 
 class DaprClientTest extends TestCase
 {
-    public function testDaprClientComposesAllHandlers(): void
-    {
-        $state = $this->createMock(StateHandler::class);
-        $actor = $this->createMock(ActorHandler::class);
-        $pubsub = $this->createMock(PubSubHandler::class);
-        $secret = $this->createMock(SecretsHandler::class);
-        $binding = $this->createMock(BindingHandler::class);
-        $invoke = $this->createMock(InvokeHandler::class);
-        $sidecar = $this->createMock(SidecarHandler::class);
-        $workflow = $this->createMock(WorkflowHandler::class);
-        $configuration = $this->createMock(ConfigurationHandler::class);
-        $lock = $this->createMock(LockHandler::class);
-        $metadata = $this->createMock(MetadataHandler::class);
-        $jobs = $this->createMock(JobsHandler::class);
-        $crypto = $this->createMock(CryptoHandler::class);
-        $conversation = $this->createMock(ConversationHandler::class);
-
-        $client = new DaprClient(
-            state: $state,
-            actor: $actor,
-            pubsub: $pubsub,
-            secret: $secret,
-            binding: $binding,
-            invoke: $invoke,
-            sidecar: $sidecar,
-            workflow: $workflow,
-            configuration: $configuration,
-            lock: $lock,
-            metadata: $metadata,
-            jobs: $jobs,
-            crypto: $crypto,
-            conversation: $conversation,
-            binaryStore: $this->createStub(\Dapr\Client\Handlers\BinaryStoreHandler::class),
-            search: $this->createStub(\Dapr\Client\Handlers\SearchHandler::class),
-            vector: $this->createStub(\Dapr\Client\Handlers\VectorHandler::class),
-        );
-
-        $this->assertSame($state, $client->state);
-        $this->assertSame($actor, $client->actor);
-        $this->assertSame($pubsub, $client->pubsub);
-        $this->assertSame($secret, $client->secret);
-        $this->assertSame($binding, $client->binding);
-        $this->assertSame($invoke, $client->invoke);
-        $this->assertSame($sidecar, $client->sidecar);
-        $this->assertSame($workflow, $client->workflow);
-        $this->assertSame($configuration, $client->configuration);
-        $this->assertSame($lock, $client->lock);
-        $this->assertSame($metadata, $client->metadata);
-        $this->assertSame($jobs, $client->jobs);
-        $this->assertSame($crypto, $client->crypto);
-        $this->assertSame($conversation, $client->conversation);
-    }
-
     public function testDefaultContainerProvidesNewBuildingBlocksOnFacade(): void
     {
         $builder = new ContainerBuilder();

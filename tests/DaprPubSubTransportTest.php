@@ -53,15 +53,15 @@ class DaprPubSubTransportTest extends TestCase
 
     public function testAckIsNoop(): void
     {
+        $this->pubsub->expects($this->never())->method('publish');
         $transport = new DaprPubSubTransport($this->pubsub, $this->serializer);
         $transport->ack(new Envelope(new \stdClass()));
-        $this->assertTrue(true);
     }
 
     public function testRejectIsNoop(): void
     {
+        $this->pubsub->expects($this->never())->method('publish');
         $transport = new DaprPubSubTransport($this->pubsub, $this->serializer);
         $transport->reject(new Envelope(new \stdClass()));
-        $this->assertTrue(true);
     }
 }

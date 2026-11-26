@@ -46,5 +46,8 @@ class BindingHandlerTest extends DaprTests
         $httpRequest = $stack->history[0]['request'];
         $this->assertRequestMethod('PUT', $httpRequest);
         $this->assertRequestUri('/v1.0/bindings/simple-binding', $httpRequest);
+        $body = json_decode((string) $httpRequest->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        ksort($body);
+        self::assertSame(['data' => null, 'metadata' => [], 'operation' => 'read'], $body);
     }
 }

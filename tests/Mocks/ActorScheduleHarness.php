@@ -13,7 +13,6 @@ use Dapr\Actors\ActorStateManager;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Http\ActorBusy;
 use Dapr\Mocks\ActorSchedule\ActorWorld;
-use Dapr\Mocks\ActorSchedule\BrokenGuardMode;
 use Dapr\Mocks\ActorSchedule\BrokenGuardRuntime;
 use Dapr\Mocks\ActorSchedule\ScheduleSession;
 use Dapr\Mocks\ActorSchedule\SeamActor;
@@ -31,8 +30,7 @@ use Throwable;
  * Self-contained deterministic Fiber schedule harness for {@see ActorRuntime}.
  *
  * Wires controlled seam doubles for ObjectFactory, CacheInterface, Actor hooks/getters,
- * sidecar state commit transport, and LoggerInterface around either the real {@see ActorRuntime}
- * or a test-only {@see BrokenGuardRuntime} mutation double, and provides reusable invariant assertions.
+ * sidecar state commit transport, and LoggerInterface around the real {@see ActorRuntime}, and provides invariant assertions.
  */
 final class ActorScheduleHarness
 {
@@ -59,7 +57,7 @@ final class ActorScheduleHarness
     /**
      * @param array<string, class-string<Actor>> $actors
      */
-    public function __construct(array $actors = ['SeamActor' => SeamActor::class], ?BrokenGuardMode $brokenGuard = null)
+    public function __construct(array $actors = ['SeamActor' => SeamActor::class], bool $brokenGuard = false)
     {
         $this->seams = new Seams();
         $this->world = new ActorWorld();
@@ -70,22 +68,13 @@ final class ActorScheduleHarness
         $this->config = new ActorConfig($actors, cacheClass: SeamCache::class);
         $this->stateManager = new ActorStateManager($this->config, $this->factory, $this->logger);
 
-        $this->runtime = $brokenGuard === null
-            ? new ActorRuntime($this->config, $this->stateManager, $this->factory, $this->logger, $this->actorHandler)
-            : new BrokenGuardRuntime(
-                $brokenGuard,
-                $this->seams,
-                $this->config,
-                $this->stateManager,
-                $this->factory,
-                $this->logger,
-                $this->actorHandler,
-            );
+        $runtimeClass = $brokenGuard ? BrokenGuardRuntime::class : ActorRuntime::class;
+        $this->runtime = new $runtimeClass($this->config, $this->stateManager, $this->factory, $this->logger, $this->actorHandler);
     }
 
     public static function create(
-        ?BrokenGuardMode $brokenGuard = null,
         array $actors = ['SeamActor' => SeamActor::class],
+        bool $brokenGuard = false,
     ): self {
         return new self($actors, $brokenGuard);
     }

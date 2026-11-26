@@ -13,13 +13,13 @@ class LockHandlerTest extends DaprTests
         ]);
         $handler = $this->getNewLockHandler($stack->client);
 
-        $result = $handler->lock('lockstore', 'resource-1', 'owner-1', 60);
+        $result = $handler->lock('lock/store', 'resource-1', 'owner-1', 60);
 
         $this->assertTrue($result);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0-alpha1/lock/lockstore', $request);
+        $this->assertRequestUri('/v1.0-alpha1/lock/lock%2Fstore', $request);
         $this->assertRequestBody(
             json_encode([
                 'resourceId' => 'resource-1',
@@ -87,5 +87,32 @@ class LockHandlerTest extends DaprTests
         $result = $handler->unlock('lockstore', 'resource-1', 'owner-1');
 
         $this->assertSame(\Dapr\Client\UnlockStatus::InternalError, $result);
+    }
+
+    public static function unlockStatuses(): iterable
+    {
+        yield [0, \Dapr\Client\UnlockStatus::Success];
+        yield [1, \Dapr\Client\UnlockStatus::LockDoesNotExist];
+        yield [2, \Dapr\Client\UnlockStatus::LockBelongsToOthers];
+        yield ['LOCK_DOES_NOT_EXIST', \Dapr\Client\UnlockStatus::LockDoesNotExist];
+        yield ['LOCK_BELONGS_TO_OTHERS', \Dapr\Client\UnlockStatus::LockBelongsToOthers];
+        yield ['INTERNAL_ERROR', \Dapr\Client\UnlockStatus::InternalError];
+        yield [99, \Dapr\Client\UnlockStatus::InternalError];
+        yield ['unknown', \Dapr\Client\UnlockStatus::InternalError];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('unlockStatuses')]
+    public function testUnlockStatusFromWire(mixed $status, \Dapr\Client\UnlockStatus $expected): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: json_encode(['status' => $status]))]);
+        self::assertSame($expected, $this->getNewLockHandler($stack->client)->unlock('lock/store', 'resource', 'owner'));
+        self::assertSame('/v1.0-alpha1/unlock/lock%2Fstore', $stack->history[0]['request']->getUri()->getPath());
+    }
+
+    public function testLockRejectsNonBooleanSuccess(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '{"success":"true"}')]);
+        $this->expectException(\TypeError::class);
+        $this->getNewLockHandler($stack->client)->lock('store', 'resource', 'owner', 60);
     }
 }

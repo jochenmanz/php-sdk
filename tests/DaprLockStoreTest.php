@@ -138,14 +138,21 @@ class DaprLockStoreTest extends TestCase
     public function testPutOffExpirationRefreshesLock(): void
     {
         $lockHandler = $this->createMock(LockHandler::class);
-        $lockHandler->expects($this->exactly(2))->method('lock')->willReturn(true);
+        $calls = [];
+        $lockHandler->expects($this->exactly(2))->method('lock')->willReturnCallback(
+            static function (string $store, string $resource, string $owner, int $ttl) use (&$calls): bool {
+                $calls[] = [$store, $resource, $owner, $ttl];
+                return true;
+            },
+        );
 
         $store = new DaprLockStore($lockHandler);
         $key = new Key('test-resource');
 
         $store->save($key);
         $store->putOffExpiration($key, 60.0);
-        $this->assertTrue(true);
+        self::assertSame($calls[0][2], $calls[1][2]);
+        self::assertSame([$calls[0][0], 'test-resource', $calls[0][2], 60], $calls[1]);
     }
 
     public function testExistsReflectsLocalOwnership(): void

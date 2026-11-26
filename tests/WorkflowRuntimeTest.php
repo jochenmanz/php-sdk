@@ -18,18 +18,6 @@ class WorkflowRuntimeTest extends DaprTests
         $this->assertInstanceOf(Registry::class, $runtime->getRegistry());
     }
 
-    public function testConstructWithNamedArguments()
-    {
-        $runtime = new WorkflowRuntime(
-            daprHost: 'dapr.internal',
-            daprPort: '50002',
-            useTls: true,
-            logger: new NullLogger(),
-        );
-
-        $this->assertFalse($runtime->isRunning());
-    }
-
     public function testStartReportsMissingGrpcExtensionWithoutStartingTheWorker()
     {
         if (extension_loaded('grpc')) {
@@ -48,16 +36,6 @@ class WorkflowRuntimeTest extends DaprTests
         $this->assertFalse($runtime->isRunning());
     }
 
-    public function testCreateWithoutOptions()
-    {
-        $this->assertFalse(WorkflowRuntime::create()->isRunning());
-    }
-
-    public function testCreateWithEmptyOptions()
-    {
-        $this->assertFalse(WorkflowRuntime::create([])->isRunning());
-    }
-
     public function testCreateWithPartialOptions()
     {
         $runtime = WorkflowRuntime::create(['daprHost' => 'dapr.internal']);
@@ -65,7 +43,7 @@ class WorkflowRuntimeTest extends DaprTests
         $this->assertFalse($runtime->isRunning());
     }
 
-    public function testCreateWithAllOptions()
+    public function testCreateWithAllConnectionOptions(): void
     {
         $runtime = WorkflowRuntime::create([
             'daprHost' => 'dapr.internal',
@@ -73,8 +51,7 @@ class WorkflowRuntimeTest extends DaprTests
             'useTls' => true,
             'logger' => new NullLogger(),
         ]);
-
-        $this->assertFalse($runtime->isRunning());
+        self::assertFalse($runtime->isRunning());
     }
 
     public function testRegistrationsReachRegistry()

@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransport;
 use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory;
 use Dapr\Client\Handlers\PubSubHandler;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+use Symfony\Component\Messenger\Envelope;
 
 class DaprPubSubTransportFactoryTest extends TestCase
 {
@@ -19,54 +19,26 @@ class DaprPubSubTransportFactoryTest extends TestCase
         $this->assertFalse($factory->supports('redis://localhost', []));
     }
 
-    public function testCreateTransportFromDsn(): void
+    /** @return iterable<string, array{string, array<string, mixed>, string, string}> */
+    public static function destinations(): iterable
     {
-        $factory = new DaprPubSubTransportFactory($this->createMock(PubSubHandler::class));
-        $serializer = $this->createMock(SerializerInterface::class);
-
-        $transport = $factory->createTransport('dapr://pubsub/orders', [], $serializer);
-
-        $this->assertInstanceOf(DaprPubSubTransport::class, $transport);
+        yield 'dsn' => ['dapr://my-pubsub/my-topic', [], 'my-pubsub', 'my-topic'];
+        yield 'overrides' => ['dapr://ignored', ['pubsub_name' => 'custom-pubsub', 'topic' => 'custom-topic'], 'custom-pubsub', 'custom-topic'];
+        yield 'null options' => ['dapr://my-pubsub/my-topic', ['pubsub_name' => null, 'topic' => null], 'my-pubsub', 'my-topic'];
+        yield 'default topic' => ['dapr://my-pubsub', [], 'my-pubsub', 'messages'];
     }
 
-    public function testCreateTransportExtractsTopicFromPath(): void
+    /** @param array<string, mixed> $options */
+    #[\PHPUnit\Framework\Attributes\DataProvider('destinations')]
+    public function testCreatedTransportPublishesToDestination(string $dsn, array $options, string $pubsubName, string $topic): void
     {
-        $factory = new DaprPubSubTransportFactory($this->createMock(PubSubHandler::class));
-        $serializer = $this->createMock(SerializerInterface::class);
-
-        $transport = $factory->createTransport('dapr://my-pubsub/my-topic', [], $serializer);
-        $ref = new \ReflectionClass($transport);
-
-        $this->assertSame('my-pubsub', $ref->getProperty('pubsubName')->getValue($transport));
-        $this->assertSame('my-topic', $ref->getProperty('topic')->getValue($transport));
-    }
-
-    public function testCreateTransportWithOptionsOverridesDsn(): void
-    {
-        $factory = new DaprPubSubTransportFactory($this->createMock(PubSubHandler::class));
-        $serializer = $this->createMock(SerializerInterface::class);
-
-        $options = ['pubsub_name' => 'custom-pubsub', 'topic' => 'custom-topic'];
-        $transport = $factory->createTransport('dapr://ignored', $options, $serializer);
-        $ref = new \ReflectionClass($transport);
-
-        $this->assertSame('custom-pubsub', $ref->getProperty('pubsubName')->getValue($transport));
-        $this->assertSame('custom-topic', $ref->getProperty('topic')->getValue($transport));
-    }
-
-    public function testNullOptionsFallBackToTheDsn(): void
-    {
-        $factory = new DaprPubSubTransportFactory($this->createStub(PubSubHandler::class));
-
-        $transport = $factory->createTransport(
-            'dapr://my-pubsub/my-topic',
-            ['pubsub_name' => null, 'topic' => null],
-            $this->createStub(SerializerInterface::class),
-        );
-        $ref = new \ReflectionClass($transport);
-
-        $this->assertSame('my-pubsub', $ref->getProperty('pubsubName')->getValue($transport));
-        $this->assertSame('my-topic', $ref->getProperty('topic')->getValue($transport));
+        $pubsub = $this->createMock(PubSubHandler::class);
+        $pubsub->expects($this->once())->method('publish')->with($pubsubName, $topic, 'payload', ['kind' => 'test']);
+        $serializer = $this->createStub(SerializerInterface::class);
+        $serializer->method('encode')->willReturn(['body' => 'payload', 'headers' => ['kind' => 'test']]);
+        $envelope = new Envelope(new \stdClass());
+        $transport = (new DaprPubSubTransportFactory($pubsub))->createTransport($dsn, $options, $serializer);
+        self::assertSame($envelope, $transport->send($envelope));
     }
 
     /** @return iterable<string, array{array<string, mixed>, string}> */

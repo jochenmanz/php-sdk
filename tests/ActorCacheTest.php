@@ -30,15 +30,20 @@ class ActorCacheTest extends DaprTests {
     }
 
     public function testReadWriteCacheOnSameInstance() {
-        $cache = new FileCache(new ActorReference('test', '123'), 'state-test');
-        $this->assertKeyNotExist($cache, 'test');
+        $id = bin2hex(random_bytes(8));
+        $cache = new FileCache(new ActorReference($id, 'test'), 'state-test');
+        try {
+            $this->assertKeyNotExist($cache, 'test');
 
-        $cache->setKey('test', 'test');
-        $this->assertSame('test', $cache->getKey('test'));
-        $cache->evict('test');
-        $this->assertKeyNotExist($cache, 'test');
-        $cache->setKey('test', 'test');
-        $cache->reset();
-        $this->assertKeyNotExist($cache, 'test');
+            $cache->setKey('test', 'test');
+            $this->assertSame('test', $cache->getKey('test'));
+            $cache->evict('test');
+            $this->assertKeyNotExist($cache, 'test');
+            $cache->setKey('test', 'test');
+            $cache->reset();
+            $this->assertKeyNotExist($cache, 'test');
+        } finally {
+            $cache->clearActor('test', $id);
+        }
     }
 }

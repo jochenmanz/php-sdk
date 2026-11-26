@@ -816,12 +816,7 @@ class DaprAppHandlerTest extends DaprTests
 
     private static function removeFileCache(string $actorId): void
     {
-        $dir = sys_get_temp_dir() . '/actor-cache/CallbackActor/' . $actorId;
-        foreach (glob($dir . '/*') ?: [] as $file) {
-            unlink($file);
-        }
-        if (is_dir($dir)) {
-            rmdir($dir);
-        }
+        $cache = new \Dapr\Actors\Cache\FileCache(new ActorReference($actorId, 'CallbackActor'), 'cleanup');
+        $cache->clearActor('CallbackActor', $actorId);
     }
 }

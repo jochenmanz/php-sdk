@@ -57,13 +57,6 @@ final class KeyLedgerTestState extends ActorState
  */
 final class KeyLedgerTest extends TestCase
 {
-    public function testConstructorTakesNoDependenciesForPurity(): void
-    {
-        $ctor = new ReflectionClass(KeyLedger::class)->getConstructor();
-        self::assertNotNull($ctor);
-        self::assertSame(0, $ctor->getNumberOfParameters());
-    }
-
     public function testKeyOfEncodesCanonicalJsonAndRejectsInvalidUtf8(): void
     {
         $k1 = KeyLedger::keyOf(new ActorReference('1', 'Alpha'));

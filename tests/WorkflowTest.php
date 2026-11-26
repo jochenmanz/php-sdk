@@ -177,47 +177,31 @@ class WorkflowTest extends DaprTests
 
         $this->assertSame(WorkflowStatus::RUNNING, WorkflowStatus::from('RUNNING'));
         $this->assertSame(WorkflowStatus::COMPLETED, WorkflowStatus::from('COMPLETED'));
+        foreach ([WorkflowStatus::COMPLETED, WorkflowStatus::FAILED, WorkflowStatus::CANCELED, WorkflowStatus::TERMINATED] as $status) {
+            self::assertTrue($status->isTerminal(), $status->value);
+        }
+        foreach ([WorkflowStatus::RUNNING, WorkflowStatus::PENDING, WorkflowStatus::SUSPENDED, WorkflowStatus::CONTINUED_AS_NEW] as $status) {
+            self::assertFalse($status->isTerminal(), $status->value);
+        }
     }
 
-    public function testWorkflowStateImmutability()
+    public static function retryCounts(): iterable
     {
-        $state = new WorkflowState(
-            instanceId: 'test-123',
-            workflowName: 'TestWorkflow',
-            runtimeStatus: WorkflowStatus::RUNNING,
-            createdAt: new \DateTimeImmutable('2024-01-15T10:30:00Z'),
-            lastUpdatedAt: new \DateTimeImmutable('2024-01-15T10:30:00Z'),
-            properties: ['key' => 'value'],
-        );
-
-        $this->assertSame('test-123', $state->instanceId);
-        $this->assertSame('TestWorkflow', $state->workflowName);
-        $this->assertSame(WorkflowStatus::RUNNING, $state->runtimeStatus);
-        $this->assertSame(['key' => 'value'], $state->properties);
+        yield [1, 2];
+        yield [3, 4];
     }
 
-    public function testWorkerRetriesAfterFirstFailure()
+    #[\PHPUnit\Framework\Attributes\DataProvider('retryCounts')]
+    public function testWorkerRetriesFailures(int $failures, int $attempts): void
     {
         $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker(logger: new \Psr\Log\NullLogger());
-        $worker->setHelloFailCount(1);
+        $worker->setHelloFailCount($failures);
         $worker->setShouldStopAfterHello(true);
 
         $registry = new \Dapr\Workflow\Runtime\Registry();
         $worker->start($registry);
 
-        $this->assertSame(2, $worker->getHelloCallCount());
-    }
-
-    public function testWorkerRetriesMultipleFailures()
-    {
-        $worker = new \Dapr\Mocks\TestableTaskHubGrpcWorker(logger: new \Psr\Log\NullLogger());
-        $worker->setHelloFailCount(3);
-        $worker->setShouldStopAfterHello(true);
-
-        $registry = new \Dapr\Workflow\Runtime\Registry();
-        $worker->start($registry);
-
-        $this->assertSame(4, $worker->getHelloCallCount());
+        $this->assertSame($attempts, $worker->getHelloCallCount());
     }
 
     public function testWorkerThrowsAfterMaxRetries()

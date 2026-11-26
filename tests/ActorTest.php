@@ -40,6 +40,26 @@ interface IFullActor extends Actor
 
 class ActorTest extends DaprTests
 {
+    /** @var list<string> */
+    private array $ownedActorIds = [];
+
+    private function actorId(): string
+    {
+        $id = bin2hex(random_bytes(8));
+        $this->ownedActorIds[] = $id;
+        return $id;
+    }
+
+    #[\Override]
+    public function tearDown(): void
+    {
+        foreach ($this->ownedActorIds as $id) {
+            $cache = new \Dapr\Actors\Cache\FileCache(new ActorReference($id, 'TestActor'), 'cleanup');
+            $cache->clearActor('TestActor', $id);
+        }
+        parent::tearDown();
+    }
+
     public function testActorProxyImplementsTheInterface(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '["ok"]')]);
@@ -200,7 +220,7 @@ class ActorTest extends DaprTests
 
     public function testActorInvoke(): void
     {
-        $id = uniqid();
+        $id = $this->actorId();
         $this->registerActor('TestActor', ActorClass::class);
         $assert = $this->assertState(
             [
@@ -260,7 +280,7 @@ class ActorTest extends DaprTests
 
     public function testActorRuntime(): void
     {
-        $id = uniqid();
+        $id = $this->actorId();
         $this->registerActor('TestActor', ActorClass::class);
         $assert = $this->assertState(
             [
@@ -287,7 +307,7 @@ class ActorTest extends DaprTests
         \Fixtures\ActivationCountingActor::$activationCount = 0;
         $this->registerActor('TestActor', \Fixtures\ActivationCountingActor::class);
         $runtime = $this->resolve(ActorRuntime::class);
-        $reference = new ActorReference('activation-test', 'TestActor');
+        $reference = new ActorReference($this->actorId(), 'TestActor');
 
         $first = $runtime->resolveActor($reference, fn($actor) => $actor);
         $second = $runtime->resolveActor($reference, fn($actor) => $actor);
@@ -308,7 +328,7 @@ class ActorTest extends DaprTests
         class_exists(ActorClass::class);
         $this->registerActor('TestActor', \Fixtures\ActivationCountingActor::class);
         $runtime = $this->resolve(ActorRuntime::class);
-        $reference = new ActorReference('failed-turn', 'TestActor');
+        $reference = new ActorReference($this->actorId(), 'TestActor');
         $first = $runtime->resolveActor($reference, fn($actor) => $actor);
         try {
             $runtime->resolveActor($reference, static function ($actor): void {

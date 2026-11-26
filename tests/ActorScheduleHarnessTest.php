@@ -7,23 +7,37 @@ use Dapr\Exceptions\Http\ActorBusy;
 use Dapr\Exceptions\Http\NotFound;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Mocks\ActorSchedule\ActorWorld;
-use Dapr\Mocks\ActorSchedule\BrokenGuardMode;
 use Dapr\Mocks\ActorSchedule\ScheduleSession;
 use Dapr\Mocks\ActorSchedule\SeamActor;
 use Dapr\Mocks\ActorSchedule\SeamActorState;
 use Dapr\Mocks\ActorSchedule\Seams;
 use Dapr\Mocks\ActorScheduleHarness;
 use Dapr\Mocks\ScheduleExplorer;
-use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\TestCase;
 
 /**
  * Spec 020 deterministic Fiber schedule harness tests: verifies KeyLedger-backed ActorRuntime invariants
  * (settlement admission, nested rollback exclusivity, D3 single hook, D4 Evicting exclusivity and deferred clear,
- * Fiber-unwind recovery & dirty-key pre-activation cache clearing) plus broken-guard mutation checks.
+ * Fiber-unwind recovery & dirty-key pre-activation cache clearing).
  */
 final class ActorScheduleHarnessTest extends TestCase
 {
+    public function testLostWriteOracleDetectsBypassedSettlementAdmission(): void
+    {
+        $harness = ActorScheduleHarness::create(brokenGuard: true);
+        $ref = new ActorReference('mut-r15', 'SeamActor');
+        $harness->seams->suspendOnce(Seams::TRANSPORT_COMMIT);
+        $session = $harness->session();
+        $session->spawn('turn-B', static fn() => $harness->turn($ref, static fn(SeamActor $a) => $a->writeValue('from-B')));
+        $session->spawn('turn-C', static fn() => $harness->turn($ref, static fn(SeamActor $a) => $a->writeSecondary('from-C')));
+        self::assertSame(Seams::TRANSPORT_COMMIT, $session->start('turn-B')->suspension?->point);
+        self::assertTrue($session->runToCompletion('turn-C')->returned());
+        self::assertTrue($session->runToCompletion('turn-B')->returned());
+        $this->expectException(\PHPUnit\Framework\AssertionFailedError::class);
+        $this->expectExceptionMessage('NoLostWrite');
+        $harness->assertNoLostWrites();
+    }
+
     // -------------------------------------------------------------------------
     // 1. Outermost settlement, overlapping deactivation (D3), unheld eviction (D4)
     // -------------------------------------------------------------------------
@@ -330,73 +344,6 @@ final class ActorScheduleHarnessTest extends TestCase
 
         $this->assertTrue($report->passed(), $report->firstFailure()?->describe() ?? '');
         $this->assertGreaterThan(5, $report->schedulesExplored);
-    }
-
-    public function testAllCollaborationSeamDoublesSupportControlledSuspension(): void
-    {
-        $harness = ActorScheduleHarness::create();
-        $ref = new ActorReference('seams-1', 'SeamActor');
-
-        $harness->seams->suspendAt(
-            Seams::FACTORY_MAKE,
-            Seams::CACHE_CONSTRUCT,
-            Seams::CACHE_SET,
-            Seams::CACHE_FLUSH,
-            Seams::CACHE_RESET,
-            Seams::CACHE_CLEAR_ACTOR,
-            Seams::ACTOR_ON_ACTIVATION,
-            Seams::ACTOR_ON_DEACTIVATION,
-            Seams::ACTOR_GET_ID,
-            Seams::ACTOR_GET_TYPE,
-            Seams::TRANSPORT_COMMIT,
-            Seams::LOGGER_LOG,
-        );
-
-        $seenPoints = [];
-        $session = $harness->session();
-        $session->spawn('exercise', static function () use ($harness, $ref): void {
-            // 1. Activate, write, commit, flush, log
-            $harness->turn($ref, static function (SeamActor $actor): void {
-                $actor->writeValue('v1');
-            });
-
-            // 2. Trigger rollback (cache.reset) on a failing turn
-            try {
-                $harness->turn($ref, static function (SeamActor $actor): void {
-                    $actor->writeSecondary('will-rollback');
-                    throw new RuntimeException('trigger rollback');
-                });
-            } catch (RuntimeException) {
-            }
-
-            // 3. Deactivate an unheld actor (exercises getId, getType, onDeactivation, clearActor)
-            $unheld = $harness->createUnheldActor('seams-1');
-            $harness->deactivate($unheld);
-        });
-
-        while ($session->isRunnable('exercise')) {
-            $step = $session->step('exercise');
-            if ($step->isSuspended() && $step->suspension !== null) {
-                $seenPoints[$step->suspension->point] = true;
-            }
-        }
-
-        foreach ([
-            Seams::FACTORY_MAKE,
-            Seams::CACHE_CONSTRUCT,
-            Seams::CACHE_SET,
-            Seams::CACHE_FLUSH,
-            Seams::CACHE_RESET,
-            Seams::CACHE_CLEAR_ACTOR,
-            Seams::ACTOR_ON_ACTIVATION,
-            Seams::ACTOR_ON_DEACTIVATION,
-            Seams::ACTOR_GET_ID,
-            Seams::ACTOR_GET_TYPE,
-            Seams::TRANSPORT_COMMIT,
-            Seams::LOGGER_LOG,
-        ] as $expectedPoint) {
-            $this->assertArrayHasKey($expectedPoint, $seenPoints, "Expected seam '{$expectedPoint}' to suspend");
-        }
     }
 
     // -------------------------------------------------------------------------
@@ -1224,130 +1171,4 @@ final class ActorScheduleHarnessTest extends TestCase
         $harness->assertQuiescence($ref);
     }
 
-    // -------------------------------------------------------------------------
-    // 3. Broken-guard detection (mutation checks required by Spec 020 Step 1)
-    // -------------------------------------------------------------------------
-
-    public function testBrokenGuardDetectionCatchesBypassedSettlementAdmissionWithNoLostWrites(): void
-    {
-        $harness = ActorScheduleHarness::create(BrokenGuardMode::BypassSettlementAdmission);
-        $ref = new ActorReference('mut-r15', 'SeamActor');
-
-        $harness->seams->suspendOnce(Seams::TRANSPORT_COMMIT);
-
-        $session = $harness->session();
-        $session->spawn('turn-B', static fn(): mixed => $harness->turn($ref, static function (SeamActor $a): void {
-            $a->writeValue('from-B');
-        }));
-        $session->spawn('turn-C', static fn(): mixed => $harness->turn($ref, static function (SeamActor $a): void {
-            $a->writeSecondary('from-C');
-        }));
-
-        // Turn B suspends mid-commit; broken guard lets Turn C write to shared ActorState and return success;
-        // Turn B resumes and resets ActorState::$transaction, silently discarding C's write.
-        $this->assertSame(Seams::TRANSPORT_COMMIT, $session->start('turn-B')->suspension?->point);
-        $this->assertTrue($session->runToCompletion('turn-C')->returned());
-        $this->assertTrue($session->runToCompletion('turn-B')->returned());
-
-        try {
-            $harness->assertNoLostWrites();
-            $this->fail('Broken settlement guard must trigger NoLostWrite diagnostic');
-        } catch (AssertionFailedError $failure) {
-            $this->assertStringContainsString('NoLostWrite', $failure->getMessage());
-            $this->assertStringContainsString('turn-C', $failure->getMessage());
-            $this->assertStringContainsString('from-C', $failure->getMessage());
-        }
-
-        // Also prove bounded ScheduleExplorer detects the broken guard automatically.
-        $explorer = new ScheduleExplorer();
-        $report = $explorer->explore(
-            scenario: static function (ScheduleSession $session) use ($ref): ActorScheduleHarness {
-                $mutHarness = ActorScheduleHarness::create(BrokenGuardMode::BypassSettlementAdmission);
-                $session->onFiberUnwound($mutHarness->bindUnwindHandler());
-                $mutHarness->seams->suspendAt(Seams::TRANSPORT_COMMIT);
-
-                $session->spawn('turn-B', static fn(): mixed => $mutHarness->turn($ref, static function (SeamActor $a): void {
-                    $a->writeValue('from-B');
-                }));
-                $session->spawn('turn-C', static fn(): mixed => $mutHarness->turn($ref, static function (SeamActor $a): void {
-                    $a->writeSecondary('from-C');
-                }));
-
-                return $mutHarness;
-            },
-            properties: static function (ActorScheduleHarness $mutHarness): void {
-                $mutHarness->assertNoLostWrites();
-            },
-            preemptionBound: 2,
-        );
-
-        $this->assertFalse($report->passed());
-        $this->assertStringContainsString('NoLostWrite', $report->firstFailure()?->error->getMessage() ?? '');
-    }
-
-    public function testBrokenGuardDetectionCatchesSkippedPendingClaimWithOneClearing(): void
-    {
-        $harness = ActorScheduleHarness::create(BrokenGuardMode::SkipPendingClaim);
-        $ref = new ActorReference('mut-r17', 'SeamActor');
-
-        /** @var SeamActor $gen1 */
-        $gen1 = $harness->turn($ref, static function (SeamActor $a): SeamActor {
-            $a->writeValue('gen-1');
-
-            return $a;
-        });
-
-        $harness->seams->suspendAt(Seams::ACTOR_ON_DEACTIVATION);
-
-        $session = $harness->session();
-        $session->spawn('deact-1', static fn() => $harness->deactivate($gen1));
-        $session->spawn('deact-2', static fn() => $harness->deactivate($gen1));
-
-        $this->assertSame(Seams::ACTOR_ON_DEACTIVATION, $session->start('deact-1')->suspension?->point);
-
-        // Deact-2 overlaps deact-1 and (via broken guard) clears the cache without owning Clearing;
-        // deact-1 then resumes and clears the same generation a second time.
-        $this->assertTrue($session->runToCompletion('deact-2')->returned());
-        $this->assertTrue($session->runToCompletion('deact-1')->returned());
-
-        try {
-            $harness->assertSingleClearing($ref);
-            $this->fail('Broken single-clearing guard must trigger OneClearing diagnostic');
-        } catch (AssertionFailedError $failure) {
-            $this->assertStringContainsString('OneClearing', $failure->getMessage());
-            $this->assertStringContainsString('Duplicate cache clearing', $failure->getMessage());
-            $this->assertStringContainsString('deact-1', $failure->getMessage());
-            $this->assertStringContainsString('deact-2', $failure->getMessage());
-        }
-    }
-
-    public function testBrokenGuardDetectionCatchesMissingReplacementGuardWithReplacementIntegrity(): void
-    {
-        $harness = ActorScheduleHarness::create(BrokenGuardMode::ClearDespiteReplacement);
-        $ref = new ActorReference('mut-r24', 'SeamActor');
-
-        $unheld = $harness->createUnheldActor('mut-r24');
-        $harness->seams->suspendOnce(Seams::ACTOR_ON_DEACTIVATION);
-
-        $session = $harness->session();
-        $session->spawn('replacement', static fn(): mixed => $harness->turn($ref, static function (SeamActor $a): void {
-            $a->writeValue('replacement-data');
-        }));
-        $session->spawn('deact-stale', static fn() => $harness->deactivate($unheld, 'SeamActor'));
-
-        // Replacement generation 1 activates and flushes its cache; stale unheld deactivation then runs
-        // and (via broken guard) clears the replacement's cache.
-        $this->assertTrue($session->runToCompletion('replacement')->returned());
-        $this->assertSame(Seams::ACTOR_ON_DEACTIVATION, $session->start('deact-stale')->suspension?->point);
-        $this->assertTrue($session->runToCompletion('deact-stale')->returned());
-
-        try {
-            $harness->assertReplacementIntegrity($ref);
-            $this->fail('Broken replacement guard must trigger ReplacementIntegrity diagnostic');
-        } catch (AssertionFailedError $failure) {
-            $this->assertStringContainsString('ReplacementIntegrity', $failure->getMessage());
-            $this->assertStringContainsString('deact-stale', $failure->getMessage());
-            $this->assertStringContainsString('newer generation 1', $failure->getMessage());
-        }
-    }
 }

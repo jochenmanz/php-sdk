@@ -23,21 +23,14 @@ class HydratorTest extends TestCase
 
     public function testResolveFromParameterWithBuiltinType(): void
     {
-        $param = $this->createMock(\ReflectionParameter::class);
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('isBuiltin')->willReturn(true);
-        $param->method('getType')->willReturn($type);
+        $param = new \ReflectionParameter([HydrationTypes::class, '__construct'], 'raw');
 
         $this->assertSame('raw', Hydrator::resolveFromParameter($param, 'raw'));
     }
 
     public function testResolveFromParameterWithClassType(): void
     {
-        $param = $this->createMock(\ReflectionParameter::class);
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('isBuiltin')->willReturn(false);
-        $type->method('getName')->willReturn(HydratableClass::class);
-        $param->method('getType')->willReturn($type);
+        $param = new \ReflectionParameter([HydrationTypes::class, '__construct'], 'object');
 
         $result = Hydrator::resolveFromParameter($param, ['name' => 'from-param']);
         $this->assertInstanceOf(HydratableClass::class, $result);
@@ -46,11 +39,7 @@ class HydratorTest extends TestCase
 
     public function testResolveFromParameterWithNonArrayData(): void
     {
-        $param = $this->createMock(\ReflectionParameter::class);
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('isBuiltin')->willReturn(false);
-        $type->method('getName')->willReturn(HydratableClass::class);
-        $param->method('getType')->willReturn($type);
+        $param = new \ReflectionParameter([HydrationTypes::class, '__construct'], 'object');
 
         $this->expectException(\InvalidArgumentException::class);
         Hydrator::resolveFromParameter($param, 'string-data');
@@ -58,21 +47,14 @@ class HydratorTest extends TestCase
 
     public function testResolveFromPropertyWithBuiltinType(): void
     {
-        $prop = $this->createMock(\ReflectionProperty::class);
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('isBuiltin')->willReturn(true);
-        $prop->method('getType')->willReturn($type);
+        $prop = new \ReflectionProperty(HydrationTypes::class, 'raw');
 
         $this->assertSame('raw', Hydrator::resolveFromProperty($prop, 'raw'));
     }
 
     public function testResolveFromPropertyWithClassType(): void
     {
-        $prop = $this->createMock(\ReflectionProperty::class);
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('isBuiltin')->willReturn(false);
-        $type->method('getName')->willReturn(HydratableClass::class);
-        $prop->method('getType')->willReturn($type);
+        $prop = new \ReflectionProperty(HydrationTypes::class, 'object');
 
         $result = Hydrator::resolveFromProperty($prop, ['name' => 'from-prop']);
         $this->assertInstanceOf(HydratableClass::class, $result);
@@ -81,11 +63,7 @@ class HydratorTest extends TestCase
 
     public function testResolveFromPropertyWithNonArrayData(): void
     {
-        $prop = $this->createMock(\ReflectionProperty::class);
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('isBuiltin')->willReturn(false);
-        $type->method('getName')->willReturn(HydratableClass::class);
-        $prop->method('getType')->willReturn($type);
+        $prop = new \ReflectionProperty(HydrationTypes::class, 'object');
 
         $this->expectException(\InvalidArgumentException::class);
         Hydrator::resolveFromProperty($prop, 'string-data');
@@ -247,6 +225,11 @@ class HydratableClass
         $obj->name = $data['name'] ?? '';
         return $obj;
     }
+}
+
+class HydrationTypes
+{
+    public function __construct(public string $raw, public HydratableClass $object) {}
 }
 
 class ConstructorHydratableClass

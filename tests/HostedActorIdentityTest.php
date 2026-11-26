@@ -332,6 +332,28 @@ final class HostedReusingFactory implements ObjectFactory
     }
 }
 
+/** Gives the first and third actor activations the same instance, with a distinct second instance. */
+final class HostedCollisionFactory implements ObjectFactory
+{
+    private ?object $original = null;
+    private int $activations = 0;
+
+    public function __construct(private readonly ObjectFactory $inner) {}
+
+    #[\Override]
+    public function make(string $class, array $parameters = []): object
+    {
+        if (!is_subclass_of($class, Actor::class)) {
+            return $this->inner->make($class, $parameters);
+        }
+        $this->activations++;
+        if ($this->activations === 1) {
+            return $this->original = $this->inner->make($class, $parameters);
+        }
+        return $this->activations === 2 ? $this->inner->make($class, $parameters) : $this->original;
+    }
+}
+
 /**
  * Uses `ActorTrait` but declares its own `init()`, keeping the trait's method under another name. Its setup is its own
  * or its factory's business: the hosted runtime calls neither method.
@@ -906,42 +928,38 @@ final class HostedActorIdentityTest extends DaprTests
 
         // 2. Live AliasA key (UnheldLiveCollision): activate a distinct live instance on AliasA, then run unheld
         // deactivation of $actor against AliasA while the factory attempts to bind $actor to AliasB -> 404 NotFound
-        $liveHost = $this->runtime($this->getHttpClientStack([new Response(204)]));
-        $stranger = $liveHost->resolveActor($refA, static fn(Actor $a): Actor => $a);
-        $liveHost->deactivateActor($stranger);
-
-        // Activate $actor on AliasA, deactivate it, then put a fresh replacement on AliasA using a custom factory
+        // The factory gives the first activation back for AliasB, but a distinct replacement for the second AliasA.
         [$collisionRuntime] = $this->recordingHost(
             $this->getHttpClientStack([new Response(204), new Response(204)]),
             [
                 'AliasA' => HostedAliasActor::class,
                 'AliasB' => HostedAliasActor::class,
             ],
-            reuseInstances: true,
+            collisionInstances: true,
         );
         $unheldForCollision = $collisionRuntime->resolveActor($refA, static fn(Actor $a): Actor => $a);
         $collisionRuntime->deactivateActor($unheldForCollision);
 
-        // Temporarily occupy AliasA with a separate instance while the reusing factory still returns $unheldForCollision for AliasB
-        $occupyingAct = new ReflectionProperty(ActorRuntime::class, 'ledger')->getValue($collisionRuntime);
-        $actTicket = $occupyingAct->admitTurn($refA);
-        $occupyingAct->bindInstance($actTicket, $stranger);
-        $turnStranger = $occupyingAct->succeedActivation($actTicket, $stranger, []);
+        $replacementTurn = new Fiber(static fn() => $collisionRuntime->resolveActor(
+            $refA,
+            static fn(Actor $replacement) => Fiber::suspend($replacement),
+        ));
+        $replacement = $replacementTurn->start();
+        self::assertNotSame($unheldForCollision, $replacement);
 
         $dupDuringCollision = null;
         $sameKeyBusyAfterVacate = null;
         HostedAliasActor::$whileDeactivating = function () use (
             $collisionRuntime,
-            $occupyingAct,
-            $turnStranger,
+            &$replacementTurn,
             $unheldForCollision,
             $refB,
             &$dupDuringCollision,
             &$sameKeyBusyAfterVacate,
         ): void {
             HostedAliasActor::$whileDeactivating = null;
-            // Vacate the original live AliasA slot while $unheldForCollision's collision hook is suspended:
-            $occupyingAct->unwindTurn($turnStranger);
+            // Destroying the suspended turn runs the runtime's unwind while the collision hook is active.
+            $replacementTurn = null;
 
             // A second unheld deactivation of $unheldForCollision on the now-vacant AliasA is refused with ActorBusy
             $sameKeyBusyAfterVacate = $this->refusal(
@@ -3325,6 +3343,7 @@ final class HostedActorIdentityTest extends DaprTests
         bool $reuseInstances = false,
         bool $cloneInstances = false,
         LoggerInterface $logger = new NullLogger(),
+        bool $collisionInstances = false,
     ): array {
         $config = new ActorConfig($actors, cacheClass: FileCache::class);
         $actorHandler = $this->getNewActorHandler($stack->client);
@@ -3334,6 +3353,9 @@ final class HostedActorIdentityTest extends DaprTests
         ]);
         if ($reuseInstances || $cloneInstances) {
             $factory = new HostedReusingFactory($factory, $cloneInstances);
+        }
+        if ($collisionInstances) {
+            $factory = new HostedCollisionFactory($factory);
         }
         $runtime = new HostedRecordingRuntime(
             $config,

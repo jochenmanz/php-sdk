@@ -40,6 +40,10 @@ class IntervalHelperTest extends TestCase
         $converted = IntervalHelper::fromDaprInterval($actual);
         if ($expected && $converted->h === 72) {
             $this->assertSame(3, $expected->d);
+            $this->assertSame(0, $converted->d);
+            $this->assertSame(72, $converted->h);
+            $this->assertSame(10, $converted->i);
+            $this->assertSame(0, $converted->s);
         } else {
             $this->assertEquals($expected, $converted);
         }

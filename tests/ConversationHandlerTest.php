@@ -11,10 +11,14 @@ use PHPUnit\Framework\TestCase;
 
 class ConversationHandlerTest extends TestCase
 {
+    private array $history = [];
+
     private function createHandler(array $responses): ConversationHandler
     {
         $mock = new MockHandler($responses);
-        $client = new Client(['handler' => HandlerStack::create($mock)]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(\GuzzleHttp\Middleware::history($this->history));
+        $client = new Client(['handler' => $stack]);
 
         return new ConversationHandler(new \Dapr\Client\Transport\GuzzleTransport($client));
     }
@@ -54,9 +58,28 @@ class ConversationHandlerTest extends TestCase
             inputs: [['messages' => [['ofUser' => ['content' => [['text' => 'Hello']]]]]]],
             contextId: 'chat-123',
             temperature: 0.7,
+            parameters: ['maxTokens' => 40],
+            metadata: ['tenant' => 'acme'],
+            tools: [['type' => 'function']],
+            toolChoice: 'auto',
         );
 
         $this->assertSame('Reply', $result->text());
+        $request = $this->history[0]['request'];
+        self::assertSame('POST', $request->getMethod());
+        self::assertSame('/v1.0-alpha2/conversation/echo/converse', $request->getUri()->getPath());
+        $body = json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        ksort($body);
+        self::assertSame([
+            'contextId' => 'chat-123',
+            'inputs' => [['messages' => [['ofUser' => ['content' => [['text' => 'Hello']]]]]]],
+            'metadata' => ['tenant' => 'acme'],
+            'parameters' => ['maxTokens' => 40],
+            'scrubPii' => false,
+            'temperature' => 0.7,
+            'toolChoice' => 'auto',
+            'tools' => [['type' => 'function']],
+        ], $body);
     }
 
     public function testMessagesAreSentAsOneInputAndToolCallsComeBackTyped(): void

@@ -15,6 +15,9 @@ class ScriptedSidecarClient extends Proto\TaskHubSidecarServiceClient
     /** @var list<array{string, mixed}> Each call's method name and the metadata it was sent with */
     public array $calls = [];
 
+    /** @var list<Proto\ActivityResponse> */
+    public array $activityResponses = [];
+
     /** @var list<mixed> Statuses for the next `Hello` calls; an exhausted list answers OK */
     public array $helloStatuses = [];
 
@@ -76,6 +79,7 @@ class ScriptedSidecarClient extends Proto\TaskHubSidecarServiceClient
     public function CompleteActivityTask(Proto\ActivityResponse $argument, $metadata = [], $options = [])
     {
         $this->calls[] = ['CompleteActivityTask', $metadata];
+        $this->activityResponses[] = $argument;
 
         return new ScriptedUnaryCall(self::next($this->completionStatuses));
     }

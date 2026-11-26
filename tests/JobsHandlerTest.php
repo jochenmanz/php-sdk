@@ -11,10 +11,14 @@ use PHPUnit\Framework\TestCase;
 
 class JobsHandlerTest extends TestCase
 {
+    private array $history = [];
+
     private function createHandler(array $responses): JobsHandler
     {
         $mock = new MockHandler($responses);
-        $client = new Client(['handler' => HandlerStack::create($mock)]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(\GuzzleHttp\Middleware::history($this->history));
+        $client = new Client(['handler' => $stack]);
 
         return new JobsHandler(new \Dapr\Client\Transport\GuzzleTransport($client));
     }
@@ -22,14 +26,22 @@ class JobsHandlerTest extends TestCase
     public function testScheduleJob(): void
     {
         $handler = $this->createHandler([new Response(204)]);
-        $handler->schedule('my-job', ['task' => 'backup'], schedule: '@every 1m', repeats: 5);
-        $this->assertTrue(true);
+        $handler->schedule('my/job', ['task' => 'backup'], schedule: '@every 1m', repeats: 5, ttl: '1h', overwrite: false);
+        $request = $this->history[0]['request'];
+        self::assertSame('POST', $request->getMethod());
+        self::assertSame('/v1.0/jobs/my%2Fjob', $request->getUri()->getPath());
+        $body = json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        ksort($body);
+        self::assertSame(['data' => ['task' => 'backup'], 'overwrite' => false, 'repeats' => 5, 'schedule' => '@every 1m', 'ttl' => '1h'], $body);
     }
 
     public function testGetJob(): void
     {
         $handler = $this->createHandler([new Response(200, [], '{"name":"my-job","schedule":"@every 1m","repeats":5,"data":{"task":"backup"}}')]);
         $result = $handler->get('my-job');
+
+        self::assertSame('GET', $this->history[0]['request']->getMethod());
+        self::assertSame('/v1.0/jobs/my-job', $this->history[0]['request']->getUri()->getPath());
 
         $this->assertSame('my-job', $result->name);
         $this->assertSame('@every 1m', $result->schedule);
@@ -41,7 +53,8 @@ class JobsHandlerTest extends TestCase
     {
         $handler = $this->createHandler([new Response(204)]);
         $handler->delete('my-job');
-        $this->assertTrue(true);
+        self::assertSame('DELETE', $this->history[0]['request']->getMethod());
+        self::assertSame('/v1.0/jobs/my-job', $this->history[0]['request']->getUri()->getPath());
     }
 
     public function testScheduleJobSendsATypedFailurePolicy(): void

@@ -24,11 +24,10 @@ use Psr\Log\LogLevel;
 
 abstract class DaprTests extends TestCase
 {
-    private Container $container;
+    private ?Container $container = null;
 
     public function setUp(): void
     {
-        $this->createBuilder();
     }
 
     protected function createBuilder(array $config = []): void
@@ -159,7 +158,7 @@ abstract class DaprTests extends TestCase
      */
     protected function resolve(string $id): mixed
     {
-        return $this->container->get($id);
+        return $this->container()->get($id);
     }
 
     /**
@@ -169,11 +168,19 @@ abstract class DaprTests extends TestCase
      */
     protected function make(string $id, array $parameters = []): mixed
     {
-        return $this->container->make($id, $parameters);
+        return $this->container()->make($id, $parameters);
     }
 
     protected function setOverride(string $id, mixed $definition): void
     {
-        $this->container->set($id, $definition);
+        $this->container()->set($id, $definition);
+    }
+
+    private function container(): Container
+    {
+        if ($this->container === null) {
+            $this->createBuilder();
+        }
+        return $this->container;
     }
 }

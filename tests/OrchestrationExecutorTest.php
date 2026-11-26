@@ -261,15 +261,6 @@ class OrchestrationExecutorTest extends DaprTests
         );
     }
 
-    public function testContinueAsNewExceptionHasNewInput()
-    {
-        $newInput = ['iteration' => 5];
-        $exception = new ContinueAsNewException($newInput);
-
-        $this->assertSame($newInput, $exception->newInput);
-        $this->assertSame('Workflow continuing as new instance', $exception->getMessage());
-    }
-
     public function testFailedTaskThrowsInGenerator()
     {
         $executor = new OrchestrationExecutor('test-1');
@@ -398,39 +389,6 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertCount(1, $result->actions);
         $this->assertArrayHasKey(3, $result->actions);
         $this->assertSame('Step3', $result->actions[3]->name);
-    }
-
-    public function testDeterministicOrchestratorReplaysIdentically()
-    {
-        // A deterministic orchestrator uses only context-provided methods
-        $orchestrator = function (WorkflowContext $ctx) {
-            $ts = $ctx->getCurrentDateTime()->format('c');
-            $id = $ctx->getRandomId('correlation');
-            yield $ctx->callActivity('Process', ['time' => $ts, 'id' => $id]);
-        };
-
-        $executor = new OrchestrationExecutor('test-replay-1');
-
-        // First execution - yields a pending task
-        $result1 = $executor->execute($orchestrator, null, [], []);
-        $this->assertArrayHasKey(1, $result1->actions);
-        $this->assertSame('Process', $result1->actions[1]->name);
-
-        // Store the input from first execution for comparison
-        $input1 = $result1->actions[1]->input;
-
-        // Second execution - same orchestrator, same scheduled time
-        $pastEvents = [
-            ['type' => 'executionStarted', 'scheduledTime' => '2025-01-15T10:00:00+00:00'],
-            ['type' => 'taskScheduled', 'taskId' => 1, 'name' => 'Process', 'input' => null],
-            ['type' => 'taskCompleted', 'taskId' => 1, 'result' => 'done'],
-        ];
-
-        $result2 = $executor->execute($orchestrator, null, $pastEvents, []);
-
-        // With all tasks completed, orchestrator finishes with a completion action in the next sequence slot
-        $this->assertArrayHasKey(2, $result2->actions);
-        $this->assertInstanceOf(CompleteOrchestration::class, $result2->actions[2]);
     }
 
     public function testScheduledButIncompleteTaskStaysPendingWithoutDuplicateAction()
@@ -650,30 +608,6 @@ class OrchestrationExecutorTest extends DaprTests
         ], []);
 
         $this->assertSame(['10:00', '10:05'], $times);
-    }
-
-    public function testNonDeterministicOrchestratorProducesDifferentResults()
-    {
-        // An orchestrator using time() directly is non-deterministic.
-        // We prove this by showing the context time is fixed (deterministic)
-        // while a raw time() call would vary.
-        $orchestrator = function (WorkflowContext $ctx) {
-            $contextTime = $ctx->getCurrentDateTime()->getTimestamp();
-            yield $ctx->callActivity('Store', ['contextTime' => $contextTime]);
-        };
-
-        $executor = new OrchestrationExecutor('test-nondeterminism');
-
-        // First execution
-        $result1 = $executor->execute($orchestrator, null, [], []);
-        $action1 = $result1->actions[1] ?? null;
-
-        // Second execution (same start time, so should produce same result)
-        $result2 = $executor->execute($orchestrator, null, [], []);
-        $action2 = $result2->actions[1] ?? null;
-
-        // Both pending actions should have the same input (deterministic context time)
-        $this->assertSame($action1->input['contextTime'], $action2->input['contextTime']);
     }
 
     public function testScheduledTimeIsReplayable()

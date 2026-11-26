@@ -38,6 +38,10 @@ final class WorkflowWorkerSidecarCallsTest extends TestCase
         foreach ($sidecar->calls as [$method, $metadata]) {
             self::assertSame(['dapr-api-token' => [self::TOKEN]], $metadata, $method);
         }
+        self::assertCount(1, $sidecar->activityResponses);
+        self::assertSame(self::activityItem()->getCompletionToken(), $sidecar->activityResponses[0]->getCompletionToken());
+        self::assertSame('"receipt-1"', $sidecar->activityResponses[0]->getResult()->getValue());
+        self::assertNull($sidecar->activityResponses[0]->getFailureDetails());
     }
 
     public function testWorkerWithoutATokenSendsNoTokenMetadata(): void

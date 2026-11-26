@@ -9,9 +9,9 @@ class ScriptedWorkItemStream extends \Grpc\ServerStreamingCall
 {
     public bool $cancelled = false;
 
-    /** @param list<\Dapr\Workflow\Proto\WorkItem> $items */
+    /** @param mixed $items The stream response, including malformed values in protocol tests. */
     public function __construct(
-        private readonly array $items,
+        private readonly mixed $items,
         private readonly mixed $status,
     ) {}
 

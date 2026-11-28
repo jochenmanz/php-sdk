@@ -16,6 +16,11 @@ Review inherited methods when marking an interface. The rule applies to builder 
 `ActorConfig` registrations, and Laravel and Symfony actor configuration. Factories must return instances of the
 registered class. Subclass overrides run for methods exposed by the registered class.
 
+If a custom `ActorConfig` remaps a type to a different class while an activation is live, regular callbacks return
+`404 ERR_ACTOR_NOT_FOUND` for that activation. Keep the type registered and deactivate the old instance. The next
+call activates the newly registered class. Include both classes in the original `ActorConfig` map when they require
+SDK-managed constructor state. Withdrawing a type still causes callbacks to return 404.
+
 Proxy generation and framework cache warmers accept client interfaces as before. A client using an unmarked interface
 or calling by name still needs the hosting actor to expose the method.
 

@@ -112,11 +112,15 @@ final readonly class ActorCallbacks
      */
     public function deactivate(ServerRequestInterface $request, array $parameters): ResponseInterface
     {
-        return $this->turn($parameters, function (Actor $actor) use ($parameters): ResponseInterface {
-            $this->runtime->deactivateActor($actor, $parameters['actorType']);
+        return $this->turn(
+            $parameters,
+            function (Actor $actor) use ($parameters): ResponseInterface {
+                $this->runtime->deactivateActor($actor, $parameters['actorType']);
 
-            return $this->responses->empty();
-        });
+                return $this->responses->empty();
+            },
+            deactivating: true,
+        );
     }
 
     /**
@@ -141,10 +145,14 @@ final readonly class ActorCallbacks
      * @param array<string, string> $parameters
      * @param callable(Actor): ResponseInterface $loan
      */
-    private function turn(array $parameters, callable $loan, ?string $method = null): ResponseInterface
-    {
+    private function turn(
+        array $parameters,
+        callable $loan,
+        ?string $method = null,
+        bool $deactivating = false,
+    ): ResponseInterface {
         $type = $parameters['actorType'];
-        $run = new CallbackLoan(new ActorReference($parameters['actorId'], $type), $loan(...), $method);
+        $run = new CallbackLoan(new ActorReference($parameters['actorId'], $type), $loan(...), $method, $deactivating);
 
         try {
             // @mago-expect analysis:mixed-assignment — resolveActor returns whatever the loan returns; checked below

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\ActivationTicket;
+use Dapr\Actors\Internal\Active;
 use Dapr\Actors\Internal\CallbackLoan;
 use Dapr\Actors\Internal\ClearTicket;
 use Dapr\Actors\Internal\EvictTicket;
@@ -60,42 +61,59 @@ class ActorRuntime
      *
      * @param callable(Actor): mixed $loan
      *
-     * @throws NotFound When no valid actor is registered for the type, the configuration failed to look it up, or
-     *                  building or activating the actor failed. A `NotFound` that `$loan` throws passes through as its
-     *                  failure.
+     * @throws NotFound When lookup, registration, callback admission, or activation fails. A `NotFound`
+     *                  that `$loan` throws passes through as its failure.
      * @throws ActorBusy While the actor is being activated, rolling back a nested turn, committing, clearing, or
      *                   evicting, before anything runs. Retry the call once that ended. An `ActorBusy` that `$loan`
      *                   throws, from a call to another actor, passes through as its failure.
      */
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
+        $callback = $loan instanceof CallbackLoan ? $loan : null;
         try {
-            $this->inboundActivationKey($reference);
+            $key = $this->inboundActivationKey($reference);
             $class = $this->registeredClass($reference);
-            if (
-                $loan instanceof CallbackLoan
-                && $loan->method !== null
-                && $this->actorConfig->remoteMethod($class, $loan->method) === null
-            ) {
-                throw new NotFound("Actor '{$reference->getActorType()}' has no method '{$loan->method}'");
-            }
+            $this->checkAdmission($key, $class, $callback);
             $admitted = $this->ledger->admitTurn($reference);
             $turnTicket = $admitted instanceof ActivationTicket ? $this->activate($class, $admitted) : $admitted;
         } catch (ActorBusy $busy) {
-            if ($loan instanceof CallbackLoan) {
-                $loan->refuse($reference, $busy);
-            }
+            $callback?->refuse($reference, $busy);
 
             throw $busy;
         } catch (NotFound $notFound) {
-            if ($loan instanceof CallbackLoan) {
-                $loan->notFound($reference, $notFound);
-            }
+            $callback?->notFound($reference, $notFound);
 
             throw $notFound;
         }
 
         return $this->executeTurn($turnTicket, $loan);
+    }
+
+    /** @param class-string<Actor> $class */
+    private function checkAdmission(string $key, string $class, ?CallbackLoan $callback): void
+    {
+        if ($callback?->deactivating) {
+            return;
+        }
+
+        $slot = $this->ledger->slot($key);
+        if ($slot instanceof Active) {
+            $boundClass = $this->registeredClasses[$slot->actor];
+            if (
+                $boundClass !== $class
+                && new ReflectionClass($boundClass)->getName() !== new ReflectionClass($class)->getName()
+            ) {
+                throw new NotFound('Actor registration changed while the actor was active');
+            }
+        }
+
+        if (
+            $callback !== null
+            && $callback->method !== null
+            && $this->actorConfig->remoteMethod($class, $callback->method) === null
+        ) {
+            throw new NotFound("Actor '{$callback->reference->getActorType()}' has no method '{$callback->method}'");
+        }
     }
 
     /**

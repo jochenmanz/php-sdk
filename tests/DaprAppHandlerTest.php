@@ -312,6 +312,43 @@ class DaprAppHandlerTest extends DaprTests
         self::assertSame(404, $response->getStatusCode());
     }
 
+    public function testRemappedActorTypeRequiresDeactivationBeforeDispatchingToTheNewClass(): void
+    {
+        $config = new class ([
+            'CallbackActor' => CallbackActor::class,
+            'DecoratedCallbackActor' => DecoratedCallbackActor::class,
+        ], cacheClass: MemoryCache::class) extends ActorConfig {
+            public bool $remapped = false;
+
+            #[\Override]
+            public function getActorClass(string $daprType): ?string
+            {
+                $class = parent::getActorClass($daprType);
+
+                return $this->remapped && $class === CallbackActor::class ? DecoratedCallbackActor::class : $class;
+            }
+        };
+        $handler = $this->handler(fn(DaprAppBuilder $builder) => $builder->actorConfig($config));
+        $actor = '/actors/CallbackActor/a1';
+        $identity = $this->request('PUT', $actor . '/method/whoAmI');
+
+        $original = $handler->handle($identity);
+        self::assertSame(200, $original->getStatusCode());
+        self::assertSame('"a1"', (string) $original->getBody());
+
+        $config->remapped = true;
+        $duringRemap = $handler->handle($identity);
+        self::assertSame(404, $duringRemap->getStatusCode());
+        self::assertSame('ERR_ACTOR_NOT_FOUND', $this->json($duringRemap)['errorCode']);
+
+        self::assertSame(200, $handler->handle($this->request('DELETE', $actor))->getStatusCode());
+        self::assertSame([['deactivate', 'a1']], CallbackActor::$log);
+
+        $replacement = $handler->handle($identity);
+        self::assertSame(200, $replacement->getStatusCode());
+        self::assertSame('"decorated a1"', (string) $replacement->getBody());
+    }
+
     public function testTimerRunsTheCallbackMethodWithTheTimerData(): void
     {
         $body = '{"callback":"TICK","data":{"n":2},"dueTime":"0h0m1s0ms","period":"0h0m1s0ms"}';

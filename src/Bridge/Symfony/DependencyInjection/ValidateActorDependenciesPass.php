@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Symfony\DependencyInjection;
 
 use Dapr\Actors\ActorConfig;
-use Dapr\Actors\ObjectFactory;
+use Dapr\Actors\ActorRuntime;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Exceptions\ObjectCreationFailed;
 use ReflectionClass;
@@ -22,10 +22,15 @@ final class ValidateActorDependenciesPass implements CompilerPassInterface
     {
         if (
             !$container->hasDefinition(ActorConfig::class)
-            || !$container->hasDefinition(Psr11ObjectFactory::class)
-            || !$container->has(ObjectFactory::class)
-            || $container->findDefinition(ObjectFactory::class) !== $container->getDefinition(Psr11ObjectFactory::class)
+            || !$container->hasDefinition(ActorRuntime::class)
         ) {
+            return;
+        }
+
+        // Symfony has resolved the runtime's third constructor argument and followed service aliases.
+        // ActorStateManager has its own factory for states and caches, outside this actor constructor check.
+        $runtime = $container->getDefinition(ActorRuntime::class);
+        if (!$this->usesDefaultFactory($runtime->getArguments()[2] ?? null)) {
             return;
         }
 
@@ -39,6 +44,11 @@ final class ValidateActorDependenciesPass implements CompilerPassInterface
         foreach ($actors as $class) {
             $this->validateConstructor(new ReflectionClass($class), $config->getStateTypes($class), $services);
         }
+    }
+
+    private function usesDefaultFactory(mixed $factory): bool
+    {
+        return $factory instanceof Reference && (string) $factory === Psr11ObjectFactory::class;
     }
 
     /**

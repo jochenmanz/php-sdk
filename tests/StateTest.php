@@ -905,11 +905,46 @@ class StateTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
 
-        new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->deleteBulk('store', ['a' => 'e1', 'b' => 'e2']);
+        new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->deleteBulk(
+            'store',
+            ['0', new \Dapr\Client\DeleteTransactionRequest(
+                '1',
+                'e1',
+                ['partition' => 'item'],
+                Consistency::StrongFirstWrite,
+            )],
+            metadata: ['partition' => 'batch', 'shared' => 'yes'],
+        );
 
         self::assertCount(2, $stack->history);
         $this->assertRequestMethod('DELETE', $stack->history[0]['request']);
-        $this->assertRequestUri('/v1.0/state/store/a', $stack->history[0]['request']);
-        self::assertSame('e1', $stack->history[0]['request']->getHeaderLine('If-Match'));
+        $plain = $stack->history[0]['request'];
+        $conditional = $stack->history[1]['request'];
+        $this->assertRequestUri('/v1.0/state/store/0', $plain);
+        $this->assertRequestUri('/v1.0/state/store/1', $conditional);
+        self::assertFalse($plain->hasHeader('If-Match'));
+        self::assertSame('e1', $conditional->getHeaderLine('If-Match'));
+        parse_str($plain->getUri()->getQuery(), $plainQuery);
+        parse_str($conditional->getUri()->getQuery(), $conditionalQuery);
+        self::assertSame('batch', $plainQuery['metadata_partition']);
+        self::assertSame('item', $conditionalQuery['metadata_partition']);
+        self::assertSame('yes', $conditionalQuery['metadata_shared']);
+        self::assertSame('strong', $conditionalQuery['consistency']);
+        self::assertSame('first-write', $conditionalQuery['concurrency']);
+    }
+
+    public function testDeleteBulkRejectsInvalidInputBeforeAnyRequest(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        $handler = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+
+        foreach ([['key' => 'etag'], [2 => 'key'], ['key', 1]] as $keys) {
+            try {
+                $handler->deleteBulkAsync('store', $keys)->wait();
+                self::fail('Invalid bulk delete input was accepted.');
+            } catch (\InvalidArgumentException) {
+                self::assertSame([], $stack->history);
+            }
+        }
     }
 }

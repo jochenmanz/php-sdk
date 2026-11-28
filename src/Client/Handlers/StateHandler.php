@@ -411,10 +411,11 @@ class StateHandler
      * Deletes several keys, like the JS SDK's `state.deleteBulk()`. The deletes run in parallel; to make them atomic,
      * use {@see transaction()} with delete operations instead.
      *
-     * @param list<string>|array<string, string> $keys keys, or keys mapped to the ETag each delete must match
+     * @param list<string|DeleteTransactionRequest> $keys plain keys or explicit delete requests
      * @param array<array-key, mixed> $metadata
      *
      * @throws \Dapr\Exceptions\DaprException for the first delete the store rejects
+     * @throws \InvalidArgumentException when the input is not a list of keys and delete requests
      */
     public function deleteBulk(
         string $storeName,
@@ -426,10 +427,11 @@ class StateHandler
     }
 
     /**
-     * @param list<string>|array<string, string> $keys
+     * @param list<string|DeleteTransactionRequest> $keys per-item consistency and metadata override batch defaults
      * @param array<array-key, mixed> $metadata
      *
      * @return PromiseInterface<null>
+     * @throws \InvalidArgumentException when the input is not a list of keys and delete requests
      */
     public function deleteBulkAsync(
         string $storeName,
@@ -437,19 +439,33 @@ class StateHandler
         ?Consistency $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
+        self::validateBulkDeleteKeys($keys);
         $deletes = [];
-        foreach ($keys as $key => $etag) {
-            [$key, $etag] = array_is_list($keys) ? [$etag, ''] : [(string) $key, $etag];
+        foreach ($keys as $item) {
+            $delete = is_string($item) ? new DeleteTransactionRequest($item) : $item;
             $deletes[] = PromiseHandler::handle($this->deleteRequest(
                 $storeName,
-                $key,
-                $etag,
-                $consistency ?? Consistency::EventualLastWrite,
-                $metadata,
+                $delete->key,
+                $delete->etag,
+                $delete->consistency ?? $consistency ?? Consistency::EventualLastWrite,
+                array_replace($metadata, $delete->metadata),
             ));
         }
 
         return Utils::all($deletes)->then(static fn(): null => null);
+    }
+
+    /** @param array<array-key, mixed> $keys */
+    private static function validateBulkDeleteKeys(array $keys): void
+    {
+        if (!array_is_list($keys) || !array_all(
+            $keys,
+            static fn(mixed $item): bool => is_string($item) || $item instanceof DeleteTransactionRequest,
+        )) {
+            throw new \InvalidArgumentException(
+                'Bulk delete requires a list of string keys or DeleteTransactionRequest objects.',
+            );
+        }
     }
 
     /**

@@ -84,11 +84,17 @@ class ActorHandler
         });
     }
 
-    /** Builds an actor endpoint path; actor type, id and every trailing name are user data, so each is one encoded segment. */
+    /** Encodes each segment after rejecting empty and reserved dot segments. */
     private function actorPath(ActorReference $actor, string ...$segments): string
     {
-        return '/v1.0/actors/'
-        . implode('/', array_map(rawurlencode(...), [$actor->getActorType(), $actor->getActorId(), ...$segments]));
+        $parts = [$actor->getActorType(), $actor->getActorId(), ...$segments];
+        foreach ($parts as $part) {
+            if (in_array($part, ['', '.', '..'], true)) {
+                throw new \InvalidArgumentException("Actor path segment '{$part}' is not a valid identifier");
+            }
+        }
+
+        return '/v1.0/actors/' . implode('/', array_map(rawurlencode(...), $parts));
     }
 
     public function saveActorState(ActorReference $actor, Transaction $transaction): bool

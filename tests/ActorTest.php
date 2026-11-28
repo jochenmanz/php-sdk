@@ -40,6 +40,27 @@ interface IFullActor extends Actor
 
 class ActorTest extends DaprTests
 {
+    #[\PHPUnit\Framework\Attributes\TestWith(['', 'TestActor', 'read'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['actor', '.', 'read'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['actor', 'TestActor', '..'])]
+    public function testActorPathRejectsReservedSegmentsBeforeTransport(string $id, string $type, string $name): void
+    {
+        $transport = $this->createMock(\Dapr\Client\Transport\SidecarTransport::class);
+        $transport->expects(self::never())->method('request');
+
+        $this->expectException(\InvalidArgumentException::class);
+        new ActorHandler($transport)->invokeActorMethod('GET', new ActorReference($id, $type), $name);
+    }
+
+    public function testActorPathPreservesThreeDots(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '[]')]);
+        $client = new \GuzzleHttp\Client(['handler' => $stack->handlerStack, 'base_uri' => 'http://localhost:3500']);
+        $this->getNewActorHandler($client)->invokeActorMethod('GET', new ActorReference('...', '...'), '...');
+
+        $this->assertRequestUri('/v1.0/actors/.../.../method/...', $stack->history[0]['request']);
+    }
+
     /** @var list<string> */
     private array $ownedActorIds = [];
 

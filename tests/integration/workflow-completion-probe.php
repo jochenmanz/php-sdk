@@ -17,8 +17,7 @@ use Psr\Log\AbstractLogger;
 
 function recordProbeEvent(string $event): void
 {
-    fwrite(STDOUT, json_encode(['event' => $event, 'ms' => intdiv(hrtime(true), 1_000_000)], JSON_THROW_ON_ERROR)
-        . "\n");
+    fwrite(STDOUT, json_encode(['event' => $event, 'ns' => hrtime(true)], JSON_THROW_ON_ERROR) . "\n");
 }
 
 final class CompletionProbeWorker extends TaskHubGrpcWorker

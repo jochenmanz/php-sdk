@@ -6,6 +6,66 @@ use PHPUnit\Framework\TestCase;
 
 class HydratorTest extends TestCase
 {
+    public function testHydratesBackedEnumsInNestedDtosAndDirectly(): void
+    {
+        $result = Hydrator::hydrateFromArray(ConstructorHydratableClass::class, [
+            'name' => 'parent',
+            'child' => ['value' => 'nested', 'status' => 'RUNNING', 'rawStatus' => 'RUNNING'],
+        ]);
+
+        self::assertSame(\Dapr\Workflow\WorkflowStatus::RUNNING, $result->child->status);
+        self::assertSame('RUNNING', $result->child->rawStatus);
+        self::assertSame(\Dapr\Workflow\WorkflowStatus::RUNNING, Hydrator::hydrate(
+            \Dapr\Workflow\WorkflowStatus::class,
+            'RUNNING',
+        ));
+        self::assertNull(Hydrator::hydrate(\Dapr\Workflow\WorkflowStatus::class, null));
+    }
+
+    public function testRejectsUnknownEnumBackingValue(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        Hydrator::hydrate(\Dapr\Workflow\WorkflowStatus::class, 'unknown');
+    }
+
+    public function testRejectsEnumBackingValueOfWrongType(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        Hydrator::hydrate(NumericStringStatus::class, 1);
+    }
+
+    public function testHydratesConcreteDateSubclassFromStringAndLegacyArray(): void
+    {
+        $date = '2026-11-09T10:00:00.123456+05:30';
+        $result = Hydrator::hydrateFromArray(ConcreteDateFixture::class, ['date' => $date]);
+
+        self::assertEquals(new ConcreteHydrationDate($date), $result->date);
+        self::assertEquals(
+            new ConcreteHydrationDate($date),
+            Hydrator::hydrate(ConcreteHydrationDate::class, ['date' => $date]),
+        );
+        self::assertEquals(new DateTimeImmutable($date), Hydrator::hydrate(DateTimeInterface::class, $date));
+        self::assertEquals(new DateTime($date), Hydrator::hydrate(DateTime::class, $date));
+    }
+
+    public function testHydratesNativeDateJsonWithItsStoredTimezone(): void
+    {
+        $previousTimezone = date_default_timezone_get();
+        date_default_timezone_set('UTC');
+        try {
+            foreach (['2026-11-09 10:00:00.123456 Europe/Berlin', '+10000-11-09 10:00:00.123456 Europe/Berlin'] as $date) {
+                $original = new ConcreteHydrationDate($date);
+                $legacy = json_decode(json_encode($original, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+                $restored = Hydrator::hydrate(ConcreteHydrationDate::class, $legacy);
+
+                self::assertInstanceOf(ConcreteHydrationDate::class, $restored);
+                self::assertSame($original->format('U.u e'), $restored->format('U.u e'));
+            }
+        } finally {
+            date_default_timezone_set($previousTimezone);
+        }
+    }
+
     public function testHydrateFromArrayWithFromArray(): void
     {
         $result = Hydrator::hydrateFromArray(HydratableClass::class, ['name' => 'test']);
@@ -90,10 +150,7 @@ class HydratorTest extends TestCase
             new \DateTimeImmutable('2026-11-09T10:00:00+00:00'),
             Hydrator::resolveFromProperty($dateProperty, '2026-11-09T10:00:00+00:00'),
         );
-        self::assertEquals(
-            new \DateInterval('P2DT3H'),
-            Hydrator::resolveFromProperty($intervalProperty, 'P2DT3H'),
-        );
+        self::assertEquals(new \DateInterval('P2DT3H'), Hydrator::resolveFromProperty($intervalProperty, 'P2DT3H'));
     }
 
     public function testJsonHelperSerializesDateValuesInStableFormats(): void
@@ -103,10 +160,7 @@ class HydratorTest extends TestCase
             'interval' => new \DateInterval('P2DT3H'),
         ]);
 
-        self::assertSame(
-            '{"date":"2026-11-09T10:00:00.000000+00:00","interval":"P0Y0M2DT3H0M0S"}',
-            $json,
-        );
+        self::assertSame('{"date":"2026-11-09T10:00:00.000000+00:00","interval":"P0Y0M2DT3H0M0S"}', $json);
     }
 
     public function testConstructorDtoAlsoHydratesRemainingProperties(): void
@@ -229,7 +283,10 @@ class HydratableClass
 
 class HydrationTypes
 {
-    public function __construct(public string $raw, public HydratableClass $object) {}
+    public function __construct(
+        public string $raw,
+        public HydratableClass $object,
+    ) {}
 }
 
 class ConstructorHydratableClass
@@ -242,7 +299,23 @@ class ConstructorHydratableClass
 
 class NestedHydratableClass
 {
-    public function __construct(public readonly string $value) {}
+    public function __construct(
+        public readonly string $value,
+        public readonly ?\Dapr\Workflow\WorkflowStatus $status = null,
+        public readonly \Dapr\Workflow\WorkflowStatus|string|null $rawStatus = null,
+    ) {}
+}
+
+enum NumericStringStatus: string
+{
+    case Ready = '1';
+}
+
+class ConcreteHydrationDate extends DateTimeImmutable {}
+
+class ConcreteDateFixture
+{
+    public ConcreteHydrationDate $date;
 }
 
 class DateHydrationFixture
@@ -256,5 +329,7 @@ class MixedConstructorDto
     public string $description = 'default';
     public NestedHydratableClass $child;
 
-    public function __construct(public readonly string $name) {}
+    public function __construct(
+        public readonly string $name,
+    ) {}
 }

@@ -12,19 +12,19 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Plays the sidecar's streams from a script: each entry is how many milliseconds a stream stayed up before it dropped
- * with an error, the error a stream fails with at once, or null for a stream that ends because the worker was asked to
- * stop.
+ * with an error, the error a stream fails with at once, 'clean' for a normal stream end, or null to stop the worker.
  */
 final class ScriptedWorker extends TaskHubGrpcWorker
 {
     public int $connects = 0;
     public int $hellos = 0;
     public int $streams = 0;
-    public int $delays = 0;
+    /** @var list<int> */
+    public array $retryCounts = [];
     public bool $stopWhileConnecting = false;
     public ?\Closure $duringStream = null;
 
-    /** @var list<int|Throwable|null> */
+    /** @var list<int|Throwable|'clean'|null> */
     public array $script = [];
 
     private int $clockMs = 0;
@@ -50,7 +50,7 @@ final class ScriptedWorker extends TaskHubGrpcWorker
     #[\Override]
     protected function retryDelayMs(int $retryCount): int
     {
-        ++$this->delays;
+        $this->retryCounts[] = $retryCount;
 
         return 0;
     }
@@ -77,6 +77,9 @@ final class ScriptedWorker extends TaskHubGrpcWorker
         }
         if ($upMs instanceof Throwable) {
             throw $upMs;
+        }
+        if ($upMs === 'clean') {
+            return;
         }
 
         $this->clockMs += $upMs;
@@ -161,7 +164,7 @@ class WorkerLifecycleTest extends TestCase
         }
 
         self::assertSame(1, $worker->streams);
-        self::assertSame(0, $worker->delays);
+        self::assertSame([], $worker->retryCounts);
     }
 
     public function testCredentialRejectionAfterTransientFailuresStillEndsTheRunAtOnce(): void
@@ -174,7 +177,7 @@ class WorkerLifecycleTest extends TestCase
             $worker->start(new Registry());
         } finally {
             self::assertSame(2, $worker->streams);
-            self::assertSame(1, $worker->delays);
+            self::assertSame([1], $worker->retryCounts);
         }
     }
 
@@ -197,7 +200,7 @@ class WorkerLifecycleTest extends TestCase
 
         self::assertSame(2, $worker->hellos);
         self::assertSame(2, $worker->streams);
-        self::assertSame(1, $worker->delays);
+        self::assertSame([1], $worker->retryCounts);
     }
 
     public function testStreamFailureDuringStopDoesNotBackOff(): void
@@ -208,18 +211,19 @@ class WorkerLifecycleTest extends TestCase
 
         $worker->start(new Registry());
 
-        self::assertSame(0, $worker->delays);
+        self::assertSame([], $worker->retryCounts);
         self::assertSame(1, $worker->streams);
     }
 
     public function testCleanStreamEndResetsTheStreak(): void
     {
         $worker = new ScriptedWorker();
-        $worker->script = [...array_fill(0, 4, self::QUICK), null];
+        $worker->script = [...array_fill(0, 4, self::QUICK), 'clean', self::QUICK, null];
 
         $worker->start(new Registry());
 
-        self::assertSame(5, $worker->streams);
+        self::assertSame(7, $worker->streams);
+        self::assertSame([1, 2, 3, 4, 1], $worker->retryCounts);
     }
 
     public function testStopBeforeStartCancelsTheNextStartWithoutConnectingOrFreezingTheRegistry(): void

@@ -8,7 +8,10 @@ use Dapr\Actors\AbstractActor;
 
 class DemoActor extends AbstractActor implements DemoActorApi
 {
-    public DemoActorState $state;
+    public function __construct(string $id, private readonly DemoActorState $state)
+    {
+        parent::__construct($id);
+    }
 
     public function getType(): string
     {

@@ -6,8 +6,6 @@ use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigura
 
 return static function (ContainerConfigurator $configurator): void {
     $configurator->extension('dapr', [
-        'http_port' => '%env(DAPR_HTTP_PORT)%',
-        'log_level' => 'debug',
         'actors' => [
             // The Dapr type defaults to the short class name, which is what DemoActor::getType() returns
             ['class' => App\Actor\DemoActor::class],

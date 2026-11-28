@@ -172,14 +172,14 @@ class DaprDemoController extends AbstractController
     public function getSecret(string $storeName, string $key): JsonResponse
     {
         $secret = $this->dapr->secret->get($storeName, $key);
-        return new JsonResponse(['secret' => $secret]);
+        return new JsonResponse(['found' => $secret !== null && $secret !== []]);
     }
 
     #[Route('/secrets/{storeName}', methods: ['GET'])]
     public function getBulkSecret(string $storeName): JsonResponse
     {
         $secrets = $this->dapr->secret->getBulk($storeName);
-        return new JsonResponse($secrets);
+        return new JsonResponse(['count' => count($secrets)]);
     }
 
     #[Route('/binding/{bindingName}', methods: ['GET'])]

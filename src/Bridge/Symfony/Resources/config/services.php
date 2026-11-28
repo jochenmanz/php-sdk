@@ -7,7 +7,7 @@ use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Cache\CacheInterface;
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\AppCallbacks;
@@ -89,7 +89,7 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$drainEnabled', null)
         ->arg('$reentrantConfig', null)
         ->arg('$remindersStoragePartitions', null)
-        ->arg('$cacheClass', FileCache::class);
+        ->arg('$cacheClass', MemoryCache::class);
 
     // DaprExtension gives the factory a service locator holding the dependencies of the configured actors
     $services->alias(ObjectFactory::class, Psr11ObjectFactory::class);
@@ -99,8 +99,8 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(ActorProxy::class);
 
     // Cache
-    $services->alias(CacheInterface::class, FileCache::class);
-    $services->set(FileCache::class);
+    $services->alias(CacheInterface::class, MemoryCache::class);
+    $services->set(MemoryCache::class);
 
     // Middleware
     $services->set(ApplicationJson::class);

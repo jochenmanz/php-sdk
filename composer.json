@@ -34,7 +34,7 @@
     "php": "^8.5",
     "ext-json": "*",
     "ext-mbstring": "*",
-    "guzzlehttp/guzzle": "^8.0",
+    "guzzlehttp/guzzle": "^8.0.1",
     "guzzlehttp/promises": "^3.0",
     "guzzlehttp/psr7": "^3.0",
     "psr/http-factory": "^1.1",
@@ -69,7 +69,7 @@
   "require-dev": {
     "carthage-software/mago": "^1.44",
     "google/protobuf": "^5.35",
-    "grpc/grpc": "^1.82",
+    "grpc/grpc": "^1.84.1",
     "jetbrains/phpstorm-attributes": "1.2",
     "laravel/framework": "^13.0",
     "monolog/monolog": "^3.9",

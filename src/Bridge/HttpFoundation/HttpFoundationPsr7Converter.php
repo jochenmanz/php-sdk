@@ -23,9 +23,11 @@ final readonly class HttpFoundationPsr7Converter
 {
     public function toPsrRequest(Request $request): ServerRequestInterface
     {
+        $uri = new Uri($request->getSchemeAndHttpHost() . $request->getRequestUri());
+
         return new ServerRequest(
             $request->getMethod(),
-            new Uri($request->getSchemeAndHttpHost() . $request->getRequestUri()),
+            $uri->withPath($request->getPathInfo()),
             self::headerLines($request->headers->all()),
             $request->getContent(),
             substr($request->getProtocolVersion() ?? 'HTTP/1.1', strlen('HTTP/')),

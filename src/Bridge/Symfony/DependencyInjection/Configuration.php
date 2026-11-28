@@ -158,7 +158,7 @@ class Configuration implements ConfigurationInterface
         $partitions->defaultNull();
         $partitions->min(1);
         $cacheClass = $children->scalarNode('cache_class');
-        $cacheClass->defaultValue('Dapr\Actors\Cache\FileCache');
+        $cacheClass->defaultValue('Dapr\Actors\Cache\MemoryCache');
         $cacheClass
             ->validate()
             ->ifTrue(static fn(mixed $class): bool => !is_string($class) || !class_exists($class))

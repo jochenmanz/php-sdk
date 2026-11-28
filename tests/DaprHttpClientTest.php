@@ -51,6 +51,42 @@ class DaprHttpClientTest extends TestCase
         self::assertFalse($history[0]['request']->hasHeader('dapr-api-token'));
     }
 
+    public function testAuthenticatedRequestsDisableRedirectsAndWireDebugging(): void
+    {
+        putenv('DAPR_API_TOKEN=test-token');
+        $mock = new MockHandler([new Response(204)]);
+        $client = DaprHttpClient::create([
+            'handler' => HandlerStack::create($mock),
+            'allow_redirects' => true,
+            'debug' => true,
+        ]);
+
+        self::assertFalse($client->getConfig('allow_redirects'));
+        self::assertFalse($client->getConfig('debug'));
+        $client->get('/v1.0/healthz', ['allow_redirects' => true, 'debug' => true]);
+        self::assertFalse($mock->getLastOptions()['allow_redirects']);
+        self::assertFalse($mock->getLastOptions()['debug']);
+    }
+
+    public function testUnauthenticatedClientCanOptIntoRedirects(): void
+    {
+        putenv('DAPR_API_TOKEN');
+        self::assertFalse(DaprHttpClient::create([])->getConfig('allow_redirects'));
+        self::assertNotFalse(DaprHttpClient::create(['allow_redirects' => true])->getConfig('allow_redirects'));
+    }
+
+    public function testHttpConfigurationIgnoresAMalformedGrpcEndpoint(): void
+    {
+        $endpoint = getenv('DAPR_GRPC_ENDPOINT');
+        putenv('DAPR_GRPC_ENDPOINT=https://');
+        try {
+            self::assertNotEmpty((string) DaprHttpClient::fromEnvironment()->getConfig('base_uri'));
+            self::assertSame('http://localhost:3500', (string) DaprHttpClient::sidecar()->getConfig('base_uri'));
+        } finally {
+            putenv($endpoint === false ? 'DAPR_GRPC_ENDPOINT' : 'DAPR_GRPC_ENDPOINT=' . $endpoint);
+        }
+    }
+
     public function testSidecarClientTargetsTheDaprHttpPortOnLocalhostWithJsonHeaders(): void
     {
         putenv('DAPR_API_TOKEN');
@@ -146,6 +182,19 @@ class DaprHttpClientTest extends TestCase
 
         $this->expectException(\GuzzleHttp\Exception\ServerException::class);
         $client->post('/v1.0/publish/p/t');
+    }
+
+    public function testANonSeekableRequestBodyIsNotRetried(): void
+    {
+        $client = DaprHttpClient::sidecar(retries: 1);
+        $mock = new MockHandler([new Response(503), new Response(204)]);
+        $client->getConfig('handler')->setHandler($mock);
+
+        $body = new \GuzzleHttp\Psr7\NoSeekStream(\GuzzleHttp\Psr7\Utils::streamFor('body'));
+        $response = $client->put('/v1.0/state/store/key', ['body' => $body, 'http_errors' => false]);
+
+        self::assertSame(503, $response->getStatusCode());
+        self::assertCount(1, $mock);
     }
 
     /** @return iterable<string, array{string, string}> */

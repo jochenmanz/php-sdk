@@ -120,9 +120,9 @@ class StateHandler
     ): PromiseInterface {
         $item = new StateItem($key, $value, $consistency, null, $metadata);
         $storeName = rawurlencode($storeName);
-        return PromiseHandler::handle($this->transport->request('POST', "/v1.0/state/{$storeName}", [
+        return $this->writeRequest('POST', "/v1.0/state/{$storeName}", [
             'body' => JsonHelper::encode([$item]),
-        ]));
+        ]);
     }
 
     /**
@@ -143,7 +143,7 @@ class StateHandler
     public function saveBulkAsync(string $storeName, array $stateItems): PromiseInterface
     {
         $storeName = rawurlencode($storeName);
-        return PromiseHandler::handle($this->transport->request('POST', "/v1.0/state/{$storeName}", [
+        return PromiseHandler::handle($this->writeRequest('POST', "/v1.0/state/{$storeName}", [
             'body' => JsonHelper::encode($stateItems),
         ]), static fn(ResponseInterface $response): null => null);
     }
@@ -184,7 +184,7 @@ class StateHandler
     ): PromiseInterface {
         $item = new StateItem($key, $value, $consistency ?? Consistency::EventualLastWrite, $etag, $metadata);
         $storeName = rawurlencode($storeName);
-        return PromiseHandler::handle($this->transport->request('POST', "/v1.0/state/{$storeName}", [
+        return PromiseHandler::handle($this->writeRequest('POST', "/v1.0/state/{$storeName}", [
             'body' => JsonHelper::encode([$item]),
         ]), static fn(ResponseInterface $response): bool => true, self::etagConflict(...));
     }
@@ -225,7 +225,7 @@ class StateHandler
         $body = [
             'operations' => array_map(
                 static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): array => $operation->toArray(),
-                $operations,
+                array_values($operations),
             ),
         ];
         // An empty PHP array would encode as a JSON list, but Dapr expects an object
@@ -233,9 +233,9 @@ class StateHandler
             $body['metadata'] = $metadata;
         }
         $storeName = rawurlencode($storeName);
-        return PromiseHandler::handle($this->transport->request('POST', "/v1.0/state/{$storeName}/transaction", [
+        return $this->writeRequest('POST', "/v1.0/state/{$storeName}/transaction", [
             'body' => JsonHelper::encode($body),
-        ]));
+        ]);
     }
 
     public function delete(string $storeName, string $key, ?Consistency $consistency = null, array $metadata = []): void
@@ -314,7 +314,21 @@ class StateHandler
         }
         $storeName = rawurlencode($storeName);
         $key = rawurlencode($key);
-        return $this->transport->request('DELETE', "/v1.0/state/{$storeName}/{$key}", $options);
+        return $this->writeRequest('DELETE', "/v1.0/state/{$storeName}/{$key}", $options);
+    }
+
+    /**
+     * @param array{body?: string, query?: array, headers?: array} $options
+     * @return PromiseInterface<ResponseInterface>
+     */
+    private function writeRequest(string $method, string $path, array $options): PromiseInterface
+    {
+        return PromiseHandler::handle(
+            $this->transport->request($method, $path, $options),
+            static fn(ResponseInterface $response): ResponseInterface => intdiv($response->getStatusCode(), 100) === 2
+                ? $response
+                : throw DaprException::fromResponse($response),
+        );
     }
 
     /**

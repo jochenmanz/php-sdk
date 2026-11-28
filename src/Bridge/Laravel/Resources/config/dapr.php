@@ -44,7 +44,7 @@ return [
         'drain_timeout' => null,
         'drain_enabled' => null,
         'reminders_storage_partitions' => null,
-        'cache_class' => Dapr\Actors\Cache\FileCache::class,
+        'cache_class' => Dapr\Actors\Cache\MemoryCache::class,
         // ['enabled' => true, 'max_stack_depth' => 8]; it replaces `reentrant_config`.
         'reentrancy' => ['enabled' => false, 'max_stack_depth' => null],
     ],

@@ -59,6 +59,19 @@ class HttpFoundationConverterTest extends TestCase
         self::assertSame($body, $back->getContent());
     }
 
+    public function testMountedRequestUsesTheFrameworkRelativePath(): void
+    {
+        $request = Request::create('/mounted' . self::TARGET, server: [
+            'SCRIPT_NAME' => '/mounted/index.php',
+            'SCRIPT_FILENAME' => '/var/www/mounted/index.php',
+        ]);
+        self::assertSame('/mounted', $request->getBaseUrl());
+
+        $psr = $this->converter->toPsrRequest($request);
+
+        self::assertSame(self::TARGET, $psr->getRequestTarget());
+    }
+
     public function testRequestWithoutBodyAddsNoFormContentType(): void
     {
         $back = $this->converter->toHttpFoundationRequest(new ServerRequest('POST', 'http://localhost/job/x'));

@@ -39,22 +39,39 @@ final readonly class DaprRouteRegistrar
     public function register(Router $router): void
     {
         foreach ($this->handler->routes() as $index => $callbackRoute) {
+            [$uri, $constraints] = self::routePattern($callbackRoute->path);
             $router
-                ->match($callbackRoute->methods, self::uri($callbackRoute->path), DaprCallbackController::class)
-                ->where(self::slashAcceptingPlaceholders($callbackRoute->path))
+                ->match($callbackRoute->methods, $uri, DaprCallbackController::class)
+                ->where($constraints)
                 ->middleware($this->middleware)
                 ->name("dapr.callback.{$index}");
         }
     }
 
-    private static function uri(string $path): string
+    /** @return array{string, array<string, string>} */
+    private static function routePattern(string $path): array
     {
-        return implode('/', array_map(
-            static fn(string $segment): string => preg_match('/^\{\w+\}$/', $segment) === 1
-                ? $segment
-                : rawurldecode($segment),
-            explode('/', $path),
-        ));
+        $segments = explode('/', $path);
+        $constraints = self::slashAcceptingPlaceholders($path);
+        foreach ($segments as $index => $segment) {
+            if (preg_match('/^\{\w+\}$/D', $segment) === 1) {
+                continue;
+            }
+            $decoded = rawurldecode($segment);
+            if (strpbrk($decoded, '{}/') === false && trim($decoded) === $decoded) {
+                $segments[$index] = $decoded;
+                continue;
+            }
+            // Put decoded literals that have route syntax into exact-match constraints.
+            $name = "daprLiteral{$index}";
+            while (str_contains($path, '{' . $name . '}')) {
+                $name .= '_';
+            }
+            $segments[$index] = '{' . $name . '}';
+            $constraints[$name] = preg_quote($decoded, '#');
+        }
+
+        return [implode('/', $segments), $constraints];
     }
 
     /**

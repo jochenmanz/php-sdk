@@ -51,7 +51,7 @@ class FileCache extends MemoryCache implements CacheInterface
             if (is_link($directory)) {
                 throw new \RuntimeException('Symlink in actor cache path');
             }
-            if (!is_dir($directory) && !mkdir($directory) && !is_dir($directory)) {
+            if (!is_dir($directory) && !mkdir($directory, 0o700) && !is_dir($directory)) {
                 throw new \RuntimeException('Unable to create actor cache directory');
             }
         }

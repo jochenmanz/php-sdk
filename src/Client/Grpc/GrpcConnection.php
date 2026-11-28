@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client\Grpc;
 
 use Dapr\Client\Grpc\Internal\CallMetadata;
+use Dapr\Client\Grpc\Internal\ChannelSettings;
 use Dapr\Client\Grpc\Internal\RpcResponse;
 use Dapr\Client\SidecarConfig;
 use Dapr\Exceptions\DaprException;
@@ -34,14 +35,8 @@ final class GrpcConnection implements RpcInvoker
         }
         $this->config = $config ?? SidecarConfig::fromEnvironment();
         $this->timeoutMicros = max(1, (int) ($timeout * 1_000_000));
-        $host = $this->config->grpcHost;
-        if (str_contains($host, ':') && !str_starts_with($host, '[')) {
-            $host = '[' . $host . ']';
-        }
-        $this->stub = new RuntimeStub($host . ':' . $this->config->grpcPort, [
-            'credentials' => $this->config->grpcTls
-                ? ChannelCredentials::createSsl()
-                : ChannelCredentials::createInsecure(),
+        $this->stub = new RuntimeStub(ChannelSettings::target($this->config->grpcHost, $this->config->grpcPort), [
+            'credentials' => ChannelSettings::credentials($this->config->grpcTls),
             'grpc.enable_retries' => 0,
         ]);
     }

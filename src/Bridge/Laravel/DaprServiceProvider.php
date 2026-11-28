@@ -9,7 +9,7 @@ use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Cache\CacheInterface;
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\AppCallbacks;
@@ -260,7 +260,7 @@ class DaprServiceProvider extends ServiceProvider
                     $app,
                     'dapr.actors_config.reminders_storage_partitions',
                 ),
-                cacheClass: self::stringConfig($app, 'dapr.actors_config.cache_class', FileCache::class),
+                cacheClass: self::stringConfig($app, 'dapr.actors_config.cache_class', MemoryCache::class),
             );
         });
         // The Laravel container autowires actors and states, so they can type-hint any bound service.
@@ -280,7 +280,7 @@ class DaprServiceProvider extends ServiceProvider
         );
 
         $this->app->bind(CacheInterface::class, static function (Container $app): CacheInterface {
-            $cacheClass = self::stringConfig($app, 'dapr.actors_config.cache_class', FileCache::class);
+            $cacheClass = self::stringConfig($app, 'dapr.actors_config.cache_class', MemoryCache::class);
 
             return self::actorCache($app->make($cacheClass));
         });

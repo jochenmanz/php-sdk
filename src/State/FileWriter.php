@@ -21,22 +21,25 @@ class FileWriter
         if (!is_dir(dirname($filename))) {
             mkdir(dirname($filename), recursive: true);
         }
-        $handle = fopen($filename, 'w');
-        if (!$handle) {
+        $directory = dirname($filename);
+        $temporary = tempnam($directory, '.dapr-');
+        if ($temporary === false) {
             throw new \RuntimeException('Unable to open ' . $filename . ' for writing!');
         }
-        $contentLength = strlen($contents);
-        $writeResult = fwrite($handle, $contents, $contentLength);
-        if ($writeResult !== $contentLength) {
-            throw new \RuntimeException('Failed to write all content to ' . $filename);
-        }
-        if (!fflush($handle)) {
-            throw new \RuntimeException('Failed to flush ' . $filename . ' to disk.');
-        }
-        $closeResult = fclose($handle);
-        unset($handle);
-        if (!$closeResult) {
-            throw new \RuntimeException('Failed to close ' . $filename);
+        try {
+            if (
+                dirname($temporary) !== realpath($directory)
+                || file_put_contents($temporary, $contents) !== strlen($contents)
+            ) {
+                throw new \RuntimeException('Failed to write all content to ' . $filename);
+            }
+            if (!rename($temporary, $filename)) {
+                throw new \RuntimeException('Failed to replace ' . $filename);
+            }
+        } finally {
+            if (is_file($temporary)) {
+                unlink($temporary);
+            }
         }
     }
 }

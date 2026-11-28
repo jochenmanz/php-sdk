@@ -22,7 +22,7 @@ reads these variables, `DAPR_API_TOKEN` and the gRPC ones for the workflow runti
 | --- | --- | --- |
 | Whole-call timeout | 60 s (the deprecated configuration stream is exempt) | `timeout: 10.0`, or `null` for none |
 | Connect timeout | 5 s | `connectTimeout: 2.0` |
-| Retries | none | `retries: 3`: retries GET, PUT, DELETE and HEAD calls that got no response or a `503`, with exponential backoff. Never a POST, service invocation, actor call, output binding, configuration registration or configuration unsubscribe: their HTTP methods do not establish whether their effects are safe to repeat |
+| Retries | none | `retries: 3`: retries GET, PUT, DELETE, HEAD and OPTIONS calls with seekable bodies that got no response or a `503`, with exponential backoff. Service invocation, actor calls, output bindings, configuration registration and configuration unsubscribe are excluded. |
 | Logging | none | `logger: $psr3Logger`: one debug line per call with method, path (no query values), status and duration. Transport failures include the exception class. |
 | API token | `DAPR_API_TOKEN` | |
 
@@ -37,6 +37,9 @@ $client = \Dapr\Client\DaprClient::create(httpClient: \Dapr\Client\DaprHttpClien
     'handler' => $stackWithYourGuzzleMiddleware,
 ]));
 ```
+
+`DaprHttpClient::create()` disables redirects by default. You can set `allow_redirects` for requests without a
+`dapr-api-token` header. Requests carrying a Dapr token always disable redirects and Guzzle wire debugging.
 
 Retries of calls the sidecar makes to other apps and components are configured in Dapr, with a
 [resiliency policy](https://docs.dapr.io/operations/resiliency/). The handlers reach the sidecar through a

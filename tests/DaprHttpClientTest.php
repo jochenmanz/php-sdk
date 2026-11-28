@@ -75,6 +75,19 @@ class DaprHttpClientTest extends TestCase
         self::assertNotFalse(DaprHttpClient::create(['allow_redirects' => true])->getConfig('allow_redirects'));
     }
 
+    public function testDefaultHandlerKeepsGuzzleConnectionOptionsAndGuardsTokenRequests(): void
+    {
+        putenv('DAPR_API_TOKEN=test-token');
+        $client = DaprHttpClient::create(['max_host_connections' => 2, 'max_total_connections' => 5]);
+        $mock = new MockHandler([new Response(204)]);
+        $client->getConfig('handler')->setHandler($mock);
+
+        $client->get('/v1.0/healthz', ['allow_redirects' => true, 'debug' => true]);
+
+        self::assertFalse($mock->getLastOptions()['allow_redirects']);
+        self::assertFalse($mock->getLastOptions()['debug']);
+    }
+
     public function testHttpConfigurationIgnoresAMalformedGrpcEndpoint(): void
     {
         $endpoint = getenv('DAPR_GRPC_ENDPOINT');

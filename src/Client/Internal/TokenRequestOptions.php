@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Internal;
 
+use GuzzleHttp\Client;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\RequestInterface;
@@ -14,8 +15,35 @@ final class TokenRequestOptions
     private const string HEADER = 'dapr-api-token';
     private const array PRIVATE_OPTIONS = ['allow_redirects' => false, 'debug' => false];
 
-    public static function configure(#[\SensitiveParameter] array $config, #[\SensitiveParameter] ?string $token): array
+    public static function client(#[\SensitiveParameter] array $config, #[\SensitiveParameter] ?string $token): Client
     {
+        $config = self::configure($config, $token);
+        $customHandler = ($config['handler'] ?? null) !== null;
+        if ($customHandler) {
+            $config['handler'] = self::guard($config['handler']);
+        }
+        // @mago-expect analysis:less-specific-nested-argument-type — Guzzle config is intentionally passed through from the public array parameter.
+        $client = new Client($config);
+        // Let Guzzle apply connection limits and transport sharing when it creates the default stack.
+        if (!$customHandler) {
+            self::guardDefaultStack($client->getConfig('handler'));
+        }
+
+        return $client;
+    }
+
+    private static function guardDefaultStack(mixed $handler): void
+    {
+        assert($handler instanceof HandlerStack, 'Guzzle creates a HandlerStack when no handler is configured.');
+        $handler->unshift(self::middleware(...), 'dapr_token_options');
+    }
+
+    private static function configure(
+        #[\SensitiveParameter]
+        array $config,
+        #[\SensitiveParameter]
+        ?string $token,
+    ): array {
         $config['allow_redirects'] ??= false;
         if ($token !== null) {
             if (($config['headers'] ?? null) !== null && !is_array($config['headers'])) {
@@ -30,8 +58,6 @@ final class TokenRequestOptions
         if (is_array($config['headers'] ?? null) && self::hasToken($config['headers'])) {
             $config = self::PRIVATE_OPTIONS + $config;
         }
-
-        $config['handler'] = self::guard($config['handler'] ?? HandlerStack::create());
 
         return $config;
     }

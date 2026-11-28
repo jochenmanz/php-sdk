@@ -82,12 +82,24 @@ class PubSubHandler
         $pubsubName = rawurlencode($pubsubName);
         $topicName = rawurlencode($topicName);
         /** @var array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries */
-        $entries = array_map(static fn(array $message): array => [
-            'entryId' => $message['entryId'] ?? bin2hex(random_bytes(16)),
-            'event' => $message['event'] ?? $message,
-            'contentType' => $message['contentType'] ?? 'application/json',
-            'metadata' => $message['metadata'] ?? (object) [],
-        ], $messages);
+        $entries = array_map(static function (array $message): array {
+            $envelope =
+                array_key_exists('event', $message)
+                && array_diff_key($message, [
+                    'event' => true,
+                    'entryId' => true,
+                    'contentType' => true,
+                    'metadata' => true,
+                ]) === [];
+            $options = $envelope ? $message : [];
+
+            return [
+                'entryId' => $options['entryId'] ?? bin2hex(random_bytes(16)),
+                'event' => $envelope ? $message['event'] : $message,
+                'contentType' => $options['contentType'] ?? 'application/json',
+                'metadata' => $options['metadata'] ?? (object) [],
+            ];
+        }, $messages);
         $options = [
             'body' => JsonHelper::encode($entries),
             'query' => MetadataQuery::from($metadata),

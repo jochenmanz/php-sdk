@@ -112,7 +112,12 @@ class PublishTest extends DaprTests
         $handler = $this->getNewPubSubHandler($container->client);
 
         $response = $handler->publishBulk('pubsub', 'topic', [
-            ['entryId' => 'a', 'event' => ['id' => 1], 'contentType' => 'application/json'],
+            [
+                'entryId' => 'a',
+                'event' => ['id' => 1],
+                'contentType' => 'application/cloudevents+json',
+                'metadata' => ['source' => 'test'],
+            ],
             ['entryId' => 'b', 'event' => ['id' => 2]],
         ]);
 
@@ -128,8 +133,8 @@ class PublishTest extends DaprTests
                 [
                     'entryId' => 'a',
                     'event' => ['id' => 1],
-                    'contentType' => 'application/json',
-                    'metadata' => (object) [],
+                    'contentType' => 'application/cloudevents+json',
+                    'metadata' => ['source' => 'test'],
                 ],
                 [
                     'entryId' => 'b',
@@ -149,9 +154,13 @@ class PublishTest extends DaprTests
         ]);
         $handler = $this->getNewPubSubHandler($container->client);
 
-        $handler->publishBulk('pubsub', 'topic', [['id' => 1], ['id' => 2]]);
+        $payload = ['event' => 'order.created', 'id' => 1, 'metadata' => ['warehouse' => 'west']];
+        $handler->publishBulk('pubsub', 'topic', [$payload, ['id' => 2]]);
 
         $entries = json_decode((string) $container->history[0]['request']->getBody(), true);
+        $this->assertSame($payload, $entries[0]['event']);
+        $this->assertSame([], $entries[0]['metadata']);
+        $this->assertSame(['id' => 2], $entries[1]['event']);
         $this->assertNotSame('', $entries[0]['entryId']);
         $this->assertNotSame($entries[0]['entryId'], $entries[1]['entryId']);
     }
@@ -168,12 +177,16 @@ class PublishTest extends DaprTests
             'topic',
             [
                 ['event' => ['id' => 1]],
+                ['event' => null],
             ],
             metadata: ['source' => 'test'],
         );
 
         $request = $container->history[0]['request'];
         $this->assertRequestQueryString('metadata.source=test', $request);
+        $entries = json_decode((string) $request->getBody(), true);
+        $this->assertSame(['id' => 1], $entries[0]['event']);
+        $this->assertNull($entries[1]['event']);
     }
 
     /** @return iterable<string, array{bool}> */

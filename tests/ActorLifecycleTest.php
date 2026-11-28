@@ -21,7 +21,15 @@ final class LifecycleState extends ActorState
     public ?string $value = null;
 }
 
-final class LifecycleActor extends AbstractActor
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface LifecycleActorApi
+{
+    public function put(string $value): void;
+
+    public function fail(): void;
+}
+
+final class LifecycleActor extends AbstractActor implements LifecycleActorApi
 {
     public static bool $writeOnDeactivation = false;
     public static bool $throwOnDeactivation = false;

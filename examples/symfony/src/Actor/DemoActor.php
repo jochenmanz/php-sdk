@@ -6,7 +6,7 @@ namespace App\Actor;
 
 use Dapr\Actors\AbstractActor;
 
-class DemoActor extends AbstractActor
+class DemoActor extends AbstractActor implements DemoActorApi
 {
     public DemoActorState $state;
 

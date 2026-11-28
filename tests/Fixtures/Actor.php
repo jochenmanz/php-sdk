@@ -9,6 +9,7 @@ use Dapr\Deserialization\Attributes\AsClass;
 use JetBrains\PhpStorm\Pure;
 use SimpleObject;
 
+#[\Dapr\Actors\Attributes\ActorInterface]
 interface ITestActor
 {
     #[ArrayOf('string')]

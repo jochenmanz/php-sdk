@@ -48,7 +48,30 @@ class CallbackActorState extends ActorState
     public int $count = 0;
 }
 
-class CallbackActor extends AbstractActor
+interface CallbackEcho
+{
+    public function echo(array $value): array;
+}
+
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface CallbackActorApi extends CallbackEcho
+{
+    public function reflect(bool|string $value): array;
+
+    public function whoAmI(): string;
+
+    public function bump(): int;
+
+    public function bumpAndFail(): never;
+
+    public function fail(): never;
+
+    public function relay(): mixed;
+
+    public function tick(mixed $data = null): void;
+}
+
+class CallbackActor extends AbstractActor implements CallbackActorApi
 {
     /** @var list<array{string, mixed}> */
     public static array $log = [];
@@ -121,9 +144,34 @@ class CallbackActor extends AbstractActor
         self::$log[] = ['deactivate', $this->id];
     }
 
+    public function localLabel(): string
+    {
+        return 'local';
+    }
+
     protected function hidden(): string
     {
         return 'secret';
+    }
+}
+
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface DecoratedCallbackApi
+{
+    public function decorationLabel(): string;
+}
+
+final class DecoratedCallbackActor extends CallbackActor implements DecoratedCallbackApi
+{
+    #[\Override]
+    public function whoAmI(): string
+    {
+        return 'decorated ' . parent::whoAmI();
+    }
+
+    public function decorationLabel(): string
+    {
+        return 'local decoration';
     }
 }
 
@@ -226,7 +274,7 @@ class DaprAppHandlerTest extends DaprTests
 
     public function testActorMethodAnswersExactly200WithTheJsonReturnValue(): void
     {
-        $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/a1/method/echo', '{"k":[1,2]}'));
+        $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/a1/method/ECHO', '{"k":[1,2]}'));
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
@@ -240,14 +288,91 @@ class DaprAppHandlerTest extends DaprTests
         self::assertSame('"a\/b%41"', (string) $response->getBody());
     }
 
+    public function testFactorySubclassOverridesTheRegisteredApiWithoutExtendingIt(): void
+    {
+        $handler = $this->handler(function (DaprAppBuilder $builder): void {
+            $builder->objectFactory(new class ([
+                ActorHandler::class => $this->getNewActorHandler($this->sidecar->client),
+                LoggerInterface::class => $this->logger,
+            ]) extends \Dapr\Actors\ConstructorObjectFactory {
+                #[\Override]
+                public function make(string $class, array $parameters = []): object
+                {
+                    return parent::make($class === CallbackActor::class ? DecoratedCallbackActor::class : $class, $parameters);
+                }
+            });
+        });
+
+        $target = '/actors/CallbackActor/a1/method/';
+        $response = $handler->handle($this->request('PUT', $target . 'whoAmI'));
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('"decorated a1"', (string) $response->getBody());
+
+        $response = $handler->handle($this->request('PUT', $target . 'decorationLabel'));
+        self::assertSame(404, $response->getStatusCode());
+    }
+
+    public function testRemappedActorTypeRequiresDeactivationBeforeDispatchingToTheNewClass(): void
+    {
+        $config = new class ([
+            'CallbackActor' => CallbackActor::class,
+            'DecoratedCallbackActor' => DecoratedCallbackActor::class,
+        ], cacheClass: MemoryCache::class) extends ActorConfig {
+            public bool $remapped = false;
+
+            #[\Override]
+            public function getActorClass(string $daprType): ?string
+            {
+                $class = parent::getActorClass($daprType);
+
+                return $this->remapped && $class === CallbackActor::class ? DecoratedCallbackActor::class : $class;
+            }
+        };
+        $handler = $this->handler(fn(DaprAppBuilder $builder) => $builder->actorConfig($config));
+        $actor = '/actors/CallbackActor/a1';
+        $identity = $this->request('PUT', $actor . '/method/whoAmI');
+
+        $original = $handler->handle($identity);
+        self::assertSame(200, $original->getStatusCode());
+        self::assertSame('"a1"', (string) $original->getBody());
+
+        $config->remapped = true;
+        $duringRemap = $handler->handle($identity);
+        self::assertSame(404, $duringRemap->getStatusCode());
+        self::assertSame('ERR_ACTOR_NOT_FOUND', $this->json($duringRemap)['errorCode']);
+
+        self::assertSame(200, $handler->handle($this->request('DELETE', $actor))->getStatusCode());
+        self::assertSame([['deactivate', 'a1']], CallbackActor::$log);
+
+        $replacement = $handler->handle($identity);
+        self::assertSame(200, $replacement->getStatusCode());
+        self::assertSame('"decorated a1"', (string) $replacement->getBody());
+    }
+
     public function testTimerRunsTheCallbackMethodWithTheTimerData(): void
     {
-        $body = '{"callback":"tick","data":{"n":2},"dueTime":"0h0m1s0ms","period":"0h0m1s0ms"}';
+        $body = '{"callback":"TICK","data":{"n":2},"dueTime":"0h0m1s0ms","period":"0h0m1s0ms"}';
 
         $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/t1/method/timer/everySecond', $body));
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame([['tick', ['n' => 2]]], CallbackActor::$log);
+    }
+
+    public function testLocalHelperIsOutsideTheActorApiForMethodsAndTimers(): void
+    {
+        $handler = $this->handler();
+        $target = '/actors/CallbackActor/a1/method/';
+
+        $method = $handler->handle($this->request('PUT', $target . 'localLabel'));
+        $timer = $handler->handle(
+            $this->request('PUT', $target . 'timer/example', '{"callback":"localLabel"}'),
+        );
+
+        foreach ([$method, $timer] as $response) {
+            self::assertSame(404, $response->getStatusCode());
+            self::assertSame('ERR_ACTOR_NOT_FOUND', $this->json($response)['errorCode']);
+        }
     }
 
     public function testTimerWithoutCallbackIsMalformed(): void

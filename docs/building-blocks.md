@@ -218,3 +218,36 @@ $state->value = 'not-ok';
 $state->ok();
 $state->commit();
 ```
+
+## Symfony distributed locks
+
+Pass a `Dapr\Bridge\Symfony\Lock\DaprLockStore` to Symfony's `LockFactory` to use a Dapr lock component.
+The store requests a fixed lease of 300 seconds by default. Set the constructor's `leaseSeconds` argument
+to a positive integer to change the lease. If a holder exits without releasing the lock, other owners
+may have to wait for the full lease.
+
+The store measures the local lease deadline before sending the acquisition request. Symfony's TTL
+and calls to `refresh()` cap the local key lifetime at the time remaining on that lease. Refresh makes
+no renewal request to Dapr. After the lease expires, Symfony reports an expired lock on refresh.
+Explicit release and Symfony's automatic release use the original acquisition token. Releasing a key
+that the store never acquired is a no-op. If Dapr does not confirm release, the store stops reporting
+ownership and rejects acquisition and refresh on that key. Call `release()` again to resolve the
+uncertainty using the original token.
+
+Symfony's stock `CombinedStore` catches member release exceptions and reports them through its
+logger when configured. The outer `release()` can return normally even if a Dapr member still holds
+its lease. Symfony checks whether the combined store reports ownership after deleting, and an
+unconfirmed release cannot establish ownership. If callers need observable release failures, use
+`DaprLockStore` directly with `LockFactory`. For a composed lock, configure the `CombinedStore`
+logger and retain the lock or its `Key` for explicit retries. A retry with the same key uses the
+original token for any unconfirmed release. Symfony's destructor does not retry it after the
+outer release returns.
+
+To release a serialized Symfony key, reconstruct the store with the same component name, owner
+prefix and `storeIdentity`, pointing at the same backend. The default identity is shared by stores
+with the same component name and owner prefix. Give distinct `CombinedStore` members with
+otherwise identical settings distinct, stable `storeIdentity` values, for example when two sidecars
+expose different Redis backends under the same component name. Use only one member per backend
+and component so each quorum vote represents an independent lock. Legacy serialized keys carry
+a single unlock token with no store identity. Release them through the original backend and
+component directly.

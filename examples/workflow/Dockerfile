@@ -1,24 +1,15 @@
+# Build context: the repository root.
 FROM php:8.5-cli
 
-WORKDIR /app
+COPY --from=mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
+RUN install-php-extensions curl mbstring zip
 
-# Install required extensions
-RUN apt-get update && apt-get install -y \
-    git \
-    unzip \
-    && docker-php-ext-install pdo pdo_mysql \
-    && rm -rf /var/lib/apt/lists/*
-
-# Install Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
-# Copy composer files
+WORKDIR /app
 COPY composer.json composer.lock ./
+COPY src ./src
+RUN composer install --no-dev --optimize-autoloader --no-interaction
+COPY examples/workflow ./examples/workflow
 
-# Install dependencies
-RUN composer install --no-dev --optimize-autoloader
-
-# Copy application code
-COPY . .
-
-CMD ["php", "index.php"]
+CMD ["php", "examples/workflow/index.php"]

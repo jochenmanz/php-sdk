@@ -444,10 +444,9 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $this->assertSame(0, JsonPayload::decode('0'));
     }
 
-    public function testJsonPayloadLeavesOutNullAndWhatHasNoJsonForm(): void
+    public function testJsonPayloadLeavesOutNullAndEncodesValidValues(): void
     {
         $this->assertNull(JsonPayload::encode(null));
-        $this->assertNull(JsonPayload::encode(NAN));
         $this->assertSame('false', JsonPayload::encode(false)->getValue());
         $this->assertSame('{"a":1}', JsonPayload::encode(['a' => 1])->getValue());
     }

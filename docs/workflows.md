@@ -191,7 +191,7 @@ reconnect to the work-item stream.
 The Dapr 1.19 integration suite contains four completion probes covering activity and orchestration tasks. Each
 probe either skips the completion RPC or lets the real RPC return OK and then simulates a lost reply at the SDK
 worker's completion hook. The final workflow output identifies which execution supplied the recorded result.
-The CI log reports the final state, activity and orchestration body counts, elapsed time to the next stream open,
+The CI log reports the final state, activity and orchestration body counts, elapsed time to the next attempt to open the stream,
 and elapsed time to a second target execution when one occurs. A second workflow confirms the worker can receive
 work after reconnecting. For the lost-reply cases, the worker stays active for five more seconds after that
 workflow completes. The log includes the actual observation duration. The counts apply only through the end

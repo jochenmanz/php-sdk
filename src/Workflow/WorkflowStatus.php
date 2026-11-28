@@ -14,6 +14,8 @@ enum WorkflowStatus: string
     case TERMINATED = 'TERMINATED';
     case PENDING = 'PENDING';
     case SUSPENDED = 'SUSPENDED';
+    /** The instance's history needs a workflow version this app does not provide. */
+    case STALLED = 'STALLED';
 
     /**
      * Whether the instance has finished and will not change again on its own.

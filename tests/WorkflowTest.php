@@ -11,6 +11,28 @@ require_once __DIR__ . '/DaprTests.php';
  */
 class WorkflowTest extends DaprTests
 {
+    public function testGetWorkflowStateReadsStalledInstances(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: '{"instanceID":"wf-9","runtimeStatus":"STALLED"}'),
+        ]);
+
+        $state = $this->getNewWorkflowHandler($stack->client)->getWorkflowState('wf-9');
+        self::assertSame(WorkflowStatus::STALLED, $state->runtimeStatus);
+        self::assertFalse($state->runtimeStatus->isTerminal());
+    }
+
+    public function testGetWorkflowStateNamesUnknownStatus(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: '{"instanceID":"wf-9","runtimeStatus":"HIBERNATING"}'),
+        ]);
+
+        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $this->expectExceptionMessage('HIBERNATING');
+        $this->getNewWorkflowHandler($stack->client)->getWorkflowState('wf-9');
+    }
+
     public function testStartWorkflow()
     {
         $stack = $this->getHttpClientStack([

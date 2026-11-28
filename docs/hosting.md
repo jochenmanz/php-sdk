@@ -5,6 +5,10 @@ bindings and scheduled jobs. `Dapr\AppCallback\DaprAppHandler` answers all of th
 `RequestHandlerInterface`, so any host that can turn its request into a PSR-7 `ServerRequestInterface` can mount it.
 It needs no container, router or framework.
 
+Unexpected callback exceptions produce HTTP `500` with error code `ERR_CALLBACK_FAILED` and message
+`Callback failed`. The handler logs the original exception through the configured logger. Callback JSON error
+responses replace invalid UTF-8 with the Unicode replacement character.
+
 `DaprAppBuilder` builds a working handler with defaults for everything. The plain-PHP host below is
 [`examples/frameworkless/index.php`](../examples/frameworkless/index.php). Run it from the repository root with
 `php -S 127.0.0.1:8080 examples/frameworkless/index.php`.

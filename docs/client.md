@@ -23,7 +23,7 @@ reads these variables, `DAPR_API_TOKEN` and the gRPC ones for the workflow runti
 | Whole-call timeout | 60 s (the deprecated configuration stream is exempt) | `timeout: 10.0`, or `null` for none |
 | Connect timeout | 5 s | `connectTimeout: 2.0` |
 | Retries | none | `retries: 3`: retries GET, PUT, DELETE and HEAD calls that got no response or a `503`, with exponential backoff. Never a POST, service invocation, actor call, output binding, configuration registration or configuration unsubscribe: their HTTP methods do not establish whether their effects are safe to repeat |
-| Logging | none | `logger: $psr3Logger`: one debug line per call with method, path (no query values), status and duration |
+| Logging | none | `logger: $psr3Logger`: one debug line per call with method, path (no query values), status and duration. Transport failures include the exception class. |
 | API token | `DAPR_API_TOKEN` | |
 
 ```php
@@ -85,6 +85,8 @@ try {
     $logger->error('Dapr rejected the call', ['status' => $e->getStatusCode(), 'code' => $e->getDaprErrorCode()]);
 }
 ```
+
+The `SidecarUnavailable` message and its previous exception can contain transport details, including request URIs.
 
 ## Asynchronous calls
 

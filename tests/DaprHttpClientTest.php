@@ -185,10 +185,19 @@ class DaprHttpClientTest extends TestCase
 
     public function testALostUnsubscribeAnswerIsReportedAndNotRetried(): void
     {
-        $client = DaprHttpClient::sidecar(retries: 2);
+        $logger = new class extends \Psr\Log\AbstractLogger {
+            public array $context = [];
+
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                $this->context = $context;
+            }
+        };
+        $client = DaprHttpClient::sidecar(retries: 2, logger: $logger);
         $sent = new \GuzzleHttp\Psr7\Request('GET', 'http://localhost/v1.0/configuration/config/sub-1/unsubscribe');
+        $failureDetails = 'connection reset (synthetic diagnostic)';
         $mock = new MockHandler([
-            new \GuzzleHttp\Exception\ConnectException('connection reset', $sent),
+            new \GuzzleHttp\Exception\ConnectException($failureDetails, $sent),
             new Response(500, body: '{"message":"subscription with id sub-1 does not exist"}'),
         ]);
         /** @var HandlerStack $stack */
@@ -203,7 +212,14 @@ class DaprHttpClientTest extends TestCase
             self::fail('expected the lost answer');
         } catch (\Dapr\Exceptions\SidecarUnavailable $e) {
             // The outcome is unknown: the original failure, not the "does not exist" of a repeat
-            self::assertStringContainsString('connection reset', $e->getMessage());
+            self::assertStringContainsString($failureDetails, $e->getMessage());
+            self::assertSame([
+                'method' => 'GET',
+                'uri' => '/v1.0/configuration/team%2Fconfig/sub-1/unsubscribe',
+                'status' => null,
+                'ms' => $logger->context['ms'],
+                'error' => \GuzzleHttp\Exception\ConnectException::class,
+            ], $logger->context);
             self::assertSame(1, $mock->count(), 'the second response was not requested');
             self::assertSame(
                 '/v1.0/configuration/team%2Fconfig/sub-1/unsubscribe',

@@ -443,7 +443,7 @@ class DaprAppHandlerTest extends DaprTests
         $body = $this->json($response);
         self::assertSame(['errorCode', 'message'], array_keys($body));
         self::assertSame('ERR_CALLBACK_FAILED', $body['errorCode']);
-        self::assertSame('boom', $body['message']);
+        self::assertSame('Callback failed', $body['message']);
         self::assertStringNotContainsString('.php', (string) $response->getBody());
         $errors = array_values(array_filter($this->logger->records, static fn(array $r): bool => $r[0] === 'error'));
         self::assertCount(1, $errors);
@@ -509,14 +509,34 @@ class DaprAppHandlerTest extends DaprTests
             #[\Override]
             public function handle(ServerRequestInterface $request): ResponseInterface
             {
-                throw new RuntimeException('app failure');
+                throw new RuntimeException("app failure \xFF");
             }
         };
 
         $response = $this->handler(fn(DaprAppBuilder $b) => $b->fallback($fallback))->handle($this->request('GET', '/x'));
 
         self::assertSame(500, $response->getStatusCode());
-        self::assertSame('app failure', $this->json($response)['message']);
+        self::assertSame(['errorCode' => 'ERR_CALLBACK_FAILED', 'message' => 'Callback failed'], $this->json($response));
+    }
+
+    public function testDeliberateErrorWithInvalidUtf8StillAnswersWithJson(): void
+    {
+        $fallback = new class implements RequestHandlerInterface {
+            #[\Override]
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                throw new \Dapr\Exceptions\Http\MalformedRequest("Invalid name: \xFF");
+            }
+        };
+
+        $response = $this->handler(fn(DaprAppBuilder $b) => $b->fallback($fallback))->handle($this->request('GET', '/x'));
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
+        self::assertSame([
+            'errorCode' => 'ERR_MALFORMED_REQUEST',
+            'message' => "Invalid name: \u{FFFD}",
+        ], $this->json($response));
     }
 
     public function testNotFoundThrownByTheFallbackAnswers404WithTheJsonErrorBody(): void

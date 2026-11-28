@@ -15,6 +15,18 @@ use ReflectionProperty;
  */
 final class DeclaredProperties
 {
+    /** @param ReflectionClass $reflection */
+    public static function includes(ReflectionClass $reflection, string $name): bool
+    {
+        if (!$reflection->hasProperty($name)) {
+            return false;
+        }
+
+        $property = $reflection->getProperty($name);
+
+        return $property->isPublic() && !$property->isStatic();
+    }
+
     /**
      * Names of declared properties that hold something other than their declared default, that is, that were written
      * while the object was still plain memory. A typed property without a default counts once it is initialized.
@@ -117,7 +129,7 @@ final class DeclaredProperties
      * @param ReflectionClass $reflection
      * @return list<ReflectionProperty>
      */
-    private static function of(ReflectionClass $reflection): array
+    public static function of(ReflectionClass $reflection): array
     {
         return array_values(array_filter(
             $reflection->getProperties(ReflectionProperty::IS_PUBLIC),

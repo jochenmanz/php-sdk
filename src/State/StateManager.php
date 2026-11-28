@@ -13,6 +13,7 @@ use Dapr\Exceptions\DeleteStateFailure;
 use Dapr\Exceptions\SaveStateFailure;
 use Dapr\Exceptions\StaleObjectEtags;
 use Dapr\Helpers\Hydrator;
+use Dapr\State\Internal\DeclaredProperties;
 use Dapr\State\Internal\ObjectEtags;
 use Dapr\State\Internal\StateHelpers;
 
@@ -163,16 +164,24 @@ class StateManager
     {
         $reflection = new \ReflectionClass($into);
         $store = self::getDescription($reflection);
-        $properties = $reflection->getProperties(\ReflectionProperty::IS_PUBLIC);
+        $transactional = $into instanceof TransactionalState;
+        $properties = $transactional
+            ? DeclaredProperties::of($reflection)
+            : $reflection->getProperties(\ReflectionProperty::IS_PUBLIC);
+        $keys = array_map(static fn(string $key): string => $prefix . $key, array_column($properties, 'name'));
+        $requestedKeys = $transactional ? array_fill_keys($keys, true) : null;
         $values = [];
         $etags = [];
         $results = $this->state->getBulk(
             $store->name,
-            array_map(static fn(string $key): string => $prefix . $key, array_column($properties, 'name')),
+            $keys,
             $parallelism,
             $metadata,
         );
         foreach ($results as $key => $item) {
+            if ($requestedKeys !== null && !array_key_exists($key, $requestedKeys)) {
+                continue;
+            }
             if ($item->error !== null) {
                 throw new DaprException("Failed to load state '{$key}' from store '{$store->name}': {$item->error}");
             }

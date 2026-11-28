@@ -25,10 +25,31 @@ final class NoDefaultTestState extends \Dapr\State\TransactionalState
 final class PrefixTestState extends \Dapr\State\TransactionalState
 {
     public string $prefix = '';
+    public static string $shared = 'class default';
 }
 
 class TransactionalStateTest extends DaprTests
 {
+    public function testBeginIgnoresPersistedStaticProperties(): void
+    {
+        $stack = $this->setupInitialLoad([
+            new Response(200, body: json_encode([
+                ['key' => 'saved_shared', 'data' => 'persisted static value'],
+                ['key' => 'saved_prefix', 'data' => 'persisted instance value'],
+            ])),
+        ]);
+        $state = $this->resolve(PrefixTestState::class);
+
+        $state->begin(prefix: 'saved_');
+
+        self::assertSame('persisted instance value', $state->prefix);
+        self::assertSame('class default', PrefixTestState::$shared);
+        $this->assertRequestBody(
+            json_encode(['keys' => ['saved_prefix'], 'parallelism' => 10]),
+            $stack->history[0]['request'],
+        );
+    }
+
     /**
      * @throws DependencyException
      * @throws NotFoundException
@@ -113,6 +134,23 @@ class TransactionalStateTest extends DaprTests
         $this->expectExceptionMessage('is not a property of Fixtures\TestState, so it would not be stored.');
 
         $state->not_exist = true;
+    }
+
+    public function testUnsettingAnUndeclaredKeyDoesNotSendATransaction(): void
+    {
+        $stack = $this->setupInitialLoad();
+        $state = $this->resolve(TestState::class);
+        $state->begin();
+
+        try {
+            $state->__unset('not_exist');
+            self::fail('Expected an undeclared key to be rejected');
+        } catch (InvalidArgumentException) {
+            $state->commit();
+        }
+
+        self::assertCount(1, $stack->history);
+        $this->assertInitialLoad($stack);
     }
 
     /**

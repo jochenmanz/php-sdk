@@ -82,18 +82,23 @@ abstract class TransactionalState
     public function __set(string $key, mixed $value): void
     {
         $this->assertWritable('write');
-        if (!$this->reflectionClass->hasProperty($key)) {
+        $this->assertDeclaredStateProperty($key);
+        $this->values[$key] = $value;
+        // While loading, the store's values arrive through here. They are not changes to commit.
+        if ($this->phase === TransactionPhase::Open) {
+            $this->transaction->upsert($key, $value);
+        }
+    }
+
+    private function assertDeclaredStateProperty(string $key): void
+    {
+        if (!DeclaredProperties::includes($this->reflectionClass, $key)) {
             $this->logger->critical('{key} is not defined on transactional class and is not stored', [
                 'key' => $key,
             ]);
             throw new InvalidArgumentException(
                 "{$key} is not a property of " . static::class . ', so it would not be stored.',
             );
-        }
-        $this->values[$key] = $value;
-        // While loading, the store's values arrive through here. They are not changes to commit.
-        if ($this->phase === TransactionPhase::Open) {
-            $this->transaction->upsert($key, $value);
         }
     }
 
@@ -140,6 +145,7 @@ abstract class TransactionalState
         }
 
         $this->assertWritable('unset');
+        $this->assertDeclaredStateProperty($key);
         $this->transaction->delete($key);
         unset($this->values[$key]);
     }

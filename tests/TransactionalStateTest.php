@@ -25,10 +25,31 @@ final class NoDefaultTestState extends \Dapr\State\TransactionalState
 final class PrefixTestState extends \Dapr\State\TransactionalState
 {
     public string $prefix = '';
+    public static string $shared = 'class default';
 }
 
 class TransactionalStateTest extends DaprTests
 {
+    public function testBeginIgnoresPersistedStaticProperties(): void
+    {
+        $stack = $this->setupInitialLoad([
+            new Response(200, body: json_encode([
+                ['key' => 'saved_shared', 'data' => 'persisted static value'],
+                ['key' => 'saved_prefix', 'data' => 'persisted instance value'],
+            ])),
+        ]);
+        $state = $this->resolve(PrefixTestState::class);
+
+        $state->begin(prefix: 'saved_');
+
+        self::assertSame('persisted instance value', $state->prefix);
+        self::assertSame('class default', PrefixTestState::$shared);
+        $this->assertRequestBody(
+            json_encode(['keys' => ['saved_prefix'], 'parallelism' => 10]),
+            $stack->history[0]['request'],
+        );
+    }
+
     /**
      * @throws DependencyException
      * @throws NotFoundException

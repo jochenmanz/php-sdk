@@ -198,6 +198,30 @@ class ConfigurationHandlerTest extends DaprTests
         $this->assertRequestUri('/v1.0/configuration/team%2Fconfig/sub%201/unsubscribe', $stack->history[0]['request']);
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([199, '{"ok":true}'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([200, '{}'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([200, '{"ok":false}'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([200, '{"ok":"true"}'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([200, 'invalid JSON'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([204, ''])]
+    #[\PHPUnit\Framework\Attributes\TestWith([304, '{"ok":true}'])]
+    public function testUnsubscribeReturnsFalseWithoutConfirmation(int $status, string $body): void
+    {
+        $stack = $this->getHttpClientStack([new Response($status, body: $body)]);
+
+        self::assertFalse($this->getNewConfigurationHandler($stack->client)->unsubscribe('config', 'sub-1'));
+    }
+
+    public function testUnsubscribeRejectsHttpErrorWithHttpErrorsDisabled(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(500, body: '{"message":"store unavailable"}')]);
+        $client = new \GuzzleHttp\Client(['handler' => $stack->handlerStack, 'http_errors' => false]);
+
+        $this->expectException(DaprException::class);
+        $this->expectExceptionCode(500);
+        $this->getNewConfigurationHandler($client)->unsubscribe('config', 'sub-1');
+    }
+
     public function testTheLegacySubscribeUnsubscribesAFiniteJsonRegistrationAndNamesTheMigration(): void
     {
         $body = \GuzzleHttp\Psr7\Utils::streamFor("{\"id\":\"sub-1\"}\n");

@@ -21,6 +21,12 @@ final class NoDefaultTestState extends \Dapr\State\TransactionalState
     public bool $flag = false;
 }
 
+#[\Dapr\State\Attributes\StateStore('store')]
+final class PrefixTestState extends \Dapr\State\TransactionalState
+{
+    public string $prefix = '';
+}
+
 class TransactionalStateTest extends DaprTests
 {
     /**
@@ -394,6 +400,25 @@ class TransactionalStateTest extends DaprTests
         $operations = json_decode((string) $stack->history[1]['request']->getBody(), true)['operations'];
         self::assertSame('n', $operations[0]['request']['key']);
         self::assertSame(5, $operations[0]['request']['value']);
+    }
+
+    public function testPublicPrefixPropertyIsCommittedWithTheStoragePrefix(): void
+    {
+        $stack = $this->setupInitialLoad([
+            new Response(200, body: '[{"key":"storage_prefix","data":"stored"}]'),
+            new Response(204),
+        ]);
+        $state = $this->make(PrefixTestState::class);
+
+        $state->begin(prefix: 'storage_');
+        $state->prefix = 'updated';
+        $state->commit();
+
+        self::assertCount(2, $stack->history);
+        $operations = json_decode((string) $stack->history[1]['request']->getBody(), true)['operations'];
+        self::assertSame('upsert', $operations[0]['operation']);
+        self::assertSame('storage_prefix', $operations[0]['request']['key']);
+        self::assertSame('updated', $operations[0]['request']['value']);
     }
 
     public function testBeginCanBeRetriedWhenTheFailedLoadHadAssignedAPropertyWithoutDefault(): void

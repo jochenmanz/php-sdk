@@ -115,6 +115,23 @@ class TransactionalStateTest extends DaprTests
         $state->not_exist = true;
     }
 
+    public function testUnsettingAnUndeclaredKeyDoesNotSendATransaction(): void
+    {
+        $stack = $this->setupInitialLoad();
+        $state = $this->resolve(TestState::class);
+        $state->begin();
+
+        try {
+            $state->__unset('not_exist');
+            self::fail('Expected an undeclared key to be rejected');
+        } catch (InvalidArgumentException) {
+            $state->commit();
+        }
+
+        self::assertCount(1, $stack->history);
+        $this->assertInitialLoad($stack);
+    }
+
     /**
      * @throws DependencyException
      * @throws NotFoundException

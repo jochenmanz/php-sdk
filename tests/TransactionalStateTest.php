@@ -242,6 +242,31 @@ class TransactionalStateTest extends DaprTests
         self::assertNull($state->without_initial);
     }
 
+    public function testFailedReloadPreservesTheOpenTransaction(): void
+    {
+        $stack = $this->setupInitialLoad([
+            $this->bulkLoad(['original_with_initial' => 'stored']),
+            new Response(200, body: '[{"key":"other_with_initial","data":"fresh"},{"key":"other_without_initial","error":"unavailable"}]'),
+            new Response(204),
+        ]);
+        $state = $this->resolve(TestState::class);
+        $state->begin(prefix: 'original_');
+        $state->with_initial = 'pending';
+
+        try {
+            $state->begin(prefix: 'other_');
+            self::fail('The reload should reject the failed item.');
+        } catch (\Dapr\Exceptions\DaprException $error) {
+            self::assertStringContainsString('unavailable', $error->getMessage());
+        }
+
+        self::assertSame('pending', $state->with_initial);
+        $state->commit();
+        $request = json_decode((string) $stack->history[2]['request']->getBody(), true)['operations'][0]['request'];
+        self::assertSame('original_with_initial', $request['key']);
+        self::assertSame('pending', $request['value']);
+    }
+
     public function testBeginAfterCommitReloadsAndCommitsOnlyNewWrites(): void
     {
         $stack = $this->setupInitialLoad([

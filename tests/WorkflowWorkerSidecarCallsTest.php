@@ -116,6 +116,25 @@ final class WorkflowWorkerSidecarCallsTest extends TestCase
         self::assertSame([1], $worker->delays);
     }
 
+    public function testAnIdleHealthPingLetsTheWorkerObserveStop(): void
+    {
+        $sidecar = ScriptedSidecarClient::create();
+        $worker = new SidecarCallWorker($sidecar, apiToken: self::TOKEN);
+        $items = static function () use ($worker): \Generator {
+            $worker->stop();
+            yield (new Proto\WorkItem())->setHealthPing(new Proto\HealthPing());
+            self::fail('The worker should stop reading after the health ping.');
+        };
+        $stream = new ScriptedWorkItemStream($items(), ScriptedSidecarClient::status(1, 'cancelled'));
+        $sidecar->streams = [$stream];
+
+        $worker->start(self::registry());
+
+        self::assertTrue($stream->cancelled);
+        self::assertSame(['Hello', 'GetWorkItems'], $sidecar->methods());
+        self::assertSame([], $worker->delays);
+    }
+
     public function testStreamEndingWithATransientStatusKeepsItsTrailersAndReconnects(): void
     {
         $sidecar = ScriptedSidecarClient::create();

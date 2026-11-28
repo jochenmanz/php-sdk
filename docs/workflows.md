@@ -18,7 +18,9 @@ $runtime->start(); // blocks and serves work items until stop() or a fatal conne
 ```
 
 A runtime serves once: `stop()` asks it to finish the work item in progress, and after `start()` returns you create a
-new `WorkflowRuntime` to serve again.
+new `WorkflowRuntime` to serve again. While idle, PHP can observe a pending stop when the blocking gRPC read returns.
+Dapr 1.19 sends idle health pings every 30 seconds by default. Allow for that interval when configuring the
+worker process shutdown grace period.
 
 `examples/workflow-worker` is a complete worker with a Docker setup and a script that starts workflows.
 

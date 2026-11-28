@@ -327,12 +327,22 @@ $routes = [
         $tests = [];
         $key = 'concurrency-test-' . uniqid('', true);
 
-        $stateHandler->save('statestore', $key, 'first', Consistency::StrongFirstWrite);
-        $item = $stateHandler->get('statestore', $key);
-        $tests[] = assert_test('firstWrite', $item === 'first', "Expected 'first', got '{$item}'");
+        $stateHandler->save('statestore', $key, 'initial');
+        $etag = $stateHandler->getWithEtag('statestore', $key)->etag;
+        $tests[] = assert_test('etag', $etag !== null, 'Expected an ETag for the saved key');
+        if ($etag === null) {
+            return report($tests);
+        }
 
-        $stateHandler->save('statestore', $key, 'last', Consistency::StrongLastWrite);
+        $saved = $stateHandler->trySave('statestore', $key, 'first', $etag, Consistency::StrongFirstWrite);
         $item = $stateHandler->get('statestore', $key);
+        $tests[] = assert_test('firstWrite', $saved && $item === 'first', "Expected 'first', got '{$item}'");
+
+        // Redis marks the first-write key as ETag-protected. Use a separate key for unconditional overwrites.
+        $lastWriteKey = $key . '-last-write';
+        $stateHandler->save('statestore', $lastWriteKey, 'initial');
+        $stateHandler->save('statestore', $lastWriteKey, 'last', Consistency::StrongLastWrite);
+        $item = $stateHandler->get('statestore', $lastWriteKey);
         $tests[] = assert_test('lastWrite', $item === 'last', "Expected 'last', got '{$item}'");
 
         return report($tests);

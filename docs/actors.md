@@ -3,6 +3,27 @@
 An actor has an interface that callers use (put it in a package both sides share), a class that extends
 `AbstractActor` and implements it, and a type name you register it under.
 
+## Upgrading actor registrations
+
+Add `#[\Dapr\Actors\Attributes\ActorInterface]` to each interface that describes your hosted actor’s remote API.
+If callers previously invoked public methods directly, declare those methods on an interface and have the registered actor
+class implement it. Include timer callback methods. The runtime resolves method and timer names case-insensitively and
+returns `404 ERR_ACTOR_NOT_FOUND` for names outside the interface. An actor with no marked interface can still receive
+dedicated lifecycle and reminder callbacks.
+
+A marked interface exposes the instance methods it declares and inherits, with SDK and magic methods reserved.
+Review inherited methods when marking an interface. The rule applies to builder registrations, direct
+`ActorConfig` registrations, and Laravel and Symfony actor configuration. Factories must return instances of the
+registered class. Subclass overrides run for methods exposed by the registered class.
+
+If a custom `ActorConfig` remaps a type to a different class while an activation is live, regular callbacks return
+`404 ERR_ACTOR_NOT_FOUND` for that activation. Keep the type registered and deactivate the old instance. The next
+call activates the newly registered class. Include both classes in the original `ActorConfig` map when they require
+SDK-managed constructor state. Withdrawing a type still causes callbacks to return 404.
+
+Proxy generation and framework cache warmers accept client interfaces as before. A client using an unmarked interface
+or calling by name still needs the hosting actor to expose the method.
+
 Actor client operations reject empty path segments and the exact segments `.` and `..` with
 `InvalidArgumentException`. Identifiers such as `...` are accepted.
 
@@ -11,6 +32,7 @@ Actor client operations reject empty path segments and the exact segments `.` an
 /**
  * Actor that keeps a count
  */
+#[\Dapr\Actors\Attributes\ActorInterface]
 interface ICounter {
     /**
      * Increment a counter
@@ -147,7 +169,7 @@ actors and other IDs are not affected. The runtime does not queue the call: a sy
 Fiber that its host runs.
 
 Both `503 ERR_ACTOR_BUSY` and `404 ERR_ACTOR_NOT_FOUND` are returned only when the callback's own call was refused or
-not found (lookup, registration, invalid key, missing public method, or activation failure) before the turn ran. An
+not found (lookup, registration, invalid key, method outside the remote interface, or activation failure) before the turn ran. An
 uncaught `ActorBusy` or `NotFound` escaping a turn (such as from calling a busy or unregistered peer actor) fails the
 callback with `500 ERR_CALLBACK_FAILED`, because the turn may have changed something already. The same applies to an
 `ActorBusy` or `NotFound` raised for another reference in an `ActorRuntime` subclass's `resolveActor()` override, or
@@ -169,6 +191,7 @@ with that ID:
 <?php
 use Dapr\Actors\ActorProxy;
 
+#[\Dapr\Actors\Attributes\ActorInterface]
 interface ICounter
 {
     public function increment(int $amount): void;
@@ -196,7 +219,7 @@ With a framework, inject `ActorProxy` like any service. The Symfony bundle keeps
 generates `dapr.actor_proxies` with `php artisan dapr:proxies`, which `php artisan optimize` runs. Proxies that were
 not generated ahead of time are written on first use, so a read-only deployment should list its interfaces.
 
-You can also call an actor without an interface:
+You can also call a remote method by name with the actor client:
 
 ```php
 $client->actor->invokeActorMethod(

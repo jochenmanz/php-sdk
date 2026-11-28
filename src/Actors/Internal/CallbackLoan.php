@@ -13,7 +13,7 @@ use Dapr\Exceptions\Http\NotFound;
 /**
  * The loan of one actor callback, passed to `ActorRuntime::resolveActor()` as its callable. The base runtime records
  * the `ActorBusy` with which its admission refused this very loan, or the `NotFound` with which lookup, registration,
- * or activation failed for the callback's own reference, where it throws it. The callback then tells those
+ * method admission, or activation failed for the callback's own reference, where it throws it. The callback then tells those
  * callback-owned failures apart from any `ActorBusy` or `NotFound` that a subclass's `resolveActor()` override, a
  * logger, or a call inside the turn raised, possibly after something changed.
  *
@@ -28,6 +28,8 @@ final class CallbackLoan
     public function __construct(
         public readonly ActorReference $reference,
         private readonly Closure $loan,
+        public readonly ?string $method = null,
+        public readonly bool $deactivating = false,
     ) {}
 
     public function __invoke(Actor $actor): mixed
@@ -56,7 +58,7 @@ final class CallbackLoan
     }
 
     /**
-     * Called by the base runtime when lookup, registration, or activation fails with `NotFound` for `$reference`.
+     * Called by the base runtime when lookup, registration, method admission, or activation fails with `NotFound` for `$reference`.
      * Only a failure for the callback's own reference object, before the loan ran, counts.
      */
     public function notFound(ActorReference $reference, NotFound $notFound): void

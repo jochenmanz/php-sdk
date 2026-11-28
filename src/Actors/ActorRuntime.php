@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Actors;
 
 use Dapr\Actors\Internal\ActivationTicket;
+use Dapr\Actors\Internal\Active;
 use Dapr\Actors\Internal\CallbackLoan;
 use Dapr\Actors\Internal\ClearTicket;
 use Dapr\Actors\Internal\EvictTicket;
@@ -33,6 +34,8 @@ use ReflectionMethod;
 class ActorRuntime
 {
     private readonly KeyLedger $ledger;
+    /** @var \WeakMap<Actor, class-string<Actor>> */
+    private \WeakMap $registeredClasses;
 
     /**
      * @param ActorHandler|null $actorHandler Serves the timer and reminder helpers of actors that use
@@ -49,6 +52,7 @@ class ActorRuntime
         private ?ActorHandler $actorHandler = null,
     ) {
         $this->ledger = new KeyLedger();
+        $this->registeredClasses = new \WeakMap();
     }
 
     /**
@@ -57,35 +61,59 @@ class ActorRuntime
      *
      * @param callable(Actor): mixed $loan
      *
-     * @throws NotFound When no valid actor is registered for the type, the configuration failed to look it up, or
-     *                  building or activating the actor failed. A `NotFound` that `$loan` throws passes through as its
-     *                  failure.
+     * @throws NotFound When lookup, registration, callback admission, or activation fails. A `NotFound`
+     *                  that `$loan` throws passes through as its failure.
      * @throws ActorBusy While the actor is being activated, rolling back a nested turn, committing, clearing, or
      *                   evicting, before anything runs. Retry the call once that ended. An `ActorBusy` that `$loan`
      *                   throws, from a call to another actor, passes through as its failure.
      */
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
+        $callback = $loan instanceof CallbackLoan ? $loan : null;
         try {
-            $this->inboundActivationKey($reference);
+            $key = $this->inboundActivationKey($reference);
             $class = $this->registeredClass($reference);
+            $this->checkAdmission($key, $class, $callback);
             $admitted = $this->ledger->admitTurn($reference);
             $turnTicket = $admitted instanceof ActivationTicket ? $this->activate($class, $admitted) : $admitted;
         } catch (ActorBusy $busy) {
-            if ($loan instanceof CallbackLoan) {
-                $loan->refuse($reference, $busy);
-            }
+            $callback?->refuse($reference, $busy);
 
             throw $busy;
         } catch (NotFound $notFound) {
-            if ($loan instanceof CallbackLoan) {
-                $loan->notFound($reference, $notFound);
-            }
+            $callback?->notFound($reference, $notFound);
 
             throw $notFound;
         }
 
         return $this->executeTurn($turnTicket, $loan);
+    }
+
+    /** @param class-string<Actor> $class */
+    private function checkAdmission(string $key, string $class, ?CallbackLoan $callback): void
+    {
+        if ($callback?->deactivating) {
+            return;
+        }
+
+        $slot = $this->ledger->slot($key);
+        if ($slot instanceof Active) {
+            $boundClass = $this->registeredClasses[$slot->actor];
+            if (
+                $boundClass !== $class
+                && new ReflectionClass($boundClass)->getName() !== new ReflectionClass($class)->getName()
+            ) {
+                throw new NotFound('Actor registration changed while the actor was active');
+            }
+        }
+
+        if (
+            $callback !== null
+            && $callback->method !== null
+            && $this->actorConfig->remoteMethod($class, $callback->method) === null
+        ) {
+            throw new NotFound("Actor '{$callback->reference->getActorType()}' has no method '{$callback->method}'");
+        }
     }
 
     /**
@@ -101,14 +129,11 @@ class ActorRuntime
         try {
             try {
                 $states = $this->prepareActivationStates($class, $ticket);
-                $actor = $this->factory->make($class, [...$states, 'id' => $ticket->reference->getActorId()]);
+                $actor = $this->makeActor($class, $ticket->reference, $states);
 
                 $existingOwnerKey = $this->ledger->bindInstance($ticket, $actor);
                 if ($existingOwnerKey === null) {
-                    $this->initHelpers($actor, $ticket->reference);
-                    $actor->onActivation();
-
-                    return $this->ledger->succeedActivation($ticket, $actor, $states);
+                    return $this->completeActivation($ticket, $actor, $class, $states);
                 }
             } catch (\Throwable $exception) {
                 $clearingError = $this->abortActivation($ticket, $states);
@@ -120,6 +145,37 @@ class ActorRuntime
         } finally {
             $this->ledger->unwindActivation($ticket);
         }
+    }
+
+    /**
+     * @param class-string<Actor> $class
+     * @param array<string, ActorState> $states
+     */
+    private function completeActivation(
+        ActivationTicket $ticket,
+        Actor $actor,
+        string $class,
+        array $states,
+    ): TurnTicket {
+        $this->registeredClasses[$actor] = $class;
+        $this->initHelpers($actor, $ticket->reference);
+        $actor->onActivation();
+
+        return $this->ledger->succeedActivation($ticket, $actor, $states);
+    }
+
+    /**
+     * @param class-string<Actor> $class
+     * @param array<string, ActorState> $states
+     */
+    private function makeActor(string $class, ActorReference $reference, array $states): Actor
+    {
+        $actor = $this->factory->make($class, [...$states, 'id' => $reference->getActorId()]);
+        if (!$actor instanceof $class) {
+            throw new NotFound("Actor factory did not return an instance of '{$class}'");
+        }
+
+        return $actor;
     }
 
     /**
@@ -582,12 +638,16 @@ class ActorRuntime
      * `null` means no argument: a call without a body and a JSON `null` body (what `ActorProxy` sends for a call
      * without arguments) both invoke the method bare. Every other value, including `false` and `''`, is passed on.
      *
+     * @throws NotFound When the method is outside the remote interface
      * @throws ReflectionException
      */
     public function doMethod(Actor $actor, string $method, mixed $arg): mixed
     {
-        $reflection = new ReflectionClass($actor);
-        $method = $reflection->getMethod($method);
+        $class = $this->registeredClasses[$actor] ?? $actor::class;
+        $name = $this->actorConfig->remoteMethod($class, $method) ?? throw new NotFound(
+            "Actor '{$class}' has no method '{$method}'",
+        );
+        $method = new ReflectionMethod($actor, $name);
 
         if ($arg === null) {
             return $method->invoke($actor);

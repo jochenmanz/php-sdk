@@ -68,6 +68,11 @@ $result = $client->pubsub->publishBulk(pubsubName: 'pubsub', topicName: 'orders'
 if ($result->hasFailedMessages()) { /* $result->failedMessages: retry those */ }
 ```
 
+Bulk publishing sends each array as the event payload. An array with an `event` key and only the optional
+`entryId`, `contentType`, and `metadata` keys is an explicit envelope. An `event` key alongside other
+business fields stays part of the payload. To send a payload that itself matches the envelope shape,
+nest it under the envelope's `event` key.
+
 To publish to one topic repeatedly, `new \Dapr\PubSub\Topic('pubsub', 'orders', $client->pubsub, $logger)->publish($event)`
 binds the names once. A `CloudEvent` object is sent as `application/cloudevents+json`.
 

@@ -12,7 +12,13 @@ use GuzzleHttp\Psr7\Response;
 use Orchestra\Testbench\TestCase;
 
 /** Sets a reminder as soon as it is activated, through the helper `AbstractActor` brings. */
-final class LaravelReminderActor extends AbstractActor
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface LaravelReminderActorApi
+{
+    public function run(): string;
+}
+
+final class LaravelReminderActor extends AbstractActor implements LaravelReminderActorApi
 {
     #[\Override]
     public function getType(): string

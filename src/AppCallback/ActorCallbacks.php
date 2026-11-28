@@ -18,7 +18,6 @@ use Dapr\Helpers\JsonHelper;
 use LogicException;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
-use ReflectionMethod;
 
 /**
  * The actor, actor-config and health callbacks of the Dapr sidecar.
@@ -27,7 +26,6 @@ use ReflectionMethod;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one class per callback family; splitting it would scatter the actor turn rules
 final readonly class ActorCallbacks
 {
     public function __construct(
@@ -140,34 +138,20 @@ final readonly class ActorCallbacks
     /**
      * Runs one actor turn: state is committed when the loan returns and rolled back when it throws.
      *
-     * Only public instance methods are callable through the sidecar, so a caller cannot reach protected or private
-     * methods or magic methods by name.
-     *
      * @param array<string, string> $parameters
      * @param callable(Actor): ResponseInterface $loan
      */
     private function turn(array $parameters, callable $loan, ?string $method = null): ResponseInterface
     {
         $type = $parameters['actorType'];
-        $run = new CallbackLoan(new ActorReference($parameters['actorId'], $type), $loan(...));
+        $run = new CallbackLoan(new ActorReference($parameters['actorId'], $type), $loan(...), $method);
 
         try {
-            if ($method !== null) {
-                $class = $this->config->getActorClass($type);
-                if ($class !== null && class_exists($class) && !self::isPublicInstanceMethod($class, $method)) {
-                    return $this->responses->error(
-                        404,
-                        'ERR_ACTOR_NOT_FOUND',
-                        "Actor '{$type}' has no method '{$method}'",
-                    );
-                }
-            }
-
             // @mago-expect analysis:mixed-assignment — resolveActor returns whatever the loan returns; checked below
             $response = $this->runtime->resolveActor($run->reference, $run);
         } catch (NotFound $exception) {
-            // Only the runtime's own lookup, registration or activation failure of this very call before the actor ran
-            // answers 404. A `NotFound` from inside the turn or from a runtime override fails the callback with 500.
+            // A 404 requires the base runtime to record the failure before this loan ran. A `NotFound` from
+            // inside the turn or from a runtime override fails the callback with 500.
             if (!$run->wasNotFoundWith($exception)) {
                 throw new CallbackFailed($exception);
             }
@@ -187,19 +171,5 @@ final readonly class ActorCallbacks
         return $response instanceof ResponseInterface
             ? $response
             : throw new LogicException('An actor turn must produce a response');
-    }
-
-    /**
-     * @param class-string $class
-     */
-    private static function isPublicInstanceMethod(string $class, string $method): bool
-    {
-        if (!method_exists($class, $method) || str_starts_with($method, '__')) {
-            return false;
-        }
-
-        $reflection = new ReflectionMethod($class, $method);
-
-        return $reflection->isPublic() && !$reflection->isStatic();
     }
 }

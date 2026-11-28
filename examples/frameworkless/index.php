@@ -33,7 +33,13 @@ class CounterState extends ActorState
 }
 
 // @mago-expect lint:single-class-per-file — the actor sits next to the host so the example reads top to bottom
-class Counter extends AbstractActor
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface CounterApi
+{
+    public function increment(): int;
+}
+
+class Counter extends AbstractActor implements CounterApi
 {
     public function __construct(
         string $id,

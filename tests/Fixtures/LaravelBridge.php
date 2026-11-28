@@ -26,7 +26,13 @@ use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Response;
 
 /** Actor whose short class name (`Counter`) differs from the type its `getType()` reports. */
-final class Counter extends AbstractActor
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface CounterApi
+{
+    public function run(): string;
+}
+
+final class Counter extends AbstractActor implements CounterApi
 {
     #[\Override]
     public function getType(): string

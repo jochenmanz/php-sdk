@@ -40,6 +40,7 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
+#[\Dapr\Actors\Attributes\ActorInterface]
 interface ISimpleActor
 {
     public function increment(int $amount = 1): void;
@@ -51,6 +52,8 @@ interface ISimpleActor
     public function getObject(): SimpleObject;
 
     public function aFunction(): bool;
+
+    public function recordTimer(?array $data = null): void;
 }
 
 class SimpleObject
@@ -74,7 +77,7 @@ class SimpleActorState extends ActorState
     public ?SimpleObject $complex_object = null;
 }
 
-class SimpleActor extends AbstractActor
+class SimpleActor extends AbstractActor implements ISimpleActor
 {
     public function __construct(
         protected string $id,

@@ -11,7 +11,13 @@ use Dapr\Actors\Reminder;
  * trait keeps no such property, so the class composes. Kept in its own file: a trait that declared the property would
  * stop the file from loading, and only the test that uses this class would fail.
  */
-final class HostedPropertyNameActor implements Actor
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface HostedPropertyNameActorApi
+{
+    public function own(): array;
+}
+
+final class HostedPropertyNameActor implements Actor, HostedPropertyNameActorApi
 {
     use ActorTrait;
 

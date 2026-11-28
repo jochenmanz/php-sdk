@@ -64,7 +64,13 @@ final class SymfonyMailingState extends ActorState
 }
 
 /** Sets a timer as soon as it is activated, through the helper `AbstractActor` brings. */
-final class SymfonyTimerActor extends AbstractActor
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface SymfonyTimerActorApi
+{
+    public function run(): string;
+}
+
+final class SymfonyTimerActor extends AbstractActor implements SymfonyTimerActorApi
 {
     #[\Override]
     public function getType(): string

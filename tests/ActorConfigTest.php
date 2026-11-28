@@ -23,6 +23,13 @@ class ActorConfigTest extends DaprTests
         new ActorConfig(['duplicate' => DuplicateStateActor::class]);
     }
 
+    public function testRemoteInterfaceCannotDeclareAnSdkLifecycleMethod(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('reuses an SDK actor method name');
+        new ActorConfig(['reserved' => ReservedMethodActor::class]);
+    }
+
     public function testSerialization(): void
     {
         $config = new ActorConfig(
@@ -99,4 +106,18 @@ class DuplicateStateActor
         public \Fixtures\TestActorState $first,
         public \Fixtures\TestActorState $second,
     ) {}
+}
+
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface ReservedActorApi
+{
+    public function onActivation(): void;
+}
+
+final class ReservedMethodActor extends \Dapr\Actors\AbstractActor implements ReservedActorApi
+{
+    public function getType(): string
+    {
+        return 'reserved';
+    }
 }

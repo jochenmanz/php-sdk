@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony;
 
+use Dapr\Bridge\Symfony\DependencyInjection\ValidateActorDependenciesPass;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpKernel\Bundle\Bundle;
 
 /**
@@ -11,4 +14,12 @@ use Symfony\Component\HttpKernel\Bundle\Bundle;
  * bundle's extension with one that calls the bundle's own `loadExtension()`, so a
  * {@see DependencyInjection\DaprExtension} next to it would never run. `Bundle` finds that class by convention.
  */
-class DaprBundle extends Bundle {}
+class DaprBundle extends Bundle
+{
+    #[\Override]
+    public function build(ContainerBuilder $container): void
+    {
+        parent::build($container);
+        $container->addCompilerPass(new ValidateActorDependenciesPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -100);
+    }
+}

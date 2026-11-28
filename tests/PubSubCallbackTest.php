@@ -396,7 +396,7 @@ class PubSubCallbackTest extends TestCase
 
         self::assertSame(500, $failed->getStatusCode());
         self::assertSame(
-            ['errorCode' => 'ERR_CALLBACK_FAILED', 'message' => 'database is down'],
+            ['errorCode' => 'ERR_CALLBACK_FAILED', 'message' => 'Callback failed'],
             $this->json($failed),
         );
         self::assertStringNotContainsString('.php', (string) $failed->getBody());

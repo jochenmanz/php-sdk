@@ -15,7 +15,15 @@ $builder->fallback(new class(new InvokeHandler(new \Dapr\Client\Transport\Guzzle
     {
         if ($request->getMethod() === 'GET' && $request->getUri()->getPath() === '/run') {
             // The secrets service's answer is the client's answer.
-            return $this->handler->invokeMethod('GET', new AppId('secrets'), 'list-secrets');
+            try {
+                return $this->handler->invokeMethod('GET', new AppId('secrets'), 'list-secrets');
+            } catch (\Dapr\Exceptions\DaprException) {
+                return new Response(
+                    502,
+                    ['Content-Type' => 'application/json'],
+                    '{"errorCode":"ERR_SECRETS_UNAVAILABLE","message":"Secret service is unavailable"}',
+                );
+            }
         }
 
         return new Response(

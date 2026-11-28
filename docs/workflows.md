@@ -182,6 +182,21 @@ try {
 
 `ExternalEventTimeoutException` (a timed `waitForExternalEvent`) is unchanged.
 
+### Completion transport failures
+
+Treat activity execution as at-least-once and make activity side effects idempotent. An activity can finish its
+side effects before the worker can confirm completion with Dapr. A completion transport error causes the worker to
+reconnect to the work-item stream.
+
+The Dapr 1.19 integration suite contains four completion probes covering activity and orchestration tasks. Each
+probe either skips the completion RPC or lets the real RPC return OK and then simulates a lost reply at the SDK
+worker's completion hook. The final workflow output identifies which execution supplied the recorded result.
+The CI log reports the final state, activity and orchestration body counts, elapsed time to the next attempt to open the stream,
+and elapsed time to a second target execution when one occurs. A second workflow confirms the worker can receive
+work after reconnecting. For the lost-reply cases, the worker stays active for five more seconds after that
+workflow completes. The log includes the actual observation duration. The counts apply only through the end
+of that window.
+
 ## Retry policies
 
 Pass a `RetryPolicy` to `callActivity()` or `callChildWorkflow()` to retry a failed activity or child workflow on

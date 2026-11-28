@@ -28,6 +28,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Dumper\PhpDumper;
+use Symfony\Component\DependencyInjection\Reference;
 
 final class SymfonyMailer
 {
@@ -125,6 +126,21 @@ final class SymfonyMissingDependencyActor extends AbstractActor
     public function getType(): string
     {
         return 'MissingDependency';
+    }
+}
+
+final class SymfonyObjectFactoryDecorator implements ObjectFactory
+{
+    public function __construct(private readonly ObjectFactory $inner) {}
+
+    #[\Override]
+    public function make(string $class, array $parameters = []): object
+    {
+        if ($class === SymfonyMissingDependencyActor::class) {
+            $parameters['auditLog'] = new SymfonyUnregisteredAuditLog();
+        }
+
+        return $this->inner->make($class, $parameters);
     }
 }
 
@@ -241,6 +257,32 @@ class SymfonyActorWiringTest extends TestCase
 
         $actor = $builder->get(ObjectFactory::class)->make(SymfonyMissingDependencyActor::class, ['id' => 'custom']);
         self::assertSame('custom', $actor->getId());
+    }
+
+    public function testDecoratedObjectFactoryAliasCanProvideMissingDependencies(): void
+    {
+        $builder = self::buildContainer([['class' => SymfonyMissingDependencyActor::class]]);
+        $builder
+            ->register('test.factory_decorator', SymfonyObjectFactoryDecorator::class)
+            ->setDecoratedService(ObjectFactory::class)
+            ->setArguments([new Reference('test.factory_decorator.inner')]);
+        $builder->setAlias('test.object_factory', ObjectFactory::class)->setPublic(true);
+        $builder->compile();
+
+        $factory = $builder->get('test.object_factory');
+        self::assertInstanceOf(SymfonyObjectFactoryDecorator::class, $factory);
+        self::assertSame('decorated', $factory->make(SymfonyMissingDependencyActor::class, ['id' => 'decorated'])->getId());
+    }
+
+    public function testExcludedRequiredDependencyFailsAtContainerBuild(): void
+    {
+        $builder = self::buildContainer([['class' => SymfonyMissingDependencyActor::class]]);
+        $builder->register(SymfonyUnregisteredAuditLog::class, SymfonyUnregisteredAuditLog::class)
+            ->addTag('container.excluded');
+
+        $this->expectException(ObjectCreationFailed::class);
+        $this->expectExceptionMessage('$auditLog');
+        $builder->compile();
     }
 
     /** @param list<array{class: class-string, type?: string}> $actors */

@@ -8,6 +8,7 @@ use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Workflow\WorkflowState;
 use Dapr\Workflow\WorkflowStatus;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -32,10 +33,7 @@ final class WorkflowCompletionIntegrationTest extends TestCase
             self::markTestSkipped('The completion probe requires ext-grpc.');
         }
 
-        $handler = new WorkflowHandler(new GuzzleTransport(DaprHttpClient::create([
-            'base_uri' => getenv('DAPR_HTTP_URL') ?: 'http://localhost:3500',
-            'timeout' => 3.0,
-        ])));
+        $handler = $this->workflowHandler(3.0);
         $id = 'completion-probe-' . bin2hex(random_bytes(8));
         $workflow = $target === 'activity' ? 'CompletionProbeWithActivity' : 'CompletionProbeOrchestration';
         $trace = tmpfile();
@@ -55,18 +53,22 @@ final class WorkflowCompletionIntegrationTest extends TestCase
         $barrierId = $id . '-barrier';
         $scheduled = [];
         $observationStarted = null;
+        $barrierStartError = null;
         try {
             $scheduled[] = $id;
             $handler->scheduleNewWorkflow($workflow, instanceId: $id);
             $state = $this->observe($handler, $id, $worker, 30);
             $output = $state->getOutput();
 
-            // A second instance proves the replacement stream can actually receive work, even when the
-            // target reaches COMPLETED before reconnection. It does not contribute to the execution counts.
-            $this->waitForReconnect(stream_get_meta_data($trace)['uri'], $worker);
+            // Start independently of stream readiness. A completed barrier proves the worker received new work.
             $scheduled[] = $barrierId;
-            $handler->scheduleNewWorkflow('CompletionProbeBarrier', instanceId: $barrierId);
-            $barrier = $this->observe($handler, $barrierId, $worker, 10);
+            try {
+                $this->workflowHandler(10.0)->scheduleNewWorkflow('CompletionProbeBarrier', instanceId: $barrierId);
+            } catch (SidecarUnavailable $error) {
+                // The sidecar may have accepted the start before the HTTP request timed out.
+                $barrierStartError = $error;
+            }
+            $barrier = $this->observe($handler, $barrierId, $worker, 10, $barrierStartError);
             if ($mode === 'after-ack' && $barrier->runtimeStatus === WorkflowStatus::COMPLETED) {
                 $observationStarted = hrtime(true);
                 $deadline = $observationStarted + (self::POST_BARRIER_OBSERVATION_MS * 1_000_000);
@@ -101,7 +103,7 @@ final class WorkflowCompletionIntegrationTest extends TestCase
             }
             $fault = $times['fault-injected'][0] ?? null;
             $reconnect = null;
-            foreach ($times['stream-open'] ?? [] as $openedAt) {
+            foreach ($times['stream-open-attempt'] ?? [] as $openedAt) {
                 if ($fault !== null && $openedAt > $fault) {
                     $reconnect = $openedAt;
                     break;
@@ -117,10 +119,11 @@ final class WorkflowCompletionIntegrationTest extends TestCase
                     ? null
                     : intdiv($observationEnded - $observationStarted, 1_000_000),
                 'cleanupErrors' => $cleanupErrors,
+                'barrierStartError' => $barrierStartError?->getMessage(),
                 'barrierState' => $barrier?->runtimeStatus->value,
                 'activityRuns' => count($times['activity-body'] ?? []),
                 'orchestrationRuns' => count($times['orchestration-body'] ?? []),
-                'faultToStreamOpenMs' =>
+                'faultToStreamOpenAttemptMs' =>
                     $fault !== null && $reconnect !== null ? intdiv($reconnect - $fault, 1_000_000) : null,
                 'faultToSecondTargetRunMs' =>
                     $fault !== null && $redelivery !== null ? intdiv($redelivery - $fault, 1_000_000) : null,
@@ -135,6 +138,9 @@ final class WorkflowCompletionIntegrationTest extends TestCase
         self::assertNotNull($reconnect);
         self::assertGreaterThanOrEqual($fault, $reconnect);
         self::assertSame(WorkflowStatus::COMPLETED, $barrier?->runtimeStatus);
+        $barrierReceived = $times['barrier-body'][0] ?? null;
+        self::assertNotNull($barrierReceived, 'The probe worker did not receive the barrier.');
+        self::assertGreaterThanOrEqual($reconnect, $barrierReceived);
         self::assertSame(WorkflowStatus::COMPLETED, $state?->runtimeStatus);
         if ($mode === 'before-send') {
             self::assertNotNull($redelivery);
@@ -173,37 +179,46 @@ final class WorkflowCompletionIntegrationTest extends TestCase
         return $errors;
     }
 
-    /** @param resource $worker */
-    private function waitForReconnect(string $tracePath, mixed $worker): void
+    private function workflowHandler(float $timeout): WorkflowHandler
     {
-        $deadline = hrtime(true) + 10_000_000_000;
-        do {
-            // Read through a separate descriptor so the worker's write position stays intact.
-            $trace = file_get_contents($tracePath);
-            self::assertIsString($trace);
-            $fault = strpos($trace, '"event":"fault-injected"');
-            if ($fault !== false && strpos($trace, '"event":"stream-open"', $fault) !== false) {
-                return;
-            }
-            self::assertTrue(proc_get_status($worker)['running'], 'Worker exited before reopening the work stream.');
-            usleep(100_000);
-        } while (hrtime(true) < $deadline);
-
-        self::fail('The worker did not reopen the work stream within 10 seconds of waiting for reconnect.');
+        return new WorkflowHandler(new GuzzleTransport(DaprHttpClient::create([
+            'base_uri' => getenv('DAPR_HTTP_URL') ?: 'http://localhost:3500',
+            'timeout' => $timeout,
+        ])));
     }
 
     /** @param resource $worker */
-    private function observe(WorkflowHandler $handler, string $id, mixed $worker, int $seconds): WorkflowState
-    {
+    private function observe(
+        WorkflowHandler $handler,
+        string $id,
+        mixed $worker,
+        int $seconds,
+        ?SidecarUnavailable $startError = null,
+    ): WorkflowState {
         $deadline = hrtime(true) + ($seconds * 1_000_000_000);
+        $state = null;
         do {
-            $state = $handler->getWorkflowState($id);
-            if ($state->runtimeStatus->isTerminal() || !proc_get_status($worker)['running']) {
-                return $state;
+            try {
+                $state = $handler->getWorkflowState($id);
+                if ($state->runtimeStatus->isTerminal()) {
+                    return $state;
+                }
+            } catch (DaprException $error) {
+                if ($startError === null || $error->getStatusCode() !== 404 && !$error instanceof SidecarUnavailable) {
+                    throw $error;
+                }
+            }
+            if (!proc_get_status($worker)['running']) {
+                break;
             }
             usleep(100_000);
         } while (hrtime(true) < $deadline);
 
+        if ($state === null && $startError !== null) {
+            throw $startError;
+        }
+
+        self::assertNotNull($state);
         return $state;
     }
 }

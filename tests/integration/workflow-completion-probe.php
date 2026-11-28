@@ -37,7 +37,7 @@ final class CompletionProbeWorker extends TaskHubGrpcWorker
                 public function log($level, string|\Stringable $message, array $context = []): void
                 {
                     if ($message === 'Opening GetWorkItems stream') {
-                        recordProbeEvent('stream-open');
+                        recordProbeEvent('stream-open-attempt');
                     }
                 }
             },
@@ -91,6 +91,9 @@ $registry->addNamedOrchestrator('CompletionProbeOrchestration', static function 
     recordProbeEvent('orchestration-body');
     return ++$orchestrationRuns;
 });
-$registry->addNamedOrchestrator('CompletionProbeBarrier', static fn(): int => 1);
+$registry->addNamedOrchestrator('CompletionProbeBarrier', static function (): int {
+    recordProbeEvent('barrier-body');
+    return 1;
+});
 
 new CompletionProbeWorker($instanceId, $target, $mode)->start($registry);

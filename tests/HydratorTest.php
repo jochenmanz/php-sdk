@@ -48,6 +48,22 @@ class HydratorTest extends TestCase
         self::assertEquals(new DateTime($date), Hydrator::hydrate(DateTime::class, $date));
     }
 
+    public function testHydratesNativeDateJsonWithItsStoredTimezone(): void
+    {
+        $previousTimezone = date_default_timezone_get();
+        date_default_timezone_set('UTC');
+        try {
+            $original = new ConcreteHydrationDate('2026-11-09 10:00:00.123456 Europe/Berlin');
+            $legacy = json_decode(json_encode($original, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+            $restored = Hydrator::hydrate(ConcreteHydrationDate::class, $legacy);
+
+            self::assertInstanceOf(ConcreteHydrationDate::class, $restored);
+            self::assertSame($original->format('U.u e'), $restored->format('U.u e'));
+        } finally {
+            date_default_timezone_set($previousTimezone);
+        }
+    }
+
     public function testHydrateFromArrayWithFromArray(): void
     {
         $result = Hydrator::hydrateFromArray(HydratableClass::class, ['name' => 'test']);

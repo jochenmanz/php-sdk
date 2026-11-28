@@ -63,6 +63,7 @@ final class WorkflowCompletionIntegrationTest extends TestCase
 
             // A second instance proves the replacement stream can actually receive work, even when the
             // target reaches COMPLETED before reconnection. It does not contribute to the execution counts.
+            $this->waitForReconnect(stream_get_meta_data($trace)['uri'], $worker);
             $scheduled[] = $barrierId;
             $handler->scheduleNewWorkflow('CompletionProbeBarrier', instanceId: $barrierId);
             $barrier = $this->observe($handler, $barrierId, $worker, 10);
@@ -170,6 +171,25 @@ final class WorkflowCompletionIntegrationTest extends TestCase
         }
 
         return $errors;
+    }
+
+    /** @param resource $worker */
+    private function waitForReconnect(string $tracePath, mixed $worker): void
+    {
+        $deadline = hrtime(true) + 10_000_000_000;
+        do {
+            // Read through a separate descriptor so the worker's write position stays intact.
+            $trace = file_get_contents($tracePath);
+            self::assertIsString($trace);
+            $fault = strpos($trace, '"event":"fault-injected"');
+            if ($fault !== false && strpos($trace, '"event":"stream-open"', $fault) !== false) {
+                return;
+            }
+            self::assertTrue(proc_get_status($worker)['running'], 'Worker exited before reopening the work stream.');
+            usleep(100_000);
+        } while (hrtime(true) < $deadline);
+
+        self::fail('The worker did not reopen the work stream within 10 seconds of waiting for reconnect.');
     }
 
     /** @param resource $worker */

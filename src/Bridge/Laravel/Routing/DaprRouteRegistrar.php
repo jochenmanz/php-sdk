@@ -68,7 +68,8 @@ final readonly class DaprRouteRegistrar
                 $name .= '_';
             }
             $segments[$index] = '{' . $name . '}';
-            $constraints[$name] = preg_quote($decoded, '#');
+            // Symfony strips a trailing dollar from requirements, even when escaped.
+            $constraints[$name] = '(?:' . preg_quote($decoded, '#') . ')';
         }
 
         return [implode('/', $segments), $constraints];

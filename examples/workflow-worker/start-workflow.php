@@ -96,8 +96,8 @@ try {
         '/TaskHubSidecarService/GetInstance', $getRequest, GetInstanceResponse::class,
     )->wait();
 
-    if ($getStatusResponse->getExists()) {
-        $state = $getStatusResponse->getOrchestrationState();
+    $state = $getStatusResponse->getWorkflowState();
+    if ($getStatusResponse->getExists() && $state !== null) {
         $logger->info('Workflow state', [
             'instanceId' => $state->getInstanceId(),
             'name' => $state->getName(),

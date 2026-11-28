@@ -16,20 +16,22 @@ final class ProxyCachePath
 
     public static function assertDirectory(string $directory): void
     {
-        $absolute = str_starts_with($directory, DIRECTORY_SEPARATOR)
-            ? $directory
-            : (string) getcwd() . DIRECTORY_SEPARATOR . $directory;
-        // Compare the configured spelling too, so symlinks cannot redirect an executable cache path.
-        if ($absolute !== realpath($directory)) {
-            throw self::untrusted($directory);
-        }
-
-        $permissions = $absolute === self::defaultDirectory() ? 0o077 : 0o022;
+        $absolute = self::absolutePath($directory);
         $mode = self::trustedMode($absolute);
+        $permissions = realpath($absolute) === self::defaultDirectory() ? 0o077 : 0o022;
         if (($mode & (0o170_000 | $permissions)) !== 0o040_000) {
             throw self::untrusted($directory);
         }
+        // Check the spelled-out ancestors too, including components walked back by "..".
         self::assertParents($absolute);
+    }
+
+    private static function absolutePath(string $path): string
+    {
+        $path = str_replace(DIRECTORY_SEPARATOR, '/', $path);
+        $root = DIRECTORY_SEPARATOR === '\\' ? '~^(?:[a-z]:)?/~i' : '~^/~';
+
+        return preg_match($root, $path) === 1 ? $path : (string) getcwd() . DIRECTORY_SEPARATOR . $path;
     }
 
     public static function assertFile(string $path): void

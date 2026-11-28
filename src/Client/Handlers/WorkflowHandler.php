@@ -6,6 +6,7 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\WaitTimedOut;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Workflow\WorkflowState;
@@ -95,7 +96,9 @@ class WorkflowHandler
         return new WorkflowState(
             instanceId: $data['instanceID'],
             workflowName: $data['workflowName'] ?? '',
-            runtimeStatus: WorkflowStatus::from($data['runtimeStatus']),
+            runtimeStatus: WorkflowStatus::tryFrom($data['runtimeStatus']) ?? throw new DaprException(
+                "Unknown workflow runtime status '{$data['runtimeStatus']}'",
+            ),
             createdAt: new \DateTimeImmutable($data['createdAt'] ?? '@0'),
             lastUpdatedAt: new \DateTimeImmutable($data['lastUpdatedAt'] ?? '@0'),
             properties: $data['properties'] ?? [],

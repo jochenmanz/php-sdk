@@ -55,6 +55,10 @@ $client->workflow->raiseEvent($id, 'approved', ['by' => 'ada']);
 $client->workflow->suspendWorkflow($id);   // also resumeWorkflow, terminateWorkflow, purgeWorkflow
 ```
 
+`getWorkflowState()` reports `WorkflowStatus::STALLED` when an instance needs a workflow version the app
+does not provide. A stalled instance is nonterminal. An unrecognized runtime status raises a
+`Dapr\Exceptions\DaprException` that names the status.
+
 ### History, listing and rerun
 
 These operations use the optional gRPC workflow client. Install `ext-grpc`, `grpc/grpc` and `google/protobuf`;

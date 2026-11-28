@@ -135,7 +135,7 @@ class DaprHttpClient
             }, static function (\Throwable $reason) use ($logger, $context): never {
                 $logger->debug('Dapr {method} {uri} failed after {ms} ms: {error}', [
                     ...$context(null),
-                    'error' => $reason->getMessage(),
+                    'error' => $reason::class,
                 ]);
 
                 throw $reason;

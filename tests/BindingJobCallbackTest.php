@@ -314,7 +314,7 @@ class BindingJobCallbackTest extends TestCase
 
         self::assertSame(500, $response->getStatusCode());
         self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
-        self::assertSame(['errorCode' => 'ERR_CALLBACK_FAILED', 'message' => 'database is down'], $this->json($response));
+        self::assertSame(['errorCode' => 'ERR_CALLBACK_FAILED', 'message' => 'Callback failed'], $this->json($response));
         self::assertSame(1, $this->logger->errorCount());
     }
 
@@ -588,7 +588,7 @@ class BindingJobCallbackTest extends TestCase
         $response = $handler->handle($this->request('POST', '/job/nightly', '{}'));
 
         self::assertSame(500, $response->getStatusCode());
-        self::assertSame(['errorCode' => 'ERR_CALLBACK_FAILED', 'message' => 'disk full'], $this->json($response));
+        self::assertSame(['errorCode' => 'ERR_CALLBACK_FAILED', 'message' => 'Callback failed'], $this->json($response));
         self::assertSame(1, $this->logger->errorCount());
     }
 
@@ -680,7 +680,7 @@ class BindingJobCallbackTest extends TestCase
         $response = $handler->handle($this->request('POST', '/job/nightly', '{}'));
 
         self::assertSame(500, $response->getStatusCode());
-        self::assertSame('unknown service missing.service', $this->json($response)['message']);
+        self::assertSame('Callback failed', $this->json($response)['message']);
     }
 
     public function testOnlyPostTriggersAJob(): void

@@ -179,7 +179,7 @@ class DaprAppHandler implements RequestHandlerInterface
             'exception' => $exception,
         ]);
 
-        return $this->responses->error(500, 'ERR_CALLBACK_FAILED', $exception->getMessage());
+        return $this->responses->error(500, 'ERR_CALLBACK_FAILED', 'Callback failed');
     }
 
     private function asServerRequest(RequestInterface $request): ServerRequestInterface

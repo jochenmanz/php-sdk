@@ -24,7 +24,7 @@ class Kernel extends BaseKernel
     protected function configureContainer(ContainerConfigurator $container): void
     {
         $container->import(__DIR__ . '/../config/packages/*.php');
-        $container->services()->load('App\\', __DIR__ . '/*')
+        $container->services()->load('App\\Controller\\', __DIR__ . '/Controller/')
             ->autowire()
             ->autoconfigure()
             ->tag('controller.service_arguments');

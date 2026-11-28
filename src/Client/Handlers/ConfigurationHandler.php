@@ -189,7 +189,7 @@ class ConfigurationHandler
      * retried automatically: a repeat after a lost answer reports that the subscription does not exist, which hides
      * whether the first call ended it. When the call fails without a response, treat the outcome as unknown.
      *
-     * @return bool whether the sidecar ended it
+     * @return bool true only when the sidecar answers with HTTP 2xx and a JSON boolean ok of true
      */
     public function unsubscribe(string $storeName, string $subscriptionId): bool
     {
@@ -206,7 +206,16 @@ class ConfigurationHandler
 
         return PromiseHandler::handle(
             $this->transport->request('GET', $path),
-            static fn(ResponseInterface $response): bool => $response->getStatusCode() < 300,
+            static function (ResponseInterface $response): bool {
+                $status = $response->getStatusCode();
+                if ($status < 200 || $status >= 300) {
+                    return false;
+                }
+
+                /** @var mixed $result */
+                $result = json_decode($response->getBody()->getContents(), true);
+                return is_array($result) && ($result['ok'] ?? null) === true;
+            },
         );
     }
 

@@ -322,6 +322,19 @@ class SymfonyActorWiringTest extends TestCase
         $builder->compile();
     }
 
+    public function testNullLocatorEntryDoesNotProvideRequiredDependency(): void
+    {
+        $builder = $this->runtimeWithFactory('test.psr11_factory', new Definition(Psr11ObjectFactory::class, [
+            new Definition(\Symfony\Component\DependencyInjection\ServiceLocator::class, [
+                [SymfonyUnregisteredAuditLog::class => null],
+            ]),
+        ]));
+
+        $this->expectException(ObjectCreationFailed::class);
+        $this->expectExceptionMessage('$auditLog');
+        $builder->compile();
+    }
+
     private function runtimeWithFactory(string $id, Definition $factory): ContainerBuilder
     {
         $builder = self::buildContainer([['class' => SymfonyMissingDependencyActor::class]]);

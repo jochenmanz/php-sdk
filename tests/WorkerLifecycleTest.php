@@ -200,6 +200,18 @@ class WorkerLifecycleTest extends TestCase
         self::assertSame(1, $worker->delays);
     }
 
+    public function testStreamFailureDuringStopDoesNotBackOff(): void
+    {
+        $worker = new ScriptedWorker();
+        $worker->script = [new RuntimeException('stream disconnected during shutdown')];
+        $worker->duringStream = static fn(ScriptedWorker $running) => $running->stop();
+
+        $worker->start(new Registry());
+
+        self::assertSame(0, $worker->delays);
+        self::assertSame(1, $worker->streams);
+    }
+
     public function testCleanStreamEndResetsTheStreak(): void
     {
         $worker = new ScriptedWorker();

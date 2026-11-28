@@ -477,7 +477,7 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $this->assertTrue($stream->cancelled);
     }
 
-    public function testStopBeforeDeliveryDoesNotStartAnotherActivity(): void
+    public function testStopBeforeOpeningTheStreamDoesNotReadOrCancelIt(): void
     {
         $worker = new StreamingTestWorker();
         $stream = $worker->useStream([
@@ -488,7 +488,7 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $worker->pull(new Registry());
 
         $this->assertCount(0, $worker->getActivityResponses());
-        $this->assertTrue($stream->cancelled);
+        $this->assertFalse($stream->cancelled);
     }
 
     public function testStreamMessageThatIsNotAWorkItemSurfaces(): void

@@ -112,9 +112,16 @@ class TaskHubGrpcWorker
             $connectedAt = $this->monotonicMs();
             try {
                 $this->hello();
+                if ($this->isStopRequested()) {
+                    return;
+                }
                 $this->getWorkItems($registry);
                 $backoff->succeeded();
             } catch (\Throwable $e) {
+                if ($this->isStopRequested()) {
+                    return;
+                }
+
                 if (self::isCredentialRejection($e)) {
                     $this->logger->error('The sidecar rejected the worker; check DAPR_API_TOKEN', [
                         'error' => $e->getMessage(),
@@ -129,11 +136,18 @@ class TaskHubGrpcWorker
                     'retryCount' => $failures - 1,
                 ]);
 
+                if ($this->isStopRequested()) {
+                    return;
+                }
+
                 if ($backoff->exhausted()) {
                     throw $e;
                 }
 
-                usleep(max(0, $this->retryDelayMs($failures)) * 1000);
+                $delay = $this->retryDelayMs($failures);
+                if (!$this->isStopRequested()) {
+                    usleep(max(0, $delay) * 1000);
+                }
             }
         }
     }
@@ -310,7 +324,9 @@ class TaskHubGrpcWorker
     protected function hello(): void
     {
         $this->logger->debug('Sending Hello to sidecar');
-
+        if ($this->isStopRequested()) {
+            return;
+        }
         [, $status] = $this
             ->client()
             ->Hello(new \Google\Protobuf\GPBEmpty(), $this->callMetadata())
@@ -323,6 +339,9 @@ class TaskHubGrpcWorker
     protected function getWorkItems(Registry $registry): void
     {
         $this->logger->debug('Opening GetWorkItems stream');
+        if ($this->isStopRequested()) {
+            return;
+        }
 
         $request = new Proto\GetWorkItemsRequest();
         $request->setCapabilities([Proto\WorkerCapability::WORKER_CAPABILITY_HEALTH_PING]);

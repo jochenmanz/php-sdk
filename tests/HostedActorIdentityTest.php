@@ -123,7 +123,15 @@ final class HostedScriptedLogger extends \Psr\Log\AbstractLogger
 }
 
 /** One class registered under several Dapr types, among them, in some tests, the type it declares. */
-final class HostedAliasActor extends AbstractActor
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface HostedAliasActorApi
+{
+    public function put(string $value): void;
+
+    public function timers(): void;
+}
+
+final class HostedAliasActor extends AbstractActor implements HostedAliasActorApi
 {
     public static bool $timerOnActivation = false;
     public static bool $writeOnDeactivation = false;
@@ -202,7 +210,17 @@ final class HostedAliasActor extends AbstractActor
 }
 
 /** Normalizes the id it is given, as an actor with a numeric id may: `getId()` answers 7 for the inbound id `007`. */
-final class HostedNumericActor extends AbstractActor
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface HostedNumericActorApi
+{
+    public function put(string $value): void;
+
+    public function instance(): int;
+
+    public function reenter(): void;
+}
+
+final class HostedNumericActor extends AbstractActor implements HostedNumericActorApi
 {
     private static int $instances = 0;
 
@@ -358,7 +376,13 @@ final class HostedCollisionFactory implements ObjectFactory
  * Uses `ActorTrait` but declares its own `init()`, keeping the trait's method under another name. Its setup is its own
  * or its factory's business: the hosted runtime calls neither method.
  */
-final class HostedOverriddenInitActor implements Actor
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface HostedOverriddenInitActorApi
+{
+    public function helpersBound(): bool;
+}
+
+final class HostedOverriddenInitActor implements Actor, HostedOverriddenInitActorApi
 {
     use ActorTrait {
         init as private sdkInit;
@@ -423,7 +447,13 @@ final readonly class HostedBindingFactory implements ObjectFactory
 }
 
 /** Implements `Actor` itself, with the SDK's helpers from `ActorTrait`, as the actor guide allows. */
-final class HostedTraitActor implements Actor
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface HostedTraitActorApi
+{
+    public function ping(): string;
+}
+
+final class HostedTraitActor implements Actor, HostedTraitActorApi
 {
     use ActorTrait;
 
@@ -462,7 +492,13 @@ final class HostedTraitActor implements Actor
 }
 
 /** A custom `Actor` without `ActorTrait` whose own `init()` has nothing to do with the SDK's helpers. */
-final class HostedOwnInitActor implements Actor
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface HostedOwnInitActorApi
+{
+    public function ping(): string;
+}
+
+final class HostedOwnInitActor implements Actor, HostedOwnInitActorApi
 {
     public static int $inits = 0;
 

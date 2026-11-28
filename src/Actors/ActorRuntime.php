@@ -33,6 +33,8 @@ use ReflectionMethod;
 class ActorRuntime
 {
     private readonly KeyLedger $ledger;
+    /** @var \WeakMap<Actor, class-string<Actor>> */
+    private \WeakMap $registeredClasses;
 
     /**
      * @param ActorHandler|null $actorHandler Serves the timer and reminder helpers of actors that use
@@ -49,6 +51,7 @@ class ActorRuntime
         private ?ActorHandler $actorHandler = null,
     ) {
         $this->ledger = new KeyLedger();
+        $this->registeredClasses = new \WeakMap();
     }
 
     /**
@@ -69,6 +72,13 @@ class ActorRuntime
         try {
             $this->inboundActivationKey($reference);
             $class = $this->registeredClass($reference);
+            if (
+                $loan instanceof CallbackLoan
+                && $loan->method !== null
+                && $this->actorConfig->remoteMethod($class, $loan->method) === null
+            ) {
+                throw new NotFound("Actor '{$reference->getActorType()}' has no method '{$loan->method}'");
+            }
             $admitted = $this->ledger->admitTurn($reference);
             $turnTicket = $admitted instanceof ActivationTicket ? $this->activate($class, $admitted) : $admitted;
         } catch (ActorBusy $busy) {
@@ -101,14 +111,11 @@ class ActorRuntime
         try {
             try {
                 $states = $this->prepareActivationStates($class, $ticket);
-                $actor = $this->factory->make($class, [...$states, 'id' => $ticket->reference->getActorId()]);
+                $actor = $this->makeActor($class, $ticket->reference, $states);
 
                 $existingOwnerKey = $this->ledger->bindInstance($ticket, $actor);
                 if ($existingOwnerKey === null) {
-                    $this->initHelpers($actor, $ticket->reference);
-                    $actor->onActivation();
-
-                    return $this->ledger->succeedActivation($ticket, $actor, $states);
+                    return $this->completeActivation($ticket, $actor, $class, $states);
                 }
             } catch (\Throwable $exception) {
                 $clearingError = $this->abortActivation($ticket, $states);
@@ -120,6 +127,37 @@ class ActorRuntime
         } finally {
             $this->ledger->unwindActivation($ticket);
         }
+    }
+
+    /**
+     * @param class-string<Actor> $class
+     * @param array<string, ActorState> $states
+     */
+    private function completeActivation(
+        ActivationTicket $ticket,
+        Actor $actor,
+        string $class,
+        array $states,
+    ): TurnTicket {
+        $this->registeredClasses[$actor] = $class;
+        $this->initHelpers($actor, $ticket->reference);
+        $actor->onActivation();
+
+        return $this->ledger->succeedActivation($ticket, $actor, $states);
+    }
+
+    /**
+     * @param class-string<Actor> $class
+     * @param array<string, ActorState> $states
+     */
+    private function makeActor(string $class, ActorReference $reference, array $states): Actor
+    {
+        $actor = $this->factory->make($class, [...$states, 'id' => $reference->getActorId()]);
+        if (!$actor instanceof $class) {
+            throw new NotFound("Actor factory did not return an instance of '{$class}'");
+        }
+
+        return $actor;
     }
 
     /**
@@ -582,12 +620,16 @@ class ActorRuntime
      * `null` means no argument: a call without a body and a JSON `null` body (what `ActorProxy` sends for a call
      * without arguments) both invoke the method bare. Every other value, including `false` and `''`, is passed on.
      *
+     * @throws NotFound When the method is outside the remote interface
      * @throws ReflectionException
      */
     public function doMethod(Actor $actor, string $method, mixed $arg): mixed
     {
-        $reflection = new ReflectionClass($actor);
-        $method = $reflection->getMethod($method);
+        $class = $this->registeredClasses[$actor] ?? $actor::class;
+        $name = $this->actorConfig->remoteMethod($class, $method) ?? throw new NotFound(
+            "Actor '{$class}' has no method '{$method}'",
+        );
+        $method = new ReflectionMethod($actor, $name);
 
         if ($arg === null) {
             return $method->invoke($actor);

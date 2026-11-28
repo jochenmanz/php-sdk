@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Actors;
 
 use Dapr\Actors\Cache\FileCache;
+use Dapr\Actors\Internal\RemoteApi;
 use Dapr\Helpers\IntervalHelper;
 use DateInterval;
 use InvalidArgumentException;
@@ -15,6 +16,8 @@ class ActorConfig implements \JsonSerializable
 {
     /** @var array<string, array<string, class-string<ActorState>>> className → [paramName → stateClass] */
     private array $stateTypesCache = [];
+    /** @var array<string, array<string, string>> */
+    private array $remoteMethods = [];
     /** @var array<array-key, string> daprType → className */
     private array $actors;
     /** @var class-string */
@@ -61,6 +64,7 @@ class ActorConfig implements \JsonSerializable
                 $this->cacheStateTypes($class);
             }
 
+            $this->remoteMethods[$class] ??= RemoteApi::forClass($class);
             $validatedActors[$daprType] = $class;
         }
 
@@ -124,6 +128,17 @@ class ActorConfig implements \JsonSerializable
     public function getStateTypes(string $className): array
     {
         return $this->stateTypesCache[$className] ?? [];
+    }
+
+    /**
+     * @internal
+     * @param class-string $class
+     */
+    final public function remoteMethod(string $class, string $method): ?string
+    {
+        $this->remoteMethods[$class] ??= RemoteApi::forClass($class);
+
+        return $this->remoteMethods[$class][strtolower($method)] ?? null;
     }
 
     public function getActorClass(string $daprType): ?string

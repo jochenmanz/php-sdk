@@ -19,7 +19,13 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\Kernel;
 
 /** Actor whose short class name differs from its Dapr type, to tell a configured `type` from the default. */
-final class SymfonyBridgeActor extends AbstractActor
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface SymfonyBridgeActorApi
+{
+    public function run(): string;
+}
+
+final class SymfonyBridgeActor extends AbstractActor implements SymfonyBridgeActorApi
 {
     #[\Override]
     public function getType(): string

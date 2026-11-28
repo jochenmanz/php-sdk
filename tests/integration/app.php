@@ -338,8 +338,11 @@ $routes = [
         $item = $stateHandler->get('statestore', $key);
         $tests[] = assert_test('firstWrite', $saved && $item === 'first', "Expected 'first', got '{$item}'");
 
-        $stateHandler->save('statestore', $key, 'last', Consistency::StrongLastWrite);
-        $item = $stateHandler->get('statestore', $key);
+        // Redis marks the first-write key as ETag-protected. Use a separate key for unconditional overwrites.
+        $lastWriteKey = $key . '-last-write';
+        $stateHandler->save('statestore', $lastWriteKey, 'initial');
+        $stateHandler->save('statestore', $lastWriteKey, 'last', Consistency::StrongLastWrite);
+        $item = $stateHandler->get('statestore', $lastWriteKey);
         $tests[] = assert_test('lastWrite', $item === 'last', "Expected 'last', got '{$item}'");
 
         return report($tests);

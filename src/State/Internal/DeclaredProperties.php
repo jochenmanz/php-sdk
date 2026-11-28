@@ -129,7 +129,7 @@ final class DeclaredProperties
      * @param ReflectionClass $reflection
      * @return list<ReflectionProperty>
      */
-    private static function of(ReflectionClass $reflection): array
+    public static function of(ReflectionClass $reflection): array
     {
         return array_values(array_filter(
             $reflection->getProperties(ReflectionProperty::IS_PUBLIC),

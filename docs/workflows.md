@@ -24,6 +24,16 @@ worker process shutdown grace period.
 
 `examples/workflow-worker` is a complete worker with a Docker setup and a script that starts workflows.
 
+### Recovering from sidecar outages
+
+During a transient sidecar outage, the worker retries the connection with backoff inside the same process.
+On the fifth consecutive failure, `start()` throws the last error. A clean stream end resets the failure count.
+A connection that lasts at least 60 seconds before failing starts a new failure streak.
+
+For unattended recovery after the retry limit is reached, let the error end the worker process and configure
+an external process supervisor to restart it on failure. Allow enough restart attempts for the sidecar to
+recover during a prolonged outage.
+
 ### Token-protected sidecars
 
 When the sidecar requires an API token (`DAPR_API_TOKEN` set on `daprd`), set the same `DAPR_API_TOKEN` for the
@@ -33,9 +43,8 @@ constructor: `new TaskHubGrpcWorker(..., apiToken: $token)`.
 
 A missing or wrong token ends `start()` at once with a `Dapr\Exceptions\GrpcException` that carries the sidecar's
 status (`grpcStatus`, `details` and trailer `metadata`). Dapr 1.19 answers both with 16 (UNAUTHENTICATED) and
-`Unauthorized`. The worker does not reconnect after UNAUTHENTICATED or PERMISSION_DENIED (7), because the same token
-would be rejected again. Other failures, such as a sidecar restart (14, UNAVAILABLE), still reconnect with backoff
-and end `start()` after five quick failures in a row.
+`Unauthorized`. UNAUTHENTICATED and PERMISSION_DENIED (7) bypass the retry loop. Correct the worker's credentials
+before restarting it.
 
 ## Managing workflows
 

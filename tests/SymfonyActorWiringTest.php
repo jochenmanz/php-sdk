@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
+use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Cache\MemoryCache;
@@ -272,6 +274,34 @@ class SymfonyActorWiringTest extends TestCase
         $factory = $builder->get('test.object_factory');
         self::assertInstanceOf(SymfonyObjectFactoryDecorator::class, $factory);
         self::assertSame('decorated', $factory->make(SymfonyMissingDependencyActor::class, ['id' => 'decorated'])->getId());
+    }
+
+    public function testExplicitRuntimeFactoryCanProvideMissingDependencies(): void
+    {
+        $builder = self::buildContainer([['class' => SymfonyMissingDependencyActor::class]]);
+        $builder
+            ->register('test.runtime_factory', ConstructorObjectFactory::class)
+            ->setArguments([[
+                SymfonyUnregisteredAuditLog::class => new Definition(SymfonyUnregisteredAuditLog::class),
+            ]]);
+        $builder->addCompilerPass(new class implements CompilerPassInterface {
+            #[\Override]
+            public function process(ContainerBuilder $container): void
+            {
+                $container->getDefinition(ActorRuntime::class)
+                    ->setArgument('$factory', new Reference('test.runtime_factory'))
+                    ->setPublic(true);
+            }
+        });
+        $builder->setAlias('test.object_factory', ObjectFactory::class)->setPublic(true);
+        $builder->compile();
+
+        self::assertInstanceOf(Psr11ObjectFactory::class, $builder->get('test.object_factory'));
+        $id = $builder->get(ActorRuntime::class)->resolveActor(
+            new ActorReference('runtime', 'SymfonyMissingDependencyActor'),
+            static fn(Actor $actor): string => $actor->getId(),
+        );
+        self::assertSame('runtime', $id);
     }
 
     public function testExcludedRequiredDependencyFailsAtContainerBuild(): void

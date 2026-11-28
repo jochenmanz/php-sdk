@@ -3,6 +3,9 @@
 An actor has an interface that callers use (put it in a package both sides share), a class that extends
 `AbstractActor` and implements it, and a type name you register it under.
 
+Actor client operations reject empty path segments and the exact segments `.` and `..` with
+`InvalidArgumentException`. Identifiers such as `...` are accepted.
+
 ```php
 <?php
 /**

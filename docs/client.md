@@ -40,6 +40,8 @@ $client = \Dapr\Client\DaprClient::create(httpClient: \Dapr\Client\DaprHttpClien
 
 `DaprHttpClient::create()` disables redirects by default. You can set `allow_redirects` for requests without a
 `dapr-api-token` header. Requests carrying a Dapr token always disable redirects and Guzzle wire debugging.
+Use relative request URIs when calling the authenticated Guzzle client directly so requests go to its configured
+sidecar.
 
 Retries of calls the sidecar makes to other apps and components are configured in Dapr, with a
 [resiliency policy](https://docs.dapr.io/operations/resiliency/). The handlers reach the sidecar through a

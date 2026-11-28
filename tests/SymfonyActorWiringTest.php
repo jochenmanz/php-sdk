@@ -25,6 +25,7 @@ use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -278,25 +279,70 @@ class SymfonyActorWiringTest extends TestCase
 
     public function testExplicitRuntimeFactoryCanProvideMissingDependencies(): void
     {
-        $builder = self::buildContainer([['class' => SymfonyMissingDependencyActor::class]]);
-        $builder
-            ->register('test.runtime_factory', ConstructorObjectFactory::class)
-            ->setArguments([[
-                SymfonyUnregisteredAuditLog::class => new Definition(SymfonyUnregisteredAuditLog::class),
-            ]]);
-        $builder->addCompilerPass(new class implements CompilerPassInterface {
-            #[\Override]
-            public function process(ContainerBuilder $container): void
-            {
-                $container->getDefinition(ActorRuntime::class)
-                    ->setArgument('$factory', new Reference('test.runtime_factory'))
-                    ->setPublic(true);
-            }
-        });
+        $builder = $this->runtimeWithFactory('test.runtime_factory', new Definition(ConstructorObjectFactory::class, [[
+            SymfonyUnregisteredAuditLog::class => new Definition(SymfonyUnregisteredAuditLog::class),
+        ]]));
         $builder->setAlias('test.object_factory', ObjectFactory::class)->setPublic(true);
         $builder->compile();
 
         self::assertInstanceOf(Psr11ObjectFactory::class, $builder->get('test.object_factory'));
+        $this->assertRuntimeActivatesActor($builder);
+    }
+
+    public function testReplacingTheDefaultFactoryServiceCanProvideMissingDependencies(): void
+    {
+        $builder = $this->runtimeWithFactory(Psr11ObjectFactory::class, new Definition(ConstructorObjectFactory::class, [[
+            SymfonyUnregisteredAuditLog::class => new Definition(SymfonyUnregisteredAuditLog::class),
+        ]]));
+        $builder->compile();
+
+        $this->assertRuntimeActivatesActor($builder);
+    }
+
+    public function testCustomPsr11LocatorCanProvideRequiredDependency(): void
+    {
+        $builder = $this->runtimeWithFactory('test.psr11_factory', new Definition(Psr11ObjectFactory::class, [
+            new ServiceLocatorArgument([SymfonyUnregisteredAuditLog::class => new Reference('test.audit_log')]),
+        ]));
+        $builder->register('test.audit_log', SymfonyUnregisteredAuditLog::class);
+        $builder->compile();
+
+        $this->assertRuntimeActivatesActor($builder);
+    }
+
+    public function testCustomPsr11LocatorMustProvideRequiredDependency(): void
+    {
+        $builder = $this->runtimeWithFactory('test.psr11_factory', new Definition(Psr11ObjectFactory::class, [
+            new ServiceLocatorArgument([]),
+        ]));
+        $builder->register(SymfonyUnregisteredAuditLog::class, SymfonyUnregisteredAuditLog::class);
+
+        $this->expectException(ObjectCreationFailed::class);
+        $this->expectExceptionMessage('$auditLog');
+        $builder->compile();
+    }
+
+    private function runtimeWithFactory(string $id, Definition $factory): ContainerBuilder
+    {
+        $builder = self::buildContainer([['class' => SymfonyMissingDependencyActor::class]]);
+        $builder->addCompilerPass(new class ($id, $factory) implements CompilerPassInterface {
+            public function __construct(private string $id, private Definition $factory) {}
+
+            #[\Override]
+            public function process(ContainerBuilder $container): void
+            {
+                $container->setDefinition($this->id, $this->factory);
+                $container->getDefinition(ActorRuntime::class)
+                    ->setArgument('$factory', new Reference($this->id))
+                    ->setPublic(true);
+            }
+        });
+
+        return $builder;
+    }
+
+    private function assertRuntimeActivatesActor(ContainerBuilder $builder): void
+    {
         $id = $builder->get(ActorRuntime::class)->resolveActor(
             new ActorReference('runtime', 'SymfonyMissingDependencyActor'),
             static fn(Actor $actor): string => $actor->getId(),

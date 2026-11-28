@@ -117,7 +117,7 @@ class ActorTest extends DaprTests
 
     public function testProxyClassesAreCachedFilesNotEval(): void
     {
-        $dir = sys_get_temp_dir() . '/dapr-proxy-test-' . bin2hex(random_bytes(4));
+        $dir = realpath(sys_get_temp_dir()) . '/dapr-proxy-test-' . bin2hex(random_bytes(4));
         $mask = umask(0o022);
         try {
             $files = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $dir);
@@ -137,7 +137,7 @@ class ActorTest extends DaprTests
 
     public function testProxyWarmupRejectsAnUnsafeCacheFile(): void
     {
-        $directory = sys_get_temp_dir() . '/dapr-proxy-test-' . bin2hex(random_bytes(8));
+        $directory = realpath(sys_get_temp_dir()) . '/dapr-proxy-test-' . bin2hex(random_bytes(8));
         [$file] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory);
         try {
             chmod($file, 0o666);
@@ -151,7 +151,7 @@ class ActorTest extends DaprTests
 
     public function testProxyWarmupAcceptsEquivalentDirectorySpellings(): void
     {
-        $directory = sys_get_temp_dir() . '/dapr-proxy-test-' . bin2hex(random_bytes(8));
+        $directory = realpath(sys_get_temp_dir()) . '/dapr-proxy-test-' . bin2hex(random_bytes(8));
         mkdir($directory);
         try {
             [$file] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory . '/./../'
@@ -170,7 +170,7 @@ class ActorTest extends DaprTests
 
     public function testProxyWarmupRejectsASymlinkBeforeAParentComponent(): void
     {
-        $directory = sys_get_temp_dir() . '/dapr-proxy-test-' . bin2hex(random_bytes(8));
+        $directory = realpath(sys_get_temp_dir()) . '/dapr-proxy-test-' . bin2hex(random_bytes(8));
         mkdir($directory . '/target', 0o755, true);
         mkdir($directory . '/cache');
         symlink($directory . '/target', $directory . '/alias');

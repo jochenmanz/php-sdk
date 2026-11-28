@@ -162,6 +162,10 @@ class Hydrator
                 && array_key_exists('date', $data)
                 && $data['date'] !== null
             ) {
+                if (is_string($data['date']) && is_string($data['timezone'] ?? null)) {
+                    $date = new \DateTimeImmutable($data['date'], new \DateTimeZone($data['timezone']));
+                    return self::hydrateDate($className, $date->format('Y-m-d H:i:s.u e'));
+                }
                 return self::resolveClassValue($className, $data['date']);
             }
             // @mago-expect analysis:possibly-invalid-argument — class_exists/interface_exists above validate the dynamic class name

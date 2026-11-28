@@ -103,7 +103,7 @@ class StateTest extends DaprTests
         $stateManager = new StateManager($handler);
         $data = $stateManager->get('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta']);
         $this->assertEquals(
-            new StateItem('a-key', 'data', Consistency::StrongLastWrite, 'abc', ['test' => 'meta']),
+            new StateItem('a-key', 'data', null, 'abc', ['test' => 'meta']),
             $data
         );
         $request = $stack->history[0]['request'];
@@ -113,7 +113,7 @@ class StateTest extends DaprTests
         $this->assertRequestBody('', $request);
 
         $this->assertEquals(
-            new StateItem('a-key', 1, Consistency::StrongLastWrite, null, ['test' => 'meta']),
+            new StateItem('a-key', 1, null, null, ['test' => 'meta']),
             $stateManager->get('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta'])
         );
         $request = $stack->history[1]['request'];
@@ -178,10 +178,12 @@ class StateTest extends DaprTests
                     [
                         'key' => 'without_initial',
                         'value' => null,
+                        'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
                     ],
                     [
                         'key' => 'complex',
                         'value' => null,
+                        'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
                     ],
                 ]
             ),
@@ -345,6 +347,39 @@ class StateTest extends DaprTests
 
         $this->assertRequestBody(
             json_encode(['operations' => [['operation' => 'upsert', 'request' => ['key' => 'k', 'value' => 42]]]]),
+            $stack->history[0]['request'],
+        );
+    }
+
+    public function testFailedBulkLoadPreservesPropertiesAndEtags(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: '[{"key":"with_initial","data":"previous","etag":"old-tag"}]'),
+            new Response(200, body: '[{"key":"with_initial","data":"fresh","etag":"new-tag"},{"key":"without_initial","error":"unavailable"}]'),
+        ]);
+        $manager = new StateManager($this->getNewStateHandler($stack->client));
+        $state = $this->resolve(TestState::class);
+        $manager->loadObject($state);
+
+        try {
+            $manager->loadObject($state);
+            self::fail('The bulk load should reject the failed item.');
+        } catch (\Dapr\Exceptions\DaprException $error) {
+            self::assertStringContainsString('unavailable', $error->getMessage());
+        }
+
+        self::assertSame('previous', $state->with_initial);
+        self::assertSame(['with_initial' => 'old-tag'], $manager->getEtagsForObject($state));
+    }
+
+    public function testSaveSendsExplicitOptionsWithoutAnEtag(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewStateHandler($stack->client);
+        $handler->save('store', 'key', 'value', Consistency::StrongFirstWrite);
+
+        $this->assertRequestBody(
+            '[{"key":"key","value":"value","options":{"consistency":"strong","concurrency":"first-write"}}]',
             $stack->history[0]['request'],
         );
     }

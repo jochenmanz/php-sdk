@@ -48,20 +48,20 @@ abstract class TransactionalState
         $firstBegin = $this->phase === TransactionPhase::New;
         match ($this->phase) {
             TransactionPhase::New => $this->assertNothingWrittenYet(),
-            TransactionPhase::Open => $this->warnWhenDiscardingOperations(),
-            TransactionPhase::Committed => null,
+            TransactionPhase::Open, TransactionPhase::Committed => null,
             TransactionPhase::Loading => throw IllegalStateTransition::of($this, $this->phase, 'begin'),
         };
 
+        $previousPhase = $this->phase;
+        $previousValues = $this->values;
         $this->phase = TransactionPhase::Loading;
-        $this->transaction = new Transaction();
-        $this->prefix = $prefix;
         $this->values = DeclaredProperties::defaults($this->reflectionClass);
         try {
             $this->stateManager->loadObject($this, $prefix, $parallelism, $metadata ?? []);
             $this->values = array_replace($this->values, DeclaredProperties::take($this, $this->reflectionClass));
         } catch (\Throwable $failure) {
-            $this->phase = TransactionPhase::New;
+            $this->phase = $previousPhase;
+            $this->values = $previousValues;
             // On the first begin() the load assigns the plain properties one by one. Undo that, or the next begin()
             // takes the values it already loaded for writes made before it.
             if ($firstBegin) {
@@ -69,6 +69,8 @@ abstract class TransactionalState
             }
             throw $failure;
         }
+        $this->transaction = new Transaction();
+        $this->prefix = $prefix;
         $this->phase = TransactionPhase::Open;
     }
 
@@ -103,13 +105,6 @@ abstract class TransactionalState
                 static::class . ' was written before begin(), which would never be persisted: '
                     . implode(', ', $written),
             );
-        }
-    }
-
-    private function warnWhenDiscardingOperations(): void
-    {
-        if (!$this->transaction->isEmpty()) {
-            $this->logger->warning('begin() discarded the pending operations of an open transaction');
         }
     }
 
@@ -151,6 +146,9 @@ abstract class TransactionalState
 
     public function commit(?array $metadata = null): void
     {
+        if ($this->phase === TransactionPhase::Loading) {
+            throw IllegalStateTransition::of($this, $this->phase, 'commit');
+        }
         $this->assertWritable('commit');
         $store = self::getDescription($this->reflectionClass);
         $consistency = $store->defaultConsistency();

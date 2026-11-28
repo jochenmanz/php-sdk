@@ -43,7 +43,7 @@ class StateManager
     public function save(string $storeName, StateItem $item): void
     {
         if ($item->etag === null) {
-            $this->state->save($storeName, $item->key, $item->value, $item->consistency, $item->metadata);
+            $this->state->saveBulk($storeName, [$item]);
             return;
         }
         try {
@@ -164,6 +164,7 @@ class StateManager
         $reflection = new \ReflectionClass($into);
         $store = self::getDescription($reflection);
         $properties = $reflection->getProperties(\ReflectionProperty::IS_PUBLIC);
+        $values = [];
         $etags = [];
         $results = $this->state->getBulk(
             $store->name,
@@ -179,12 +180,14 @@ class StateManager
                 continue;
             }
             $property = substr($key, strlen($prefix));
-            // @mago-expect analysis:mixed-assignment — Hydrator returns the property's runtime value type
-            $value = Hydrator::resolveFromProperty($reflection->getProperty($property), $item->value);
+            $values[$property] = Hydrator::resolveFromProperty($reflection->getProperty($property), $item->value);
+            $etags[$property] = $item->etag;
+        }
+
+        foreach (array_keys($values) as $property) {
             // @mago-expect analysis:string-member-selector — Hydration targets reflected public properties
             // @mago-expect analysis:ambiguous-object-property-access — The target class is supplied at runtime
-            $into->$property = $value;
-            $etags[$property] = $item->etag;
+            $into->$property = $values[$property];
         }
 
         $this->objMap[$into] = new ObjectEtags($etags);

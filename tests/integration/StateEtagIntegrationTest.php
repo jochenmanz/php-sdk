@@ -5,10 +5,12 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Client\DaprClient;
+use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\UpsertTransactionRequest;
 use Dapr\Consistency\Consistency;
 use Dapr\Exceptions\DaprException;
+use Dapr\State\StateItem;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -44,8 +46,30 @@ class StateEtagIntegrationTest extends TestCase
         $etag = $this->replaceValueAndReturnStaleEtag();
         $saved = $this->state->trySave(self::STORE, $this->key, ['version' => 3], $etag, $mode);
 
-        self::assertSame(!$mode->isFirstWrite(), $saved);
-        self::assertSame(['version' => $saved ? 3 : 2], $this->state->get(self::STORE, $this->key));
+        self::assertFalse($saved);
+        self::assertSame(['version' => 2], $this->state->get(self::STORE, $this->key));
+    }
+
+    public function testBulkSaveWithDefaultOptionsRejectsStaleEtag(): void
+    {
+        $etag = $this->replaceValueAndReturnStaleEtag();
+        $error = null;
+        try {
+            $this->state->saveBulk(self::STORE, [new StateItem($this->key, ['version' => 3], etag: $etag)]);
+        } catch (DaprException $exception) {
+            $error = $exception;
+        }
+
+        self::assertSame(409, $error?->getStatusCode());
+        self::assertSame(['version' => 2], $this->state->get(self::STORE, $this->key));
+    }
+
+    public function testSaveWithEmptyEtagAndDefaultOptionsOverwritesExistingKey(): void
+    {
+        $this->state->save(self::STORE, $this->key, ['version' => 1]);
+
+        self::assertTrue($this->state->trySave(self::STORE, $this->key, ['version' => 2], ''));
+        self::assertSame(['version' => 2], $this->state->get(self::STORE, $this->key));
     }
 
     #[DataProvider('concurrencyModes')]
@@ -82,9 +106,9 @@ class StateEtagIntegrationTest extends TestCase
         }
 
         // The transaction endpoint reports this Redis rejection as 500.
-        self::assertSame($mode->isFirstWrite() ? 500 : null, $error?->getStatusCode());
-        self::assertSame($mode->isFirstWrite() ? 'ERR_STATE_TRANSACTION' : null, $error?->getDaprErrorCode());
-        self::assertSame(['version' => $mode->isFirstWrite() ? 2 : 3], $this->state->get(self::STORE, $this->key));
+        self::assertSame(500, $error?->getStatusCode());
+        self::assertSame('ERR_STATE_TRANSACTION', $error?->getDaprErrorCode());
+        self::assertSame(['version' => 2], $this->state->get(self::STORE, $this->key));
     }
 
     public function testFirstWriteTransactionUpsertWithCurrentEtag(): void
@@ -115,6 +139,28 @@ class StateEtagIntegrationTest extends TestCase
         self::assertNotNull($current->etag);
 
         self::assertTrue($this->state->tryDelete(self::STORE, $this->key, $current->etag, $mode));
+        self::assertNull($this->state->get(self::STORE, $this->key));
+    }
+
+    public function testTransactionDeleteChecksEtagWithLastWrite(): void
+    {
+        $etag = $this->replaceValueAndReturnStaleEtag();
+        $error = null;
+        try {
+            $this->state->transaction(self::STORE, [
+                new DeleteTransactionRequest($this->key, $etag, consistency: Consistency::StrongLastWrite),
+            ]);
+        } catch (DaprException $exception) {
+            $error = $exception;
+        }
+
+        self::assertSame('ERR_STATE_TRANSACTION', $error?->getDaprErrorCode());
+        $current = $this->state->getWithEtag(self::STORE, $this->key);
+        self::assertSame(['version' => 2], $current->value);
+        self::assertNotNull($current->etag);
+        $this->state->transaction(self::STORE, [
+            new DeleteTransactionRequest($this->key, $current->etag, consistency: Consistency::StrongLastWrite),
+        ]);
         self::assertNull($this->state->get(self::STORE, $this->key));
     }
 

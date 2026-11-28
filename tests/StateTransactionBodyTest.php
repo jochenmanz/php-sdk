@@ -78,7 +78,7 @@ class StateTransactionBodyTest extends DaprTests
             [['operation' => 'upsert', 'request' => ['key' => 'k', 'value' => 'v']]],
         ];
         yield 'upsert with everything' => [
-            [StateTransactionRequest::upsert('k', ['a' => 1], '9', ['m' => 'x'], $strong)],
+            [StateTransactionRequest::upsert('k', ['a' => 1], '9', ['m' => 'x'], Consistency::StrongLastWrite)],
             [
                 [
                     'operation' => 'upsert',
@@ -91,6 +91,18 @@ class StateTransactionBodyTest extends DaprTests
                     ],
                 ],
             ],
+        ];
+        yield 'upsert with etag and no consistency' => [
+            [StateTransactionRequest::upsert('k', 'v', etag: '0')],
+            [[
+                'operation' => 'upsert',
+                'request' => [
+                    'key' => 'k',
+                    'value' => 'v',
+                    'etag' => '0',
+                    'options' => ['consistency' => 'eventual', 'concurrency' => 'first-write'],
+                ],
+            ]],
         ];
         yield 'mixed operations keep their order' => [
             [StateTransactionRequest::delete('a'), StateTransactionRequest::upsert('b', 1)],

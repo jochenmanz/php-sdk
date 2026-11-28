@@ -151,6 +151,7 @@ class StateHandler
     // @mago-expect lint:excessive-parameter-list — Dapr state API contract
     /**
      * Saves `$value` only if the stored ETag still is `$etag` (optimistic concurrency).
+     * An empty ETag uses the supplied options or the eventual last-write default.
      *
      * @return bool false when the ETag no longer matches; any other failure throws
      *
@@ -181,7 +182,7 @@ class StateHandler
         ?Consistency $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
-        $item = new StateItem($key, $value, $consistency ?? Consistency::EventualFirstWrite, $etag, $metadata);
+        $item = new StateItem($key, $value, $consistency ?? Consistency::EventualLastWrite, $etag, $metadata);
         $storeName = rawurlencode($storeName);
         return PromiseHandler::handle($this->transport->request('POST', "/v1.0/state/{$storeName}", [
             'body' => JsonHelper::encode([$item]),

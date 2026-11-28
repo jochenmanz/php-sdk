@@ -83,7 +83,26 @@ class StateEtagIntegrationTest extends TestCase
 
         // The transaction endpoint reports this Redis rejection as 500.
         self::assertSame($mode->isFirstWrite() ? 500 : null, $error?->getStatusCode());
+        self::assertSame($mode->isFirstWrite() ? 'ERR_STATE_TRANSACTION' : null, $error?->getDaprErrorCode());
         self::assertSame(['version' => $mode->isFirstWrite() ? 2 : 3], $this->state->get(self::STORE, $this->key));
+    }
+
+    public function testFirstWriteTransactionUpsertWithCurrentEtag(): void
+    {
+        $this->state->save(self::STORE, $this->key, ['version' => 1]);
+        $etag = $this->state->getWithEtag(self::STORE, $this->key)->etag;
+        self::assertNotNull($etag);
+
+        $this->state->transaction(self::STORE, [
+            new UpsertTransactionRequest(
+                $this->key,
+                ['version' => 2],
+                $etag,
+                consistency: Consistency::StrongFirstWrite,
+            ),
+        ]);
+
+        self::assertSame(['version' => 2], $this->state->get(self::STORE, $this->key));
     }
 
     #[DataProvider('concurrencyModes')]

@@ -172,7 +172,7 @@ class StateTest extends DaprTests
                         'etag' => '24',
                         'options' => [
                             'consistency' => 'eventual',
-                            'concurrency' => 'last-write',
+                            'concurrency' => 'first-write',
                         ],
                     ],
                     [
@@ -219,7 +219,7 @@ class StateTest extends DaprTests
                         'etag' => '123',
                         'options' => [
                             'consistency' => 'strong',
-                            'concurrency' => 'last-write',
+                            'concurrency' => 'first-write',
                         ],
                         'metadata' => [
                             'ok' => 'test',
@@ -599,7 +599,7 @@ class StateTest extends DaprTests
                         'key' => 'p_with_initial',
                         'value' => 'changed',
                         'etag' => 'e1',
-                        'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
+                        'options' => ['consistency' => 'eventual', 'concurrency' => 'first-write'],
                     ],
                 ],
                 [

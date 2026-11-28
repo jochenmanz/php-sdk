@@ -28,17 +28,20 @@ class StateItem implements \JsonSerializable
             'value' => $this->value,
         ];
 
-        if ($this->etag !== null) {
+        $hasEtag = ($this->etag ?? '') !== '';
+        if ($hasEtag) {
             $item['etag'] = $this->etag;
         }
 
-        if ($this->etag !== null || ($this->consistency !== null
-            && ($this->hasExplicitConsistency || $this->consistency !== Consistency::StrongLastWrite))) {
+        if (
+            $hasEtag
+            || $this->consistency !== null
+            && ($this->hasExplicitConsistency || $this->consistency !== Consistency::StrongLastWrite)
+        ) {
+            $consistency = $this->consistency ?? Consistency::StrongLastWrite;
             $item['options'] = [
-                // @mago-expect analysis:possible-method-access-on-null — Keep the nullable public property API; a caller-set null retains the existing method-call failure.
-                'consistency' => $this->consistency->consistency(),
-                // @mago-expect analysis:possible-method-access-on-null — Keep the nullable public property API; a caller-set null retains the existing method-call failure.
-                'concurrency' => $this->consistency->concurrency(),
+                'consistency' => $consistency->consistency(),
+                'concurrency' => $hasEtag ? 'first-write' : $consistency->concurrency(),
             ];
         }
 

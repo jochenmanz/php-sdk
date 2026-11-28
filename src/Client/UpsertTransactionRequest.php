@@ -27,12 +27,17 @@ class UpsertTransactionRequest extends StateTransactionRequest
      */
     public function toArray(): array
     {
+        $consistency = match ($this->consistency) {
+            Consistency::StrongLastWrite, Consistency::StrongFirstWrite => Consistency::StrongFirstWrite,
+            default => Consistency::EventualFirstWrite,
+        };
+
         return [
             'operation' => $this->operationType,
             'request' => [
                 'key' => $this->key,
                 'value' => $this->value,
-                ...self::optionalFields($this->etag, $this->metadata, $this->consistency),
+                ...self::optionalFields($this->etag, $this->metadata, $consistency),
             ],
         ];
     }

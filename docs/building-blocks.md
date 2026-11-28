@@ -134,6 +134,12 @@ foreach ($client->state->getBulk(storeName: 'statestore', keys: ['a', 'b']) as $
 $client->state->deleteBulk(storeName: 'statestore', keys: ['a', 'b']);   // or ['a' => $etagA, ...]
 ```
 
+HTTP saves and transaction upserts with a non-empty ETag use `first-write` concurrency
+at the requested consistency level, even when the caller selects `last-write`.
+An empty ETag supplies no match condition. For saves, an explicitly requested
+`first-write` with an empty ETag can still be insert-only, as with Redis.
+Conditional deletes send the ETag for the store to check.
+
 ### Abstract via Object
 
 ```php

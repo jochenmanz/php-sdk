@@ -198,7 +198,7 @@ class TransactionalStateTest extends DaprTests
                                 'etag' => '1',
                                 'options' => [
                                     'consistency' => 'eventual',
-                                    'concurrency' => 'last-write',
+                                    'concurrency' => 'first-write',
                                 ],
                             ],
                         ],

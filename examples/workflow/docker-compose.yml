@@ -1,20 +1,12 @@
-version: '3'
+include:
+  - ../workflow-worker/docker-compose.yml
 
 services:
   workflow:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: examples/workflow/Dockerfile
     environment:
-      - DAPR_HTTP_PORT=3500
-      - DAPR_GRPC_PORT=50001
+      DAPR_HTTP_ENDPOINT: http://dapr-sidecar:3500
     depends_on:
-      - dapr-sidecar
-    volumes:
-      - ./components:/components
-
-  dapr-sidecar:
-    image: daprio/daprd:latest
-    command: ["./daprd", "--app-id=workflow-example", "--dapr-http-port=3500", "--dapr-grpc-port=50001", "--components-path=/components"]
-    volumes:
-      - ./components:/components
+      - workflow-worker

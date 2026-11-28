@@ -1,71 +1,49 @@
 services:
   placement:
-    image: daprio/dapr:1.19.0
-    command: ["./placement", "-port", "50006"]
+    image: daprio/dapr:${DAPR_VERSION:-1.19.0}
+    command: ["./placement", "--port", "50006"]
 
   scheduler:
-    image: daprio/scheduler:1.19.0
-    command: ["./scheduler", "--etcd-data-dir=/var/run/dapr/etcd"]
+    image: daprio/scheduler:${DAPR_VERSION:-1.19.0}
+    command: ["./scheduler", "--etcd-data-dir=/tmp/etcd"]
     user: "0"
 
   dapr-sidecar:
-    image: daprio/daprd:1.19.0
-    command: [
-      "./daprd",
-      "--app-id=workflow-worker",
-      "--app-protocol=grpc",
-      "--dapr-grpc-port=50001",
-      "--dapr-http-port=3500",
-      "--resources-path=/components",
-      "--log-level=info",
-      "--placement-host-address=placement:50006",
-      "--scheduler-host-address=scheduler:50006"
-    ]
+    image: daprio/daprd:${DAPR_VERSION:-1.19.0}
+    command:
+      - ./daprd
+      - --app-id=workflow-worker
+      - --dapr-grpc-port=50001
+      - --dapr-http-port=3500
+      - --dapr-listen-addresses=0.0.0.0
+      - --resources-path=/components
+      - --placement-host-address=placement:50006
+      - --scheduler-host-address=scheduler:50006
     ports:
-      - "3500:3500"
-      - "50001:50001"
+      - "127.0.0.1:3500:3500"
+      - "127.0.0.1:50001:50001"
     volumes:
-      - ./components:/components
-    networks:
-      - dapr-network
+      - ./components:/components:ro
     depends_on:
       - placement
       - scheduler
 
   workflow-worker:
-    build:
+    build: &workflow-build
       context: ../..
       dockerfile: examples/workflow-worker/Dockerfile
     environment:
-      - DAPR_HOST=dapr-sidecar
-      - DAPR_GRPC_PORT=50001
-      - APP_ENV=production
+      DAPR_GRPC_ENDPOINT: dapr-sidecar:50001
     depends_on:
       - dapr-sidecar
-    volumes:
-      - ../../src:/app/src:ro
-      - ../../vendor:/app/vendor:ro
-      - .:/app/examples/workflow-worker:ro
-    networks:
-      - dapr-network
+    restart: on-failure
 
   workflow-client:
-    build:
-      context: ../..
-      dockerfile: examples/workflow-worker/Dockerfile.client
+    build: *workflow-build
+    profiles: [cli]
     environment:
-      - DAPR_HOST=dapr-sidecar
-      - DAPR_GRPC_PORT=50001
+      DAPR_GRPC_ENDPOINT: dapr-sidecar:50001
     depends_on:
-      - dapr-sidecar
-    volumes:
-      - ../../src:/app/src:ro
-      - ../../vendor:/app/vendor:ro
-      - .:/app/examples/workflow-worker:ro
-    networks:
-      - dapr-network
-    command: ["php", "/app/examples/workflow-worker/start-workflow.php"]
-
-networks:
-  dapr-network:
-    driver: bridge
+      - workflow-worker
+    entrypoint: ["php", "examples/workflow-worker/start-workflow.php"]
+    command: ["OrderProcessing"]

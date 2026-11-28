@@ -1,31 +1,16 @@
-FROM php:8.5-cli-alpine
+# Build context: the repository root.
+FROM php:8.5-cli
 
-# Install system dependencies
-RUN apk add --no-cache \
-    autoconf \
-    build-base \
-    git \
-    bash
+COPY --from=mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
+RUN install-php-extensions curl mbstring zip
 
-# Install Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+COPY composer.json /sdk/composer.json
+COPY src /sdk/src
 
 WORKDIR /app
+COPY examples/workflow-worker/composer.json ./
+RUN composer install --no-dev --optimize-autoloader --no-interaction
+COPY examples/workflow-worker ./examples/workflow-worker
 
-# Copy composer files
-COPY composer.json composer.lock* ./
-
-# Install dependencies
-RUN composer install --no-dev --optimize-autoloader --no-scripts
-
-# Copy source code
-COPY src/ ./src/
-
-# Copy example files
-COPY examples/workflow-worker/ ./examples/workflow-worker/
-
-# Set proper permissions
-RUN chmod +x ./examples/workflow-worker/start-workflow-simple.php
-
-# Default command
-CMD ["php", "./examples/workflow-worker/start-workflow-simple.php"]
+CMD ["php", "examples/workflow-worker/worker-simple.php"]

@@ -4,12 +4,15 @@ services:
       context: ../..
       dockerfile: examples/workflow-worker/Dockerfile.simple
     environment:
-      - APP_ENV=production
+      WORKER_BIND_ADDRESS: 0.0.0.0
+    ports:
+      - "127.0.0.1:8080:8080"
     networks:
       - dapr-network
     command: ["php", "/app/examples/workflow-worker/worker-simple.php"]
 
   workflow-client:
+    profiles: [cli]
     build:
       context: ../..
       dockerfile: examples/workflow-worker/Dockerfile.simple

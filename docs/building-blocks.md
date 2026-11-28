@@ -85,6 +85,9 @@ is retried by the client's `retries` option: a repeated registration could creat
 unsubscribe answers that the subscription does not exist. When either call fails without a response
 (`SidecarUnavailable`), treat the outcome as unknown.
 
+`unsubscribe()` returns true only for an HTTP 2xx response with JSON `{"ok":true}`. An unconfirmed
+response returns false unless the transport raises an exception.
+
 `subscribe()`, `subscribeAsync()` and `SubscribeConfigurationStream` are deprecated. They read a Server-Sent Events
 stream, which Dapr 1.19 does not send over HTTP: it answers with a finite JSON registration. They then unsubscribe that
 registration and throw `Dapr\Exceptions\ConfigurationStreamUnsupported`, which names the migration. `cleanedUp` is

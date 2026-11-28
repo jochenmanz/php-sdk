@@ -14,9 +14,6 @@ use Symfony\Component\Lock\PersistingStoreInterface;
 
 class DaprLockStore implements PersistingStoreInterface
 {
-    private const string LEGACY_TOKEN = self::class;
-    private const string LEGACY_ACQUIRED = self::class . '.acquired';
-
     private string $owner;
     private string $leaseSlot;
 
@@ -25,20 +22,21 @@ class DaprLockStore implements PersistingStoreInterface
         private string $storeName = 'lockstore',
         ?string $owner = null,
         private readonly int $leaseSeconds = 300,
+        ?string $storeIdentity = null,
     ) {
         if ($leaseSeconds < 1 || $leaseSeconds > 2_147_483_647) {
             throw new \InvalidArgumentException('The Dapr lock lease must be a positive 32-bit integer in seconds.');
         }
 
         $this->owner = $owner ?? 'dapr';
-        $this->leaseSlot = self::class . ':' . bin2hex(random_bytes(16));
+        $this->leaseSlot = self::class . ':' . hash('sha256', serialize([$storeName, $this->owner, $storeIdentity]));
     }
 
     public function save(Key $key): void
     {
         $lease = LockLease::fromKey($key, $this->leaseSlot);
-        if ($lease !== null && $lease->expiresAt > microtime(true)) {
-            $key->reduceLifetime($lease->expiresAt - microtime(true));
+        if ($lease !== null && ($remaining = $lease->remainingForAcquisition()) > 0) {
+            $key->reduceLifetime($remaining);
             return;
         }
 
@@ -55,8 +53,7 @@ class DaprLockStore implements PersistingStoreInterface
             throw new LockConflictedException('Failed to acquire Dapr lock for resource: ' . (string) $key);
         }
 
-        $key->removeState(self::LEGACY_ACQUIRED);
-        $key->removeState(self::LEGACY_TOKEN);
+        LockLease::clearLegacyState($key);
         $key->setState($this->leaseSlot, new LockLease($token, $expiresAt));
         $key->reduceLifetime($expiresAt - microtime(true));
     }
@@ -68,23 +65,17 @@ class DaprLockStore implements PersistingStoreInterface
 
     public function delete(Key $key): void
     {
-        $token = LockLease::fromKey($key, $this->leaseSlot)?->token;
-        if ($token === null && $key->hasState(self::LEGACY_ACQUIRED)) {
-            // Keys serialized by the previous store still carry their original unlock token.
-            // @mago-expect analysis:mixed-assignment — Symfony Key state is untyped and checked below.
-            $legacyToken = $key->getState(self::LEGACY_TOKEN);
-            if (is_string($legacyToken)) {
-                $token = $legacyToken;
-            }
-        }
-        if ($token === null) {
+        $lease = LockLease::forRelease($key, $this->leaseSlot);
+        if ($lease === null) {
             return;
         }
+        $key->setState($this->leaseSlot, $lease);
+        LockLease::clearLegacyState($key);
 
         $response = $this->lockHandler->unlock(
             storeName: $this->storeName,
             resourceId: (string) $key,
-            lockOwner: $token,
+            lockOwner: $lease->token,
         );
 
         if ($response === UnlockStatus::InternalError) {
@@ -93,15 +84,13 @@ class DaprLockStore implements PersistingStoreInterface
             );
         }
         $key->removeState($this->leaseSlot);
-        $key->removeState(self::LEGACY_ACQUIRED);
-        $key->removeState(self::LEGACY_TOKEN);
     }
 
     public function putOffExpiration(Key $key, float $ttl): void
     {
         $lease = LockLease::fromKey($key, $this->leaseSlot);
         if ($lease === null) {
-            if ($key->hasState(self::LEGACY_ACQUIRED)) {
+            if (LockLease::hasLegacyAcquisition($key)) {
                 // A legacy key has no independent deadline that survives Symfony resetting its lifetime.
                 $key->reduceLifetime(0);
                 return;
@@ -109,7 +98,7 @@ class DaprLockStore implements PersistingStoreInterface
             throw new LockAcquiringException('Cannot refresh a Dapr lock without acquisition.');
         }
 
-        $key->reduceLifetime(min($ttl, $lease->expiresAt - microtime(true)));
+        $key->reduceLifetime(min($ttl, $lease->remainingForAcquisition()));
     }
 
     /**
@@ -119,9 +108,9 @@ class DaprLockStore implements PersistingStoreInterface
     {
         $lease = LockLease::fromKey($key, $this->leaseSlot);
         if ($lease !== null) {
-            return $lease->expiresAt > microtime(true);
+            return $lease->isActive();
         }
 
-        return $key->hasState(self::LEGACY_ACQUIRED) && !$key->isExpired();
+        return LockLease::hasLegacyAcquisition($key) && !$key->isExpired();
     }
 }

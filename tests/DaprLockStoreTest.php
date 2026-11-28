@@ -162,9 +162,112 @@ class DaprLockStoreTest extends TestCase
         $key->setState(DaprLockStore::class . '.acquired', true);
         $store = new DaprLockStore($handler);
 
-        $store->delete($key);
-        $store->delete($key);
-        self::assertFalse($store->exists($key));
+        $restored = unserialize(serialize($key));
+        self::assertInstanceOf(Key::class, $restored);
+        $store->delete($restored);
+        $store->delete($restored);
+        self::assertFalse($store->exists($restored));
+    }
+
+    public function testUnacknowledgedReleaseCannotClaimTheSuccessorsLease(): void
+    {
+        $owner = null;
+        $unlockTokens = [];
+        $handler = $this->createMock(LockHandler::class);
+        $handler
+            ->expects($this->exactly(2))
+            ->method('lock')
+            ->willReturnCallback(static function (string $store, string $resource, string $token, int $ttl) use (
+                &$owner,
+            ): bool {
+                self::assertNull($owner);
+                $owner = $token;
+                return true;
+            });
+        $handler
+            ->expects($this->exactly(2))
+            ->method('unlock')
+            ->willReturnCallback(static function (string $store, string $resource, string $token) use (
+                &$owner,
+                &$unlockTokens,
+            ): UnlockStatus {
+                $unlockTokens[] = $token;
+                if ($owner !== $token) {
+                    return UnlockStatus::LockBelongsToOthers;
+                }
+                $owner = null;
+                throw new \RuntimeException('Unlock response lost after applying the release');
+            });
+
+        $factory = new LockFactory(new DaprLockStore($handler));
+        $key = new Key('resource');
+        $original = $factory->createLockFromKey($key, autoRelease: false);
+        self::assertTrue($original->acquire());
+        $originalToken = $owner;
+        try {
+            $original->release();
+            self::fail('The unlock response was lost');
+        } catch (LockReleasingException $exception) {
+            self::assertInstanceOf(\RuntimeException::class, $exception->getPrevious());
+        }
+
+        $successor = $factory->createLock('resource', autoRelease: false);
+        self::assertTrue($successor->acquire());
+        $successorToken = $owner;
+        self::assertNotSame($originalToken, $successorToken);
+        self::assertFalse($original->isAcquired());
+        foreach ([$original->acquire(...), $original->refresh(...)] as $operation) {
+            try {
+                $operation();
+                self::fail('An unconfirmed release must prevent local ownership claims');
+            } catch (LockAcquiringException) {
+            }
+        }
+
+        $restored = unserialize(serialize($key));
+        self::assertInstanceOf(Key::class, $restored);
+        new LockFactory(new DaprLockStore($handler))
+            ->createLockFromKey($restored)
+            ->release();
+        self::assertSame([$originalToken, $originalToken], $unlockTokens);
+        self::assertSame($successorToken, $owner);
+        self::assertTrue($successor->isAcquired());
+    }
+
+    public function testSerializedKeyCanReleaseThroughAnEquivalentStore(): void
+    {
+        $token = null;
+        $acquirer = $this->createMock(LockHandler::class);
+        $acquirer
+            ->expects($this->once())
+            ->method('lock')
+            ->willReturnCallback(static function (string $store, string $resource, string $owner, int $ttl) use (
+                &$token,
+            ): bool {
+                $token = $owner;
+                return true;
+            });
+        $releaseHandler = $this->createMock(LockHandler::class);
+        $releaseHandler
+            ->expects($this->once())
+            ->method('unlock')
+            ->willReturnCallback(static function (string $store, string $resource, string $owner) use (
+                &$token,
+            ): UnlockStatus {
+                self::assertSame($token, $owner);
+                return UnlockStatus::Success;
+            });
+        $key = new Key('resource');
+        $factory = new LockFactory(new DaprLockStore($acquirer));
+        self::assertTrue($factory->createLockFromKey($key, autoRelease: false)->acquire());
+
+        $restored = unserialize(serialize($key));
+        self::assertInstanceOf(Key::class, $restored);
+        $factory = new LockFactory(new DaprLockStore($releaseHandler));
+        $lock = $factory->createLockFromKey($restored);
+        self::assertTrue($lock->isAcquired());
+        $lock->release();
+        self::assertFalse($lock->isAcquired());
     }
 
     public static function storeModes(): iterable
@@ -248,14 +351,58 @@ class DaprLockStoreTest extends TestCase
         $lock->acquire();
     }
 
+    public function testCombinedStoreKeepsSameNamedBackendsIndependentAcrossSerialization(): void
+    {
+        $owners = [];
+        $handlers = [];
+        foreach (['east', 'west'] as $identity) {
+            $handler = $this->createMock(LockHandler::class);
+            $handler
+                ->expects($this->once())
+                ->method('lock')
+                ->willReturnCallback(static function (string $store, string $resource, string $token, int $ttl) use (
+                    $identity,
+                    &$owners,
+                ): bool {
+                    $owners[$identity] = $token;
+                    return true;
+                });
+            $handler
+                ->expects($this->once())
+                ->method('unlock')
+                ->willReturnCallback(static function (string $store, string $resource, string $token) use (
+                    $identity,
+                    &$owners,
+                ): UnlockStatus {
+                    self::assertSame($owners[$identity], $token);
+                    return UnlockStatus::Success;
+                });
+            $handlers[$identity] = $handler;
+        }
+        $factoryFor = static function (array $handlers): LockFactory {
+            $stores = [];
+            foreach ($handlers as $identity => $handler) {
+                $stores[] = new DaprLockStore($handler, storeIdentity: $identity);
+            }
+            return new LockFactory(new CombinedStore($stores, new UnanimousStrategy()));
+        };
+
+        $key = new Key('resource');
+        self::assertTrue($factoryFor($handlers)->createLockFromKey($key, autoRelease: false)->acquire());
+        self::assertNotSame($owners['east'], $owners['west']);
+        $restored = unserialize(serialize($key));
+        self::assertInstanceOf(Key::class, $restored);
+        $factoryFor(array_reverse($handlers, preserve_keys: true))->createLockFromKey($restored)->release();
+    }
+
     public function testCombinedStoreRollsBackOnlySuccessfulAcquisitions(): void
     {
         $handler = $this->createMock(LockHandler::class);
         $handler->expects($this->exactly(2))->method('lock')->willReturnOnConsecutiveCalls(true, false);
         $handler->expects($this->once())->method('unlock')->willReturn(UnlockStatus::Success);
         $factory = new LockFactory(new CombinedStore([
-            new DaprLockStore($handler),
-            new DaprLockStore($handler),
+            new DaprLockStore($handler, storeIdentity: 'first'),
+            new DaprLockStore($handler, storeIdentity: 'second'),
         ], new UnanimousStrategy()));
 
         self::assertFalse($factory->createLock('conflict')->acquire());

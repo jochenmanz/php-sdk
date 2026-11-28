@@ -29,6 +29,7 @@ final class CallbackLoan
         public readonly ActorReference $reference,
         private readonly Closure $loan,
         public readonly ?string $method = null,
+        public readonly bool $deactivating = false,
     ) {}
 
     public function __invoke(Actor $actor): mixed

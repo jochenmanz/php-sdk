@@ -129,7 +129,7 @@ class ExampleEnvironmentTest extends DaprTests
         self::assertStringContainsString('value: redis:6379', $component);
         $dockerfile = file_get_contents(__DIR__ . '/../examples/pubsub/Dockerfile');
         self::assertMatchesRegularExpression('/RUN install-php-extensions[^\n]*\bcurl\b[^\n]*\bmbstring\b/', $dockerfile);
-        self::assertStringContainsString('COPY examples ./examples', $dockerfile);
+        self::assertStringContainsString('COPY examples/pubsub ./examples/pubsub', $dockerfile);
         self::assertStringContainsString('COPY src ./src', $dockerfile);
     }
 

@@ -203,13 +203,16 @@ class LaravelRoutesTest extends TestCase
     {
         $app = $this->boot(subscriptions: [
             ['pubsub_name' => 'bus/main', 'topic' => '{orders}', 'handler' => RecordingTopicHandler::class],
+            ['pubsub_name' => 'bus/other', 'topic' => '{payments}', 'handler' => RecordingTopicHandler::class],
         ]);
         $app->singleton(RecordingTopicHandler::class);
 
         $response = $app->send('POST', '/dapr/pubsub/bus%2Fmain/%7Borders%7D', self::EVENT, 'application/cloudevents+json');
 
         self::assertSame('{"status":"SUCCESS"}', $response->getContent());
-        self::assertCount(1, $app->make(RecordingTopicHandler::class)->received);
+        $other = $app->send('POST', '/dapr/pubsub/bus%2Fother/%7Bpayments%7D', self::EVENT, 'application/cloudevents+json');
+        self::assertSame('{"status":"SUCCESS"}', $other->getContent());
+        self::assertCount(2, $app->make(RecordingTopicHandler::class)->received);
         $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
         $app->send('POST', '/dapr/pubsub/bus%2Fmain/different', self::EVENT);
     }

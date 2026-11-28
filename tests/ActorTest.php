@@ -118,14 +118,18 @@ class ActorTest extends DaprTests
     public function testProxyClassesAreCachedFilesNotEval(): void
     {
         $dir = sys_get_temp_dir() . '/dapr-proxy-test-' . bin2hex(random_bytes(4));
+        $mask = umask(0o022);
         try {
             $files = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $dir);
 
             self::assertCount(1, $files);
             self::assertFileExists($files[0]);
+            self::assertSame(0o755, fileperms($dir) & 0o777);
+            self::assertSame(0o644, fileperms($files[0]) & 0o777);
             self::assertStringStartsWith("<?php\n\ndeclare(strict_types=1);", (string) file_get_contents($files[0]));
             self::assertSame($files, \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $dir));
         } finally {
+            umask($mask);
             array_map(unlink(...), glob($dir . '/*') ?: []);
             @rmdir($dir);
         }

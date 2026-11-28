@@ -39,7 +39,7 @@ final readonly class DaprRouteRegistrar
     public function register(Router $router): void
     {
         foreach ($this->handler->routes() as $index => $callbackRoute) {
-            [$uri, $constraints] = self::routePattern($callbackRoute->path);
+            [$uri, $constraints] = self::routePattern($callbackRoute->path, $index);
             $router
                 ->match($callbackRoute->methods, $uri, DaprCallbackController::class)
                 ->where($constraints)
@@ -49,7 +49,7 @@ final readonly class DaprRouteRegistrar
     }
 
     /** @return array{string, array<string, string>} */
-    private static function routePattern(string $path): array
+    private static function routePattern(string $path, int $routeIndex): array
     {
         $segments = explode('/', $path);
         $constraints = self::slashAcceptingPlaceholders($path);
@@ -62,8 +62,8 @@ final readonly class DaprRouteRegistrar
                 $segments[$index] = $decoded;
                 continue;
             }
-            // Put decoded literals that have route syntax into exact-match constraints.
-            $name = "daprLiteral{$index}";
+            // Laravel keys same-method routes by their URI template, so each literal needs a unique name.
+            $name = "daprLiteral{$routeIndex}_{$index}";
             while (str_contains($path, '{' . $name . '}')) {
                 $name .= '_';
             }

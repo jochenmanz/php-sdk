@@ -140,9 +140,6 @@ class DaprHttpClient
 
     public static function create(#[\SensitiveParameter] array $config): Client
     {
-        $config = TokenRequestOptions::configure($config, SidecarConfig::forHttp()->apiToken);
-
-        // @mago-expect analysis:less-specific-nested-argument-type — Guzzle config is intentionally passed through from the public array parameter.
-        return new Client($config);
+        return TokenRequestOptions::client($config, SidecarConfig::forHttp()->apiToken);
     }
 }

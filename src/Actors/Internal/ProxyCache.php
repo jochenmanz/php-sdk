@@ -55,7 +55,8 @@ final readonly class ProxyCache
         $path = $this->path($shortClass);
         $directory = dirname($path);
         if (!is_dir($directory)) {
-            self::quietly(static fn(): bool => mkdir($directory, 0o700, true));
+            $permissions = $directory === self::defaultDirectory() ? 0o700 : 0o755;
+            self::quietly(static fn(): bool => mkdir($directory, $permissions, true));
         }
         ProxyCachePath::assertDirectory($directory);
         clearstatcache(true, $path);

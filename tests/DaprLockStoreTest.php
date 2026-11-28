@@ -13,6 +13,7 @@ use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\CombinedStore;
+use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Lock\Strategy\UnanimousStrategy;
 
 class DaprLockStoreTest extends TestCase
@@ -393,6 +394,69 @@ class DaprLockStoreTest extends TestCase
         $restored = unserialize(serialize($key));
         self::assertInstanceOf(Key::class, $restored);
         $factoryFor(array_reverse($handlers, preserve_keys: true))->createLockFromKey($restored)->release();
+    }
+
+    public static function uncertainCombinedReleases(): iterable
+    {
+        yield 'original lease still held' => [false];
+        yield 'successor acquired after remote expiry' => [true];
+    }
+
+    #[DataProvider('uncertainCombinedReleases')]
+    public function testCombinedReleaseCanBeRetriedWithTheOriginalToken(bool $successorAcquired): void
+    {
+        $tokens = [];
+        $owner = null;
+        $handler = $this->createMock(LockHandler::class);
+        $handler
+            ->expects($this->once())
+            ->method('lock')
+            ->willReturnCallback(static function (string $store, string $resource, string $token, int $ttl) use (
+                &$owner,
+            ): bool {
+                $owner = $token;
+                return true;
+            });
+        $handler
+            ->expects($this->exactly(2))
+            ->method('unlock')
+            ->willReturnCallback(static function (string $store, string $resource, string $token) use (
+                &$owner,
+                &$tokens,
+            ): UnlockStatus {
+                $tokens[] = $token;
+                if (count($tokens) === 1) {
+                    throw new \RuntimeException('Unlock request did not reach Dapr');
+                }
+                if ($owner !== $token) {
+                    return UnlockStatus::LockBelongsToOthers;
+                }
+                $owner = null;
+                return UnlockStatus::Success;
+            });
+        $member = new DaprLockStore($handler);
+        $factory = new LockFactory(new CombinedStore([$member, new InMemoryStore()], new UnanimousStrategy()));
+        $key = new Key('resource');
+        $lock = $factory->createLockFromKey($key);
+        self::assertTrue($lock->acquire());
+        $originalToken = $owner;
+
+        // Symfony's CombinedStore logs and swallows the member exception.
+        $lock->release();
+        self::assertSame([$originalToken], $tokens);
+        self::assertSame($originalToken, $owner);
+        self::assertFalse($member->exists($key));
+        self::assertFalse($lock->isAcquired());
+
+        if ($successorAcquired) {
+            $owner = 'successor';
+        }
+        $lock->release();
+        self::assertSame([$originalToken, $originalToken], $tokens);
+        self::assertSame($successorAcquired ? 'successor' : null, $owner);
+
+        // All members have settled. Releasing again makes no further unlock request.
+        $lock->release();
     }
 
     public function testCombinedStoreRollsBackOnlySuccessfulAcquisitions(): void

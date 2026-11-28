@@ -55,7 +55,7 @@ final readonly class ProxyCache
         $path = $this->path($shortClass);
         $directory = dirname($path);
         if (!is_dir($directory)) {
-            $permissions = $directory === self::defaultDirectory() ? 0o700 : 0o755;
+            $permissions = self::creationMode($directory);
             self::quietly(static fn(): bool => mkdir($directory, $permissions, true));
         }
         ProxyCachePath::assertDirectory($directory);
@@ -66,6 +66,17 @@ final readonly class ProxyCache
         ProxyCachePath::assertFile($path);
 
         return $path;
+    }
+
+    private static function creationMode(string $directory): int
+    {
+        while (basename($directory) === '.' && dirname($directory) !== $directory) {
+            $directory = dirname($directory);
+        }
+        $parent = realpath(dirname($directory));
+        $path = rtrim((string) $parent, '/\\') . DIRECTORY_SEPARATOR . basename($directory);
+
+        return $path === self::defaultDirectory() ? 0o700 : 0o755;
     }
 
     /**

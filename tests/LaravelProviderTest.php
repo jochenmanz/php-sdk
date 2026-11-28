@@ -37,7 +37,9 @@ class LaravelProviderTest extends TestCase
 
     public function testActorProxiesAreWrittenToTheConfiguredCacheDirectory(): void
     {
-        $dir = realpath(sys_get_temp_dir()) . '/dapr-laravel-proxies-' . bin2hex(random_bytes(4));
+        $temporary = realpath(sys_get_temp_dir());
+        self::assertIsString($temporary);
+        $dir = $temporary . '/dapr-laravel-proxies-' . bin2hex(random_bytes(4));
         try {
             $app = $this->app(['actor_proxy_cache_dir' => $dir]);
             $app->instance(\Psr\Log\LoggerInterface::class, new \Psr\Log\NullLogger());

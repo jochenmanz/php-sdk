@@ -1,59 +1,21 @@
-# Dapr Workflow Example
+# Dapr HTTP Workflow Example
 
-This example demonstrates how to use the Dapr PHP SDK to manage workflows using the HTTP API.
+This CLI example uses the SDK's HTTP client to start an approval workflow, read its status, suspend and resume it, send an event, terminate it, and purge its history. It uses the gRPC worker from [the worker example](../workflow-worker/README.md) to execute the workflow.
 
-## Features Demonstrated
+## Run with Docker Compose
 
-- Starting a workflow with input data
-- Getting workflow status
-- Pausing/Resuming workflows
-- Raising events on workflows
-- Terminating workflows
-- Purging workflows
+With Docker Compose 2.20 or newer, start the worker and sidecar from this directory, then run the HTTP client.
 
-## Prerequisites
+```bash
+docker compose up --build -d workflow-worker
+docker compose run --rm --build workflow
+docker compose down
+```
 
-- PHP 8.5+
-- Dapr CLI
-- Docker
+Compose includes the worker's stack. The sidecar's state is disposable and its host ports are bound to loopback.
 
-## Running the Example
+## Run the HTTP client locally
 
-### Using Dapr CLI
+Requires PHP 8.5+ and Composer. Run `composer install` from the repository root, start the worker and sidecar as above, then run `php index.php` from this directory. The client uses `DAPR_HTTP_ENDPOINT` when set and uses the local sidecar on port `3500` by default.
 
-1. Start the application with Dapr:
-   ```bash
-   dapr run --app-id workflow-example --dapr-http-port 3500 -- php index.php
-   ```
-
-### Using Docker Compose
-
-1. Start the services:
-   ```bash
-   docker compose up
-   ```
-
-## API Reference
-
-The workflow API supports the following operations:
-
-| Operation | Method | Endpoint |
-|-----------|--------|----------|
-| Start | POST | `/v1.0/workflows/dapr/{workflowName}/start` |
-| Get Status | GET | `/v1.0/workflows/dapr/{instanceId}` |
-| Terminate | POST | `/v1.0/workflows/dapr/{instanceId}/terminate` |
-| Pause | POST | `/v1.0/workflows/dapr/{instanceId}/pause` |
-| Resume | POST | `/v1.0/workflows/dapr/{instanceId}/resume` |
-| Purge | POST | `/v1.0/workflows/dapr/{instanceId}/purge` |
-| Raise Event | POST | `/v1.0/workflows/dapr/{instanceId}/raiseEvent/{eventName}` |
-
-## Workflow Status Values
-
-- `RUNNING` - Workflow is currently executing
-- `COMPLETED` - Workflow has finished successfully
-- `CONTINUED_AS_NEW` - Workflow has restarted with new input
-- `FAILED` - Workflow has failed
-- `CANCELED` - Workflow has been canceled
-- `TERMINATED` - Workflow has been terminated
-- `PENDING` - Workflow is pending execution
-- `SUSPENDED` - Workflow is suspended
+See the [SDK workflow guide](../../docs/workflows.md) for the HTTP methods and workflow statuses.

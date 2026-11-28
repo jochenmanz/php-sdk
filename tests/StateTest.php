@@ -338,17 +338,53 @@ class StateTest extends DaprTests
         $this->assertRequestQueryString('consistency=eventual&concurrency=first-write&metadata.partitionKey=p', $request);
     }
 
-    public function testTransactionOmitsEmptyMetadata(): void
+    public function testTransactionReindexesOperationsAndOmitsEmptyMetadata(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $handler->transaction('store', [new \Dapr\Client\UpsertTransactionRequest('k', 42)]);
+        $handler->transaction('store', ['operation-name' => new \Dapr\Client\UpsertTransactionRequest('k', 42)]);
 
         $this->assertRequestBody(
             json_encode(['operations' => [['operation' => 'upsert', 'request' => ['key' => 'k', 'value' => 42]]]]),
             $stack->history[0]['request'],
         );
+    }
+
+    public function testStateWriteRequiresASuccessStatus(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(302)]);
+        $handler = $this->getNewStateHandler($stack->client);
+
+        try {
+            $handler->save('store', 'key', 'value');
+            self::fail('The sidecar did not confirm the state write.');
+        } catch (\Dapr\Exceptions\DaprException $failure) {
+            self::assertSame(302, $failure->getStatusCode());
+        }
+    }
+
+    public function testObjectStateIgnoresUnrequestedRowsAndStaticProperties(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: '[{"key":"prefix-value","data":"loaded","etag":"tag"},{"key":"prefix-shared","data":"remote"},{"key":"other","error":"unrequested"}]'),
+            new Response(204),
+        ]);
+        $manager = new StateManager($this->getNewStateHandler($stack->client));
+        $object = new #[StateStore('store')] class {
+            public static string $shared = 'global';
+            public string $value = '';
+        };
+
+        $manager->loadObject($object, prefix: 'prefix-');
+        $manager->saveObject($object, prefix: 'prefix-');
+
+        self::assertSame('loaded', $object->value);
+        self::assertSame('global', $object::$shared);
+        self::assertSame(['prefix-value'], array_column(json_decode(
+            (string) $stack->history[1]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR,
+        ), 'key'));
+        self::assertSame(['value' => 'tag'], $manager->getEtagsForObject($object));
     }
 
     public function testFailedBulkLoadPreservesPropertiesAndEtags(): void
@@ -769,7 +805,7 @@ class StateTest extends DaprTests
         self::assertCount(2, $stack->history, 'one load and one save: the second save never reached the sidecar');
     }
 
-    public function testSecondLastWriteSaveBehavesAsBefore(): void
+    public function testExplicitLastWriteSavesWithoutEtags(): void
     {
         $stack = $this->loadedObjectStack([new Response(204), new Response(204)]);
         [$manager, $state] = $this->loadedObject($stack);
@@ -778,8 +814,11 @@ class StateTest extends DaprTests
         $manager->saveObject($state, consistency: Consistency::StrongLastWrite);
 
         self::assertCount(3, $stack->history);
-        $saved = json_decode((string) $stack->history[2]['request']->getBody(), true);
-        self::assertSame('24', $saved[0]['etag'], 'last-write still sends the ETags it loaded');
+        foreach ([1, 2] as $index) {
+            $saved = json_decode((string) $stack->history[$index]['request']->getBody(), true);
+            self::assertArrayNotHasKey('etag', $saved[0]);
+            self::assertSame('last-write', $saved[0]['options']['concurrency']);
+        }
     }
 
     public function testReloadAfterSaveRearmsTheEtags(): void
@@ -866,11 +905,46 @@ class StateTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
 
-        new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->deleteBulk('store', ['a' => 'e1', 'b' => 'e2']);
+        new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->deleteBulk(
+            'store',
+            ['0', new \Dapr\Client\DeleteTransactionRequest(
+                '1',
+                'e1',
+                ['partition' => 'item'],
+                Consistency::StrongFirstWrite,
+            )],
+            metadata: ['partition' => 'batch', 'shared' => 'yes'],
+        );
 
         self::assertCount(2, $stack->history);
         $this->assertRequestMethod('DELETE', $stack->history[0]['request']);
-        $this->assertRequestUri('/v1.0/state/store/a', $stack->history[0]['request']);
-        self::assertSame('e1', $stack->history[0]['request']->getHeaderLine('If-Match'));
+        $plain = $stack->history[0]['request'];
+        $conditional = $stack->history[1]['request'];
+        $this->assertRequestUri('/v1.0/state/store/0', $plain);
+        $this->assertRequestUri('/v1.0/state/store/1', $conditional);
+        self::assertFalse($plain->hasHeader('If-Match'));
+        self::assertSame('e1', $conditional->getHeaderLine('If-Match'));
+        parse_str($plain->getUri()->getQuery(), $plainQuery);
+        parse_str($conditional->getUri()->getQuery(), $conditionalQuery);
+        self::assertSame('batch', $plainQuery['metadata_partition']);
+        self::assertSame('item', $conditionalQuery['metadata_partition']);
+        self::assertSame('yes', $conditionalQuery['metadata_shared']);
+        self::assertSame('strong', $conditionalQuery['consistency']);
+        self::assertSame('first-write', $conditionalQuery['concurrency']);
+    }
+
+    public function testDeleteBulkRejectsInvalidInputBeforeAnyRequest(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        $handler = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+
+        foreach ([['key' => 'etag'], [2 => 'key'], ['key', 1]] as $keys) {
+            try {
+                $handler->deleteBulkAsync('store', $keys)->wait();
+                self::fail('Invalid bulk delete input was accepted.');
+            } catch (\InvalidArgumentException) {
+                self::assertSame([], $stack->history);
+            }
+        }
     }
 }

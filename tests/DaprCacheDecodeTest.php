@@ -26,6 +26,7 @@ class DaprCacheDecodeTest extends TestCase
     public static function malformedUnauthenticatedEntries(): iterable
     {
         yield 'scalar payload' => ['text'];
+        yield 'legacy envelope without value' => [['expiration' => null]];
         yield 'unknown codec' => [['codec' => 2, 'value' => base64_encode(serialize('a')), 'expiration' => null]];
         yield 'codec without value' => [['codec' => 1, 'expiration' => null]];
         yield 'value that is not a string' => [['codec' => 1, 'value' => 7, 'expiration' => null]];
@@ -33,6 +34,13 @@ class DaprCacheDecodeTest extends TestCase
         yield 'serialized object without a key' => [
             ['codec' => 1, 'value' => base64_encode(serialize(new stdClass())), 'expiration' => null],
         ];
+    }
+
+    public function testAnExplicitEmptySerializationKeyIsRejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new DaprCachePool($this->state, serializationKey: '');
     }
 
     #[DataProvider('malformedUnauthenticatedEntries')]

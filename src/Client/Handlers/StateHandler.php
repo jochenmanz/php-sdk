@@ -120,9 +120,9 @@ class StateHandler
     ): PromiseInterface {
         $item = new StateItem($key, $value, $consistency, null, $metadata);
         $storeName = rawurlencode($storeName);
-        return PromiseHandler::handle($this->transport->request('POST', "/v1.0/state/{$storeName}", [
+        return $this->writeRequest('POST', "/v1.0/state/{$storeName}", [
             'body' => JsonHelper::encode([$item]),
-        ]));
+        ]);
     }
 
     /**
@@ -143,7 +143,7 @@ class StateHandler
     public function saveBulkAsync(string $storeName, array $stateItems): PromiseInterface
     {
         $storeName = rawurlencode($storeName);
-        return PromiseHandler::handle($this->transport->request('POST', "/v1.0/state/{$storeName}", [
+        return PromiseHandler::handle($this->writeRequest('POST', "/v1.0/state/{$storeName}", [
             'body' => JsonHelper::encode($stateItems),
         ]), static fn(ResponseInterface $response): null => null);
     }
@@ -184,7 +184,7 @@ class StateHandler
     ): PromiseInterface {
         $item = new StateItem($key, $value, $consistency ?? Consistency::EventualLastWrite, $etag, $metadata);
         $storeName = rawurlencode($storeName);
-        return PromiseHandler::handle($this->transport->request('POST', "/v1.0/state/{$storeName}", [
+        return PromiseHandler::handle($this->writeRequest('POST', "/v1.0/state/{$storeName}", [
             'body' => JsonHelper::encode([$item]),
         ]), static fn(ResponseInterface $response): bool => true, self::etagConflict(...));
     }
@@ -225,7 +225,7 @@ class StateHandler
         $body = [
             'operations' => array_map(
                 static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): array => $operation->toArray(),
-                $operations,
+                array_values($operations),
             ),
         ];
         // An empty PHP array would encode as a JSON list, but Dapr expects an object
@@ -233,9 +233,9 @@ class StateHandler
             $body['metadata'] = $metadata;
         }
         $storeName = rawurlencode($storeName);
-        return PromiseHandler::handle($this->transport->request('POST', "/v1.0/state/{$storeName}/transaction", [
+        return $this->writeRequest('POST', "/v1.0/state/{$storeName}/transaction", [
             'body' => JsonHelper::encode($body),
-        ]));
+        ]);
     }
 
     public function delete(string $storeName, string $key, ?Consistency $consistency = null, array $metadata = []): void
@@ -314,7 +314,21 @@ class StateHandler
         }
         $storeName = rawurlencode($storeName);
         $key = rawurlencode($key);
-        return $this->transport->request('DELETE', "/v1.0/state/{$storeName}/{$key}", $options);
+        return $this->writeRequest('DELETE', "/v1.0/state/{$storeName}/{$key}", $options);
+    }
+
+    /**
+     * @param array{body?: string, query?: array, headers?: array} $options
+     * @return PromiseInterface<ResponseInterface>
+     */
+    private function writeRequest(string $method, string $path, array $options): PromiseInterface
+    {
+        return PromiseHandler::handle(
+            $this->transport->request($method, $path, $options),
+            static fn(ResponseInterface $response): ResponseInterface => intdiv($response->getStatusCode(), 100) === 2
+                ? $response
+                : throw DaprException::fromResponse($response),
+        );
     }
 
     /**
@@ -397,10 +411,11 @@ class StateHandler
      * Deletes several keys, like the JS SDK's `state.deleteBulk()`. The deletes run in parallel; to make them atomic,
      * use {@see transaction()} with delete operations instead.
      *
-     * @param list<string>|array<string, string> $keys keys, or keys mapped to the ETag each delete must match
+     * @param list<string|DeleteTransactionRequest> $keys plain keys or explicit delete requests
      * @param array<array-key, mixed> $metadata
      *
      * @throws \Dapr\Exceptions\DaprException for the first delete the store rejects
+     * @throws \InvalidArgumentException when the input is not a list of keys and delete requests
      */
     public function deleteBulk(
         string $storeName,
@@ -412,10 +427,11 @@ class StateHandler
     }
 
     /**
-     * @param list<string>|array<string, string> $keys
+     * @param list<string|DeleteTransactionRequest> $keys per-item consistency and metadata override batch defaults
      * @param array<array-key, mixed> $metadata
      *
      * @return PromiseInterface<null>
+     * @throws \InvalidArgumentException when the input is not a list of keys and delete requests
      */
     public function deleteBulkAsync(
         string $storeName,
@@ -423,19 +439,33 @@ class StateHandler
         ?Consistency $consistency = null,
         array $metadata = [],
     ): PromiseInterface {
+        self::validateBulkDeleteKeys($keys);
         $deletes = [];
-        foreach ($keys as $key => $etag) {
-            [$key, $etag] = array_is_list($keys) ? [$etag, ''] : [(string) $key, $etag];
+        foreach ($keys as $item) {
+            $delete = is_string($item) ? new DeleteTransactionRequest($item) : $item;
             $deletes[] = PromiseHandler::handle($this->deleteRequest(
                 $storeName,
-                $key,
-                $etag,
-                $consistency ?? Consistency::EventualLastWrite,
-                $metadata,
+                $delete->key,
+                $delete->etag,
+                $delete->consistency ?? $consistency ?? Consistency::EventualLastWrite,
+                array_replace($metadata, $delete->metadata),
             ));
         }
 
         return Utils::all($deletes)->then(static fn(): null => null);
+    }
+
+    /** @param array<array-key, mixed> $keys */
+    private static function validateBulkDeleteKeys(array $keys): void
+    {
+        if (!array_is_list($keys) || !array_all(
+            $keys,
+            static fn(mixed $item): bool => is_string($item) || $item instanceof DeleteTransactionRequest,
+        )) {
+            throw new \InvalidArgumentException(
+                'Bulk delete requires a list of string keys or DeleteTransactionRequest objects.',
+            );
+        }
     }
 
     /**

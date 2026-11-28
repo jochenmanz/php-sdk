@@ -13,14 +13,14 @@ declare(strict_types=1);
  *   php worker-simple.php
  *
  * Environment Variables:
- *   DAPR_HOST: Dapr sidecar host (default: localhost)
- *   DAPR_HTTP_PORT: Dapr sidecar HTTP port (default: 3500)
+ *   WORKER_BIND_ADDRESS: HTTP listen address (default: 127.0.0.1)
  *   WORKER_PORT: Worker HTTP port (default: 8080)
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 $workerPort = getenv('WORKER_PORT') ?: '8080';
+$bindAddress = getenv('WORKER_BIND_ADDRESS') ?: '127.0.0.1';
 
 $logger = new \Monolog\Logger('workflow-worker');
 $logger->pushHandler(new \Monolog\Handler\StreamHandler('php://stdout', \Monolog\Logger::INFO));
@@ -139,7 +139,7 @@ $logger->info('Workflow worker ready', [
 ]);
 
 // Start a simple HTTP server to receive workflow requests
-$server = stream_socket_server("tcp://0.0.0.0:{$workerPort}", $errno, $errstr);
+$server = stream_socket_server("tcp://{$bindAddress}:{$workerPort}", $errno, $errstr);
 
 if (!$server) {
     $logger->error('Failed to create server', ['error' => $errstr]);

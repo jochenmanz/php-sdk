@@ -199,6 +199,24 @@ class LaravelRoutesTest extends TestCase
         self::assertSame('my bus', $app->make(RecordingTopicHandler::class)->received[0]->pubsubName);
     }
 
+    public function testEncodedLiteralBracesAndSlashesReachTheSubscription(): void
+    {
+        $app = $this->boot(subscriptions: [
+            ['pubsub_name' => 'bus/main', 'topic' => '{orders}$', 'handler' => RecordingTopicHandler::class],
+            ['pubsub_name' => 'bus/other', 'topic' => '{payments}', 'handler' => RecordingTopicHandler::class],
+        ]);
+        $app->singleton(RecordingTopicHandler::class);
+
+        $response = $app->send('POST', '/dapr/pubsub/bus%2Fmain/%7Borders%7D%24', self::EVENT, 'application/cloudevents+json');
+
+        self::assertSame('{"status":"SUCCESS"}', $response->getContent());
+        $other = $app->send('POST', '/dapr/pubsub/bus%2Fother/%7Bpayments%7D', self::EVENT, 'application/cloudevents+json');
+        self::assertSame('{"status":"SUCCESS"}', $other->getContent());
+        self::assertCount(2, $app->make(RecordingTopicHandler::class)->received);
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
+        $app->send('POST', '/dapr/pubsub/bus%2Fmain/different', self::EVENT);
+    }
+
     public function testAHandlerCanBeAContainerBindingNameInsteadOfAClass(): void
     {
         $app = $this->boot(subscriptions: [

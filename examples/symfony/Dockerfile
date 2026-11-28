@@ -18,4 +18,5 @@ RUN composer config repositories.sdk '{"type": "path", "url": "/sdk", "options":
 
 EXPOSE 8080
 
+ENV PHP_CLI_SERVER_WORKERS=4
 CMD ["php", "-S", "0.0.0.0:8080", "-t", "public/"]

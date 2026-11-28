@@ -123,14 +123,15 @@ class StateManager
     ): void {
         $reflection = new \ReflectionClass($item);
         $store = self::getDescription($reflection);
+        $unconditional = $consistency?->isFirstWrite() === false;
         $consistency ??= $store->defaultConsistency();
         $loaded = $this->objMap[$item] ?? null;
         if ($loaded?->spent === true && $consistency?->isFirstWrite() === true) {
             throw new StaleObjectEtags($item::class);
         }
-        $keys = $loaded->etags ?? [];
+        $keys = $unconditional ? [] : $loaded->etags ?? [];
         $items = [];
-        foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
+        foreach (DeclaredProperties::of($reflection) as $property) {
             $key = $property->getName();
             $items[] = new StateItem(
                 "{$prefix}{$key}",
@@ -164,22 +165,14 @@ class StateManager
     {
         $reflection = new \ReflectionClass($into);
         $store = self::getDescription($reflection);
-        $transactional = $into instanceof TransactionalState;
-        $properties = $transactional
-            ? DeclaredProperties::of($reflection)
-            : $reflection->getProperties(\ReflectionProperty::IS_PUBLIC);
+        $properties = DeclaredProperties::of($reflection);
         $keys = array_map(static fn(string $key): string => $prefix . $key, array_column($properties, 'name'));
-        $requestedKeys = $transactional ? array_fill_keys($keys, true) : null;
+        $requestedKeys = array_fill_keys($keys, true);
         $values = [];
         $etags = [];
-        $results = $this->state->getBulk(
-            $store->name,
-            $keys,
-            $parallelism,
-            $metadata,
-        );
+        $results = $this->state->getBulk($store->name, $keys, $parallelism, $metadata);
         foreach ($results as $key => $item) {
-            if ($requestedKeys !== null && !array_key_exists($key, $requestedKeys)) {
+            if (!array_key_exists($key, $requestedKeys)) {
                 continue;
             }
             if ($item->error !== null) {

@@ -1,15 +1,16 @@
 # Symfony Example
 
-A Symfony 8 app that loads the SDK's `DaprBundle` and exposes every building block through one demo controller.
+A Symfony 8 app that loads the SDK's `DaprBundle`, serves the sidecar's callbacks and includes a controller for sample client calls.
 
 - [Kernel.php](src/Kernel.php) registers the bundle and imports the Dapr routes with `$routes->import('.', 'dapr')`,
   which serve the sidecar's actor, health, subscription, binding and job callbacks.
-- [config/packages/dapr.php](config/packages/dapr.php) configures the bundle: the sidecar port, the `DemoActor`, actor
-  reentrancy and an `orders` subscription.
+- [config/packages/dapr.php](config/packages/dapr.php) registers `DemoActor`, actor reentrancy and an `orders` subscription.
 - [DaprDemoController](src/Controller/DaprDemoController.php) injects `DaprClient` and calls state, actors, pub/sub,
   service invocation, secrets, bindings, configuration, locks, metadata and workflows under `/dapr/demo/...`.
 
-The components in [components/](components) are in-memory, so no external services are needed.
+The [components](components) provide disposable in-memory state and pub/sub. The demo is reachable on loopback
+with Symfony debug disabled. Use sample data, since state disappears when the sidecar restarts and the demo routes
+allow callers on the local machine to change it.
 
 ## Running the example
 
@@ -21,6 +22,9 @@ The image is built from the repository root and installs the SDK from this check
 docker compose up --build -d
 ```
 
+The container starts several PHP HTTP workers so a request can wait for Dapr while another worker handles the
+actor callback.
+
 Then call the demo routes, for example:
 
 ```bash
@@ -31,8 +35,9 @@ curl -s localhost:8080/dapr/demo/pubsub/publish/orders
 curl -s localhost:8080/dapr/demo/metadata
 ```
 
-`/dapr/demo/all` runs a short tour of the building blocks. Secrets, bindings and workflows need components or a
-workflow worker that this example does not configure, so those routes report an error from the sidecar.
+`/dapr/demo/all` checks health, writes and deletes sample state, and reads sidecar metadata. The configuration,
+lock, secret and binding routes require their corresponding components. Workflow execution requires a worker.
+The secret endpoints report presence or a count.
 
 Stop and remove the containers:
 

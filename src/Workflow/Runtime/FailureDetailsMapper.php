@@ -16,10 +16,14 @@ final class FailureDetailsMapper
     public static function map(FailureDetails $failure): Proto\TaskFailureDetails
     {
         return new Proto\TaskFailureDetails()
-            ->setErrorType($failure->errorType)
-            ->setErrorMessage($failure->errorMessage)
+            ->setErrorType(mb_scrub($failure->errorType, 'UTF-8'))
+            ->setErrorMessage(mb_scrub($failure->errorMessage, 'UTF-8'))
             ->setIsNonRetriable($failure->isNonRetriable)
-            ->setStackTrace($failure->stackTrace !== null ? new StringValue()->setValue($failure->stackTrace) : null)
+            ->setStackTrace(
+                $failure->stackTrace !== null
+                    ? new StringValue()->setValue(mb_scrub($failure->stackTrace, 'UTF-8'))
+                    : null,
+            )
             ->setInnerFailure($failure->innerFailure !== null ? self::map($failure->innerFailure) : null);
     }
 }

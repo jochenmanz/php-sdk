@@ -3,16 +3,16 @@
 declare(strict_types=1);
 
 /**
- * FrankenPHP Worker Script for Dapr Workflow Execution
+ * CLI worker for Dapr workflow execution.
  *
- * This script runs as a long-lived worker in FrankenPHP, executing
+ * This script runs as a long-lived PHP process, executing
  * workflow orchestrators and activities registered with the Dapr sidecar.
  *
  * Usage:
- *   frankenphp worker ./worker.php
+ *   php worker.php
  *
  * Environment Variables:
- *   DAPR_HOST: Dapr sidecar host (default: localhost)
+ *   DAPR_GRPC_ENDPOINT: Sidecar endpoint (default: localhost:50001)
  *   DAPR_GRPC_PORT: Dapr sidecar gRPC port (default: 50001)
  */
 
@@ -34,11 +34,16 @@ $logger->pushHandler(new StreamHandler('php://stderr', Logger::INFO));
 $logger->info('Workflow worker starting...');
 
 // Create workflow runtime
-$runtime = new WorkflowRuntime(
-    daprHost: getenv('DAPR_HOST') ?: 'localhost',
-    daprPort: getenv('DAPR_GRPC_PORT') ?: '50001',
-    logger: $logger,
-);
+$runtime = new WorkflowRuntime(logger: $logger);
+
+$runtime->registerWorkflow('ApprovalWorkflow', function (WorkflowContext $ctx, mixed $input) {
+    $approval = yield $ctx->waitForExternalEvent('approval');
+    if (($input['waitForFinish'] ?? false) === true) {
+        yield $ctx->waitForExternalEvent('finish');
+    }
+
+    return ['documentId' => $input['documentId'] ?? null, 'approved' => ($approval['approved'] ?? false) === true];
+});
 
 // Register workflow: Simple Order Processing
 $runtime->registerWorkflow('OrderProcessing', function (WorkflowContext $ctx, mixed $input) use ($logger) {
@@ -213,8 +218,6 @@ $runtime->registerActivity('SendConfirmation', function (ActivityContext $ctx, m
 });
 
 $logger->info('Workflow worker ready', [
-    'host' => getenv('DAPR_HOST') ?: 'localhost',
-    'port' => getenv('DAPR_GRPC_PORT') ?: '50001',
     'registeredWorkflows' => $runtime->getRegistry()->getOrchestratorNames(),
     'registeredActivities' => $runtime->getRegistry()->getActivityNames(),
 ]);

@@ -32,18 +32,24 @@ final readonly class SidecarConfig
      */
     public static function fromEnvironment(): self
     {
-        $httpEndpoint = self::env('DAPR_HTTP_ENDPOINT');
-        [$grpcHost, $grpcPort, $grpcTls] = self::grpc(self::env('DAPR_GRPC_ENDPOINT'), self::env('DAPR_GRPC_PORT'));
+        [$host, $port, $tls] = self::grpc(self::env('DAPR_GRPC_ENDPOINT'), self::env('DAPR_GRPC_PORT'));
 
-        return new self(
-            httpEndpoint: $httpEndpoint !== null
-                ? rtrim($httpEndpoint, '/')
-                : 'http://localhost:' . (self::env('DAPR_HTTP_PORT') ?? '3500'),
-            grpcHost: $grpcHost,
-            grpcPort: $grpcPort,
-            grpcTls: $grpcTls,
-            apiToken: self::env('DAPR_API_TOKEN'),
-        );
+        return new self(self::httpEndpoint(), $host, $port, $tls, self::env('DAPR_API_TOKEN'));
+    }
+
+    /** @internal */
+    public static function forHttp(): self
+    {
+        return new self(httpEndpoint: self::httpEndpoint(), apiToken: self::env('DAPR_API_TOKEN'));
+    }
+
+    private static function httpEndpoint(): string
+    {
+        $endpoint = self::env('DAPR_HTTP_ENDPOINT');
+
+        return $endpoint !== null
+            ? rtrim($endpoint, '/')
+            : 'http://localhost:' . (self::env('DAPR_HTTP_PORT') ?? '3500');
     }
 
     /**
@@ -58,7 +64,7 @@ final readonly class SidecarConfig
         $parts = parse_url(str_contains($endpoint, '://') ? $endpoint : 'dns://' . $endpoint);
         $host = is_array($parts) ? $parts['host'] ?? '' : '';
         if (!is_array($parts) || $host === '') {
-            throw new \InvalidArgumentException("DAPR_GRPC_ENDPOINT '{$endpoint}' names no host");
+            throw new \InvalidArgumentException('DAPR_GRPC_ENDPOINT names no host');
         }
         $scheme = strtolower($parts['scheme'] ?? '');
         $tls = $scheme === 'https' || $scheme !== 'http' && ($parts['port'] ?? null) === 443;

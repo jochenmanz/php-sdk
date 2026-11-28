@@ -1,0 +1,22 @@
+{
+    "name": "example/dapr-workflow-worker",
+    "type": "project",
+    "license": "Apache-2.0",
+    "require": {
+        "php": "^8.5",
+        "google/protobuf": "^5.35",
+        "grpc/grpc": "^1.84.1",
+        "jochenmanz/dapr-php-sdk": "dev-checkout",
+        "monolog/monolog": "^3.9"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "/sdk",
+            "options": {
+                "symlink": false,
+                "versions": {"jochenmanz/dapr-php-sdk": "dev-checkout"}
+            }
+        }
+    ]
+}

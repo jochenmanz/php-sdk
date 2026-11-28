@@ -326,6 +326,21 @@ class WorkflowSidecarBoundaryTest extends TestCase
         $this->assertFalse($details->getInnerFailure()->hasInnerFailure());
     }
 
+    public function testWorkflowFailureWithBinaryTextCanBeSerialized(): void
+    {
+        $action = WorkflowActionMapper::map(0, new FailOrchestration(
+            new FailureDetails("Outer\xff", "message\xff", "trace\xff", false, new FailureDetails('Inner', "inner\xff")),
+        ));
+        $details = $action->getCompleteWorkflow()->getFailureDetails();
+
+        self::assertNotEmpty($action->serializeToString());
+        self::assertStringStartsWith('Outer', $details->getErrorType());
+        self::assertStringStartsWith('message', $details->getErrorMessage());
+        self::assertStringStartsWith('trace', $details->getStackTraceUnwrapped());
+        self::assertStringStartsWith('inner', $details->getInnerFailure()->getErrorMessage());
+        self::assertTrue(mb_check_encoding($details->getInnerFailure()->getErrorMessage(), 'UTF-8'));
+    }
+
     public function testChildWorkflowActionKeepsAnAbsentVersionAndRetryParentApart(): void
     {
         $first = WorkflowActionMapper::map(2, new CreateChildWorkflow('c', 'Child', null))->getCreateChildWorkflow();

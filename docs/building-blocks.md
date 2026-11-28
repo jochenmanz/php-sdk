@@ -131,7 +131,10 @@ $value = $client->state->get(storeName: 'statestore', key: 'key', as: 'string', 
 foreach ($client->state->getBulk(storeName: 'statestore', keys: ['a', 'b']) as $key => $item) {
     // $item->found, $item->value (or $item->getValue(SomeClass::class)), $item->etag, $item->error
 }
-$client->state->deleteBulk(storeName: 'statestore', keys: ['a', 'b']);   // or ['a' => $etagA, ...]
+$client->state->deleteBulk(storeName: 'statestore', keys: [
+    'a',
+    new \Dapr\Client\DeleteTransactionRequest(key: '0', etag: $etag),
+]);
 ```
 
 HTTP saves and transaction upserts with a non-empty ETag use `first-write` concurrency
@@ -139,6 +142,9 @@ at the requested consistency level, even when the caller selects `last-write`.
 An empty ETag supplies no match condition. For saves, an explicitly requested
 `first-write` with an empty ETag can still be insert-only, as with Redis.
 Conditional deletes send the ETag for the store to check.
+Pass a list to `deleteBulk()` or `deleteBulkAsync()`. A string is an unconditional key. Use a
+`DeleteTransactionRequest` to supply an ETag or per-item consistency and metadata. Per-item settings
+override the corresponding batch defaults.
 
 ### Abstract via Object
 
@@ -185,6 +191,9 @@ $stateManager->loadObject($state); // fills the public properties from the store
 $item = $stateManager->get(storeName: 'statestore', key: $key);
 $value = $item->value;
 ```
+
+`saveObject()` uses available ETags from `loadObject()` by default. Pass `Consistency::StrongLastWrite`
+or `Consistency::EventualLastWrite` to write the object's public instance properties unconditionally.
 
 ### Transactional State
 

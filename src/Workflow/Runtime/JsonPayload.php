@@ -34,7 +34,9 @@ final class JsonPayload
     }
 
     /**
-     * `null` stays absent. A value that has no JSON form is left out as well.
+     * `null` stays absent.
+     *
+     * @throws \JsonException When the value cannot be encoded as JSON
      */
     public static function encode(mixed $value): ?StringValue
     {
@@ -42,11 +44,6 @@ final class JsonPayload
             return null;
         }
 
-        $json = json_encode($value);
-        if ($json === false) {
-            return null;
-        }
-
-        return new StringValue()->setValue($json);
+        return new StringValue()->setValue(json_encode($value, JSON_THROW_ON_ERROR));
     }
 }

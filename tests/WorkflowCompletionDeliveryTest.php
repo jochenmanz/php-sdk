@@ -119,6 +119,46 @@ class WorkflowCompletionDeliveryTest extends TestCase
         $this->assertNull($responses[0]->getResult());
     }
 
+    public function testInvalidJsonResultsFailBothWorkItems(): void
+    {
+        $worker = new TestableTaskHubGrpcWorker();
+
+        $this->runOrchestrator($worker, 'InvalidJson');
+        $this->runActivity($worker, 'InvalidJson');
+
+        $workflows = $worker->getWorkflowResponses();
+        $activities = $worker->getActivityResponses();
+        $this->assertCount(1, $workflows);
+        $this->assertCount(1, $activities);
+
+        $completion = $workflows[0]->getActions()[0]->getCompleteWorkflow();
+        $this->assertSame(Proto\OrchestrationStatus::ORCHESTRATION_STATUS_FAILED, $completion->getWorkflowStatus());
+        $this->assertSame(JsonException::class, $completion->getFailureDetails()->getErrorType());
+        $this->assertNull($completion->getResult());
+        $this->assertSame(JsonException::class, $activities[0]->getFailureDetails()->getErrorType());
+        $this->assertNull($activities[0]->getResult());
+    }
+
+    public function testNullResultsCompleteBothWorkItems(): void
+    {
+        $worker = new TestableTaskHubGrpcWorker();
+
+        $this->runOrchestrator($worker, 'NullResult');
+        $this->runActivity($worker, 'NullResult');
+
+        $workflows = $worker->getWorkflowResponses();
+        $activities = $worker->getActivityResponses();
+        $this->assertCount(1, $workflows);
+        $this->assertCount(1, $activities);
+
+        $completion = $workflows[0]->getActions()[0]->getCompleteWorkflow();
+        $this->assertSame(Proto\OrchestrationStatus::ORCHESTRATION_STATUS_COMPLETED, $completion->getWorkflowStatus());
+        $this->assertNull($completion->getFailureDetails());
+        $this->assertNull($completion->getResult());
+        $this->assertNull($activities[0]->getFailureDetails());
+        $this->assertNull($activities[0]->getResult());
+    }
+
     private static function registry(): Registry
     {
         $unserializable = new class implements JsonSerializable {
@@ -142,6 +182,11 @@ class WorkflowCompletionDeliveryTest extends TestCase
             throw new RuntimeException('the application failed');
         });
         $registry->addNamedActivity('Unserializable', static fn() => $unserializable);
+
+        $registry->addNamedOrchestrator('InvalidJson', static fn() => NAN);
+        $registry->addNamedActivity('InvalidJson', static fn() => "\xff");
+        $registry->addNamedOrchestrator('NullResult', static fn(): null => null);
+        $registry->addNamedActivity('NullResult', static fn(): null => null);
 
         return $registry;
     }

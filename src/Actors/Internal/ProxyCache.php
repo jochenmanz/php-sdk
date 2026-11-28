@@ -17,12 +17,11 @@ final readonly class ProxyCache
     ) {}
 
     /**
-     * The directory proxies go to when nobody configured one: a `dapr-actor-proxies` folder in the system temp
-     * directory. Frameworks pass their own cache directory instead.
+     * The directory proxies go to when nobody configured one: a private folder per operating-system user.
      */
     public static function defaultDirectory(): string
     {
-        return rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'dapr-actor-proxies';
+        return ProxyCachePath::defaultDirectory();
     }
 
     public function path(string $shortClass): string
@@ -54,11 +53,30 @@ final readonly class ProxyCache
     public function write(string $shortClass, \Closure $source): string
     {
         $path = $this->path($shortClass);
-        if (!is_file($path)) {
+        $directory = dirname($path);
+        if (!is_dir($directory)) {
+            $permissions = self::creationMode($directory);
+            self::quietly(static fn(): bool => mkdir($directory, $permissions, true));
+        }
+        ProxyCachePath::assertDirectory($directory);
+        clearstatcache(true, $path);
+        if (!file_exists($path) && !is_link($path)) {
             $this->store($path, "<?php\n\ndeclare(strict_types=1);\n\n" . $source());
         }
+        ProxyCachePath::assertFile($path);
 
         return $path;
+    }
+
+    private static function creationMode(string $directory): int
+    {
+        while (basename($directory) === '.' && dirname($directory) !== $directory) {
+            $directory = dirname($directory);
+        }
+        $parent = realpath(dirname($directory));
+        $path = rtrim((string) $parent, '/\\') . DIRECTORY_SEPARATOR . basename($directory);
+
+        return $path === self::defaultDirectory() ? 0o700 : 0o755;
     }
 
     /**
@@ -83,28 +101,24 @@ final readonly class ProxyCache
     private function store(string $path, string $contents): void
     {
         $directory = dirname($path);
-        if (
-            !is_dir($directory)
-            && !self::quietly(static fn(): bool => mkdir($directory, 0o775, true))
-            && !is_dir($directory)
-        ) {
-            throw self::unwritable($directory);
-        }
-
         // Write to a temporary file and rename it, so a concurrent request never requires a half-written class
         $temporary = self::quietly(static fn(): string|false => tempnam($directory, 'proxy'));
-        if (
-            $temporary === false
-            || self::quietly(static fn(): int|false => file_put_contents($temporary, $contents)) === false
-        ) {
+        if ($temporary === false) {
             throw self::unwritable($directory);
         }
-        self::quietly(static fn(): bool => chmod($temporary, 0o664));
-        if (!self::quietly(static fn(): bool => rename($temporary, $path))) {
-            self::quietly(static fn(): bool => unlink($temporary));
-            if (!is_file($path)) {
+        try {
+            if (
+                dirname($temporary) !== realpath($directory)
+                || self::quietly(static fn(): int|false => file_put_contents($temporary, $contents)) !== strlen(
+                    $contents,
+                )
+                || !self::quietly(static fn(): bool => chmod($temporary, 0o644))
+                || !self::quietly(static fn(): bool => rename($temporary, $path))
+            ) {
                 throw self::unwritable($directory);
             }
+        } finally {
+            self::quietly(static fn(): bool => unlink($temporary));
         }
     }
 
@@ -130,7 +144,7 @@ final readonly class ProxyCache
     private static function unwritable(string $directory): \RuntimeException
     {
         return new \RuntimeException(
-            "Cannot write actor proxy classes to '{$directory}'. Make it writable, pass another directory to "
+            "Cannot write actor proxy classes to '{$directory}'. Use a trusted, writable directory, pass another directory to "
             . 'ActorProxy, or generate the proxies ahead of time with ProxyClass::warm().',
         );
     }

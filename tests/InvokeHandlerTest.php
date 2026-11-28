@@ -87,6 +87,21 @@ class InvokeHandlerTest extends DaprTests
         self::assertSame('text/csv', $request->getHeaderLine('Content-Type'));
     }
 
+    public function testContentTypeHeaderControlsStringEncodingUnlessExplicitlyOverridden(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200), new Response(200)]);
+        $handler = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $app = new AppId('files');
+        $headers = ['CONTENT-TYPE' => ['text/csv']];
+
+        $handler->invokeMethod('PUT', $app, 'upload', 'one,two', $headers);
+        $handler->invokeMethod('PUT', $app, 'upload', 'one,two', $headers, contentType: 'Application/JSON');
+
+        self::assertSame('one,two', (string) $stack->history[0]['request']->getBody());
+        self::assertSame('"one,two"', (string) $stack->history[1]['request']->getBody());
+        self::assertSame(['Application/JSON'], $stack->history[1]['request']->getHeader('Content-Type'));
+    }
+
     public function testCallDecodesTheResponseBody(): void
     {
         $stack = $this->getHttpClientStack([

@@ -117,18 +117,109 @@ class ActorTest extends DaprTests
 
     public function testProxyClassesAreCachedFilesNotEval(): void
     {
-        $dir = sys_get_temp_dir() . '/dapr-proxy-test-' . bin2hex(random_bytes(4));
+        $dir = self::proxyTestDirectory();
+        $mask = umask(0o022);
         try {
             $files = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $dir);
 
             self::assertCount(1, $files);
             self::assertFileExists($files[0]);
+            self::assertSame(0o755, fileperms($dir) & 0o777);
+            self::assertSame(0o644, fileperms($files[0]) & 0o777);
             self::assertStringStartsWith("<?php\n\ndeclare(strict_types=1);", (string) file_get_contents($files[0]));
             self::assertSame($files, \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $dir));
         } finally {
+            umask($mask);
             array_map(unlink(...), glob($dir . '/*') ?: []);
             @rmdir($dir);
         }
+    }
+
+    public function testProxyWarmupRejectsAnUnsafeCacheFile(): void
+    {
+        $directory = self::proxyTestDirectory();
+        [$file] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory);
+        try {
+            chmod($file, 0o666);
+            $this->expectException(\RuntimeException::class);
+            \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory);
+        } finally {
+            unlink($file);
+            rmdir($directory);
+        }
+    }
+
+    public function testProxyWarmupAcceptsEquivalentDirectorySpellings(): void
+    {
+        $directory = self::proxyTestDirectory();
+        mkdir($directory);
+        try {
+            [$file] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory . '/./../'
+                . basename($directory) . '//cache');
+
+            self::assertFileExists($file);
+            self::assertSame($directory . '/cache', realpath(dirname($file)));
+        } finally {
+            array_map(unlink(...), glob($directory . '/cache/*') ?: []);
+            if (is_dir($directory . '/cache')) {
+                rmdir($directory . '/cache');
+            }
+            rmdir($directory);
+        }
+    }
+
+    public function testProxyWarmupRejectsASymlinkBeforeAParentComponent(): void
+    {
+        $directory = self::proxyTestDirectory();
+        mkdir($directory . '/target', 0o755, true);
+        mkdir($directory . '/cache');
+        symlink($directory . '/target', $directory . '/alias');
+        try {
+            $this->expectException(\RuntimeException::class);
+            \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory . '/alias/../cache');
+        } finally {
+            unlink($directory . '/alias');
+            rmdir($directory . '/cache');
+            rmdir($directory . '/target');
+            rmdir($directory);
+        }
+    }
+
+    public function testProxyWarmupCreatesAnAliasedDefaultDirectoryWithPrivatePermissions(): void
+    {
+        $directory = self::proxyTestDirectory();
+        mkdir($directory);
+        $script = <<<'PHP'
+            require $argv[1];
+            interface DefaultCacheActor extends \Dapr\Actors\Actor {}
+            $directory = \Dapr\Actors\Internal\ProxyCache::defaultDirectory();
+            $alias = dirname($directory) . '/./' . basename($directory);
+            [$aliased] = \Dapr\Actors\Internal\ProxyClass::warm([DefaultCacheActor::class], $alias);
+            [$canonical] = \Dapr\Actors\Internal\ProxyClass::warm([DefaultCacheActor::class], $directory);
+            exit((fileperms($directory) & 0777) === 0700 && realpath($aliased) === realpath($canonical) ? 0 : 1);
+            PHP;
+        try {
+            $command = escapeshellarg(PHP_BINARY)
+                . ' -d ' . escapeshellarg('sys_temp_dir=' . $directory)
+                . ' -r ' . escapeshellarg($script)
+                . ' ' . escapeshellarg(dirname(__DIR__) . '/vendor/autoload.php') . ' 2>&1';
+            exec($command, $output, $status);
+
+            self::assertSame(0, $status, implode("\n", $output));
+        } finally {
+            foreach (glob($directory . '/dapr-actor-proxies-*', GLOB_ONLYDIR) ?: [] as $cache) {
+                array_map(unlink(...), glob($cache . '/*') ?: []);
+                rmdir($cache);
+            }
+            rmdir($directory);
+        }
+    }
+
+    private static function proxyTestDirectory(): string
+    {
+        $temporary = realpath(sys_get_temp_dir());
+        self::assertIsString($temporary);
+        return $temporary . '/dapr-proxy-test-' . bin2hex(random_bytes(8));
     }
 
     public function testTheProxyCacheKeyFollowsTheInterfaceContentsNotItsTimestamp(): void

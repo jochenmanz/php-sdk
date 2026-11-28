@@ -47,7 +47,8 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
   `getInput()`, `getCustomStatus()` and `getFailureMessage()`.
 - Pub/sub routing rules (`Subscription::$rules`, `RoutingRule`).
 - Typed results: `getBulk()` returns `BulkStateItem`s that keep per-key errors, `unlock()` returns `UnlockStatus`,
-  and `converse()` takes `ConversationMessage`s and returns a `ConversationResponse`. `deleteBulk()` is new.
+  and `converse()` takes `ConversationMessage`s and returns a `ConversationResponse`. The new `deleteBulk()`
+  accepts a list of keys and explicit `DeleteTransactionRequest` objects for conditional deletes.
 - `$client->sidecar->shutdown()`; `examples/quickstart` is a complete app in one file.
 - The documentation is split into `docs/` guides; `readme.md` is the landing page.
 - A transport boundary: handlers send through `SidecarTransport` (`GuzzleTransport` by default), and

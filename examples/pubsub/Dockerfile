@@ -11,7 +11,7 @@ COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
 COPY composer.json composer.lock ./
 COPY src ./src
-COPY examples ./examples
+COPY examples/pubsub ./examples/pubsub
 
 RUN composer install --no-dev --optimize-autoloader --no-interaction
 

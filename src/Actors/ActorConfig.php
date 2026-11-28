@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\Internal\RemoteApi;
 use Dapr\Helpers\IntervalHelper;
 use DateInterval;
@@ -35,7 +35,7 @@ class ActorConfig implements \JsonSerializable
         private ?bool $drainEnabled = null,
         private ?ReentrantConfig $reentrantConfig = null,
         private ?int $remindersStoragePartitions = null,
-        string $cacheClass = FileCache::class,
+        string $cacheClass = MemoryCache::class,
     ) {
         $this->actors = $this->validate($actors, $cacheClass);
     }

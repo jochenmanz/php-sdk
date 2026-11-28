@@ -12,39 +12,32 @@ declare(strict_types=1);
  *   php start-workflow.php [OrderProcessing|BatchShipping|RetryWorkflow]
  *
  * Environment Variables:
- *   DAPR_HOST: Dapr sidecar host (default: localhost)
+ *   DAPR_GRPC_ENDPOINT: Sidecar endpoint (default: localhost:50001)
  *   DAPR_GRPC_PORT: Dapr sidecar gRPC port (default: 50001)
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
+use Dapr\Client\Grpc\GrpcConnection;
 use Dapr\Workflow\Proto\CreateInstanceRequest;
+use Dapr\Workflow\Proto\CreateInstanceResponse;
 use Dapr\Workflow\Proto\GetInstanceRequest;
-use Dapr\Workflow\Proto\TaskHubSidecarServiceClient;
+use Dapr\Workflow\Proto\GetInstanceResponse;
 use Dapr\Workflow\Proto\OrchestrationStatus;
+use Google\Protobuf\GPBEmpty;
 use Google\Protobuf\StringValue;
-
-$daprHost = getenv('DAPR_HOST') ?: 'localhost';
-$daprGrpcPort = getenv('DAPR_GRPC_PORT') ?: '50001';
 
 $logger = new \Monolog\Logger('workflow-client');
 $logger->pushHandler(new \Monolog\Handler\StreamHandler('php://stdout', \Monolog\Logger::INFO));
 
-$logger->info('Workflow gRPC client starting', [
-    'host' => $daprHost,
-    'port' => $daprGrpcPort,
-]);
+$logger->info('Workflow gRPC client starting');
 
 try {
-    $client = new TaskHubSidecarServiceClient($daprHost . ':' . $daprGrpcPort, [
-        'grpc.keepalive_time_ms' => 60000,
-        'grpc.keepalive_timeout_ms' => 20000,
-    ]);
+    $client = GrpcConnection::fromEnvironment(timeout: 10.0);
 
     // Hello check
     $logger->debug('Sending Hello to sidecar');
-    $helloCall = $client->Hello(new \Google\Protobuf\GPBEmpty());
-    $helloCall->wait();
+    $client->unary('/TaskHubSidecarService/Hello', new GPBEmpty(), GPBEmpty::class)->wait();
     $logger->info('Sidecar is reachable');
 
     // Prepare workflow input
@@ -84,12 +77,9 @@ try {
         'input' => $workflowInput,
     ]);
 
-    $startCall = $client->StartInstance($startRequest);
-    [$startResponse, $status] = $startCall->wait();
-
-    if ($status->code !== \Grpc\STATUS_OK) {
-        throw new \RuntimeException("StartInstance failed: {$status->code} {$status->details}");
-    }
+    $startResponse = $client->unary(
+        '/TaskHubSidecarService/StartInstance', $startRequest, CreateInstanceResponse::class,
+    )->wait();
 
     $instanceId = $startResponse->getInstanceId();
     $logger->info('Workflow started', ['instanceId' => $instanceId]);
@@ -102,15 +92,12 @@ try {
     $getRequest->setInstanceId($instanceId);
     $getRequest->setGetInputsAndOutputs(true);
 
-    $getStatusCall = $client->GetInstance($getRequest);
-    [$getStatusResponse, $getStatus] = $getStatusCall->wait();
+    $getStatusResponse = $client->unary(
+        '/TaskHubSidecarService/GetInstance', $getRequest, GetInstanceResponse::class,
+    )->wait();
 
-    if ($getStatus->code !== \Grpc\STATUS_OK) {
-        throw new \RuntimeException("GetInstance failed: {$getStatus->code} {$getStatus->details}");
-    }
-
-    if ($getStatusResponse->getExists()) {
-        $state = $getStatusResponse->getOrchestrationState();
+    $state = $getStatusResponse->getWorkflowState();
+    if ($getStatusResponse->getExists() && $state !== null) {
         $logger->info('Workflow state', [
             'instanceId' => $state->getInstanceId(),
             'name' => $state->getName(),

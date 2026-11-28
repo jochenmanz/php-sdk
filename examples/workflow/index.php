@@ -2,25 +2,29 @@
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-$builder = new \DI\ContainerBuilder();
-$builder->addDefinitions(__DIR__ . '/../config.php');
-$container = $builder->build();
-$handler = $container->get(\Dapr\Client\Handlers\WorkflowHandler::class);
+use Dapr\Client\DaprClient;
+use Dapr\Workflow\WorkflowStatus;
+
+$client = DaprClient::create(timeout: 5.0, connectTimeout: 1.0);
+$client->sidecar->awaitSidecarStarted(maxRetries: 60);
+$handler = $client->workflow;
 
 echo "=== Dapr Workflow Example ===\n\n";
 
 // Start a workflow
 echo "1. Starting workflow...\n";
 $instanceId = $handler->scheduleNewWorkflow(
-    workflowName: 'OrderProcessingWorkflow',
-    input: ['orderId' => 123, 'product' => 'Widget', 'quantity' => 5],
-    instanceId: 'order-workflow-123'
+    workflowName: 'ApprovalWorkflow',
+    input: ['documentId' => 'demo-123', 'waitForFinish' => true],
 );
 echo "   Started workflow with instance ID: {$instanceId}\n\n";
 
 // Get workflow status
 echo "2. Getting workflow status...\n";
-$status = $handler->getWorkflowState($instanceId);
+$status = $handler->waitForWorkflowStart($instanceId);
+if ($status->runtimeStatus !== WorkflowStatus::RUNNING) {
+    throw new \RuntimeException("Expected a running workflow, got {$status->runtimeStatus->value}");
+}
 echo "   Workflow: {$status->workflowName}\n";
 echo "   Status: {$status->runtimeStatus->value}\n";
 echo "   Created: {$status->createdAt->format('Y-m-d H:i:s')}\n\n";
@@ -29,10 +33,6 @@ echo "   Created: {$status->createdAt->format('Y-m-d H:i:s')}\n\n";
 echo "3. Pausing workflow...\n";
 $handler->suspendWorkflow($instanceId);
 echo "   Workflow paused\n\n";
-
-// Get status after pause
-$status = $handler->getWorkflowState($instanceId);
-echo "   Status after pause: {$status->runtimeStatus->value}\n\n";
 
 // Resume workflow
 echo "4. Resuming workflow...\n";
@@ -43,7 +43,7 @@ echo "   Workflow resumed\n\n";
 echo "5. Raising approval event...\n";
 $handler->raiseEvent(
     instanceId: $instanceId,
-    eventName: 'approval_received',
+    eventName: 'approval',
     eventData: ['approved' => true, 'approver' => 'admin', 'timestamp' => date('c')]
 );
 echo "   Approval event raised\n\n";
@@ -54,7 +54,10 @@ $handler->terminateWorkflow($instanceId);
 echo "   Workflow terminated\n\n";
 
 // Get status after termination
-$status = $handler->getWorkflowState($instanceId);
+$status = $handler->waitForWorkflowCompletion($instanceId, timeoutSeconds: 60);
+if ($status->runtimeStatus !== WorkflowStatus::TERMINATED) {
+    throw new \RuntimeException("Expected a terminated workflow, got {$status->runtimeStatus->value}");
+}
 echo "   Status after termination: {$status->runtimeStatus->value}\n\n";
 
 // Purge workflow

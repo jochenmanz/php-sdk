@@ -23,7 +23,7 @@ repository's autoloader. Run the following commands from `examples/pubsub`.
 Start Redis (used by both sidecars):
 
 ```bash
-docker run --rm --name dapr-pubsub-redis -p 6379:6379 redis:7-alpine
+docker run --rm --name dapr-pubsub-redis -p 127.0.0.1:6379:6379 redis:7-alpine
 ```
 
 For the CLI workflow, change `redisHost` in `components/pubsub.yaml` to
@@ -31,7 +31,7 @@ For the CLI workflow, change `redisHost` in `components/pubsub.yaml` to
 
 1. Start the subscriber in one terminal:
    ```bash
-   dapr run --app-id subscriber --app-port 5002 --dapr-http-port 3501 --resources-path ./components -- php -S 0.0.0.0:5002 subscriber.php
+   dapr run --app-id subscriber --app-port 5002 --dapr-http-port 3501 --resources-path ./components -- php -S 127.0.0.1:5002 subscriber.php
    ```
 
 2. Start the publisher in another terminal:

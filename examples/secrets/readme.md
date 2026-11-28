@@ -2,9 +2,8 @@
 
 A service that reads secrets from a Dapr secret store and a client that calls it:
 
-1. [secrets-service](services/secrets/index.php): reads the secrets from the configured secret store and returns them.
-2. [client-service](services/client/index.php): invokes the secrets service and returns its answer. It is exposed on
-   port 8080.
+1. [secrets-service](services/secrets/index.php) reads the configured secret store and reports whether each secret exists.
+2. [client-service](services/client/index.php) invokes the secrets service and returns the presence flags on loopback port 8080.
 
 The secrets come from a local file store, [secrets.json](components/secrets.json).
 

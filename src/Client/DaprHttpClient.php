@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client;
 
 use Dapr\Client\Internal\IdempotentRetry;
+use Dapr\Client\Internal\TokenRequestOptions;
 use GuzzleHttp\Client;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -37,13 +38,7 @@ class DaprHttpClient
         ?LoggerInterface $logger = null,
         int $retries = 0,
     ): Client {
-        return self::client(
-            SidecarConfig::fromEnvironment()->httpEndpoint,
-            $timeout,
-            $connectTimeout,
-            $logger,
-            $retries,
-        );
+        return self::client(SidecarConfig::forHttp()->httpEndpoint, $timeout, $connectTimeout, $logger, $retries);
     }
 
     /**
@@ -89,11 +84,11 @@ class DaprHttpClient
         }
         if ($logger !== null || $retries > 0) {
             $stack = HandlerStack::create();
-            if ($retries > 0) {
-                $stack->push(IdempotentRetry::middleware($retries), 'dapr_retry');
-            }
             if ($logger !== null) {
                 $stack->push(self::logging($logger), 'dapr_log');
+            }
+            if ($retries > 0) {
+                $stack->push(IdempotentRetry::middleware($retries), 'dapr_retry');
             }
             $config['handler'] = $stack;
         }
@@ -143,21 +138,8 @@ class DaprHttpClient
         };
     }
 
-    public static function create(array $config): Client
+    public static function create(#[\SensitiveParameter] array $config): Client
     {
-        $token = SidecarConfig::fromEnvironment()->apiToken;
-        if ($token !== null) {
-            if (array_key_exists('headers', $config) && $config['headers'] !== null && !is_array($config['headers'])) {
-                throw new \TypeError('Guzzle headers must be an array or null.');
-            }
-
-            // @mago-expect analysis:mixed-argument — array_change_key_case preserves integer keys, which Guzzle's header config shape allows.
-            $headers = array_change_key_case($config['headers'] ?? [], CASE_LOWER);
-            $headers['dapr-api-token'] = $token;
-            $config['headers'] = $headers;
-        }
-
-        // @mago-expect analysis:less-specific-nested-argument-type — Guzzle config is intentionally passed through from the public array parameter.
-        return new Client($config);
+        return TokenRequestOptions::client($config, SidecarConfig::forHttp()->apiToken);
     }
 }

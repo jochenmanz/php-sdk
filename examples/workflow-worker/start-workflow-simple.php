@@ -19,7 +19,7 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 
 use GuzzleHttp\Client;
 
-$workerHost = getenv('WORKER_HOST') ?: 'workflow-worker';
+$workerHost = getenv('WORKER_HOST') ?: '127.0.0.1';
 $workerPort = getenv('WORKER_PORT') ?: '8080';
 
 $logger = new \Monolog\Logger('workflow-client');

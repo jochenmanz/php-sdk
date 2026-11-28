@@ -19,20 +19,24 @@ $builder->fallback(new class(new SecretsHandler(new \Dapr\Client\Transport\Guzzl
 		error_log('Fetching Secrets.');
 		try {
 			$file_secrets = [
-				'simple-secret' => $this->handler->get('file-secrets', 'simple-secret')['simple-secret'],
-				'nested-secret' => $this->handler->get('file-secrets', 'some-secret.nested')['some-secret.nested'],
+				'simple-secret' => $this->handler->get('file-secrets', 'simple-secret')['simple-secret'] ?? null,
+				'nested-secret' => $this->handler->get('file-secrets', 'some-secret.nested')['some-secret.nested'] ?? null,
 			];
 		} catch (\Dapr\Exceptions\DaprException) {
-			$k8s_secrets = [
-				'simple-secret' => $this->handler->get('kubernetes', 'simple-secret')['data'],
-				'nested-secret' => $this->handler->get('kubernetes', 'some-secret')['nested'],
-			];
+			try {
+				$k8s_secrets = [
+					'simple-secret' => $this->handler->get('kubernetes', 'simple-secret')['data'] ?? null,
+					'nested-secret' => $this->handler->get('kubernetes', 'some-secret')['nested'] ?? null,
+				];
+			} catch (\Dapr\Exceptions\DaprException) {
+				return $this->json(502, ['errorCode' => 'ERR_SECRETS_UNAVAILABLE', 'message' => 'Secret store is unavailable']);
+			}
 		}
 		$secrets = $file_secrets ?? $k8s_secrets ?? [];
 
 		return $this->json(200, [
-			'simple_secret' => $secrets['simple-secret'] ?? null,
-			'nested_secret' => $secrets['nested-secret'] ?? null,
+			'simple_secret' => array_key_exists('simple-secret', $secrets) && $secrets['simple-secret'] !== null,
+			'nested_secret' => array_key_exists('nested-secret', $secrets) && $secrets['nested-secret'] !== null,
 		]);
 	}
 

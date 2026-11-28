@@ -22,8 +22,13 @@ class DaprCachePool implements CacheItemPoolInterface
         private StateHandler $state,
         private string $storeName = 'statestore',
         private string $prefix = 'cache:',
+        #[\SensitiveParameter]
         private ?string $serializationKey = null,
-    ) {}
+    ) {
+        if ($this->serializationKey === '') {
+            throw new \InvalidArgumentException('The cache serialization key must be non-empty when configured.');
+        }
+    }
 
     public function getItem(string $key): CacheItemInterface
     {
@@ -254,6 +259,7 @@ class DaprCachePool implements CacheItemPoolInterface
     {
         if (
             !is_array($payload)
+            || !array_key_exists('value', $payload)
             || array_key_exists('expiration', $payload)
             && $payload['expiration'] !== null
             && !is_int($payload['expiration'])
@@ -263,7 +269,7 @@ class DaprCachePool implements CacheItemPoolInterface
 
         $expiration = is_int($payload['expiration'] ?? null) ? $payload['expiration'] : null;
         // @mago-expect analysis:mixed-assignment — Cache values are intentionally mixed.
-        $value = $payload['value'] ?? null;
+        $value = $payload['value'];
         if (array_key_exists('codec', $payload)) {
             $serialized = $this->verifiedSerialization($key, $payload, $expiration);
             if ($serialized === null) {

@@ -4,8 +4,8 @@ $id = uniqid();
 
 $urls = [
     'http://localhost:8080/run' => [
-        'simple_secret' => 'got the simple secret!',
-        'nested_secret' => 'got the nested secret!',
+        'simple_secret' => true,
+        'nested_secret' => true,
     ],
 ];
 

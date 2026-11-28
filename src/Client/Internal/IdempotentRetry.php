@@ -49,8 +49,24 @@ final class IdempotentRetry
                 // A repeated unsubscribe answers "does not exist", which would hide whether the first one ended it.
                 && preg_match(self::CONFIGURATION_SUBSCRIPTION, $request->getUri()->getPath()) !== 1
                 && ($failure instanceof ConnectException || $response?->getStatusCode() === 503)
+                && self::rewindBody($request)
             ),
             static fn(int $attempt): int => min(100 * (2 ** ($attempt - 1)), 2000),
         );
+    }
+
+    private static function rewindBody(RequestInterface $request): bool
+    {
+        $body = $request->getBody();
+        if (!$body->isSeekable()) {
+            return false;
+        }
+        try {
+            $body->rewind();
+        } catch (\RuntimeException) {
+            return false;
+        }
+
+        return true;
     }
 }

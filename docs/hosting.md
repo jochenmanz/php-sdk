@@ -93,6 +93,7 @@ request, including the fallback's. A handler instance is reusable across request
 
 `Dapr\Bridge\Symfony\DaprBundle` builds the same handler from configuration and serves it through your routes. Install
 `symfony/routing` and `symfony/http-foundation` next to the components the bundle already needs.
+The [Symfony example](../examples/symfony/README.md) shows a full kernel and a disposable local sidecar.
 
 ```php
 // config/bundles.php
@@ -147,6 +148,8 @@ Handlers are service IDs, a `TopicHandler`, `InputBindingHandler` or `JobHandler
 built when their first event arrives. A missing service, an invalid duration, an unknown actor class or two actors
 with one type fail when the container is built. The bundle needs a `Psr\Log\LoggerInterface` service, which
 FrameworkBundle provides. Override `Dapr\Actors\HealthCheck` with your own service to answer `GET /healthz`.
+Exclude actor and actor-state classes from a broad service import. The SDK constructs them with runtime arguments
+and resolves their other dependencies from the container.
 
 Four things to know:
 

@@ -56,7 +56,7 @@ class ExampleEnvironmentTest extends DaprTests
         self::assertSame(404, $app->handle(new ServerRequest('GET', '/other'))->getStatusCode());
     }
 
-    public function testSecretsServiceListsSecretsFromTheSidecar(): void
+    public function testSecretsServiceReportsPresenceWithoutDisplayingValues(): void
     {
         $stack = $this->getHttpClientStack([
             new Response(body: '{"simple-secret":"one"}'),
@@ -77,7 +77,7 @@ class ExampleEnvironmentTest extends DaprTests
 
         self::assertSame(200, $response->getStatusCode());
         self::assertJsonStringEqualsJsonString(
-            '{"simple_secret":"one","nested_secret":"two"}',
+            '{"simple_secret":true,"nested_secret":true}',
             (string) $response->getBody(),
         );
         $this->assertRequestUri('/v1.0/secrets/file-secrets/simple-secret', $this->getLastRequest($stack));
@@ -129,7 +129,7 @@ class ExampleEnvironmentTest extends DaprTests
         self::assertStringContainsString('value: redis:6379', $component);
         $dockerfile = file_get_contents(__DIR__ . '/../examples/pubsub/Dockerfile');
         self::assertMatchesRegularExpression('/RUN install-php-extensions[^\n]*\bcurl\b[^\n]*\bmbstring\b/', $dockerfile);
-        self::assertStringContainsString('COPY examples ./examples', $dockerfile);
+        self::assertStringContainsString('COPY examples/pubsub ./examples/pubsub', $dockerfile);
         self::assertStringContainsString('COPY src ./src', $dockerfile);
     }
 

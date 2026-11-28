@@ -7,7 +7,7 @@ namespace Dapr\Actors\Cache;
 use Dapr\Actors\ActorReference;
 
 /**
- * Where an actor's state is cached between turns of one activation. `FileCache` (the default) and `MemoryCache` ship
+ * Where an actor's state is cached between turns of one activation. `MemoryCache` (the default) and `FileCache` ship
  * with the SDK; set another implementation with `ActorConfig`'s `cacheClass` or the bridges' `actors_config.cache_class`.
  */
 interface CacheInterface

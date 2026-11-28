@@ -139,7 +139,8 @@ final class SymfonyBridgeKernel extends Kernel
     #[\Override]
     public function getCacheDir(): string
     {
-        return sys_get_temp_dir() . '/dapr-bridge-kernel-' . getmypid() . '/' . $this->environment;
+        $temporary = realpath(sys_get_temp_dir()) ?: throw new \RuntimeException('Cannot resolve the test temp directory.');
+        return $temporary . '/dapr-bridge-kernel-' . getmypid() . '/' . $this->environment;
     }
 
     #[\Override]
@@ -228,7 +229,8 @@ final class SymfonyFrameworkKernel extends Kernel
     #[\Override]
     public function getCacheDir(): string
     {
-        return sys_get_temp_dir() . '/dapr-framework-kernel-' . getmypid() . '/' . $this->environment;
+        $temporary = realpath(sys_get_temp_dir()) ?: throw new \RuntimeException('Cannot resolve the test temp directory.');
+        return $temporary . '/dapr-framework-kernel-' . getmypid() . '/' . $this->environment;
     }
 
     #[\Override]

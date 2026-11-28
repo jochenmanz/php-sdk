@@ -198,6 +198,7 @@ class ConfigurationHandlerTest extends DaprTests
         $this->assertRequestUri('/v1.0/configuration/team%2Fconfig/sub%201/unsubscribe', $stack->history[0]['request']);
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([199, '{"ok":true}'])]
     #[\PHPUnit\Framework\Attributes\TestWith([200, '{}'])]
     #[\PHPUnit\Framework\Attributes\TestWith([200, '{"ok":false}'])]
     #[\PHPUnit\Framework\Attributes\TestWith([200, '{"ok":"true"}'])]

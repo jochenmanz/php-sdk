@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Client\Handlers\LockHandler;
+use Dapr\Client\UnlockStatus;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
 use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\CombinedStore;
+use Symfony\Component\Lock\Strategy\UnanimousStrategy;
 
 class DaprLockStoreTest extends TestCase
 {
@@ -23,7 +27,7 @@ class DaprLockStoreTest extends TestCase
                 ->willReturnCallback(static function (string $store, string $resource, string $token, int $ttl) use (
                     &$owner,
                 ): bool {
-                    if ($owner !== null && $owner !== $token) {
+                    if ($owner !== null) {
                         return false;
                     }
                     $owner = $token;
@@ -48,11 +52,7 @@ class DaprLockStoreTest extends TestCase
             self::assertSame($token, $owner);
             foreach ([$store, new DaprLockStore($handler, 'lockstore', $namespace)] as $competitor) {
                 $other = new Key('resource');
-                try {
-                    $competitor->delete($other);
-                    self::fail('Unacquired key released lock');
-                } catch (LockReleasingException) {
-                }
+                $competitor->delete($other);
                 try {
                     $competitor->putOffExpiration($other, 60);
                     self::fail('Unacquired key refreshed lock');
@@ -63,11 +63,7 @@ class DaprLockStoreTest extends TestCase
                     self::fail('Independent key acquired owned lock');
                 } catch (LockConflictedException) {
                 }
-                try {
-                    $competitor->delete($other);
-                    self::fail('Rejected acquisition granted release ownership');
-                } catch (LockReleasingException) {
-                }
+                $competitor->delete($other);
                 try {
                     $competitor->putOffExpiration($other, 60);
                     self::fail('Rejected acquisition granted refresh ownership');
@@ -86,7 +82,7 @@ class DaprLockStoreTest extends TestCase
         $lockHandler
             ->expects($this->once())
             ->method('lock')
-            ->with('lockstore', 'test-resource', $this->stringStartsWith('test-owner:'), 30)
+            ->with('lockstore', 'test-resource', $this->stringStartsWith('test-owner:'), 300)
             ->willReturn(true);
 
         $store = new DaprLockStore($lockHandler, 'lockstore', 'test-owner');
@@ -110,7 +106,10 @@ class DaprLockStoreTest extends TestCase
     public function testDeleteReleasesLock(): void
     {
         $lockHandler = $this->createMock(LockHandler::class);
-        $lockHandler->expects($this->once())->method('unlock')->willReturn(\Dapr\Client\UnlockStatus::Success);
+        $lockHandler
+            ->expects($this->once())
+            ->method('unlock')
+            ->willReturn(\Dapr\Client\UnlockStatus::Success);
 
         $store = new DaprLockStore($lockHandler);
         $lockHandler->method('lock')->willReturn(true);
@@ -123,36 +122,16 @@ class DaprLockStoreTest extends TestCase
     public function testDeleteThrowsOnUnlockFailure(): void
     {
         $lockHandler = $this->createMock(LockHandler::class);
-        $lockHandler->method('unlock')->willReturn(\Dapr\Client\UnlockStatus::LockBelongsToOthers);
+        $lockHandler->method('unlock')->willReturn(\Dapr\Client\UnlockStatus::InternalError);
 
         $this->expectException(LockReleasingException::class);
-        $this->expectExceptionMessage('status LOCK_BELONGS_TO_OTHERS');
+        $this->expectExceptionMessage('status INTERNAL_ERROR');
 
         $store = new DaprLockStore($lockHandler);
         $lockHandler->method('lock')->willReturn(true);
         $key = new Key('test-resource');
         $store->save($key);
         $store->delete($key);
-    }
-
-    public function testPutOffExpirationRefreshesLock(): void
-    {
-        $lockHandler = $this->createMock(LockHandler::class);
-        $calls = [];
-        $lockHandler->expects($this->exactly(2))->method('lock')->willReturnCallback(
-            static function (string $store, string $resource, string $owner, int $ttl) use (&$calls): bool {
-                $calls[] = [$store, $resource, $owner, $ttl];
-                return true;
-            },
-        );
-
-        $store = new DaprLockStore($lockHandler);
-        $key = new Key('test-resource');
-
-        $store->save($key);
-        $store->putOffExpiration($key, 60.0);
-        self::assertSame($calls[0][2], $calls[1][2]);
-        self::assertSame([$calls[0][0], 'test-resource', $calls[0][2], 60], $calls[1]);
     }
 
     public function testExistsReflectsLocalOwnership(): void
@@ -170,52 +149,115 @@ class DaprLockStoreTest extends TestCase
         self::assertFalse($store->exists($key), 'a released key owns nothing');
     }
 
-    public function testExistsIsFalseOnceTheKeyLifetimeRanOut(): void
+    public function testLegacyKeyCanStillReleaseItsLease(): void
     {
-        $lockHandler = $this->createMock(LockHandler::class);
-        $lockHandler->method('lock')->willReturn(true);
-        $store = new DaprLockStore($lockHandler);
-        $key = new Key('test-resource');
-        $store->save($key);
-        self::assertTrue($store->exists($key));
+        $handler = $this->createMock(LockHandler::class);
+        $handler
+            ->expects($this->once())
+            ->method('unlock')
+            ->with('lockstore', 'legacy', 'legacy-owner')
+            ->willReturn(UnlockStatus::Success);
+        $key = new Key('legacy');
+        $key->setState(DaprLockStore::class, 'legacy-owner');
+        $key->setState(DaprLockStore::class . '.acquired', true);
+        $store = new DaprLockStore($handler);
 
-        $key->reduceLifetime(-1);
-
+        $store->delete($key);
+        $store->delete($key);
         self::assertFalse($store->exists($key));
     }
 
-    public function testReleaseThroughSymfonyLockSucceeds(): void
+    public static function storeModes(): iterable
     {
-        $lockHandler = $this->createMock(LockHandler::class);
-        $lockHandler->method('lock')->willReturn(true);
-        $lockHandler->expects($this->once())->method('unlock')->willReturn(\Dapr\Client\UnlockStatus::Success);
-        $lock = new LockFactory(new DaprLockStore($lockHandler))->createLock('test-resource', autoRelease: false);
-
-        self::assertTrue($lock->acquire());
-        $lock->release();
-
-        self::assertFalse($lock->isAcquired());
+        yield 'direct' => [false];
+        yield 'combined' => [true];
     }
 
-    public function testFailedReacquireKeepsOwnershipBecauseTheOwnerMayStillHoldTheLock(): void
+    #[DataProvider('storeModes')]
+    public function testSymfonyLifecycle(bool $combined): void
     {
-        $answers = [true, false];
-        $lockHandler = $this->createMock(LockHandler::class);
-        $lockHandler
+        $owners = [];
+        $handler = $this->createMock(LockHandler::class);
+        $handler
+            ->expects($this->exactly($combined ? 4 : 2))
             ->method('lock')
-            ->willReturnCallback(static function () use (&$answers): bool {
-                return array_shift($answers);
+            ->willReturnCallback(static function (string $store, string $resource, string $token, int $ttl) use (
+                &$owners,
+            ): bool {
+                self::assertSame(300, $ttl);
+                if (isset($owners[$store])) {
+                    return false;
+                }
+                $owners[$store] = $token;
+                return true;
             });
-        $store = new DaprLockStore($lockHandler);
-        $key = new Key('test-resource');
-        $store->save($key);
+        $handler
+            ->expects($this->exactly($combined ? 4 : 2))
+            ->method('unlock')
+            ->willReturnCallback(static function (string $store, string $resource, string $token) use (
+                &$owners,
+            ): UnlockStatus {
+                self::assertSame($owners[$store], $token);
+                unset($owners[$store]);
+                return UnlockStatus::Success;
+            });
+        $store = new DaprLockStore($handler);
+        $factory = new LockFactory(
+            $combined
+                ? new CombinedStore([$store, new DaprLockStore($handler, 'second')], new UnanimousStrategy())
+                : $store,
+        );
 
-        try {
-            $store->save($key);
-            self::fail('The second save must conflict');
-        } catch (LockConflictedException) {
-        }
+        $lock = $factory->createLock('resource');
+        $lock->release();
+        self::assertTrue($lock->acquire());
+        self::assertTrue($lock->acquire());
+        self::assertTrue($lock->isAcquired());
+        $lock->refresh(600);
+        self::assertGreaterThan(0, $lock->getRemainingLifetime());
+        self::assertLessThan(300, $lock->getRemainingLifetime());
+        $lock->release();
+        self::assertSame([], $owners);
 
-        self::assertTrue($store->exists($key));
+        self::assertTrue($lock->acquire());
+        $lock->refresh(0.001);
+        usleep(2_000);
+        self::assertTrue($lock->isExpired());
+        unset($lock);
+        self::assertSame([], $owners);
+    }
+
+    #[DataProvider('storeModes')]
+    public function testLateAcquisitionIsReleased(bool $combined): void
+    {
+        $handler = $this->createMock(LockHandler::class);
+        $handler
+            ->expects($this->once())
+            ->method('lock')
+            ->willReturnCallback(static function (string $store, string $resource, string $token, int $ttl): bool {
+                self::assertSame(1, $ttl);
+                usleep(1_020_000);
+                return true;
+            });
+        $handler->expects($this->once())->method('unlock')->willReturn(UnlockStatus::Success);
+        $store = new DaprLockStore($handler, leaseSeconds: 1);
+        $factory = new LockFactory($combined ? new CombinedStore([$store], new UnanimousStrategy()) : $store);
+        $lock = $factory->createLock('late');
+
+        $this->expectException(LockAcquiringException::class);
+        $lock->acquire();
+    }
+
+    public function testCombinedStoreRollsBackOnlySuccessfulAcquisitions(): void
+    {
+        $handler = $this->createMock(LockHandler::class);
+        $handler->expects($this->exactly(2))->method('lock')->willReturnOnConsecutiveCalls(true, false);
+        $handler->expects($this->once())->method('unlock')->willReturn(UnlockStatus::Success);
+        $factory = new LockFactory(new CombinedStore([
+            new DaprLockStore($handler),
+            new DaprLockStore($handler),
+        ], new UnanimousStrategy()));
+
+        self::assertFalse($factory->createLock('conflict')->acquire());
     }
 }

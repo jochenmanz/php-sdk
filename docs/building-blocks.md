@@ -218,3 +218,17 @@ $state->value = 'not-ok';
 $state->ok();
 $state->commit();
 ```
+
+## Symfony distributed locks
+
+Pass a `Dapr\Bridge\Symfony\Lock\DaprLockStore` to Symfony's `LockFactory` to use a Dapr lock component.
+The store requests a fixed lease of 300 seconds by default. Set the constructor's `leaseSeconds` argument
+to a positive integer to change the lease. If a holder exits without releasing the lock, other owners
+may have to wait for the full lease.
+
+The store measures the local lease deadline before sending the acquisition request. Symfony's TTL
+and calls to `refresh()` cap the local key lifetime at the time remaining on that lease. Refresh makes
+no renewal request to Dapr. After the lease expires, Symfony reports an expired lock on refresh.
+Explicit release and Symfony's automatic release use the original acquisition token. Releasing a key
+that the store never acquired is a no-op. Keep the same store instance for the lifetime of its keys,
+including when composing stores with Symfony's `CombinedStore`.

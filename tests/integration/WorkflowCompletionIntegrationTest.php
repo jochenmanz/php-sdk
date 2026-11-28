@@ -7,6 +7,7 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Exceptions\DaprException;
 use Dapr\Workflow\WorkflowState;
 use Dapr\Workflow\WorkflowStatus;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -14,6 +15,8 @@ use PHPUnit\Framework\TestCase;
 
 final class WorkflowCompletionIntegrationTest extends TestCase
 {
+    private const int POST_BARRIER_OBSERVATION_MS = 5_000;
+
     public static function completionFaults(): iterable
     {
         yield 'activity never sent' => ['activity', 'before-send'];
@@ -47,25 +50,45 @@ final class WorkflowCompletionIntegrationTest extends TestCase
         self::assertIsResource($worker);
 
         $state = null;
+        $output = null;
         $barrier = null;
         $barrierId = $id . '-barrier';
+        $scheduled = [];
+        $observationStarted = null;
         try {
+            $scheduled[] = $id;
             $handler->scheduleNewWorkflow($workflow, instanceId: $id);
             $state = $this->observe($handler, $id, $worker, 30);
+            $output = $state->getOutput();
 
             // A second instance proves the replacement stream can actually receive work, even when the
             // target reaches COMPLETED before reconnection. It does not contribute to the execution counts.
+            $scheduled[] = $barrierId;
             $handler->scheduleNewWorkflow('CompletionProbeBarrier', instanceId: $barrierId);
             $barrier = $this->observe($handler, $barrierId, $worker, 10);
+            if ($mode === 'after-ack' && $barrier->runtimeStatus === WorkflowStatus::COMPLETED) {
+                $observationStarted = hrtime(true);
+                $deadline = $observationStarted + (self::POST_BARRIER_OBSERVATION_MS * 1_000_000);
+                while (hrtime(true) < $deadline && proc_get_status($worker)['running']) {
+                    usleep(100_000);
+                }
+                self::assertTrue(proc_get_status($worker)['running'], 'Worker exited during duplicate observation.');
+            }
         } finally {
+            $observationEnded = hrtime(true);
+            // Keep the worker available to process termination, and count only events before cleanup.
+            $cleanupErrors = $this->cleanupWorkflows($handler, $scheduled);
+
             proc_terminate($worker, 9);
             proc_close($worker);
             rewind($trace);
-            $events = array_map(static fn(string $line): array => json_decode(
-                $line,
-                true,
-                flags: JSON_THROW_ON_ERROR,
-            ), array_filter(explode("\n", stream_get_contents($trace))));
+            $events = [];
+            while (($line = fgets($trace)) !== false) {
+                $event = json_decode($line, true);
+                if (is_array($event) && $event['ns'] <= $observationEnded) {
+                    $events[] = $event;
+                }
+            }
             rewind($errors);
             $stderr = stream_get_contents($errors);
             fclose($trace);
@@ -73,7 +96,7 @@ final class WorkflowCompletionIntegrationTest extends TestCase
 
             $times = [];
             foreach ($events as $event) {
-                $times[$event['event']][] = $event['ms'];
+                $times[$event['event']][] = $event['ns'];
             }
             $fault = $times['fault-injected'][0] ?? null;
             $reconnect = null;
@@ -88,23 +111,22 @@ final class WorkflowCompletionIntegrationTest extends TestCase
             fwrite(STDERR, json_encode([
                 'case' => "$target/$mode",
                 'state' => $state?->runtimeStatus->value,
-                'output' => $state?->getOutput(),
+                'output' => $output,
+                'postBarrierObservationMs' => $observationStarted === null
+                    ? null
+                    : intdiv($observationEnded - $observationStarted, 1_000_000),
+                'cleanupErrors' => $cleanupErrors,
                 'barrierState' => $barrier?->runtimeStatus->value,
                 'activityRuns' => count($times['activity-body'] ?? []),
                 'orchestrationRuns' => count($times['orchestration-body'] ?? []),
-                'faultToStreamOpenMs' => $fault !== null && $reconnect !== null ? $reconnect - $fault : null,
-                'faultToSecondTargetRunMs' => $fault !== null && $redelivery !== null ? $redelivery - $fault : null,
+                'faultToStreamOpenMs' =>
+                    $fault !== null && $reconnect !== null ? intdiv($reconnect - $fault, 1_000_000) : null,
+                'faultToSecondTargetRunMs' =>
+                    $fault !== null && $redelivery !== null ? intdiv($redelivery - $fault, 1_000_000) : null,
                 'events' => $events,
                 'workerStderr' => $stderr,
-            ], JSON_THROW_ON_ERROR)
+            ], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)
                 . "\n");
-
-            if ($state?->runtimeStatus->isTerminal()) {
-                $handler->purgeWorkflow($id);
-            }
-            if ($barrier?->runtimeStatus->isTerminal()) {
-                $handler->purgeWorkflow($barrierId);
-            }
         }
 
         self::assertCount(1, $times['fault-injected'] ?? []);
@@ -116,13 +138,38 @@ final class WorkflowCompletionIntegrationTest extends TestCase
         if ($mode === 'before-send') {
             self::assertNotNull($redelivery);
             self::assertGreaterThanOrEqual($reconnect, $redelivery);
-            self::assertIsInt($state->getOutput());
-            self::assertGreaterThanOrEqual(2, $state->getOutput());
-            self::assertLessThanOrEqual(count($runs), $state->getOutput());
+            self::assertIsInt($output);
+            self::assertGreaterThanOrEqual(2, $output);
+            self::assertLessThanOrEqual(count($runs), $output);
         } else {
             // The output identifies the body execution whose completion made it into workflow state.
-            self::assertSame(1, $state->getOutput());
+            self::assertSame(1, $output);
         }
+        self::assertSame([], $cleanupErrors, implode("\n", $cleanupErrors));
+    }
+
+    /**
+     * @param list<string> $scheduled
+     * @return list<string>
+     */
+    private function cleanupWorkflows(WorkflowHandler $handler, array $scheduled): array
+    {
+        $errors = [];
+        foreach ($scheduled as $id) {
+            try {
+                if (!$handler->getWorkflowState($id)->runtimeStatus->isTerminal()) {
+                    $handler->terminateWorkflow($id);
+                    $handler->waitForWorkflowCompletion($id, timeoutSeconds: 3.0, pollIntervalMs: 100);
+                }
+                $handler->purgeWorkflow($id);
+            } catch (Throwable $error) {
+                if (!($error instanceof DaprException && $error->getStatusCode() === 404)) {
+                    $errors[] = "$id: " . $error->getMessage();
+                }
+            }
+        }
+
+        return $errors;
     }
 
     /** @param resource $worker */

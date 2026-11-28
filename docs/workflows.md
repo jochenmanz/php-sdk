@@ -193,7 +193,9 @@ probe either skips the completion RPC or lets the real RPC return OK and then si
 worker's completion hook. The final workflow output identifies which execution supplied the recorded result.
 The CI log reports the final state, activity and orchestration body counts, elapsed time to the next stream open,
 and elapsed time to a second target execution when one occurs. A second workflow confirms the worker can receive
-work after reconnecting. The counts cover the bounded probe run and give no upper bound on redelivery time.
+work after reconnecting. For the lost-reply cases, the worker stays active for five more seconds after that
+workflow completes. The log includes the actual observation duration. The counts apply only through the end
+of that window.
 
 ## Retry policies
 

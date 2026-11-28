@@ -28,10 +28,15 @@ final readonly class JsonResponses
 
     public function json(mixed $data, int $status = 200): ResponseInterface
     {
+        return $this->encodedJson(JsonHelper::encode($data), $status);
+    }
+
+    private function encodedJson(string $json, int $status): ResponseInterface
+    {
         return $this->responseFactory
             ->createResponse($status)
             ->withHeader('Content-Type', 'application/json')
-            ->withBody($this->streamFactory->createStream(JsonHelper::encode($data)));
+            ->withBody($this->streamFactory->createStream($json));
     }
 
     /**
@@ -39,7 +44,11 @@ final readonly class JsonResponses
      */
     public function error(int $status, string $errorCode, string $message, array $headers = []): ResponseInterface
     {
-        $response = $this->json(['errorCode' => $errorCode, 'message' => $message], $status);
+        $json = json_encode(
+            ['errorCode' => $errorCode, 'message' => $message],
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE,
+        );
+        $response = $this->encodedJson($json, $status);
         foreach ($headers as $name => $value) {
             $response = $response->withHeader($name, $value);
         }

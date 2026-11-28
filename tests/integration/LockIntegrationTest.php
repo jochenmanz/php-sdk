@@ -12,6 +12,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
 use Symfony\Component\Lock\Exception\LockExpiredException;
+use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\CombinedStore;
 use Symfony\Component\Lock\Store\InMemoryStore;
@@ -127,6 +128,23 @@ class LockIntegrationTest extends TestCase
 
         self::assertTrue($handler->lock('lockstore', $resource, 'probe', 30));
         self::assertSame(UnlockStatus::Success, $handler->unlock('lockstore', $resource, 'probe'));
+    }
+
+    public function testSerializedSymfonyKeyReleasesThroughANewSidecarClient(): void
+    {
+        $key = new Key('symfony-transfer-' . bin2hex(random_bytes(8)));
+        $factory = new LockFactory(new DaprLockStore(DaprClient::create(timeout: 2.0)->lock));
+        $lock = $factory->createLockFromKey($key, autoRelease: false);
+        self::assertTrue($lock->acquire());
+
+        $restored = unserialize(serialize($key));
+        self::assertInstanceOf(Key::class, $restored);
+
+        $handler = DaprClient::create(timeout: 2.0)->lock;
+        $factory = new LockFactory(new DaprLockStore($handler));
+        $factory->createLockFromKey($restored)->release();
+        self::assertTrue($handler->lock('lockstore', (string) $key, 'probe', 30));
+        self::assertSame(UnlockStatus::Success, $handler->unlock('lockstore', (string) $key, 'probe'));
     }
 
     public function testOnlyTheCurrentOwnerCanUnlock(): void

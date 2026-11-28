@@ -230,5 +230,15 @@ The store measures the local lease deadline before sending the acquisition reque
 and calls to `refresh()` cap the local key lifetime at the time remaining on that lease. Refresh makes
 no renewal request to Dapr. After the lease expires, Symfony reports an expired lock on refresh.
 Explicit release and Symfony's automatic release use the original acquisition token. Releasing a key
-that the store never acquired is a no-op. Keep the same store instance for the lifetime of its keys,
-including when composing stores with Symfony's `CombinedStore`.
+that the store never acquired is a no-op. If Dapr does not confirm release, the store stops reporting
+ownership and rejects acquisition and refresh on that key. Call `release()` again to resolve the
+uncertainty using the original token.
+
+To release a serialized Symfony key, reconstruct the store with the same component name, owner
+prefix and `storeIdentity`, pointing at the same backend. The default identity is shared by stores
+with the same component name and owner prefix. Give distinct `CombinedStore` members with
+otherwise identical settings distinct, stable `storeIdentity` values, for example when two sidecars
+expose different Redis backends under the same component name. Use only one member per backend
+and component so each quorum vote represents an independent lock. Legacy serialized keys carry
+a single unlock token with no store identity. Release them through the original backend and
+component directly.

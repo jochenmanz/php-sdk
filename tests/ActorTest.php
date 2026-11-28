@@ -149,6 +149,42 @@ class ActorTest extends DaprTests
         }
     }
 
+    public function testProxyWarmupAcceptsEquivalentDirectorySpellings(): void
+    {
+        $directory = sys_get_temp_dir() . '/dapr-proxy-test-' . bin2hex(random_bytes(8));
+        mkdir($directory);
+        try {
+            [$file] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory . '/./../'
+                . basename($directory) . '//cache');
+
+            self::assertFileExists($file);
+            self::assertSame($directory . '/cache', realpath(dirname($file)));
+        } finally {
+            array_map(unlink(...), glob($directory . '/cache/*') ?: []);
+            if (is_dir($directory . '/cache')) {
+                rmdir($directory . '/cache');
+            }
+            rmdir($directory);
+        }
+    }
+
+    public function testProxyWarmupRejectsASymlinkBeforeAParentComponent(): void
+    {
+        $directory = sys_get_temp_dir() . '/dapr-proxy-test-' . bin2hex(random_bytes(8));
+        mkdir($directory . '/target', 0o755, true);
+        mkdir($directory . '/cache');
+        symlink($directory . '/target', $directory . '/alias');
+        try {
+            $this->expectException(\RuntimeException::class);
+            \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory . '/alias/../cache');
+        } finally {
+            unlink($directory . '/alias');
+            rmdir($directory . '/cache');
+            rmdir($directory . '/target');
+            rmdir($directory);
+        }
+    }
+
     public function testTheProxyCacheKeyFollowsTheInterfaceContentsNotItsTimestamp(): void
     {
         $file = sys_get_temp_dir() . '/dapr-proxy-iface-' . bin2hex(random_bytes(4)) . '.php';

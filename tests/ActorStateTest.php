@@ -17,6 +17,33 @@ require_once __DIR__ . '/DaprTests.php';
 
 class ActorStateTest extends DaprTests
 {
+    public function testBackedEnumRoundTripsThroughActorState(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(204),
+            new Response(KeyResponse::SUCCESS, body: '1'),
+        ]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $reference = new ActorReference('id', 'actor');
+        $newState = static function () use ($handler, $reference): EnumActorState {
+            $state = new EnumActorState($handler, new \Psr\Log\NullLogger());
+            $state->init($reference, new MemoryCache($reference, 'enum'));
+
+            return $state;
+        };
+
+        $state = $newState();
+        $state->status = ActorStateStatus::Ready;
+        $state->saveState();
+
+        self::assertSame(ActorStateStatus::Ready, $newState()->status);
+        $this->assertRequestBody(
+            '[{"operation":"upsert","request":{"key":"status","value":1}}]',
+            $stack->history[0]['request'],
+        );
+        $this->assertRequestUri('/v1.0/actors/actor/id/state/status', $stack->history[1]['request']);
+    }
+
     public function testActorTurnCommitsAllStatesInOneTransaction(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
@@ -479,6 +506,16 @@ class ActorStateTest extends DaprTests
         $this->assertRequestMethod('GET', $request);
         $this->assertRequestUri("/v1.0/actors/type/$id/state/state", $request);
     }
+}
+
+enum ActorStateStatus: int
+{
+    case Ready = 1;
+}
+
+class EnumActorState extends ActorState
+{
+    public ?ActorStateStatus $status = null;
 }
 
 class RecordingActorCache extends MemoryCache

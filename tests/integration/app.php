@@ -327,9 +327,16 @@ $routes = [
         $tests = [];
         $key = 'concurrency-test-' . uniqid('', true);
 
-        $stateHandler->save('statestore', $key, 'first', Consistency::StrongFirstWrite);
+        $stateHandler->save('statestore', $key, 'initial');
+        $etag = $stateHandler->getWithEtag('statestore', $key)->etag;
+        $tests[] = assert_test('etag', $etag !== null, 'Expected an ETag for the saved key');
+        if ($etag === null) {
+            return report($tests);
+        }
+
+        $saved = $stateHandler->trySave('statestore', $key, 'first', $etag, Consistency::StrongFirstWrite);
         $item = $stateHandler->get('statestore', $key);
-        $tests[] = assert_test('firstWrite', $item === 'first', "Expected 'first', got '{$item}'");
+        $tests[] = assert_test('firstWrite', $saved && $item === 'first', "Expected 'first', got '{$item}'");
 
         $stateHandler->save('statestore', $key, 'last', Consistency::StrongLastWrite);
         $item = $stateHandler->get('statestore', $key);

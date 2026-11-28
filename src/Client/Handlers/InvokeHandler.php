@@ -83,8 +83,8 @@ class InvokeHandler
     /**
      * Calls a method on another Dapr app and returns the app's HTTP response.
      *
-     * The body is sent as JSON, unless `$data` is a PSR-7 stream, or a string with a non-JSON `$contentType`: those
-     * are sent as they are, for binary or form payloads.
+     * The body is sent as JSON. PSR-7 streams and strings with a non-JSON content type are sent unchanged.
+     * `$contentType` overrides any Content-Type header in `$metadata`.
      *
      * @param array<string, string|non-empty-array<array-key, string>> $metadata headers sent to the called app
      * @param array<string, string|list<string>> $query query parameters for the called method
@@ -128,18 +128,26 @@ class InvokeHandler
         array $query = [],
         ?string $contentType = null,
     ): PromiseInterface {
-        $options = ['headers' => $metadata];
+        $headers = $metadata;
+        if ($contentType !== null) {
+            $headers = array_filter(
+                $headers,
+                static fn(string $name): bool => strcasecmp($name, 'Content-Type') !== 0,
+                ARRAY_FILTER_USE_KEY,
+            );
+            $headers['Content-Type'] = $contentType;
+        }
+        $effectiveType = array_change_key_case($headers, CASE_LOWER)['content-type'] ?? null;
+        $effectiveType = is_array($effectiveType) ? implode(', ', $effectiveType) : $effectiveType;
+        $options = ['headers' => $headers];
         $body = match (true) {
             $data === null => null,
             $data instanceof StreamInterface => $data,
-            is_string($data) && $contentType !== null && !str_contains($contentType, 'json') => $data,
+            is_string($data) && $effectiveType !== null && !str_contains(strtolower($effectiveType), 'json') => $data,
             default => JsonHelper::encode($data),
         };
         if ($body !== null) {
             $options['body'] = $body;
-        }
-        if ($contentType !== null) {
-            $options['headers']['Content-Type'] = $contentType;
         }
         if ($query !== []) {
             $options['query'] = $query;

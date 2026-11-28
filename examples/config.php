@@ -6,7 +6,7 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\ActorStateManager;
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Bridge\PhpDi\PhpDiObjectFactory;
 use Dapr\Client\DaprClient;
@@ -128,6 +128,6 @@ return [
     'dapr.actors.drain_enabled' => null,
     'dapr.actors.reentrant_config' => null,
     'dapr.actors.reminders_storage_partitions' => null,
-    'dapr.actors.cache' => FileCache::class,
+    'dapr.actors.cache' => MemoryCache::class,
     'dapr.port' => env('DAPR_HTTP_PORT', '3500'),
 ];

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Runtime;
 
 use Dapr\Client\Grpc\Internal\CallMetadata;
+use Dapr\Client\Grpc\Internal\ChannelSettings;
 use Dapr\Client\Grpc\Internal\RpcResponse;
 use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\IllegalStateTransition;
@@ -219,12 +220,8 @@ class TaskHubGrpcWorker
 
         $this->channel = $this->createChannel();
         $this->client = new Proto\TaskHubSidecarServiceClient(
-            $this->daprHost . ':' . $this->daprPort,
-            [
-                'credentials' => $this->useTls
-                    ? \Grpc\ChannelCredentials::createSsl()
-                    : \Grpc\ChannelCredentials::createInsecure(),
-            ],
+            ChannelSettings::target($this->daprHost, $this->daprPort),
+            ['credentials' => ChannelSettings::credentials($this->useTls)],
             $this->channel,
         );
     }
@@ -257,9 +254,8 @@ class TaskHubGrpcWorker
 
     protected function createChannel(): \Grpc\Channel
     {
-        $target = $this->daprHost . ':' . $this->daprPort;
-
         $opts = [
+            'credentials' => ChannelSettings::credentials($this->useTls),
             'grpc.keepalive_time_ms' => 60_000,
             'grpc.keepalive_timeout_ms' => 20_000,
             'grpc.max_receive_message_length' => 128 * 1024 * 1024,
@@ -267,14 +263,7 @@ class TaskHubGrpcWorker
             'grpc.primary_user_agent' => 'dapr-php-sdk/workflow',
         ];
 
-        if ($this->useTls) {
-            $opts['grpc.ssl_target_name_override'] = 'localhost';
-        }
-        $opts['credentials'] = $this->useTls
-            ? \Grpc\ChannelCredentials::createSsl()
-            : \Grpc\ChannelCredentials::createInsecure();
-
-        return new \Grpc\Channel($target, $opts);
+        return new \Grpc\Channel(ChannelSettings::target($this->daprHost, $this->daprPort), $opts);
     }
 
     /**

@@ -186,6 +186,9 @@ $item = $stateManager->get(storeName: 'statestore', key: $key);
 $value = $item->value;
 ```
 
+`saveObject()` uses available ETags from `loadObject()` by default. Pass `Consistency::StrongLastWrite`
+or `Consistency::EventualLastWrite` to write the object's public instance properties unconditionally.
+
 ### Transactional State
 
 You can also use transactional state to interact with state objects by extending `TransactionalState` with our state

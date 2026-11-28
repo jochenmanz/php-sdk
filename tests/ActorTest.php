@@ -131,6 +131,20 @@ class ActorTest extends DaprTests
         }
     }
 
+    public function testProxyWarmupRejectsAnUnsafeCacheFile(): void
+    {
+        $directory = sys_get_temp_dir() . '/dapr-proxy-test-' . bin2hex(random_bytes(8));
+        [$file] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory);
+        try {
+            chmod($file, 0o666);
+            $this->expectException(\RuntimeException::class);
+            \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory);
+        } finally {
+            unlink($file);
+            rmdir($directory);
+        }
+    }
+
     public function testTheProxyCacheKeyFollowsTheInterfaceContentsNotItsTimestamp(): void
     {
         $file = sys_get_temp_dir() . '/dapr-proxy-iface-' . bin2hex(random_bytes(4)) . '.php';

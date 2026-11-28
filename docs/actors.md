@@ -128,6 +128,10 @@ interfaces that exist as services, plus the runtime arguments. Scalar parameters
 
 ## Actor activation lifetime
 
+`MemoryCache` keeps state local to each activation by default. Dapr remains the source of durable actor state. To
+opt into `FileCache`, configure `cacheClass` on `ActorConfig` or `dapr.actors_config.cache_class` in a framework and
+give that application its own private PHP temporary directory (`sys_temp_dir` or `TMPDIR`).
+
 An `ActorRuntime` retains each activated actor and its state until deactivation
 or a failed turn. Keep the runtime alive across requests in a long-lived worker
 to preserve activation-local fields. A fresh runtime (including ordinary
@@ -210,14 +214,17 @@ value is hydrated into the declared return type.
 
 The proxy is an instance of a class generated once per interface. It is a plain PHP file in a cache directory, loaded
 with `require`, so opcache compiles it once like the rest of your code; nothing is `eval`'d. Without a framework the
-files go to the system temp directory; pass a directory of your own as the third argument:
+files go to a private directory for the current operating-system user. To choose a cache directory, pass it as the
+third argument:
 `new ActorProxy($client->actor, $logger, __DIR__ . '/var/cache/dapr-proxies')`.
 
 With a framework, inject `ActorProxy` like any service. The Symfony bundle keeps the files in
 `%kernel.cache_dir%/dapr/proxies` and generates the interfaces you list under `dapr.actor_proxies` during
 `cache:warmup`. The Laravel provider uses `storage/framework/cache/dapr-proxies` (`dapr.actor_proxy_cache_dir`) and
 generates `dapr.actor_proxies` with `php artisan dapr:proxies`, which `php artisan optimize` runs. Proxies that were
-not generated ahead of time are written on first use, so a read-only deployment should list its interfaces.
+not generated ahead of time are written on first use, so a read-only deployment should list its interfaces. The
+cache must be owned by the PHP process user or root. Group-writable and world-writable cache files and symlinked
+cache paths are rejected.
 
 You can also call a remote method by name with the actor client:
 

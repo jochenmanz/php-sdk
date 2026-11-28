@@ -145,13 +145,16 @@ class Hydrator
             return null;
         }
         if (is_a($className, \DateTimeInterface::class, true) && is_string($data)) {
-            return $className === \DateTime::class ? new \DateTime($data) : new \DateTimeImmutable($data);
+            return self::hydrateDate($className, $data);
         }
         if (is_a($className, \DateInterval::class, true) && is_string($data)) {
             return IntervalHelper::fromIso8601($data);
         }
         if ($data instanceof $className) {
             return $data;
+        }
+        if ((is_int($data) || is_string($data)) && is_subclass_of($className, \BackedEnum::class)) {
+            return self::hydrateBackedEnum($className, $data);
         }
         if (is_array($data)) {
             if (
@@ -166,5 +169,39 @@ class Hydrator
         }
 
         throw new \InvalidArgumentException(sprintf('Cannot hydrate %s from %s.', $className, get_debug_type($data)));
+    }
+
+    /** @param class-string<\BackedEnum> $className */
+    private static function hydrateBackedEnum(string $className, int|string $value): \BackedEnum
+    {
+        $enum = new \ReflectionEnum($className);
+        foreach ($enum->getCases() as $reflection) {
+            $case = $reflection->getValue();
+            if ($case instanceof \BackedEnum && $case->value === $value) {
+                return $case;
+            }
+        }
+
+        throw new \InvalidArgumentException(sprintf('Cannot hydrate %s from %s.', $className, get_debug_type($value)));
+    }
+
+    /** @param class-string<\DateTimeInterface> $className */
+    private static function hydrateDate(string $className, string $value): \DateTimeInterface
+    {
+        if (!class_exists($className)) {
+            return new \DateTimeImmutable($value);
+        }
+
+        $reflection = new \ReflectionClass($className);
+        if (!$reflection->isInstantiable()) {
+            throw new \InvalidArgumentException(sprintf('Class %s cannot be hydrated.', $className));
+        }
+
+        return (
+            $reflection->newInstanceArgs([$value]) ?? throw new \TypeError(sprintf(
+                'Could not create an instance of %s.',
+                $className,
+            ))
+        );
     }
 }

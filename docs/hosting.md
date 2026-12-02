@@ -193,7 +193,8 @@ Enable optional Symfony component adapters under `dapr.transports` (or instantia
   ownership and rejects acquire/refresh on that key until a retry of `release()` succeeds. When composing inside
   Symfony's `CombinedStore`, configure its logger (since `CombinedStore` catches member release exceptions), retain the
   `Key` for explicit release retries, and assign distinct `storeIdentity` values if two members share a component name
-  and owner prefix against different backends.
+  and owner prefix against different backends. To release a serialized `Key` across processes, reconstruct the store with
+  the same `storeName`, `owner` and `storeIdentity`.
 
 ## Laravel
 
@@ -252,8 +253,8 @@ return [
 
 On boot the provider registers one route per `DaprAppHandler::routes()` entry, served by invokable
 `Dapr\Bridge\Laravel\Controller\DaprCallbackController` (compatible with `php artisan route:cache`), named
-`dapr.callback.<n>`. The handler is a singleton and callback handler classes (or container bindings) resolve lazily on
-first event.
+`dapr.callback.<n>` (inspect with `php artisan route:list --name=dapr`). The handler is a singleton and callback
+handler classes (or container bindings) resolve lazily on first event.
 
 Things to know:
 
@@ -312,19 +313,58 @@ public function __invoke(Request $request, ConfigurationReceiver $receiver, Http
 }
 ```
 
-In Laravel, use the same controller logic and register the route in `bootstrap/app.php` inside `withRouting(then: ...)`
-so it lives at the root path outside both `web` (CSRF) and `api` (`/api` prefix):
+In Laravel, register the route in `bootstrap/app.php` inside `withRouting(then: ...)` so it lives at the root path
+outside both `web` (CSRF) and `api` (`/api` prefix), and bind `ConfigurationReceiver` as a singleton in a service
+provider (`HttpFoundationPsr7Converter` and `TokenAuth` resolve without bindings):
 
 ```php
+// app/Http/Controllers/ConfigurationController.php
+use Dapr\AppCallback\ConfigurationReceiver;
+use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
+use Dapr\Exceptions\Http\Unauthorized;
+use Dapr\Middleware\Defaults\TokenAuth;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+final readonly class ConfigurationController
+{
+    public function __construct(
+        private ConfigurationReceiver $receiver,
+        private HttpFoundationPsr7Converter $converter,
+        private TokenAuth $tokenAuth,
+    ) {}
+
+    public function __invoke(Request $request): Response
+    {
+        $psrRequest = $this->converter->toPsrRequest($request);
+        try {
+            $this->tokenAuth->request($psrRequest);
+        } catch (Unauthorized) {
+            return new Response('', 401);
+        }
+
+        return $this->converter->toHttpFoundationResponse($this->receiver->handle($psrRequest));
+    }
+}
+
+// bootstrap/app.php (inside withRouting(then: ...))
 Route::post('/configuration/configstore/{key?}', ConfigurationController::class)->where('key', '.*');
+
+// app/Providers/AppServiceProvider.php (inside register())
+$this->app->singleton(ConfigurationReceiver::class, static fn(Application $app): ConfigurationReceiver =>
+    new ConfigurationReceiver('configstore', $app->make(ApplyFlagUpdate::class), logger: $app->make(LoggerInterface::class)));
 ```
+
+Because `then:` routes load after `routes/web.php`, a `web` route that matches POSTs to that path (such as a
+`Route::any()` catch-all) takes precedence and would fail sidecar calls with `419`.
 
 Contract notes:
 
 - **Keys come from the JSON body** (not the URL path, because Dapr 1.19 appends raw keys without escaping `/`, `?`, `#`,
   or `%`). Prefer simple key names without those characters.
 - **One update per key:** Changes arrive one key at a time in no guaranteed order, tagged with `$update->subscriptionId`.
-- **Deletions:** `deletedKeys` lists keys whose item arrived as `{}` (how Redis reports deletions; an explicitly empty
+- **Deletions:** `deletedKeys` lists keys whose item arrived as `{}` (how Redis reports deletions—because Dapr omits
+  empty fields, a Redis key set to `""` also arrives as `{}` and reads back as absent; an item with a present empty
   string value stays in `items`).
 - **Delivery & errors:** Returning normally answers `200`, throwing answers `500` (and logs), malformed payloads answer
   `400`, and non-POST methods answer `405`. Delivery is best-effort—re-read current values with `configuration->get()`

@@ -75,11 +75,14 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
 
 - The workflow exceptions (`TaskFailedException`, `ExternalEventTimeoutException`, `NonDeterministicWorkflowException`,
   `NonRetriableException`, `ContinueAsNewException`) implement `DaprThrowable`. `ActorConfig` rejects a list of classes
-  without actor types instead of registering the type `0`.
+  without actor types instead of registering the type `0`; a purely numeric type such as `'42'` is refused for the same
+  reason (PHP turns that key into an integer).
 - A 3xx answer from the sidecar is a `DaprException` instead of a success, so a redirected publish or write no longer
   reads as confirmed. `invokeMethod()` still returns the called app's own 3xx.
 - The Symfony and Laravel bridges find the sidecar like `DaprClient::create()`: `DAPR_HTTP_ENDPOINT`, then
-  `DAPR_HTTP_PORT`, then 3500. `http_port` defaults to `null`; set it to pin a sidecar on localhost.
+  `DAPR_HTTP_PORT`, then 3500. `http_port` defaults to `null`; set it to pin a sidecar on localhost. A Laravel app
+  that published `config/dapr.php` keeps `'http_port' => env('DAPR_HTTP_PORT', '3500')` and so keeps pinning
+  localhost: remove that line or set it to `null`.
 - Requires PHP 8.5 and targets Dapr 1.19. Guzzle 8.
 - The client groups its calls by building block (`$client->state`, `$client->pubsub`, …).
 - SDK methods and named arguments use camelCase.

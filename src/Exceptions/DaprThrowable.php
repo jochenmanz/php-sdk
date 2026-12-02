@@ -13,6 +13,8 @@ namespace Dapr\Exceptions;
  *   twice. A bug to fix, not to retry.
  * - {@see ObjectCreationFailed}: an actor, state or handler could not be built from its dependencies.
  * - {@see Http\HttpException}: an incoming sidecar callback was malformed, unknown or unauthorized.
+ * - The workflow exceptions in `Dapr\Workflow\Runtime`. `ContinueAsNewException` is a signal, not a failure: a
+ *   `catch (DaprThrowable)` in an orchestrator that does not mean to handle it must rethrow it.
  *
  * Arguments that break a method's documented contract still raise PHP's own `\InvalidArgumentException` or
  * `\TypeError`.

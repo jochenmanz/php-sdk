@@ -29,8 +29,8 @@ installed on demand:
 | Receive pub/sub events, input bindings, jobs or actor calls from the sidecar | [Hosting the app callbacks](docs/hosting.md#hosting-the-app-callbacks), with [Symfony](docs/hosting.md#symfony) or [Laravel](docs/hosting.md#laravel) |
 | Host actors, or call them | [Actors](docs/actors.md#actors), [Calling an Actor](docs/actors.md#calling-an-actor) |
 | Run durable workflows | [Workflows](docs/workflows.md#workflows) |
-| Call native gRPC APIs | [gRPC client](docs/grpc.md) |
-| Store binary objects, search documents or query vectors | [Data APIs](docs/data-apis.md) |
+| Call native gRPC APIs | [gRPC client](docs/client.md#grpc-client) |
+| Store binary objects, search documents or query vectors | [Alpha data APIs](docs/building-blocks.md#alpha-data-apis) |
 | Handle failures | [Error handling](docs/client.md#error-handling) |
 | Upgrade from `dapr/php-sdk` 1.x | [UPGRADE-2.0.md](UPGRADE-2.0.md) |
 | Contribute or run the tests | [CONTRIBUTING.md](CONTRIBUTING.md) |
@@ -76,15 +76,12 @@ is not retried; `DaprClient::create(timeout: 10.0, retries: 3)` changes both.
 
 | Guide | Covers |
 | --- | --- |
-| [The Dapr client](docs/client.md) | Configuration, timeouts, retries, logging, error handling, async calls, testing with a fake sidecar, the JavaScript-to-PHP name table, API stability |
-| [The gRPC client](docs/grpc.md) | Optional dependencies, native request/response types, endpoint, authentication, deadlines and errors |
-| [Data APIs](docs/data-apis.md) | Binary streams, search documents, vector records and partial failures |
-| [Building blocks](docs/building-blocks.md) | Service invocation, state, secrets, bindings, configuration, locks, jobs, cryptography, conversation |
-| [Pub/sub](docs/pubsub.md) | Publishing, subscriptions, bulk delivery, routing rules |
-| [Hosting the app callbacks](docs/hosting.md) | The plain-PHP host, Symfony bundle, Laravel provider |
-| [Actors](docs/actors.md) | Defining, hosting and calling actors; typed proxies |
-| [Workflows](docs/workflows.md) | Authoring, determinism rules, retries, managing instances |
-| [Serialization](docs/serialization.md) | How values are encoded and hydrated into types |
+| [The Dapr client](docs/client.md) | Configuration, timeouts, retries, logging, errors, async calls, serialization & typed hydration, gRPC client, JS-to-PHP table, test fakes, API stability |
+| [Building blocks](docs/building-blocks.md) | Service invocation, state, secrets, bindings, configuration, locks, jobs, cryptography, conversation, binary store, search, vector |
+| [Pub/sub](docs/pubsub.md) | Publishing, callback subscriptions, bulk delivery, routing rules, gRPC streaming subscriptions |
+| [Hosting the app callbacks](docs/hosting.md) | Plain-PHP host, Symfony bundle (including Messenger, Lock, Cache), Laravel provider, configuration updates |
+| [Actors](docs/actors.md) | Defining, hosting and calling actors; timers, reminders, typed proxies |
+| [Workflows](docs/workflows.md) | Authoring, determinism rules, retries, task execution IDs, managing instances, gRPC history/list/rerun |
 | [UPGRADE-2.0.md](UPGRADE-2.0.md) | Moving from `dapr/php-sdk` 1.x |
 
 # Contributing

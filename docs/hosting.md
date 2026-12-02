@@ -1,13 +1,13 @@
 # Hosting the app callbacks
 
 The Dapr sidecar calls your app for actor invocations, actor config, health, pub/sub discovery and delivery, input
-bindings and scheduled jobs. `Dapr\AppCallback\DaprAppHandler` answers all of them. It is a PSR-15
-`RequestHandlerInterface`, so any host that can turn its request into a PSR-7 `ServerRequestInterface` can mount it.
-It needs no container, router or framework.
+bindings, scheduled jobs and invoked methods. `Dapr\AppCallback\DaprAppHandler` answers all of them. It is a PSR-15
+`RequestHandlerInterface`, so any host that turns its request into a PSR-7 `ServerRequestInterface` can mount it
+without a container, router or framework.
 
-Unexpected callback exceptions produce HTTP `500` with error code `ERR_CALLBACK_FAILED` and message
-`Callback failed`. The handler logs the original exception through the configured logger. Callback JSON error
-responses replace invalid UTF-8 with the Unicode replacement character.
+Unexpected callback exceptions produce HTTP `500` with error code `ERR_CALLBACK_FAILED` and message `Callback failed`.
+The handler logs the original exception through the configured logger and replaces invalid UTF-8 in error responses
+with the Unicode replacement character.
 
 `DaprAppBuilder` builds a working handler with defaults for everything. The plain-PHP host below is
 [`examples/frameworkless/index.php`](../examples/frameworkless/index.php). Run it from the repository root with
@@ -72,28 +72,29 @@ What the handler serves:
 | Actor config, health | `GET /dapr/config`, `GET /healthz` |
 | Actor method, timer, reminder, deactivate | `PUT /actors/{type}/{id}/method/{method}`, `…/method/timer/{name}`, `…/method/remind/{name}`, `DELETE /actors/{type}/{id}` |
 | Subscription discovery | `GET /dapr/subscribe` |
-| Topic delivery, single and bulk | `POST` to the subscription's route (default `/dapr/pubsub/{pubsub}/{topic}`) |
-| Input binding probe and event | `OPTIONS` and `POST /{binding}` (or the `route` you pass to `binding()`) |
+| Topic delivery, single and bulk | `POST` to the subscription's route (default `/dapr/pubsub/{pubsub}/{topic}`) and each routing rule path |
+| Input binding probe and event | `OPTIONS` and `POST /{binding}` (or the `route` passed to `binding()`) |
 | Jobs | `POST /job/{name}`; `anyJob()` handles names without a handler of their own |
+| Service invocation | Registered `/{method}` paths via `invocation()` with their configured HTTP methods |
 
-Topic, binding and job handlers are closures or `TopicHandler`, `InputBindingHandler` and `JobHandler` objects. A
-string registers a class name that the `HandlerResolver` builds on first use (the default resolver uses the
-`ObjectFactory`). Pass `null` as the topic handler to declare a subscription that your fallback or framework serves.
+Topic, binding, job and invocation handlers are closures or `TopicHandler`, `InputBindingHandler`, `JobHandler` and
+`InvocationHandler` objects. A string registers a class name that `HandlerResolver` builds on first use (the default
+resolver uses `ObjectFactory`). Pass `null` as the topic handler to declare a subscription that your fallback or
+framework serves.
 
-Matching is exact: the query string is ignored, there is no trailing-slash normalisation, and literal routes win over
-templated ones. A path parameter is percent-decoded once. A literal segment matches when it is equal after
-percent-decoding on both sides. A request for a path that matches but uses the wrong method goes to the fallback, or
-answers `405` with an `Allow` header when there is none. `$handler->routes()` returns the route table, which host
-bridges use to register the same routes.
+Matching is exact: the query string is ignored, there is no trailing-slash normalization, and literal routes win over
+templated ones. Path parameters are percent-decoded once, and literal segments match percent-decoded on both sides. A
+request matching a path with the wrong HTTP method goes to the fallback, or answers `405` with an `Allow` header when
+there is no fallback. `$handler->routes()` exposes the route table for framework bridges.
 
 The handler also applies `APP_API_TOKEN` checking, tracing header propagation and actor reentrancy tokens to every
 request, including the fallback's. A handler instance is reusable across requests, so mount one per worker.
 
 ## Symfony
 
-`Dapr\Bridge\Symfony\DaprBundle` builds the same handler from configuration and serves it through your routes. Install
-`symfony/routing` and `symfony/http-foundation` next to the components the bundle already needs.
-The [Symfony example](../examples/symfony/README.md) shows a full kernel and a disposable local sidecar.
+`Dapr\Bridge\Symfony\DaprBundle` builds `DaprAppHandler` from configuration and serves it through Symfony routing.
+Install `symfony/routing` and `symfony/http-foundation` alongside the Symfony components the bundle requires. The
+[Symfony example](../examples/symfony/README.md) shows a complete kernel with a local sidecar.
 
 ```php
 // config/bundles.php
@@ -128,9 +129,15 @@ dapr:
   jobs:
     - { name: nightly-report, handler: App\Handler\ReportHandler }
     - { name: '*', handler: App\Handler\AnyJobHandler } # every job without a handler of its own
+  transports:
+    messenger: false                                    # enable DaprPubSubTransportFactory (dapr:// DSN)
+    lock_store: false                                   # register DaprLockStore
+    cache: false                                        # register DaprCachePool (PSR-6)
 ```
 
-Escape literal `%` as `%%` in Symfony `dapr:` configuration values; for example, topic `%name%` is written `%%name%%`.
+Escape literal `%` as `%%` in Symfony `dapr:` configuration values (for example, topic `%name%` becomes `%%name%%`).
+Duration values cannot use `%env()%` placeholders because the container validates and builds `DateInterval`s at compile
+time.
 
 ```php
 // config/routes/dapr.php
@@ -139,42 +146,59 @@ return static function (Symfony\Component\Routing\Loader\Configurator\RoutingCon
 };
 ```
 
-The `dapr` route loader registers one Symfony route per route of `DaprAppHandler::routes()`, all served by
-`Dapr\Bridge\Symfony\Controller\DaprCallbackController`, which converts the request to PSR-7 and the response back.
-The routes get priorities that keep the handler's order, so an application route such as `/{page}` cannot shadow
-`/healthz` or a binding. A subscription without a `handler` gets no route: your own controller serves its `route`.
+The `dapr` route loader registers one Symfony route per `DaprAppHandler::routes()` entry, served by
+`Dapr\Bridge\Symfony\Controller\DaprCallbackController`, with priorities that keep handler order so catch-all app
+routes such as `/{page}` cannot shadow `/healthz` or bindings. A subscription without a `handler` gets no route so your
+own controller can serve its `route`.
 
-Handlers are service IDs, a `TopicHandler`, `InputBindingHandler` or `JobHandler` each. They can stay private and are
-built when their first event arrives. A missing service, an invalid duration, an unknown actor class or two actors
-with one type fail when the container is built. The bundle needs a `Psr\Log\LoggerInterface` service, which
-FrameworkBundle provides. Override `Dapr\Actors\HealthCheck` with your own service to answer `GET /healthz`.
-Exclude actor and actor-state classes from a broad service import. The SDK constructs them with runtime arguments
-and resolves their other dependencies from the container.
+Handlers are service IDs (`TopicHandler`, `InputBindingHandler` or `JobHandler`); they can stay private and are built
+lazily on first event. Missing services, invalid durations, unknown actor classes or duplicate actor types fail at
+container build time. The bundle requires a `Psr\Log\LoggerInterface` service (provided by FrameworkBundle). Override
+`Dapr\Actors\HealthCheck` with your own service to customize `GET /healthz`. Exclude actor and actor-state classes from
+broad service autowiring imports because the SDK constructs them with runtime arguments and resolves their other
+dependencies from a service locator.
 
-Four things to know:
+Things to know:
 
-- The sidecar calls these routes, not your users. Keep them outside your firewall and any app authentication, and set
-  `APP_API_TOKEN` so the handler checks the `dapr-api-token` header the sidecar sends.
-- The actor `type` has to be the name the sidecar uses, and the short class name is only a default. If an actor's
-  `getType()` returns another name, set `type` to it.
-- Symfony decodes `%2F` before it matches a path. Everything under `/actors/` and `/job/` is the sidecar's, so the
-  loader lets those placeholders accept slashes and the handler decodes actor IDs and job names itself. A `{placeholder}`
-  that you put in the `route` of a binding or subscription keeps Symfony's default, so it does not match `%2F`. Use
-  literal routes, which is what the sidecar calls.
-- Symfony matches the decoded path, so the loader registers literal segments decoded. A pubsub, topic or custom route
-  with a space, `:` or other encoded character is reached. A name containing `%2F` is also reached by the same path
-  with a real `/`, which the handler answers with its own `404`, and an application route with that exact decoded path
-  is shadowed.
-- Symfony's routing runs before the handler, so it can answer a request the handler never sees. A wrong method on a
-  Dapr path, such as `GET /dapr/subscribe` sent as `POST`, gets Symfony's `405` and not the handler's.
+- **Firewall & token:** Keep Dapr callback routes outside your firewall and user auth, and set `APP_API_TOKEN` so the
+  handler verifies the sidecar's `dapr-api-token` header.
+- **Actor type:** `type` must match the name the sidecar uses; if an actor's `getType()` differs from the short class
+  name, set `type` explicitly.
+- **Encoded slashes:** Symfony decodes `%2F` before matching. Placeholders under `/actors/` and `/job/` accept slashes
+  and the handler decodes actor IDs and job names itself; use literal routes for bindings and subscriptions.
+- **Decoded literal segments:** A pub/sub, topic or custom route with spaces or `:` is reached; a name containing `%2F`
+  also matches a real `/` (which the handler rejects with `404`), shadowing an app route at that decoded path.
+- **Wrong HTTP methods:** Symfony's router runs before `DaprAppHandler`, so a wrong method on a Dapr path returns
+  Symfony's `405` rather than the handler's.
 
-Duration values are not resolved from `%env()%` placeholders, because the container needs them to build a
-`DateInterval`.
+### Symfony integrations
+
+Enable optional Symfony component adapters under `dapr.transports` (or instantiate them directly):
+
+- **Messenger (`transports.messenger: true`, requires `symfony/messenger`):** Registers
+  `Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory` for `dapr://{pubsub_name}/{topic}` DSNs (or `pubsub_name`
+  and `topic` transport options; defaults to `pubsub` and `messages`). `DaprPubSubTransport` is send-only—it publishes
+  envelopes via `PubSubHandler::publish()`, while inbound delivery uses Dapr's HTTP callbacks or `StreamingSubscription`
+  (`get()` returns `[]`).
+- **PSR-6 Cache (`transports.cache: true`, requires `psr/cache`):** Registers `Dapr\Bridge\Symfony\Cache\DaprCachePool`
+  backed by a Dapr state store (default store `statestore`, prefix `cache:`). Scalar/array values work out of the box;
+  pass a non-empty `$serializationKey` to HMAC-sign serialized payloads if you cache PHP objects (objects are rejected
+  without a signing key). `clear()` drops deferred items and returns `false` because Dapr state stores do not support
+  portable prefix enumeration.
+- **Distributed Locks (`transports.lock_store: true`, requires `symfony/lock`):** Pass
+  `Dapr\Bridge\Symfony\Lock\DaprLockStore` to Symfony's `LockFactory`. The store requests a fixed lease (300 seconds by
+  default; pass a positive integer `leaseSeconds` to change it) and measures the local deadline before acquiring.
+  `refresh()` caps Symfony's local key lifetime at the remaining lease and does not renew in Dapr. Explicit and
+  automatic releases use the original acquisition token; if Dapr does not confirm release, the store stops reporting
+  ownership and rejects acquire/refresh on that key until a retry of `release()` succeeds. When composing inside
+  Symfony's `CombinedStore`, configure its logger (since `CombinedStore` catches member release exceptions), retain the
+  `Key` for explicit release retries, and assign distinct `storeIdentity` values if two members share a component name
+  and owner prefix against different backends.
 
 ## Laravel
 
-`Dapr\Bridge\Laravel\DaprServiceProvider` builds the same handler from `config/dapr.php` and registers its routes. It
-needs `illuminate/routing`, `illuminate/http` and `symfony/http-foundation`, which a Laravel app already has.
+`Dapr\Bridge\Laravel\DaprServiceProvider` builds `DaprAppHandler` from `config/dapr.php` and registers its routes. It
+requires `illuminate/routing`, `illuminate/http` and `symfony/http-foundation`.
 
 ```php
 // bootstrap/providers.php
@@ -226,41 +250,30 @@ return [
 ];
 ```
 
-On boot the provider registers one route per route of `DaprAppHandler::routes()`. All of them are served by
-`Dapr\Bridge\Laravel\Controller\DaprCallbackController`, an invokable class that converts the request to PSR-7 and the
-response back, so `php artisan route:cache` works. They are named `dapr.callback.<n>`; `php artisan route:list --name=dapr`
-shows them. The handler is a singleton, and the `TopicHandler`, `InputBindingHandler` and `JobHandler` classes you list
-are resolved through the container when their first event arrives, so a handler can type-hint any service. An entry
-can also name a container binding instead of a class.
+On boot the provider registers one route per `DaprAppHandler::routes()` entry, served by invokable
+`Dapr\Bridge\Laravel\Controller\DaprCallbackController` (compatible with `php artisan route:cache`), named
+`dapr.callback.<n>`. The handler is a singleton and callback handler classes (or container bindings) resolve lazily on
+first event.
 
 Things to know:
 
-- The routes are **not** in the `web` group, on purpose: its `VerifyCsrfToken` middleware would refuse the sidecar's
-  POSTs with `419`. Put your own middleware in `dapr.routes.middleware`, and keep the routes out of any user
-  authentication. Set `APP_API_TOKEN` so the handler checks the `dapr-api-token` header the sidecar sends. With
-  `dapr.routes.enabled` set to `false` nothing is registered and you route the paths from `DaprAppHandler::routes()`
-  yourself.
-- The routes are registered while the provider boots, before your route files load, so a route such as
-  `Route::get('/{page}')` cannot shadow `/healthz` or a binding. An app that runs `route:cache` has them in the
-  cache; run `route:cache` again after changing `config/dapr.php`.
-- The actor `type` has to be the name the sidecar uses, and the short class name is only a default. If an actor's
-  `getType()` returns another name, set `type` to it.
-- Laravel decodes `%2F` before it matches a path. Everything under `/actors/` and `/job/` is the sidecar's, so the
-  placeholders of those routes accept slashes and the handler decodes actor IDs and job names itself. A `{placeholder}`
-  in the `route` of a binding or subscription keeps Laravel's default, so it does not match `%2F`. Use literal routes,
-  which is what the sidecar calls.
-- Laravel's router runs before the handler, so it can answer a request the handler never sees. A wrong method on a
-  Dapr path, such as `POST /dapr/subscribe`, gets Laravel's `405` and not the handler's.
-- Invalid config fails with an `InvalidArgumentException` that names the key, when the object built from it is first
-  resolved: `ActorConfig` for `actors` and `actors_config`, the callback registry for the rest. Durations also take the
-  digit string that `env()` returns, such as `env('DAPR_IDLE_TIMEOUT', 3600)`.
+- **No `web` middleware:** Dapr routes are outside the `web` group so `VerifyCsrfToken` does not reject sidecar POSTs
+  with `419`. Add custom middleware via `dapr.routes.middleware`, keep routes outside user auth, and set `APP_API_TOKEN`.
+  Set `dapr.routes.enabled` to `false` to register `DaprAppHandler::routes()` yourself.
+- **Route order & cache:** Routes register during provider boot, before your route files load, so catch-all routes
+  cannot shadow them. Re-run `php artisan route:cache` after editing `config/dapr.php`.
+- **Actor types, slashes & methods:** Same rules as Symfony above (`type` must match `getType()`, `/actors/` and `/job/`
+  placeholders accept `%2F`, use literal routes for bindings/subscriptions, and wrong methods return Laravel's `405`).
+- **Config validation:** Invalid config throws `InvalidArgumentException` naming the key on first resolution. Durations
+  also accept digit strings from `env()`, such as `env('DAPR_IDLE_TIMEOUT', 3600)`.
 
 ## Configuration updates
 
 After `$client->configuration->register()` ([building blocks](building-blocks.md#configuration)), the sidecar POSTs
-every change of a subscribed key to `/configuration/{store}/{key}` on the app. `Dapr\AppCallback\ConfigurationReceiver`
-serves these calls for one store. It is a PSR-15 handler that you mount yourself; the route table of
-`DaprAppHandler` and the Symfony and Laravel route loaders do not include it.
+changes to `/configuration/{store}/{key}`. `Dapr\AppCallback\ConfigurationReceiver` is a standalone PSR-15 handler for
+one store; it is not part of `DaprAppHandler::routes()`.
+
+In plain PHP, mount it as `DaprAppHandler`'s fallback so it inherits `APP_API_TOKEN` checks and tracing:
 
 ```php
 use Dapr\AppCallback\ConfigurationReceiver;
@@ -268,7 +281,7 @@ use Dapr\AppCallback\ConfigurationUpdate;
 
 $receiver = new ConfigurationReceiver('configstore', static function (ConfigurationUpdate $update) use ($flags): void {
     foreach ($update->items as $key => $item) {
-        $flags->set($key, $item->value, $item->version);   // $item->metadata when the store sends it
+        $flags->set($key, $item->value, $item->version); // $item->metadata when present
     }
     foreach ($update->deletedKeys as $key) {
         $flags->remove($key);
@@ -278,20 +291,13 @@ $receiver = new ConfigurationReceiver('configstore', static function (Configurat
 $handler = new DaprAppBuilder()->actors([...])->fallback($receiver)->build();
 ```
 
-As the fallback of `DaprAppHandler`, the receiver gets every request the handler does not own, and passes the ones
-that are not its store's updates to its own `fallback` (your routes, or the receiver of another store), or answers
-`404`. The handler's `APP_API_TOKEN` check and tracing then cover it as well.
-
-In Symfony or Laravel, add a route for the store's prefix that takes the rest of the path, slashes included. A route of
-your app does not get the handler's token check, so check the `dapr-api-token` header yourself when `APP_API_TOKEN` is
-set; `Dapr\Middleware\Defaults\TokenAuth` does exactly that:
+In Symfony or Laravel, register a root `POST /configuration/{store}/{key}` route whose `{key}` parameter accepts
+slashes (`.*`), convert the request with `Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter`, enforce
+`APP_API_TOKEN` with `Dapr\Middleware\Defaults\TokenAuth` (returning `401` on `Dapr\Exceptions\Http\Unauthorized`), and
+delegate to `$receiver->handle($psrRequest)`:
 
 ```php
-// Symfony: a controller; the converter is a service of the bundle, and $receiver a service you define
-use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
-use Dapr\Exceptions\Http\Unauthorized;
-use Dapr\Middleware\Defaults\TokenAuth;
-
+// Symfony controller (converter is provided by DaprBundle; register $receiver as a service)
 #[Route('/configuration/configstore/{key}', requirements: ['key' => '.*'], defaults: ['key' => ''], methods: ['POST'])]
 public function __invoke(Request $request, ConfigurationReceiver $receiver, HttpFoundationPsr7Converter $converter): Response
 {
@@ -306,79 +312,20 @@ public function __invoke(Request $request, ConfigurationReceiver $receiver, Http
 }
 ```
 
-In Laravel, the sidecar calls the root path, so the route belongs in neither `routes/web.php`, whose `web` group
-refuses the POST with its CSRF check, nor `routes/api.php`, whose routes live under `/api`. Register it in the `then`
-callback of `withRouting()` in `bootstrap/app.php`, which adds routes outside both groups, and bind the receiver in a
-service provider. The converter and `TokenAuth` need no binding.
+In Laravel, use the same controller logic and register the route in `bootstrap/app.php` inside `withRouting(then: ...)`
+so it lives at the root path outside both `web` (CSRF) and `api` (`/api` prefix):
 
 ```php
-// app/Http/Controllers/ConfigurationController.php
-use Dapr\AppCallback\ConfigurationReceiver;
-use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
-use Dapr\Exceptions\Http\Unauthorized;
-use Dapr\Middleware\Defaults\TokenAuth;
-use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\Response;
-
-final readonly class ConfigurationController
-{
-    public function __construct(
-        private ConfigurationReceiver $receiver,
-        private HttpFoundationPsr7Converter $converter,
-        private TokenAuth $tokenAuth,
-    ) {}
-
-    public function __invoke(Request $request): Response
-    {
-        $psrRequest = $this->converter->toPsrRequest($request);
-        try {
-            $this->tokenAuth->request($psrRequest);
-        } catch (Unauthorized) {
-            return new Response('', 401);
-        }
-
-        return $this->converter->toHttpFoundationResponse($this->receiver->handle($psrRequest));
-    }
-}
-
-// bootstrap/app.php
-return Application::configure(basePath: dirname(__DIR__))
-    ->withRouting(
-        web: __DIR__ . '/../routes/web.php',
-        then: static function (): void {
-            Route::post('/configuration/configstore/{key?}', ConfigurationController::class)->where('key', '.*');
-        },
-    )
-    // ...
-    ->create();
-
-// app/Providers/AppServiceProvider.php, in register()
-$this->app->singleton(ConfigurationReceiver::class, static fn(Application $app): ConfigurationReceiver =>
-    new ConfigurationReceiver('configstore', $app->make(ApplyFlagUpdate::class), logger: $app->make(LoggerInterface::class)));
+Route::post('/configuration/configstore/{key?}', ConfigurationController::class)->where('key', '.*');
 ```
 
-The `then` routes load after `routes/web.php`, so a `web` route that also matches a POST to that path, such as an
-`any()` catch-all, takes it first.
+Contract notes:
 
-Things to know:
-
-- **Keys come from the body.** Dapr 1.19 appends the raw key to the path: a key with `/` adds path segments, a key with
-  `?` starts a query string and `#` and everything after it are lost, and a key that is not a valid URL escape (such as
-  `a%zz`) is never delivered. The receiver reads every key from the JSON body and never from the path. Prefer keys
-  without `/`, `?`, `#` and `%`.
-- **One update per changed key.** Changes arrive one key at a time, in no guaranteed order, and every subscription
-  that covers a key gets its own update. `$update->subscriptionId` names the registration; route by it when one app
-  registers several subscriptions.
-- **Deletions.** `deletedKeys` lists the keys whose item arrived as an empty JSON object, which is what the Redis store
-  sends for a deleted key. Dapr omits empty fields, so with Redis a key set to an empty value arrives the same way, and
-  a read of it answers that it does not exist. An item with a present empty string value stays in `items`.
-- **At most once.** The receiver answers `200` once your callback returned and `500` when it threw (it logs the
-  exception). In the tested Dapr 1.19 and Redis setup, the sidecar logs a `500` and does not deliver that change
-  again; the subscription stays active. Whether a change is delivered or repeated depends on the sidecar and the
-  configuration store, so read the current values with `get()` after a restart or when you need certainty. A change
-  made at once after `register()` returned was once not delivered in testing, so read the current values after
-  registering as well.
-- **Malformed calls.** A body that is not `{"id": "...", "items": {...}}` gets `400` and your callback is not called.
-  Another method gets `405`.
-- **Cleanup.** A subscription lasts until `unsubscribe($store, $id)` ends it or the sidecar restarts. Keep the ID, or
-  unsubscribe in a `finally` block: a subscription whose ID is lost keeps calling the app.
+- **Keys come from the JSON body** (not the URL path, because Dapr 1.19 appends raw keys without escaping `/`, `?`, `#`,
+  or `%`). Prefer simple key names without those characters.
+- **One update per key:** Changes arrive one key at a time in no guaranteed order, tagged with `$update->subscriptionId`.
+- **Deletions:** `deletedKeys` lists keys whose item arrived as `{}` (how Redis reports deletions; an explicitly empty
+  string value stays in `items`).
+- **Delivery & errors:** Returning normally answers `200`, throwing answers `500` (and logs), malformed payloads answer
+  `400`, and non-POST methods answer `405`. Delivery is best-effort—re-read current values with `configuration->get()`
+  right after `register()` and after restarts, and `unsubscribe()` when shutting down.

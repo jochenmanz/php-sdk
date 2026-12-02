@@ -225,6 +225,6 @@ class WorkflowContext
      */
     public function continueAsNew(mixed $newInput): never
     {
-        throw new ContinueAsNewException($newInput);
+        $this->executor->continueAsNew($newInput);
     }
 }

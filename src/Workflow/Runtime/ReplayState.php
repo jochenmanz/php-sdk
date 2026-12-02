@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+use Dapr\Workflow\Runtime\Action\ContinueAsNew;
 use Dapr\Workflow\Runtime\Action\OrchestrationAction;
 use Dapr\Workflow\Runtime\History\ChildWorkflowCreated;
 use Dapr\Workflow\Runtime\History\Completed;
@@ -56,6 +57,9 @@ final class ReplayState
 
     /** @var array<int, OrchestrationAction> By sequence ID */
     public array $pendingActions = [];
+
+    /** @var ?ContinueAsNew The workflow's request to restart; the first one stands, even if user code swallows the exception */
+    public private(set) ?ContinueAsNew $continuation = null;
 
     public mixed $customStatus = null;
     public bool $isReplaying = false;
@@ -132,6 +136,11 @@ final class ReplayState
      * History is sidecar data, so lifecycle events that make no sense in the current phase (a suspend after the
      * termination, a resume that was never suspended) are ignored instead of failing the orchestration.
      */
+    public function continueAsNew(mixed $newInput): void
+    {
+        $this->continuation ??= new ContinueAsNew($newInput);
+    }
+
     private function suspend(): void
     {
         if ($this->phase === OrchestrationPhase::Active) {

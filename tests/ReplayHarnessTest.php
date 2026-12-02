@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Dapr\Mocks\ReplayHarness;
-use Dapr\Workflow\Runtime\ContinueAsNewException;
+use Dapr\Workflow\Runtime\Action\ContinueAsNew;
 use Dapr\Workflow\Runtime\ExternalEventTimeoutException;
 use Dapr\Workflow\Runtime\NonDeterministicWorkflowException;
 use Dapr\Workflow\Runtime\WorkflowContext;
@@ -111,12 +111,9 @@ class ReplayHarnessTest extends TestCase
 
         $first = new ReplayHarness($orchestrator, ['generation' => 0]);
         $first->turn();
-        try {
-            $first->turn([ReplayHarness::completed(1, 'carried')]);
-            $this->fail('Expected the first generation to continue as new.');
-        } catch (ContinueAsNewException $e) {
-            $newInput = $e->newInput;
-        }
+        $continued = $first->turn([ReplayHarness::completed(1, 'carried')]);
+        $this->assertSame([ContinueAsNew::class], ReplayHarness::actionClasses($continued->actions));
+        $newInput = $continued->actions[0]->newInput;
         $first->assertReplayStable();
 
         // The new generation starts with an empty history. Its timer takes sequence ID 1, which

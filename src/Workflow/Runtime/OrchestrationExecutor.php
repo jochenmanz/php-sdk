@@ -86,9 +86,19 @@ class OrchestrationExecutor
 
         $this->state->isReplaying = $past !== [];
         $context = new WorkflowContext($this->instanceId, $this);
-        // @mago-expect analysis:mixed-assignment — workflow outputs intentionally accept arbitrary application values
-        [$completed, $output] = $this->run($orchestrator, $context, $input);
+        try {
+            // @mago-expect analysis:mixed-assignment — workflow outputs intentionally accept arbitrary application values
+            [$completed, $output] = $this->run($orchestrator, $context, $input);
+        } catch (ContinueAsNewException) {
+            // Recorded in the state when it was thrown; the check below decides, so a swallowed one counts too
+            [$completed, $output] = [false, null];
+        }
         $this->state->isReplaying = false;
+
+        // Continuing as new discards whatever the generation had scheduled, and its custom status.
+        if ($this->state->continuation !== null) {
+            return new OrchestrationResult(actions: [0 => $this->state->continuation]);
+        }
 
         if ($completed) {
             $this->state->pendingActions[$this->state->nextTaskId++] = new CompleteOrchestration($output);
@@ -733,6 +743,16 @@ class OrchestrationExecutor
         $recorded = $this->state->scheduled[$this->state->nextTaskId] ?? null;
 
         return $recorded === null || $candidate['at']->order < $recorded['order'];
+    }
+
+    /**
+     * @internal called by {@see WorkflowContext::continueAsNew()}
+     */
+    public function continueAsNew(mixed $newInput): never
+    {
+        $this->state->continueAsNew($newInput);
+
+        throw new ContinueAsNewException($newInput);
     }
 
     public function setCustomStatus(mixed $status): void

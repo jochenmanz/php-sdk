@@ -46,8 +46,11 @@ final readonly class GuzzleTransport implements SidecarTransport
 
         // @mago-expect analysis:less-specific-nested-argument-type — the SDK's option shape is a subset of Guzzle's
         return $this->client->requestAsync($method, $path, $guzzle)->then(
-            // A client built with `http_errors => false` fulfills with the error response: the contract still rejects it
+            // A client built with `http_errors => false` fulfills with the error response: the contract still rejects it.
+            // The sidecar never redirects and the client does not follow redirects, so a 3xx that is not the called
+            // app's own answer means the call was not served: it must not read as a confirmed write or publish.
             static fn(ResponseInterface $response): ResponseInterface => $response->getStatusCode() >= 400
+                || $response->getStatusCode() >= 300 && !($options['forwarded'] ?? false)
                 ? throw DaprException::fromResponse($response)
                 : $response,
             static fn(\Throwable $failure): never => throw self::translate($failure),

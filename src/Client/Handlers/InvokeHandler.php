@@ -139,7 +139,8 @@ class InvokeHandler
         }
         $effectiveType = array_change_key_case($headers, CASE_LOWER)['content-type'] ?? null;
         $effectiveType = is_array($effectiveType) ? implode(', ', $effectiveType) : $effectiveType;
-        $options = ['headers' => $headers];
+        // The status that comes back is the called app's own, so a 3xx is its answer, not an unserved call
+        $options = ['headers' => $headers, 'forwarded' => true];
         $body = match (true) {
             $data === null => null,
             $data instanceof StreamInterface => $data,

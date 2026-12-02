@@ -204,7 +204,6 @@ class ConfigurationHandlerTest extends DaprTests
     #[\PHPUnit\Framework\Attributes\TestWith([200, '{"ok":"true"}'])]
     #[\PHPUnit\Framework\Attributes\TestWith([200, 'invalid JSON'])]
     #[\PHPUnit\Framework\Attributes\TestWith([204, ''])]
-    #[\PHPUnit\Framework\Attributes\TestWith([304, '{"ok":true}'])]
     public function testUnsubscribeReturnsFalseWithoutConfirmation(int $status, string $body): void
     {
         $stack = $this->getHttpClientStack([new Response($status, body: $body)]);
@@ -278,10 +277,10 @@ class ConfigurationHandlerTest extends DaprTests
 
     public function testAnUnconfirmedLegacyCleanupIsNotReportedAsCleanedUp(): void
     {
-        // A 3xx is not an error for the transport, so unsubscribe() returns false instead of throwing
+        // An answer that is not `{"ok":true}` is no confirmation, so unsubscribe() returns false instead of throwing
         $stack = $this->getHttpClientStack([
             new Response(200, ['Content-Type' => 'application/json'], '{"id":"sub-1"}'),
-            new Response(304),
+            new Response(200, body: '{"ok":false}'),
         ]);
         $handler = $this->getNewConfigurationHandler($stack->client);
 
@@ -308,7 +307,7 @@ class ConfigurationHandlerTest extends DaprTests
     public static function legacyCleanupOutcomes(): iterable
     {
         yield 'confirmed' => [[new Response(200, body: '{"ok":true}')], true, false];
-        yield 'not confirmed (false)' => [[new Response(304)], false, false];
+        yield 'not confirmed (false)' => [[new Response(200, body: '{"ok":false}')], false, false];
         yield 'failed' => [[new Response(500, body: '{"message":"failed to unsubscribe"}')], false, true];
         yield 'no ID to clean up' => [[], false, false];
     }

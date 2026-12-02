@@ -14,7 +14,7 @@ use Throwable;
  *
  * {@see $cleanedUp} says whether the sidecar confirmed that the registration is gone. When it is false and
  * {@see $subscriptionId} is known, the unsubscribe either failed (the failure is the previous exception) or got an
- * answer that is not a success, such as a 3xx (no previous exception); either way the caller can retry it with that
+ * answer that does not confirm, such as `{"ok":false}` (no previous exception); either way the caller can retry it with that
  * ID. Without an ID, the registration stays on the sidecar until it restarts.
  *
  * {@see getStatusCode()} and {@see getResponseBody()} are those of the registration response, whatever the cleanup got.

@@ -464,14 +464,12 @@ class TaskHubGrpcWorker
 
         $orchestrator = $registry->getOrchestrator($orchestratorName);
         $executor = new OrchestrationExecutor($instanceId, $executionId);
-        try {
-            return $executor->execute($orchestrator, $started?->input, $pastEvents, $newEvents);
-        } catch (ContinueAsNewException $e) {
+        $result = $executor->execute($orchestrator, $started?->input, $pastEvents, $newEvents);
+        if (($result->actions[0] ?? null) instanceof ContinueAsNew) {
             $this->logger->info('Workflow continuing as new instance', ['instanceId' => $instanceId]);
-
-            // Continuing as new discards whatever the generation had scheduled, and its custom status.
-            return new OrchestrationResult(actions: [0 => new ContinueAsNew($e->newInput)]);
         }
+
+        return $result;
     }
 
     private function executeActivity(

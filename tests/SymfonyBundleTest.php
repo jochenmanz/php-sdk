@@ -70,6 +70,26 @@ class SymfonyBundleTest extends TestCase
         }
     }
 
+    public function testUnsetHttpPortHonoursTheSidecarEndpoint(): void
+    {
+        $previous = getenv('DAPR_HTTP_ENDPOINT');
+        putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
+        try {
+            $kernel = new SymfonyBridgeKernel([], static function (ContainerBuilder $container): void {
+                $container->setAlias('test.http_client', \GuzzleHttp\Client::class)->setPublic(true);
+            });
+            $this->kernels[] = $kernel;
+            $kernel->boot();
+
+            self::assertSame(
+                'https://dapr.example.com',
+                (string) $kernel->getContainer()->get('test.http_client')->getConfig('base_uri'),
+            );
+        } finally {
+            $previous === false ? putenv('DAPR_HTTP_ENDPOINT') : putenv('DAPR_HTTP_ENDPOINT=' . $previous);
+        }
+    }
+
     public function testKernelDumpsTheContainerWithEveryOptionSet(): void
     {
         $kernel = $this->kernel([

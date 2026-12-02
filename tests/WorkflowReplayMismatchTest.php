@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Dapr\Mocks\ReplayHarness;
-use Dapr\Workflow\Runtime\ContinueAsNewException;
 use Dapr\Workflow\Runtime\NonDeterministicWorkflowException;
 use Dapr\Workflow\Runtime\OrchestrationExecutor;
 use Dapr\Workflow\Runtime\WorkflowContext;
@@ -231,14 +230,11 @@ class WorkflowReplayMismatchTest extends TestCase
         };
         $executor = new OrchestrationExecutor('continued-1');
 
-        try {
-            $executor->execute($orchestrator, ['generation' => 0], [
-                ['type' => 'taskScheduled', 'taskId' => 1, 'name' => 'FirstGenerationWork'],
-            ]);
-            $this->fail('Expected the first generation to continue as new.');
-        } catch (ContinueAsNewException) {
-            // The next generation's history starts empty and reuses sequence ID 1 for a timer.
-        }
+        $first = $executor->execute($orchestrator, ['generation' => 0], [
+            ['type' => 'taskScheduled', 'taskId' => 1, 'name' => 'FirstGenerationWork'],
+        ]);
+        // The next generation's history starts empty and reuses sequence ID 1 for a timer.
+        $this->assertSame([\Dapr\Workflow\Runtime\Action\ContinueAsNew::class], ReplayHarness::actionClasses($first->actions));
 
         $result = $executor->execute($orchestrator, ['generation' => 1]);
 

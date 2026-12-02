@@ -83,7 +83,7 @@ class LaravelFoundationTest extends TestCase
     {
         self::assertTrue(config('dapr.routes.enabled'));
         self::assertSame([], config('dapr.routes.middleware'));
-        self::assertSame('3500', config('dapr.http_port'));
+        self::assertNull(config('dapr.http_port'));
     }
 
     public function testTheCsrfMiddlewareIsActiveInThisApp(): void

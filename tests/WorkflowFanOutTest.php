@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Dapr\Mocks\ReplayHarness;
-use Dapr\Workflow\Runtime\ContinueAsNewException;
+use Dapr\Workflow\Runtime\Action\ContinueAsNew;
 use Dapr\Workflow\Runtime\ExternalEventTimeoutException;
 use Dapr\Workflow\Runtime\OrchestrationExecutor;
 use Dapr\Workflow\Runtime\OrchestrationResult;
@@ -1042,12 +1042,9 @@ class WorkflowFanOutTest extends TestCase
         $reached = $first->turn([ReplayHarness::completed(1)]);
         $this->assertSame([2], array_keys($reached->actions));
         $this->assertSame('Finish', $reached->actions[2]->name);
-        try {
-            $first->turn([ReplayHarness::completed(2)]);
-            $this->fail('Expected the first generation to continue as new.');
-        } catch (ContinueAsNewException $e) {
-            $this->assertSame(['generation' => 1], $e->newInput);
-        }
+        $continued = $first->turn([ReplayHarness::completed(2)]);
+        $this->assertSame([ContinueAsNew::class], ReplayHarness::actionClasses($continued->actions));
+        $this->assertSame(['generation' => 1], $continued->actions[0]->newInput);
         $first->assertReplayStable();
         $this->assertFullHistoryReplaysWithoutNewActions($orchestrator, $first, ['generation' => 0]);
     }
@@ -1204,7 +1201,8 @@ class WorkflowFanOutTest extends TestCase
                 [],
                 array_filter(
                     $result->actions,
-                    static fn(OrchestrationAction $action): bool => !$action instanceof CompleteOrchestration,
+                    static fn(OrchestrationAction $action): bool => !$action instanceof CompleteOrchestration
+                        && !$action instanceof ContinueAsNew,
                 ),
             );
         }

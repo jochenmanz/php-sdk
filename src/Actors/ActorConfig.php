@@ -51,6 +51,11 @@ class ActorConfig implements \JsonSerializable
         $validatedActors = [];
         // @mago-expect analysis:mixed-assignment — actor values arrive untyped and are validated before use
         foreach ($actors as $daprType => $class) {
+            if (!is_string($daprType) || $daprType === '') {
+                throw new InvalidArgumentException(
+                    "Actor types are the keys of the map (['Counter' => Counter::class]), got key '{$daprType}' (an unnamed or purely numeric key)",
+                );
+            }
             if (!is_string($class)) {
                 throw new InvalidArgumentException(
                     'Actor class must be a string, got ' . get_debug_type($class) . " for key '{$daprType}'",

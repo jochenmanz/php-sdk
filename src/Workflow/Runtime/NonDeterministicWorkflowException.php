@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+use Dapr\Exceptions\DaprThrowable;
+
 /**
  * Thrown when replay allocates a sequence ID to a different kind of task (or a different
  * activity or child-workflow name) than the history recorded for that ID. The orchestrator
@@ -13,7 +15,7 @@ namespace Dapr\Workflow\Runtime;
  * It is a LogicException, not a RuntimeException, so an orchestrator's
  * `catch (\RuntimeException)` around a failed task does not swallow it.
  */
-class NonDeterministicWorkflowException extends \LogicException
+class NonDeterministicWorkflowException extends \LogicException implements DaprThrowable
 {
     /**
      * @param string  $recordedKind  Kind in history: 'activity', 'childWorkflow' or 'timer'

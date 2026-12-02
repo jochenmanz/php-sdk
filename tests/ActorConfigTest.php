@@ -7,6 +7,14 @@ require_once __DIR__ . '/DaprTests.php';
 
 class ActorConfigTest extends DaprTests
 {
+    public function testAListOfClassesHasNoActorTypes(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Actor types are the keys of the map');
+
+        new ActorConfig([ActorClass::class]);
+    }
+
     public function testActorClassCanBeRegisteredUnderTwoAliases(): void
     {
         $config = new ActorConfig(['first' => ActorClass::class, 'second' => ActorClass::class]);

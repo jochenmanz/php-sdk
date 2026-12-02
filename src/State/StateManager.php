@@ -125,7 +125,9 @@ class StateManager
         $store = self::getDescription($reflection);
         $unconditional = $consistency?->isFirstWrite() === false;
         $consistency ??= $store->defaultConsistency();
+        // ETags belong to the keys they were loaded under: a save under another prefix has none to send
         $loaded = $this->objMap[$item] ?? null;
+        $loaded = $loaded?->prefix === $prefix ? $loaded : null;
         if ($loaded?->spent === true && $consistency?->isFirstWrite() === true) {
             throw new StaleObjectEtags($item::class);
         }
@@ -192,7 +194,7 @@ class StateManager
             $into->$property = $values[$property];
         }
 
-        $this->objMap[$into] = new ObjectEtags($etags);
+        $this->objMap[$into] = new ObjectEtags($etags, prefix: $prefix);
     }
 
     /**

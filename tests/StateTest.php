@@ -387,6 +387,30 @@ class StateTest extends DaprTests
         self::assertSame(['value' => 'tag'], $manager->getEtagsForObject($object));
     }
 
+    public function testAnEtagIsOnlySentForTheKeyItWasLoadedFrom(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: '[{"key":"source_value","data":"loaded","etag":"source-etag"}]'),
+            new Response(204),
+            new Response(204),
+        ]);
+        $manager = new StateManager($this->getNewStateHandler($stack->client));
+        $object = new #[StateStore('store')] class {
+            public string $value = '';
+        };
+        $manager->loadObject($object, prefix: 'source_');
+
+        $manager->saveObject($object, prefix: 'destination_');
+        $manager->saveObject($object, prefix: 'source_');
+
+        $sent = static fn(int $call): array => json_decode(
+            (string) $stack->history[$call]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR,
+        )[0];
+        self::assertSame('destination_value', $sent(1)['key']);
+        self::assertArrayNotHasKey('etag', $sent(1));
+        self::assertSame('source-etag', $sent(2)['etag']);
+    }
+
     public function testFailedBulkLoadPreservesPropertiesAndEtags(): void
     {
         $stack = $this->getHttpClientStack([

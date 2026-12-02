@@ -14,14 +14,16 @@ final readonly class ObjectEtags
 {
     /**
      * @param array<string, int|string|null> $etags By property name
+     * @param string $prefix the key prefix they were loaded under: an ETag belongs to that key and no other
      */
     public function __construct(
         public array $etags,
         public bool $spent = false,
+        public string $prefix = '',
     ) {}
 
     public function spend(): self
     {
-        return new self($this->etags, spent: true);
+        return new self($this->etags, spent: true, prefix: $this->prefix);
     }
 }

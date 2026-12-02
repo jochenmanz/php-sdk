@@ -269,7 +269,7 @@ class ConfigurationHandler
         }
 
         try {
-            // false when the sidecar answered without an error but not with a success, such as a 3xx
+            // false when the sidecar answered without an error but did not confirm, such as `{"ok":false}`
             $confirmed = $this->unsubscribe($storeName, $id);
         } catch (\Throwable $failure) {
             throw new ConfigurationStreamUnsupported($storeName, $id, false, $body, $failure, $status);

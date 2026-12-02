@@ -29,11 +29,14 @@ interface SidecarTransport
      *     headers?: array<array-key, mixed>,
      *     stream?: bool,
      *     unbounded?: bool,
+     *     forwarded?: bool,
      * } $options `body`, `query` (a query string or name => value pairs), `headers`, and `stream`, which asks for a
      *            response body that is read as it arrives, and `unbounded`, which lifts the
-     *            call's time limit for a subscription that stays open (a streamed call otherwise keeps its limit)
+     *            call's time limit for a subscription that stays open (a streamed call otherwise keeps its limit), and
+     *            `forwarded`, for a call whose status is the called app's own answer (service invocation), so a 3xx
+     *            is returned instead of rejected
      *
-     * @return PromiseInterface<ResponseInterface> fulfilled with a 2xx or 3xx response; rejected with a
+     * @return PromiseInterface<ResponseInterface> fulfilled with a 2xx response (a 3xx only for a `forwarded` call); rejected with a
      *                                             {@see DaprThrowable}: {@see \Dapr\Exceptions\DaprException} for an
      *                                             error status, {@see \Dapr\Exceptions\SidecarUnavailable} when no
      *                                             response arrived

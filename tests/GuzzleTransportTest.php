@@ -136,6 +136,24 @@ class GuzzleTransportTest extends TestCase
         self::assertArrayNotHasKey('timeout', $this->history[0]['options']);
     }
 
+    public function testAnUnfollowedRedirectIsRejectedUnlessTheStatusIsTheCalledAppsOwn(): void
+    {
+        try {
+            $this->transport(new Response(302, ['Location' => '/elsewhere']))
+                ->request('POST', '/v1.0/publish/pubsub/orders')
+                ->wait();
+            self::fail('A redirect does not confirm a publish.');
+        } catch (DaprException $failure) {
+            self::assertSame(302, $failure->getStatusCode());
+        }
+
+        $forwarded = $this->transport(new Response(304))
+            ->request('GET', '/v1.0/invoke/app/method/etag', ['forwarded' => true])
+            ->wait();
+
+        self::assertSame(304, $forwarded->getStatusCode());
+    }
+
     public function testErrorStatusesAreRejectedEvenWhenTheClientDoesNotThrowOnThem(): void
     {
         $client = new Client([

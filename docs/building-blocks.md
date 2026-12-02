@@ -93,7 +93,7 @@ stream, which Dapr 1.19 does not send over HTTP: it answers with a finite JSON r
 registration and throw `Dapr\Exceptions\ConfigurationStreamUnsupported`, which names the migration. `cleanedUp` is
 true only when the sidecar confirmed the unsubscribe. When it did not, `cleanedUp` is false and `subscriptionId` holds
 the ID to unsubscribe later. The previous exception is the failure when the unsubscribe threw, and absent when it got
-an answer that is not a success, such as a 3xx. `getStatusCode()` and `getResponseBody()` are those of the
+an answer that does not confirm, such as `{"ok":false}`. `getStatusCode()` and `getResponseBody()` are those of the
 registration response in every case. A transport that really streams events keeps working until the next major version removes the stream.
 
 ## Accessing Secrets

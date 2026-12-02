@@ -53,7 +53,7 @@ class ActorConfig implements \JsonSerializable
         foreach ($actors as $daprType => $class) {
             if (!is_string($daprType) || $daprType === '') {
                 throw new InvalidArgumentException(
-                    "Actor types are the keys of the map (['Counter' => Counter::class]), got key {$daprType}",
+                    "Actor types are the keys of the map (['Counter' => Counter::class]), got key '{$daprType}' (an unnamed or purely numeric key)",
                 );
             }
             if (!is_string($class)) {

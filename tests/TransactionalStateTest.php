@@ -305,7 +305,7 @@ class TransactionalStateTest extends DaprTests
 
     public function testFailedCommitReopensTheTransactionForARetry(): void
     {
-        $this->setupInitialLoad([
+        $stack = $this->setupInitialLoad([
             new Response(200, body: json_encode([['key' => 'with_initial'], ['key' => 'without_initial']])),
             new Response(500),
             new Response(201),
@@ -322,6 +322,11 @@ class TransactionalStateTest extends DaprTests
         $state->without_initial = 'second';
         $state->commit();
 
+        self::assertCount(3, $stack->history);
+        self::assertSame(
+            'second',
+            json_decode((string) $stack->history[2]['request']->getBody(), true)['operations'][0]['request']['value'],
+        );
         $this->expectException(StateAlreadyCommitted::class);
         $state->without_initial = 'after';
     }

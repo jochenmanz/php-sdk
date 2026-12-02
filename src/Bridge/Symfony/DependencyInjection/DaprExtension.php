@@ -14,7 +14,6 @@ use Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory;
-use Dapr\Client\DaprHttpClient;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
@@ -39,7 +38,7 @@ use Symfony\Component\DependencyInjection\Reference;
  *     bulk: array{enabled: bool, max_messages_count: int|null, max_await_duration_ms: int|null},
  * }
  * @phpstan-type DaprConfig array{
- *     http_port: string,
+ *     http_port: string|int|null,
  *     grpc_port: string,
  *     log_level: string,
  *     client: array{timeout: float, connect_timeout: float, retries: int, log_calls: bool},
@@ -73,22 +72,7 @@ class DaprExtension extends Extension
         $loader = new PhpFileLoader($container, new FileLocator(__DIR__ . '/../Resources/config'));
         $loader->load('services.php');
 
-        $container
-            ->getDefinition(Client::class)
-            ->setFactory([DaprHttpClient::class, 'sidecar'])
-            ->setArgument('$httpPort', $config['http_port'])
-            ->setArgument('$timeout', $config['client']['timeout'] > 0 ? $config['client']['timeout'] : null)
-            ->setArgument('$connectTimeout', $config['client']['connect_timeout'])
-            ->setArgument('$retries', $config['client']['retries'])
-            ->setArgument(
-                '$logger',
-                $config['client']['log_calls']
-                    ? new Reference(
-                        'logger',
-                        \Symfony\Component\DependencyInjection\ContainerInterface::NULL_ON_INVALID_REFERENCE,
-                    )
-                    : null,
-            );
+        ClientDefinition::configure($container->getDefinition(Client::class), $config['http_port'], $config['client']);
 
         $container->setParameter('dapr.http_port', $config['http_port']);
         $container->setParameter('dapr.grpc_port', $config['grpc_port']);

@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 return [
-    'http_port' => env('DAPR_HTTP_PORT', '3500'),
+    // Port of a sidecar on localhost. Leave null to find it as every Dapr SDK does: `DAPR_HTTP_ENDPOINT`, then
+    // `DAPR_HTTP_PORT`, then 3500.
+    'http_port' => null,
     'grpc_port' => env('DAPR_GRPC_PORT', '50001'),
     'log_level' => env('DAPR_LOG_LEVEL', 'warning'),
     // How the client reaches the sidecar. `timeout` is in seconds for a whole call (null for no limit); `retries`

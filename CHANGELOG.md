@@ -73,6 +73,8 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
 
 ### Changed
 
+- The Symfony and Laravel bridges find the sidecar like `DaprClient::create()`: `DAPR_HTTP_ENDPOINT`, then
+  `DAPR_HTTP_PORT`, then 3500. `http_port` defaults to `null`; set it to pin a sidecar on localhost.
 - Requires PHP 8.5 and targets Dapr 1.19. Guzzle 8.
 - The client groups its calls by building block (`$client->state`, `$client->pubsub`, …).
 - SDK methods and named arguments use camelCase.

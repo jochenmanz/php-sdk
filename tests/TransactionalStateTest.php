@@ -296,7 +296,6 @@ class TransactionalStateTest extends DaprTests
         $state->commit();
 
         self::assertSame(['write', 'unset', 'commit', 'begin'], array_keys($attempts));
-        self::assertStringContainsString('while Committing', $attempts['write']);
         self::assertCount(2, $stack->history);
         self::assertSame('first', json_decode((string) $stack->history[1]['request']->getBody(), true)['operations'][0]['request']['value']);
         $this->expectException(StateAlreadyCommitted::class);

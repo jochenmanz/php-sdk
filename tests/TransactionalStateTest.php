@@ -268,6 +268,64 @@ class TransactionalStateTest extends DaprTests
         $state->commit();
     }
 
+    public function testStateIsFrozenWhileTheCommitIsInFlight(): void
+    {
+        $state = null;
+        $attempts = [];
+        $inFlight = function () use (&$state, &$attempts): Response {
+            foreach (['write' => fn() => $state->without_initial = 'late', 'unset' => function () use ($state): void {
+                unset($state->with_initial);
+            }, 'commit' => fn() => $state->commit(), 'begin' => fn() => $state->begin()] as $name => $attempt) {
+                try {
+                    $attempt();
+                } catch (\Dapr\Exceptions\IllegalStateTransition $refused) {
+                    $attempts[$name] = $refused->getMessage();
+                }
+            }
+
+            return new Response(201);
+        };
+        $stack = $this->setupInitialLoad([
+            new Response(200, body: json_encode([['key' => 'with_initial'], ['key' => 'without_initial']])),
+            $inFlight,
+        ]);
+        $state = $this->resolve(TestState::class);
+        $state->begin();
+        $state->without_initial = 'first';
+
+        $state->commit();
+
+        self::assertSame(['write', 'unset', 'commit', 'begin'], array_keys($attempts));
+        self::assertStringContainsString('while Committing', $attempts['write']);
+        self::assertCount(2, $stack->history);
+        self::assertSame('first', json_decode((string) $stack->history[1]['request']->getBody(), true)['operations'][0]['request']['value']);
+        $this->expectException(StateAlreadyCommitted::class);
+        $state->without_initial = 'after';
+    }
+
+    public function testFailedCommitReopensTheTransactionForARetry(): void
+    {
+        $this->setupInitialLoad([
+            new Response(200, body: json_encode([['key' => 'with_initial'], ['key' => 'without_initial']])),
+            new Response(500),
+            new Response(201),
+        ]);
+        $state = $this->resolve(TestState::class);
+        $state->begin();
+        $state->without_initial = 'first';
+
+        try {
+            $state->commit();
+            self::fail('The sidecar refused the transaction');
+        } catch (DaprException) {
+        }
+        $state->without_initial = 'second';
+        $state->commit();
+
+        $this->expectException(StateAlreadyCommitted::class);
+        $state->without_initial = 'after';
+    }
+
     public function testBeginTwiceDiscardsPendingOperationsAndDeletesNothing(): void
     {
         $stack = $this->setupInitialLoad([

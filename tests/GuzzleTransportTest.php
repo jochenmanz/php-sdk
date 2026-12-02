@@ -165,8 +165,15 @@ class GuzzleTransportTest extends TestCase
 
     public function testAnUnfollowedRedirectIsRejectedUnlessTheStatusIsTheCalledAppsOwn(): void
     {
+        // The client DaprHttpClient builds never follows redirects. A default Guzzle client would follow this one and
+        // fail for another reason, so the test would pass without the transport's own check.
+        $unfollowing = static fn(Response $response): GuzzleTransport => new GuzzleTransport(new Client([
+            'handler' => HandlerStack::create(new MockHandler([$response])),
+            'allow_redirects' => false,
+        ]));
+
         try {
-            $this->transport(new Response(302, ['Location' => '/elsewhere']))
+            $unfollowing(new Response(302, ['Location' => '/elsewhere']))
                 ->request('POST', '/v1.0/publish/pubsub/orders')
                 ->wait();
             self::fail('A redirect does not confirm a publish.');
@@ -174,7 +181,7 @@ class GuzzleTransportTest extends TestCase
             self::assertSame(302, $failure->getStatusCode());
         }
 
-        $forwarded = $this->transport(new Response(304))
+        $forwarded = $unfollowing(new Response(304))
             ->request('GET', '/v1.0/invoke/app/method/etag', ['forwarded' => true])
             ->wait();
 

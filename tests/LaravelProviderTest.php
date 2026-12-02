@@ -64,6 +64,21 @@ class LaravelProviderTest extends TestCase
         self::assertInstanceOf(\GuzzleHttp\HandlerStack::class, $http->getConfig('handler'));
     }
 
+    public function testTheSidecarIsFoundByEndpointUnlessAPortIsConfigured(): void
+    {
+        $previous = getenv('DAPR_HTTP_ENDPOINT');
+        putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
+        try {
+            $found = $this->app([])->make(\GuzzleHttp\Client::class);
+            $explicit = $this->app(['http_port' => '3501'])->make(\GuzzleHttp\Client::class);
+
+            self::assertSame('https://dapr.example.com', (string) $found->getConfig('base_uri'));
+            self::assertSame('http://localhost:3501', (string) $explicit->getConfig('base_uri'));
+        } finally {
+            $previous === false ? putenv('DAPR_HTTP_ENDPOINT') : putenv('DAPR_HTTP_ENDPOINT=' . $previous);
+        }
+    }
+
     public function testActorsAsAListOfClassAndTypeGiveActorConfigByType(): void
     {
         $config = $this->actorConfig([

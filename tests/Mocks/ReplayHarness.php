@@ -310,7 +310,8 @@ final class ReplayHarness
     {
         return array_filter(
             $actions,
-            static fn(OrchestrationAction $action): bool => $action instanceof CompleteOrchestration,
+            static fn(OrchestrationAction $action): bool => $action instanceof CompleteOrchestration
+                || $action instanceof \Dapr\Workflow\Runtime\Action\ContinueAsNew,
         );
     }
 }

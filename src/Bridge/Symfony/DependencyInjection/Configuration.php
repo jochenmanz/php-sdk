@@ -27,8 +27,10 @@ class Configuration implements ConfigurationInterface
         $children = $root->children();
 
         $httpPort = $children->scalarNode('http_port');
-        $httpPort->defaultValue('%env(default::DAPR_HTTP_PORT)%');
-        $httpPort->info('Dapr sidecar HTTP port');
+        $httpPort->defaultNull();
+        $httpPort->info(
+            'Dapr sidecar HTTP port on localhost; leave unset to use DAPR_HTTP_ENDPOINT, then DAPR_HTTP_PORT',
+        );
 
         $client = $children->arrayNode('client');
         $client->addDefaultsIfNotSet();

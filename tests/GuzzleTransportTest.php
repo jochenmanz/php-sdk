@@ -129,11 +129,56 @@ class GuzzleTransportTest extends TestCase
         }
     }
 
+    public function testEverySdkExceptionClassIsADaprThrowable(): void
+    {
+        // Internal plumbing that never reaches a caller as itself
+        $internal = [\Dapr\AppCallback\CallbackFailed::class];
+        $source = realpath(__DIR__ . '/../src');
+        self::assertIsString($source);
+        $missing = [];
+        $checked = 0;
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source)) as $file) {
+            if (!$file instanceof \SplFileInfo || $file->getExtension() !== 'php' || str_contains($file->getPathname(), '/Proto/')) {
+                continue;
+            }
+            $relative = substr($file->getPathname(), strlen($source) + 1, -strlen('.php'));
+            $class = 'Dapr\\' . str_replace('/', '\\', $relative);
+            if (!class_exists($class) || !is_subclass_of($class, \Throwable::class)) {
+                continue;
+            }
+            $checked++;
+            if (!is_subclass_of($class, DaprThrowable::class) && !in_array($class, $internal, true)) {
+                $missing[] = $class;
+            }
+        }
+
+        self::assertGreaterThan(10, $checked);
+        self::assertSame([], $missing, 'Every SDK exception implements DaprThrowable');
+    }
+
     public function testAStreamedCallKeepsItsTimeLimit(): void
     {
         $this->transport(new Response(200))->request('PUT', '/v1.0-alpha1/crypto/v/encrypt', ['stream' => true])->wait();
 
         self::assertArrayNotHasKey('timeout', $this->history[0]['options']);
+    }
+
+    public function testAnUnfollowedRedirectIsRejectedUnlessTheStatusIsTheCalledAppsOwn(): void
+    {
+        try {
+            $this->transport(new Response(302, ['Location' => '/elsewhere']))
+                ->request('POST', '/v1.0/publish/pubsub/orders')
+                ->wait();
+            self::fail('A redirect does not confirm a publish.');
+        } catch (DaprException $failure) {
+            self::assertSame(302, $failure->getStatusCode());
+        }
+
+        $forwarded = $this->transport(new Response(304))
+            ->request('GET', '/v1.0/invoke/app/method/etag', ['forwarded' => true])
+            ->wait();
+
+        self::assertSame(304, $forwarded->getStatusCode());
     }
 
     public function testErrorStatusesAreRejectedEvenWhenTheClientDoesNotThrowOnThem(): void

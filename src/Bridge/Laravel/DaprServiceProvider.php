@@ -194,16 +194,21 @@ class DaprServiceProvider extends ServiceProvider
             // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
             $retries = $config->get('dapr.client.retries', 0);
 
-            // @mago-expect analysis:mixed-argument — Laravel config values are untyped; DaprHttpClient::sidecar() takes a string or int port.
-            return DaprHttpClient::sidecar(
-                $config->get('dapr.http_port', '3500'),
-                timeout: is_numeric($timeout) ? (float) $timeout : null,
-                connectTimeout: is_numeric($connect) ? (float) $connect : DaprHttpClient::DEFAULT_CONNECT_TIMEOUT,
-                logger: $config->get('dapr.client.log_calls', false) === true
+            // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
+            $port = $config->get('dapr.http_port');
+            $options = [
+                'timeout' => is_numeric($timeout) ? (float) $timeout : null,
+                'connectTimeout' => is_numeric($connect) ? (float) $connect : DaprHttpClient::DEFAULT_CONNECT_TIMEOUT,
+                'logger' => $config->get('dapr.client.log_calls', false) === true
                     ? $app->make(LoggerInterface::class)
                     : null,
-                retries: is_int($retries) ? $retries : 0,
-            );
+                'retries' => is_int($retries) ? $retries : 0,
+            ];
+
+            // An explicit port is the app's own choice; otherwise the sidecar is found as every Dapr SDK does.
+            return is_string($port) && $port !== '' || is_int($port)
+                ? DaprHttpClient::sidecar($port, ...$options)
+                : DaprHttpClient::fromEnvironment(...$options);
         });
         $this->app->alias(Client::class, \GuzzleHttp\ClientInterface::class);
         $this->app->singleton(

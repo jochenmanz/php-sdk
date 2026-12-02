@@ -62,11 +62,11 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
   service invocation.
 - `ActorProxy::get()` defaults the actor type to the interface name (`ICounter` calls `Counter`).
 - `WorkflowContext::createTimer()` takes seconds (with fractions), a `DateInterval` or a time to fire at.
+- The Symfony bundle validates actor dependencies when the container is built, and its Lock store honours Dapr's fixed
+  lock lease and reports an uncertain release.
 - Typed jobs (`Job`, `JobFailurePolicy`) and configuration items; stopping a configuration subscription unsubscribes on
   the sidecar.
-- The client and the workflow runtime find the sidecar through `DAPR_HTTP_ENDPOINT`/`DAPR_HTTP_PORT` and
-  `DAPR_GRPC_ENDPOINT`/`DAPR_GRPC_PORT`. `DaprClient::create()` takes a `timeout`, and its logger records every
-  sidecar call at debug level.
+- `DaprClient::create()` takes a `timeout`, and its logger records every sidecar call at debug level.
 - One error contract: every SDK exception implements `DaprThrowable`; `DaprException` carries the sidecar's HTTP
   status and `errorCode`; `SidecarUnavailable` reports a sidecar that could not be reached.
 - `WorkflowContext::getRandomId()` returns a distinct replay-stable ID on every call (version 2 by default).
@@ -93,7 +93,11 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
 - `invoke->call()` decodes JSON responses only and throws `JsonException` on a malformed one.
 - Consistency is the `Dapr\Consistency\Consistency` enum.
 - Actor types are configured when an actor is registered and called, not with an attribute.
+- A hosted actor answers method and timer callbacks only for methods declared on an interface marked
+  `#[\Dapr\Actors\Attributes\ActorInterface]`; any other name answers `404 ERR_ACTOR_NOT_FOUND`.
 - Values are JSON-encoded and hydrated from declared types, without a configurable serializer.
+- State saves and transaction upserts with an ETag use first-write concurrency; `configuration->unsubscribe()` returns
+  true only for a confirmed `{"ok":true}`; actor client calls reject empty, `.` and `..` path segments.
 - State, actor state and transactional state reject writes that would be lost, and failed state writes throw.
 - The package depends only on Guzzle and PSR interfaces; containers, frameworks and gRPC are optional.
 

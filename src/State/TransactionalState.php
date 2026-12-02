@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace Dapr\State;
 
-use Dapr\Client\DeleteTransactionRequest;
-use Dapr\Client\UpsertTransactionRequest;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\StateAlreadyCommitted;
 use Dapr\Exceptions\TransactionNotBegun;
 use Dapr\State\Internal\DeclaredProperties;
 use Dapr\State\Internal\StateHelpers;
+use Dapr\State\Internal\TransactionOperations;
 use Dapr\State\Internal\TransactionPhase;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
@@ -49,7 +48,11 @@ abstract class TransactionalState
         match ($this->phase) {
             TransactionPhase::New => $this->assertNothingWrittenYet(),
             TransactionPhase::Open, TransactionPhase::Committed => null,
-            TransactionPhase::Loading => throw IllegalStateTransition::of($this, $this->phase, 'begin'),
+            TransactionPhase::Loading, TransactionPhase::Committing => throw IllegalStateTransition::of(
+                $this,
+                $this->phase,
+                'begin',
+            ),
         };
 
         $previousPhase = $this->phase;
@@ -123,6 +126,7 @@ abstract class TransactionalState
             TransactionPhase::Open, TransactionPhase::Loading => null,
             TransactionPhase::New => throw new TransactionNotBegun(static::class . " cannot {$trigger} before begin()"),
             TransactionPhase::Committed => $this->rejectCommitted(),
+            TransactionPhase::Committing => throw IllegalStateTransition::of($this, $this->phase, $trigger),
         };
     }
 
@@ -157,41 +161,23 @@ abstract class TransactionalState
         }
         $this->assertWritable('commit');
         $store = self::getDescription($this->reflectionClass);
-        $consistency = $store->defaultConsistency();
-        /** @var list<array{operation: 'upsert', request: array{key: string, value: mixed}}|array{operation: 'delete', request: array{key: string}}> $transaction */
-        $transaction = $this->transaction->getTransaction();
-        $operations = [];
-        foreach ($transaction as $operation) {
-            if ($operation['operation'] === 'upsert') {
-                /** @var array{key: string, value: mixed} $request */
-                $request = $operation['request'];
-                $operations[] = new UpsertTransactionRequest(
-                    $this->prefix . $request['key'],
-                    $request['value'],
-                    $this->getEtagForKey($request['key']),
-                    consistency: $consistency,
-                );
-                continue;
-            }
-
-            $operations[] = new DeleteTransactionRequest(
-                $this->prefix . $operation['request']['key'],
-                $this->getEtagForKey($operation['request']['key']),
-                consistency: $consistency,
-            );
-        }
+        $operations = TransactionOperations::from(
+            $this->transaction,
+            $this->prefix,
+            $this->stateManager->getEtagsForObject($this),
+            $store->defaultConsistency(),
+        );
         if ($operations !== []) {
-            $this->stateManager->executeTransaction($store->name, $operations, $metadata ?? []);
+            // The snapshot is on its way: a write now would succeed here and be missing from it, so it is refused
+            // until the outcome is known. A failed commit leaves the transaction open for another attempt.
+            $this->phase = TransactionPhase::Committing;
+            try {
+                $this->stateManager->executeTransaction($store->name, $operations, $metadata ?? []);
+            } catch (\Throwable $failure) {
+                $this->phase = TransactionPhase::Open;
+                throw $failure;
+            }
         }
         $this->phase = TransactionPhase::Committed;
-    }
-
-    /** ETags are indexed by bare property name, while the store holds the prefixed key. */
-    private function getEtagForKey(string $key): string
-    {
-        /** @var array<string, string> $etags */
-        $etags = $this->stateManager->getEtagsForObject($this);
-
-        return $etags[$key] ?? '';
     }
 }

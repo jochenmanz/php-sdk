@@ -87,8 +87,9 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
 - **State:** Every constructor parameter typed with an `ActorState` subclass receives that actor's state (one distinct
   `ActorState` subclass per parameter). Declare property defaults on the class rather than assigning them in the
   constructor. Changes made during a turn commit in one transaction when the outermost turn returns and roll back when
-  it throws. Unset keys read as their declared default (or `null` without one) for the rest of the turn, and the delete
-  commits with the other changes unless reassigned.
+  it throws. Unset keys read as their declared default (or `null` without one) for the rest of the turn (so `isset()`
+  still returns `true` when the declared default is non-null, such as `0`), and the delete commits with the other
+  changes unless reassigned.
 - **Timers and reminders:** `AbstractActor` (or implementing `Actor` with `ActorTrait`) provides `createTimer()`,
   `deleteTimer()`, `createReminder()`, `getReminder()`, and `deleteReminder()`, plus `onActivation()`,
   `onDeactivation()`, and `remind()` hooks. Timers are ephemeral and invoke a method on a marked interface; reminders

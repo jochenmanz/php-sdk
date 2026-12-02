@@ -73,6 +73,9 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
 
 ### Changed
 
+- The workflow exceptions (`TaskFailedException`, `ExternalEventTimeoutException`, `NonDeterministicWorkflowException`,
+  `NonRetriableException`, `ContinueAsNewException`) implement `DaprThrowable`. `ActorConfig` rejects a list of classes
+  without actor types instead of registering the type `0`.
 - A 3xx answer from the sidecar is a `DaprException` instead of a success, so a redirected publish or write no longer
   reads as confirmed. `invokeMethod()` still returns the called app's own 3xx.
 - The Symfony and Laravel bridges find the sidecar like `DaprClient::create()`: `DAPR_HTTP_ENDPOINT`, then

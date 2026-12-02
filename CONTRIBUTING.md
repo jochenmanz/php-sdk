@@ -2,10 +2,15 @@
 
 The architecture and coding conventions are described in [AGENTS.md](AGENTS.md).
 
-## Tests
+## Tests and static analysis
 
-Simply run `composer test` to run the unit tests. You can lint using `composer lint`.
-`composer test:coverage` writes `coverage.xml` and needs Xdebug or PCOV.
+```bash
+composer test          # PHPUnit unit tests
+composer lint          # Mago linter
+composer analyze       # Mago static analysis
+composer format        # Mago formatter
+composer test:coverage # Writes coverage.xml (requires Xdebug or PCOV)
+```
 
 ## Integration tests
 
@@ -15,7 +20,7 @@ PHP 8.5 (including `grpc`, `mbstring`, `curl`, `zip` and `pcntl`) and Composer i
 
 ```bash
 composer install
-bash .github/scripts/integration.sh
+composer integration-tests   # runs bash .github/scripts/integration.sh
 ```
 
 The script uses local ports 6379, 7700, 9502, 3500, 3501, 50001, 50002, 50003, 50006 and 50007, and cleans up its containers

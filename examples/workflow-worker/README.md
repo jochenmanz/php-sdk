@@ -54,4 +54,21 @@ php worker.php
 
 The worker and gRPC client use `DAPR_GRPC_ENDPOINT` when set, or `localhost:$DAPR_GRPC_PORT` with port `50001` by default. Both send `DAPR_API_TOKEN` when configured.
 
-See the [standalone HTTP example](README.simple.md) for a simulation that runs without a Dapr sidecar. See the [SDK workflow guide](../../docs/workflows.md) for durable workflow behavior.
+## Standalone HTTP simulation (without Dapr)
+
+To test the order-processing logic synchronously without a Dapr sidecar or durable history, use the standalone HTTP simulation (`worker-simple.php` / `start-workflow-simple.php`):
+
+```bash
+# With Docker Compose (from this directory):
+docker compose -f docker-compose.simple.yml up --build -d
+docker compose -f docker-compose.simple.yml run --rm workflow-client
+docker compose -f docker-compose.simple.yml down
+
+# Or locally (from the repository root, in two terminals):
+php examples/workflow-worker/worker-simple.php
+php examples/workflow-worker/start-workflow-simple.php
+```
+
+The server listens on `WORKER_BIND_ADDRESS` (default `127.0.0.1`) and `WORKER_PORT` (default `8080`, health check at `/health`). The client uses `WORKER_HOST` (default `127.0.0.1`) and the same port.
+
+See the [SDK workflow guide](../../docs/workflows.md) for durable workflow behavior.

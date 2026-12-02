@@ -1,109 +1,114 @@
 # Actors
 
-An actor has an interface that callers use (put it in a package both sides share), a class that extends
-`AbstractActor` and implements it, and a type name you register it under.
+An actor has an interface that callers use (shared between caller and host), a class extending `AbstractActor` that
+implements it, and a type name registered with the host.
 
 ## The remote interface
 
-Add `#[\Dapr\Actors\Attributes\ActorInterface]` to each interface that describes your hosted actor’s remote API.
-Declare every method that callers or timers invoke on such an interface, and have the registered actor class
-implement it. Include timer callback methods. The runtime resolves method and timer names case-insensitively and
-returns `404 ERR_ACTOR_NOT_FOUND` for names outside the interface. An actor with no marked interface can still receive
-dedicated lifecycle and reminder callbacks.
+Mark each interface describing a hosted actor's remote API with `#[\Dapr\Actors\Attributes\ActorInterface]`. Declare
+every method that remote callers or timers invoke on a marked interface and implement it on the registered actor class.
+The runtime resolves method and timer names case-insensitively and returns `404 ERR_ACTOR_NOT_FOUND` for anything
+outside a marked interface. Dedicated lifecycle (`onActivation`, `onDeactivation`) and reminder (`remind`) callbacks work
+even without a marked interface.
 
-A marked interface exposes the instance methods it declares and inherits, with SDK and magic methods reserved.
-Review inherited methods when marking an interface. The rule applies to builder registrations, direct
-`ActorConfig` registrations, and Laravel and Symfony actor configuration. Factories must return instances of the
-registered class. Subclass overrides run for methods exposed by the registered class.
-
-If a custom `ActorConfig` remaps a type to a different class while an activation is live, regular callbacks return
-`404 ERR_ACTOR_NOT_FOUND` for that activation. Keep the type registered and deactivate the old instance. The next
-call activates the newly registered class. Include both classes in the original `ActorConfig` map when they require
-SDK-managed constructor state. Withdrawing a type still causes callbacks to return 404.
-
-Proxy generation and framework cache warmers accept any client interface. A client using an unmarked interface
-or calling by name still needs the hosting actor to expose the method.
-
-Actor client operations reject empty path segments and the exact segments `.` and `..` with
-`InvalidArgumentException`. Identifiers such as `...` are accepted.
+A marked interface exposes the instance methods it declares and inherits (SDK and magic methods remain reserved), across
+`DaprAppBuilder`, `ActorConfig`, Symfony and Laravel registrations. Proxy generation accepts any client interface, but
+the hosting actor must still expose the called method on a marked interface. Actor client calls reject empty path
+segments and the exact segments `.` and `..` with `InvalidArgumentException`.
 
 ```php
-<?php
-/**
- * Actor that keeps a count
- */
 #[\Dapr\Actors\Attributes\ActorInterface]
-interface ICounter {
-    /**
-     * Increment a counter
-     */
+interface ICounter
+{
     public function increment(int $amount): void;
+
+    public function get(): int;
+
+    public function flush(): void; // timer callbacks must also be on a marked interface
 }
 ```
 
 Implement it, declare its state, and register the type:
 
 ```php
-<?php
+use Dapr\Actors\AbstractActor;
+use Dapr\Actors\ActorState;
+use Dapr\Actors\Reminder;
+use Dapr\Actors\Timer;
 
-class CountState extends \Dapr\Actors\ActorState {
+class CountState extends ActorState
+{
     public int $count = 0;
 }
 
-class Counter extends \Dapr\Actors\AbstractActor implements ICounter {
-    /**
-     * Initialize the class
-     */
-    public function __construct(string $id, private CountState $state) {
+class Counter extends AbstractActor implements ICounter
+{
+    public function __construct(string $id, private CountState $state)
+    {
         parent::__construct($id);
     }
 
-    /**
-     * Increment the count by 1
-     */
-    public function increment(int $amount): void {
+    public function increment(int $amount): void
+    {
         $this->state->count += $amount;
+    }
+
+    public function get(): int
+    {
+        return $this->state->count;
+    }
+
+    public function flush(): void
+    {
+        $this->state->count = 0;
+    }
+
+    public function onActivation(): void
+    {
+        // Called when the runtime activates this actor locally; keep hooks idempotent.
+        $this->createTimer(new Timer('auto-flush', new DateInterval('PT5M'), new DateInterval('PT5M'), 'flush'));
+    }
+
+    public function remind(string $name, Reminder $data): void
+    {
+        // Called when a persisted reminder fires.
     }
 }
 
-// register the actor with the handler that serves the sidecar's actor callbacks
-$handler = (new \Dapr\AppCallback\DaprAppBuilder())
+$handler = new \Dapr\AppCallback\DaprAppBuilder()
     ->actors(['Counter' => Counter::class])
     ->build();
 ```
 
 See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounting `$handler`.
 
-Every constructor parameter typed with an `ActorState` subclass receives that actor's state; use one class per
-parameter. Changes made during a method call are saved in one transaction when the call returns, and discarded when it
-throws. A key the store does not hold reads as the property's declared default, or `null` without one. After
-`unset($this->state->count)`, the key reads the same way for the rest of the call. `isset()` still returns
-`true` when the declared default is non-null, such as the example's `0`. The delete is saved with the other
-changes. Assigning the key again replaces the delete. `AbstractActor` provides the ID, timers and reminders
-(`createTimer()`, `createReminder()`, ...) and empty
-`onActivation()`, `onDeactivation()` and `remind()` hooks; a class can instead implement the `Actor` interface with
-`ActorTrait`. The runtime sets up these timer and reminder helpers before `onActivation()` runs. They address the
-actor by the type and ID the sidecar called, so a class registered under several types sets its timers and reminders
-on the right one. When your object factory already called `init()` with its own `ActorHandler`, the runtime keeps
-that handler and only sets the type and ID, also when it was built without an `ActorHandler` of its own. Each live
-activation owns one fresh `Actor` instance, so its helpers stay bound to that activation's type and ID for its entire
-lifetime. An actor that declares its own `init()`, even one that keeps the trait's method under another name, sets up
-its helpers itself or through its factory: the runtime calls neither method.
+## State, timers, reminders and lifecycle
+
+- **State:** Every constructor parameter typed with an `ActorState` subclass receives that actor's state (one distinct
+  `ActorState` subclass per parameter). Declare property defaults on the class rather than assigning them in the
+  constructor. Changes made during a turn commit in one transaction when the outermost turn returns and roll back when
+  it throws. Unset keys read as their declared default (or `null` without one) for the rest of the turn, and the delete
+  commits with the other changes unless reassigned.
+- **Timers and reminders:** `AbstractActor` (or implementing `Actor` with `ActorTrait`) provides `createTimer()`,
+  `deleteTimer()`, `createReminder()`, `getReminder()`, and `deleteReminder()`, plus `onActivation()`,
+  `onDeactivation()`, and `remind()` hooks. Timers are ephemeral and invoke a method on a marked interface; reminders
+  are persisted by Dapr and invoke `remind()`. The runtime binds these helpers to the activation's type and ID before
+  `onActivation()` runs (unless the actor overrides `init()`).
+- **Actor configuration:** Pass `ActorConfig` (or `actors_config` in Symfony/Laravel) to configure `idleTimeout`,
+  `scanInterval`, `drainTimeout`, `drainEnabled`, `remindersStoragePartitions`, `cacheClass` (`MemoryCache` by default,
+  or `FileCache` with a private `sys_temp_dir`/`TMPDIR`), and `reentrantConfig` (`ReentrantConfig`).
 
 ## Building actors without a container
 
-The actor runtime creates actors, their state objects and the cache through `Dapr\Actors\ObjectFactory`. The core
-default, `ConstructorObjectFactory`, calls constructors directly, so it needs no container. It fills each constructor
-parameter from the runtime arguments (the state objects and `id`), then from the services you register by class or
-interface name, then from the parameter's default value. It does not autowire recursively.
+`ActorRuntime` creates actors, their state objects and their cache through `Dapr\Actors\ObjectFactory`. The default
+`ConstructorObjectFactory` fills constructor parameters from runtime arguments (`id` and state objects), registered
+services, and parameter defaults without recursive autowiring:
 
 ```php
-<?php
-
 $factory = new \Dapr\Actors\ConstructorObjectFactory([
     \Dapr\Client\Handlers\ActorHandler::class => $actorHandler,
     \Psr\Log\LoggerInterface::class => $logger, // needed by every ActorState
-    Mailer::class => $mailer, // an extra service that your actor or state type-hints
+    Mailer::class => $mailer, // extra service type-hinted by your actor or state
 ]);
 $config = new \Dapr\Actors\ActorConfig(['Counter' => Counter::class]);
 $runtime = new \Dapr\Actors\ActorRuntime(
@@ -111,122 +116,70 @@ $runtime = new \Dapr\Actors\ActorRuntime(
     new \Dapr\Actors\ActorStateManager($config, $factory, $logger),
     $factory,
     $logger,
-    $actorHandler, // serves the timer and reminder helpers the factory left unbound; without it they stay unbound
+    $actorHandler, // binds timer/reminder helpers when the factory does not call init()
 );
 ```
 
-Hosts with a container bind `ObjectFactory` to an adapter, so actors can type-hint their own services:
+Hosts with a container bind `ObjectFactory` to an adapter so actors can type-hint their services:
 
 | Host | Adapter | How actor dependencies resolve |
 | --- | --- | --- |
 | php-di | `Dapr\Bridge\PhpDi\PhpDiObjectFactory` | php-di autowires the actor, state and cache classes. |
 | Laravel (`DaprServiceProvider`) | `Dapr\Bridge\Laravel\LaravelObjectFactory` | The Laravel container autowires them. |
-| Symfony (`DaprBundle`) | `Dapr\Bridge\Psr11\Psr11ObjectFactory` | The SDK builds them. A service locator supplies their type-hinted services, including private ones. |
+| Symfony (`DaprBundle`) | `Dapr\Bridge\Psr11\Psr11ObjectFactory` | The SDK builds them; a service locator supplies type-hinted services (including private ones). |
 
-On Symfony, a runtime-built object cannot be a service, so actor and state constructors may only type-hint classes or
-interfaces that exist as services, plus the runtime arguments. Scalar parameters need a default value.
+On Symfony, runtime-built actor and state classes must not be registered as normal services; their constructors may
+type-hint services plus runtime arguments, and scalar parameters need default values.
 
-## Actor activation lifetime
+## Activation lifetime and concurrency
 
-`MemoryCache` keeps state local to each activation by default. Dapr remains the source of durable actor state. To
-opt into `FileCache`, configure `cacheClass` on `ActorConfig` or `dapr.actors_config.cache_class` in a framework and
-give that application its own private PHP temporary directory (`sys_temp_dir` or `TMPDIR`).
-
-An `ActorRuntime` retains each activated actor and its state until deactivation
-or a failed turn. Keep the runtime alive across requests in a long-lived worker
-to preserve activation-local fields. A fresh runtime (including ordinary
-per-request PHP) creates a fresh local activation; hooks must therefore be
-idempotent across process restarts and must not promise a once-only external
-side effect over the distributed actor's lifetime.
-
-Each live activation requires one fresh `Actor` instance. If an `ObjectFactory` or DI container returns an instance
-that is already held by another live activation (including one whose cache is still being cleared), the new activation
-fails with `404 ERR_ACTOR_NOT_FOUND` while the existing activation keeps its instance and cache. Sequential reuse of
-an instance after its prior activation finished clearing, or cloning a prototype instance, is allowed.
-
-`ActorRuntime::deactivateActor($actor)` on an instance the runtime holds runs as a turn under the type and ID the
-sidecar activated it with, whatever `getType()` and `getId()` answer. `onDeactivation()` runs at most once per
-activation generation, and any state writes made inside `onDeactivation()` commit when the outermost turn leaves before
-the cache is cleared. The deactivate callback (`DELETE /actors/{type}/{id}`) also goes through `deactivateActor()`, so
-a host can override it in an `ActorRuntime` subclass; the base method still deactivates the type and ID the sidecar
-addressed, such as `007` for an actor whose `getId()` answers `7`. Called from `onActivation()`, it addresses the type
-and ID being activated, which refuses it with `ActorBusy`, failing the activation. When a turn runs on the activation
-while `onDeactivation()` waits on a Fiber, the activation commits and clears its cache once the outermost turn ends.
-
-For an instance the runtime does not hold, `deactivateActor($actor, $actorType)` targets the given type (or else the
-declared type) and the instance's ID. When that key is vacant, `deactivateActor()` holds the key while
-`onDeactivation()` and cache clearing run, refusing concurrent turns, activations, and deactivations on that key with
-`Dapr\Exceptions\Http\ActorBusy` (`503` on callbacks). When another instance is live on that key, `onDeactivation()`
-runs on the unheld instance while the live activation and its cache are kept (and if the key is currently activating
-and fails, the deferred cache clear runs once). If an activation claims the instance while `deactivateActor()` asks it
-for its ID and type, that activation is deactivated, or refuses the call, as if it had held the instance from the
-start.
-
-Turns that begin while another turn on the same activation runs, such as reentrant calls, nest in it, and the
-outermost turn commits. Once the outermost turn returned or threw, it commits or rolls back and keeps or drops the
-activation. A turn or deactivation on that key that begins while the actor is activating, rolling back a failed nested
-turn, committing or rolling back the outermost turn, clearing its cache, or evicting a vacant key is refused before it
-runs. `resolveActor()` and direct `deactivateActor()` calls throw `Dapr\Exceptions\Http\ActorBusy`, and the actor
-callback answers `503` with `ERR_ACTOR_BUSY`. The refused call changed nothing, so retry it. Once the exclusive phase
-ended, the retry runs on the same activation, or on a fresh one when that turn deactivated the actor or failed. Other
-actors and other IDs are not affected. The runtime does not queue the call: a synchronous PHP call cannot wait for a
-Fiber that its host runs.
-
-Both `503 ERR_ACTOR_BUSY` and `404 ERR_ACTOR_NOT_FOUND` are returned only when the callback's own call was refused or
-not found (lookup, registration, invalid key, method outside the remote interface, or activation failure) before the turn ran. An
-uncaught `ActorBusy` or `NotFound` escaping a turn (such as from calling a busy or unregistered peer actor) fails the
-callback with `500 ERR_CALLBACK_FAILED`, because the turn may have changed something already. The same applies to an
-`ActorBusy` or `NotFound` raised for another reference in an `ActorRuntime` subclass's `resolveActor()` override, or
-when the override passes the base its own wrapper of the call. An `ActorBusy` thrown from `onActivation()` fails the
-activation, which answers `404 ERR_ACTOR_NOT_FOUND`. Diagnostic logging failures never alter state ownership, cleanup,
-or HTTP status codes.
-
-When a commit fails, when post-commit cache clearing fails (the commit stands and the failure propagates as
-`500 ERR_CALLBACK_FAILED`), or when a suspended Fiber is destroyed mid-operation, the key is marked dirty so the next
-activation clears stale cache before reading state.
+- **Process lifetime:** `ActorRuntime` keeps activated actors and their `MemoryCache` state in memory until deactivation
+  or a failed turn. In per-request PHP, each request starts with a fresh runtime and re-activates locally, while Dapr
+  retains durable state; keep `onActivation()` and `onDeactivation()` idempotent across process restarts.
+- **One instance per activation:** Each live activation owns a fresh `Actor` instance. Factories must return a fresh
+  instance of the registered class (returning an instance already held by another live activation fails activation with
+  `404 ERR_ACTOR_NOT_FOUND`).
+- **Reentrancy and busy turns:** Reentrant turns on the same activation nest and commit when the outermost turn
+  finishes. Concurrent turns or deactivations arriving while the key is in an exclusive transition (activating,
+  committing, rolling back, clearing cache, or evicting) are rejected before running with `ActorBusy` (`503
+  ERR_ACTOR_BUSY`) so the sidecar can retry cleanly.
+- **Error attribution:** `404 ERR_ACTOR_NOT_FOUND` and `503 ERR_ACTOR_BUSY` are returned only when the incoming callback
+  itself could not be resolved or admitted before running. Uncaught exceptions escaping a running turn (including
+  `ActorBusy` or `NotFound` from calling another actor) return `500 ERR_CALLBACK_FAILED`. If a commit or post-commit
+  cache clear fails, the key is marked dirty so the next activation clears stale cache before reading state.
 
 ## Calling an Actor
 
-Describe the actor's methods in an interface, and ask `ActorProxy` for a client of it. The proxy implements that
-interface, so it can be passed to anything that type-hints `ICounter`; each call goes through the sidecar to the actor
-with that ID:
+Ask `ActorProxy` for a typed client implementing the actor's interface; every call routes through the sidecar to the
+given actor ID:
 
 ```php
-<?php
 use Dapr\Actors\ActorProxy;
 
-#[\Dapr\Actors\Attributes\ActorInterface]
-interface ICounter
-{
-    public function increment(int $amount): void;
-
-    public function get(): int;
-}
-
-$counter = new ActorProxy($client->actor)->get(ICounter::class, $actorId); // type 'Counter', from the interface name
+$counter = new ActorProxy($client->actor)->get(ICounter::class, $actorId); // type 'Counter', derived from interface name
 $counter->increment(5);
 $total = $counter->get();
 ```
 
-A method without parameters is called with `GET`, one with a parameter with `POST`; mark a method `#[Post]`,
-`#[Put]` or `#[Delete]` (`Dapr\Actors\Attributes`) to choose. Actor methods take at most one argument. The return
-value is hydrated into the declared return type.
+A method without parameters uses `GET`, and one with a parameter uses `POST`; mark methods `#[Get]`, `#[Post]`, `#[Put]`
+or `#[Delete]` (`Dapr\Actors\Attributes`) to override. Actor methods accept at most one argument, and return values are
+hydrated into the declared return type.
 
-The proxy is an instance of a class generated once per interface. It is a plain PHP file in a cache directory, loaded
-with `require`, so opcache compiles it once like the rest of your code; nothing is `eval`'d. Without a framework the
-files go to a private directory for the current operating-system user. To choose a cache directory, pass it as the
-third argument:
-`new ActorProxy($client->actor, $logger, __DIR__ . '/var/cache/dapr-proxies')`.
+Each proxy class is generated once per interface into a plain PHP file and loaded with `require` (opcache-friendly, no
+`eval`). Without a framework, files go to a private per-user directory, or a custom directory passed as the third
+argument: `new ActorProxy($client->actor, $logger, __DIR__ . '/var/cache/dapr-proxies')`.
 
-With a framework, inject `ActorProxy` like any service. The Symfony bundle keeps the files in
-`%kernel.cache_dir%/dapr/proxies` and generates the interfaces you list under `dapr.actor_proxies` during
-`cache:warmup`. The Laravel provider uses `storage/framework/cache/dapr-proxies` (`dapr.actor_proxy_cache_dir`) and
-generates `dapr.actor_proxies` with `php artisan dapr:proxies`, which `php artisan optimize` runs. Proxies that were
-not generated ahead of time are written on first use, so a read-only deployment should list its interfaces. The
-cache must be owned by the PHP process user or root. Group-writable and world-writable cache files and symlinked
-cache paths are rejected.
+With a framework, inject `ActorProxy` as a service:
 
-You can also call a remote method by name with the actor client:
+- **Symfony:** Writes proxies to `%kernel.cache_dir%/dapr/proxies` and pre-generates `dapr.actor_proxies` on
+  `cache:warmup`.
+- **Laravel:** Writes proxies to `storage/framework/cache/dapr-proxies` (`dapr.actor_proxy_cache_dir`) and pre-generates
+  `dapr.actor_proxies` via `php artisan dapr:proxies` (also run by `php artisan optimize`).
+
+List interfaces in `actor_proxies` for read-only deployments so proxies are warmed ahead of time. Cache directories and
+files must be owned by the PHP user or root; group/world-writable files and symlinked paths are rejected.
+
+You can also invoke an actor method by name without a proxy:
 
 ```php
 $client->actor->invokeActorMethod(
@@ -237,11 +190,13 @@ $client->actor->invokeActorMethod(
 );
 ```
 
-## Actor Limitations
+## Actor limitations
 
-1. Reentrancy is off by default. Enable it with a `ReentrantConfig` in the `ActorConfig` (or the `reentrancy` option
-   of the Symfony and Laravel configuration).
-2. By design, static functions don't work.
-3. There's overhead cost in calling "getter" functions.
+1. Reentrancy is disabled by default; enable it via `ReentrantConfig` in `ActorConfig` (or `actors_config.reentrancy` in
+   Symfony/Laravel).
+2. Static methods cannot be invoked remotely.
+3. Every remote method call incurs a sidecar round-trip; batch state reads rather than calling fine-grained getters in a
+   loop.
 
-More detail here: https://docs.dapr.io/developing-applications/building-blocks/actors/actors-overview/
+See the [Dapr Actors overview](https://docs.dapr.io/developing-applications/building-blocks/actors/actors-overview/) for
+runtime details.

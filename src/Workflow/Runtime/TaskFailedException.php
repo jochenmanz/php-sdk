@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+use Dapr\Exceptions\DaprThrowable;
+
 /**
  * Thrown into the orchestrator when an activity or a child workflow fails.
  *
@@ -11,7 +13,7 @@ namespace Dapr\Workflow\Runtime;
  * `catch (\RuntimeException)` around the call keeps working. The properties carry the failure
  * details the protocol recorded.
  */
-class TaskFailedException extends \RuntimeException
+class TaskFailedException extends \RuntimeException implements DaprThrowable
 {
     /** @var string Task kind of an activity call */
     public const string ACTIVITY = 'activity';

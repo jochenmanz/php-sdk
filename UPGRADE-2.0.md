@@ -46,9 +46,9 @@ $client = \Dapr\Client\DaprClient::create();
 $client->state->save(storeName: 'statestore', key: 'key', value: 'value');
 ```
 
-`DaprClient::create()` talks to the sidecar on `DAPR_HTTP_PORT` (default 3500) and sends `DAPR_API_TOKEN` when it is
-set. Pass your own Guzzle client, logger or `ReentrancyTokenContext` as arguments. The Symfony bundle and the Laravel
-provider register a ready client.
+`DaprClient::create()` finds the sidecar through `DAPR_HTTP_ENDPOINT`, else `http://localhost:` plus `DAPR_HTTP_PORT`
+(default 3500), and sends `DAPR_API_TOKEN` when it is set. Pass your own Guzzle client, logger or
+`ReentrancyTokenContext` as arguments. The Symfony bundle and the Laravel provider register a ready client.
 
 `clientBuilder()`, `DaprClientBuilder`, `withSerializationConfig()` and `withDeserializationConfig()` are removed.
 
@@ -148,6 +148,17 @@ $builder->actors(['Counter' => Counter::class]);
 $counter = $actorProxy->get(ICounter::class, $id, 'Counter');
 ```
 
+**Hosted actors expose only an interface.** The runtime answers method and timer callbacks only for methods declared
+on an interface marked `#[\Dapr\Actors\Attributes\ActorInterface]` that the registered class implements; 1.x let the
+sidecar call any public method. Any other name answers `404 ERR_ACTOR_NOT_FOUND`, so an unmarked 1.x actor fails on
+its first call. Mark the interface, and include the methods your timers call. Lifecycle and reminder callbacks do not
+need it. See [The remote interface](docs/actors.md#the-remote-interface).
+
+```php
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface ICounter { public function increment(int $amount): void; }
+```
+
 **Proxies are built at runtime.** The proxy generators (`ProxyFactory`, `CachedGenerator`, `DynamicGenerator`,
 `FileGenerator`, `ExistingOnly`, `GenerateProxy`) and their configuration are removed. Create the proxy from the
 client's actor handler: `new \Dapr\Actors\ActorProxy($client->actor)`. The proxy still implements the interface you
@@ -243,6 +254,10 @@ return RectorConfig::configure()
 
 Named arguments (`store_name:` and the others) are not renamed by these rules; update them by hand.
 
+**Saves with an ETag are conditional.** A save or transaction upsert that carries a non-empty ETag always uses
+`first-write` concurrency, even when you ask for `last-write`; an empty ETag adds no match condition. Conditional
+`deleteBulk()` needs explicit `DeleteTransactionRequest` objects.
+
 **Failed writes throw.** `trySave()` and `tryDelete()` (1.x: `trySaveState()`, `tryDeleteState()`) still return `false`, but only when the ETag no
 longer matches; any other failure throws `DaprException` (1.x returned `false` for every failure). `saveBulk()`
 returns nothing and throws, and `getWithEtag()` returns a `StateItem` instead of `['value' => ..., 'etag' => ...]`.
@@ -311,6 +326,7 @@ container keys. `HttpMiddlewareConfiguration::defaults()` gives you the default 
 - [ ] `App` replaced by `DaprAppBuilder`, the Symfony bundle or the Laravel provider; your own routes moved to your
       framework or a fallback handler.
 - [ ] Actor types passed to `actors([...])` and `ActorProxy::get()`; `#[DaprType]` removed.
+- [ ] Every hosted actor method and timer callback declared on an interface marked `#[ActorInterface]`.
 - [ ] SDK methods and named arguments renamed to camelCase.
 - [ ] `Consistency` enum instead of the consistency classes.
 - [ ] No property assignments in `ActorState` or `TransactionalState` constructors.

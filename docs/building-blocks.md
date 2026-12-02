@@ -1,18 +1,21 @@
 # Building blocks
 
+Every operation below is available on `DaprClient` (see [Creating a Dapr Client](client.md#creating-a-dapr-client))
+and has a typed `...Async` twin unless noted otherwise.
+
 ## Service invocation
 
 Call a method on another Dapr app. `invoke()` returns the decoded response body; `invokeMethod()` returns the PSR-7
 response when you need the status or headers:
 
 ```php
-$order = $client->invoke->invoke('orders', 'orders/create', ['item' => 'book']);          // POST, JSON in and out
+$order = $client->invoke->invoke('orders', 'orders/create', ['item' => 'book']); // POST, JSON in and out
 $page = $client->invoke->invoke('orders', 'orders', httpMethod: 'GET', query: ['page' => '2']);
 $response = $client->invoke->invokeMethod(
     httpMethod: 'PUT',
     appId: new \Dapr\Client\AppId('files', namespace: 'storage'),
     methodName: 'upload',
-    data: \GuzzleHttp\Psr7\Utils::streamFor(fopen('report.csv', 'r')),                   // a stream is sent as is
+    data: \GuzzleHttp\Psr7\Utils::streamFor(fopen('report.csv', 'r')), // a stream is sent as is
     contentType: 'text/csv',
 );
 ```
@@ -23,7 +26,7 @@ Serve methods that other apps call with `DaprAppBuilder::invocation()`. The hand
 ```php
 $handler = new \Dapr\AppCallback\DaprAppBuilder()
     ->invocation('orders/create', static fn(\Dapr\AppCallback\InvocationEvent $call): array => [
-        'created' => $call->data['item'],   // the JSON body, decoded
+        'created' => $call->data['item'], // the JSON body, decoded
     ], httpMethods: ['POST'])
     ->invocation('orders', static fn(\Dapr\AppCallback\InvocationEvent $call): array => [
         'page' => (int) ($call->query['page'] ?? 1),
@@ -31,99 +34,20 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()
     ->build();
 ```
 
-## Other building blocks
-
-```php
-use Dapr\Client\BindingRequest;
-use Dapr\Client\Conversation\ConversationMessage;
-use Dapr\Client\JobFailurePolicy;
-
-// Output bindings
-$response = $client->binding->send(new BindingRequest('email', 'create', data: 'hello', metadata: ['to' => 'ada@example.com']));
-
-// Configuration: read, then register for changes, which the sidecar POSTs to the app's mounted ConfigurationReceiver
-$items = $client->configuration->get(storeName: 'config', keys: ['beta']);   // ['beta' => ConfigurationItem]; [] when absent
-$subscription = $client->configuration->register(storeName: 'config', keys: ['beta']);   // needs an app channel
-// ... keep $subscription->id; when done:
-$client->configuration->unsubscribe($subscription->storeName, $subscription->id);
-
-// Distributed lock
-if ($client->lock->lock(storeName: 'lockstore', resourceId: 'report', lockOwner: 'worker-1', expiryInSeconds: 30)) {
-    try { /* ... */ } finally {
-        $status = $client->lock->unlock(storeName: 'lockstore', resourceId: 'report', lockOwner: 'worker-1');
-        // UnlockStatus::Success, LockDoesNotExist, LockBelongsToOthers or InternalError
-    }
-}
-
-// Jobs: the sidecar calls the app's DaprAppBuilder::job('nightly-report', ...) handler when due
-$client->jobs->schedule('nightly-report', data: ['format' => 'pdf'], schedule: '@daily',
-    failurePolicy: JobFailurePolicy::constant(interval: '30s', maxRetries: 3));
-$job = $client->jobs->get('nightly-report');   // ?Job: $job->schedule, $job->getData()
-
-// Cryptography
-$sealed = $client->crypto->encrypt(storeName: 'vault', keyName: 'app-key', data: 'secret', keyWrapAlgorithm: 'RSA');
-$plain = $client->crypto->decrypt(storeName: 'vault', keyName: 'app-key', data: $sealed);
-
-// Conversation (LLM components)
-$reply = $client->conversation->converse('openai', [
-    ConversationMessage::system('Answer in one sentence.'),
-    ConversationMessage::user('What is Dapr?'),
-]);
-echo $reply->text();            // $reply->toolCalls(), $reply->choices, $reply->raw['usage']
-```
-
-## Configuration
-
-`register()` and `registerAsync()` ask the sidecar to POST every change of the given keys (or of the whole store, with
-no keys) to the app, and return a `ConfigurationSubscription` with the store name and the sidecar's opaque `id`. The
-sidecar needs an app channel (`--app-port`); without one, registration fails with `ERR_APP_CHANNEL_NIL`. Mount a
-`Dapr\AppCallback\ConfigurationReceiver` to receive the changes ([hosting](hosting.md#configuration-updates)).
-
-The subscription lasts until `unsubscribe($storeName, $id)` ends it or the sidecar restarts, so keep the ID or
-unsubscribe in a `finally` block. One registration covers all its keys; a rejected one creates nothing. Neither call
-is retried by the client's `retries` option: a repeated registration could create a second subscription, and a repeated
-unsubscribe answers that the subscription does not exist. When either call fails without a response
-(`SidecarUnavailable`), treat the outcome as unknown.
-
-`unsubscribe()` returns true only for an HTTP 2xx response with JSON `{"ok":true}`. An unconfirmed
-response returns false unless the transport raises an exception.
-
-`subscribe()`, `subscribeAsync()` and `SubscribeConfigurationStream` are deprecated. They read a Server-Sent Events
-stream, which Dapr 1.19 does not send over HTTP: it answers with a finite JSON registration. They then unsubscribe that
-registration and throw `Dapr\Exceptions\ConfigurationStreamUnsupported`, which names the migration. `cleanedUp` is
-true only when the sidecar confirmed the unsubscribe. When it did not, `cleanedUp` is false and `subscriptionId` holds
-the ID to unsubscribe later. The previous exception is the failure when the unsubscribe threw, and absent when it got
-an answer that does not confirm, such as `{"ok":false}`. `getStatusCode()` and `getResponseBody()` are those of the
-registration response in every case. A transport that really streams events keeps working until the next major version removes the stream.
-
-## Accessing Secrets
-
-You can access secrets easily:
-
-```php
-<?php
-
-// retrieve a single secret
-$client->secret->get(storeName: 'kubernetes', key: 'test');
-
-// retrieve all secrets
-$client->secret->getBulk(storeName: 'kubernetes');
-```
-
-## Accessing State
+## State
 
 | You want to... | Use | On failure |
 | --- | --- | --- |
-| Read and write keys | `$client->state` (`StateHandler`) | throws `DaprException`; `trySave()`/`tryDelete()` return `false` on an ETag mismatch only |
-| Map an object's public properties to keys | `StateManager::loadObject()` / `saveObject()` | throws `SaveStateFailure` / `DeleteStateFailure` |
+| Read and write keys | `$client->state` (`StateHandler`) | throws `DaprException`; `trySave()` / `tryDelete()` return `false` on an ETag mismatch only |
+| Map an object's public properties to keys | `StateManager::loadObject()` / `saveObject()` | throws `SaveStateFailure` / `DeleteStateFailure` / `StaleObjectEtags` |
 | Change several properties atomically | a `TransactionalState` subclass: `begin()` ... `commit()` | throws; nothing is written before `commit()` |
 
-### Accessing State Directly
+### Key-value operations
 
 ```php
 use Dapr\Consistency\Consistency;
 
-$item = $client->state->getWithEtag(storeName: 'statestore', key: 'key', as: SomeClass::class);   // ->value, ->etag
+$item = $client->state->getWithEtag(storeName: 'statestore', key: 'key', as: SomeClass::class); // ->value, ->etag
 $saved = $client->state->trySave(storeName: 'statestore', key: 'key', value: $item->value, etag: $item->etag ?? '');
 // false only when someone else changed the key since it was read; other failures throw
 $value = $client->state->get(storeName: 'statestore', key: 'key', as: 'string', consistency: Consistency::StrongFirstWrite);
@@ -131,52 +55,34 @@ $value = $client->state->get(storeName: 'statestore', key: 'key', as: 'string', 
 foreach ($client->state->getBulk(storeName: 'statestore', keys: ['a', 'b']) as $key => $item) {
     // $item->found, $item->value (or $item->getValue(SomeClass::class)), $item->etag, $item->error
 }
+
 $client->state->deleteBulk(storeName: 'statestore', keys: [
     'a',
     new \Dapr\Client\DeleteTransactionRequest(key: '0', etag: $etag),
 ]);
 ```
 
-HTTP saves and transaction upserts with a non-empty ETag use `first-write` concurrency
-at the requested consistency level, even when the caller selects `last-write`.
-An empty ETag supplies no match condition. For saves, an explicitly requested
-`first-write` with an empty ETag can still be insert-only, as with Redis.
-Conditional deletes send the ETag for the store to check.
-Pass a list to `deleteBulk()` or `deleteBulkAsync()`. A string is an unconditional key. Use a
-`DeleteTransactionRequest` to supply an ETag or per-item consistency and metadata. Per-item settings
-override the corresponding batch defaults.
+HTTP saves and transaction upserts with a non-empty ETag use `first-write` concurrency at the requested consistency
+level, even when the caller selects `last-write`. An empty ETag supplies no match condition. For saves, an explicitly
+requested `first-write` with an empty ETag can still be insert-only, as with Redis. Conditional deletes send the ETag
+for the store to check.
 
-### Abstract via Object
+Pass a list to `deleteBulk()` or `deleteBulkAsync()`. A string is an unconditional key; pass a
+`DeleteTransactionRequest` to supply an ETag or per-item consistency and metadata (which override batch defaults).
+
+### State objects (`StateManager`)
 
 ```php
-<?php
 #[\Dapr\State\Attributes\StateStore('statestore', 'eventual-last-write')] // a Consistency value
-class MyState {
-    /**
-     * @var string 
-     */
+class MyState
+{
     public string $string_value;
-    
-    /**
-     * Arrays hold decoded JSON; hydrate their elements yourself.
-     */
-    public array $complex_type;
-    
-    /**
-      * @var SomeObject 
-      */
+    public array $complex_type; // arrays hold decoded JSON; hydrate elements yourself
     public SomeObject $object_type;
-    
-    /**
-     * @var int 
-     */
     public int $counter = 0;
 
-    /**
-     * Increment the counter
-     * @param int $amount Amount to increment by
-     */
-    public function increment(int $amount = 1): void {
+    public function increment(int $amount = 1): void
+    {
         $this->counter += $amount;
     }
 }
@@ -184,7 +90,7 @@ class MyState {
 $stateManager = new \Dapr\State\StateManager($client->state);
 
 $stateManager->save(storeName: 'statestore', item: new \Dapr\State\StateItem(key: $key, value: $body));
-$stateManager->saveObject(new MyState);
+$stateManager->saveObject(new MyState());
 
 $state = new MyState();
 $stateManager->loadObject($state); // fills the public properties from the store
@@ -192,15 +98,12 @@ $item = $stateManager->get(storeName: 'statestore', key: $key);
 $value = $item->value;
 ```
 
-`saveObject()` uses available ETags from `loadObject()` by default. Pass `Consistency::StrongLastWrite`
-or `Consistency::EventualLastWrite` to write the object's public instance properties unconditionally.
+`saveObject()` uses available ETags from `loadObject()` by default. Pass `Consistency::StrongLastWrite` or
+`Consistency::EventualLastWrite` to write the object's public instance properties unconditionally.
 
-### Transactional State
+### Transactional state
 
-You can also use transactional state to interact with state objects by extending `TransactionalState` with our state
-objects or commit transactions directly.
-
-#### Directly with the client
+Commit operations directly on the client:
 
 ```php
 $transaction = [
@@ -210,13 +113,16 @@ $transaction = [
 $client->state->transaction(storeName: 'statestore', operations: $transaction);
 ```
 
-#### Abstracted via an Object
+Or extend `TransactionalState` to stage changes on a state object:
 
 ```php
 #[\Dapr\State\Attributes\StateStore('statestore', 'strong-first-write')]
-class SomeState extends \Dapr\State\TransactionalState {
+class SomeState extends \Dapr\State\TransactionalState
+{
     public string $value;
-    public function ok(): void {
+
+    public function ok(): void
+    {
         $this->value = 'ok';
     }
 }
@@ -228,35 +134,189 @@ $state->ok();
 $state->commit();
 ```
 
-## Symfony distributed locks
+## Secrets
 
-Pass a `Dapr\Bridge\Symfony\Lock\DaprLockStore` to Symfony's `LockFactory` to use a Dapr lock component.
-The store requests a fixed lease of 300 seconds by default. Set the constructor's `leaseSeconds` argument
-to a positive integer to change the lease. If a holder exits without releasing the lock, other owners
-may have to wait for the full lease.
+```php
+// retrieve a single secret
+$secret = $client->secret->get(storeName: 'kubernetes', key: 'test');
 
-The store measures the local lease deadline before sending the acquisition request. Symfony's TTL
-and calls to `refresh()` cap the local key lifetime at the time remaining on that lease. Refresh makes
-no renewal request to Dapr. After the lease expires, Symfony reports an expired lock on refresh.
-Explicit release and Symfony's automatic release use the original acquisition token. Releasing a key
-that the store never acquired is a no-op. If Dapr does not confirm release, the store stops reporting
-ownership and rejects acquisition and refresh on that key. Call `release()` again to resolve the
-uncertainty using the original token.
+// retrieve all secrets
+$all = $client->secret->getBulk(storeName: 'kubernetes');
+```
 
-Symfony's stock `CombinedStore` catches member release exceptions and reports them through its
-logger when configured. The outer `release()` can return normally even if a Dapr member still holds
-its lease. Symfony checks whether the combined store reports ownership after deleting, and an
-unconfirmed release cannot establish ownership. If callers need observable release failures, use
-`DaprLockStore` directly with `LockFactory`. For a composed lock, configure the `CombinedStore`
-logger and retain the lock or its `Key` for explicit retries. A retry with the same key uses the
-original token for any unconfirmed release. Symfony's destructor does not retry it after the
-outer release returns.
+## Bindings
 
-To release a serialized Symfony key, reconstruct the store with the same component name, owner
-prefix and `storeIdentity`, pointing at the same backend. The default identity is shared by stores
-with the same component name and owner prefix. Give distinct `CombinedStore` members with
-otherwise identical settings distinct, stable `storeIdentity` values, for example when two sidecars
-expose different Redis backends under the same component name. Use only one member per backend
-and component so each quorum vote represents an independent lock. Legacy serialized keys carry
-a single unlock token with no store identity. Release them through the original backend and
-component directly.
+Send to an output binding:
+
+```php
+use Dapr\Client\BindingRequest;
+
+$response = $client->binding->send(
+    new BindingRequest('email', 'create', data: 'hello', metadata: ['to' => 'ada@example.com']),
+);
+```
+
+Receive input bindings with `DaprAppBuilder::binding()` ([hosting](hosting.md#hosting-the-app-callbacks)).
+
+## Configuration
+
+```php
+$items = $client->configuration->get(storeName: 'config', keys: ['beta']); // ['beta' => ConfigurationItem]; [] when absent
+
+$subscription = $client->configuration->register(storeName: 'config', keys: ['beta']); // needs an app channel
+// ... keep $subscription->id; when done:
+$client->configuration->unsubscribe($subscription->storeName, $subscription->id);
+```
+
+`register()` and `registerAsync()` ask the sidecar to POST every change of the given keys (or the whole store when no
+keys are passed) to the app, returning a `ConfigurationSubscription` with the store name and opaque `id`. The sidecar
+needs an app channel (`--app-port`); without one, registration fails with `ERR_APP_CHANNEL_NIL`. Mount a
+`Dapr\AppCallback\ConfigurationReceiver` to receive updates ([hosting](hosting.md#configuration-updates)).
+
+- Subscriptions live until `unsubscribe($storeName, $id)` ends them or the sidecar restarts; keep the ID or unsubscribe
+  in a `finally` block.
+- Neither `register()` nor `unsubscribe()` is retried by the client's `retries` option. When either fails without a
+  response (`SidecarUnavailable`), treat the outcome as unknown.
+- `unsubscribe()` returns `true` only for an HTTP 2xx response with JSON `{"ok":true}`.
+- `subscribe()`, `subscribeAsync()` and `SubscribeConfigurationStream` are deprecated: Dapr 1.19 returns a finite JSON
+  registration instead of an SSE stream over HTTP, so they immediately unsubscribe it and throw
+  `Dapr\Exceptions\ConfigurationStreamUnsupported` (`cleanedUp` reports whether the sidecar confirmed cleanup, and
+  `subscriptionId` gives the ID to unsubscribe if not).
+
+## Distributed lock
+
+Dapr alpha API (`/v1.0-alpha1/lock`):
+
+```php
+if ($client->lock->lock(storeName: 'lockstore', resourceId: 'report', lockOwner: 'worker-1', expiryInSeconds: 30)) {
+    try {
+        // ...
+    } finally {
+        $status = $client->lock->unlock(storeName: 'lockstore', resourceId: 'report', lockOwner: 'worker-1');
+        // UnlockStatus::Success, LockDoesNotExist, LockBelongsToOthers or InternalError
+    }
+}
+```
+
+For Symfony Lock integration (`DaprLockStore`), see [Symfony integrations](hosting.md#symfony-integrations).
+
+## Jobs
+
+Schedule, inspect and delete jobs; the sidecar calls your `DaprAppBuilder::job()` handler when a job fires
+([hosting](hosting.md#hosting-the-app-callbacks)):
+
+```php
+use Dapr\Client\JobFailurePolicy;
+
+$client->jobs->schedule(
+    'nightly-report',
+    data: ['format' => 'pdf'],
+    schedule: '@daily',
+    failurePolicy: JobFailurePolicy::constant(interval: '30s', maxRetries: 3),
+);
+$job = $client->jobs->get('nightly-report'); // ?Job: $job->schedule, $job->getData()
+$client->jobs->delete('nightly-report');
+```
+
+## Cryptography
+
+Dapr alpha API (`/v1.0-alpha1/crypto`). Use `encryptStream()` and `decryptStream()` for large payloads:
+
+```php
+$sealed = $client->crypto->encrypt(storeName: 'vault', keyName: 'app-key', data: 'secret', keyWrapAlgorithm: 'RSA');
+$plain = $client->crypto->decrypt(storeName: 'vault', keyName: 'app-key', data: $sealed);
+```
+
+## Conversation
+
+Dapr alpha API (`/v1.0-alpha2/conversation`) for LLM components:
+
+```php
+use Dapr\Client\Conversation\ConversationMessage;
+
+$reply = $client->conversation->converse('openai', [
+    ConversationMessage::system('Answer in one sentence.'),
+    ConversationMessage::user('What is Dapr?'),
+]);
+echo $reply->text(); // $reply->toolCalls(), $reply->choices, $reply->raw['usage']
+```
+
+## Alpha data APIs
+
+The `binaryStore`, `search` and `vector` handlers target Dapr 1.19 alpha components. Component capabilities and query
+options vary by provider, and alpha contracts may change with the runtime.
+
+### Binary store
+
+```php
+$client->binaryStore->set('files', 'invoices/123.pdf', $pdfBytes);
+$bytes = $client->binaryStore->get('files', 'invoices/123.pdf');
+$client->binaryStore->set('files', 'invoices/123.pdf', $replacementStream, overwrite: true);
+
+$stream = $client->binaryStore->getStream('files', 'invoices/123.pdf');
+try {
+    while (!$stream->eof()) {
+        echo $stream->read(8192);
+    }
+} finally {
+    $stream->close();
+}
+$client->binaryStore->delete('files', 'invoices/123.pdf');
+```
+
+`set()` accepts a byte string or PSR stream and rejects an existing filename unless `overwrite: true`. `get()`
+materializes the response as a string; use `getStream()` for large objects and close the stream when done. Filenames
+(including slashes) are encoded as a single path segment. Streamed responses keep the client's finite timeout.
+
+### Search
+
+```php
+use Dapr\Client\Search\SearchDocument;
+
+$client->search->createIndex('search', 'articles');
+$write = $client->search->indexDocuments('search', 'articles', [
+    new SearchDocument('one', '{"title":"Dapr workflows"}', ['source' => 'guide']),
+], ['mode' => 'INDEXING_MODE_WAIT_FOR_COMPLETION', 'waitTimeout' => '10s']);
+
+$results = $client->search->search('search', 'articles', [
+    'text' => 'workflows',
+    'topK' => 10,
+    'includeContent' => true,
+]);
+foreach ($results->hits as $hit) {
+    echo $hit->document->id;
+}
+```
+
+Also exposes `getIndex`, `listIndexes`, `deleteIndex`, `getDocuments` and `deleteDocuments`. `SearchDocument::content`
+holds raw bytes (not base64); the SDK handles HTTP protobuf encoding. Request arrays preserve provider-specific query,
+metadata, indexing and continuation options. Configure filterable fields in the component/index before using filters.
+
+Writes may complete immediately or be queued; inspect `ack` and `failedItems` before retrying, since a 200 response can
+carry per-document failures. Large 64-bit counts remain strings rather than losing precision.
+
+### Vector search
+
+```php
+use Dapr\Client\Vector\VectorRecord;
+
+$client->vector->createCollection('vectors', 'articles', 3, 'DISTANCE_METRIC_COSINE');
+$write = $client->vector->upsertVectors('vectors', 'articles', [
+    new VectorRecord('one', [0.1, 0.2, 0.3], 'original bytes', ['category' => 'guide']),
+], ['mode' => 'INDEXING_MODE_WAIT_FOR_COMPLETION', 'waitTimeout' => '10s']);
+
+$result = $client->vector->queryVectors('vectors', 'articles', [
+    'vector' => ['values' => [0.1, 0.2, 0.3]],
+    'topK' => 5,
+    'includePayload' => true,
+]);
+foreach ($result->matches as $match) {
+    echo $match->record->id;
+}
+```
+
+Also exposes `getCollection`, `listCollections`, `deleteCollection`, `getVectors`, `deleteVectors` and
+`batchQueryVectors`. Queries accept an explicit vector or `byId` (providers may exclude the source record from by-ID
+results). The SDK does not compute embeddings; supply vectors matching the collection's dimensions. Payloads are raw
+byte strings encoded by the SDK for HTTP transport. Inspect per-record write failures and per-query batch errors before
+retrying.

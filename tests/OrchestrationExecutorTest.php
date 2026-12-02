@@ -2,7 +2,6 @@
 
 use Dapr\Mocks\ReplayHarness;
 use Dapr\Workflow\Runtime\ActivityContext;
-use Dapr\Workflow\Runtime\ContinueAsNewException;
 use Dapr\Workflow\Runtime\ExternalEventTimeoutException;
 use Dapr\Workflow\Runtime\OrchestrationExecutor;
 use Dapr\Workflow\Runtime\OrchestrationResult;
@@ -245,20 +244,48 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertSame([1], array_keys($result->actions));
     }
 
-    public function testContinueAsNewThrowsException()
+    public function testContinueAsNewIsTheExecutorsResult()
     {
         $executor = new OrchestrationExecutor('test-1');
 
-        $this->expectException(ContinueAsNewException::class);
-
-        $executor->execute(
+        $result = $executor->execute(
             function (WorkflowContext $ctx) {
+                $ctx->setCustomStatus('discarded');
+                $ctx->callActivity('Discarded');
                 $ctx->continueAsNew(['restart' => true]);
             },
             null,
             [],
             [],
         );
+
+        $this->assertSame([0], array_keys($result->actions));
+        $this->assertInstanceOf(\Dapr\Workflow\Runtime\Action\ContinueAsNew::class, $result->actions[0]);
+        $this->assertSame(['restart' => true], $result->actions[0]->newInput);
+        $this->assertNull($result->customStatus);
+    }
+
+    public function testContinueAsNewSwallowedByTheWorkflowStillContinuesAsNew()
+    {
+        $executor = new OrchestrationExecutor('test-1');
+
+        $result = $executor->execute(
+            function (WorkflowContext $ctx) {
+                try {
+                    $ctx->continueAsNew(['restart' => true]);
+                } catch (\RuntimeException) {
+                    // user code that catches broadly
+                }
+
+                return 'finished anyway';
+            },
+            null,
+            [],
+            [],
+        );
+
+        $this->assertSame([0], array_keys($result->actions));
+        $this->assertInstanceOf(\Dapr\Workflow\Runtime\Action\ContinueAsNew::class, $result->actions[0]);
     }
 
     public function testFailedTaskThrowsInGenerator()

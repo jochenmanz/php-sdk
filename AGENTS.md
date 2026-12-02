@@ -74,14 +74,20 @@ The core needs no container. `DaprAppBuilder` wires the handler directly, and ac
 `DaprClient` composes one handler per building block in `src/Client/Handlers/`, each constructed with the shared
 `SidecarTransport`: `StateHandler`, `ActorHandler`, `PubSubHandler`, `BindingHandler`, `SecretsHandler`, `InvokeHandler`,
 `WorkflowHandler`, `ConfigurationHandler`, `LockHandler`, `MetadataHandler`, `SidecarHandler`, `JobsHandler`,
-`CryptoHandler` and `ConversationHandler`. Each operation has a synchronous method and an `...Async` method that returns
-a promise. Request metadata becomes `metadata.<name>` query parameters through `Helpers\MetadataQuery::from()`.
+`CryptoHandler`, `ConversationHandler`, `BinaryStoreHandler`, `SearchHandler` and `VectorHandler`. Each operation has a
+synchronous method and an `...Async` method that returns a promise. Request metadata becomes `metadata.<name>` query
+parameters through `Helpers\MetadataQuery::from()`.
+
+Optional gRPC surfaces share `SidecarConfig` and `Client\Grpc\GrpcConnection` / `RpcInvoker`: `DaprGrpcClient`
+(generated runtime protobuf bindings under `src/Proto/`), `Workflow\WorkflowClient` (history/listing/rerun), and
+`PubSub\StreamingSubscription`.
 
 ## Documentation
 
-`readme.md` is the landing page (support matrix, quick start, guide index). The guides are in `docs/`: `client.md`,
-`building-blocks.md`, `pubsub.md`, `hosting.md`, `actors.md`, `workflows.md`, `serialization.md`. Update the guide
-and the JavaScript name table in `docs/client.md` when a public method changes.
+`readme.md` is the landing page (support matrix, quick start, guide index). The guides are in `docs/`: `client.md`
+(including gRPC client and serialization), `building-blocks.md` (including binary store, search, vector), `pubsub.md`,
+`hosting.md` (including Symfony Lock, Messenger and Cache), `actors.md`, `workflows.md`. Update the guide and the
+JavaScript name table in `docs/client.md` when a public method changes.
 
 ## Code Style
 

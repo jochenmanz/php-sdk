@@ -3,11 +3,11 @@
 An actor has an interface that callers use (put it in a package both sides share), a class that extends
 `AbstractActor` and implements it, and a type name you register it under.
 
-## Upgrading actor registrations
+## The remote interface
 
 Add `#[\Dapr\Actors\Attributes\ActorInterface]` to each interface that describes your hosted actor’s remote API.
-If callers previously invoked public methods directly, declare those methods on an interface and have the registered actor
-class implement it. Include timer callback methods. The runtime resolves method and timer names case-insensitively and
+Declare every method that callers or timers invoke on such an interface, and have the registered actor class
+implement it. Include timer callback methods. The runtime resolves method and timer names case-insensitively and
 returns `404 ERR_ACTOR_NOT_FOUND` for names outside the interface. An actor with no marked interface can still receive
 dedicated lifecycle and reminder callbacks.
 
@@ -21,7 +21,7 @@ If a custom `ActorConfig` remaps a type to a different class while an activation
 call activates the newly registered class. Include both classes in the original `ActorConfig` map when they require
 SDK-managed constructor state. Withdrawing a type still causes callbacks to return 404.
 
-Proxy generation and framework cache warmers accept client interfaces as before. A client using an unmarked interface
+Proxy generation and framework cache warmers accept any client interface. A client using an unmarked interface
 or calling by name still needs the hosting actor to expose the method.
 
 Actor client operations reject empty path segments and the exact segments `.` and `..` with

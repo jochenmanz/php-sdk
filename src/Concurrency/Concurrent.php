@@ -17,7 +17,8 @@ use Dapr\Exceptions\TaskCancelled;
  * );
  * ```
  *
- * Outside a group the same methods simply wait, so existing blocking code is unchanged.
+ * Outside a group the same methods simply wait, so existing blocking code is unchanged. A few calls always wait, which
+ * holds up the group while they run (streamed responses and PSR-7 request bodies); `docs/client.md` lists them.
  */
 final class Concurrent
 {

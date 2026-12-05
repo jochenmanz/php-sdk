@@ -133,8 +133,8 @@ use Dapr\Concurrency\Concurrent;
   - Streamed responses (`binaryStore->getStream()`, `crypto->encryptStream()` and `decryptStream()`) are waited on until
     the response has started. Guzzle's stream handler runs the whole request inside the call, outside the cURL handle
     the scheduler polls, and the caller drains the stream afterwards; such a call cannot be cancelled while it runs.
-  - A PSR-7 stream as the body of `invoke->invoke()` or `invokeMethod()` is read by cURL while the scheduler polls,
-    outside the caller's task, so that call is waited on until the body has been sent.
+  - A PSR-7 stream as the body of `invoke->invoke()`, `invokeMethod()` or `binaryStore->set()` is read by cURL while
+    the scheduler polls, outside the caller's task, so that call is waited on until the body has been sent.
   - The deprecated `configuration->subscribe()` reads a blocking stream (see above).
 - Groups nest: a closure may call `all()` itself and all levels run together.
 - The first failure cancels every sibling and descendant: their pending calls are aborted and

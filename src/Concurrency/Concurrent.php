@@ -46,6 +46,26 @@ final class Concurrent
     }
 
     /**
+     * Pauses for the given time. Inside a group only the calling task pauses: the others go on, and a failure elsewhere
+     * in the group cancels the delay at once ({@see TaskCancelled} is thrown at this call). Elsewhere it just sleeps.
+     */
+    public static function delay(float $seconds): void
+    {
+        $scheduler = Scheduler::get();
+        $task = $scheduler->current();
+        if ($task === null) {
+            if ($seconds > 0) {
+                usleep(max(0, (int) round($seconds * 1e6)));
+            }
+
+            return;
+        }
+        if ($seconds > 0) {
+            Await::suspendTask($task, $scheduler->delay($seconds));
+        }
+    }
+
+    /**
      * Captures the SDK state of the current fiber for {@see Context::run()}.
      */
     public static function capture(): Context

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Concurrency;
 
+use Dapr\Concurrency\Internal\DelayClock;
 use Dapr\Concurrency\Internal\Group;
 use Dapr\Concurrency\Internal\GroupPhase;
 use Dapr\Concurrency\Internal\Task;
@@ -11,6 +12,7 @@ use Dapr\Concurrency\Internal\TaskRegistry;
 use Dapr\Concurrency\Internal\TaskRunner;
 use Dapr\Concurrency\Internal\Ticker;
 use Fiber;
+use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
 
 /**
@@ -34,12 +36,15 @@ final class Scheduler
     private \WeakMap $tickers;
     private TaskRegistry $registry;
     private TaskRunner $tasks;
+    private DelayClock $delays;
 
     private function __construct()
     {
         $this->tickers = new \WeakMap();
         $this->registry = new TaskRegistry();
         $this->tasks = new TaskRunner($this->registry);
+        $this->delays = new DelayClock();
+        $this->tickers[$this->delays] = true;
     }
 
     public static function get(): self
@@ -55,6 +60,18 @@ final class Scheduler
     public function attach(Ticker $ticker): void
     {
         $this->tickers[$ticker] = true;
+    }
+
+    /**
+     * A promise that settles after the delay, once the scheduler polls past the deadline.
+     *
+     * @return PromiseInterface<null, mixed>
+     *
+     * @internal use {@see Concurrent::delay()}
+     */
+    public function delay(float $seconds): PromiseInterface
+    {
+        return $this->delays->after($seconds);
     }
 
     /** The number of tasks that have not ended: 0 when nothing is running or waiting for cleanup. */
@@ -142,7 +159,7 @@ final class Scheduler
         }
     }
 
-    /** The calls started through the clients this scheduler polls that have not settled; a host timer may stop at 0. */
+    /** The calls started through the clients this scheduler polls, and the pending delays, that have not settled; a host timer may stop at 0. */
     public function inFlight(): int
     {
         $total = 0;

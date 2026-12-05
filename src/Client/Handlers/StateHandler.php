@@ -125,7 +125,8 @@ class StateHandler
      * Saves one or several items in one call. An item with an ETag is saved only if the stored ETag still matches
      * (optimistic concurrency).
      *
-     * @throws EtagConflict when an item's ETag no longer matches the stored one
+     * @throws EtagConflict when the sidecar answers `409 Conflict`, which is how it reports a stale ETag on a save. A
+     *                      store may report a stale ETag some other way, which then surfaces as a `DaprException`.
      * @throws DaprException when the store rejects the write for another reason
      */
     public function save(string $storeName, StateItem ...$items): void
@@ -148,7 +149,7 @@ class StateHandler
      * {@see DeleteTransactionRequest} with an ETag deletes only if the stored ETag still matches, and may set its own
      * consistency and metadata.
      *
-     * @throws EtagConflict when an ETag no longer matches the stored one
+     * @throws EtagConflict when the sidecar answers a delete with `409 Conflict` for a stale ETag
      * @throws DaprException for the first delete the store rejects
      */
     public function delete(string $storeName, DeleteTransactionRequest|string ...$keys): void

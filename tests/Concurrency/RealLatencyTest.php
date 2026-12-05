@@ -149,6 +149,24 @@ final class RealLatencyTest extends TestCase
         self::assertLessThan(0.3, $seconds);
     }
 
+    public function testUnavailableAnswerIsRetriedAfterItsBackoffThroughTheSdksOwnCurl(): void
+    {
+        $state = $this->state(retries: 2);
+
+        $started = hrtime(true);
+        try {
+            Concurrent::all(static fn(): mixed => $state->get('s', 'u0'));
+            self::fail('a 503 that persists must surface');
+        } catch (DaprException $failure) {
+            self::assertSame(503, $failure->getStatusCode());
+        }
+        $seconds = (hrtime(true) - $started) / 1e9;
+        $this->report('503 with 2 retries (backoff 0.1 + 0.2 s)', sprintf('%.3f s', $seconds));
+
+        self::assertGreaterThan(0.28, $seconds, 'both backoffs elapsed');
+        self::assertLessThan(0.7, $seconds);
+    }
+
     #[Group('probe')]
     public function testFiveThousandTasksKeepMemoryBoundedAndLeakNoHandles(): void
     {
@@ -187,9 +205,9 @@ final class RealLatencyTest extends TestCase
         self::assertLessThan(512 * 1024, $after - $before, 'memory returns to where it started');
     }
 
-    private function state(?float $timeout = 5.0): StateHandler
+    private function state(?float $timeout = 5.0, int $retries = 0): StateHandler
     {
-        $client = DaprHttpClient::sidecar(self::$port, timeout: $timeout);
+        $client = DaprHttpClient::sidecar(self::$port, timeout: $timeout, retries: $retries);
 
         return new StateHandler(new GuzzleTransport($client));
     }

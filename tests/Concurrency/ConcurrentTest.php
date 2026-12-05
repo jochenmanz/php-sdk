@@ -243,24 +243,24 @@ final class ConcurrentTest extends TestCase
         $log = [];
 
         try {
-            Concurrent::all(
-                static fn(): mixed => $state->get('s', 'bad'),
-                static function () use ($state, &$log): mixed {
-                    try {
-                        return Concurrent::all(static function () use ($state, &$log): mixed {
-                            try {
-                                return $state->get('s', 'deep');
-                            } finally {
-                                // a second call while the group is already cancelled
-                                $state->get('s', 'cleanup');
-                                $log[] = 'descendant cleaned up';
-                            }
-                        });
-                    } finally {
-                        $log[] = 'parent unwound';
-                    }
-                },
-            );
+            Concurrent::all(static fn(): mixed => $state->get('s', 'bad'), static function () use (
+                $state,
+                &$log,
+            ): mixed {
+                try {
+                    return Concurrent::all(static function () use ($state, &$log): mixed {
+                        try {
+                            return $state->get('s', 'deep');
+                        } finally {
+                            // a second call while the group is already cancelled
+                            $state->get('s', 'cleanup');
+                            $log[] = 'descendant cleaned up';
+                        }
+                    });
+                } finally {
+                    $log[] = 'parent unwound';
+                }
+            });
             self::fail('the failure must be rethrown');
         } catch (DaprException) {
             $log[] = 'failure reached the caller';
@@ -310,17 +310,22 @@ final class ConcurrentTest extends TestCase
         $foreign = new StateHandler(new VirtualSidecar(['f' => 2], polled: false));
         $busyTimeWhenForeignAnswered = null;
 
-        Concurrent::all(
-            static fn(): mixed => $polled->get('s', 'slow'),
-            static function () use ($foreign, $busy, &$busyTimeWhenForeignAnswered): mixed {
-                $foreign->get('s', 'f');
-                $busyTimeWhenForeignAnswered = $busy->now;
+        Concurrent::all(static fn(): mixed => $polled->get('s', 'slow'), static function () use (
+            $foreign,
+            $busy,
+            &$busyTimeWhenForeignAnswered,
+        ): mixed {
+            $foreign->get('s', 'f');
+            $busyTimeWhenForeignAnswered = $busy->now;
 
-                return null;
-            },
+            return null;
+        });
+
+        self::assertSame(
+            0,
+            $busyTimeWhenForeignAnswered,
+            'the foreign call did not wait for the other client to drain',
         );
-
-        self::assertSame(0, $busyTimeWhenForeignAnswered, 'the foreign call did not wait for the other client to drain');
     }
 
     public function testChildrenInheritTheReentrancyTokenOfTheCaller(): void

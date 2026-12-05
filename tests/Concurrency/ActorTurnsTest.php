@@ -17,6 +17,7 @@ use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\TaskCancelled;
 use Dapr\Mocks\VirtualSidecar;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
@@ -109,30 +110,37 @@ final class ActorTurnsTest extends TestCase
         self::assertSame(1, TurnActor::$activations, 'the turns shared one activation');
     }
 
-    public function testCancelledTurnLeavesTheActorUsable(): void
+    public function testCancelledTurnRollsBackItsChangesAndLeavesTheActorUsable(): void
     {
         [$runtime, $reference, $state] = $this->runtime(['bad' => 1, 'slow' => 9], failing: ['bad']);
-        $unwound = false;
+        $cancelledInsideTheTurn = false;
 
         try {
             Concurrent::all(static fn(): mixed => $state->get('s', 'bad'), static function () use (
                 $runtime,
                 $reference,
                 $state,
-                &$unwound,
+                &$cancelledInsideTheTurn,
             ): mixed {
-                try {
-                    return $runtime->resolveActor($reference, static function (TurnActor $actor) use ($state): mixed {
+                return $runtime->resolveActor($reference, static function (TurnActor $actor) use (
+                    $runtime,
+                    $state,
+                    &$cancelledInsideTheTurn,
+                ): mixed {
+                    $runtime->doMethod($actor, 'write', null); // a change before the turn suspends
+                    try {
                         return $state->get('s', 'slow');
-                    });
-                } finally {
-                    $unwound = true;
-                }
+                    } catch (TaskCancelled $cancelled) {
+                        $cancelledInsideTheTurn = true;
+
+                        throw $cancelled;
+                    }
+                });
             });
             self::fail('the failure must be rethrown');
         } catch (DaprException) {
         }
-        self::assertTrue($unwound, 'the cancelled turn unwound through its finally');
+        self::assertTrue($cancelledInsideTheTurn, 'the turn was cancelled while it waited');
 
         $result = $runtime->resolveActor($reference, static fn(TurnActor $actor): int => $runtime->doMethod(
             $actor,
@@ -140,7 +148,7 @@ final class ActorTurnsTest extends TestCase
             null,
         ));
 
-        self::assertSame(1, $result, 'a later turn runs on a clean actor');
+        self::assertSame(1, $result, 'the cancelled turn\'s write was rolled back: this is the first write');
     }
 
     /**

@@ -9,6 +9,7 @@ use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
+use Dapr\Exceptions\TaskCancelled;
 use GuzzleHttp\Handler\CurlMultiHandler;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -93,39 +94,33 @@ final class RealLatencyTest extends TestCase
 
     public function testRequestTimeoutInsideAGroupCancelsTheSiblings(): void
     {
-        $state = $this->state(timeout: 0.15);
-        $unwound = 0;
+        $timingOut = $this->state(timeout: 0.15);
+        $patient = $this->state(timeout: 5.0); // its own deadline is far away: only a cancellation can stop it early
+        $cancelled = 0;
+        $sibling = static function () use ($patient, &$cancelled): mixed {
+            try {
+                return $patient->get('s', 'd3000');
+            } catch (TaskCancelled $thrown) {
+                ++$cancelled;
+
+                throw $thrown;
+            }
+        };
 
         $started = hrtime(true);
         try {
-            Concurrent::all(
-                static fn(): mixed => $state->get('s', 'd2000'),
-                static function () use ($state, &$unwound): mixed {
-                    try {
-                        return $state->get('s', 'd3000');
-                    } finally {
-                        ++$unwound;
-                    }
-                },
-                static function () use ($state, &$unwound): mixed {
-                    try {
-                        return $state->get('s', 'd3000');
-                    } finally {
-                        ++$unwound;
-                    }
-                },
-            );
+            Concurrent::all(static fn(): mixed => $timingOut->get('s', 'd2000'), $sibling, $sibling);
             self::fail('the timeout must fail the group');
         } catch (SidecarUnavailable) {
         }
         $seconds = (hrtime(true) - $started) / 1e9;
-        $this->report('timeout 0.15 s beside two 3 s calls', sprintf(
-            'group failed after %.3f s, %d finally',
+        $this->report('timeout 0.15 s beside two 3 s calls with a 5 s deadline', sprintf(
+            'group failed after %.3f s, %d siblings got TaskCancelled',
             $seconds,
-            $unwound,
+            $cancelled,
         ));
 
-        self::assertSame(2, $unwound);
+        self::assertSame(2, $cancelled, 'both siblings were cancelled, not timed out');
         self::assertLessThan(0.5, $seconds);
     }
 

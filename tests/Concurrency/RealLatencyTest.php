@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\Client\Internal\HandlerStacks;
 use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Scheduler;
@@ -78,6 +79,7 @@ final class RealLatencyTest extends TestCase
 
     public function testFiveCallsOfOneLatencyTakeAboutOneLatency(): void
     {
+        $this->requireCurl();
         $state = $this->state();
 
         $started = hrtime(true);
@@ -94,6 +96,7 @@ final class RealLatencyTest extends TestCase
 
     public function testRequestTimeoutInsideAGroupCancelsTheSiblings(): void
     {
+        $this->requireCurl();
         $timingOut = $this->state(timeout: 0.15);
         $patient = $this->state(timeout: 5.0); // its own deadline is far away: only a cancellation can stop it early
         $cancelled = 0;
@@ -126,6 +129,7 @@ final class RealLatencyTest extends TestCase
 
     public function testFastFailureBesideASlowCallReturnsAtOnce(): void
     {
+        $this->requireCurl();
         $state = $this->state();
 
         $started = hrtime(true);
@@ -165,6 +169,7 @@ final class RealLatencyTest extends TestCase
     #[Group('probe')]
     public function testFiveThousandTasksKeepMemoryBoundedAndLeakNoHandles(): void
     {
+        $this->requireCurl();
         $state = $this->state(timeout: null);
         $tasks = static fn(): array => array_map(
             static fn(int $n): Closure => static fn(): string => $state->get('s', 'd0')->key,
@@ -198,6 +203,14 @@ final class RealLatencyTest extends TestCase
         ));
 
         self::assertLessThan(512 * 1024, $after - $before, 'memory returns to where it started');
+    }
+
+    /** These tests measure the SDK's polled cURL handle; without ext-curl its calls block by design. */
+    private function requireCurl(): void
+    {
+        if (!HandlerStacks::curlUsable()) {
+            self::markTestSkipped('ext-curl is not available: calls are not polled');
+        }
     }
 
     private function state(?float $timeout = 5.0, int $retries = 0): StateHandler

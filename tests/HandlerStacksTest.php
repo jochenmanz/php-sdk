@@ -41,7 +41,12 @@ final class HandlerStacksTest extends TestCase
 
     public function testOnlyTheSdksOwnClientsAreReportedAsPolled(): void
     {
-        self::assertTrue(new GuzzleTransport(DaprHttpClient::sidecar(3500))->isPolled());
+        // The public factories poll exactly where ext-curl exists: this holds with and without the extension
+        self::assertSame(HandlerStacks::curlUsable(), new GuzzleTransport(DaprHttpClient::sidecar(3500))->isPolled());
+        self::assertSame(
+            HandlerStacks::curlUsable(),
+            new GuzzleTransport(DaprHttpClient::fromEnvironment())->isPolled(),
+        );
         self::assertFalse(new GuzzleTransport(new Client())->isPolled(), 'a client you built yourself is not polled');
     }
 

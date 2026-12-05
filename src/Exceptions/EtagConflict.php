@@ -15,7 +15,7 @@ class EtagConflict extends DaprException
     {
         return new self(
             $failure->getMessage(),
-            $failure->getCode(),
+            (int) $failure->getCode(),
             $failure,
             $failure->getDaprErrorCode(),
             $failure->getStatusCode(),

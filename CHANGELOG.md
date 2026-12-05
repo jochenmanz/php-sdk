@@ -21,7 +21,8 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     arguments' keys; the first failure cancels the siblings and their descendants with `TaskCancelled`. Blocking client
     methods suspend the calling task instead of blocking. `Concurrent::capture()` and `Context::run()` carry the
     actor reentrancy token into fibers the SDK did not create. `DaprHttpClient` owns and polls its cURL handle
-    (`selectTimeout`, 0.02 s). State is converted first: `StateHandler` has no `...Async` methods.
+    (`selectTimeout`, 0.02 s). State is converted first, then binding, metadata, secrets, conversation, invoke, jobs and
+    vector: those handlers have no `...Async` methods. `jobs->get()` returns null for a `404` as documented.
   - Unified error contract: every SDK exception implements `Dapr\Exceptions\DaprThrowable`; `DaprException` carries HTTP
     status and `errorCode`; `SidecarUnavailable` reports unreachable sidecars; `GrpcException` carries gRPC status,
     details and trailers.
@@ -33,7 +34,7 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     distributed lock (`lock`, `unlock`, `UnlockStatus`), metadata (`get`, `set`), sidecar (`isHealthy`,
     `awaitSidecarStarted`, `shutdown`, `createShutdownHandler`), state queries, `delete` of several keys (with conditional
     `DeleteTransactionRequest`), `getBulk` (`BulkStateItem`), and bulk pub/sub publishing.
-  - Service invocation: `$client->invoke->invoke()` (and `invokeAsync()`) returns the decoded body; `invokeMethod()`
+  - Service invocation: `$client->invoke->invoke()` returns the decoded body; `invokeMethod()`
     accepts `HttpMethod`, query parameters, content type and stream bodies; `DaprAppBuilder::invocation()` serves
     invoked methods.
   - Pub/sub routing rules (`Subscription::$rules`, `RoutingRule`) and optional gRPC `StreamingSubscription` for workers

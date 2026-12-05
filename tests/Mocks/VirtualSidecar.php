@@ -31,6 +31,7 @@ final class VirtualSidecar implements PollableTransport, Ticker
     /**
      * @param array<string, int> $latency ticks until the answer, by state key
      * @param list<string> $failing keys the sidecar rejects
+     * @param int $defaultLatency ticks for a key `latency` does not list
      * @param bool $polled false for a transport the scheduler does not poll, like a caller-supplied Guzzle client: its
      *                     promises settle only when waited on
      */
@@ -38,6 +39,7 @@ final class VirtualSidecar implements PollableTransport, Ticker
         private readonly array $latency = [],
         private readonly array $failing = [],
         private readonly bool $polled = true,
+        private readonly int $defaultLatency = 1,
     ) {}
 
     #[\Override]
@@ -66,7 +68,7 @@ final class VirtualSidecar implements PollableTransport, Ticker
             },
         );
         $this->pending[$id] = [
-            'due' => $this->now + ($this->latency[$key] ?? 1),
+            'due' => $this->now + ($this->latency[$key] ?? $this->defaultLatency),
             'key' => $key,
             'promise' => $promise,
             'body' => (string) ($options['body'] ?? ''),

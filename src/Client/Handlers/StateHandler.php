@@ -47,36 +47,30 @@ class StateHandler
         ?Consistency $consistency = null,
         array $metadata = [],
     ): StateItem {
-        return Await::on($this->getRequest($storeName, $key, $as, $consistency, $metadata), $this->transport);
+        $response = Await::on($this->getRequest($storeName, $key, $consistency, $metadata), $this->transport);
+
+        // After the wait, in the calling task: the hydration is the caller's code and may read the task's context
+        return self::stateItem($response, $as, $key, $consistency, $metadata);
     }
 
     /**
      * @param array<array-key, mixed> $metadata
      *
-     * @return PromiseInterface<StateItem>
+     * @return PromiseInterface<ResponseInterface>
      */
     private function getRequest(
         string $storeName,
         string $key,
-        string $as = 'array',
-        ?Consistency $consistency = null,
-        array $metadata = [],
+        ?Consistency $consistency,
+        array $metadata,
     ): PromiseInterface {
         $options = MetadataQuery::from($metadata);
         if ($consistency !== null) {
             $options['consistency'] = $consistency->consistency();
             $options['concurrency'] = $consistency->concurrency();
         }
-        return PromiseHandler::handle(
-            $this->transport->request('GET', self::keyPath($storeName, $key), ['query' => $options]),
-            static fn(ResponseInterface $response): StateItem => self::stateItem(
-                $response,
-                $as,
-                $key,
-                $consistency,
-                $metadata,
-            ),
-        );
+
+        return $this->transport->request('GET', self::keyPath($storeName, $key), ['query' => $options]);
     }
 
     /**

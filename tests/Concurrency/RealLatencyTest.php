@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use Dapr\Client\AppId;
 use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\BinaryStoreHandler;
+use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Internal\HandlerStacks;
 use Dapr\Client\Transport\GuzzleTransport;
@@ -13,8 +15,11 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Exceptions\TaskCancelled;
 use GuzzleHttp\Handler\CurlMultiHandler;
+use GuzzleHttp\Psr7\Utils;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\StreamInterface;
 
 /**
  * The scheduler against a real HTTP server with a fixed latency per call (a threaded Python server) and the SDK's
@@ -186,6 +191,53 @@ final class RealLatencyTest extends TestCase
         self::assertSame(['{"key":"d300"}', '{"key":"d300"}'], $contents);
         // Guzzle's stream handler runs the whole request inside the call, outside the cURL handle the scheduler polls
         self::assertGreaterThan(0.55, $seconds);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(InvokeHandler, StreamInterface): string}>
+     */
+    public static function invokeCallsWithAStream(): iterable
+    {
+        yield 'invokeMethod' => [
+            static fn(InvokeHandler $invoke, StreamInterface $body): string => $invoke
+                ->invokeMethod('POST', new AppId('app'), 'upload', $body, contentType: 'application/octet-stream')
+                ->getBody()
+                ->getContents(),
+        ];
+        yield 'invoke' => [
+            static fn(InvokeHandler $invoke, StreamInterface $body): string => json_encode($invoke->invoke(
+                'app',
+                'upload',
+                $body,
+                headers: ['Content-Type' => 'application/octet-stream'],
+            )),
+        ];
+    }
+
+    /**
+     * A caller's PSR-7 body is read by cURL while the scheduler polls, outside the task that owns it. Two tasks that
+     * send the one stream must therefore be sent one after another: interleaved reads corrupt both bodies.
+     *
+     * @param Closure(InvokeHandler, StreamInterface): string $call
+     */
+    #[DataProvider('invokeCallsWithAStream')]
+    public function testAStreamBodyIsSentWhileTheCallBlocks(Closure $call): void
+    {
+        $this->requireCurl();
+        $invoke = new InvokeHandler(new GuzzleTransport(DaprHttpClient::sidecar(self::$port, timeout: 5.0)));
+        $bytes = random_bytes(2_000_000);
+        $body = Utils::streamFor($bytes);
+        $expected = ['length' => strlen($bytes), 'sha1' => sha1($bytes)];
+
+        $received = Concurrent::all(
+            static fn(): string => $call($invoke, $body),
+            static fn(): string => $call($invoke, $body),
+        );
+
+        self::assertSame(
+            [$expected, $expected],
+            array_map(static fn(string $json): mixed => json_decode($json, true), $received),
+        );
     }
 
     #[Group('probe')]

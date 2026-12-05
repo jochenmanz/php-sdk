@@ -24,7 +24,9 @@ class BinaryStoreHandler
         string|StreamInterface $data,
         bool $overwrite = false,
     ): void {
-        Await::on($this->setRequest($storeName, $fileName, $data, $overwrite), $this->transport);
+        $request = $this->setRequest($storeName, $fileName, $data, $overwrite);
+        // A caller's stream is read by the transfer: waiting on it here keeps the caller's task from running meanwhile
+        $data instanceof StreamInterface ? $request->wait() : Await::on($request, $this->transport);
     }
 
     /** @return PromiseInterface<null> */
@@ -58,10 +60,15 @@ class BinaryStoreHandler
         );
     }
 
-    /** The caller owns the returned stream and should close it after reading. */
+    /**
+     * The caller owns the returned stream and should close it after reading.
+     *
+     * Waits for the response to start instead of suspending the task: the caller drains the stream outside the
+     * scheduler, and a sibling task that ran meanwhile could wait for a server still busy writing this body.
+     */
     public function getStream(string $storeName, string $fileName): StreamInterface
     {
-        return Await::on($this->getStreamRequest($storeName, $fileName), $this->transport);
+        return $this->getStreamRequest($storeName, $fileName)->wait();
     }
 
     /** @return PromiseInterface<StreamInterface> */

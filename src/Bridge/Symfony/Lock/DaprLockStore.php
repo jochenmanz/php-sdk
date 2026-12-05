@@ -16,6 +16,14 @@ class DaprLockStore implements PersistingStoreInterface
 {
     private string $owner;
     private string $leaseSlot;
+    /**
+     * The keys whose acquisition waits for the sidecar. The lock call suspends the calling task, and another task may
+     * then act on the same key: it must not start a second acquisition, or mistake the key for unheld and report a
+     * release that the acquisition then undoes.
+     *
+     * @var \WeakMap<Key, true>
+     */
+    private \WeakMap $acquiring;
 
     public function __construct(
         private LockHandler $lockHandler,
@@ -29,6 +37,7 @@ class DaprLockStore implements PersistingStoreInterface
         }
 
         $this->owner = $owner ?? 'dapr';
+        $this->acquiring = new \WeakMap();
         $this->leaseSlot = self::class . ':' . hash('sha256', serialize([$storeName, $this->owner, $storeIdentity]));
     }
 
@@ -40,14 +49,25 @@ class DaprLockStore implements PersistingStoreInterface
             return;
         }
 
+        if ($this->acquiring->offsetExists($key)) {
+            throw new LockConflictedException(
+                'Another acquisition of the Dapr lock for resource ' . (string) $key . ' is still pending.',
+            );
+        }
+
         $token = $this->owner . ':' . bin2hex(random_bytes(32));
         $expiresAt = microtime(true) + $this->leaseSeconds;
-        $response = $this->lockHandler->lock(
-            storeName: $this->storeName,
-            resourceId: (string) $key,
-            lockOwner: $token,
-            expiryInSeconds: $this->leaseSeconds,
-        );
+        $this->acquiring[$key] = true;
+        try {
+            $response = $this->lockHandler->lock(
+                storeName: $this->storeName,
+                resourceId: (string) $key,
+                lockOwner: $token,
+                expiryInSeconds: $this->leaseSeconds,
+            );
+        } finally {
+            unset($this->acquiring[$key]);
+        }
 
         if (!$response) {
             throw new LockConflictedException('Failed to acquire Dapr lock for resource: ' . (string) $key);
@@ -65,6 +85,13 @@ class DaprLockStore implements PersistingStoreInterface
 
     public function delete(Key $key): void
     {
+        if ($this->acquiring->offsetExists($key)) {
+            // Nothing to release yet, and the pending acquisition would hold the lock after a release that did nothing
+            throw new LockReleasingException(
+                'The Dapr lock for resource ' . (string) $key . ' is still being acquired, so it cannot be released.',
+            );
+        }
+
         $lease = LockLease::forRelease($key, $this->leaseSlot);
         if ($lease === null) {
             return;

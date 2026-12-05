@@ -6,6 +6,8 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
+use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -29,8 +31,9 @@ class SidecarHandler
     public function isHealthy(): bool
     {
         try {
-            return $this->isHealthyAsync()->wait(true);
-        } catch (\Throwable $e) {
+            return Await::on($this->isHealthyRequest(), $this->transport);
+        } catch (DaprException $e) {
+            // Only the sidecar's own failures count as unhealthy: a cancellation must reach the caller
             $this->logger->debug('Sidecar health check failed: {message}', ['message' => $e->getMessage()]);
 
             return false;
@@ -40,7 +43,7 @@ class SidecarHandler
     /**
      * @return PromiseInterface<bool>
      */
-    public function isHealthyAsync(): PromiseInterface
+    private function isHealthyRequest(): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('GET', '/v1.0/healthz'),
@@ -59,16 +62,22 @@ class SidecarHandler
             throw new \ValueError('Retry interval must be non-negative');
         }
 
+        $lastFailure = null;
         for ($i = 0; $i < $maxRetries; $i++) {
-            if ($this->isHealthy()) {
-                return;
+            try {
+                if (Await::on($this->isHealthyRequest(), $this->transport)) {
+                    return;
+                }
+            } catch (DaprException $failure) {
+                $lastFailure = $failure;
             }
 
-            usleep($retryIntervalMs * 1000);
+            Concurrent::delay($retryIntervalMs / 1000);
         }
 
         throw new SidecarUnavailable(
             "Sidecar did not become healthy after {$maxRetries} retries (interval: {$retryIntervalMs}ms)",
+            previous: $lastFailure,
         );
     }
 
@@ -79,13 +88,13 @@ class SidecarHandler
      */
     public function shutdown(): void
     {
-        $this->shutdownAsync()->wait(true);
+        Await::on($this->shutdownRequest(), $this->transport);
     }
 
     /**
      * @return PromiseInterface<ResponseInterface>
      */
-    public function shutdownAsync(): PromiseInterface
+    private function shutdownRequest(): PromiseInterface
     {
         return PromiseHandler::handle($this->transport->request('POST', '/v1.0/shutdown'));
     }
@@ -94,10 +103,19 @@ class SidecarHandler
      * Returns a callable that calls {@see shutdown()}, for a long-running worker to register on exit (for example with
      * `register_shutdown_function()`), so the sidecar does not outlive the app.
      *
+     * The callable logs a failed shutdown instead of throwing: nothing can handle an exception at exit.
+     *
      * @return callable(): void
      */
     public function createShutdownHandler(): callable
     {
-        return $this->shutdown(...);
+        return function (): void {
+            try {
+                $this->shutdown();
+            } catch (\Throwable $failure) {
+                // Registered with register_shutdown_function(): an exception there is a fatal error at exit
+                $this->logger->error('Sidecar shutdown failed: {message}', ['message' => $failure->getMessage()]);
+            }
+        };
     }
 }

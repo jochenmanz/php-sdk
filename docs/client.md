@@ -96,30 +96,24 @@ The `SidecarUnavailable` message and its previous exception can contain transpor
 
 ## Asynchronous calls
 
-Every call that is one request to the sidecar has an `...Async` twin that returns a Guzzle promise. It resolves to
-what the blocking method returns, and rejects with the same exceptions. The converted building blocks (state, binding,
-metadata, secrets, conversation, service invocation, jobs, vector, search, binary store, crypto and actors) are the exception: each has one blocking-looking
-method per operation and no twins; run their calls at the same time with [`Concurrent::all()`](#concurrency). Three kinds of method are blocking only,
-because they are loops or streams and not one request: `workflow->waitForWorkflowStart()` and
-`waitForWorkflowCompletion()` (they poll), `crypto->encryptStream()` and `decryptStream()`, and
-`sidecar->awaitSidecarStarted()`. The deprecated `configuration->subscribeAsync()` resolves when its stream opens,
-and you call `process()` on it to read events, whereas the blocking `subscribe()` reads them until the stream stops;
-use `registerAsync()` instead. The promises are typed (`PromiseInterface<StateQueryResponse>`), so
-static analysis and IDEs see the result. Start several calls, then wait for all of them:
+The HTTP client has no `...Async` methods: every operation is one blocking-looking method, and you run several at the
+same time with [`Concurrent::all()`](#concurrency). (The gRPC client and the gRPC workflow client keep their typed
+`...Async` twins, see below.)
 
-```php
-use GuzzleHttp\Promise\Utils;
+Three kinds of call are loops or streams rather than one request, and the scheduler cannot split them into pollable
+requests:
 
-$results = Utils::all([
-    'beta' => $client->configuration->getAsync(storeName: 'config', keys: ['beta']),
-    'limits' => $client->configuration->getAsync(storeName: 'config', keys: ['limits']),
-])->wait(); // ['beta' => ..., 'limits' => ...]; throws the first DaprException
-```
+- `workflow->waitForWorkflowStart()`, `waitForWorkflowCompletion()` and `sidecar->awaitSidecarStarted()` poll. Inside a
+  group they pause with `Concurrent::delay()`, so they do not hold up the other tasks and a cancellation ends them.
+- `crypto->encryptStream()` and `decryptStream()`, `binaryStore->getStream()` work inside a group but block it, see
+  the limits below.
+- The deprecated `configuration->subscribe()` reads a stream with blocking I/O until it ends or the callback stops it.
+  Inside a group it holds up every task and a cancellation cannot interrupt it, so run it in a worker process. Use
+  `configuration->register()` instead.
 
 ## Concurrency
 
-`Dapr\Concurrency\Concurrent::all()` runs closures at the same time on one thread. A converted method (state, binding, metadata,
-secrets, conversation, service invocation, jobs, vector, search, binary store, crypto, actors) called inside one suspends that closure (a PHP Fiber) instead of blocking, so the others go on. Results come back
+`Dapr\Concurrency\Concurrent::all()` runs closures at the same time on one thread. A client method called inside one suspends that closure (a PHP Fiber) instead of blocking, so the others go on. Results come back
 under the keys of the arguments, in argument order, whatever order the calls finished in:
 
 ```php
@@ -131,9 +125,9 @@ use Dapr\Concurrency\Concurrent;
 ); // about one call's latency, not two
 ```
 
-- Converted so far: state (and what is built on it: `StateManager`, `TransactionalState`, the Symfony cache pool),
-  binding, metadata, secrets, conversation, service invocation (`invoke`, `invokeMethod`), jobs, vector, search, binary
-  store, crypto and actors. Every other handler still blocks inside a group and keeps its `...Async` twin.
+- Every HTTP handler suspends its task, and so does what is built on them: `StateManager`, `TransactionalState`, the
+  Symfony cache pool and the Symfony lock store. The gRPC clients are not driven by the scheduler.
+- `Concurrent::delay($seconds)` pauses only the calling task; elsewhere it just sleeps.
 - Streamed calls (`binaryStore->getStream()`, `crypto->encryptStream()` and `decryptStream()`) work inside a group, but
   Guzzle's stream handler runs the whole request inside the call, outside the cURL handle the scheduler polls: such a
   call blocks every task until the response starts, and cannot be cancelled while it runs.

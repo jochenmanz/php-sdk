@@ -270,7 +270,7 @@ class DaprHttpClientTest extends TestCase
         );
 
         try {
-            $configuration->unsubscribeAsync('team/config', 'sub-1')->wait();
+            $configuration->unsubscribe('team/config', 'sub-1');
             self::fail('expected the lost answer');
         } catch (\Dapr\Exceptions\SidecarUnavailable $e) {
             // The outcome is unknown: the original failure, not the "does not exist" of a repeat
@@ -304,7 +304,7 @@ class DaprHttpClientTest extends TestCase
 
         try {
             // The encoded slash keeps the store name one path segment
-            $configuration->subscribeAsync('team/config', static function (): void {}, ['key1'])->wait();
+            $configuration->subscribe('team/config', static function (): void {}, ['key1']);
             self::fail('expected the 503');
         } catch (\Dapr\Exceptions\DaprException $e) {
             self::assertSame(503, $e->getStatusCode());

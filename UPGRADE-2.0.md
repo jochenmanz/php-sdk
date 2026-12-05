@@ -58,7 +58,7 @@ $client->state->save('statestore', new \Dapr\State\StateItem('key', 'value'));
 | `saveState`, `trySaveState`, `saveBulkState` | `$client->state->save` (takes one or more `StateItem`s) |
 | `deleteState`, `tryDeleteState` | `$client->state->delete` (takes any number of keys or `DeleteTransactionRequest`s) |
 | `executeStateTransaction` | `$client->state->transaction` |
-| the `…Async` variants | the same names with `Async` |
+| the `…Async` variants | the same names with `Async`, except state: it has no `...Async` methods, use `Dapr\Concurrency\Concurrent::all()` |
 | `publishEvent` | `$client->pubsub->publish` |
 | `invokeMethod` | `$client->invoke->invokeMethod` (the PSR-7 response), or `$client->invoke->invoke` (the decoded body) |
 | `invokeBinding` | `$client->binding->send` |

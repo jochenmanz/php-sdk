@@ -48,28 +48,28 @@ abstract class TransactionalState
         match ($this->phase) {
             TransactionPhase::New => $this->assertNothingWrittenYet(),
             TransactionPhase::Open, TransactionPhase::Committed => null,
-            TransactionPhase::Loading, TransactionPhase::Committing => throw IllegalStateTransition::of(
-                $this,
-                $this->phase,
-                'begin',
-            ),
+            TransactionPhase::Loading,
+            TransactionPhase::Hydrating,
+            TransactionPhase::Committing,
+                => throw IllegalStateTransition::of($this, $this->phase, 'begin'),
         };
 
         $previousPhase = $this->phase;
         $previousValues = $this->values;
-        $this->phase = TransactionPhase::Loading;
+        // Route the properties through the accessors before waiting: a task that assigns one while the store is read
+        // is refused, instead of writing plain memory that the load replaces.
+        $this->phase = TransactionPhase::Hydrating;
+        DeclaredProperties::take($this, $this->reflectionClass);
         $this->values = DeclaredProperties::defaults($this->reflectionClass);
+        $this->phase = TransactionPhase::Loading;
         try {
-            $this->stateManager->loadObject($this, $prefix, $parallelism, $metadata ?? []);
-            $this->values = array_replace($this->values, DeclaredProperties::take($this, $this->reflectionClass));
+            $loaded = $this->stateManager->readObject($this, $prefix, $parallelism, $metadata ?? []);
+            $loaded->assertAssignableTo($this->reflectionClass);
+            $this->phase = TransactionPhase::Hydrating;
+            $this->stateManager->applyObject($this, $loaded);
         } catch (\Throwable $failure) {
             $this->phase = $previousPhase;
-            $this->values = $previousValues;
-            // On the first begin() the load assigns the plain properties one by one. Undo that, or the next begin()
-            // takes the values it already loaded for writes made before it.
-            if ($firstBegin) {
-                DeclaredProperties::restoreDefaults($this, $this->reflectionClass);
-            }
+            $this->values = $firstBegin ? DeclaredProperties::defaults($this->reflectionClass) : $previousValues;
             throw $failure;
         }
         $this->transaction = new Transaction();
@@ -87,7 +87,7 @@ abstract class TransactionalState
         $this->assertWritable('write');
         $this->assertDeclaredStateProperty($key);
         $this->values[$key] = $value;
-        // While loading, the store's values arrive through here. They are not changes to commit.
+        // While hydrating, the store's values arrive through here. They are not changes to commit.
         if ($this->phase === TransactionPhase::Open) {
             $this->transaction->upsert($key, $value);
         }
@@ -123,7 +123,8 @@ abstract class TransactionalState
     private function assertWritable(string $trigger): void
     {
         match ($this->phase) {
-            TransactionPhase::Open, TransactionPhase::Loading => null,
+            TransactionPhase::Open, TransactionPhase::Hydrating => null,
+            TransactionPhase::Loading => throw IllegalStateTransition::of($this, $this->phase, $trigger),
             TransactionPhase::New => throw new TransactionNotBegun(static::class . " cannot {$trigger} before begin()"),
             TransactionPhase::Committed => $this->rejectCommitted(),
             TransactionPhase::Committing => throw IllegalStateTransition::of($this, $this->phase, $trigger),
@@ -144,7 +145,7 @@ abstract class TransactionalState
     public function __unset(string $key): void
     {
         // begin() unsets every declared property, including those a reload already unset. That is not a deletion.
-        if ($this->phase === TransactionPhase::Loading) {
+        if ($this->phase === TransactionPhase::Hydrating) {
             return;
         }
 
@@ -156,9 +157,6 @@ abstract class TransactionalState
 
     public function commit(?array $metadata = null): void
     {
-        if ($this->phase === TransactionPhase::Loading) {
-            throw IllegalStateTransition::of($this, $this->phase, 'commit');
-        }
         $this->assertWritable('commit');
         $store = self::getDescription($this->reflectionClass);
         $operations = TransactionOperations::from(

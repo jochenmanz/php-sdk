@@ -64,7 +64,7 @@ class HandlerResponseTypeTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, ['Etag' => 'version'], '{"name":"typed"}')]);
         $handler = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
 
-        $result = $handler->getAsync('store', 'key', HandlerResponseDto::class)->wait();
+        $result = $handler->get('store', 'key', HandlerResponseDto::class);
 
         self::assertInstanceOf(HandlerResponseDto::class, $result->value);
         self::assertSame('typed', $result->value->name);

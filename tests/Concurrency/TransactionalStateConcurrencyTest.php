@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\IllegalStateTransition;
@@ -10,6 +11,10 @@ use Dapr\Mocks\VirtualSidecar;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\StateManager;
 use Dapr\State\TransactionalState;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -67,6 +72,29 @@ final class TransactionalStateConcurrencyTest extends TestCase
         self::assertCount(2, $this->sidecar->bodies);
         self::assertStringContainsString('"visits"', $this->sidecar->bodies[1]);
         self::assertStringContainsString('7', $this->sidecar->bodies[1]);
+    }
+
+    public function testBeginRejectsAValueOfTheWrongTypeEvenWhenPhpCouldCoerceItAndKeepsTheOpenTransaction(): void
+    {
+        $mock = new MockHandler([
+            new Response(200, body: '[{"key":"visits","data":1,"etag":"1"}]'),
+            new Response(200, body: '[{"key":"visits","data":"42","etag":"2"}]'), // a string for an int property
+            new Response(204),
+        ]);
+        $http = new Client(['handler' => HandlerStack::create($mock)]);
+        $state = new VisitsState(new StateManager(new StateHandler(new GuzzleTransport($http))), new NullLogger());
+        $state->begin();
+        $state->visits = 5;
+
+        try {
+            $state->begin();
+            self::fail('the string must not be accepted for an int property');
+        } catch (\TypeError) {
+        }
+
+        self::assertSame(5, $state->visits, 'the open transaction and its value survive the failed reload');
+        $state->commit();
+        self::assertSame(0, $mock->count(), 'all three requests were made: the pending write was committed');
     }
 
     private function writeDuring(\Closure $read, VisitsState $state): ?\Throwable

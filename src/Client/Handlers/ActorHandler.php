@@ -17,7 +17,6 @@ use Dapr\Exceptions\KeyNotFound;
 use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
 use Dapr\State\Transaction;
-use GuzzleHttp\Promise\FulfilledPromise;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -38,6 +37,16 @@ class ActorHandler
         return $this->reentrancyTokenContext;
     }
 
+    /**
+     * Calls a method of the actor and returns its decoded answer, hydrated into `$as`.
+     *
+     * @param string $httpMethod `GET`, `POST`, `PUT` or `DELETE`
+     * @param mixed $parameter the single argument, sent as the JSON body of a `POST` or `PUT`
+     *
+     * @throws \InvalidArgumentException for any other HTTP method, and for a `$parameter` with `GET` or `DELETE`,
+     *                                   which carry no body: it would be dropped, so it is refused instead
+     * @throws DaprException when the sidecar or the actor answers with an error status
+     */
     public function invokeActorMethod(
         string $httpMethod,
         ActorReference $actor,
@@ -69,23 +78,22 @@ class ActorHandler
             $token = $this->reentrancyTokenContext->getToken();
             $options['headers']['Dapr-Reentrancy-Id'] = $token;
         }
-        if ($parameter !== null && ($httpMethod === 'GET' || $httpMethod === 'DELETE')) {
-            throw new \InvalidArgumentException(
-                "{$httpMethod} carries no body, so the actor method parameter would be dropped. Use POST or PUT to send one.",
-            );
-        }
-        if ($httpMethod === 'POST' || $httpMethod === 'PUT') {
-            $options['body'] = JsonHelper::encode($parameter);
-        }
-        $request = match ($httpMethod) {
-            'GET' => $this->transport->request('GET', $uri, $options),
-            'POST' => $this->transport->request('POST', $uri, $options),
-            'PUT' => $this->transport->request('PUT', $uri, $options),
-            'DELETE' => $this->transport->request('DELETE', $uri, $options),
+        $carriesBody = match ($httpMethod) {
+            'POST', 'PUT' => true,
+            'GET', 'DELETE' => false,
             default => throw new \InvalidArgumentException(
                 "{$httpMethod} is not a supported actor invocation method. Must be GET/POST/PUT/DELETE",
             ),
         };
+        if (!$carriesBody && $parameter !== null) {
+            throw new \InvalidArgumentException(
+                "{$httpMethod} carries no body, so the actor method parameter would be dropped. Use POST or PUT to send one.",
+            );
+        }
+        if ($carriesBody) {
+            $options['body'] = JsonHelper::encode($parameter);
+        }
+        $request = $this->transport->request($httpMethod, $uri, $options);
 
         return PromiseHandler::handle($request, static fn(ResponseInterface $response): mixed => JsonHelper::decode(
             $response->getBody()->getContents(),
@@ -112,6 +120,10 @@ class ActorHandler
      */
     public function saveActorState(ActorReference $actor, Transaction $transaction): void
     {
+        if ($transaction->isEmpty()) {
+            return; // nothing to send, so the task keeps its turn
+        }
+
         Await::on($this->saveActorStateRequest($actor, $transaction), $this->transport);
     }
 
@@ -120,10 +132,6 @@ class ActorHandler
      */
     private function saveActorStateRequest(ActorReference $actor, Transaction $transaction): PromiseInterface
     {
-        if ($transaction->isEmpty()) {
-            return new FulfilledPromise(null);
-        }
-
         $options = ['body' => JsonHelper::encode($transaction->getTransaction())];
         return PromiseHandler::handle(
             $this->transport->request('POST', $this->actorPath($actor, 'state'), $options),

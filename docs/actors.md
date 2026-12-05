@@ -164,7 +164,9 @@ $total = $counter->get();
 
 A method without parameters uses `GET`, and one with a parameter uses `POST`; mark methods `#[Get]`, `#[Post]`, `#[Put]`
 or `#[Delete]` (`Dapr\Actors\Attributes`) to override. Actor methods accept at most one argument, and return values are
-hydrated into the declared return type.
+hydrated into the declared return type. `GET` and `DELETE` carry no body: calling a `#[Get]` or `#[Delete]` method with
+an argument throws `InvalidArgumentException` instead of dropping the argument, so give a method that takes a parameter
+`#[Post]` or `#[Put]`.
 
 Each proxy class is generated once per interface into a plain PHP file and loaded with `require` (opcache-friendly, no
 `eval`). Without a framework, files go to a private per-user directory, or a custom directory passed as the third

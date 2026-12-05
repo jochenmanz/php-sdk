@@ -6,8 +6,9 @@ use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorRuntime;
+use Dapr\Actors\ActorState;
 use Dapr\Actors\ActorStateManager;
-use Dapr\Actors\Cache\FileCache;
+use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\StateHandler;
@@ -34,6 +35,36 @@ final class PingActor extends AbstractActor
     public function onActivation(): void
     {
         ++self::$activations;
+    }
+}
+
+final class StoredValueState extends ActorState
+{
+    public string $value = 'initial';
+}
+
+/** An actor with state of its own. */
+final class StatefulActor extends AbstractActor
+{
+    public function __construct(
+        string $id,
+        private readonly StoredValueState $state,
+    ) {
+        parent::__construct($id);
+    }
+
+    #[\Override]
+    public function getType(): string
+    {
+        return 'Stateful';
+    }
+
+    public function write(string $value): string
+    {
+        $previous = $this->state->value;
+        $this->state->value = $value;
+
+        return $previous;
     }
 }
 
@@ -176,18 +207,68 @@ final class ActorHandlerConcurrencyTest extends TestCase
         self::assertSame('a', $later, 'the key activates again afterwards');
     }
 
+    public function testATurnCancelledDuringItsCommitLeavesStateThatALaterTurnCanReadAndCommit(): void
+    {
+        /** @var array<string, string> $stored the sidecar's actor state */
+        $stored = [];
+        $this->build(['bad' => 1, 'state' => 9], failing: ['bad'], answers: static function (
+            string $path,
+            string $body,
+        ) use (&$stored): ?array {
+            if (str_ends_with($path, '/state')) {
+                foreach (json_decode($body, true, flags: JSON_THROW_ON_ERROR) as $operation) {
+                    $stored[$operation['request']['key']] = $operation['request']['value'];
+                }
+
+                return [204, ''];
+            }
+            $key = basename($path);
+
+            return isset($stored[$key]) ? [200, json_encode($stored[$key])] : [204, ''];
+        });
+        $reference = new ActorReference('s', 'Stateful');
+        $write = fn(string $value): mixed => $this->runtime->resolveActor(
+            $reference,
+            fn(StatefulActor $actor): string => $actor->write($value),
+        );
+        $cancelledInTheCommit = false;
+
+        try {
+            Concurrent::all(fn() => new StateHandler($this->sidecar)->get('s', 'bad'), static function () use (
+                $write,
+                &$cancelledInTheCommit,
+            ): mixed {
+                try {
+                    return $write('lost');
+                } catch (TaskCancelled $cancelled) {
+                    $cancelledInTheCommit = true;
+
+                    throw $cancelled;
+                }
+            });
+            self::fail('the failure must be rethrown');
+        } catch (DaprException) {
+        }
+
+        self::assertTrue($cancelledInTheCommit, 'the turn was cancelled while its commit was in flight');
+        self::assertSame([], $stored, 'the cancelled commit never reached the sidecar');
+        self::assertSame('initial', $write('fresh'), 'a later turn reads the state the sidecar holds');
+        self::assertSame(['value' => 'fresh'], $stored, 'and its own write commits');
+    }
+
     /**
      * @param array<string, int> $latency
      * @param list<string> $failing
+     * @param (Closure(string, string): ?array{0: int, 1: string})|null $answers
      */
-    private function build(array $latency, array $failing = []): void
+    private function build(array $latency, array $failing = [], ?Closure $answers = null): void
     {
-        $this->sidecar = new VirtualSidecar($latency, $failing);
+        $this->sidecar = new VirtualSidecar($latency, $failing, answers: $answers);
         Scheduler::get()->attach($this->sidecar);
         $this->tokens = new ReentrancyTokenContext();
         $this->handler = new ActorHandler($this->sidecar, $this->tokens);
         $logger = new NullLogger();
-        $config = new ActorConfig(['Ping' => PingActor::class, 'Activating' => ActivatingActor::class], cacheClass: FileCache::class);
+        $config = new ActorConfig(['Ping' => PingActor::class, 'Activating' => ActivatingActor::class, 'Stateful' => StatefulActor::class], cacheClass: MemoryCache::class);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $this->handler,
             \Psr\Log\LoggerInterface::class => $logger,

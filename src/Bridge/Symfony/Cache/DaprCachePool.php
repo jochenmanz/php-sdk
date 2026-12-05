@@ -16,8 +16,15 @@ class DaprCachePool implements CacheItemPoolInterface
 {
     private const string KEY_PATTERN = '/^[A-Za-z0-9_.-]+$/';
 
-    /** @var DaprCacheItem[] */
+    /**
+     * The deferred entries by key, each with the generation it was queued in. Another task may queue, replace or
+     * remove an entry while a commit waits for the sidecar; the generation tells a commit whether the entry it holds
+     * is still the one queued.
+     *
+     * @var array<string, array{DaprCacheItem, int}>
+     */
     private array $deferred = [];
+    private int $generation = 0;
 
     public function __construct(
         private StateHandler $state,
@@ -123,7 +130,7 @@ class DaprCachePool implements CacheItemPoolInterface
             return false;
         }
 
-        $this->deferred[$item->getKey()] = $item;
+        $this->deferred[$item->getKey()] = [$item, ++$this->generation];
 
         return true;
     }
@@ -131,13 +138,21 @@ class DaprCachePool implements CacheItemPoolInterface
     public function commit(): bool
     {
         $success = true;
-        foreach ($this->deferred as $key => $item) {
-            // Remove only acknowledged saves. Exceptions leave this and later entries retryable.
-            if ($this->save($item)) {
-                unset($this->deferred[$key]);
+        foreach ($this->deferred as $key => $queued) {
+            // An earlier save of this commit waited for the sidecar: another task may have removed or replaced the
+            // entry since. Only the entry still queued is sent.
+            if (($this->deferred[$key] ?? null) !== $queued) {
                 continue;
             }
-            $success = false;
+            // Remove only acknowledged saves, and only the entry that was acknowledged. Exceptions leave this and
+            // later entries retryable.
+            if (!$this->save($queued[0])) {
+                $success = false;
+                continue;
+            }
+            if (($this->deferred[$key] ?? null) === $queued) {
+                unset($this->deferred[$key]);
+            }
         }
 
         return $success;

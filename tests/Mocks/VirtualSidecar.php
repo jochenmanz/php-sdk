@@ -24,7 +24,7 @@ final class VirtualSidecar implements PollableTransport, Ticker
     public array $bodies = [];
     /** @var list<string> keys in the order they were requested */
     public array $requested = [];
-    /** @var array<int, array{due: int, key: string, promise: Promise}> */
+    /** @var array<int, array{due: int, key: string, promise: Promise, body: string}> */
     private array $pending = [];
     private int $nextId = 0;
 
@@ -65,7 +65,12 @@ final class VirtualSidecar implements PollableTransport, Ticker
                 ++$this->cancelled;
             },
         );
-        $this->pending[$id] = ['due' => $this->now + ($this->latency[$key] ?? 1), 'key' => $key, 'promise' => $promise];
+        $this->pending[$id] = [
+            'due' => $this->now + ($this->latency[$key] ?? 1),
+            'key' => $key,
+            'promise' => $promise,
+            'body' => (string) ($options['body'] ?? ''),
+        ];
 
         return $promise;
     }
@@ -85,9 +90,7 @@ final class VirtualSidecar implements PollableTransport, Ticker
                 ));
                 continue;
             }
-            $call['promise']->resolve(new Response(200, ['Etag' => 'e-' . $call['key']], json_encode([
-                'key' => $call['key'],
-            ])));
+            $call['promise']->resolve(new Response(200, ['Etag' => 'e-' . $call['key']], $this->answer($call)));
         }
     }
 
@@ -95,5 +98,23 @@ final class VirtualSidecar implements PollableTransport, Ticker
     public function inFlight(): int
     {
         return count($this->pending);
+    }
+
+    /**
+     * @param array{key: string, body: string} $call
+     */
+    private function answer(array $call): string
+    {
+        if ($call['key'] !== 'bulk') {
+            return json_encode(['key' => $call['key']]);
+        }
+        // a bulk read finds every requested key, with the value 1
+        $keys = json_decode($call['body'], true)['keys'] ?? [];
+
+        return json_encode(array_map(static fn(string $key): array => [
+            'key' => $key,
+            'data' => 1,
+            'etag' => 'e-' . $key,
+        ], $keys));
     }
 }

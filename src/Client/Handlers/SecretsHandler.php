@@ -6,6 +6,7 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataQuery;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -19,13 +20,13 @@ class SecretsHandler
 
     public function get(string $storeName, string $key, array $metadata = []): ?array
     {
-        return $this->getAsync($storeName, $key, $metadata)->wait();
+        return Await::on($this->getRequest($storeName, $key, $metadata), $this->transport);
     }
 
     /**
      * @return PromiseInterface<array<array-key, mixed>|null>
      */
-    public function getAsync(string $storeName, string $key, array $metadata = []): PromiseInterface
+    private function getRequest(string $storeName, string $key, array $metadata = []): PromiseInterface
     {
         $storeName = rawurlencode($storeName);
         $key = rawurlencode($key);
@@ -39,13 +40,13 @@ class SecretsHandler
 
     public function getBulk(string $storeName, array $metadata = []): array
     {
-        return $this->getBulkAsync($storeName, $metadata)->wait();
+        return Await::on($this->getBulkRequest($storeName, $metadata), $this->transport);
     }
 
     /**
      * @return PromiseInterface<array<array-key, mixed>>
      */
-    public function getBulkAsync(string $storeName, array $metadata = []): PromiseInterface
+    private function getBulkRequest(string $storeName, array $metadata = []): PromiseInterface
     {
         $storeName = rawurlencode($storeName);
         return PromiseHandler::handle($this->transport->request('GET', "/v1.0/secrets/{$storeName}/bulk", [

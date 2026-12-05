@@ -8,6 +8,7 @@ use Dapr\Client\AppId;
 use Dapr\Client\HttpMethod;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
@@ -43,7 +44,10 @@ class InvokeHandler
         array $query = [],
         array $headers = [],
     ): mixed {
-        return $this->invokeAsync($appId, $methodName, $data, $httpMethod, $as, $query, $headers)->wait(true);
+        return Await::on(
+            $this->invokeRequest($appId, $methodName, $data, $httpMethod, $as, $query, $headers),
+            $this->transport,
+        );
     }
 
     /**
@@ -53,7 +57,7 @@ class InvokeHandler
      * @return PromiseInterface<mixed> rejects with what {@see invoke()} throws
      */
     // @mago-expect lint:excessive-parameter-list — target, body and the request options, all but two optional
-    public function invokeAsync(
+    private function invokeRequest(
         AppId|string $appId,
         string $methodName,
         mixed $data = null,
@@ -65,7 +69,7 @@ class InvokeHandler
         $appId = is_string($appId) ? new AppId($appId) : $appId;
 
         return PromiseHandler::handle(
-            $this->invokeMethodAsync($httpMethod, $appId, $methodName, $data, $headers, $query),
+            $this->invokeMethodRequest($httpMethod, $appId, $methodName, $data, $headers, $query),
             static function (ResponseInterface $response) use ($as): mixed {
                 $body = (string) $response->getBody();
                 $contentType = strtolower($response->getHeaderLine('Content-Type'));
@@ -100,15 +104,10 @@ class InvokeHandler
         array $query = [],
         ?string $contentType = null,
     ): ResponseInterface {
-        return $this->invokeMethodAsync(
-            $httpMethod,
-            $appId,
-            $methodName,
-            $data,
-            $metadata,
-            $query,
-            $contentType,
-        )->wait();
+        return Await::on(
+            $this->invokeMethodRequest($httpMethod, $appId, $methodName, $data, $metadata, $query, $contentType),
+            $this->transport,
+        );
     }
 
     /**
@@ -118,7 +117,7 @@ class InvokeHandler
      * @return PromiseInterface<ResponseInterface>
      */
     // @mago-expect lint:excessive-parameter-list — mirrors the HTTP request: method, target, body, headers, query, type
-    public function invokeMethodAsync(
+    private function invokeMethodRequest(
         HttpMethod|string $httpMethod,
         AppId $appId,
         string $methodName,

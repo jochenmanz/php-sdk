@@ -6,6 +6,7 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
@@ -25,14 +26,16 @@ class BindingHandler
         \Dapr\Client\BindingRequest $bindingRequest,
         string $dataType = 'array',
     ): \Dapr\Client\BindingResponse {
-        return $this->sendAsync($bindingRequest, $dataType)->wait();
+        return Await::on($this->sendRequest($bindingRequest, $dataType), $this->transport);
     }
 
     /**
      * @return PromiseInterface<\Dapr\Client\BindingResponse>
      */
-    public function sendAsync(\Dapr\Client\BindingRequest $bindingRequest, string $dataType = 'array'): PromiseInterface
-    {
+    private function sendRequest(
+        \Dapr\Client\BindingRequest $bindingRequest,
+        string $dataType = 'array',
+    ): PromiseInterface {
         return PromiseHandler::handle(
             $this->transport->request('PUT', '/v1.0/bindings/' . rawurlencode($bindingRequest->bindingName), [
                 'body' => JsonHelper::encode([

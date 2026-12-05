@@ -229,14 +229,14 @@ final class AlphaDataHandlersTest extends TestCase
         $body = json_decode((string) $history[3]['request']->getBody(), true);
         self::assertSame('AP+A', $body['records'][0]['payload']);
         self::assertSame(['nested' => ['key' => true]], $body['records'][0]['metadata']);
-        $found = $handler->getVectorsAsync('store space', 'c/d', ['x', 'missing'], true)->wait();
+        $found = $handler->getVectors('store space', 'c/d', ['x', 'missing'], true);
         self::assertSame("\x00\xff\x80", $found[0]->payload);
         self::assertSame([1, 0.5], $found[0]->values);
         self::assertNull($found[1]->payload);
         self::assertNull($found[1]->metadata);
         self::assertSame([], $found[1]->values);
         self::assertSame('INDEX_ACK_COMPLETED', $handler->deleteVectors('store space', 'c/d', ['x'])->ack);
-        $handler->deleteCollectionAsync('store space', 'c/d', ['tenant' => 'T'])->wait();
+        $handler->deleteCollection('store space', 'c/d', ['tenant' => 'T']);
         self::assertSame(
             '/v1.0-alpha1/vector/store%20space/collections/c%2Fd',
             $history[0]['request']->getUri()->getPath(),
@@ -281,7 +281,7 @@ final class AlphaDataHandlersTest extends TestCase
         self::assertSame(0.25, $result->matches[0]->score);
         self::assertSame('near', $result->matches[0]->record->id);
         self::assertSame($query, json_decode((string) $history[0]['request']->getBody(), true)['query']);
-        $batch = $handler->batchQueryVectorsAsync('store', 'collection', [['byId' => 'near'], []])->wait();
+        $batch = $handler->batchQueryVectors('store', 'collection', [['byId' => 'near'], []]);
         self::assertSame('DISTANCE_METRIC_COSINE', $batch[0]->response->metric);
         self::assertNull($batch[0]->error);
         self::assertNull($batch[1]->response);

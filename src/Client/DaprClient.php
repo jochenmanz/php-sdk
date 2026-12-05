@@ -30,8 +30,10 @@ use Psr\Log\NullLogger;
 /**
  * One entry point to every Dapr building block, each a public property: `$client->state`, `->pubsub`, `->actor`,
  * `->invoke`, `->binding`, `->secret`, `->workflow`, `->configuration`, `->lock`, `->metadata`, `->sidecar`,
- * `->jobs`, `->crypto` and `->conversation`. Every operation has a blocking method and an `...Async` twin that returns
- * a promise.
+ * `->jobs`, `->crypto` and `->conversation`. Every operation has a blocking method. In the building blocks that are
+ * not yet converted to the Fiber model it also has an `...Async` twin that returns a promise; a converted one
+ * (state, binding, metadata, secrets, conversation, invoke, jobs, vector) suspends the calling task inside
+ * {@see \Dapr\Concurrency\Concurrent::all()} instead.
  *
  * Build it with {@see create()}; the constructor is for the framework bridges and may gain building blocks in any
  * release. Failures raise {@see \Dapr\Exceptions\DaprException}: the sidecar's HTTP status and

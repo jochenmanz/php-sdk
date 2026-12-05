@@ -97,9 +97,9 @@ The `SidecarUnavailable` message and its previous exception can contain transpor
 ## Asynchronous calls
 
 Every call that is one request to the sidecar has an `...Async` twin that returns a Guzzle promise. It resolves to
-what the blocking method returns, and rejects with the same exceptions. The state building block is the exception: it
-has one blocking-looking method per operation and no twins; run state calls at the same time with
-[`Concurrent::all()`](#concurrency). Three kinds of method are blocking only,
+what the blocking method returns, and rejects with the same exceptions. The converted building blocks (state, binding,
+metadata, secrets, conversation, service invocation, jobs and vector) are the exception: each has one blocking-looking
+method per operation and no twins; run their calls at the same time with [`Concurrent::all()`](#concurrency). Three kinds of method are blocking only,
 because they are loops or streams and not one request: `workflow->waitForWorkflowStart()` and
 `waitForWorkflowCompletion()` (they poll), `crypto->encryptStream()` and `decryptStream()`, and
 `sidecar->awaitSidecarStarted()`. The deprecated `configuration->subscribeAsync()` resolves when its stream opens,
@@ -111,15 +111,15 @@ static analysis and IDEs see the result. Start several calls, then wait for all 
 use GuzzleHttp\Promise\Utils;
 
 $results = Utils::all([
-    'secret' => $client->secret->getAsync('vault', 'api-key'),
-    'flags' => $client->configuration->getAsync(storeName: 'config', keys: ['beta']),
-])->wait(); // ['secret' => ..., 'flags' => ...]; throws the first DaprException
+    'beta' => $client->configuration->getAsync(storeName: 'config', keys: ['beta']),
+    'limits' => $client->configuration->getAsync(storeName: 'config', keys: ['limits']),
+])->wait(); // ['beta' => ..., 'limits' => ...]; throws the first DaprException
 ```
 
 ## Concurrency
 
-`Dapr\Concurrency\Concurrent::all()` runs closures at the same time on one thread. A **state** method (`$client->state->...`)
-called inside one suspends that closure (a PHP Fiber) instead of blocking, so the others go on. Results come back
+`Dapr\Concurrency\Concurrent::all()` runs closures at the same time on one thread. A converted method (state, binding, metadata,
+secrets, conversation, service invocation, jobs, vector) called inside one suspends that closure (a PHP Fiber) instead of blocking, so the others go on. Results come back
 under the keys of the arguments, in argument order, whatever order the calls finished in:
 
 ```php
@@ -131,8 +131,9 @@ use Dapr\Concurrency\Concurrent;
 ); // about one call's latency, not two
 ```
 
-- Only state operations are converted so far, which includes what is built on them (`StateManager`, `TransactionalState`
-  and the Symfony cache pool). Every other handler still blocks inside a group and keeps its `...Async` twin.
+- Converted so far: state (and what is built on it: `StateManager`, `TransactionalState`, the Symfony cache pool),
+  binding, metadata, secrets, conversation, service invocation (`invoke`, `invokeMethod`), jobs and vector. Every other
+  handler still blocks inside a group and keeps its `...Async` twin.
 - Groups nest: a closure may call `all()` itself and all levels run together.
 - The first failure cancels every sibling and descendant: their pending calls are aborted and
   `Dapr\Exceptions\TaskCancelled` is thrown into them at the call they wait on, so `finally` blocks run. A task that

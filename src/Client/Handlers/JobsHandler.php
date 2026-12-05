@@ -8,6 +8,8 @@ use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Job;
 use Dapr\Client\JobFailurePolicy;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
+use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -37,13 +39,16 @@ class JobsHandler
         ?bool $overwrite = null,
         JobFailurePolicy|array|null $failurePolicy = null,
     ): void {
-        $this->scheduleAsync($name, $data, $schedule, $dueTime, $repeats, $ttl, $overwrite, $failurePolicy)->wait(true);
+        Await::on(
+            $this->scheduleRequest($name, $data, $schedule, $dueTime, $repeats, $ttl, $overwrite, $failurePolicy),
+            $this->transport,
+        );
     }
 
     /**
      * @return PromiseInterface<null>
      */
-    public function scheduleAsync(
+    private function scheduleRequest(
         string $name,
         mixed $data = null,
         ?string $schedule = null,
@@ -82,23 +87,30 @@ class JobsHandler
     }
 
     /**
-     * The job named `$name`; null when no such job exists.
+     * The job named `$name`; null when the sidecar answers `404 Not Found` for it.
+     *
+     * @throws DaprException for any other error
      */
     public function get(string $name): ?Job
     {
-        return $this->getAsync($name)->wait(true);
+        return Await::on($this->getRequest($name), $this->transport);
     }
 
     /**
      * @return PromiseInterface<Job|null>
      */
-    public function getAsync(string $name): PromiseInterface
+    private function getRequest(string $name): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('GET', '/v1.0/jobs/' . rawurlencode($name)),
             static fn(ResponseInterface $response): ?Job => $response->getStatusCode() === 200
                 ? self::decodeJob($response->getBody()->getContents())
                 : null,
+            // The transport turns every error status into an exception: only "no such job" means null
+            static fn(\Throwable $failure): ?Job => $failure instanceof DaprException
+                && $failure->getStatusCode() === 404
+                    ? null
+                    : throw $failure,
         );
     }
 
@@ -116,13 +128,13 @@ class JobsHandler
 
     public function delete(string $name): void
     {
-        $this->deleteAsync($name)->wait(true);
+        Await::on($this->deleteRequest($name), $this->transport);
     }
 
     /**
      * @return PromiseInterface<null>
      */
-    public function deleteAsync(string $name): PromiseInterface
+    private function deleteRequest(string $name): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('DELETE', '/v1.0/jobs/' . rawurlencode($name)),

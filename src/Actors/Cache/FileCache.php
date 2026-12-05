@@ -85,15 +85,20 @@ class FileCache extends MemoryCache implements CacheInterface
         if (is_link($root) || is_link($typeDir) || is_link($path)) {
             throw new \RuntimeException('Symlink in actor cache path');
         }
-        if (!self::directoryHasChild(dirname($root), basename($root), $root)) {
-            return;
+        foreach ([
+            [dirname($root), $root],
+            [$root,          $typeDir],
+            [$typeDir,       $path],
+        ] as [$parent, $child]) {
+            if (!self::directoryHasChild($parent, basename($child), $child)) {
+                return;
+            }
         }
-        if (!self::directoryHasChild($root, basename($typeDir), $typeDir)) {
-            return;
-        }
-        if (!self::directoryHasChild($typeDir, basename($path), $path)) {
-            return;
-        }
+        self::removeDirectory($path);
+    }
+
+    private static function removeDirectory(string $path): void
+    {
         if (!is_readable($path)) {
             throw new \RuntimeException('Unable to read actor cache directory');
         }

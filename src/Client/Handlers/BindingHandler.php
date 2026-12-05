@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
-use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
@@ -26,29 +25,27 @@ class BindingHandler
         \Dapr\Client\BindingRequest $bindingRequest,
         string $dataType = 'array',
     ): \Dapr\Client\BindingResponse {
-        return Await::on($this->sendRequest($bindingRequest, $dataType), $this->transport);
+        $response = Await::on($this->sendRequest($bindingRequest), $this->transport);
+
+        // After the wait, in the calling task: the hydration is the caller's code and may read the task's context
+        return new \Dapr\Client\BindingResponse(
+            $bindingRequest,
+            Hydrator::hydrate($dataType, JsonHelper::decode($response->getBody()->getContents())),
+            $response->getHeaders(),
+        );
     }
 
     /**
-     * @return PromiseInterface<\Dapr\Client\BindingResponse>
+     * @return PromiseInterface<ResponseInterface>
      */
-    private function sendRequest(
-        \Dapr\Client\BindingRequest $bindingRequest,
-        string $dataType = 'array',
-    ): PromiseInterface {
-        return PromiseHandler::handle(
-            $this->transport->request('PUT', '/v1.0/bindings/' . rawurlencode($bindingRequest->bindingName), [
-                'body' => JsonHelper::encode([
-                    'data' => $bindingRequest->data,
-                    'metadata' => $bindingRequest->metadata,
-                    'operation' => $bindingRequest->operation,
-                ]),
+    private function sendRequest(\Dapr\Client\BindingRequest $bindingRequest): PromiseInterface
+    {
+        return $this->transport->request('PUT', '/v1.0/bindings/' . rawurlencode($bindingRequest->bindingName), [
+            'body' => JsonHelper::encode([
+                'data' => $bindingRequest->data,
+                'metadata' => $bindingRequest->metadata,
+                'operation' => $bindingRequest->operation,
             ]),
-            static fn(ResponseInterface $response): \Dapr\Client\BindingResponse => new \Dapr\Client\BindingResponse(
-                $bindingRequest,
-                Hydrator::hydrate($dataType, JsonHelper::decode($response->getBody()->getContents())),
-                $response->getHeaders(),
-            ),
-        );
+        ]);
     }
 }

@@ -45,10 +45,12 @@ class ActorHandler
         mixed $parameter = null,
         string $as = 'array',
     ): mixed {
-        return Await::on(
-            $this->invokeActorMethodRequest($httpMethod, $actor, $method, $parameter, $as),
+        // The hydration is the caller's code and runs after the wait, in the calling task, where it can read the
+        // task's context
+        return Hydrator::hydrate($as, Await::on(
+            $this->invokeActorMethodRequest($httpMethod, $actor, $method, $parameter),
             $this->transport,
-        );
+        ));
     }
 
     /**
@@ -59,7 +61,6 @@ class ActorHandler
         ActorReference $actor,
         string $method,
         mixed $parameter = null,
-        string $as = 'array',
     ): PromiseInterface {
         $uri = $this->actorPath($actor, 'method', $method);
         $options = [];
@@ -86,12 +87,9 @@ class ActorHandler
             ),
         };
 
-        return PromiseHandler::handle($request, static function (ResponseInterface $response) use ($as): mixed {
-            /** @var mixed $value */
-            $value = JsonHelper::decode($response->getBody()->getContents());
-
-            return Hydrator::hydrate($as, $value);
-        });
+        return PromiseHandler::handle($request, static fn(ResponseInterface $response): mixed => JsonHelper::decode(
+            $response->getBody()->getContents(),
+        ));
     }
 
     /** Encodes each segment after rejecting empty and reserved dot segments. */
@@ -142,27 +140,24 @@ class ActorHandler
 
     public function getActorState(ActorReference $actor, string $key, string $as = 'array'): mixed
     {
-        return Await::on($this->getActorStateRequest($actor, $key, $as), $this->transport);
+        // The hydration is the caller's code and runs after the wait, in the calling task, where it can read the
+        // task's context
+        return Hydrator::hydrate($as, Await::on($this->getActorStateRequest($actor, $key), $this->transport));
     }
 
     /**
      * @return PromiseInterface<mixed>
      */
-    private function getActorStateRequest(ActorReference $actor, string $key, string $as = 'array'): PromiseInterface
+    private function getActorStateRequest(ActorReference $actor, string $key): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('GET', $this->actorPath($actor, 'state', $key)),
-            fn(ResponseInterface $response): mixed => match ($response->getStatusCode()) {
-                KeyResponse::SUCCESS => $this->decodeAs(JsonHelper::decode($response->getBody()->getContents()), $as),
+            static fn(ResponseInterface $response): mixed => match ($response->getStatusCode()) {
+                KeyResponse::SUCCESS => JsonHelper::decode($response->getBody()->getContents()),
                 KeyResponse::KEY_NOT_FOUND => throw new KeyNotFound(),
                 default => throw DaprException::fromResponse($response),
             },
         );
-    }
-
-    private function decodeAs(mixed $value, string $type): mixed
-    {
-        return Hydrator::hydrate($type, $value);
     }
 
     public function createActorReminder(ActorReference $actor, Reminder $reminder): bool

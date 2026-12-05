@@ -34,7 +34,12 @@ final class TransactionOperations
             $key = $operation['request']['key'];
             $etag = (string) ($etags[$key] ?? '');
             $operations[] = $operation['operation'] === 'upsert'
-                ? new UpsertTransactionRequest($prefix . $key, $operation['request']['value'], $etag, consistency: $consistency)
+                ? new UpsertTransactionRequest(
+                    $prefix . $key,
+                    $operation['request']['value'],
+                    $etag,
+                    consistency: $consistency,
+                )
                 : new DeleteTransactionRequest($prefix . $key, $etag, consistency: $consistency);
         }
 

@@ -15,6 +15,7 @@ use Dapr\Exceptions\SaveStateFailure;
 use Dapr\Exceptions\StaleObjectEtags;
 use Dapr\Helpers\Hydrator;
 use Dapr\State\Internal\DeclaredProperties;
+use Dapr\State\Internal\LoadedObject;
 use Dapr\State\Internal\ObjectEtags;
 use Dapr\State\Internal\StateHelpers;
 
@@ -159,6 +160,19 @@ class StateManager
      */
     public function loadObject(object $into, string $prefix = '', int $parallelism = 10, array $metadata = []): void
     {
+        $this->applyObject($into, $this->readObject($into, $prefix, $parallelism, $metadata));
+    }
+
+    /**
+     * The waiting half of {@see loadObject()}: reads the keys and touches nothing of `$into`. Under the scheduler the
+     * calling task suspends here, so a caller that guards its object must refuse writes until {@see applyObject()}.
+     *
+     * @param array<array-key, mixed> $metadata
+     *
+     * @internal part of {@see TransactionalState::begin()}
+     */
+    public function readObject(object $into, string $prefix, int $parallelism, array $metadata): LoadedObject
+    {
         $reflection = new \ReflectionClass($into);
         $store = self::getDescription($reflection);
         $properties = DeclaredProperties::of($reflection);
@@ -182,13 +196,23 @@ class StateManager
             $etags[$property] = $item->etag;
         }
 
-        foreach (array_keys($values) as $property) {
+        return new LoadedObject($values, $etags, $prefix);
+    }
+
+    /**
+     * The synchronous half of {@see loadObject()}: assigns what was read and remembers its ETags.
+     *
+     * @internal part of {@see TransactionalState::begin()}
+     */
+    public function applyObject(object $into, LoadedObject $loaded): void
+    {
+        foreach (array_keys($loaded->values) as $property) {
             // @mago-expect analysis:string-member-selector — Hydration targets reflected public properties
             // @mago-expect analysis:ambiguous-object-property-access — The target class is supplied at runtime
-            $into->$property = $values[$property];
+            $into->$property = $loaded->values[$property];
         }
 
-        $this->objMap[$into] = new ObjectEtags($etags, prefix: $prefix);
+        $this->objMap[$into] = new ObjectEtags($loaded->etags, prefix: $loaded->prefix);
     }
 
     /**

@@ -21,6 +21,7 @@ use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Http\ActorBusy;
 use Dapr\Exceptions\Http\NotFound;
 use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Exceptions\TaskCancelled;
 use Dapr\Helpers\Hydrator;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
@@ -63,6 +64,8 @@ class ActorRuntime
      *
      * @throws NotFound When lookup, registration, callback admission, or activation fails. A `NotFound`
      *                  that `$loan` throws passes through as its failure.
+     * @throws TaskCancelled When the task's group is cancelled while `onActivation()` waits on a call; the
+     *                       activation is cleaned up first, and the next turn activates again.
      * @throws ActorBusy While the actor is being activated, rolling back a nested turn, committing, clearing, or
      *                   evicting, before anything runs. Retry the call once that ended. An `ActorBusy` that `$loan`
      *                   throws, from a call to another actor, passes through as its failure.
@@ -122,6 +125,7 @@ class ActorRuntime
      * @param class-string<Actor> $class
      *
      * @throws NotFound
+     * @throws TaskCancelled
      */
     private function activate(string $class, ActivationTicket $ticket): TurnTicket
     {
@@ -213,7 +217,7 @@ class ActorRuntime
         Actor $actor,
         string $existingOwnerKey,
         array $states,
-    ): NotFound {
+    ): NotFound|TaskCancelled {
         $clearingError = $this->abortActivation($ticket, $states);
         $this->diagnose(
             LogLevel::CRITICAL,
@@ -504,9 +508,16 @@ class ActorRuntime
      * The activation failed, also with an `ActorBusy` from a call the hook made: it was not refused. The call reports
      * this `NotFound`, with the root error as its cause, whatever the logger does.
      */
-    private function activationFailed(ActorReference $reference, \Throwable $exception, ?\Throwable $clearing): NotFound
-    {
-        $failure = $exception instanceof NotFound ? $exception : $this->notLocated($exception);
+    private function activationFailed(
+        ActorReference $reference,
+        \Throwable $exception,
+        ?\Throwable $clearing,
+    ): NotFound|TaskCancelled {
+        // A cancellation is the caller's own decision, not a failure of the activation: it passes through unchanged
+        $failure =
+            $exception instanceof NotFound || $exception instanceof TaskCancelled
+                ? $exception
+                : $this->notLocated($exception);
         if ($clearing !== null) {
             $this->diagnose(
                 LogLevel::ERROR,

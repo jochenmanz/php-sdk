@@ -37,6 +37,29 @@ final class PingActor extends AbstractActor
     }
 }
 
+/** An actor whose activation calls another actor through the client. */
+final class ActivatingActor extends AbstractActor
+{
+    public function __construct(
+        string $id,
+        private readonly ActorHandler $handler,
+    ) {
+        parent::__construct($id);
+    }
+
+    #[\Override]
+    public function getType(): string
+    {
+        return 'Activating';
+    }
+
+    #[\Override]
+    public function onActivation(): void
+    {
+        $this->handler->invokeActorMethod('POST', new ActorReference('other', 'Ping'), 'ping');
+    }
+}
+
 /**
  * Actor turns whose bodies call other actors through the client: the calls suspend their task, carry the
  * reentrancy token, and a cancelled turn leaves its actor usable.
@@ -124,6 +147,35 @@ final class ActorHandlerConcurrencyTest extends TestCase
         self::assertSame('a', $answer, 'a later turn runs on the same actor');
     }
 
+    public function testCancellationDuringActivationIsNotReportedAsNotFound(): void
+    {
+        $this->build(['bad' => 1, 'ping' => 9], failing: ['bad']);
+        $reference = new ActorReference('a', 'Activating');
+        $thrown = null;
+
+        try {
+            Concurrent::all(fn() => new StateHandler($this->sidecar)->get('s', 'bad'), function () use (
+                $reference,
+                &$thrown,
+            ): mixed {
+                try {
+                    return $this->runtime->resolveActor($reference, static fn(): string => 'ran');
+                } catch (\Throwable $failure) {
+                    $thrown = $failure;
+
+                    throw $failure;
+                }
+            });
+            self::fail('the failure must be rethrown');
+        } catch (DaprException) {
+        }
+
+        self::assertInstanceOf(TaskCancelled::class, $thrown, 'the cancellation reaches the turn unchanged');
+        $this->sidecar->requested = [];
+        $later = $this->runtime->resolveActor($reference, static fn(AbstractActor $actor): string => $actor->getId());
+        self::assertSame('a', $later, 'the key activates again afterwards');
+    }
+
     /**
      * @param array<string, int> $latency
      * @param list<string> $failing
@@ -135,7 +187,7 @@ final class ActorHandlerConcurrencyTest extends TestCase
         $this->tokens = new ReentrancyTokenContext();
         $this->handler = new ActorHandler($this->sidecar, $this->tokens);
         $logger = new NullLogger();
-        $config = new ActorConfig(['Ping' => PingActor::class], cacheClass: FileCache::class);
+        $config = new ActorConfig(['Ping' => PingActor::class, 'Activating' => ActivatingActor::class], cacheClass: FileCache::class);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $this->handler,
             \Psr\Log\LoggerInterface::class => $logger,

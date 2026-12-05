@@ -22,8 +22,9 @@ use GuzzleHttp\Promise\Utils;
  * periodic timer instead.
  *
  * Known limits: a call the scheduler cannot poll (a Guzzle client you supplied yourself, or a PHP without ext-curl) is
- * waited on blockingly, which stalls every task; a blocking call inside a host loop stalls that loop; cancellation cannot reach a wait that
- * a foreign fiber (`async()`, `new Fiber`) is suspended on; the scheduler uses Guzzle's process-wide promise queue.
+ * waited on blockingly, which stalls every task; a blocking call inside a host loop stalls that loop; cancellation
+ * cannot reach a wait that a foreign fiber (`async()`, `new Fiber`) is suspended on; the scheduler uses Guzzle's
+ * process-wide promise queue.
  */
 final class Scheduler
 {

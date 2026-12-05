@@ -69,13 +69,31 @@ class JobsHandlerTest extends TestCase
         $this->assertSame(['task' => 'backup'], $result->data);
     }
 
-    public function testGetReturnsNullForAJobTheSidecarDoesNotKnow(): void
+    public function testGetThrowsForAMissingJobAsDapr119ReportsIt(): void
     {
-        $handler = $this->createHandler([
-            new Response(404, [], '{"errorCode":"ERR_JOB_NOT_FOUND","message":"job not found"}'),
-        ]);
+        // Dapr 1.19 answers HTTP 500 with this error code for a job that does not exist
+        $handler = $this->createHandler([new Response(
+            500,
+            [],
+            '{"errorCode":"DAPR_SCHEDULER_GET_JOB","message":"failed to get job missing"}',
+        )]);
 
-        self::assertNull($handler->get('missing'));
+        try {
+            $handler->get('missing');
+            self::fail('a missing job must surface as an exception');
+        } catch (\Dapr\Exceptions\DaprException $failure) {
+            self::assertSame(500, $failure->getStatusCode());
+            self::assertSame('DAPR_SCHEDULER_GET_JOB', $failure->getDaprErrorCode());
+        }
+    }
+
+    public function testGetDoesNotTurnAnyHttp404IntoNull(): void
+    {
+        // a wrong route or an unrelated proxy answers 404 too: that is not "no such job"
+        $handler = $this->createHandler([new Response(404, [], '{"errorCode":"ERR_NOT_FOUND","message":"no route"}')]);
+
+        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $handler->get('job');
     }
 
     public function testGetStillThrowsForOtherErrors(): void

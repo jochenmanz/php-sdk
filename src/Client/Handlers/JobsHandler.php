@@ -50,13 +50,13 @@ class JobsHandler
      */
     private function scheduleRequest(
         string $name,
-        mixed $data = null,
-        ?string $schedule = null,
-        ?string $dueTime = null,
-        ?int $repeats = null,
-        ?string $ttl = null,
-        ?bool $overwrite = null,
-        JobFailurePolicy|array|null $failurePolicy = null,
+        mixed $data,
+        ?string $schedule,
+        ?string $dueTime,
+        ?int $repeats,
+        ?string $ttl,
+        ?bool $overwrite,
+        JobFailurePolicy|array|null $failurePolicy,
     ): PromiseInterface {
         $body = [];
         if ($data !== null) {
@@ -87,9 +87,11 @@ class JobsHandler
     }
 
     /**
-     * The job named `$name`; null when the sidecar answers `404 Not Found` for it.
+     * The job named `$name`. Dapr 1.19 reports a job that does not exist as HTTP 500 with the error code
+     * `DAPR_SCHEDULER_GET_JOB`, so a missing job throws like any other failure; the result is null only when the sidecar
+     * answers success without a job.
      *
-     * @throws DaprException for any other error
+     * @throws DaprException when the sidecar answers an error status, a missing job included
      */
     public function get(string $name): ?Job
     {
@@ -106,11 +108,6 @@ class JobsHandler
             static fn(ResponseInterface $response): ?Job => $response->getStatusCode() === 200
                 ? self::decodeJob($response->getBody()->getContents())
                 : null,
-            // The transport turns every error status into an exception: only "no such job" means null
-            static fn(\Throwable $failure): ?Job => $failure instanceof DaprException
-                && $failure->getStatusCode() === 404
-                    ? null
-                    : throw $failure,
         );
     }
 

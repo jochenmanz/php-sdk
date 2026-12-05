@@ -38,7 +38,7 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()
 
 | You want to... | Use | On failure |
 | --- | --- | --- |
-| Read and write keys | `$client->state` (`StateHandler`) | throws `DaprException`; `trySave()` / `tryDelete()` return `false` on an ETag mismatch only |
+| Read and write keys | `$client->state` (`StateHandler`) | throws `DaprException`; an ETag mismatch throws its subclass `EtagConflict` |
 | Map an object's public properties to keys | `StateManager::loadObject()` / `saveObject()` | throws `SaveStateFailure` / `DeleteStateFailure` / `StaleObjectEtags` |
 | Change several properties atomically | a `TransactionalState` subclass: `begin()` ... `commit()` | throws; nothing is written before `commit()` |
 
@@ -47,28 +47,33 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()
 ```php
 use Dapr\Consistency\Consistency;
 
-$item = $client->state->getWithEtag(storeName: 'statestore', key: 'key', as: SomeClass::class); // ->value, ->etag
-$saved = $client->state->trySave(storeName: 'statestore', key: 'key', value: $item->value, etag: $item->etag ?? '');
-// false only when someone else changed the key since it was read; other failures throw
-$value = $client->state->get(storeName: 'statestore', key: 'key', as: 'string', consistency: Consistency::StrongFirstWrite);
+use Dapr\Client\DeleteTransactionRequest;
+use Dapr\State\StateItem;
 
-foreach ($client->state->getBulk(storeName: 'statestore', keys: ['a', 'b']) as $key => $item) {
+$item = $client->state->get('statestore', 'key', as: SomeClass::class); // ->value, ->etag
+try {
+    $client->state->save('statestore', new StateItem('key', $item->value, etag: $item->etag));
+} catch (\Dapr\Exceptions\EtagConflict $conflict) {
+    // someone else changed the key since it was read; read it again, or give up
+}
+$value = $client->state->get('statestore', 'key', as: 'string', consistency: Consistency::StrongFirstWrite)->value;
+
+foreach ($client->state->getBulk('statestore', keys: ['a', 'b']) as $key => $item) {
     // $item->found, $item->value (or $item->getValue(SomeClass::class)), $item->etag, $item->error
 }
 
-$client->state->deleteBulk(storeName: 'statestore', keys: [
-    'a',
-    new \Dapr\Client\DeleteTransactionRequest(key: '0', etag: $etag),
-]);
+$client->state->save('statestore', new StateItem('a', 1), new StateItem('b', 2)); // several items in one call
+$client->state->delete('statestore', 'a', new DeleteTransactionRequest(key: '0', etag: $etag));
 ```
 
-HTTP saves and transaction upserts with a non-empty ETag use `first-write` concurrency at the requested consistency
-level, even when the caller selects `last-write`. An empty ETag supplies no match condition. For saves, an explicitly
-requested `first-write` with an empty ETag can still be insert-only, as with Redis. Conditional deletes send the ETag
-for the store to check.
+`save()` takes only `StateItem`s, and `get()` returns one, with its value and ETag. HTTP saves and transaction upserts
+with a non-empty ETag use `first-write` concurrency at the requested consistency level, even when the caller selects
+`last-write`. An empty ETag supplies no match condition. For saves, an explicitly requested `first-write` with an
+empty ETag can still be insert-only, as with Redis. Conditional deletes send the ETag for the store to check. A write
+the store refuses because an ETag no longer matches throws `EtagConflict`.
 
-Pass a list to `deleteBulk()` or `deleteBulkAsync()`. A string is an unconditional key; pass a
-`DeleteTransactionRequest` to supply an ETag or per-item consistency and metadata (which override batch defaults).
+`delete()` takes any number of keys and runs the deletes in parallel; use `transaction()` for an atomic batch. A string
+is an unconditional key; pass a `DeleteTransactionRequest` to supply an ETag or per-item consistency and metadata.
 
 ### State objects (`StateManager`)
 

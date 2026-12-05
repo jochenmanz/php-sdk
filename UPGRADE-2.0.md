@@ -34,7 +34,7 @@ from `src/lib` to `src`; this only matters if you referenced files inside the pa
 ## 3. Create the client
 
 1.x built the client with a builder and put every call on the client. 2.0 groups the calls by building block, one
-handler per property, and the methods take the JavaScript SDK's short names (`save`, `get`, `publish`, ...).
+handler per property, and the methods have short names (`save`, `get`, `publish`, ...).
 
 ```php
 // 1.x
@@ -54,9 +54,9 @@ $client->state->save(storeName: 'statestore', key: 'key', value: 'value');
 
 | 1.x method on `$client` | 2.0 |
 | --- | --- |
-| `getState`, `getStateAndEtag`, `getBulkState` | `$client->state->get`, `getWithEtag`, `getBulk` |
-| `saveState`, `trySaveState`, `saveBulkState` | `$client->state->save`, `trySave`, `saveBulk` |
-| `deleteState`, `tryDeleteState` | `$client->state->delete`, `tryDelete` (`deleteBulk` is new) |
+| `getState`, `getStateAndEtag`, `getBulkState` | `$client->state->get` (returns a `StateItem` with the ETag), `getBulk` |
+| `saveState`, `trySaveState`, `saveBulkState` | `$client->state->save` (takes one or more `StateItem`s) |
+| `deleteState`, `tryDeleteState` | `$client->state->delete` (takes any number of keys or `DeleteTransactionRequest`s) |
 | `executeStateTransaction` | `$client->state->transaction` |
 | the `…Async` variants | the same names with `Async` |
 | `publishEvent` | `$client->pubsub->publish` |
@@ -256,11 +256,11 @@ Named arguments (`store_name:` and the others) are not renamed by these rules; u
 
 **Saves with an ETag are conditional.** A save or transaction upsert that carries a non-empty ETag always uses
 `first-write` concurrency, even when you ask for `last-write`; an empty ETag adds no match condition. Conditional
-`deleteBulk()` needs explicit `DeleteTransactionRequest` objects.
+`delete()` needs explicit `DeleteTransactionRequest` objects.
 
-**Failed writes throw.** `trySave()` and `tryDelete()` (1.x: `trySaveState()`, `tryDeleteState()`) still return `false`, but only when the ETag no
-longer matches; any other failure throws `DaprException` (1.x returned `false` for every failure). `saveBulk()`
-returns nothing and throws, and `getWithEtag()` returns a `StateItem` instead of `['value' => ..., 'etag' => ...]`.
+**Failed writes throw.** `save()` and `delete()` (1.x: `trySaveState()`, `tryDeleteState()`) throw
+`Dapr\Exceptions\EtagConflict` when the ETag no longer matches and `DaprException` for any other failure (1.x
+returned `false` for every failure). `get()` returns a `StateItem` instead of `['value' => ..., 'etag' => ...]`.
 On `StateManager`, `save()` with an ETag, `saveObject()` and `deleteKeys()` throw
 `Dapr\Exceptions\SaveStateFailure` or `DeleteStateFailure` when the sidecar rejects the write, such as on an ETag
 mismatch. 1.x returned silently. Saving the same object twice with first-write consistency without loading it again

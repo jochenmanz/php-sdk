@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Symfony\Cache;
 
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\State\StateItem;
 use Psr\Cache\CacheItemInterface;
 use Psr\Cache\CacheItemPoolInterface;
 
@@ -36,7 +37,7 @@ class DaprCachePool implements CacheItemPoolInterface
 
         // StateHandler returns mixed because state stores can deserialize arbitrary values.
         // @mago-expect analysis:mixed-assignment — Validated by decodeEnvelope().
-        $payload = $this->state->get(storeName: $this->storeName, key: $this->prefix . $key);
+        $payload = $this->state->get($this->storeName, $this->prefix . $key)->value;
         $data = $this->decodeEnvelope($key, $payload);
 
         return $data === null ? new DaprCacheItem($key) : DaprCacheItem::fromPayload($key, $data);
@@ -71,7 +72,7 @@ class DaprCachePool implements CacheItemPoolInterface
 
         unset($this->deferred[$key]);
 
-        $this->state->delete(storeName: $this->storeName, key: $this->prefix . $key);
+        $this->state->delete($this->storeName, $this->prefix . $key);
 
         return true;
     }
@@ -109,10 +110,8 @@ class DaprCachePool implements CacheItemPoolInterface
         $metadata = $this->resolveTtlMetadata($item);
 
         $this->state->save(
-            storeName: $this->storeName,
-            key: $this->prefix . $item->getKey(),
-            value: $payload,
-            metadata: $metadata,
+            $this->storeName,
+            new StateItem($this->prefix . $item->getKey(), $payload, metadata: $metadata),
         );
 
         return true;

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Dapr\Bridge\Symfony\Cache\DaprCacheItem;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\State\StateItem;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -46,7 +47,7 @@ class DaprCacheDecodeTest extends TestCase
     #[DataProvider('malformedUnauthenticatedEntries')]
     public function testMalformedEntryIsAMiss(mixed $stored): void
     {
-        $this->state->method('get')->willReturn($stored);
+        $this->state->method('get')->willReturn(new StateItem('key', $stored));
 
         self::assertFalse(
             new DaprCachePool($this->state)
@@ -60,10 +61,10 @@ class DaprCacheDecodeTest extends TestCase
         $serialized = serialize('payload');
         $envelope = ['codec' => 1, 'value' => base64_encode($serialized), 'expiration' => null];
         $this->state->method('get')->willReturnOnConsecutiveCalls(
-            $envelope,
-            $envelope + ['signature' => 7],
-            $envelope + ['signature' => str_repeat('0', 64)],
-            $envelope + ['signature' => self::sign($serialized, null)],
+            new StateItem('key', $envelope),
+            new StateItem('key', $envelope + ['signature' => 7]),
+            new StateItem('key', $envelope + ['signature' => str_repeat('0', 64)]),
+            new StateItem('key', $envelope + ['signature' => self::sign($serialized, null)]),
         );
         $pool = new DaprCachePool($this->state, serializationKey: self::SECRET);
 
@@ -82,7 +83,7 @@ class DaprCacheDecodeTest extends TestCase
             unserialize($serialized)[0],
             'the fixture must be well-formed, so only the incomplete class can make it a miss',
         );
-        $this->state->method('get')->willReturn(self::signedEnvelope($serialized));
+        $this->state->method('get')->willReturn(new StateItem('key', self::signedEnvelope($serialized)));
 
         self::assertFalse(
             new DaprCachePool($this->state, serializationKey: self::SECRET)
@@ -94,8 +95,8 @@ class DaprCacheDecodeTest extends TestCase
     public function testSignedEntryNestedBeyondTheDepthBoundIsAMiss(): void
     {
         $this->state->method('get')->willReturnOnConsecutiveCalls(
-            self::signedEnvelope(serialize(self::nested(100))),
-            self::signedEnvelope(serialize(self::nested(130))),
+            new StateItem('key', self::signedEnvelope(serialize(self::nested(100)))),
+            new StateItem('key', self::signedEnvelope(serialize(self::nested(130)))),
         );
         $pool = new DaprCachePool($this->state, serializationKey: self::SECRET);
 

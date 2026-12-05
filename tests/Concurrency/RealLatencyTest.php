@@ -247,6 +247,9 @@ final class RealLatencyTest extends TestCase
         $open = 0;
         $tickers = new ReflectionProperty(Scheduler::class, 'tickers')->getValue(Scheduler::get());
         foreach ($tickers as $ticker => $_) {
+            if (!$ticker instanceof \Dapr\Client\Internal\CurlTicker) {
+                continue;
+            }
             $multi = new ReflectionProperty($ticker, 'multi')->getValue($ticker);
             self::assertInstanceOf(CurlMultiHandler::class, $multi);
             $open += count(new ReflectionProperty(CurlMultiHandler::class, 'handles')->getValue($multi));

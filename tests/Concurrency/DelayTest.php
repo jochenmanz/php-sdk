@@ -1,0 +1,88 @@
+<?php
+
+declare(strict_types=1);
+
+use Dapr\Client\Handlers\StateHandler;
+use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Scheduler;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\TaskCancelled;
+use Dapr\Mocks\VirtualSidecar;
+use PHPUnit\Framework\TestCase;
+
+final class DelayTest extends TestCase
+{
+    public function testOutsideAGroupItJustSleeps(): void
+    {
+        $started = hrtime(true);
+
+        Concurrent::delay(0.05);
+
+        self::assertGreaterThanOrEqual(0.045, (hrtime(true) - $started) / 1e9);
+    }
+
+    public function testADelayingTaskDoesNotHoldUpItsSiblings(): void
+    {
+        $sidecar = new VirtualSidecar(['quick' => 3]);
+        Scheduler::get()->attach($sidecar);
+        $started = hrtime(true);
+        $elapsed = static fn(): float => (hrtime(true) - $started) / 1e9;
+        $finishedAt = [];
+
+        Concurrent::all(static function () use (&$finishedAt, $elapsed): void {
+            Concurrent::delay(0.2);
+            $finishedAt['delayed'] = $elapsed();
+        }, static function () use ($sidecar, &$finishedAt, $elapsed): void {
+            new StateHandler($sidecar)->get('s', 'quick');
+            $finishedAt['sibling'] = $elapsed();
+        });
+
+        self::assertLessThan(0.1, $finishedAt['sibling'], 'the sibling did not wait for the delay');
+        self::assertGreaterThanOrEqual(0.19, $finishedAt['delayed']);
+        self::assertLessThan(0.4, $elapsed(), 'the two ran together');
+        self::assertSame(0, Scheduler::get()->liveTasks());
+    }
+
+    public function testAFailingSiblingInterruptsALongDelayPromptly(): void
+    {
+        $sidecar = new VirtualSidecar(['bad' => 1], ['bad']);
+        Scheduler::get()->attach($sidecar);
+        $cancelled = false;
+        $unwound = false;
+        $started = hrtime(true);
+
+        try {
+            Concurrent::all(
+                static function () use (&$cancelled, &$unwound): void {
+                    try {
+                        Concurrent::delay(30.0);
+                    } catch (TaskCancelled $thrown) {
+                        $cancelled = true;
+
+                        throw $thrown;
+                    } finally {
+                        $unwound = true;
+                    }
+                },
+                static fn() => new StateHandler($sidecar)->get('s', 'bad'),
+            );
+            self::fail('the failure must be rethrown');
+        } catch (DaprException) {
+        }
+
+        self::assertLessThan(0.5, (hrtime(true) - $started) / 1e9, 'a 30 s delay did not hold the group');
+        self::assertTrue($cancelled);
+        self::assertTrue($unwound);
+        self::assertSame(0, Scheduler::get()->liveTasks());
+        self::assertSame(0, Scheduler::get()->inFlight(), 'the cancelled delay is gone');
+    }
+
+    public function testANonPositiveDelayReturnsAtOnce(): void
+    {
+        $started = hrtime(true);
+
+        Concurrent::all(static fn() => Concurrent::delay(0.0), static fn() => Concurrent::delay(-1.0));
+
+        self::assertLessThan(0.05, (hrtime(true) - $started) / 1e9);
+    }
+}

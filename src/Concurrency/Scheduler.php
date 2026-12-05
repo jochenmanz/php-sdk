@@ -142,7 +142,8 @@ final class Scheduler
         }
     }
 
-    private function inFlight(): int
+    /** The calls started through the clients this scheduler polls that have not settled; a host timer may stop at 0. */
+    public function inFlight(): int
     {
         $total = 0;
         foreach ($this->tickers as $ticker => $_) {

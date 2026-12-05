@@ -1,0 +1,224 @@
+<?php
+
+declare(strict_types=1);
+
+use Dapr\Client\DaprHttpClient;
+use Dapr\Client\Handlers\StateHandler;
+use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Scheduler;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\SidecarUnavailable;
+use GuzzleHttp\Handler\CurlMultiHandler;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * The scheduler against a real HTTP server with a fixed latency per call (a threaded Python server) and the SDK's
+ * own cURL handle. Skipped without `python3`. Set `DAPR_PROBE_REPORT=1` to print the measured numbers.
+ */
+final class RealLatencyTest extends TestCase
+{
+    /** @var resource|null */
+    private static $server = null;
+    private static int $port = 0;
+
+    #[\Override]
+    public static function setUpBeforeClass(): void
+    {
+        if (trim((string) shell_exec('command -v python3')) === '') {
+            self::markTestSkipped('python3 is needed for the latency server');
+        }
+        $socket = stream_socket_server('tcp://127.0.0.1:0', $errno, $error);
+        self::assertNotFalse($socket, (string) $error);
+        self::$port = (int) parse_url('tcp://' . stream_socket_get_name($socket, false), PHP_URL_PORT);
+        fclose($socket);
+
+        $command = ['python3', __DIR__ . '/latency-server.py', (string) self::$port];
+        $process = proc_open(
+            $command,
+            [
+                ['file', '/dev/null', 'r'],
+                ['file', '/dev/null', 'w'],
+                ['file', '/dev/null', 'w'],
+            ],
+            $pipes,
+        );
+        self::assertIsResource($process);
+        self::$server = $process;
+        for ($attempt = 0; $attempt < 100; ++$attempt) {
+            $probe = @stream_socket_client('tcp://127.0.0.1:' . self::$port, timeout: 0.1);
+            if ($probe !== false) {
+                fclose($probe);
+
+                return;
+            }
+            usleep(50_000);
+        }
+        self::fail('the latency server did not start');
+    }
+
+    #[\Override]
+    public static function tearDownAfterClass(): void
+    {
+        if (self::$server !== null) {
+            proc_terminate(self::$server);
+            proc_close(self::$server);
+        }
+    }
+
+    #[\Override]
+    protected function tearDown(): void
+    {
+        self::assertSame(0, Scheduler::get()->liveTasks());
+        self::assertSame(0, Scheduler::get()->inFlight());
+        self::assertSame(0, $this->openCurlHandles(), 'no curl handle outlives its call');
+    }
+
+    public function testFiveCallsOfOneLatencyTakeAboutOneLatency(): void
+    {
+        $state = $this->state();
+
+        $started = hrtime(true);
+        $keys = Concurrent::all(...array_map(
+            static fn(int $n): Closure => static fn(): string => $state->get('s', 'd300')->key,
+            range(1, 5),
+        ));
+        $seconds = (hrtime(true) - $started) / 1e9;
+        $this->report('5 calls of 0.30 s', sprintf('%.3f s', $seconds));
+
+        self::assertSame(array_fill(0, 5, 'd300'), $keys);
+        self::assertLessThan(0.45, $seconds, 'five 0.3 s calls must not run one after another (1.5 s)');
+    }
+
+    public function testRequestTimeoutInsideAGroupCancelsTheSiblings(): void
+    {
+        $state = $this->state(timeout: 0.15);
+        $unwound = 0;
+
+        $started = hrtime(true);
+        try {
+            Concurrent::all(
+                static fn(): mixed => $state->get('s', 'd2000'),
+                static function () use ($state, &$unwound): mixed {
+                    try {
+                        return $state->get('s', 'd3000');
+                    } finally {
+                        ++$unwound;
+                    }
+                },
+                static function () use ($state, &$unwound): mixed {
+                    try {
+                        return $state->get('s', 'd3000');
+                    } finally {
+                        ++$unwound;
+                    }
+                },
+            );
+            self::fail('the timeout must fail the group');
+        } catch (SidecarUnavailable) {
+        }
+        $seconds = (hrtime(true) - $started) / 1e9;
+        $this->report('timeout 0.15 s beside two 3 s calls', sprintf(
+            'group failed after %.3f s, %d finally',
+            $seconds,
+            $unwound,
+        ));
+
+        self::assertSame(2, $unwound);
+        self::assertLessThan(0.5, $seconds);
+    }
+
+    public function testFastFailureBesideASlowCallReturnsAtOnce(): void
+    {
+        $state = $this->state();
+
+        $started = hrtime(true);
+        try {
+            Concurrent::all(
+                static fn(): mixed => $state->get('s', 'f80'),
+                static fn(): mixed => $state->get('s', 'd2000'),
+            );
+            self::fail('the failure must be rethrown');
+        } catch (DaprException $failure) {
+            self::assertSame(500, $failure->getStatusCode());
+        }
+        $seconds = (hrtime(true) - $started) / 1e9;
+        $this->report('failure at 0.08 s beside a 2 s call', sprintf('%.3f s', $seconds));
+
+        self::assertLessThan(0.3, $seconds);
+    }
+
+    #[Group('probe')]
+    public function testFiveThousandTasksKeepMemoryBoundedAndLeakNoHandles(): void
+    {
+        $state = $this->state(timeout: null);
+        $tasks = static fn(): array => array_map(
+            static fn(int $n): Closure => static fn(): string => $state->get('s', 'd0')->key,
+            range(1, 5000),
+        );
+        // one warm-up round of the same size, so the measured rounds start from a settled allocator
+        Concurrent::all(...$tasks());
+        gc_collect_cycles();
+        $before = memory_get_usage();
+        $rssBefore = $this->kibibytes('VmRSS');
+        $peaks = [];
+        $started = hrtime(true);
+        for ($round = 0; $round < 3; ++$round) {
+            $results = Concurrent::all(...$tasks());
+            self::assertCount(5000, $results);
+            unset($results);
+            gc_collect_cycles();
+            $peaks[] = memory_get_peak_usage();
+        }
+        $seconds = (hrtime(true) - $started) / 1e9;
+        $after = memory_get_usage();
+        $rssAfter = $this->kibibytes('VmRSS');
+        $this->report('5,000 tasks x 3 rounds', sprintf(
+            '%.1f s, PHP heap retained %+d KiB, heap peak %.1f MiB, RSS %d MiB before / %d MiB after, peak RSS %d MiB',
+            $seconds,
+            ($after - $before) / 1024,
+            max($peaks) / 1048576,
+            $rssBefore / 1024,
+            $rssAfter / 1024,
+            $this->kibibytes('VmHWM') / 1024,
+        ));
+
+        self::assertLessThan(512 * 1024, $after - $before, 'memory returns to where it started');
+    }
+
+    private function state(?float $timeout = 5.0): StateHandler
+    {
+        $client = DaprHttpClient::sidecar(self::$port, timeout: $timeout);
+
+        return new StateHandler(new GuzzleTransport($client));
+    }
+
+    private function openCurlHandles(): int
+    {
+        $open = 0;
+        $tickers = new ReflectionProperty(Scheduler::class, 'tickers')->getValue(Scheduler::get());
+        foreach ($tickers as $ticker => $_) {
+            $multi = new ReflectionProperty($ticker, 'multi')->getValue($ticker);
+            self::assertInstanceOf(CurlMultiHandler::class, $multi);
+            $open += count(new ReflectionProperty(CurlMultiHandler::class, 'handles')->getValue($multi));
+        }
+
+        return $open;
+    }
+
+    /** A `VmRSS` or `VmHWM` line of /proc/self/status, which also counts the fibers' C stacks that PHP's heap does not. */
+    private function kibibytes(string $field): int
+    {
+        preg_match('/^' . $field . ':\s+(\d+) kB/m', (string) file_get_contents('/proc/self/status'), $match);
+
+        return (int) ($match[1] ?? 0);
+    }
+
+    private function report(string $what, string $measured): void
+    {
+        if (getenv('DAPR_PROBE_REPORT') !== false) {
+            fwrite(STDERR, "\n[probe] {$what}: {$measured}\n");
+        }
+    }
+}

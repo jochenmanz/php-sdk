@@ -5,7 +5,12 @@ declare(strict_types=1);
 use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Internal\Ticker;
+use Dapr\Concurrency\Scheduler;
+use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\EtagConflict;
+use Dapr\Mocks\VirtualSidecar;
 use GuzzleHttp\Client;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Promise\Promise;
@@ -15,35 +20,65 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 
 /**
- * `StateHandler::delete()` sends its keys in parallel. The batch must act as one unit: when it is cancelled, or one
- * member fails, no member is left running.
+ * `StateHandler::delete()` sends its keys in parallel. The batch must act as one unit: when its task is cancelled, or
+ * one member fails, no other member is left running.
  */
-final class StateDeleteBatchTest extends TestCase
+final class StateDeleteBatchTest extends TestCase implements Ticker
 {
     /** @var array<string, Promise> the DELETE requests the server has received and not answered, by key */
     private array $open = [];
     /** @var list<string> */
     private array $cancelled = [];
+    /** @var list<string> keys the server answers 409 on the next tick */
+    private array $conflicting = [];
+    /** @var list<string> every key the server received a DELETE for */
+    private array $received = [];
 
-    public function testCancellingTheBatchCancelsEveryPendingDelete(): void
+    #[\Override]
+    public function tick(): void
     {
-        $batch = $this->state()->deleteAsync('s', 'a', 'b');
-        self::assertCount(2, $this->open);
+        foreach ($this->conflicting as $key) {
+            $this->open[$key]->resolve(
+                new Response(409, [], '{"errorCode":"ERR_STATE_CONFLICT","message":"etag"}'),
+            );
+            unset($this->open[$key]);
+        }
+        $this->conflicting = [];
+    }
 
-        $batch->cancel();
+    #[\Override]
+    public function inFlight(): int
+    {
+        return count($this->open);
+    }
+
+    public function testCancellingTheGroupCancelsEveryPendingDelete(): void
+    {
+        $sidecar = new VirtualSidecar(['bad' => 1], ['bad']);
+        Scheduler::get()->attach($sidecar);
+        Scheduler::get()->attach($this);
+        $state = $this->state();
+
+        try {
+            Concurrent::all(
+                static fn(): mixed => (new StateHandler($sidecar))->get('s', 'bad'),
+                static fn() => $state->delete('s', 'a', 'b'),
+            );
+            self::fail('the failure must be rethrown');
+        } catch (DaprException) {
+        }
 
         self::assertEqualsCanonicalizing(['a', 'b'], $this->cancelled);
     }
 
     public function testAFailingMemberCancelsTheOthers(): void
     {
-        $batch = $this->state()->deleteAsync('s', 'a', new DeleteTransactionRequest('b', 'stale'));
-        $this->open['b']->resolve(new Response(409, [], '{"errorCode":"ERR_STATE_CONFLICT","message":"etag"}'));
-
-        \GuzzleHttp\Promise\Utils::queue()->run();
+        Scheduler::get()->attach($this);
+        $state = $this->state();
+        $this->conflicting = ['b'];
 
         try {
-            $batch->wait();
+            Concurrent::all(static fn() => $state->delete('s', 'a', new DeleteTransactionRequest('b', 'stale')));
             self::fail('the conflict must be rethrown');
         } catch (EtagConflict) {
         }
@@ -54,20 +89,22 @@ final class StateDeleteBatchTest extends TestCase
     public function testAnInvalidEtagOnALaterMemberSendsNothing(): void
     {
         try {
-            $this->state()->deleteAsync('s', 'a', new DeleteTransactionRequest('b', "bad\r\nvalue"));
+            $this->state()->delete('s', 'a', new DeleteTransactionRequest('b', "bad\r\nvalue"));
             self::fail('the invalid ETag must be refused');
         } catch (\InvalidArgumentException) {
         }
 
-        self::assertSame([], $this->open, 'the first delete was never dispatched');
+        self::assertSame([], $this->received, 'the first delete was never dispatched');
     }
 
     private function state(): StateHandler
     {
         $handler = function (RequestInterface $request): PromiseInterface {
             $key = rawurldecode(basename($request->getUri()->getPath()));
+            $this->received[] = $key;
             $promise = new Promise(null, function () use ($key): void {
                 $this->cancelled[] = $key;
+                unset($this->open[$key]);
             });
             $this->open[$key] = $promise;
 

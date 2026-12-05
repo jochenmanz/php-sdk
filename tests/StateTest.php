@@ -1,6 +1,5 @@
 <?php
 
-use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\StateQuery;
 use Dapr\Client\StateQueryFilter;
 use Dapr\Client\StateQueryPagination;
@@ -8,16 +7,17 @@ use Dapr\Client\StateQueryResponse;
 use Dapr\Client\StateQueryResult;
 use Dapr\Client\StateQuerySort;
 use Dapr\Consistency\Consistency;
-use Dapr\Exceptions\DeleteStateFailure;
-use Dapr\Exceptions\SaveStateFailure;
-use Dapr\Exceptions\StaleObjectEtags;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\StateItem;
 use Dapr\State\StateManager;
+use Dapr\Exceptions\DeleteStateFailure;
+use Dapr\Exceptions\SaveStateFailure;
+use Dapr\Exceptions\StaleObjectEtags;
 use DI\DependencyException;
 use DI\NotFoundException;
 use Fixtures\TestState;
 use GuzzleHttp\Psr7\Response;
+use Dapr\Client\Handlers\StateHandler;
 
 class StateTest extends DaprTests
 {
@@ -27,18 +27,28 @@ class StateTest extends DaprTests
      */
     public function testLoadObject()
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([
-                ['key' => 'with_initial'],
-                ['key' => 'without_initial'],
-                ['key' => 'complex'],
-            ])),
-            new Response(200, body: json_encode([
-                ['key' => 'ok_with_initial', 'data' => 'hello world', 'etag' => 1],
-                ['key' => 'ok_without_initial'],
-                ['key' => 'ok_complex'],
-            ])),
-        ]);
+        $stack = $this->getHttpClientStack(
+            [
+                new Response(
+                    200, body: json_encode(
+                           [
+                               ['key' => 'with_initial'],
+                               ['key' => 'without_initial'],
+                               ['key' => 'complex'],
+                           ]
+                       )
+                ),
+                new Response(
+                    200, body: json_encode(
+                           [
+                               ['key' => 'ok_with_initial', 'data' => 'hello world', 'etag' => 1],
+                               ['key' => 'ok_without_initial'],
+                               ['key' => 'ok_complex'],
+                           ]
+                       )
+                )
+            ]
+        );
         $handler = $this->getNewStateHandler($stack->client);
         $state = $this->resolve(TestState::class);
         $stateManager = new StateManager($handler);
@@ -48,11 +58,13 @@ class StateTest extends DaprTests
         $request = $stack->history[0]['request'];
         $this->assertRequestUri('/v1.0/state/store/bulk', $request);
         $this->assertRequestBody(
-            json_encode([
-                'keys' => ['with_initial', 'without_initial', 'complex'],
-                'parallelism' => 10,
-            ]),
-            $request,
+            json_encode(
+                [
+                    'keys' => ['with_initial', 'without_initial', 'complex'],
+                    'parallelism' => 10,
+                ]
+            ),
+            $request
         );
         $this->assertRequestMethod('POST', $request);
         $this->assertRequestQueryString('metadata.test=meta', $request);
@@ -65,11 +77,13 @@ class StateTest extends DaprTests
         $this->assertRequestUri('/v1.0/state/store/bulk', $request);
         $this->assertRequestQueryString('', $request);
         $this->assertRequestBody(
-            json_encode([
-                'keys' => ['ok_with_initial', 'ok_without_initial', 'ok_complex'],
-                'parallelism' => 10,
-            ]),
-            $request,
+            json_encode(
+                [
+                    'keys' => ['ok_with_initial', 'ok_without_initial', 'ok_complex'],
+                    'parallelism' => 10,
+                ]
+            ),
+            $request
         );
     }
 
@@ -79,23 +93,29 @@ class StateTest extends DaprTests
      */
     public function testLoadState()
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, headers: ['Etag' => ['abc']], body: '"data"'),
-            new Response(204, body: '1'),
-        ]);
+        $stack = $this->getHttpClientStack(
+            [
+                new Response(200, headers: ['Etag' => ['abc']], body: '"data"'),
+                new Response(204, body: '1')
+            ]
+        );
         $handler = $this->getNewStateHandler($stack->client);
         $stateManager = new StateManager($handler);
         $data = $stateManager->get('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta']);
-        $this->assertEquals(new StateItem('a-key', 'data', null, 'abc', ['test' => 'meta']), $data);
+        $this->assertEquals(
+            new StateItem('a-key', 'data', null, 'abc', ['test' => 'meta']),
+            $data
+        );
         $request = $stack->history[0]['request'];
         $this->assertRequestQueryString('metadata.test=meta', $request);
         $this->assertRequestMethod('GET', $request);
         $this->assertRequestUri('/v1.0/state/store/a-key', $request);
         $this->assertRequestBody('', $request);
 
-        $this->assertEquals(new StateItem('a-key', 1, null, null, [
-            'test' => 'meta',
-        ]), $stateManager->get('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta']));
+        $this->assertEquals(
+            new StateItem('a-key', 1, null, null, ['test' => 'meta']),
+            $stateManager->get('store', 'a-key', defaultValue: 1, metadata: ['test' => 'meta'])
+        );
         $request = $stack->history[1]['request'];
         $this->assertRequestQueryString('metadata.test=meta', $request);
         $this->assertRequestUri('/v1.0/state/store/a-key', $request);
@@ -109,14 +129,20 @@ class StateTest extends DaprTests
     public function testSaveObject()
     {
         $state = $this->resolve(TestState::class);
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([
-                ['key' => 'with_initial', 'data' => 'initial', 'etag' => 24],
-                ['key' => 'without_initial'],
-                ['key' => 'complex'],
-            ])),
-            new Response(204),
-        ]);
+        $stack = $this->getHttpClientStack(
+            [
+                new Response(
+                    200, body: json_encode(
+                           [
+                               ['key' => 'with_initial', 'data' => 'initial', 'etag' => 24],
+                               ['key' => 'without_initial'],
+                               ['key' => 'complex'],
+                           ]
+                       )
+                ),
+                new Response(204)
+            ]
+        );
         $handler = $this->getNewStateHandler($stack->client);
         $stateManager = new StateManager($handler);
 
@@ -124,11 +150,13 @@ class StateTest extends DaprTests
 
         $request = $stack->history[0]['request'];
         $this->assertRequestBody(
-            json_encode([
-                'keys' => ['with_initial', 'without_initial', 'complex'],
-                'parallelism' => 10,
-            ]),
-            $request,
+            json_encode(
+                [
+                    'keys' => ['with_initial', 'without_initial', 'complex'],
+                    'parallelism' => 10,
+                ]
+            ),
+            $request
         );
         $this->assertRequestUri('/v1.0/state/store/bulk', $request);
 
@@ -136,28 +164,30 @@ class StateTest extends DaprTests
         $request = $stack->history[1]['request'];
         $this->assertRequestUri('/v1.0/state/store', $request);
         $this->assertRequestBody(
-            json_encode([
+            json_encode(
                 [
-                    'key' => 'with_initial',
-                    'value' => 'initial',
-                    'etag' => '24',
-                    'options' => [
-                        'consistency' => 'eventual',
-                        'concurrency' => 'first-write',
+                    [
+                        'key' => 'with_initial',
+                        'value' => 'initial',
+                        'etag' => '24',
+                        'options' => [
+                            'consistency' => 'eventual',
+                            'concurrency' => 'first-write',
+                        ],
                     ],
-                ],
-                [
-                    'key' => 'without_initial',
-                    'value' => null,
-                    'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
-                ],
-                [
-                    'key' => 'complex',
-                    'value' => null,
-                    'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
-                ],
-            ]),
-            $request,
+                    [
+                        'key' => 'without_initial',
+                        'value' => null,
+                        'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
+                    ],
+                    [
+                        'key' => 'complex',
+                        'value' => null,
+                        'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
+                    ],
+                ]
+            ),
+            $request
         );
     }
 
@@ -167,32 +197,37 @@ class StateTest extends DaprTests
      */
     public function testSaveSate()
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200),
-        ]);
+        $stack = $this->getHttpClientStack(
+            [
+                new Response(200)
+            ]
+        );
         $handler = $this->getNewStateHandler($stack->client);
         $stateManager = new StateManager($handler);
-        $stateManager->save('store', new StateItem('a-key', 'a-value', Consistency::StrongLastWrite, '123', [
-            'ok' => 'test',
-        ]));
+        $stateManager->save(
+            'store',
+            new StateItem('a-key', 'a-value', Consistency::StrongLastWrite, '123', ['ok' => 'test'])
+        );
         $request = $stack->history[0]['request'];
         $this->assertRequestUri('/v1.0/state/store', $request);
         $this->assertRequestBody(
-            json_encode([
+            json_encode(
                 [
-                    'key' => 'a-key',
-                    'value' => 'a-value',
-                    'etag' => '123',
-                    'options' => [
-                        'consistency' => 'strong',
-                        'concurrency' => 'first-write',
+                    [
+                        'key' => 'a-key',
+                        'value' => 'a-value',
+                        'etag' => '123',
+                        'options' => [
+                            'consistency' => 'strong',
+                            'concurrency' => 'first-write',
+                        ],
+                        'metadata' => [
+                            'ok' => 'test',
+                        ],
                     ],
-                    'metadata' => [
-                        'ok' => 'test',
-                    ],
-                ],
-            ]),
-            $request,
+                ]
+            ),
+            $request
         );
     }
 
@@ -219,36 +254,44 @@ class StateTest extends DaprTests
      */
     public function testSetToNull()
     {
-        $state = new
-            #[StateStore('store', Consistency::StrongFirstWrite->value)]
-            class {
-                public $null = 1;
-            };
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([
-                ['key' => 'null', 'etag' => 1, 'data' => null],
-            ])),
-        ]);
+        $state = new #[StateStore('store', Consistency::StrongFirstWrite->value)] class {
+            public $null = 1;
+        };
+        $stack = $this->getHttpClientStack(
+            [
+                new Response(
+                    200, body: json_encode(
+                           [
+                               ['key' => 'null', 'etag' => 1, 'data' => null],
+                           ]
+                       )
+                )
+            ]
+        );
         $handler = $this->getNewStateHandler($stack->client);
         $stateManager = new StateManager($handler);
         $stateManager->loadObject($state, parallelism: 12);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestBody(
-            json_encode([
-                'keys' => ['null'],
-                'parallelism' => 12,
-            ]),
-            $request,
+            json_encode(
+                [
+                    'keys' => ['null'],
+                    'parallelism' => 12,
+                ]
+            ),
+            $request
         );
         $this->assertRequestUri('/v1.0/state/store/bulk', $request);
     }
 
     public function testDeleteState()
     {
-        $stack = $this->getHttpClientStack([
-            new Response(204),
-        ]);
+        $stack = $this->getHttpClientStack(
+            [
+                new Response(204)
+            ]
+        );
         $handler = $this->getNewStateHandler($stack->client);
         $stateManager = new StateManager($handler);
         $stateManager->deleteKeys('store', ['key1']);
@@ -318,10 +361,7 @@ class StateTest extends DaprTests
 
         $request = $stack->history[0]['request'];
         $this->assertRequestHasHeaders(['If-Match' => '7'], $request);
-        $this->assertRequestQueryString(
-            'consistency=eventual&concurrency=first-write&metadata.partitionKey=p',
-            $request,
-        );
+        $this->assertRequestQueryString('consistency=eventual&concurrency=first-write&metadata.partitionKey=p', $request);
     }
 
     public function testTransactionReindexesOperationsAndOmitsEmptyMetadata(): void
@@ -353,32 +393,23 @@ class StateTest extends DaprTests
     public function testObjectStateIgnoresUnrequestedRowsAndStaticProperties(): void
     {
         $stack = $this->getHttpClientStack([
-            new Response(
-                200,
-                body: '[{"key":"prefix-value","data":"loaded","etag":"tag"},{"key":"prefix-shared","data":"remote"},{"key":"other","error":"unrequested"}]',
-            ),
+            new Response(200, body: '[{"key":"prefix-value","data":"loaded","etag":"tag"},{"key":"prefix-shared","data":"remote"},{"key":"other","error":"unrequested"}]'),
             new Response(204),
         ]);
         $manager = new StateManager($this->getNewStateHandler($stack->client));
-        $object = new
-            #[StateStore('store')]
-            class {
-                public static string $shared = 'global';
-                public string $value = '';
-            };
+        $object = new #[StateStore('store')] class {
+            public static string $shared = 'global';
+            public string $value = '';
+        };
 
         $manager->loadObject($object, prefix: 'prefix-');
         $manager->saveObject($object, prefix: 'prefix-');
 
         self::assertSame('loaded', $object->value);
         self::assertSame('global', $object::$shared);
-        self::assertSame(
-            ['prefix-value'],
-            array_column(
-                json_decode((string) $stack->history[1]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR),
-                'key',
-            ),
-        );
+        self::assertSame(['prefix-value'], array_column(json_decode(
+            (string) $stack->history[1]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR,
+        ), 'key'));
         self::assertSame(['value' => 'tag'], $manager->getEtagsForObject($object));
     }
 
@@ -390,20 +421,16 @@ class StateTest extends DaprTests
             new Response(204),
         ]);
         $manager = new StateManager($this->getNewStateHandler($stack->client));
-        $object = new
-            #[StateStore('store')]
-            class {
-                public string $value = '';
-            };
+        $object = new #[StateStore('store')] class {
+            public string $value = '';
+        };
         $manager->loadObject($object, prefix: 'source_');
 
         $manager->saveObject($object, prefix: 'destination_');
         $manager->saveObject($object, prefix: 'source_');
 
         $sent = static fn(int $call): array => json_decode(
-            (string) $stack->history[$call]['request']->getBody(),
-            true,
-            flags: JSON_THROW_ON_ERROR,
+            (string) $stack->history[$call]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR,
         )[0];
         self::assertSame('destination_value', $sent(1)['key']);
         self::assertArrayNotHasKey('etag', $sent(1));
@@ -414,10 +441,7 @@ class StateTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([
             new Response(200, body: '[{"key":"with_initial","data":"previous","etag":"old-tag"}]'),
-            new Response(
-                200,
-                body: '[{"key":"with_initial","data":"fresh","etag":"new-tag"},{"key":"without_initial","error":"unavailable"}]',
-            ),
+            new Response(200, body: '[{"key":"with_initial","data":"fresh","etag":"new-tag"},{"key":"without_initial","error":"unavailable"}]'),
         ]);
         $manager = new StateManager($this->getNewStateHandler($stack->client));
         $state = $this->resolve(TestState::class);
@@ -459,10 +483,7 @@ class StateTest extends DaprTests
     public function testStateStoreAttributeIsInherited(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '[]')]);
-        $state = new class(
-            new StateManager($this->getNewStateHandler($stack->client)),
-            new \Psr\Log\NullLogger(),
-        ) extends TestState {};
+        $state = new class(new StateManager($this->getNewStateHandler($stack->client)), new \Psr\Log\NullLogger()) extends TestState {};
 
         $state->begin();
 
@@ -520,11 +541,17 @@ class StateTest extends DaprTests
 
     public function testLoadIntRoundTrip()
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([
-                ['key' => 'count', 'data' => 42, 'etag' => '1'],
-            ])),
-        ]);
+        $stack = $this->getHttpClientStack(
+            [
+                new Response(
+                    200, body: json_encode(
+                        [
+                            ['key' => 'count', 'data' => 42, 'etag' => '1'],
+                        ]
+                    )
+                )
+            ]
+        );
         $handler = $this->getNewStateHandler($stack->client);
         $stateManager = new StateManager($handler);
 
@@ -537,11 +564,17 @@ class StateTest extends DaprTests
 
     public function testLoadBoolRoundTrip()
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([
-                ['key' => 'flag', 'data' => true, 'etag' => '1'],
-            ])),
-        ]);
+        $stack = $this->getHttpClientStack(
+            [
+                new Response(
+                    200, body: json_encode(
+                        [
+                            ['key' => 'flag', 'data' => true, 'etag' => '1'],
+                        ]
+                    )
+                )
+            ]
+        );
         $handler = $this->getNewStateHandler($stack->client);
         $stateManager = new StateManager($handler);
 
@@ -554,11 +587,17 @@ class StateTest extends DaprTests
 
     public function testLoadArrayRoundTrip()
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([
-                ['key' => 'items', 'data' => [1, 2, 'three'], 'etag' => '1'],
-            ])),
-        ]);
+        $stack = $this->getHttpClientStack(
+            [
+                new Response(
+                    200, body: json_encode(
+                        [
+                            ['key' => 'items', 'data' => [1, 2, 'three'], 'etag' => '1'],
+                        ]
+                    )
+                )
+            ]
+        );
         $handler = $this->getNewStateHandler($stack->client);
         $stateManager = new StateManager($handler);
 
@@ -571,11 +610,17 @@ class StateTest extends DaprTests
 
     public function testLoadObjectRoundTrip()
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([
-                ['key' => 'obj', 'data' => ['foo' => 'bar'], 'etag' => '1'],
-            ])),
-        ]);
+        $stack = $this->getHttpClientStack(
+            [
+                new Response(
+                    200, body: json_encode(
+                        [
+                            ['key' => 'obj', 'data' => ['foo' => 'bar'], 'etag' => '1'],
+                        ]
+                    )
+                )
+            ]
+        );
         $handler = $this->getNewStateHandler($stack->client);
         $stateManager = new StateManager($handler);
 
@@ -647,27 +692,25 @@ class StateTest extends DaprTests
         $state->commit();
 
         $this->assertSame(
-            json_encode([
-                'operations' => [
-                    [
-                        'operation' => 'upsert',
-                        'request' => [
-                            'key' => 'p_with_initial',
-                            'value' => 'changed',
-                            'etag' => 'e1',
-                            'options' => ['consistency' => 'eventual', 'concurrency' => 'first-write'],
-                        ],
-                    ],
-                    [
-                        'operation' => 'delete',
-                        'request' => [
-                            'key' => 'p_without_initial',
-                            'etag' => 'e2',
-                            'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
-                        ],
+            json_encode(['operations' => [
+                [
+                    'operation' => 'upsert',
+                    'request' => [
+                        'key' => 'p_with_initial',
+                        'value' => 'changed',
+                        'etag' => 'e1',
+                        'options' => ['consistency' => 'eventual', 'concurrency' => 'first-write'],
                     ],
                 ],
-            ]),
+                [
+                    'operation' => 'delete',
+                    'request' => [
+                        'key' => 'p_without_initial',
+                        'etag' => 'e2',
+                        'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
+                    ],
+                ],
+            ]]),
             $stack->history[1]['request']->getBody()->getContents(),
         );
     }
@@ -715,14 +758,20 @@ class StateTest extends DaprTests
 
     public function testLoadMixedTypesRoundTrip()
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([
-                ['key' => 'count', 'data' => 99, 'etag' => '1'],
-                ['key' => 'flag', 'data' => false, 'etag' => '2'],
-                ['key' => 'items', 'data' => ['a', 'b'], 'etag' => '3'],
-                ['key' => 'obj', 'data' => ['foo' => 'baz'], 'etag' => '4'],
-            ])),
-        ]);
+        $stack = $this->getHttpClientStack(
+            [
+                new Response(
+                    200, body: json_encode(
+                        [
+                            ['key' => 'count', 'data' => 99, 'etag' => '1'],
+                            ['key' => 'flag', 'data' => false, 'etag' => '2'],
+                            ['key' => 'items', 'data' => ['a', 'b'], 'etag' => '3'],
+                            ['key' => 'obj', 'data' => ['foo' => 'baz'], 'etag' => '4'],
+                        ]
+                    )
+                )
+            ]
+        );
         $handler = $this->getNewStateHandler($stack->client);
         $stateManager = new StateManager($handler);
 
@@ -890,7 +939,10 @@ class StateTest extends DaprTests
 
     public function testStateQueryFilterSerialization(): void
     {
-        $filter = new StateQueryFilter(EQ: ['key' => 'value'], IN: ['key' => ['a', 'b']]);
+        $filter = new StateQueryFilter(
+            EQ: ['key' => 'value'],
+            IN: ['key' => ['a', 'b']],
+        );
 
         $encoded = json_encode($filter);
         $this->assertJsonStringEqualsJsonString(
@@ -905,11 +957,7 @@ class StateTest extends DaprTests
             200,
             body: '[{"key":"123","data":null,"etag":"e"},{"key":"name"},{"key":"bad","error":"timeout"}]',
         )]);
-        $result = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->getBulk('store', [
-            '123',
-            'name',
-            'bad',
-        ]);
+        $result = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->getBulk('store', ['123', 'name', 'bad']);
         self::assertEquals(new \Dapr\Client\BulkStateItem('123', null, 'e', true), $result['123']);
         self::assertEquals(new \Dapr\Client\BulkStateItem('name'), $result['name']);
         self::assertSame('timeout', $result['bad']->error);

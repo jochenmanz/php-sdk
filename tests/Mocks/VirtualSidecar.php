@@ -31,7 +31,7 @@ final class VirtualSidecar implements PollableTransport, Ticker
     private int $nextId = 0;
 
     /**
-     * @param array<string, int> $latency ticks until the answer, by state key
+     * @param array<string, int> $latency ticks until the answer, by state key or by full request path
      * @param list<string> $failing keys the sidecar rejects
      * @param int $defaultLatency ticks for a key `latency` does not list
      * @param (\Closure(string, string): ?array{0: int, 1: string, 2?: array<string, string>})|null $answers gives the status, body
@@ -75,7 +75,7 @@ final class VirtualSidecar implements PollableTransport, Ticker
             },
         );
         $this->pending[$id] = [
-            'due' => $this->now + ($this->latency[$key] ?? $this->defaultLatency),
+            'due' => $this->now + ($this->latency[$path] ?? $this->latency[$key] ?? $this->defaultLatency),
             'key' => $key,
             'promise' => $promise,
             'body' => (string) ($options['body'] ?? ''),

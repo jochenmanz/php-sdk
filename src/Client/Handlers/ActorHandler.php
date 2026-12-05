@@ -146,6 +146,22 @@ class ActorHandler
     }
 
     /**
+     * Reads the key like {@see getActorState()}, but always waits for the answer, so a task of `Concurrent::all()` keeps
+     * its turn. For code that must not be suspended, such as the property hooks of {@see \Dapr\Actors\ActorState}: PHP
+     * keeps a hook's recursion guard while it is suspended, so a sibling's read of the same property would skip the
+     * hook.
+     *
+     * @internal
+     *
+     * @throws KeyNotFound when the actor holds no value for the key
+     * @throws DaprException for any other error
+     */
+    public function getActorStateBlocking(ActorReference $actor, string $key): mixed
+    {
+        return Hydrator::hydrate('array', $this->getActorStateRequest($actor, $key)->wait());
+    }
+
+    /**
      * @return PromiseInterface<mixed>
      */
     private function getActorStateRequest(ActorReference $actor, string $key): PromiseInterface

@@ -2,13 +2,19 @@
 
 declare(strict_types=1);
 
+use Dapr\Actors\ActorReference;
+use Dapr\Actors\Reminder;
 use Dapr\Client\BindingRequest;
 use Dapr\Client\Conversation\ConversationMessage;
+use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Client\Handlers\ConversationHandler;
+use Dapr\Client\Handlers\CryptoHandler;
 use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\MetadataHandler;
+use Dapr\Client\Handlers\SearchHandler;
 use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\VectorHandler;
@@ -86,6 +92,76 @@ final class HandlerSuspensionTest extends TestCase
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new VectorHandler($sidecar)->deleteCollection(
                 'store',
                 'docs',
+            ),
+        ];
+        yield 'search create index' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new SearchHandler($sidecar)->createIndex(
+                'store',
+                'docs',
+            ),
+        ];
+        yield 'search delete index' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new SearchHandler($sidecar)->deleteIndex(
+                'store',
+                'docs',
+            ),
+        ];
+        yield 'binary store set' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new BinaryStoreHandler($sidecar)->set(
+                'store',
+                'file',
+                'bytes',
+            ),
+        ];
+        yield 'binary store get' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new BinaryStoreHandler($sidecar)->get(
+                'store',
+                'file',
+            ),
+        ];
+        yield 'binary store delete' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new BinaryStoreHandler($sidecar)->delete(
+                'store',
+                'file',
+            ),
+        ];
+        yield 'crypto encrypt' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new CryptoHandler($sidecar)->encrypt(
+                'vault',
+                'key',
+                'data',
+                'RSA',
+            ),
+        ];
+        yield 'crypto decrypt' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new CryptoHandler($sidecar)->decrypt(
+                'vault',
+                'key',
+                'data',
+            ),
+        ];
+        yield 'actor invoke' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->invokeActorMethod(
+                'POST',
+                new ActorReference('id', 'Type'),
+                'method',
+            ),
+        ];
+        yield 'actor get state' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->getActorState(
+                new ActorReference('id', 'Type'),
+                'key',
+            ),
+        ];
+        yield 'actor create reminder' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler(
+                $sidecar,
+            )->createActorReminder(new ActorReference('id', 'Type'), new Reminder('r', new DateInterval('PT1S'), [])),
+        ];
+        yield 'actor delete timer' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->deleteActorTimer(
+                new ActorReference('id', 'Type'),
+                't',
             ),
         ];
     }

@@ -9,7 +9,6 @@ use Dapr\Actors\Internal\ActorStatePhase;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\KeyNotFound;
-use Dapr\Exceptions\SaveStateFailure;
 use Dapr\Helpers\Hydrator;
 use Dapr\State\Internal\DeclaredProperties;
 use Dapr\State\Transaction;
@@ -108,7 +107,7 @@ abstract class ActorState
      * @param array<ActorState> $states
      *
      * @throws InvalidArgumentException when the states belong to different actors or queue the same key
-     * @throws SaveStateFailure when the sidecar does not acknowledge the transaction
+     * @throws \Dapr\Exceptions\DaprException when the sidecar refuses the transaction or does not acknowledge it
      */
     public static function saveBatch(array $states): void
     {
@@ -135,9 +134,7 @@ abstract class ActorState
             't' => $first->reference->getActorType(),
             'i' => $first->reference->getActorId(),
         ]);
-        if (!$first->actorHandler->saveActorState($first->reference, $transaction)) {
-            throw new SaveStateFailure('Failed to commit actor state');
-        }
+        $first->actorHandler->saveActorState($first->reference, $transaction);
 
         // The sidecar holds the operations now, so they are never sent again, even when a cache cannot be written.
         foreach ($states as $state) {

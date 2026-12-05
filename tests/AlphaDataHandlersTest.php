@@ -37,9 +37,9 @@ final class AlphaDataHandlersTest extends TestCase
             new Response(204),
         ], $history));
         $handler->set('store space', 'folder/a +%.bin', $bytes);
-        $handler->setAsync('store space', 'folder/a +%.bin', Utils::streamFor($bytes), overwrite: true)->wait();
+        $handler->set('store space', 'folder/a +%.bin', Utils::streamFor($bytes), overwrite: true);
         self::assertSame($bytes, $handler->get('store space', 'folder/a +%.bin'));
-        $handler->deleteAsync('store space', 'folder/a +%.bin')->wait();
+        $handler->delete('store space', 'folder/a +%.bin');
         self::assertSame(
             ['POST', 'PUT', 'GET', 'DELETE'],
             array_map(static fn(array $entry): string => $entry['request']->getMethod(), $history),
@@ -60,13 +60,13 @@ final class AlphaDataHandlersTest extends TestCase
         $stream = Utils::streamFor("\xffstream");
         $history = [];
         $handler = new BinaryStoreHandler($this->transport([new Response(200, [], $stream)], $history));
-        $download = $handler->getStreamAsync('store', 'file')->wait();
+        $download = $handler->getStream('store', 'file');
         self::assertSame($stream, $download);
         self::assertSame(0, $download->tell());
         self::assertTrue($history[0]['options']['stream']);
     }
 
-    public function testBinaryConflictsPropagateAsSdkExceptionsForBlockingAndAsyncCalls(): void
+    public function testBinaryConflictsPropagateAsSdkExceptions(): void
     {
         $history = [];
         $handler = new BinaryStoreHandler($this->transport([
@@ -80,7 +80,7 @@ final class AlphaDataHandlersTest extends TestCase
             self::assertSame(409, $error->getCode());
         }
         $this->expectException(DaprException::class);
-        $handler->getAsync('store', 'missing')->wait();
+        $handler->get('store', 'missing');
     }
 
     public function testSearchIndexLifecycleEncodesPathSegmentsAndBodylessMetadata(): void
@@ -100,7 +100,7 @@ final class AlphaDataHandlersTest extends TestCase
         $info = $handler->getIndex('s /', 'a/b', ['consistency' => 'strong']);
         self::assertSame('18446744073709551615', $info->documentCount);
         self::assertSame(['engine' => 'custom'], $info->properties);
-        self::assertSame(['a/b'], $handler->listIndexesAsync('s /')->wait());
+        self::assertSame(['a/b'], $handler->listIndexes('s /'));
         $handler->deleteIndex('s /', 'a/b', ['tenant' => 'a + b']);
         self::assertSame('/v1.0-alpha1/search/s%20%2F/indexes/a%2Fb', $history[0]['request']->getUri()->getPath());
         self::assertSame(
@@ -152,7 +152,7 @@ final class AlphaDataHandlersTest extends TestCase
         self::assertSame(['author' => 'A'], $documents[0]->metadata);
         self::assertSame(
             'INDEX_ACK_QUEUED',
-            $handler->deleteDocumentsAsync('store', 'index', ['missing'])->wait()->ack,
+            $handler->deleteDocuments('store', 'index', ['missing'])->ack,
         );
         self::assertSame(
             '/v1.0-alpha1/search/store/indexes/index/documents/get',
@@ -192,7 +192,7 @@ final class AlphaDataHandlersTest extends TestCase
         self::assertSame('next', $result->continuationToken);
         self::assertSame('<em>hi</em>', $result->hits[0]->highlights['title']);
         self::assertSame(0.75, $result->hits[0]->score);
-        $lastPage = $handler->searchAsync('store', 'index')->wait();
+        $lastPage = $handler->search('store', 'index');
         self::assertNull($lastPage->totalHits);
         self::assertNull($lastPage->continuationToken);
         self::assertSame('TOTAL_HITS_RELATION_UNSPECIFIED', $lastPage->totalHitsRelation);
@@ -328,8 +328,7 @@ final class AlphaDataHandlersTest extends TestCase
         ], $history);
         try {
             new SearchHandler($transport)
-                ->searchAsync('store', 'index')
-                ->wait();
+                ->search('store', 'index');
             self::fail('Expected search error.');
         } catch (DaprException $error) {
             self::assertSame(404, $error->getCode());

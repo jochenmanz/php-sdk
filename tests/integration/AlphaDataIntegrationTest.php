@@ -39,8 +39,8 @@ final class AlphaDataIntegrationTest extends TestCase
             } catch (DaprException $error) {
                 self::assertSame(409, $error->getCode());
             }
-            $handler->setAsync($store, $file, Utils::streamFor($bytes . ' replaced'), true)->wait();
-            $stream = $handler->getStreamAsync($store, $file)->wait();
+            $handler->set($store, $file, Utils::streamFor($bytes . ' replaced'), true);
+            $stream = $handler->getStream($store, $file);
             self::assertSame($bytes . ' replaced', $stream->getContents());
             $stream->close();
         } finally {

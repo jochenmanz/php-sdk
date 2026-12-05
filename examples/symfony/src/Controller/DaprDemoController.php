@@ -119,8 +119,8 @@ class DaprDemoController extends AbstractController
         $ref = new ActorReference($actorId, 'DemoActor');
         $transaction = new \Dapr\State\Transaction();
         $transaction->upsert('counter', 42);
-        $success = $this->dapr->actor->saveActorState($ref, $transaction);
-        return new JsonResponse(['saved' => $success]);
+        $this->dapr->actor->saveActorState($ref, $transaction);
+        return new JsonResponse(['saved' => true]);
     }
 
     #[Route('/pubsub/publish/{topic}', methods: ['GET'])]

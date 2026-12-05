@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Dapr\Client\DaprHttpClient;
+use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Internal\HandlerStacks;
 use Dapr\Client\Transport\GuzzleTransport;
@@ -164,6 +165,27 @@ final class RealLatencyTest extends TestCase
 
         self::assertGreaterThan(0.28, $seconds, 'both backoffs elapsed');
         self::assertLessThan(0.7, $seconds);
+    }
+
+    public function testStreamedCallsWorkInAGroupButTheSchedulerCannotPollThem(): void
+    {
+        $client = DaprHttpClient::sidecar(self::$port, timeout: 5.0);
+        $store = new BinaryStoreHandler(new GuzzleTransport($client));
+
+        $started = hrtime(true);
+        $contents = Concurrent::all(
+            static fn(): string => $store->getStream('s', 'd300')->getContents(),
+            static fn(): string => $store->getStream('s', 'd300')->getContents(),
+        );
+        $seconds = (hrtime(true) - $started) / 1e9;
+        $this->report('2 streamed calls of 0.30 s in one group', sprintf(
+            '%.3f s (serial: Guzzle streams block)',
+            $seconds,
+        ));
+
+        self::assertSame(['{"key":"d300"}', '{"key":"d300"}'], $contents);
+        // Guzzle's stream handler runs the whole request inside the call, outside the cURL handle the scheduler polls
+        self::assertGreaterThan(0.55, $seconds);
     }
 
     #[Group('probe')]

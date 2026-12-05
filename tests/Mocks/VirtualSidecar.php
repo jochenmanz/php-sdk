@@ -20,6 +20,8 @@ final class VirtualSidecar implements PollableTransport, Ticker
 {
     public int $now = 0;
     public int $cancelled = 0;
+    /** @var list<array<string, mixed>> the request headers, in the order they were sent */
+    public array $headers = [];
     /** @var list<string> the request bodies, in the order they were sent */
     public array $bodies = [];
     /** @var list<string> keys in the order they were requested */
@@ -54,6 +56,7 @@ final class VirtualSidecar implements PollableTransport, Ticker
         $key = rawurldecode(basename($path));
         $this->requested[] = $key;
         $this->bodies[] = (string) ($options['body'] ?? '');
+        $this->headers[] = $options['headers'] ?? [];
         $id = $this->nextId++;
         $promise = new Promise(
             function () use ($id): void {

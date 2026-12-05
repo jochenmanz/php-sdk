@@ -88,7 +88,7 @@ The core needs no container. `DaprAppBuilder` wires the handler directly, and ac
 `WorkflowHandler`, `ConfigurationHandler`, `LockHandler`, `MetadataHandler`, `SidecarHandler`, `JobsHandler`,
 `CryptoHandler`, `ConversationHandler`, `BinaryStoreHandler`, `SearchHandler` and `VectorHandler`. Each operation has a
 synchronous method; until its handler is converted to the Fiber model (see Concurrency above) it also has an `...Async`
-method that returns a promise. Converted so far: State, Binding, Metadata, Secrets, Conversation, Invoke, Jobs, Vector. Request metadata becomes `metadata.<name>` query
+method that returns a promise. Converted so far: State, Binding, Metadata, Secrets, Conversation, Invoke, Jobs, Vector, Search, BinaryStore, Crypto, Actor. Request metadata becomes `metadata.<name>` query
 parameters through `Helpers\MetadataQuery::from()`.
 
 Optional gRPC surfaces share `SidecarConfig` and `Client\Grpc\GrpcConnection` / `RpcInvoker`: `DaprGrpcClient`

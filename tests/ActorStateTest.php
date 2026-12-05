@@ -424,17 +424,50 @@ class ActorStateTest extends DaprTests
         $reference = new ActorReference('id', 'type');
         $transaction = new Transaction();
         $transaction->upsert('key', 'value');
-        $this->assertTrue($handler->saveActorState($reference, $transaction));
+        $handler->saveActorState($reference, $transaction);
+        $this->assertCount(1, $stack->history);
     }
 
-    public function testSaveActorStateNon204ReturnsFalse(): void
+    public function testSaveActorStateNon204ThrowsInsteadOfReturningAFlag(): void
     {
         $stack = $this->getHttpClientStack([new Response(200)]);
         $handler = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('id', 'type');
         $transaction = new Transaction();
         $transaction->upsert('key', 'value');
-        $this->assertFalse($handler->saveActorState($reference, $transaction));
+        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $handler->saveActorState($reference, $transaction);
+    }
+
+    public function testGetActorStateWithAnUnexpectedSuccessStatusThrowsADaprExceptionWithTheStatus(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(202)]);
+        $handler = $this->getNewActorHandler($stack->client);
+
+        try {
+            $handler->getActorState(new ActorReference('id', 'type'), 'key');
+            $this->fail('An unexpected status must not pass as a value.');
+        } catch (\Dapr\Exceptions\DaprException $failure) {
+            $this->assertSame(202, $failure->getStatusCode());
+        }
+    }
+
+    public function testInvokingAGetOrDeleteWithAParameterIsRefusedInsteadOfDroppingIt(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '1'), new Response(200, body: '1')]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $reference = new ActorReference('id', 'type');
+
+        foreach (['GET', 'DELETE'] as $verb) {
+            try {
+                $handler->invokeActorMethod($verb, $reference, 'method', ['lost' => true]);
+                $this->fail("{$verb} must refuse a parameter");
+            } catch (\InvalidArgumentException) {
+            }
+        }
+        $this->assertCount(0, $stack->history, 'nothing was sent');
+        $handler->invokeActorMethod('GET', $reference, 'method');
+        $this->assertCount(1, $stack->history, 'a call without a parameter still works');
     }
 
     public function testCreateActorReminderStatus204(): void

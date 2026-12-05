@@ -98,7 +98,7 @@ The `SidecarUnavailable` message and its previous exception can contain transpor
 
 Every call that is one request to the sidecar has an `...Async` twin that returns a Guzzle promise. It resolves to
 what the blocking method returns, and rejects with the same exceptions. The converted building blocks (state, binding,
-metadata, secrets, conversation, service invocation, jobs and vector) are the exception: each has one blocking-looking
+metadata, secrets, conversation, service invocation, jobs, vector, search, binary store, crypto and actors) are the exception: each has one blocking-looking
 method per operation and no twins; run their calls at the same time with [`Concurrent::all()`](#concurrency). Three kinds of method are blocking only,
 because they are loops or streams and not one request: `workflow->waitForWorkflowStart()` and
 `waitForWorkflowCompletion()` (they poll), `crypto->encryptStream()` and `decryptStream()`, and
@@ -119,7 +119,7 @@ $results = Utils::all([
 ## Concurrency
 
 `Dapr\Concurrency\Concurrent::all()` runs closures at the same time on one thread. A converted method (state, binding, metadata,
-secrets, conversation, service invocation, jobs, vector) called inside one suspends that closure (a PHP Fiber) instead of blocking, so the others go on. Results come back
+secrets, conversation, service invocation, jobs, vector, search, binary store, crypto, actors) called inside one suspends that closure (a PHP Fiber) instead of blocking, so the others go on. Results come back
 under the keys of the arguments, in argument order, whatever order the calls finished in:
 
 ```php
@@ -132,8 +132,11 @@ use Dapr\Concurrency\Concurrent;
 ```
 
 - Converted so far: state (and what is built on it: `StateManager`, `TransactionalState`, the Symfony cache pool),
-  binding, metadata, secrets, conversation, service invocation (`invoke`, `invokeMethod`), jobs and vector. Every other
-  handler still blocks inside a group and keeps its `...Async` twin.
+  binding, metadata, secrets, conversation, service invocation (`invoke`, `invokeMethod`), jobs, vector, search, binary
+  store, crypto and actors. Every other handler still blocks inside a group and keeps its `...Async` twin.
+- Streamed calls (`binaryStore->getStream()`, `crypto->encryptStream()` and `decryptStream()`) work inside a group, but
+  Guzzle's stream handler runs the whole request inside the call, outside the cURL handle the scheduler polls: such a
+  call blocks every task until the response starts, and cannot be cancelled while it runs.
 - Groups nest: a closure may call `all()` itself and all levels run together.
 - The first failure cancels every sibling and descendant: their pending calls are aborted and
   `Dapr\Exceptions\TaskCancelled` is thrown into them at the call they wait on, so `finally` blocks run. A task that

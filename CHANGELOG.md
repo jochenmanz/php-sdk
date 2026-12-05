@@ -21,8 +21,11 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     arguments' keys; the first failure cancels the siblings and their descendants with `TaskCancelled`. Blocking client
     methods suspend the calling task instead of blocking. `Concurrent::capture()` and `Context::run()` carry the
     actor reentrancy token into fibers the SDK did not create. `DaprHttpClient` owns and polls its cURL handle
-    (`selectTimeout`, 0.02 s). State is converted first, then binding, metadata, secrets, conversation, invoke, jobs and
-    vector: those handlers have no `...Async` methods. `jobs->get()` returns null for a `404` as documented.
+    (`selectTimeout`, 0.02 s). State is converted first, then binding, metadata, secrets, conversation, invoke, jobs,
+    vector, search, binary store, crypto and actors: those handlers have no `...Async` methods. `jobs->get()` returns
+    null for a `404` as documented. `actor->saveActorState()` returns void and throws a `DaprException` when the
+    sidecar does not answer `204`; `actor->getActorState()` throws a `DaprException` with the status for an unexpected
+    one; `actor->invokeActorMethod()` refuses a parameter for GET and DELETE instead of dropping it.
   - Unified error contract: every SDK exception implements `Dapr\Exceptions\DaprThrowable`; `DaprException` carries HTTP
     status and `errorCode`; `SidecarUnavailable` reports unreachable sidecars; `GrpcException` carries gRPC status,
     details and trailers.

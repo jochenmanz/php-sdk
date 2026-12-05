@@ -6,6 +6,7 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
@@ -23,12 +24,12 @@ class BinaryStoreHandler
         string|StreamInterface $data,
         bool $overwrite = false,
     ): void {
-        $this->setAsync($storeName, $fileName, $data, $overwrite)->wait(true);
+        Await::on($this->setRequest($storeName, $fileName, $data, $overwrite), $this->transport);
     }
 
     /** @return PromiseInterface<null> */
     // @mago-expect lint:no-boolean-flag-parameter — matches the binary store's overwrite option.
-    public function setAsync(
+    private function setRequest(
         string $storeName,
         string $fileName,
         string|StreamInterface $data,
@@ -45,11 +46,11 @@ class BinaryStoreHandler
 
     public function get(string $storeName, string $fileName): string
     {
-        return $this->getAsync($storeName, $fileName)->wait(true);
+        return Await::on($this->getRequest($storeName, $fileName), $this->transport);
     }
 
     /** @return PromiseInterface<string> */
-    public function getAsync(string $storeName, string $fileName): PromiseInterface
+    private function getRequest(string $storeName, string $fileName): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('GET', self::path($storeName, $fileName)),
@@ -60,11 +61,11 @@ class BinaryStoreHandler
     /** The caller owns the returned stream and should close it after reading. */
     public function getStream(string $storeName, string $fileName): StreamInterface
     {
-        return $this->getStreamAsync($storeName, $fileName)->wait(true);
+        return Await::on($this->getStreamRequest($storeName, $fileName), $this->transport);
     }
 
     /** @return PromiseInterface<StreamInterface> */
-    public function getStreamAsync(string $storeName, string $fileName): PromiseInterface
+    private function getStreamRequest(string $storeName, string $fileName): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('GET', self::path($storeName, $fileName), ['stream' => true]),
@@ -74,11 +75,11 @@ class BinaryStoreHandler
 
     public function delete(string $storeName, string $fileName): void
     {
-        $this->deleteAsync($storeName, $fileName)->wait(true);
+        Await::on($this->deleteRequest($storeName, $fileName), $this->transport);
     }
 
     /** @return PromiseInterface<null> */
-    public function deleteAsync(string $storeName, string $fileName): PromiseInterface
+    private function deleteRequest(string $storeName, string $fileName): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('DELETE', self::path($storeName, $fileName)),

@@ -1,7 +1,7 @@
 # Building blocks
 
 Every operation below is available on `DaprClient` (see [Creating a Dapr Client](client.md#creating-a-dapr-client))
-and has a typed `...Async` twin unless noted otherwise. State, binding, metadata, secrets, conversation, service invocation, jobs and vector have no twins: run their calls at
+and has a typed `...Async` twin unless noted otherwise. State, binding, metadata, secrets, conversation, service invocation, jobs, vector, search, binary store, crypto and actors have no twins: run their calls at
 the same time with [`Concurrent::all()`](client.md#concurrency).
 
 ## Service invocation

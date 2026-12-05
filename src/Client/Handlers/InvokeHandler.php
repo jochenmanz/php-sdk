@@ -6,8 +6,8 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\AppId;
 use Dapr\Client\HttpMethod;
-use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
@@ -23,6 +23,8 @@ class InvokeHandler
 
     /**
      * Calls a method on another Dapr app and returns its decoded response body. Use {@see invokeMethod()} for the status and headers.
+     *
+     * A PSR-7 stream as `$data` is sent while the call blocks (see {@see invokeMethod()}).
      *
      * @param AppId|string $appId the target app ID, or an {@see AppId} with a namespace
      * @param string $as the type to hydrate the JSON response into; `mixed` keeps decoded JSON, and an empty or
@@ -43,46 +45,28 @@ class InvokeHandler
         array $query = [],
         array $headers = [],
     ): mixed {
-        return $this->invokeAsync($appId, $methodName, $data, $httpMethod, $as, $query, $headers)->wait(true);
-    }
-
-    /**
-     * @param array<string, string|list<string>> $query
-     * @param array<string, string|non-empty-array<array-key, string>> $headers
-     *
-     * @return PromiseInterface<mixed> rejects with what {@see invoke()} throws
-     */
-    // @mago-expect lint:excessive-parameter-list — target, body and the request options, all but two optional
-    public function invokeAsync(
-        AppId|string $appId,
-        string $methodName,
-        mixed $data = null,
-        HttpMethod|string $httpMethod = HttpMethod::Post,
-        string $as = 'mixed',
-        array $query = [],
-        array $headers = [],
-    ): PromiseInterface {
         $appId = is_string($appId) ? new AppId($appId) : $appId;
-
-        return PromiseHandler::handle(
-            $this->invokeMethodAsync($httpMethod, $appId, $methodName, $data, $headers, $query),
-            static function (ResponseInterface $response) use ($as): mixed {
-                $body = (string) $response->getBody();
-                $contentType = strtolower($response->getHeaderLine('Content-Type'));
-
-                return match (true) {
-                    $body === '' => null,
-                    $contentType !== '' && !str_contains($contentType, 'json') => $body,
-                    default => Hydrator::hydrate($as, JsonHelper::decode($body)),
-                };
-            },
+        $response = $this->settle(
+            $this->invokeMethodRequest($httpMethod, $appId, $methodName, $data, $headers, $query),
+            $data,
         );
+        // After the wait, in the calling task: the hydration is the caller's code and may read the task's context
+        $body = (string) $response->getBody();
+        $contentType = strtolower($response->getHeaderLine('Content-Type'));
+
+        return match (true) {
+            $body === '' => null,
+            $contentType !== '' && !str_contains($contentType, 'json') => $body,
+            default => Hydrator::hydrate($as, JsonHelper::decode($body)),
+        };
     }
 
     /**
      * Calls a method on another Dapr app and returns the app's HTTP response.
      *
-     * The body is sent as JSON. PSR-7 streams and strings with a non-JSON content type are sent unchanged.
+     * The body is sent as JSON. PSR-7 streams and strings with a non-JSON content type are sent unchanged. A PSR-7
+     * stream is the caller's own, which cURL reads while the scheduler polls, so a call that sends one blocks like one
+     * outside `Concurrent::all()`: the group's other tasks wait until it has been sent.
      * `$contentType` overrides any Content-Type header in `$metadata`.
      *
      * @param array<string, string|non-empty-array<array-key, string>> $metadata headers sent to the called app
@@ -100,15 +84,21 @@ class InvokeHandler
         array $query = [],
         ?string $contentType = null,
     ): ResponseInterface {
-        return $this->invokeMethodAsync(
-            $httpMethod,
-            $appId,
-            $methodName,
+        return $this->settle(
+            $this->invokeMethodRequest($httpMethod, $appId, $methodName, $data, $metadata, $query, $contentType),
             $data,
-            $metadata,
-            $query,
-            $contentType,
-        )->wait();
+        );
+    }
+
+    /**
+     * Waits for the call. A PSR-7 body is the caller's own stream, which cURL reads while it is polled, outside the
+     * caller's task: that call is waited on blockingly, so nothing else touches the stream meanwhile.
+     *
+     * @param PromiseInterface<ResponseInterface> $request
+     */
+    private function settle(PromiseInterface $request, mixed $data): ResponseInterface
+    {
+        return $data instanceof StreamInterface ? $request->wait() : Await::on($request, $this->transport);
     }
 
     /**
@@ -118,7 +108,7 @@ class InvokeHandler
      * @return PromiseInterface<ResponseInterface>
      */
     // @mago-expect lint:excessive-parameter-list — mirrors the HTTP request: method, target, body, headers, query, type
-    public function invokeMethodAsync(
+    private function invokeMethodRequest(
         HttpMethod|string $httpMethod,
         AppId $appId,
         string $methodName,
@@ -155,10 +145,10 @@ class InvokeHandler
         $appId = rawurlencode($appId->getAddress());
         $methodName = str_replace('%2F', '/', rawurlencode($methodName));
 
-        return PromiseHandler::handle($this->transport->request(
+        return $this->transport->request(
             $httpMethod instanceof HttpMethod ? $httpMethod->value : strtoupper($httpMethod),
             "/v1.0/invoke/{$appId}/method/{$methodName}",
             $options,
-        ));
+        );
     }
 }

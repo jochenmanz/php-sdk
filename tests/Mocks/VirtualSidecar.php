@@ -20,17 +20,27 @@ final class VirtualSidecar implements PollableTransport, Ticker
 {
     public int $now = 0;
     public int $cancelled = 0;
+    /** How often a caller waited on a call blockingly, driving the transfer itself instead of letting the scheduler poll. */
+    public int $blockingWaits = 0;
+    /** @var list<array<string, mixed>> the request headers, in the order they were sent */
+    public array $headers = [];
     /** @var list<string> the request bodies, in the order they were sent */
     public array $bodies = [];
+    /** @var list<string> the request paths, in the order they were sent */
+    public array $paths = [];
     /** @var list<string> keys in the order they were requested */
     public array $requested = [];
-    /** @var array<int, array{due: int, key: string, promise: Promise, body: string}> */
+    /** @var array<int, array{due: int, key: string, promise: Promise, body: string, path: string}> */
     private array $pending = [];
     private int $nextId = 0;
 
     /**
-     * @param array<string, int> $latency ticks until the answer, by state key
+     * @param array<string, int> $latency ticks until the answer, by state key or by full request path
      * @param list<string> $failing keys the sidecar rejects
+     * @param int $defaultLatency ticks for a key `latency` does not list
+     * @param (\Closure(string, string): ?array{0: int, 1: string, 2?: array<string, string>})|null $answers gives the status, body
+     *                                                                    and headers for a path and a
+     *                                                                    request body, or null for the default answer
      * @param bool $polled false for a transport the scheduler does not poll, like a caller-supplied Guzzle client: its
      *                     promises settle only when waited on
      */
@@ -38,6 +48,8 @@ final class VirtualSidecar implements PollableTransport, Ticker
         private readonly array $latency = [],
         private readonly array $failing = [],
         private readonly bool $polled = true,
+        private readonly int $defaultLatency = 1,
+        private readonly ?\Closure $answers = null,
     ) {}
 
     #[\Override]
@@ -51,11 +63,14 @@ final class VirtualSidecar implements PollableTransport, Ticker
     {
         $key = rawurldecode(basename($path));
         $this->requested[] = $key;
+        $this->paths[] = $path;
         $this->bodies[] = (string) ($options['body'] ?? '');
+        $this->headers[] = $options['headers'] ?? [];
         $id = $this->nextId++;
         $promise = new Promise(
             function () use ($id): void {
                 // what Guzzle's wait function does: drive the transfer until it settles
+                ++$this->blockingWaits;
                 while (isset($this->pending[$id])) {
                     $this->tick();
                 }
@@ -66,10 +81,11 @@ final class VirtualSidecar implements PollableTransport, Ticker
             },
         );
         $this->pending[$id] = [
-            'due' => $this->now + ($this->latency[$key] ?? 1),
+            'due' => $this->now + ($this->latency[$path] ?? $this->latency[$key] ?? $this->defaultLatency),
             'key' => $key,
             'promise' => $promise,
             'body' => (string) ($options['body'] ?? ''),
+            'path' => $path,
         ];
 
         return $promise;
@@ -90,7 +106,7 @@ final class VirtualSidecar implements PollableTransport, Ticker
                 ));
                 continue;
             }
-            $call['promise']->resolve(new Response(200, ['Etag' => 'e-' . $call['key']], $this->answer($call)));
+            $call['promise']->resolve($this->respond($call));
         }
     }
 
@@ -98,6 +114,37 @@ final class VirtualSidecar implements PollableTransport, Ticker
     public function inFlight(): int
     {
         return count($this->pending);
+    }
+
+    /**
+     * @param array{key: string, body: string, path: string} $call
+     */
+    private function respond(array $call): Response
+    {
+        $custom = $this->answers === null ? null : ($this->answers)($call['path'], $call['body']);
+        if ($custom !== null) {
+            return new Response($custom[0], $custom[2] ?? [], $custom[1]);
+        }
+        // the sidecar's health check answers 204
+        if ($call['key'] === 'healthz') {
+            return new Response(204);
+        }
+        $routes = [
+            '#/workflows/dapr/[^/]+/start$#' => '{"instanceID":"wf"}',
+            '#/workflows/dapr/[^/]+$#' => '{"instanceID":"wf","runtimeStatus":"RUNNING","createdAt":"2025-01-01T00:00:00Z","lastUpdatedAt":"2025-01-01T00:00:00Z"}',
+            '#/v1\.0-alpha1/lock/#' => '{"success":true}',
+            '#/v1\.0-alpha1/unlock/#' => '{"status":0}',
+            '#/configuration/[^/]+/subscribe$#' => '{"id":"sub-1"}',
+            '#/unsubscribe$#' => '{"ok":true}',
+            '#/v1\.0/configuration/[^/]+$#' => '{}',
+        ];
+        foreach ($routes as $pattern => $body) {
+            if (preg_match($pattern, $call['path']) === 1) {
+                return new Response(200, [], $body);
+            }
+        }
+
+        return new Response(200, ['Etag' => 'e-' . $call['key']], $this->answer($call));
     }
 
     /**

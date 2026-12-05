@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Exceptions;
 
+use Dapr\Client\ConfigurationSubscription;
+
 /**
  * Thrown into a task that a {@see \Dapr\Concurrency\Concurrent::all()} group cancelled, at the call it was suspended
  * on, so its `finally` blocks run. It is not a {@see DaprException}: `catch (DaprException)` never swallows it.
@@ -13,8 +15,15 @@ namespace Dapr\Exceptions;
  */
 final class TaskCancelled extends \Exception implements DaprThrowable
 {
-    public function __construct()
-    {
-        parent::__construct('The task was cancelled because a sibling task failed.');
+    /**
+     * @param ConfigurationSubscription|null $orphanedSubscription a configuration subscription that the sidecar
+     *        registered while the task was being cancelled and that could not be unsubscribed: the previous exception
+     *        says why. Unsubscribe it with this store and ID.
+     */
+    public function __construct(
+        public readonly ?ConfigurationSubscription $orphanedSubscription = null,
+        ?\Throwable $previous = null,
+    ) {
+        parent::__construct('The task was cancelled because a sibling task failed.', previous: $previous);
     }
 }

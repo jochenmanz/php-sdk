@@ -8,6 +8,7 @@ use Dapr\Client\Conversation\ConversationMessage;
 use Dapr\Client\Conversation\ConversationResponse;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
 use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -46,17 +47,20 @@ class ConversationHandler
         ?array $tools = null,
         ?string $toolChoice = null,
     ): ConversationResponse {
-        return $this->converseAsync(
-            $componentName,
-            $inputs,
-            $contextId,
-            $temperature,
-            $scrubPii,
-            $parameters,
-            $metadata,
-            $tools,
-            $toolChoice,
-        )->wait(true);
+        return Await::on(
+            $this->converseRequest(
+                $componentName,
+                $inputs,
+                $contextId,
+                $temperature,
+                $scrubPii,
+                $parameters,
+                $metadata,
+                $tools,
+                $toolChoice,
+            ),
+            $this->transport,
+        );
     }
 
     /**
@@ -67,16 +71,16 @@ class ConversationHandler
      *
      * @return PromiseInterface<ConversationResponse>
      */
-    public function converseAsync(
+    private function converseRequest(
         string $componentName,
         array $inputs,
-        ?string $contextId = null,
-        ?float $temperature = null,
-        bool $scrubPii = false,
-        array $parameters = [],
-        array $metadata = [],
-        ?array $tools = null,
-        ?string $toolChoice = null,
+        ?string $contextId,
+        ?float $temperature,
+        bool $scrubPii,
+        array $parameters,
+        array $metadata,
+        ?array $tools,
+        ?string $toolChoice,
     ): PromiseInterface {
         $messages = array_values(array_filter(
             $inputs,

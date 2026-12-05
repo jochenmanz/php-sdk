@@ -8,6 +8,7 @@ use Dapr\Client\BulkPublishFailedEntry;
 use Dapr\Client\BulkPublishResponse;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataQuery;
@@ -28,13 +29,13 @@ class PubSubHandler
         array $metadata = [],
         string $contentType = 'application/json',
     ): void {
-        $this->publishAsync($pubsubName, $topicName, $data, $metadata, $contentType)->wait(true);
+        Await::on($this->publishRequest($pubsubName, $topicName, $data, $metadata, $contentType), $this->transport);
     }
 
     /**
      * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
      */
-    public function publishAsync(
+    private function publishRequest(
         string $pubsubName,
         string $topicName,
         mixed $data,
@@ -58,22 +59,31 @@ class PubSubHandler
         ));
     }
 
+    /**
+     * Publishes several messages in one call. A message is an event as is, or an envelope
+     * `['event' => ..., 'entryId' => ..., 'contentType' => ..., 'metadata' => ...]`. The two cannot always be told
+     * apart: an array with an `event` key and no other keys than `entryId`, `contentType` and `metadata` is always read
+     * as an envelope, so wrap such a payload in an envelope of its own.
+     *
+     * Entries the sidecar reports as failed come back in the result, with the original message, even when the call
+     * itself failed. A failure with no per-entry report (an unreachable sidecar, a non-JSON or malformed error body) is
+     * thrown as a {@see DaprException}, like a failed single publish.
+     *
+     * @throws DaprException when the whole request failed without naming the failed entries
+     */
     public function publishBulk(
         string $pubsubName,
         string $topicName,
         array $messages,
         array $metadata = [],
     ): BulkPublishResponse {
-        // @mago-expect lint:inline-variable-return — Guzzle promises expose wait() as mixed
-        $response = $this->publishBulkAsync($pubsubName, $topicName, $messages, $metadata)->wait(true);
-
-        return $response;
+        return Await::on($this->publishBulkRequest($pubsubName, $topicName, $messages, $metadata), $this->transport);
     }
 
     /**
      * @return PromiseInterface<\Dapr\Client\BulkPublishResponse>
      */
-    public function publishBulkAsync(
+    private function publishBulkRequest(
         string $pubsubName,
         string $topicName,
         array $messages,
@@ -126,32 +136,56 @@ class PubSubHandler
     }
 
     /**
+     * The sidecar may fail a bulk publish and still report which entries failed: those failures stay data. Without a
+     * usable per-entry report the whole request failed, and the failure is thrown like a single publish's.
+     *
      * @param array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries
+     *
+     * @throws \Throwable the failure itself when it names no failed entries
      */
     private function parseBulkError(\Throwable $exception, array $entries): BulkPublishResponse
     {
-        $body = $this->extractErrorBody($exception);
-
-        try {
-            /** @var array{failedEntries?: list<array{entryId?: string, error?: string}>}|null $data */
-            $data = JsonHelper::decode($body);
-            $failedEntries = $data['failedEntries'] ?? null;
-            if ($failedEntries !== null) {
-                return new BulkPublishResponse($this->matchFailedEntries($failedEntries, $entries));
-            }
-        } catch (\Throwable) { // @mago-expect lint:no-empty-catch-clause — malformed reports use the all-entry fallback below
-            // A malformed error report cannot identify individual failures; retain every original entry below.
+        $failedEntries = $this->reportedFailures($exception);
+        if ($failedEntries === null) {
+            throw $exception;
         }
 
-        // No per-entry report: the whole request failed, so every entry may be retried.
-        return new BulkPublishResponse(array_map(
-            static fn(array $entry): BulkPublishFailedEntry => new BulkPublishFailedEntry(
-                entryId: $entry['entryId'],
-                error: $body ?: $exception->getMessage(),
-                originalMessage: $entry,
-            ),
-            $entries,
-        ));
+        return new BulkPublishResponse($this->matchFailedEntries($failedEntries, $entries));
+    }
+
+    /**
+     * @return list<array{entryId?: string, error?: string}>|null the per-entry report of an error body, or null when
+     *                                                              there is none, it is empty, or an entry names no ID
+     */
+    private function reportedFailures(\Throwable $exception): ?array
+    {
+        try {
+            // @mago-expect analysis:mixed-assignment — decoded JSON from an error body; checked below
+            $data = JsonHelper::decode($this->extractErrorBody($exception));
+        } catch (\JsonException) {
+            return null;
+        }
+        // @mago-expect analysis:mixed-assignment — decoded JSON from an error body; checked below
+        $failedEntries = is_array($data) ? $data['failedEntries'] ?? null : null;
+        // An empty list or an entry without an ID names nothing to retry: it must not turn the HTTP error into success
+        if (
+            !is_array($failedEntries)
+            || $failedEntries === []
+            || !array_all(
+                $failedEntries,
+                static fn(mixed $entry): bool => (
+                    is_array($entry)
+                    && is_string($entry['entryId'] ?? null)
+                    && $entry['entryId'] !== ''
+                    && is_string($entry['error'] ?? '')
+                ),
+            )
+        ) {
+            return null;
+        }
+
+        /** @var list<array{entryId?: string, error?: string}> $failedEntries */
+        return array_values($failedEntries);
     }
 
     /**

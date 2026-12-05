@@ -6,6 +6,8 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
+use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -24,13 +26,15 @@ class SidecarHandler
     ) {}
 
     /**
-     * Whether the sidecar answers `/v1.0/healthz` with `204`. Never throws: an unreachable sidecar is unhealthy.
+     * Whether the sidecar answers `/v1.0/healthz` with `204`. An unreachable sidecar or an error answer is unhealthy,
+     * not an exception. A task cancelled while it waits still gets {@see \Dapr\Exceptions\TaskCancelled}.
      */
     public function isHealthy(): bool
     {
         try {
-            return $this->isHealthyAsync()->wait(true);
-        } catch (\Throwable $e) {
+            return $this->probeHealth();
+        } catch (DaprException $e) {
+            // Only the sidecar's own failures count as unhealthy: a cancellation must reach the caller
             $this->logger->debug('Sidecar health check failed: {message}', ['message' => $e->getMessage()]);
 
             return false;
@@ -38,9 +42,21 @@ class SidecarHandler
     }
 
     /**
+     * Asks the sidecar once whether it is healthy. {@see isHealthy()} and {@see awaitSidecarStarted()} both go through
+     * it, so a subclass overrides readiness here: it answers whether the sidecar is healthy and throws a
+     * {@see DaprException} when it cannot be asked (the last such failure is the cause of the readiness timeout).
+     *
+     * @throws DaprException when the sidecar cannot be reached or answers with an error status
+     */
+    protected function probeHealth(): bool
+    {
+        return Await::on($this->isHealthyRequest(), $this->transport);
+    }
+
+    /**
      * @return PromiseInterface<bool>
      */
-    public function isHealthyAsync(): PromiseInterface
+    private function isHealthyRequest(): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('GET', '/v1.0/healthz'),
@@ -59,16 +75,22 @@ class SidecarHandler
             throw new \ValueError('Retry interval must be non-negative');
         }
 
+        $lastFailure = null;
         for ($i = 0; $i < $maxRetries; $i++) {
-            if ($this->isHealthy()) {
-                return;
+            try {
+                if ($this->probeHealth()) {
+                    return;
+                }
+            } catch (DaprException $failure) {
+                $lastFailure = $failure;
             }
 
-            usleep($retryIntervalMs * 1000);
+            Concurrent::delay($retryIntervalMs / 1000);
         }
 
         throw new SidecarUnavailable(
             "Sidecar did not become healthy after {$maxRetries} retries (interval: {$retryIntervalMs}ms)",
+            previous: $lastFailure,
         );
     }
 
@@ -79,13 +101,13 @@ class SidecarHandler
      */
     public function shutdown(): void
     {
-        $this->shutdownAsync()->wait(true);
+        Await::on($this->shutdownRequest(), $this->transport);
     }
 
     /**
      * @return PromiseInterface<ResponseInterface>
      */
-    public function shutdownAsync(): PromiseInterface
+    private function shutdownRequest(): PromiseInterface
     {
         return PromiseHandler::handle($this->transport->request('POST', '/v1.0/shutdown'));
     }
@@ -94,10 +116,21 @@ class SidecarHandler
      * Returns a callable that calls {@see shutdown()}, for a long-running worker to register on exit (for example with
      * `register_shutdown_function()`), so the sidecar does not outlive the app.
      *
+     * The callable logs a failed shutdown instead of throwing: nothing can handle an exception at exit. A task that
+     * is cancelled while the shutdown waits still gets {@see \Dapr\Exceptions\TaskCancelled}.
+     *
      * @return callable(): void
      */
     public function createShutdownHandler(): callable
     {
-        return $this->shutdown(...);
+        return function (): void {
+            try {
+                $this->shutdown();
+            } catch (DaprException $failure) {
+                // Registered with register_shutdown_function(): an exception there is a fatal error at exit. Only the
+                // sidecar's own failures are logged: a cancellation must reach the caller
+                $this->logger->error('Sidecar shutdown failed: {message}', ['message' => $failure->getMessage()]);
+            }
+        };
     }
 }

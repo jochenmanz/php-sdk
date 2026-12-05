@@ -30,8 +30,9 @@ use Psr\Log\NullLogger;
 /**
  * One entry point to every Dapr building block, each a public property: `$client->state`, `->pubsub`, `->actor`,
  * `->invoke`, `->binding`, `->secret`, `->workflow`, `->configuration`, `->lock`, `->metadata`, `->sidecar`,
- * `->jobs`, `->crypto` and `->conversation`. Every operation has a blocking method and an `...Async` twin that returns
- * a promise.
+ * `->jobs`, `->crypto` and `->conversation`. Every operation is one blocking-looking method: inside
+ * {@see \Dapr\Concurrency\Concurrent::all()} it suspends the calling task, elsewhere it waits. Which calls suspend and
+ * which block a group is listed once, in `docs/client.md` under "Concurrency".
  *
  * Build it with {@see create()}; the constructor is for the framework bridges and may gain building blocks in any
  * release. Failures raise {@see \Dapr\Exceptions\DaprException}: the sidecar's HTTP status and

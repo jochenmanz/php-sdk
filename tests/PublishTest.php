@@ -266,48 +266,54 @@ class PublishTest extends DaprTests
         $this->assertSame([], $response->failedMessages[0]->originalMessage);
     }
 
-    public function testPublishBulkNonJsonErrorFailsEveryEntryWithItsOriginalMessage(): void
+    public function testPublishBulkNonJsonErrorThrowsLikeASinglePublish(): void
     {
         $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(503, body: 'upstream unavailable')]);
         $handler = $this->getNewPubSubHandler($container->client);
 
-        $response = $handler->publishBulk('pubsub', 'topic', [
-            ['entryId' => 'msg-1', 'event' => ['id' => 1]],
-            ['entryId' => 'msg-2', 'event' => ['id' => 2]],
-        ]);
-
-        $this->assertCount(2, $response->failedMessages);
-        $this->assertSame('upstream unavailable', $response->failedMessages[1]->error);
-        $this->assertSame(['id' => 2], $response->failedMessages[1]->originalMessage['event']);
-    }
-
-    public function testMalformedFailureReportsKeepAllOriginalMessages(): void
-    {
-        foreach (['{"failedEntries":"x"}', '{"failedEntries":["x"]}', '{"failedEntries":[{"entryId":[]}]}'] as $body) {
-            $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(503, body: $body)]);
-            $response = $this->getNewPubSubHandler($container->client)->publishBulk('pubsub', 'topic', [
-                ['entryId' => 'msg-1', 'event' => ['id' => 1]],
-            ]);
-
-            $this->assertCount(1, $response->failedMessages);
-            $this->assertSame(['id' => 1], $response->failedMessages[0]->originalMessage['event']);
+        try {
+            $handler->publishBulk('pubsub', 'topic', [['entryId' => 'msg-1', 'event' => ['id' => 1]]]);
+            $this->fail('A failure with no per-entry report must be thrown');
+        } catch (\Dapr\Exceptions\DaprException $failure) {
+            $this->assertSame(503, $failure->getStatusCode());
+            $this->assertSame('upstream unavailable', $failure->getMessage());
         }
     }
 
-    public function testPublishBulkReturnsAllFailedOnError(): void
+    public function testMalformedFailureReportsThrowTheFailure(): void
+    {
+        $malformed = [
+            '{"failedEntries":"x"}',
+            '{"failedEntries":["x"]}',
+            '{"failedEntries":[{"entryId":[]}]}',
+            '{"failedEntries":[]}',
+            '{"failedEntries":[{"error":"boom"}]}',
+            '{"failedEntries":[{"entryId":"","error":"boom"}]}',
+            '{"failedEntries":[{"entryId":"msg-1","error":"boom"},{"error":"no id"}]}',
+        ];
+        foreach ($malformed as $body) {
+            $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(503, body: $body)]);
+
+            try {
+                $this->getNewPubSubHandler($container->client)->publishBulk('pubsub', 'topic', [
+                    ['entryId' => 'msg-1', 'event' => ['id' => 1]],
+                ]);
+                $this->fail("A malformed report must be thrown: {$body}");
+            } catch (\Dapr\Exceptions\DaprException $failure) {
+                $this->assertSame(503, $failure->getStatusCode());
+            }
+        }
+    }
+
+    public function testPublishBulkErrorWithoutAReportThrows(): void
     {
         $container = $this->getHttpClientStack([
             new \GuzzleHttp\Psr7\Response(500, body: json_encode(['error' => 'Internal error'])),
         ]);
         $handler = $this->getNewPubSubHandler($container->client);
 
-        $response = $handler->publishBulk('pubsub', 'topic', [
-            ['entryId' => 'msg-1', 'event' => ['id' => 1]],
-            ['entryId' => 'msg-2', 'event' => ['id' => 2]],
-        ]);
-
-        $this->assertTrue($response->hasFailedMessages());
-        $this->assertCount(2, $response->failedMessages);
+        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $handler->publishBulk('pubsub', 'topic', [['entryId' => 'msg-1', 'event' => ['id' => 1]]]);
     }
 
     public function testParsingBinaryEvent()

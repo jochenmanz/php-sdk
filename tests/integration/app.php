@@ -559,11 +559,12 @@ $routes = [
         // Dapr answers 204 without a body when none of the requested keys exist
         $key = 'missing-' . uniqid('', true);
         $sync = $configurationHandler->get('configstore', [$key]);
-        $async = $configurationHandler->getAsync('configstore', [$key])->wait();
+        // the same call inside a group suspends its task instead of blocking
+        $grouped = \Dapr\Concurrency\Concurrent::all(static fn(): array => $configurationHandler->get('configstore', [$key]))[0];
 
         return report([
             assert_test('missing key', $sync === [], 'Expected no items, got ' . json_encode($sync)),
-            assert_test('missing key, async', $async === [], 'Expected no items, got ' . json_encode($async)),
+            assert_test('missing key, in a group', $grouped === [], 'Expected no items, got ' . json_encode($grouped)),
         ]);
     },
     'GET /do_tests' => static function () use ($invokeHandler): array {

@@ -60,11 +60,10 @@ class ConfigurationHandlerTest extends DaprTests
     public function testAnEmptyReadIsAnEmptyMap(): void
     {
         // Dapr 1.19 answers 204 without a body when none of the requested keys exist
-        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
+        $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewConfigurationHandler($stack->client);
 
         $this->assertSame([], $handler->get('my-config', ['missing']));
-        $this->assertSame([], $handler->getAsync('my-config', ['missing'])->wait());
     }
 
     /** @return iterable<string, array{string, class-string<\Throwable>}> */
@@ -94,7 +93,7 @@ class ConfigurationHandlerTest extends DaprTests
         $handler = $this->getNewConfigurationHandler($stack->client);
 
         try {
-            $handler->getAsync('my-config', ['key1'])->wait();
+            $handler->get('my-config', ['key1']);
             self::fail('expected the sidecar error');
         } catch (\Dapr\Exceptions\DaprException $e) {
             self::assertSame(500, $e->getStatusCode());
@@ -124,7 +123,7 @@ class ConfigurationHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, body: '{"id":"sub-2"}')]);
         $handler = $this->getNewConfigurationHandler($stack->client);
 
-        $subscription = $handler->registerAsync('config')->wait();
+        $subscription = $handler->register('config');
 
         self::assertSame('sub-2', $subscription->id);
         self::assertSame('config', $subscription->storeName);
@@ -198,7 +197,6 @@ class ConfigurationHandlerTest extends DaprTests
         $this->assertRequestUri('/v1.0/configuration/team%2Fconfig/sub%201/unsubscribe', $stack->history[0]['request']);
     }
 
-    #[\PHPUnit\Framework\Attributes\TestWith([199, '{"ok":true}'])]
     #[\PHPUnit\Framework\Attributes\TestWith([200, '{}'])]
     #[\PHPUnit\Framework\Attributes\TestWith([200, '{"ok":false}'])]
     #[\PHPUnit\Framework\Attributes\TestWith([200, '{"ok":"true"}'])]
@@ -209,6 +207,14 @@ class ConfigurationHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response($status, body: $body)]);
 
         self::assertFalse($this->getNewConfigurationHandler($stack->client)->unsubscribe('config', 'sub-1'));
+    }
+
+    public function testUnsubscribeRejectsAStatusThatIsNotSuccessInsteadOfReturningFalse(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(199, body: '{"ok":true}')]);
+
+        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $this->getNewConfigurationHandler($stack->client)->unsubscribe('config', 'sub-1');
     }
 
     public function testUnsubscribeRejectsHttpErrorWithHttpErrorsDisabled(): void
@@ -260,7 +266,7 @@ class ConfigurationHandlerTest extends DaprTests
         $handler = $this->getNewConfigurationHandler($stack->client);
 
         try {
-            $handler->subscribeAsync('config', static fn() => null)->wait();
+            $handler->subscribe('config', static fn() => null);
             self::fail('expected the migration failure');
         } catch (ConfigurationStreamUnsupported $e) {
             self::assertSame('sub-1', $e->subscriptionId);

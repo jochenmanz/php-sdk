@@ -8,6 +8,8 @@ use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Job;
 use Dapr\Client\JobFailurePolicy;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
+use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -37,21 +39,24 @@ class JobsHandler
         ?bool $overwrite = null,
         JobFailurePolicy|array|null $failurePolicy = null,
     ): void {
-        $this->scheduleAsync($name, $data, $schedule, $dueTime, $repeats, $ttl, $overwrite, $failurePolicy)->wait(true);
+        Await::on(
+            $this->scheduleRequest($name, $data, $schedule, $dueTime, $repeats, $ttl, $overwrite, $failurePolicy),
+            $this->transport,
+        );
     }
 
     /**
      * @return PromiseInterface<null>
      */
-    public function scheduleAsync(
+    private function scheduleRequest(
         string $name,
-        mixed $data = null,
-        ?string $schedule = null,
-        ?string $dueTime = null,
-        ?int $repeats = null,
-        ?string $ttl = null,
-        ?bool $overwrite = null,
-        JobFailurePolicy|array|null $failurePolicy = null,
+        mixed $data,
+        ?string $schedule,
+        ?string $dueTime,
+        ?int $repeats,
+        ?string $ttl,
+        ?bool $overwrite,
+        JobFailurePolicy|array|null $failurePolicy,
     ): PromiseInterface {
         $body = [];
         if ($data !== null) {
@@ -82,17 +87,21 @@ class JobsHandler
     }
 
     /**
-     * The job named `$name`; null when no such job exists.
+     * The job named `$name`. Dapr 1.19 reports a job that does not exist as HTTP 500 with the error code
+     * `DAPR_SCHEDULER_GET_JOB`, so a missing job throws like any other failure; the result is null only when the sidecar
+     * answers success without a job.
+     *
+     * @throws DaprException when the sidecar answers an error status, a missing job included
      */
     public function get(string $name): ?Job
     {
-        return $this->getAsync($name)->wait(true);
+        return Await::on($this->getRequest($name), $this->transport);
     }
 
     /**
      * @return PromiseInterface<Job|null>
      */
-    public function getAsync(string $name): PromiseInterface
+    private function getRequest(string $name): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('GET', '/v1.0/jobs/' . rawurlencode($name)),
@@ -116,13 +125,13 @@ class JobsHandler
 
     public function delete(string $name): void
     {
-        $this->deleteAsync($name)->wait(true);
+        Await::on($this->deleteRequest($name), $this->transport);
     }
 
     /**
      * @return PromiseInterface<null>
      */
-    public function deleteAsync(string $name): PromiseInterface
+    private function deleteRequest(string $name): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('DELETE', '/v1.0/jobs/' . rawurlencode($name)),

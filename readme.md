@@ -67,8 +67,7 @@ $order = $client->invoke->invoke('orders', 'orders/create', ['item' => 'book']);
 ```
 
 Every call throws a
-`Dapr\Exceptions\DaprException` on failure and has an `...Async` twin (state calls run concurrently with `Concurrent::all()`
-instead). By default a call times out after 60 seconds and
+`Dapr\Exceptions\DaprException` on failure; run several calls at the same time with `Concurrent::all()` (streamed methods block the group, see [Concurrency](docs/client.md#concurrency)). By default a call times out after 60 seconds and
 is not retried; `DaprClient::create(timeout: 10.0, retries: 3)` changes both.
 [`examples/quickstart`](examples/quickstart/index.php) is a complete app that also receives events and serves a method.
 

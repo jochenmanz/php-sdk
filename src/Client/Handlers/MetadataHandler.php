@@ -7,6 +7,7 @@ namespace Dapr\Client\Handlers;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\MetadataResponse;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
 use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -24,13 +25,13 @@ class MetadataHandler
      */
     public function get(): MetadataResponse
     {
-        return $this->getAsync()->wait(true);
+        return Await::on($this->getRequest(), $this->transport);
     }
 
     /**
      * @return PromiseInterface<\Dapr\Client\MetadataResponse>
      */
-    public function getAsync(): PromiseInterface
+    private function getRequest(): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('GET', '/v1.0/metadata'),
@@ -47,13 +48,13 @@ class MetadataHandler
      */
     public function set(string $key, string $value): void
     {
-        $this->setAsync($key, $value)->wait(true);
+        Await::on($this->setRequest($key, $value), $this->transport);
     }
 
     /**
      * @return PromiseInterface<null>
      */
-    public function setAsync(string $key, string $value): PromiseInterface
+    private function setRequest(string $key, string $value): PromiseInterface
     {
         $key = rawurlencode($key);
         return PromiseHandler::handle($this->transport->request('PUT', "/v1.0/metadata/{$key}", [

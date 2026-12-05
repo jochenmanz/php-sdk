@@ -1,8 +1,10 @@
 # Building blocks
 
 Every operation below is available on `DaprClient` (see [Creating a Dapr Client](client.md#creating-a-dapr-client))
-and has a typed `...Async` twin unless noted otherwise. State has no twins: run its calls at the same time with
-[`Concurrent::all()`](client.md#concurrency).
+and is one blocking-looking method with no `...Async` twin: run several calls at
+the same time with [`Concurrent::all()`](client.md#concurrency). The calls that hand a stream to or from you
+(`binaryStore->getStream()`, `crypto->encryptStream()` and `decryptStream()`, a stream body of `binaryStore->set()` or
+`invoke`) block the whole group while they run; see [Concurrency](client.md#concurrency).
 
 ## Service invocation
 
@@ -176,7 +178,7 @@ $subscription = $client->configuration->register(storeName: 'config', keys: ['be
 $client->configuration->unsubscribe($subscription->storeName, $subscription->id);
 ```
 
-`register()` and `registerAsync()` ask the sidecar to POST every change of the given keys (or the whole store when no
+`register()` asks the sidecar to POST every change of the given keys (or the whole store when no
 keys are passed) to the app, returning a `ConfigurationSubscription` with the store name and opaque `id`. The sidecar
 needs an app channel (`--app-port`); without one, registration fails with `ERR_APP_CHANNEL_NIL`. Mount a
 `Dapr\AppCallback\ConfigurationReceiver` to receive updates ([hosting](hosting.md#configuration-updates)).
@@ -185,8 +187,9 @@ needs an app channel (`--app-port`); without one, registration fails with `ERR_A
   in a `finally` block.
 - Neither `register()` nor `unsubscribe()` is retried by the client's `retries` option. When either fails without a
   response (`SidecarUnavailable`), treat the outcome as unknown.
-- `unsubscribe()` returns `true` only for an HTTP 2xx response with JSON `{"ok":true}`.
-- `subscribe()`, `subscribeAsync()` and `SubscribeConfigurationStream` are deprecated: Dapr 1.19 returns a finite JSON
+- `unsubscribe()` returns `true` only for an HTTP 2xx response with JSON `{"ok":true}`, `false` for a 2xx without that
+  confirmation, and throws a `DaprException` for an error status.
+- `subscribe()` and `SubscribeConfigurationStream` are deprecated: Dapr 1.19 returns a finite JSON
   registration instead of an SSE stream over HTTP, so they immediately unsubscribe it and throw
   `Dapr\Exceptions\ConfigurationStreamUnsupported` (`cleanedUp` reports whether the sidecar confirmed cleanup, and
   `subscriptionId` gives the ID to unsubscribe if not).
@@ -206,6 +209,9 @@ if ($client->lock->lock(storeName: 'lockstore', resourceId: 'report', lockOwner:
 }
 ```
 
+`lock()` is a POST and is never retried: when the answer is lost, the sidecar may hold a lock the caller never saw
+confirmed, and it stays held until `expiryInSeconds` passes. Choose an expiry you can wait out.
+
 For Symfony Lock integration (`DaprLockStore`), see [Symfony integrations](hosting.md#symfony-integrations).
 
 ## Jobs
@@ -222,7 +228,7 @@ $client->jobs->schedule(
     schedule: '@daily',
     failurePolicy: JobFailurePolicy::constant(interval: '30s', maxRetries: 3),
 );
-$job = $client->jobs->get('nightly-report'); // ?Job: $job->schedule, $job->getData()
+$job = $client->jobs->get('nightly-report'); // Job: $job->schedule, $job->getData(); throws DaprException if there is none
 $client->jobs->delete('nightly-report');
 ```
 
@@ -275,6 +281,10 @@ $client->binaryStore->delete('files', 'invoices/123.pdf');
 `set()` accepts a byte string or PSR stream and rejects an existing filename unless `overwrite: true`. `get()`
 materializes the response as a string; use `getStream()` for large objects and close the stream when done. Filenames
 (including slashes) are encoded as a single path segment. Streamed responses keep the client's finite timeout.
+
+`getStream()` and a stream passed to `set()` block every task of a `Concurrent::all()` group until the response has
+started or the stream has been sent (see [Concurrency](client.md#concurrency)): drain and close the stream before you
+start further work in the same group.
 
 ### Search
 

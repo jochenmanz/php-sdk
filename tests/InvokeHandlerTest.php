@@ -65,8 +65,7 @@ class InvokeHandlerTest extends DaprTests
         foreach ([false, '', null] as $value) {
             $stack = $this->getHttpClientStack([new Response(200)]);
             new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))
-                ->invokeMethodAsync('POST', new AppId('app'), 'method', $value)
-                ->wait();
+                ->invokeMethod('POST', new AppId('app'), 'method', $value);
             self::assertSame(
                 $value === null ? '' : json_encode($value),
                 (string) $stack->history[0]['request']->getBody(),
@@ -126,12 +125,12 @@ class InvokeHandlerTest extends DaprTests
         new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->invoke('orders', 'create');
     }
 
-    public function testInvokeAsyncResolvesToTheDecodedBody(): void
+    public function testInvokeReturnsTheDecodedBody(): void
     {
         $stack = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(200, body: '{"id":7}')]);
-        $promise = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))
-            ->invokeAsync('orders', 'create', ['item' => 'x']);
+        $body = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))
+            ->invoke('orders', 'create', ['item' => 'x']);
 
-        self::assertSame(['id' => 7], $promise->wait());
+        self::assertSame(['id' => 7], $body);
     }
 }

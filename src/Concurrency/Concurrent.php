@@ -60,7 +60,9 @@ final class Concurrent
     {
         if (is_nan($seconds) || $seconds < 0 || $seconds > (PHP_INT_MAX / 1e6)) {
             throw new \InvalidArgumentException(
-                "A delay must be between 0 and the longest sleep PHP can express, got {$seconds} seconds.",
+                'A delay must be between 0 and the longest sleep PHP can express, got '
+                . var_export($seconds, true)
+                . ' seconds.',
             );
         }
         $scheduler = Scheduler::get();

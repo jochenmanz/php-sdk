@@ -237,6 +237,39 @@ final class ConcurrentTest extends TestCase
         self::assertContains('cleanup', $sidecar->requested);
     }
 
+    public function testDescendantCleanupFinishesBeforeTheOriginalFailureReachesTheCaller(): void
+    {
+        [$state, $sidecar] = $this->sidecar(['bad' => 1, 'deep' => 9, 'cleanup' => 3], failing: ['bad']);
+        $log = [];
+
+        try {
+            Concurrent::all(
+                static fn(): mixed => $state->get('s', 'bad'),
+                static function () use ($state, &$log): mixed {
+                    try {
+                        return Concurrent::all(static function () use ($state, &$log): mixed {
+                            try {
+                                return $state->get('s', 'deep');
+                            } finally {
+                                // a second call while the group is already cancelled
+                                $state->get('s', 'cleanup');
+                                $log[] = 'descendant cleaned up';
+                            }
+                        });
+                    } finally {
+                        $log[] = 'parent unwound';
+                    }
+                },
+            );
+            self::fail('the failure must be rethrown');
+        } catch (DaprException) {
+            $log[] = 'failure reached the caller';
+        }
+
+        self::assertSame(['descendant cleaned up', 'parent unwound', 'failure reached the caller'], $log);
+        self::assertSame(0, $sidecar->inFlight());
+    }
+
     public function testBlockingCallOutsideAGroupWaitsForTheAnswer(): void
     {
         [$state, $sidecar] = $this->sidecar(['k' => 4]);

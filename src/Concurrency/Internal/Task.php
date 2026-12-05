@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Concurrency\Internal;
 
+use Dapr\Concurrency\Context;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\TaskCancelled;
 use Fiber;
@@ -28,9 +29,18 @@ final class Task
         public readonly int|string $key,
     ) {}
 
-    public function phase(): TaskPhase
+    /**
+     * A task for the closure, in a fiber that starts by applying the context of the fiber that created the group.
+     */
+    public static function spawn(\Closure $closure, Context $context, Group $group, int|string $key): self
     {
-        return $this->phase;
+        $fiber = new Fiber(static function () use ($context, $closure): mixed {
+            $context->apply();
+
+            return $closure();
+        });
+
+        return new self($fiber, $group, $key);
     }
 
     public function cancellation(): Cancellation
@@ -55,26 +65,29 @@ final class Task
         };
     }
 
-    /** The promise the task is suspended on, if it waits on one. */
-    public function awaitedPromise(): ?PromiseInterface
+    public function suspendedOn(): PromiseInterface|Group|null
     {
-        return $this->suspendedOn instanceof PromiseInterface ? $this->suspendedOn : null;
+        return $this->suspendedOn;
     }
 
-    /** The nested group the task is suspended on, if it waits on one. */
-    public function joinedGroup(): ?Group
-    {
-        return $this->suspendedOn instanceof Group ? $this->suspendedOn : null;
-    }
-
-    /** NotStarted or Suspended, to Running: called right before the fiber starts or resumes. */
-    public function wake(): void
+    /**
+     * NotStarted or Suspended, to Running: called right before the fiber starts or resumes. When cancellation was
+     * asked for while the task was suspended, this is the moment to deliver it: the returned exception is thrown into
+     * the fiber instead of resuming it.
+     */
+    public function wake(): ?TaskCancelled
     {
         if ($this->phase !== TaskPhase::NotStarted && $this->phase !== TaskPhase::Suspended) {
             throw IllegalStateTransition::of($this, $this->phase, 'wake');
         }
         $this->phase = TaskPhase::Running;
         $this->suspendedOn = null;
+        if ($this->cancellation !== Cancellation::Requested) {
+            return null;
+        }
+        $this->cancellation = Cancellation::Delivered;
+
+        return new TaskCancelled();
     }
 
     /**
@@ -95,21 +108,43 @@ final class Task
         $this->suspendedOn = $on;
     }
 
-    /** Returns true when this call asked for the cancellation, false when it was already asked for. */
-    public function requestCancellation(): bool
+    /**
+     * Starts or resumes the fiber, or throws {@see TaskCancelled} into it when cancellation is due, until it suspends
+     * or ends.
+     *
+     * @return \Throwable|null what the fiber threw, if it did
+     */
+    public function drive(): ?\Throwable
     {
-        if ($this->cancellation !== Cancellation::None) {
-            return false;
+        $started = $this->phase !== TaskPhase::NotStarted;
+        $cancelled = $this->wake();
+        try {
+            match (true) {
+                $cancelled !== null => $this->fiber->throw($cancelled),
+                $started => $this->fiber->resume(),
+                default => $this->fiber->start(),
+            };
+        } catch (\Throwable $failure) {
+            return $failure;
+        }
+
+        return null;
+    }
+
+    /** Marks the task cancelled, once, and says what the runner has to do about it. */
+    public function requestCancellation(): CancelStep
+    {
+        if ($this->isFinished() || $this->cancellation !== Cancellation::None) {
+            return CancelStep::Nothing;
         }
         $this->cancellation = Cancellation::Requested;
 
-        return true;
-    }
-
-    /** Called when the scheduler throws TaskCancelled into the suspended fiber. */
-    public function deliverCancellation(): void
-    {
-        $this->cancellation = Cancellation::Delivered;
+        return match (true) {
+            $this->phase === TaskPhase::NotStarted => CancelStep::DropUnstarted,
+            $this->suspendedOn instanceof Group => CancelStep::UnwindDescendants,
+            $this->suspendedOn instanceof PromiseInterface => CancelStep::AbortCall,
+            default => CancelStep::Nothing, // running: Task::suspendOn() throws at its next wait
+        };
     }
 
     public function finish(): void

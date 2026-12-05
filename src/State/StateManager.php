@@ -143,7 +143,9 @@ class StateManager
         } catch (DaprException $e) {
             throw new SaveStateFailure("Failed to save object state to store '{$store->name}'", previous: $e);
         }
-        if ($loaded !== null) {
+        // The save waited for the store: a load may have installed fresher ETags since. Only the ETags this save used
+        // are spent.
+        if ($loaded !== null && ($this->objMap[$item] ?? null) === $loaded) {
             $this->objMap[$item] = $loaded->spend();
         }
     }

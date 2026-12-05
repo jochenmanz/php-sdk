@@ -86,10 +86,30 @@ final class RetryCancellationTest extends TestCase implements Ticker
         self::assertSame([1, 2], $this->sent);
     }
 
-    private function state(): StateHandler
+    public function testARetryThatCannotBeStartedRejectsTheCallInsteadOfHangingIt(): void
     {
-        $handler = function (RequestInterface $request, array $options): PromiseInterface {
+        $state = $this->state(throwOnRetry: true);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('the retry cannot be started');
+        $state->get('s', 'k');
+    }
+
+    public function testARetryThatCannotBeStartedRejectsTheCallInsideAGroupToo(): void
+    {
+        $state = $this->state(throwOnRetry: true);
+
+        $this->expectException(\RuntimeException::class);
+        Concurrent::all(static fn(): mixed => $state->get('s', 'k'));
+    }
+
+    private function state(bool $throwOnRetry = false): StateHandler
+    {
+        $handler = function (RequestInterface $request, array $options) use ($throwOnRetry): PromiseInterface {
             $attempt = ++$this->attempts;
+            if ($attempt > 1 && $throwOnRetry) {
+                throw new \RuntimeException('the retry cannot be started');
+            }
             if ($attempt === 1) {
                 $this->sent[] = 1;
 

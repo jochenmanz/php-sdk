@@ -155,7 +155,7 @@ class PubSubHandler
 
     /**
      * @return list<array{entryId?: string, error?: string}>|null the per-entry report of an error body, or null when
-     *                                                              there is none or it is malformed
+     *                                                              there is none, it is empty, or an entry names no ID
      */
     private function reportedFailures(\Throwable $exception): ?array
     {
@@ -167,13 +167,16 @@ class PubSubHandler
         }
         // @mago-expect analysis:mixed-assignment — decoded JSON from an error body; checked below
         $failedEntries = is_array($data) ? $data['failedEntries'] ?? null : null;
+        // An empty list or an entry without an ID names nothing to retry: it must not turn the HTTP error into success
         if (
             !is_array($failedEntries)
+            || $failedEntries === []
             || !array_all(
                 $failedEntries,
                 static fn(mixed $entry): bool => (
                     is_array($entry)
-                    && is_string($entry['entryId'] ?? '')
+                    && is_string($entry['entryId'] ?? null)
+                    && $entry['entryId'] !== ''
                     && is_string($entry['error'] ?? '')
                 ),
             )

@@ -60,14 +60,13 @@ installed on demand:
 ```php
 $client = \Dapr\Client\DaprClient::create();   // finds the sidecar through DAPR_HTTP_ENDPOINT / DAPR_HTTP_PORT
 
-$client->state->save(storeName: 'statestore', key: 'greeting', value: 'hello');
-$greeting = $client->state->get(storeName: 'statestore', key: 'greeting');
+$client->state->save('statestore', new \Dapr\State\StateItem('greeting', 'hello'));
+$greeting = $client->state->get('statestore', 'greeting')->value;
 $client->pubsub->publish(pubsubName: 'pubsub', topicName: 'orders', data: ['id' => 1]);
 $order = $client->invoke->invoke('orders', 'orders/create', ['item' => 'book']);
 ```
 
-The method names follow the JavaScript SDK (`client.state.save` is `$client->state->save`); the
-[mapping table](docs/client.md#coming-from-the-javascript-sdk) lists them all. Every call throws a
+Every call throws a
 `Dapr\Exceptions\DaprException` on failure and has an `...Async` twin. By default a call times out after 60 seconds and
 is not retried; `DaprClient::create(timeout: 10.0, retries: 3)` changes both.
 [`examples/quickstart`](examples/quickstart/index.php) is a complete app that also receives events and serves a method.
@@ -76,7 +75,7 @@ is not retried; `DaprClient::create(timeout: 10.0, retries: 3)` changes both.
 
 | Guide | Covers |
 | --- | --- |
-| [The Dapr client](docs/client.md) | Configuration, timeouts, retries, logging, errors, async calls, serialization & typed hydration, gRPC client, JS-to-PHP table, test fakes, API stability |
+| [The Dapr client](docs/client.md) | Configuration, timeouts, retries, logging, errors, async calls, serialization & typed hydration, gRPC client, test fakes, API stability |
 | [Building blocks](docs/building-blocks.md) | Service invocation, state, secrets, bindings, configuration, locks, jobs, cryptography, conversation, binary store, search, vector |
 | [Pub/sub](docs/pubsub.md) | Publishing, callback subscriptions, bulk delivery, routing rules, gRPC streaming subscriptions |
 | [Hosting the app callbacks](docs/hosting.md) | Plain-PHP host, Symfony bundle (including Messenger, Lock, Cache), Laravel provider, configuration updates |

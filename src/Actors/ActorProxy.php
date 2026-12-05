@@ -10,7 +10,7 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
 /**
- * Creates typed clients for remote actors, like the JS SDK's `ActorProxyBuilder`: `get(ICounter::class, $id, 'Counter')` returns an object that implements
+ * Creates typed clients for remote actors: `get(ICounter::class, $id, 'Counter')` returns an object that implements
  * `ICounter`, so it can be passed wherever `ICounter` is type-hinted. Each interface method calls the actor through
  * the sidecar; reminders and timers ({@see ActorTrait}) are managed for that actor, and `getId()`/`getType()` answer
  * locally.

@@ -10,6 +10,7 @@ use Dapr\Client\UpsertTransactionRequest;
 use Dapr\Consistency\Consistency;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\DeleteStateFailure;
+use Dapr\Exceptions\EtagConflict;
 use Dapr\Exceptions\SaveStateFailure;
 use Dapr\Exceptions\StaleObjectEtags;
 use Dapr\Helpers\Hydrator;
@@ -44,25 +45,18 @@ class StateManager
     public function save(string $storeName, StateItem $item): void
     {
         if ($item->etag === null) {
-            $this->state->saveBulk($storeName, [$item]);
+            $this->state->save($storeName, $item);
             return;
         }
         try {
-            $saved = $this->state->trySave(
-                $storeName,
-                $item->key,
-                $item->value,
-                $item->etag,
-                $item->consistency,
-                $item->metadata,
+            $this->state->save($storeName, $item);
+        } catch (EtagConflict $e) {
+            throw new SaveStateFailure(
+                "State '{$item->key}' in store '{$storeName}' changed since it was read (ETag mismatch)",
+                previous: $e,
             );
         } catch (DaprException $e) {
             throw new SaveStateFailure("Failed to save state '{$item->key}' in store '{$storeName}'", previous: $e);
-        }
-        if (!$saved) {
-            throw new SaveStateFailure(
-                "State '{$item->key}' in store '{$storeName}' changed since it was read (ETag mismatch)",
-            );
         }
     }
 
@@ -85,7 +79,7 @@ class StateManager
         array $metadata = [],
         ?Consistency $consistency = null,
     ): StateItem {
-        $item = $this->state->getWithEtag($storeName, $key, consistency: $consistency, metadata: $metadata);
+        $item = $this->state->get($storeName, $key, consistency: $consistency, metadata: $metadata);
         return new StateItem($key, $item->value ?? $defaultValue, $consistency, $item->etag ?? '', $metadata);
     }
 
@@ -100,7 +94,7 @@ class StateManager
     {
         foreach ($keys as $key) {
             try {
-                $this->state->delete($storeName, $key, metadata: $metadata);
+                $this->state->delete($storeName, new DeleteTransactionRequest($key, metadata: $metadata));
             } catch (DaprException $e) {
                 throw new DeleteStateFailure("Failed to delete state '{$key}' in store '{$storeName}'", previous: $e);
             }
@@ -144,7 +138,7 @@ class StateManager
             );
         }
         try {
-            $this->state->saveBulk($store->name, $items);
+            $this->state->save($store->name, ...$items);
         } catch (DaprException $e) {
             throw new SaveStateFailure("Failed to save object state to store '{$store->name}'", previous: $e);
         }

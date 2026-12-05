@@ -37,33 +37,7 @@ class Hydrator
         }
 
         $constructor = $reflection->getConstructor();
-        $constructorProperties = [];
-        if ($constructor !== null && $constructor->getNumberOfParameters() > 0) {
-            $arguments = [];
-            foreach ($constructor->getParameters() as $parameter) {
-                $constructorProperties[] = $parameter->getName();
-                if (array_key_exists($parameter->getName(), $data)) {
-                    $arguments[] = self::resolveFromParameter($parameter, $data[$parameter->getName()]);
-                    continue;
-                }
-                if ($parameter->isDefaultValueAvailable()) {
-                    $arguments[] = $parameter->getDefaultValue();
-                    continue;
-                }
-
-                throw new \InvalidArgumentException(sprintf(
-                    'Missing value for %s::$%s.',
-                    $className,
-                    $parameter->getName(),
-                ));
-            }
-
-            $object = $reflection->newInstanceArgs($arguments);
-
-            // @mago-expect lint:no-else-clause — both constructor branches converge on the same property hydration pass
-        } else {
-            $object = $reflection->newInstance();
-        }
+        $object = $reflection->newInstanceArgs(self::constructorArguments($className, $constructor, $data));
         if ($object === null) {
             throw new \TypeError(sprintf('Could not create an instance of %s.', $className));
         }
@@ -74,6 +48,10 @@ class Hydrator
             }
             return $object;
         }
+        $constructorProperties = array_map(
+            static fn(ReflectionParameter $parameter): string => $parameter->getName(),
+            $constructor?->getParameters() ?? [],
+        );
         foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
             if ($property->isStatic()) {
                 continue;
@@ -91,6 +69,38 @@ class Hydrator
         }
 
         return $object;
+    }
+
+    /**
+     * @param class-string $className
+     * @param array<array-key, mixed> $data
+     * @return list<mixed>
+     */
+    private static function constructorArguments(string $className, ?\ReflectionMethod $constructor, array $data): array
+    {
+        if ($constructor === null) {
+            return [];
+        }
+
+        $arguments = [];
+        foreach ($constructor->getParameters() as $parameter) {
+            if (array_key_exists($parameter->getName(), $data)) {
+                $arguments[] = self::resolveFromParameter($parameter, $data[$parameter->getName()]);
+                continue;
+            }
+            if ($parameter->isDefaultValueAvailable()) {
+                $arguments[] = $parameter->getDefaultValue();
+                continue;
+            }
+
+            throw new \InvalidArgumentException(sprintf(
+                'Missing value for %s::$%s.',
+                $className,
+                $parameter->getName(),
+            ));
+        }
+
+        return $arguments;
     }
 
     public static function resolveFromParameter(ReflectionParameter $parameter, mixed $data): mixed
@@ -162,17 +172,28 @@ class Hydrator
                 && array_key_exists('date', $data)
                 && $data['date'] !== null
             ) {
-                if (is_string($data['date']) && is_string($data['timezone'] ?? null)) {
-                    $date = new \DateTimeImmutable($data['date'], new \DateTimeZone($data['timezone']));
-                    return self::hydrateDate($className, $date->format('x-m-d H:i:s.u e'));
-                }
-                return self::resolveClassValue($className, $data['date']);
+                return self::hydrateDateArray($className, $data);
             }
             // @mago-expect analysis:possibly-invalid-argument — class_exists/interface_exists above validate the dynamic class name
             return self::hydrateFromArray($className, $data);
         }
 
         throw new \InvalidArgumentException(sprintf('Cannot hydrate %s from %s.', $className, get_debug_type($data)));
+    }
+
+    /**
+     * Hydrates PHP's serialized `{date, timezone}` form, or recurses into a bare `date` value.
+     *
+     * @param class-string<\DateTimeInterface> $className
+     * @param array<array-key, mixed> $data
+     */
+    private static function hydrateDateArray(string $className, array $data): mixed
+    {
+        if (is_string($data['date']) && is_string($data['timezone'] ?? null)) {
+            $date = new \DateTimeImmutable($data['date'], new \DateTimeZone($data['timezone']));
+            return self::hydrateDate($className, $date->format('x-m-d H:i:s.u e'));
+        }
+        return self::resolveClassValue($className, $data['date']);
     }
 
     /** @param class-string<\BackedEnum> $className */

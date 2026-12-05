@@ -51,7 +51,7 @@ class DaprClientTest extends TestCase
 
         $client = DaprClient::create(new Client(['handler' => $stack]), reentrancyTokenContext: $context);
 
-        $this->assertSame('value', $client->state->get('store', 'key'));
+        $this->assertSame('value', $client->state->get('store', 'key')->value);
         $client->pubsub->publish('pubsub', 'topic', ['a' => 1]);
         $this->assertSame('/v1.0/state/store/key', $history[0]['request']->getUri()->getPath());
         $this->assertSame('/v1.0/publish/pubsub/topic', $history[1]['request']->getUri()->getPath());

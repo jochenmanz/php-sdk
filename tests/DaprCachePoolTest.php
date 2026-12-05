@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Dapr\Bridge\Symfony\Cache\DaprCacheItem;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\State\StateItem;
 use PHPUnit\Framework\TestCase;
 
 class DaprCachePoolTest extends TestCase
@@ -20,7 +21,7 @@ class DaprCachePoolTest extends TestCase
 
     public function testGetItemMiss(): void
     {
-        $this->state->expects($this->once())->method('get')->with('statestore', 'cache:my-key')->willReturn(null);
+        $this->state->expects($this->once())->method('get')->with('statestore', 'cache:my-key')->willReturn(new StateItem('cache:my-key', null));
 
         $item = $this->pool->getItem('my-key');
 
@@ -78,7 +79,7 @@ class DaprCachePoolTest extends TestCase
     {
         $payload = ['value' => 'stored-value', 'expiration' => null];
 
-        $this->state->expects($this->once())->method('get')->willReturn($payload);
+        $this->state->expects($this->once())->method('get')->willReturn(new StateItem('cache:my-key', $payload));
 
         $item = $this->pool->getItem('my-key');
 
@@ -88,7 +89,7 @@ class DaprCachePoolTest extends TestCase
 
     public function testGetItemTreatsStringExpirationAsMiss(): void
     {
-        $this->state->expects($this->once())->method('get')->willReturn(['value' => 'stale', 'expiration' => '1']);
+        $this->state->expects($this->once())->method('get')->willReturn(new StateItem('cache:my-key', ['value' => 'stale', 'expiration' => '1']));
 
         $item = $this->pool->getItem('my-key');
 
@@ -101,7 +102,7 @@ class DaprCachePoolTest extends TestCase
         $this->state
             ->expects($this->once())
             ->method('get')
-            ->willReturn(['value' => 'stale', 'expiration' => 'not-a-timestamp']);
+            ->willReturn(new StateItem('cache:my-key', ['value' => 'stale', 'expiration' => 'not-a-timestamp']));
 
         $item = $this->pool->getItem('my-key');
 
@@ -114,7 +115,7 @@ class DaprCachePoolTest extends TestCase
         $this->state
             ->expects($this->once())
             ->method('save')
-            ->with('statestore', 'cache:my-key', $this->anything(), null, []);
+            ->with('statestore', $this->callback(static fn(StateItem $item): bool => $item->key === 'cache:my-key' && $item->metadata === []));
 
         $item = new DaprCacheItem('my-key');
         $item->set('hello');
@@ -127,7 +128,7 @@ class DaprCachePoolTest extends TestCase
         $this->state
             ->expects($this->once())
             ->method('save')
-            ->with('statestore', 'cache:my-key', $this->anything(), null, ['ttlInSeconds' => '60']);
+            ->with('statestore', $this->callback(static fn(StateItem $item): bool => $item->key === 'cache:my-key' && $item->metadata === ['ttlInSeconds' => '60']));
 
         $item = new DaprCacheItem('my-key');
         $item->set('hello');
@@ -144,7 +145,7 @@ class DaprCachePoolTest extends TestCase
 
     public function testHasItemDelegatesToGetItem(): void
     {
-        $this->state->method('get')->willReturn(null);
+        $this->state->method('get')->willReturn(new StateItem('missing', null));
 
         $this->assertFalse($this->pool->hasItem('missing'));
     }
@@ -168,7 +169,7 @@ class DaprCachePoolTest extends TestCase
         $this->state
             ->expects($this->once())
             ->method('save')
-            ->with('statestore', 'cache:deferred-key', $this->anything(), null, []);
+            ->with('statestore', $this->callback(static fn(StateItem $item): bool => $item->key === 'cache:deferred-key' && $item->metadata === []));
 
         $item = new DaprCacheItem('deferred-key');
         $item->set('later');
@@ -198,13 +199,13 @@ class DaprCachePoolTest extends TestCase
         $wire = null;
         $this->state
             ->method('save')
-            ->willReturnCallback(static function ($store, $key, $value) use (&$wire): void {
-                $wire = json_encode($value, JSON_THROW_ON_ERROR);
+            ->willReturnCallback(static function (string $store, StateItem $item) use (&$wire): void {
+                $wire = json_encode($item->value, JSON_THROW_ON_ERROR);
             });
         $this->state
             ->method('get')
             ->willReturnCallback(static function () use (&$wire) {
-                return json_decode($wire, true, flags: JSON_THROW_ON_ERROR);
+                return new StateItem('key', json_decode($wire, true, flags: JSON_THROW_ON_ERROR));
             });
         $pool = new DaprCachePool($this->state, serializationKey: 'test-secret');
         foreach ([
@@ -236,11 +237,11 @@ class DaprCachePoolTest extends TestCase
     {
         $this->state
             ->method('get')
-            ->willReturn([
+            ->willReturn(new StateItem('wire', [
                 'codec' => 1,
                 'value' => base64_encode('O:19:"CacheWakeupSentinel":0:{}'),
                 'expiration' => null,
-            ]);
+            ]));
         self::assertFalse($this->pool->getItem('wire')->isHit());
         self::assertFalse(CacheWakeupSentinel::$woke);
     }

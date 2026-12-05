@@ -86,8 +86,7 @@ Optional gRPC surfaces share `SidecarConfig` and `Client\Grpc\GrpcConnection` / 
 
 `readme.md` is the landing page (support matrix, quick start, guide index). The guides are in `docs/`: `client.md`
 (including gRPC client and serialization), `building-blocks.md` (including binary store, search, vector), `pubsub.md`,
-`hosting.md` (including Symfony Lock, Messenger and Cache), `actors.md`, `workflows.md`. Update the guide and the
-JavaScript name table in `docs/client.md` when a public method changes.
+`hosting.md` (including Symfony Lock, Messenger and Cache), `actors.md`, `workflows.md`. Update the guide when a public method changes.
 
 ## Code Style
 

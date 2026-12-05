@@ -199,8 +199,12 @@ class GuzzleTransportTest extends TestCase
         ]);
         $state = new \Dapr\Client\Handlers\StateHandler(new GuzzleTransport($client));
 
-        self::assertFalse($state->trySave('store', 'k', 'v', etag: 'old'), 'a conflict is not a success');
+        try {
+            $state->save('store', new \Dapr\State\StateItem('k', 'v', etag: 'old'));
+            self::fail('a conflict is not a success');
+        } catch (\Dapr\Exceptions\EtagConflict) {
+        }
         $this->expectException(DaprException::class);
-        $state->save('store', 'k', 'v');
+        $state->save('store', new \Dapr\State\StateItem('k', 'v'));
     }
 }

@@ -26,7 +26,7 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
   - Jobs (`schedule`, `get`, `delete`, typed `Job` and `JobFailurePolicy`), cryptography (`encrypt`, `decrypt`,
     `encryptStream`, `decryptStream`), conversation (`converse`, `ConversationMessage`, `ConversationResponse`),
     distributed lock (`lock`, `unlock`, `UnlockStatus`), metadata (`get`, `set`), sidecar (`isHealthy`,
-    `awaitSidecarStarted`, `shutdown`, `createShutdownHandler`), state queries, `deleteBulk` (with conditional
+    `awaitSidecarStarted`, `shutdown`, `createShutdownHandler`), state queries, `delete` of several keys (with conditional
     `DeleteTransactionRequest`), `getBulk` (`BulkStateItem`), and bulk pub/sub publishing.
   - Service invocation: `$client->invoke->invoke()` (and `invokeAsync()`) returns the decoded body; `invokeMethod()`
     accepts `HttpMethod`, query parameters, content type and stream bodies; `DaprAppBuilder::invocation()` serves
@@ -69,7 +69,7 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
 
 - Requires PHP 8.5, Guzzle 8 and targets Dapr 1.19. Runtime dependencies are limited to Guzzle and PSR interfaces;
   containers, frameworks and gRPC are optional.
-- `DaprClient` groups calls by building block using JS-SDK method names (`$client->state->save/get/delete/getBulk/saveBulk/deleteBulk/transaction/query`,
+- `DaprClient` groups calls by building block using short method names (`$client->state->save/get/delete/getBulk/transaction/query`,
   `$client->pubsub->publish`, `$client->secret->get/getBulk`, `$client->binding->send`, `$client->lock->lock/unlock`,
   `$client->invoke->invoke`, `$client->configuration->get`, `$client->jobs->schedule/get/delete`,
   `$client->metadata->get/set`, `$client->workflow->scheduleNewWorkflow/suspendWorkflow/raiseEvent`), with camelCase
@@ -84,9 +84,9 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
 - Hydration parameter renamed to `as` everywhere (replacing `asType`); values are JSON-encoded and hydrated from
   declared types (`JsonSerializable` / `fromArray()`).
 - Consistency is now the `Dapr\Consistency\Consistency` enum.
-- No client call silently hides failures: `trySave()` and `tryDelete()` return `false` only on an ETag mismatch and
-  throw otherwise; `saveBulk()` and `metadata->set()` return `void` and throw; `metadata->get()` never returns `null`;
-  `getWithEtag()` returns a `StateItem`; `invoke->invoke()` decodes JSON responses and throws `JsonException` on
+- No client call silently hides failures: a write the sidecar rejects with `409 Conflict` because an ETag no longer matches throws
+  `EtagConflict`, any other failure throws `DaprException`; `state->save()` takes `StateItem`s, `state->get()` returns
+  one, and `metadata->set()` returns `void` and throws; `metadata->get()` never returns `null`; `invoke->invoke()` decodes JSON responses and throws `JsonException` on
   malformed JSON; unserved 3xx sidecar responses throw `DaprException` (`invokeMethod()` still returns the called app's
   own 3xx).
 - State saves and transaction upserts with a non-empty ETag enforce `first-write` concurrency; state, actor state and

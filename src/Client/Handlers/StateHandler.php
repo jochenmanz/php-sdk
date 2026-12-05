@@ -20,6 +20,7 @@ use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataQuery;
 use Dapr\State\StateItem;
+use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
 use Psr\Http\Message\ResponseInterface;
@@ -138,7 +139,7 @@ class StateHandler
     private function saveRequest(string $storeName, StateItem ...$items): PromiseInterface
     {
         return $this->writeRequest('POST', self::storePath($storeName), [
-            'body' => JsonHelper::encode($items),
+            'body' => JsonHelper::encode(array_values($items)),
         ]);
     }
 
@@ -160,12 +161,65 @@ class StateHandler
      */
     private function deleteRequests(string $storeName, DeleteTransactionRequest|string ...$keys): PromiseInterface
     {
+        $requests = array_map(static fn(DeleteTransactionRequest|string $key): DeleteTransactionRequest => is_string(
+            $key,
+        )
+                ? new DeleteTransactionRequest($key)
+                : $key, array_values($keys));
+        foreach ($requests as $request) {
+            // Refuse before the first delete is sent: the sidecar never sees half of a batch that cannot be built
+            if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $request->etag) === 1) {
+                throw new \InvalidArgumentException("The ETag of key \"{$request->key}\" is not a valid header value.");
+            }
+        }
         $deletes = [];
-        foreach ($keys as $key) {
-            $deletes[] = $this->deleteRequest($storeName, is_string($key) ? new DeleteTransactionRequest($key) : $key);
+        try {
+            foreach ($requests as $request) {
+                $deletes[] = $this->deleteRequest($storeName, $request);
+            }
+        } catch (\Throwable $failure) {
+            self::cancelAll($deletes);
+            throw $failure;
         }
 
-        return Utils::all($deletes)->then(static fn(): null => null);
+        return self::allOrNone($deletes);
+    }
+
+    /**
+     * Settles when every member has, and rejects with the first failure after cancelling the members still pending.
+     * Cancelling the result cancels them too: Guzzle's own aggregate leaves its members running.
+     *
+     * @param list<PromiseInterface<null>> $members
+     *
+     * @return PromiseInterface<null>
+     */
+    private static function allOrNone(array $members): PromiseInterface
+    {
+        $aggregate = Utils::all($members);
+        $result = new Promise(static function () use ($aggregate): void {
+            $aggregate->wait(false);
+        }, static function () use ($members): void {
+            self::cancelAll($members);
+        });
+        $aggregate->then(static fn(): mixed => $result->resolve(null), static function (mixed $failure) use (
+            $members,
+            $result,
+        ): void {
+            self::cancelAll($members);
+            $result->reject($failure);
+        });
+
+        return $result;
+    }
+
+    /**
+     * @param list<PromiseInterface<null>> $promises
+     */
+    private static function cancelAll(array $promises): void
+    {
+        foreach ($promises as $promise) {
+            $promise->cancel();
+        }
     }
 
     /**

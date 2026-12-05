@@ -320,12 +320,27 @@ class StateTest extends DaprTests
         $this->assertRequestBody('[{"key":"a","value":1},{"key":"b","value":2}]', $stack->history[0]['request']);
     }
 
+    public function testSaveWithNamedOrAssociativeItemsStillSendsAJsonArray(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewStateHandler($stack->client);
+
+        $handler->save('store', first: new StateItem('a', 1), second: new StateItem('b', 2));
+
+        $this->assertRequestBody('[{"key":"a","value":1},{"key":"b","value":2}]', $stack->history[0]['request']);
+    }
+
     public function testGetStateReturnsNullForMissingKey(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $this->assertNull($handler->get('store', 'missing')->value);
+        $item = $handler->get('store', 'missing');
+
+        $this->assertInstanceOf(StateItem::class, $item);
+        $this->assertSame('missing', $item->key);
+        $this->assertNull($item->value);
+        $this->assertNull($item->etag);
     }
 
     public function testDeleteStateThrowsOnError(): void

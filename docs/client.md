@@ -128,7 +128,9 @@ use Dapr\Concurrency\Concurrent;
 - Every HTTP handler suspends its task, and so does what is built on them: `StateManager`, `TransactionalState`, the
   Symfony cache pool and the Symfony lock store. The gRPC clients are not driven by the scheduler. This section is the
   one place that lists what suspends and what does not; the other pages link here.
-- `Concurrent::delay($seconds)` pauses only the calling task; elsewhere it just sleeps.
+- `Concurrent::delay($seconds)` pauses only the calling task; elsewhere it just sleeps. The duration must be finite and
+  not negative, and no longer than `usleep()` can express, or `InvalidArgumentException` is thrown (an infinite delay
+  would keep its group alive forever).
 - Some calls block the whole group while they run, because they hand a stream to or from the caller:
   - Streamed responses (`binaryStore->getStream()`, `crypto->encryptStream()` and `decryptStream()`) are waited on until
     the response has started. Guzzle's stream handler runs the whole request inside the call, outside the cURL handle
@@ -163,7 +165,7 @@ Limits:
   `async()` future, a coroutine channel) can suspend the task's fiber without telling the scheduler, which then never
   resumes it, and cancellation cannot reach it.
 - `Scheduler::get()->pump()` is a hook for future host adapters, which will drive the scheduler from the host's timer.
-  Until they exist nothing needs it. `Scheduler::get()->inFlight()` counts transfers that have not settled, not
+  Until they exist nothing needs it. `Scheduler::get()->inFlight()` counts transfers that have not settled and delays that have not elapsed, not
   unfinished tasks; `liveTasks()` counts those.
 - The scheduler uses Guzzle's process-wide promise queue.
 

@@ -49,9 +49,20 @@ final class Concurrent
     /**
      * Pauses for the given time. Inside a group only the calling task pauses: the others go on, and a failure elsewhere
      * in the group cancels the delay at once ({@see TaskCancelled} is thrown at this call). Elsewhere it just sleeps.
+     *
+     * @param float $seconds a finite duration from 0 up to the longest pause `usleep()` can express (about 292,000
+     *                       years)
+     *
+     * @throws \InvalidArgumentException for a negative, infinite or NaN duration, or one `usleep()` cannot express:
+     *                                   such a delay would keep its group alive forever, or fail only at the sleep
      */
     public static function delay(float $seconds): void
     {
+        if (is_nan($seconds) || $seconds < 0 || $seconds > (PHP_INT_MAX / 1e6)) {
+            throw new \InvalidArgumentException(
+                "A delay must be between 0 and the longest sleep PHP can express, got {$seconds} seconds.",
+            );
+        }
         $scheduler = Scheduler::get();
         $task = $scheduler->current();
         if ($task === null) {

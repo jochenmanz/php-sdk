@@ -73,7 +73,7 @@ class SidecarHandler
     }
 
     /**
-     * Asks the sidecar to shut down now, like the JS SDK's `client.sidecar.shutdown()`.
+     * Asks the sidecar to shut down now.
      *
      * @throws DaprException when the sidecar refuses or cannot be reached
      */

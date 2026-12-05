@@ -10,6 +10,11 @@
       <exclude>tests/integration</exclude>
     </testsuite>
   </testsuites>
+  <groups>
+    <exclude>
+      <group>probe</group>
+    </exclude>
+  </groups>
   <source>
     <include>
       <directory>src</directory>

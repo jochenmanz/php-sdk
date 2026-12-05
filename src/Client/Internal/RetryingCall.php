@@ -103,7 +103,13 @@ final class RetryingCall
             return false;
         }
         ++$this->retried;
-        $this->send(['delay' => self::backoff($this->retried)] + $this->options);
+        try {
+            $this->send(['delay' => self::backoff($this->retried)] + $this->options);
+        } catch (\Throwable $failure) {
+            // Guzzle would reject the promise this runs in, which nobody holds: the caller's promise must settle
+            $this->phase = RetryPhase::Settled;
+            $this->result->reject($failure);
+        }
 
         return true;
     }

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Concurrency\Internal;
 
 use Fiber;
-use GuzzleHttp\Promise\PromiseInterface;
 
 /**
  * The tasks that have not finished, and which fiber belongs to which task.
@@ -56,11 +55,5 @@ final class TaskRegistry
         $fiber = Fiber::getCurrent();
 
         return $fiber === null ? null : $this->byFiber[$fiber] ?? null;
-    }
-
-    /** A live task that waits on a promise, or null when none does. */
-    public function waitingOnPromise(): ?Task
-    {
-        return array_find($this->live, static fn(Task $task): bool => $task->suspendedOn() instanceof PromiseInterface);
     }
 }

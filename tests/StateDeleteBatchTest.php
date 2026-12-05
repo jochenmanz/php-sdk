@@ -38,9 +38,7 @@ final class StateDeleteBatchTest extends TestCase implements Ticker
     public function tick(): void
     {
         foreach ($this->conflicting as $key) {
-            $this->open[$key]->resolve(
-                new Response(409, [], '{"errorCode":"ERR_STATE_CONFLICT","message":"etag"}'),
-            );
+            $this->open[$key]->resolve(new Response(409, [], '{"errorCode":"ERR_STATE_CONFLICT","message":"etag"}'));
             unset($this->open[$key]);
         }
         $this->conflicting = [];
@@ -61,7 +59,7 @@ final class StateDeleteBatchTest extends TestCase implements Ticker
 
         try {
             Concurrent::all(
-                static fn(): mixed => (new StateHandler($sidecar))->get('s', 'bad'),
+                static fn(): mixed => new StateHandler($sidecar)->get('s', 'bad'),
                 static fn() => $state->delete('s', 'a', 'b'),
             );
             self::fail('the failure must be rethrown');
@@ -111,6 +109,9 @@ final class StateDeleteBatchTest extends TestCase implements Ticker
             return $promise;
         };
 
-        return new StateHandler(new GuzzleTransport(new Client(['handler' => HandlerStack::create($handler)])));
+        return new StateHandler(new GuzzleTransport(new Client([
+            'handler' => HandlerStack::create($handler),
+            GuzzleTransport::POLLED_OPTION => true,
+        ])));
     }
 }

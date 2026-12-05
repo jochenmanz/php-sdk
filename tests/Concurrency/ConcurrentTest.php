@@ -281,7 +281,7 @@ final class ConcurrentTest extends TestCase
     public function testPromisesNoTickerDrivesAreWaitedOnBlockingly(): void
     {
         // a user-supplied Guzzle client: its promises settle only when waited on
-        $state = new StateHandler(new VirtualSidecar(['a' => 2, 'b' => 3]));
+        $state = new StateHandler(new VirtualSidecar(['a' => 2, 'b' => 3], polled: false));
 
         $keys = Concurrent::all(
             static fn(): string => $state->get('s', 'a')->key,
@@ -294,7 +294,7 @@ final class ConcurrentTest extends TestCase
     public function testGroupWithATickerStillServesPromisesFromOtherClients(): void
     {
         [$ticked] = $this->sidecar(['t' => 2]);
-        $foreign = new StateHandler(new VirtualSidecar(['f' => 2]));
+        $foreign = new StateHandler(new VirtualSidecar(['f' => 2], polled: false));
 
         $keys = Concurrent::all(
             static fn(): string => $ticked->get('s', 't')->key,
@@ -302,6 +302,25 @@ final class ConcurrentTest extends TestCase
         );
 
         self::assertSame(['t', 'f'], $keys);
+    }
+
+    public function testACallTheSchedulerCannotPollIsNotHeldUpByOtherClientsTraffic(): void
+    {
+        [$polled, $busy] = $this->sidecar(['slow' => 9]);
+        $foreign = new StateHandler(new VirtualSidecar(['f' => 2], polled: false));
+        $busyTimeWhenForeignAnswered = null;
+
+        Concurrent::all(
+            static fn(): mixed => $polled->get('s', 'slow'),
+            static function () use ($foreign, $busy, &$busyTimeWhenForeignAnswered): mixed {
+                $foreign->get('s', 'f');
+                $busyTimeWhenForeignAnswered = $busy->now;
+
+                return null;
+            },
+        );
+
+        self::assertSame(0, $busyTimeWhenForeignAnswered, 'the foreign call did not wait for the other client to drain');
     }
 
     public function testChildrenInheritTheReentrancyTokenOfTheCaller(): void

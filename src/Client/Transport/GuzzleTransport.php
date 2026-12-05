@@ -6,6 +6,7 @@ namespace Dapr\Client\Transport;
 
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
+use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\TransferException;
@@ -17,11 +18,24 @@ use Psr\Http\Message\ResponseInterface;
  * The default {@see SidecarTransport}: a Guzzle client, normally from {@see \Dapr\Client\DaprHttpClient}. It maps
  * Guzzle's failures to the SDK's exceptions, so no Guzzle exception reaches the caller.
  */
-final readonly class GuzzleTransport implements SidecarTransport
+final readonly class GuzzleTransport implements PollableTransport
 {
+    /** The client option {@see \Dapr\Client\DaprHttpClient} sets when the scheduler polls the client's cURL handle. */
+    public const string POLLED_OPTION = 'dapr_polled';
+
     public function __construct(
         private ClientInterface $client,
     ) {}
+
+    /**
+     * True for a client from {@see \Dapr\Client\DaprHttpClient}, whose cURL handle the scheduler polls. A Guzzle
+     * client you built yourself is not polled: its calls are waited on blockingly.
+     */
+    #[\Override]
+    public function isPolled(): bool
+    {
+        return $this->client instanceof Client && $this->client->getConfig(self::POLLED_OPTION) === true;
+    }
 
     #[\Override]
     public function request(string $method, string $path, array $options = []): PromiseInterface
@@ -51,8 +65,8 @@ final readonly class GuzzleTransport implements SidecarTransport
             // app's own answer means the call was not served: it must not read as a confirmed write or publish.
             static fn(ResponseInterface $response): ResponseInterface => $response->getStatusCode() >= 400
                 || $response->getStatusCode() >= 300 && !($options['forwarded'] ?? false)
-                ? throw DaprException::fromResponse($response)
-                : $response,
+                    ? throw DaprException::fromResponse($response)
+                    : $response,
             static fn(\Throwable $failure): never => throw self::translate($failure),
         );
     }

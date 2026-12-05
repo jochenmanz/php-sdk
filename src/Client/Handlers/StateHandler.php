@@ -47,7 +47,7 @@ class StateHandler
         ?Consistency $consistency = null,
         array $metadata = [],
     ): StateItem {
-        return Await::on($this->getRequest($storeName, $key, $as, $consistency, $metadata));
+        return Await::on($this->getRequest($storeName, $key, $as, $consistency, $metadata), $this->transport);
     }
 
     /**
@@ -90,7 +90,7 @@ class StateHandler
      */
     public function getBulk(string $storeName, array $keys, int $parallelism = 10, array $metadata = []): array
     {
-        return Await::on($this->getBulkRequest($storeName, $keys, $parallelism, $metadata));
+        return Await::on($this->getBulkRequest($storeName, $keys, $parallelism, $metadata), $this->transport);
     }
 
     /**
@@ -130,7 +130,7 @@ class StateHandler
      */
     public function save(string $storeName, StateItem ...$items): void
     {
-        Await::on($this->saveRequest($storeName, ...$items));
+        Await::on($this->saveRequest($storeName, ...$items), $this->transport);
     }
 
     /**
@@ -153,7 +153,7 @@ class StateHandler
      */
     public function delete(string $storeName, DeleteTransactionRequest|string ...$keys): void
     {
-        Await::on($this->deleteRequests($storeName, ...$keys));
+        Await::on($this->deleteRequests($storeName, ...$keys), $this->transport);
     }
 
     /**
@@ -228,7 +228,7 @@ class StateHandler
      */
     public function transaction(string $storeName, array $operations, array $metadata = []): void
     {
-        Await::on($this->transactionRequest($storeName, $operations, $metadata));
+        Await::on($this->transactionRequest($storeName, $operations, $metadata), $this->transport);
     }
 
     /**
@@ -262,7 +262,7 @@ class StateHandler
      */
     public function query(string $storeName, array|StateQuery $query, array $metadata = []): StateQueryResponse
     {
-        return Await::on($this->queryRequest($storeName, $query, $metadata));
+        return Await::on($this->queryRequest($storeName, $query, $metadata), $this->transport);
     }
 
     /**

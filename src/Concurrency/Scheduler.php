@@ -11,7 +11,6 @@ use Dapr\Concurrency\Internal\TaskRegistry;
 use Dapr\Concurrency\Internal\TaskRunner;
 use Dapr\Concurrency\Internal\Ticker;
 use Fiber;
-use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
 
 /**
@@ -94,10 +93,6 @@ final class Scheduler
             Utils::queue()->run();
             $advanced += $round;
         } while ($round > 0);
-        if ($advanced === 0 && $this->inFlight() === 0) {
-            $advanced += $this->waitForUnpolledPromise();
-        }
-
         return $advanced;
     }
 
@@ -155,29 +150,5 @@ final class Scheduler
         }
 
         return $total;
-    }
-
-    /**
-     * Nothing is in flight in any client the scheduler polls, yet tasks wait: their promises come from a client it
-     * cannot poll, such as one supplied by the caller. Waiting on one blocks, which settles it.
-     */
-    private function waitForUnpolledPromise(): int
-    {
-        $task = $this->registry->waitingOnPromise();
-        if ($task === null) {
-            return 0;
-        }
-        try {
-            $promise = $task->suspendedOn();
-            if ($promise instanceof PromiseInterface) {
-                $promise->wait();
-            }
-        } catch (\Throwable $failure) {
-            // The task meets the failure when it resumes and waits on the settled promise again.
-            unset($failure);
-        }
-        $this->tasks->advance($task);
-
-        return 1;
     }
 }

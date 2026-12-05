@@ -7,7 +7,7 @@ namespace Dapr\Exceptions;
 use Throwable;
 
 /**
- * The deprecated `ConfigurationHandler::subscribe()` or `subscribeAsync()` got a finite JSON registration instead of a
+ * The deprecated `ConfigurationHandler::subscribe()` got a finite JSON registration instead of a
  * Server-Sent Events stream, which is what Dapr 1.19 sends. The sidecar then delivers changes to the app's
  * `/configuration/{store}/{key}` route, never to the stream, so the SDK unsubscribes the registration it was told about
  * and fails with the migration path: `register()` plus a mounted `Dapr\AppCallback\ConfigurationReceiver`.

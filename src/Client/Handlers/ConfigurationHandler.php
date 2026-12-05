@@ -6,15 +6,16 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\ConfigurationItem;
 use Dapr\Client\ConfigurationSubscription;
+use Dapr\Client\Internal\ConfigurationRegistration;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\SubscribeConfigurationStream;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\ConfigurationStreamUnsupported;
 use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\TaskCancelled;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataQuery;
-use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Query;
 use Psr\Http\Message\ResponseInterface;
@@ -84,7 +85,34 @@ class ConfigurationHandler
      */
     public function register(string $storeName, array $keys = [], array $metadata = []): ConfigurationSubscription
     {
-        return Await::on($this->registerRequest($storeName, $keys, $metadata), $this->transport);
+        $request = $this->registerRequest($storeName, $keys, $metadata);
+        try {
+            return Await::on($request, $this->transport);
+        } catch (TaskCancelled $cancelled) {
+            throw $this->abandonedRegistration($request, $cancelled);
+        }
+    }
+
+    /**
+     * The cancellation of a task whose registration may already have been answered: when it was, the sidecar holds a
+     * subscription that nobody will ever be told about, so one attempt is made to unsubscribe it. When that fails the
+     * subscription travels on the exception. A registration still pending stays unknown, like any call that is aborted.
+     *
+     * @param PromiseInterface<ConfigurationSubscription> $request
+     */
+    private function abandonedRegistration(PromiseInterface $request, TaskCancelled $cancelled): TaskCancelled
+    {
+        if ($request->getState() !== PromiseInterface::FULFILLED) {
+            return $cancelled;
+        }
+        $subscription = $request->wait();
+        try {
+            Await::on($this->unsubscribeRequest($subscription->storeName, $subscription->id), $this->transport);
+        } catch (DaprException $failure) {
+            return new TaskCancelled($subscription, $failure);
+        }
+
+        return $cancelled;
     }
 
     /**
@@ -102,7 +130,7 @@ class ConfigurationHandler
                 $body = (string) $response->getBody();
                 // @mago-expect analysis:mixed-assignment — decoded JSON; the ID is checked below
                 $registration = JsonHelper::decode($body);
-                $id = self::registrationId($registration);
+                $id = ConfigurationRegistration::id($registration);
                 if ($id === null) {
                     throw new DaprException(
                         "The sidecar answered the configuration subscription of store '{$storeName}' without a "
@@ -144,48 +172,33 @@ class ConfigurationHandler
         array $keys = [],
         array $metadata = [],
     ): SubscribeConfigurationStream {
-        $stream = Await::on($this->subscribeRequest($storeName, $callback, $keys, $metadata), $this->transport);
+        $response = Await::on($this->subscribeRequest($storeName, $keys, $metadata), $this->transport);
+        if (self::isFiniteRegistration($response)) {
+            throw $this->unsupportedStream($storeName, $response);
+        }
+
+        $stream = new SubscribeConfigurationStream(
+            $response->getBody(),
+            $callback(...),
+            $this->unsubscriber($storeName),
+        );
         $stream->process();
 
         return $stream;
     }
 
     /**
-     * Rejects with {@see ConfigurationStreamUnsupported} when the sidecar answers with a finite JSON registration.
-     *
      * @param array<array-key, string|int|float|bool|null> $keys
      * @param array<array-key, string|int|float|bool|null> $metadata
-     * @return PromiseInterface<\Dapr\Client\SubscribeConfigurationStream>
+     * @return PromiseInterface<ResponseInterface>
      */
-    private function subscribeRequest(
-        string $storeName,
-        callable $callback,
-        array $keys = [],
-        array $metadata = [],
-    ): PromiseInterface {
-        // @mago-expect analysis:invalid-return-statement — the callback may return a promise, which Guzzle flattens
-        return PromiseHandler::handle(
-            $this->transport->request('GET', self::subscribePath($storeName), [
-                'query' => $this->buildQuery($keys, $metadata),
-                'stream' => true,
-                'unbounded' => true,
-            ]),
-            function (ResponseInterface $response) use (
-                $storeName,
-                $callback,
-            ): SubscribeConfigurationStream|PromiseInterface {
-                if (self::isFiniteRegistration($response)) {
-                    return $this->rejectFiniteRegistration($storeName, $response);
-                }
-
-                // @mago-expect analysis:deprecated-class — the deprecated stream API builds its own deprecated stream
-                return new SubscribeConfigurationStream(
-                    $response->getBody(),
-                    $callback(...),
-                    $this->unsubscriber($storeName),
-                );
-            },
-        );
+    private function subscribeRequest(string $storeName, array $keys, array $metadata): PromiseInterface
+    {
+        return $this->transport->request('GET', self::subscribePath($storeName), [
+            'query' => $this->buildQuery($keys, $metadata),
+            'stream' => true,
+            'unbounded' => true,
+        ]);
     }
 
     /**
@@ -254,65 +267,26 @@ class ConfigurationHandler
     }
 
     /**
-     * Releases the response, unsubscribes the registration once when its ID is known, and rejects with the migration
-     * path. A promise chain, not a nested wait: it may run under the scheduler.
-     *
-     * @return PromiseInterface<never> rejected with {@see ConfigurationStreamUnsupported} always
+     * Releases the response, unsubscribes the registration once when its ID is known, and builds the migration error.
+     * The unsubscribe is a call of the subscribing task like any other: it suspends that task alone, and a
+     * cancellation reaches it.
      */
-    private function rejectFiniteRegistration(string $storeName, ResponseInterface $response): PromiseInterface
+    private function unsupportedStream(string $storeName, ResponseInterface $response): ConfigurationStreamUnsupported
     {
-        $stream = $response->getBody();
-        try {
-            $body = $stream->getContents();
-        } finally {
-            $stream->close();
-        }
-
-        try {
-            // @mago-expect analysis:mixed-assignment — decoded JSON; the ID is checked below
-            $registration = JsonHelper::decode($body);
-        } catch (\JsonException) {
-            $registration = null;
-        }
-        $id = self::registrationId($registration);
+        ['body' => $body, 'id' => $id] = ConfigurationRegistration::readAndClose($response);
         $status = $response->getStatusCode();
         if ($id === null) {
-            // @mago-expect analysis:less-specific-nested-return-statement — a rejected promise has no value type
-            return Create::rejectionFor(
-                new ConfigurationStreamUnsupported($storeName, null, false, $body, registrationStatus: $status),
-            );
+            return new ConfigurationStreamUnsupported($storeName, null, false, $body, registrationStatus: $status);
         }
 
-        return $this->unsubscribeRequest($storeName, $id)->then(
+        try {
             // false when the sidecar answered without an error but did not confirm, such as `{"ok":false}`
-            static fn(mixed $confirmed): never => throw new ConfigurationStreamUnsupported(
-                $storeName,
-                $id,
-                $confirmed === true,
-                $body,
-                registrationStatus: $status,
-            ),
-            static fn(\Throwable $failure): never => throw new ConfigurationStreamUnsupported(
-                $storeName,
-                $id,
-                false,
-                $body,
-                $failure,
-                $status,
-            ),
-        );
-    }
-
-    /**
-     * @return ?non-empty-string the `id` of the sidecar's `{"id": "..."}` registration answer
-     */
-    private static function registrationId(mixed $registration): ?string
-    {
-        if (!is_array($registration) || !is_string($registration['id'] ?? null) || $registration['id'] === '') {
-            return null;
+            $confirmed = Await::on($this->unsubscribeRequest($storeName, $id), $this->transport);
+        } catch (DaprException $failure) {
+            return new ConfigurationStreamUnsupported($storeName, $id, false, $body, $failure, $status);
         }
 
-        return $registration['id'];
+        return new ConfigurationStreamUnsupported($storeName, $id, $confirmed, $body, registrationStatus: $status);
     }
 
     /**

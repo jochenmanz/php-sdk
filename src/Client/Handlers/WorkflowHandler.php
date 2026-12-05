@@ -180,7 +180,7 @@ class WorkflowHandler
 
         $deadline = hrtime(true) + (int) ($timeoutSeconds * 1e9);
         while (true) {
-            $state = Await::on($this->getWorkflowStateRequest($instanceId), $this->transport);
+            $state = $this->getWorkflowState($instanceId);
             if ($reached($state)) {
                 return $state;
             }

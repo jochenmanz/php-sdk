@@ -105,8 +105,8 @@ requests:
 
 - `workflow->waitForWorkflowStart()`, `waitForWorkflowCompletion()` and `sidecar->awaitSidecarStarted()` poll. Inside a
   group they pause with `Concurrent::delay()`, so they do not hold up the other tasks and a cancellation ends them.
-- `crypto->encryptStream()` and `decryptStream()`, `binaryStore->getStream()` work inside a group but block it, see
-  the limits below.
+- `crypto->encryptStream()`, `decryptStream()`, `binaryStore->getStream()` and a PSR-7 body of `invoke` work inside a
+  group but block it, see [Concurrency](#concurrency).
 - The deprecated `configuration->subscribe()` reads a stream with blocking I/O until it ends or the callback stops it.
   Inside a group it holds up every task and a cancellation cannot interrupt it, so run it in a worker process. Use
   `configuration->register()` instead.
@@ -126,11 +126,16 @@ use Dapr\Concurrency\Concurrent;
 ```
 
 - Every HTTP handler suspends its task, and so does what is built on them: `StateManager`, `TransactionalState`, the
-  Symfony cache pool and the Symfony lock store. The gRPC clients are not driven by the scheduler.
+  Symfony cache pool and the Symfony lock store. The gRPC clients are not driven by the scheduler. This section is the
+  one place that lists what suspends and what does not; the other pages link here.
 - `Concurrent::delay($seconds)` pauses only the calling task; elsewhere it just sleeps.
-- Streamed calls (`binaryStore->getStream()`, `crypto->encryptStream()` and `decryptStream()`) work inside a group, but
-  Guzzle's stream handler runs the whole request inside the call, outside the cURL handle the scheduler polls: such a
-  call blocks every task until the response starts, and cannot be cancelled while it runs.
+- Some calls block the whole group while they run, because they hand a stream to or from the caller:
+  - Streamed responses (`binaryStore->getStream()`, `crypto->encryptStream()` and `decryptStream()`) are waited on until
+    the response has started. Guzzle's stream handler runs the whole request inside the call, outside the cURL handle
+    the scheduler polls, and the caller drains the stream afterwards; such a call cannot be cancelled while it runs.
+  - A PSR-7 stream as the body of `invoke->invoke()` or `invokeMethod()` is read by cURL while the scheduler polls,
+    outside the caller's task, so that call is waited on until the body has been sent.
+  - The deprecated `configuration->subscribe()` reads a blocking stream (see above).
 - Groups nest: a closure may call `all()` itself and all levels run together.
 - The first failure cancels every sibling and descendant: their pending calls are aborted and
   `Dapr\Exceptions\TaskCancelled` is thrown into them at the call they wait on, so `finally` blocks run. A task that

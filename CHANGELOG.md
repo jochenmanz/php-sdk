@@ -26,8 +26,11 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     `bulk` publishing throws a `DaprException` for a failure without a per-entry report; `unsubscribe()` throws for an
     error status instead of returning false; a workflow state without a timestamp is refused; `isHealthy()` lets a
     cancellation through and the shutdown handler logs instead of throwing. `DaprLockStore` refuses an acquire or
-    release of a key whose acquisition is pending. `jobs->get()` returns
-    null for a `404` as documented. `actor->saveActorState()` returns void and throws a `DaprException` when the
+    release of a key whose acquisition is pending. `jobs->get()` throws a
+    `DaprException` for a job that does not exist, which Dapr 1.19 reports as HTTP 500 (`DAPR_SCHEDULER_GET_JOB`); it
+    returns null only for a success without a job. Caller-supplied hydration (`$as` classes with `fromArray()` or a
+    constructor) runs in the calling task, after the wait, so it sees that task's actor reentrancy token. A PSR-7 body
+    of `invoke()` / `invokeMethod()` is sent while the call blocks. `actor->saveActorState()` returns void and throws a `DaprException` when the
     sidecar does not answer `204`; `actor->getActorState()` throws a `DaprException` with the status for an unexpected
     one; `actor->invokeActorMethod()` refuses a parameter for GET and DELETE instead of dropping it.
   - Unified error contract: every SDK exception implements `Dapr\Exceptions\DaprThrowable`; `DaprException` carries HTTP

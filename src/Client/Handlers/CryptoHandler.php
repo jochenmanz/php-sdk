@@ -99,6 +99,9 @@ class CryptoHandler
      * Encrypts a stream without loading it into memory: the body is sent as it
      * is read and the ciphertext comes back as a stream to copy where it belongs.
      *
+     * The call waits for the response to start instead of suspending the task: the caller reads the stream outside the
+     * scheduler, and a sibling task that ran meanwhile could wait for a server still busy writing this response.
+     *
      *     $sealed = $client->crypto->encryptStream('vault', 'app-key', Utils::streamFor(fopen('big.bin', 'r')), 'RSA');
      *     Utils::copyToStream($sealed, Utils::streamFor(fopen('big.bin.enc', 'w')));
      *
@@ -122,20 +125,18 @@ class CryptoHandler
             $omitDecryptionKeyName,
         );
 
-        return Await::on($this->streamed('encrypt', $storeName, $headers, $data), $this->transport);
+        return $this->streamed('encrypt', $storeName, $headers, $data)->wait();
     }
 
     /**
-     * Decrypts a stream without loading it into memory; the plaintext comes back as a stream.
+     * Decrypts a stream without loading it into memory; the plaintext comes back as a stream. Like
+     * {@see encryptStream()}, it waits for the response to start instead of suspending the task.
      *
      * @throws \Dapr\Exceptions\DaprException when the sidecar refuses
      */
     public function decryptStream(string $storeName, string $keyName, StreamInterface $data): StreamInterface
     {
-        return Await::on(
-            $this->streamed('decrypt', $storeName, ['dapr-key-name' => $keyName], $data),
-            $this->transport,
-        );
+        return $this->streamed('decrypt', $storeName, ['dapr-key-name' => $keyName], $data)->wait();
     }
 
     /**

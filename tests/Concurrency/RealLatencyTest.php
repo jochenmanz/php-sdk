@@ -14,6 +14,7 @@ use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Exceptions\TaskCancelled;
+use Dapr\Mocks\FixtureServer;
 use GuzzleHttp\Handler\CurlMultiHandler;
 use GuzzleHttp\Psr7\Utils;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -27,52 +28,23 @@ use Psr\Http\Message\StreamInterface;
  */
 final class RealLatencyTest extends TestCase
 {
-    /** @var resource|null */
-    private static $server = null;
+    private static ?FixtureServer $server = null;
     private static int $port = 0;
 
     #[\Override]
     public static function setUpBeforeClass(): void
     {
-        if (trim((string) shell_exec('command -v python3')) === '') {
+        self::$server = FixtureServer::start(__DIR__ . '/latency-server.py');
+        if (self::$server === null) {
             self::markTestSkipped('python3 is needed for the latency server');
         }
-        $socket = stream_socket_server('tcp://127.0.0.1:0', $errno, $error);
-        self::assertNotFalse($socket, (string) $error);
-        self::$port = (int) parse_url('tcp://' . stream_socket_get_name($socket, false), PHP_URL_PORT);
-        fclose($socket);
-
-        $command = ['python3', __DIR__ . '/latency-server.py', (string) self::$port];
-        $process = proc_open(
-            $command,
-            [
-                ['file', '/dev/null', 'r'],
-                ['file', '/dev/null', 'w'],
-                ['file', '/dev/null', 'w'],
-            ],
-            $pipes,
-        );
-        self::assertIsResource($process);
-        self::$server = $process;
-        for ($attempt = 0; $attempt < 100; ++$attempt) {
-            $probe = @stream_socket_client('tcp://127.0.0.1:' . self::$port, timeout: 0.1);
-            if ($probe !== false) {
-                fclose($probe);
-
-                return;
-            }
-            usleep(50_000);
-        }
-        self::fail('the latency server did not start');
+        self::$port = self::$server->port;
     }
 
     #[\Override]
     public static function tearDownAfterClass(): void
     {
-        if (self::$server !== null) {
-            proc_terminate(self::$server);
-            proc_close(self::$server);
-        }
+        self::$server?->stop();
     }
 
     #[\Override]
@@ -238,6 +210,25 @@ final class RealLatencyTest extends TestCase
             [$expected, $expected],
             array_map(static fn(string $json): mixed => json_decode($json, true), $received),
         );
+    }
+
+    public function testABinaryStoreUploadOfAStreamIsSentWhileTheCallBlocks(): void
+    {
+        $this->requireCurl();
+        $store = new BinaryStoreHandler(new GuzzleTransport(DaprHttpClient::sidecar(self::$port, timeout: 5.0)));
+        $body = Utils::streamFor(random_bytes(2_000_000));
+
+        $sent = Concurrent::all(static function () use ($store, $body): bool {
+            $store->set('s', 'file', $body, overwrite: true);
+
+            return true;
+        }, static function () use ($store, $body): bool {
+            $store->set('s', 'file', $body, overwrite: true);
+
+            return true;
+        });
+
+        self::assertSame([true, true], $sent, 'one stream sent twice in a group: the sends do not interleave');
     }
 
     #[Group('probe')]

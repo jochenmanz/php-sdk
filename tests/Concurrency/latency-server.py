@@ -42,6 +42,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body.encode())
 
+    do_PUT = do_POST
+
     def log_message(self, *args):
         pass
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Concurrency\Internal;
 
 use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Exceptions\TaskCancelled;
 
 /**
  * The tasks started by one `Concurrent::all()` call, their results and the failure that stopped them.
@@ -38,13 +39,25 @@ final class Group
         return $this->phase;
     }
 
-    public function returned(int|string $key, mixed $value): void
+    /**
+     * Records how a task ended. A failure that the group's own cancellation caused does not count.
+     *
+     * @return bool true when this is the group's first failure, so its siblings must be cancelled
+     */
+    public function taskEnded(Task $task, ?\Throwable $failure): bool
     {
-        $this->returned[$key] = $value;
+        if ($failure === null) {
+            $this->returned[$task->key] = $task->fiber->getReturn();
+
+            return false;
+        }
+        $causedByCancellation = $failure instanceof TaskCancelled && $task->cancellation() !== Cancellation::None;
+
+        return !$causedByCancellation && $this->fail($failure);
     }
 
     /** Records the first failure and returns true; a later one is discarded and returns false. */
-    public function fail(\Throwable $failure): bool
+    private function fail(\Throwable $failure): bool
     {
         if ($this->phase === GroupPhase::Failed) {
             return false;

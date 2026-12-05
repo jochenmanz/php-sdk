@@ -6,7 +6,7 @@ namespace Dapr\Concurrency\Internal;
 
 use Dapr\Concurrency\Context;
 use Dapr\Exceptions\TaskCancelled;
-use Fiber;
+use GuzzleHttp\Promise\PromiseInterface;
 
 /**
  * Owns the fibers of all tasks: starts them, resumes them, and cancels them. It never polls or waits; the
@@ -14,33 +14,13 @@ use Fiber;
  *
  * @internal
  */
+// @mago-expect lint:kan-defect — starting, resuming, ending and cancelling a task recurse into each other (a failure cancels
+// the group, a cancellation resumes tasks), so they stay in one class instead of calling back across a split
 final class TaskRunner
 {
-    /** @var array<int, Task> tasks that have not finished, by object id */
-    private array $live = [];
-    /** @var \WeakMap<Fiber, Task> */
-    private \WeakMap $byFiber;
-
-    private Cancellations $cancellations;
-
-    public function __construct()
-    {
-        $this->byFiber = new \WeakMap();
-        $this->cancellations = new Cancellations($this->advance(...), $this->end(...));
-    }
-
-    public function liveCount(): int
-    {
-        return count($this->live);
-    }
-
-    /** The task whose fiber is executing, or null outside any task (and inside a foreign fiber). */
-    public function current(): ?Task
-    {
-        $fiber = Fiber::getCurrent();
-
-        return $fiber === null ? null : $this->byFiber[$fiber] ?? null;
-    }
+    public function __construct(
+        private readonly TaskRegistry $tasks,
+    ) {}
 
     /**
      * Creates the tasks of a group, each with the context of the fiber that calls this, then starts them in order.
@@ -51,18 +31,12 @@ final class TaskRunner
     {
         $context = Context::current();
         foreach ($closures as $key => $closure) {
-            $fiber = new Fiber(static function () use ($context, $closure): mixed {
-                $context->apply();
-
-                return $closure();
-            });
-            $task = new Task($fiber, $group, $key);
-            $this->byFiber[$fiber] = $task;
-            $this->live[spl_object_id($task)] = $task;
+            $task = Task::spawn($closure, $context, $group, $key);
+            $this->tasks->add($task);
             $group->add($task);
         }
         foreach ($group->tasks() as $task) {
-            if ($task->phase() !== TaskPhase::NotStarted) {
+            if (!$task->isReady()) {
                 continue; // a failing sibling already cancelled it
             }
             $this->advance($task);
@@ -70,15 +44,14 @@ final class TaskRunner
     }
 
     /**
-     * Advances every task that can go on: not started, or whose promise or nested group has settled. A task that an
-     * earlier advance cancelled is skipped.
+     * Advances the tasks that can go on, skipping one that an earlier advance cancelled.
      *
      * @return int how many tasks it advanced
      */
     public function advanceReady(): int
     {
         $advanced = 0;
-        foreach ($this->live as $task) {
+        foreach ($this->tasks->ready() as $task) {
             if (!$task->isReady()) {
                 continue;
             }
@@ -89,51 +62,63 @@ final class TaskRunner
         return $advanced;
     }
 
-    /** A live task that waits on a promise, or null when none does. */
-    public function waitingOnPromise(): ?Task
-    {
-        return array_find($this->live, static fn(Task $task): bool => $task->awaitedPromise() !== null);
-    }
-
+    /**
+     * Cancels every task of the group. A task that waits on a nested group stays suspended until that group has
+     * ended, cleanup included, and only then gets {@see TaskCancelled}: its descendants unwind first.
+     */
     public function cancelGroup(Group $group): void
     {
-        $this->cancellations->cancelGroup($group);
+        foreach ($group->tasks() as $task) {
+            $this->cancel($task);
+        }
     }
 
-    /** Starts or resumes the task, or throws into it, and records how it ended or that it waits again. */
-    public function advance(Task $task, ?\Throwable $throwInto = null): void
+    /** Advances the task and records how it ended, or that it waits again. */
+    public function advance(Task $task): void
     {
-        $started = $task->phase() !== TaskPhase::NotStarted;
-        $task->wake();
-        try {
-            match (true) {
-                $throwInto !== null => $task->fiber->throw($throwInto),
-                $started => $task->fiber->resume(),
-                default => $task->fiber->start(),
-            };
-        } catch (\Throwable $failure) {
+        $failure = $task->drive();
+        if ($failure !== null || $task->fiber->isTerminated()) {
             $this->end($task, $failure);
-
-            return;
-        }
-        if ($task->fiber->isTerminated()) {
-            $this->end($task, null);
         }
     }
 
     private function end(Task $task, ?\Throwable $failure): void
     {
         $task->finish();
-        unset($this->live[spl_object_id($task)]);
-        $group = $task->group;
-        if ($failure === null) {
-            $group->returned($task->key, $task->fiber->getReturn());
+        $this->tasks->remove($task);
+        if ($task->group->taskEnded($task, $failure)) {
+            $this->cancelGroup($task->group);
+        }
+    }
 
+    private function cancel(Task $task): void
+    {
+        match ($task->requestCancellation()) {
+            CancelStep::Nothing => null,
+            CancelStep::DropUnstarted => $this->end($task, new TaskCancelled()),
+            CancelStep::AbortCall => $this->abortCall($task),
+            CancelStep::UnwindDescendants => $this->unwindDescendants($task),
+        };
+    }
+
+    private function abortCall(Task $task): void
+    {
+        $awaited = $task->suspendedOn();
+        if ($awaited instanceof PromiseInterface) {
+            $awaited->cancel();
+        }
+        $this->advance($task);
+    }
+
+    private function unwindDescendants(Task $task): void
+    {
+        $nested = $task->suspendedOn();
+        if (!$nested instanceof Group) {
             return;
         }
-        $causedByCancellation = $failure instanceof TaskCancelled && $task->cancellation() !== Cancellation::None;
-        if (!$causedByCancellation && $group->fail($failure)) {
-            $this->cancelGroup($group);
-        }
+        $this->cancelGroup($nested);
+        if ($nested->isSettled()) {
+            $this->advance($task);
+        } // else some descendant still cleans up: the pump delivers once the group has ended
     }
 }

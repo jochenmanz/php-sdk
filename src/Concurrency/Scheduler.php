@@ -7,9 +7,11 @@ namespace Dapr\Concurrency;
 use Dapr\Concurrency\Internal\Group;
 use Dapr\Concurrency\Internal\GroupPhase;
 use Dapr\Concurrency\Internal\Task;
+use Dapr\Concurrency\Internal\TaskRegistry;
 use Dapr\Concurrency\Internal\TaskRunner;
 use Dapr\Concurrency\Internal\Ticker;
 use Fiber;
+use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
 
 /**
@@ -30,12 +32,14 @@ final class Scheduler
 
     /** @var \WeakMap<Ticker, true> */
     private \WeakMap $tickers;
+    private TaskRegistry $registry;
     private TaskRunner $tasks;
 
     private function __construct()
     {
         $this->tickers = new \WeakMap();
-        $this->tasks = new TaskRunner();
+        $this->registry = new TaskRegistry();
+        $this->tasks = new TaskRunner($this->registry);
     }
 
     public static function get(): self
@@ -56,7 +60,7 @@ final class Scheduler
     /** The number of tasks that have not ended: 0 when nothing is running or waiting for cleanup. */
     public function liveTasks(): int
     {
-        return $this->tasks->liveCount();
+        return $this->registry->count();
     }
 
     /**
@@ -66,7 +70,7 @@ final class Scheduler
      */
     public function current(): ?Task
     {
-        return $this->tasks->current();
+        return $this->registry->current();
     }
 
     /**
@@ -159,12 +163,15 @@ final class Scheduler
      */
     private function waitForUnpolledPromise(): int
     {
-        $task = $this->tasks->waitingOnPromise();
+        $task = $this->registry->waitingOnPromise();
         if ($task === null) {
             return 0;
         }
         try {
-            $task->awaitedPromise()?->wait();
+            $promise = $task->suspendedOn();
+            if ($promise instanceof PromiseInterface) {
+                $promise->wait();
+            }
         } catch (\Throwable $failure) {
             // The task meets the failure when it resumes and waits on the settled promise again.
             unset($failure);

@@ -8,6 +8,7 @@ use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Mocks\VirtualSidecar;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class DelayTest extends TestCase
@@ -77,12 +78,50 @@ final class DelayTest extends TestCase
         self::assertSame(0, Scheduler::get()->inFlight(), 'the cancelled delay is gone');
     }
 
-    public function testANonPositiveDelayReturnsAtOnce(): void
+    public function testAZeroDelayReturnsAtOnce(): void
     {
         $started = hrtime(true);
 
-        Concurrent::all(static fn() => Concurrent::delay(0.0), static fn() => Concurrent::delay(-1.0));
+        Concurrent::delay(0.0);
+        Concurrent::all(static fn() => Concurrent::delay(0.0), static fn() => Concurrent::delay(0.0));
 
         self::assertLessThan(0.05, (hrtime(true) - $started) / 1e9);
+    }
+
+    /**
+     * @return iterable<string, array{float}>
+     */
+    public static function invalidDurations(): iterable
+    {
+        yield 'infinite' => [INF];
+        yield 'negative infinite' => [-INF];
+        yield 'not a number' => [NAN];
+        yield 'negative' => [-1.0];
+        yield 'beyond what a blocking sleep can convert' => [1e300];
+        yield 'just beyond the microsecond range' => [PHP_INT_MAX / 1e6 * 2];
+    }
+
+    #[DataProvider('invalidDurations')]
+    public function testAnInvalidDurationIsRefusedOutsideAGroup(float $seconds): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        Concurrent::delay($seconds);
+    }
+
+    #[DataProvider('invalidDurations')]
+    public function testAnInvalidDurationIsRefusedInsideAGroupInsteadOfKeepingItAlive(float $seconds): void
+    {
+        $started = hrtime(true);
+
+        try {
+            Concurrent::all(static fn() => Concurrent::delay($seconds));
+            self::fail('the duration must be refused');
+        } catch (InvalidArgumentException) {
+        }
+
+        self::assertLessThan(0.5, (hrtime(true) - $started) / 1e9);
+        self::assertSame(0, Scheduler::get()->liveTasks());
+        self::assertSame(0, Scheduler::get()->inFlight(), 'no delay was left pending');
     }
 }

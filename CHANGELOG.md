@@ -22,7 +22,8 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     methods suspend the calling task instead of blocking. `Concurrent::capture()` and `Context::run()` carry the
     actor reentrancy token into fibers the SDK did not create. `DaprHttpClient` owns and polls its cURL handle
     (`selectTimeout`, 0.02 s). State is converted first, then every other HTTP handler: no `...Async` methods remain. `Concurrent::delay()` pauses a task without
-    holding up the others, and `waitForWorkflowStart()`, `waitForWorkflowCompletion()` and `awaitSidecarStarted()` use it.
+    holding up the others (it refuses a negative, infinite, NaN or unrepresentable duration with
+    `InvalidArgumentException`), and `waitForWorkflowStart()`, `waitForWorkflowCompletion()` and `awaitSidecarStarted()` use it.
     `bulk` publishing throws a `DaprException` for a failure without a per-entry report; `unsubscribe()` throws for an
     error status instead of returning false; a workflow state without a timestamp is refused; `isHealthy()` lets a
     cancellation through and the shutdown handler logs instead of throwing. `DaprLockStore` refuses an acquire (with
@@ -34,6 +35,13 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     of `invoke()` / `invokeMethod()` is sent while the call blocks. `actor->saveActorState()` returns void and throws a `DaprException` when the
     sidecar does not answer `204`; `actor->getActorState()` throws a `DaprException` with the status for an unexpected
     one; `actor->invokeActorMethod()` refuses a parameter for GET and DELETE instead of dropping it.
+  - Concurrency hardening: an empty or ID-less bulk failure report is thrown, not read as success; an `ActorState` in
+    the middle of a commit refuses writes, rollbacks and saves with `IllegalStateTransition` and keeps its property
+    reads blocking; a cancellation during an actor's `onActivation()` reaches the caller as `TaskCancelled` instead of
+    `NotFound`; the streamed entry points (`binaryStore->getStream()`, `crypto->encryptStream()`, `decryptStream()`)
+    and a stream body of `binaryStore->set()` wait blockingly; `TaskCancelled::$orphanedSubscription` carries a
+    configuration subscription that a cancellation caught after its answer and that could not be unsubscribed;
+    `SidecarHandler::awaitSidecarStarted()` polls through the protected `probeHealth()` hook.
   - Unified error contract: every SDK exception implements `Dapr\Exceptions\DaprThrowable`; `DaprException` carries HTTP
     status and `errorCode`; `SidecarUnavailable` reports unreachable sidecars; `GrpcException` carries gRPC status,
     details and trailers.

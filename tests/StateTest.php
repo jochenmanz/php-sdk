@@ -305,8 +305,19 @@ class StateTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200)]);
         $handler = $this->getNewStateHandler($stack->client);
         $item = new \Dapr\State\StateItem('key', 'value');
-        $handler->saveBulk('store', [$item]);
+        $handler->save('store', $item);
         $this->assertCount(1, $stack->history);
+    }
+
+    public function testSaveSendsEveryItemInOneRequest(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = $this->getNewStateHandler($stack->client);
+
+        $handler->save('store', new StateItem('a', 1), new StateItem('b', 2));
+
+        $this->assertCount(1, $stack->history);
+        $this->assertRequestBody('[{"key":"a","value":1},{"key":"b","value":2}]', $stack->history[0]['request']);
     }
 
     public function testGetStateReturnsNullForMissingKey(): void
@@ -314,7 +325,7 @@ class StateTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $this->assertNull($handler->get('store', 'missing'));
+        $this->assertNull($handler->get('store', 'missing')->value);
     }
 
     public function testDeleteStateThrowsOnError(): void
@@ -331,7 +342,7 @@ class StateTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $this->assertTrue($handler->tryDelete('store', 'key', '7', metadata: ['partitionKey' => 'p']));
+        $handler->delete('store', new \Dapr\Client\DeleteTransactionRequest('key', '7', ['partitionKey' => 'p']));
 
         $request = $stack->history[0]['request'];
         $this->assertRequestHasHeaders(['If-Match' => '7'], $request);
@@ -357,7 +368,7 @@ class StateTest extends DaprTests
         $handler = $this->getNewStateHandler($stack->client);
 
         try {
-            $handler->save('store', 'key', 'value');
+            $handler->save('store', new StateItem('key', 'value'));
             self::fail('The sidecar did not confirm the state write.');
         } catch (\Dapr\Exceptions\DaprException $failure) {
             self::assertSame(302, $failure->getStatusCode());
@@ -436,7 +447,7 @@ class StateTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewStateHandler($stack->client);
-        $handler->save('store', 'key', 'value', Consistency::StrongFirstWrite);
+        $handler->save('store', new StateItem('key', 'value', Consistency::StrongFirstWrite));
 
         $this->assertRequestBody(
             '[{"key":"key","value":"value","options":{"consistency":"strong","concurrency":"first-write"}}]',
@@ -469,7 +480,7 @@ class StateTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewStateHandler($stack->client);
         $item = new \Dapr\State\StateItem('key', 'value');
-        $handler->saveBulk('store', [$item]);
+        $handler->save('store', $item);
         $this->assertCount(1, $stack->history);
     }
 
@@ -480,10 +491,10 @@ class StateTest extends DaprTests
         $item = new \Dapr\State\StateItem('key', 'value');
 
         $this->expectException(\Dapr\Exceptions\DaprException::class);
-        $handler->saveBulk('store', [$item]);
+        $handler->save('store', $item);
     }
 
-    public function testTryWritesReturnFalseOnlyOnAnEtagConflict(): void
+    public function testWritesThrowEtagConflictOnlyOnAConflictStatus(): void
     {
         $stack = $this->getHttpClientStack([
             new Response(409, body: '{"errorCode":"ERR_STATE_SAVE","message":"possible etag mismatch"}'),
@@ -492,11 +503,25 @@ class StateTest extends DaprTests
         ]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        self::assertFalse($handler->trySave('store', 'k', 'v', etag: 'old'));
-        self::assertFalse($handler->tryDelete('store', 'k', etag: 'old'));
-        $this->expectException(\Dapr\Exceptions\DaprException::class);
-        $this->expectExceptionMessage('ERR_STATE_SAVE: store down');
-        $handler->trySave('store', 'k', 'v', etag: 'old');
+        $writes = [
+            static fn() => $handler->save('store', new StateItem('k', 'v', etag: 'old')),
+            static fn() => $handler->delete('store', new \Dapr\Client\DeleteTransactionRequest('k', 'old')),
+        ];
+        foreach ($writes as $write) {
+            try {
+                $write();
+                self::fail('A conflicting write was accepted.');
+            } catch (\Dapr\Exceptions\EtagConflict $conflict) {
+                self::assertSame(409, $conflict->getStatusCode());
+            }
+        }
+        try {
+            $writes[0]();
+            self::fail('A failing write was accepted.');
+        } catch (\Dapr\Exceptions\DaprException $failure) {
+            self::assertNotInstanceOf(\Dapr\Exceptions\EtagConflict::class, $failure);
+            self::assertSame('ERR_STATE_SAVE: store down', $failure->getMessage());
+        }
     }
 
     public function testLoadIntRoundTrip()
@@ -685,15 +710,14 @@ class StateTest extends DaprTests
         ]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $result = $handler->queryRaw('store', [
+        $result = $handler->query('store', [
             'filter' => ['EQ' => ['key' => 'value']],
             'page' => ['limit' => 10],
         ]);
 
-        $this->assertIsArray($result);
-        $this->assertCount(1, $result['results']);
-        $this->assertSame('value1', $result['results'][0]['data']);
-        $this->assertSame('next-page', $result['token']);
+        $this->assertCount(1, $result->results);
+        $this->assertSame('value1', $result->results[0]->data);
+        $this->assertSame('next-page', $result->token);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -711,7 +735,7 @@ class StateTest extends DaprTests
         ]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $handler->queryRaw('store', ['page' => ['limit' => 5]], metadata: ['zone' => 'east']);
+        $handler->query('store', ['page' => ['limit' => 5]], metadata: ['zone' => 'east']);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestQueryString('metadata.zone=east', $request);
@@ -925,19 +949,19 @@ class StateTest extends DaprTests
         self::assertFalse($result['bad']->found);
     }
 
-    public function testDeleteBulkStateDeletesEveryKeyWithItsEtag(): void
+    public function testDeleteStateDeletesEveryKeyWithItsEtag(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
 
-        new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->deleteBulk(
+        new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->delete(
             'store',
-            ['0', new \Dapr\Client\DeleteTransactionRequest(
+            '0',
+            new \Dapr\Client\DeleteTransactionRequest(
                 '1',
                 'e1',
                 ['partition' => 'item'],
                 Consistency::StrongFirstWrite,
-            )],
-            metadata: ['partition' => 'batch', 'shared' => 'yes'],
+            ),
         );
 
         self::assertCount(2, $stack->history);
@@ -950,25 +974,10 @@ class StateTest extends DaprTests
         self::assertSame('e1', $conditional->getHeaderLine('If-Match'));
         parse_str($plain->getUri()->getQuery(), $plainQuery);
         parse_str($conditional->getUri()->getQuery(), $conditionalQuery);
-        self::assertSame('batch', $plainQuery['metadata_partition']);
+        self::assertSame('eventual', $plainQuery['consistency']);
+        self::assertSame('last-write', $plainQuery['concurrency']);
         self::assertSame('item', $conditionalQuery['metadata_partition']);
-        self::assertSame('yes', $conditionalQuery['metadata_shared']);
         self::assertSame('strong', $conditionalQuery['consistency']);
         self::assertSame('first-write', $conditionalQuery['concurrency']);
-    }
-
-    public function testDeleteBulkRejectsInvalidInputBeforeAnyRequest(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
-        $handler = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
-
-        foreach ([['key' => 'etag'], [2 => 'key'], ['key', 1]] as $keys) {
-            try {
-                $handler->deleteBulkAsync('store', $keys)->wait();
-                self::fail('Invalid bulk delete input was accepted.');
-            } catch (\InvalidArgumentException) {
-                self::assertSame([], $stack->history);
-            }
-        }
     }
 }

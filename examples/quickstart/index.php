@@ -20,6 +20,7 @@ use Dapr\AppCallback\SapiEmitter;
 use Dapr\AppCallback\TopicEvent;
 use Dapr\Client\DaprClient;
 use Dapr\PubSub\Subscription;
+use Dapr\State\StateItem;
 use GuzzleHttp\Psr7\ServerRequest;
 
 $client = DaprClient::create();
@@ -27,17 +28,21 @@ $client = DaprClient::create();
 $handler = new DaprAppBuilder()
     ->daprClient($client)
     // Other apps call this through Dapr (`$client->invoke->invoke('quickstart', 'order', ...)`)
-    ->invocation('order', static function (InvocationEvent $call) use ($client): array {
-        $order = ['id' => bin2hex(random_bytes(4)), 'item' => $call->data['item'] ?? 'unknown'];
-        $client->state->save(storeName: 'statestore', key: $order['id'], value: $order);
-        $client->pubsub->publish(pubsubName: 'pubsub', topicName: 'orders', data: $order);
+    ->invocation(
+        'order',
+        static function (InvocationEvent $call) use ($client): array {
+            $order = ['id' => bin2hex(random_bytes(4)), 'item' => $call->data['item'] ?? 'unknown'];
+            $client->state->save('statestore', new StateItem($order['id'], $order));
+            $client->pubsub->publish(pubsubName: 'pubsub', topicName: 'orders', data: $order);
 
-        return $order;
-    }, httpMethods: ['POST'])
+            return $order;
+        },
+        httpMethods: ['POST'],
+    )
     // The sidecar delivers every event published to `orders`
     ->topic(new Subscription('pubsub', 'orders'), static function (TopicEvent $event) use ($client): DeliveryStatus {
-        $saved = $client->state->get(storeName: 'statestore', key: $event->event->data['id']);
-        error_log('received order ' . json_encode($saved));
+        $saved = $client->state->get('statestore', $event->event->data['id']);
+        error_log('received order ' . json_encode($saved->value));
 
         return DeliveryStatus::SUCCESS;
     })

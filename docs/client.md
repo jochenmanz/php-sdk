@@ -97,7 +97,9 @@ The `SidecarUnavailable` message and its previous exception can contain transpor
 ## Asynchronous calls
 
 Every call that is one request to the sidecar has an `...Async` twin that returns a Guzzle promise. It resolves to
-what the blocking method returns, and rejects with the same exceptions. Three kinds of method are blocking only,
+what the blocking method returns, and rejects with the same exceptions. The state building block is the exception: it
+has one blocking-looking method per operation and no twins; run state calls at the same time with
+[`Concurrent::all()`](#concurrency). Three kinds of method are blocking only,
 because they are loops or streams and not one request: `workflow->waitForWorkflowStart()` and
 `waitForWorkflowCompletion()` (they poll), `crypto->encryptStream()` and `decryptStream()`, and
 `sidecar->awaitSidecarStarted()`. The deprecated `configuration->subscribeAsync()` resolves when its stream opens,
@@ -109,11 +111,45 @@ static analysis and IDEs see the result. Start several calls, then wait for all 
 use GuzzleHttp\Promise\Utils;
 
 $results = Utils::all([
-    'user' => $client->state->getAsync('statestore', 'user'),
-    'cart' => $client->state->getAsync('statestore', 'cart'),
+    'secret' => $client->secret->getAsync('vault', 'api-key'),
     'flags' => $client->configuration->getAsync(storeName: 'config', keys: ['beta']),
-])->wait(); // ['user' => ..., 'cart' => ..., 'flags' => ...]; throws the first DaprException
+])->wait(); // ['secret' => ..., 'flags' => ...]; throws the first DaprException
 ```
+
+## Concurrency
+
+`Dapr\Concurrency\Concurrent::all()` runs closures at the same time on one thread. A blocking client method called
+inside one suspends that closure (a PHP Fiber) instead of blocking, so the others go on. Results come back under the
+keys of the arguments, in argument order, whatever order the calls finished in:
+
+```php
+use Dapr\Concurrency\Concurrent;
+
+[$user, $cart] = Concurrent::all(
+    fn() => $client->state->get('statestore', 'user'),
+    fn() => $client->state->get('statestore', 'cart'),
+); // about one call's latency, not two
+```
+
+- Groups nest: a closure may call `all()` itself and all levels run together.
+- The first failure cancels every sibling and descendant: their pending calls are aborted and
+  `Dapr\Exceptions\TaskCancelled` is thrown into them at the call they wait on, so `finally` blocks run. Then the first
+  failure is rethrown. `TaskCancelled` is a `DaprThrowable` but not a `DaprException`, so `catch (DaprException)` does
+  not swallow it. Code that catches it may still make cleanup calls; the group waits for them.
+- Outside a group the same methods just wait, so existing blocking code is unchanged.
+- The SDK actor token follows the closures. A fiber the SDK did not create (`async()` of a host library, `new Fiber`, a
+  coroutine) does not inherit it: capture it where the work starts with `$context = Concurrent::capture();` and run the
+  work in `$context->run(fn() => ...)`.
+- `DaprHttpClient::fromEnvironment()` and `sidecar()` build a client whose cURL handle the SDK owns and polls
+  (`selectTimeout`, 0.02 s by default; Guzzle's default of one second delays wake-ups). A client you build yourself with
+  `DaprHttpClient::create()` or pass in cannot be polled: its calls work, but each one blocks every task until it
+  answers.
+- Only state calls are concurrent-aware so far; the other handlers still return promises from their `...Async` twins.
+
+Limits: a call that never answers keeps its group waiting (the client timeout is what ends it); there is no timeout
+for a group as a whole; cancellation cannot reach a wait that a foreign fiber is suspended on; and a blocking call
+inside a host event loop stalls that loop. A host loop (Revolt, ReactPHP, Swoole) calls `Scheduler::get()->pump()`
+from a short periodic timer to drive tasks it started; `Scheduler::get()->inFlight()` is 0 when the timer may stop.
 
 ## Serialization and typed responses
 

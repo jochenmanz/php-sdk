@@ -17,6 +17,11 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
   - `SidecarConfig` reads `DAPR_HTTP_ENDPOINT`, `DAPR_HTTP_PORT`, `DAPR_GRPC_ENDPOINT`, `DAPR_GRPC_PORT` and
     `DAPR_API_TOKEN` for both HTTP and gRPC clients.
   - Typed promises: every `...Async` method declares `@return PromiseInterface<T>`.
+  - Fiber concurrency: `Concurrent::all()` runs closures at the same time and returns their results under the
+    arguments' keys; the first failure cancels the siblings and their descendants with `TaskCancelled`. Blocking client
+    methods suspend the calling task instead of blocking. `Concurrent::capture()` and `Context::run()` carry the
+    actor reentrancy token into fibers the SDK did not create. `DaprHttpClient` owns and polls its cURL handle
+    (`selectTimeout`, 0.02 s). State is converted first: `StateHandler` has no `...Async` methods.
   - Unified error contract: every SDK exception implements `Dapr\Exceptions\DaprThrowable`; `DaprException` carries HTTP
     status and `errorCode`; `SidecarUnavailable` reports unreachable sidecars; `GrpcException` carries gRPC status,
     details and trailers.

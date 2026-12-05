@@ -41,9 +41,13 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   flight or in backoff. `Task` and `Group` guard their own lifecycle
   (`TaskPhase`, `Cancellation`, `GroupPhase`); `TaskRunner` owns the fibers. Per-fiber state that tasks must inherit
   implements `ContextCarrier` and registers with `ContextRegistry` (`ReentrancyTokenContext` does). A wait inside a handler pauses with
-  `Concurrent::delay()`, never `usleep()`; a catch around a suspending call names the SDK's exceptions, never
-  `\Throwable`, so `TaskCancelled` passes. A class that checks state, suspends on a call and then acts (the lock store,
-  the cache pool, `TransactionalState`) must treat the suspension as an interleaving point.
+  `Concurrent::delay()`, never `usleep()`; a catch around a suspending call names `DaprException`, never `\Throwable` or
+  `DaprThrowable`, so `TaskCancelled` passes. A class that checks state, suspends on a call and then acts (the lock
+  store, the cache pool, `TransactionalState`, `ActorState`) must treat the suspension as an interleaving point. Caller
+  code (hydration into `$as`, callbacks) runs after the `Await::on()`, in the calling task, never inside a promise
+  callback; an entry point that hands a stream to or from the caller (`getStream()`, `encryptStream()`, a PSR-7 body)
+  waits blockingly instead; and a PHP property hook (`ActorState::__get()`) never suspends, because PHP keeps its
+  recursion guard while it is suspended.
 - **Public API.** Classes in an `Internal` namespace and classes marked `@internal` (such as `Dapr\Helpers`) may
   change; nothing public may take or return them. `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
   public because `ActorHandler` uses them.

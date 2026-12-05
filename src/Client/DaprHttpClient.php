@@ -52,9 +52,7 @@ class DaprHttpClient
             SidecarConfig::forHttp()->httpEndpoint,
             $timeout,
             $connectTimeout,
-            $logger,
-            $retries,
-            $selectTimeout,
+            self::stack($logger, $retries, $selectTimeout),
         );
     }
 
@@ -66,7 +64,6 @@ class DaprHttpClient
      * @param ?float $timeout seconds a whole call may take; null for no limit
      * @param ?LoggerInterface $logger receives one debug line per sidecar call
      * @param int $retries retries of an idempotent call that got no response or a `503`, with exponential backoff
-     * @param float $selectTimeout seconds one scheduler poll may block; 0 never blocks (for a host loop's timer)
      */
     public static function sidecar(
         string|int|null $httpPort = null,
@@ -74,24 +71,37 @@ class DaprHttpClient
         float $connectTimeout = self::DEFAULT_CONNECT_TIMEOUT,
         ?LoggerInterface $logger = null,
         int $retries = 0,
-        float $selectTimeout = self::DEFAULT_SELECT_TIMEOUT,
     ): Client {
         $port = $httpPort === null || $httpPort === '' ? '3500' : (string) $httpPort;
 
-        return self::client('http://localhost:' . $port, $timeout, $connectTimeout, $logger, $retries, $selectTimeout);
+        return self::client(
+            'http://localhost:' . $port,
+            $timeout,
+            $connectTimeout,
+            self::stack($logger, $retries, self::DEFAULT_SELECT_TIMEOUT),
+        );
     }
 
-    private static function client(
-        string $baseUri,
-        ?float $timeout,
-        float $connectTimeout,
-        ?LoggerInterface $logger,
-        int $retries,
-        float $selectTimeout,
-    ): Client {
-        // The SDK owns the cURL handle so that the scheduler can poll it while tasks wait
+    /**
+     * The handler stack over a cURL handle the SDK owns, so that the scheduler can poll it while tasks wait.
+     */
+    private static function stack(?LoggerInterface $logger, int $retries, float $selectTimeout): HandlerStack
+    {
         $ticker = new CurlTicker($selectTimeout);
         Scheduler::get()->attach($ticker);
+        $stack = HandlerStack::create($ticker->handler());
+        if ($logger !== null) {
+            $stack->push(self::logging($logger), 'dapr_log');
+        }
+        if ($retries > 0) {
+            $stack->push(IdempotentRetry::middleware($retries), 'dapr_retry');
+        }
+
+        return $stack;
+    }
+
+    private static function client(string $baseUri, ?float $timeout, float $connectTimeout, HandlerStack $stack): Client
+    {
         $config = [
             'base_uri' => $baseUri,
             'allow_redirects' => false,
@@ -104,13 +114,6 @@ class DaprHttpClient
         ];
         if ($timeout !== null) {
             $config['timeout'] = $timeout;
-        }
-        $stack = HandlerStack::create($ticker->handler());
-        if ($logger !== null) {
-            $stack->push(self::logging($logger), 'dapr_log');
-        }
-        if ($retries > 0) {
-            $stack->push(IdempotentRetry::middleware($retries), 'dapr_retry');
         }
         $config['handler'] = $stack;
 

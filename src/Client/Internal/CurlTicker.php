@@ -10,6 +10,7 @@ use GuzzleHttp\Handler\Proxy;
 use GuzzleHttp\Handler\StreamHandler;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * The Guzzle handler of a Dapr HTTP client: a cURL multi handle the SDK owns, so the scheduler can poll it while
@@ -36,10 +37,11 @@ final class CurlTicker implements Ticker
     /**
      * The handler to give Guzzle: sends through the multi handle and counts what is in flight.
      *
-     * @return callable(RequestInterface, array<array-key, mixed>): PromiseInterface
+     * @return callable(RequestInterface, array<array-key, mixed>): PromiseInterface<ResponseInterface, mixed>
      */
     public function handler(): callable
     {
+        /** @var callable(RequestInterface, array<array-key, mixed>): PromiseInterface<ResponseInterface, mixed> $counted */
         $counted = function (RequestInterface $request, array $options): PromiseInterface {
             $promise = ($this->multi)($request, $options);
             ++$this->inFlight;

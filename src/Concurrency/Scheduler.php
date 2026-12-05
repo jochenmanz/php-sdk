@@ -21,8 +21,8 @@ use GuzzleHttp\Promise\Utils;
  * until its group has ended. A host that runs its own loop (Revolt, ReactPHP, Swoole) calls {@see pump()} from a
  * periodic timer instead.
  *
- * Known limits: a call the scheduler cannot poll (a Guzzle client you supplied yourself) is waited on blockingly,
- * which stalls every task; a blocking call inside a host loop stalls that loop; cancellation cannot reach a wait that
+ * Known limits: a call the scheduler cannot poll (a Guzzle client you supplied yourself, or a PHP without ext-curl) is
+ * waited on blockingly, which stalls every task; a blocking call inside a host loop stalls that loop; cancellation cannot reach a wait that
  * a foreign fiber (`async()`, `new Fiber`) is suspended on; the scheduler uses Guzzle's process-wide promise queue.
  */
 final class Scheduler

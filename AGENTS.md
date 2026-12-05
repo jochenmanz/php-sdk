@@ -33,10 +33,13 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   not add `@var` casts or `@mago-expect` for `wait()` results. `Await::on()` is generic over the promise, so the
   blocking method needs no cast either.
 - **Concurrency.** A handler converted to the Fiber model has one public method per operation: it builds a promise in a
-  private method and returns `Await::on($promise)`, which suspends the calling task inside `Concurrent::all()` and
-  waits elsewhere. It has no `...Async` twin. `Concurrency\Scheduler` (one per process) polls every
-  `Concurrency\Internal\Ticker` (`DaprHttpClient` registers its cURL handle); a promise it cannot poll, such as a
-  caller-supplied Guzzle client's, is waited on blockingly. `Task` and `Group` guard their own lifecycle
+  private method and returns `Await::on($promise, $this->transport)`, which suspends the calling task inside
+  `Concurrent::all()` when the transport is a `PollableTransport` that reports `isPolled()`, and waits (blocks)
+  otherwise. It has no `...Async` twin. `Concurrency\Scheduler` (one per process) polls every
+  `Concurrency\Internal\Ticker` (`DaprHttpClient` registers its cURL handle where `ext-curl` exists and marks its client
+  `dapr_polled`; `GuzzleTransport::isPolled()` reads that). A caller-supplied Guzzle client is not polled, so its calls
+  block. `Client\Internal\RetryingCall` owns every attempt of a retried call, so cancelling it cancels the attempt in
+  flight or in backoff. `Task` and `Group` guard their own lifecycle
   (`TaskPhase`, `Cancellation`, `GroupPhase`); `TaskRunner` owns the fibers. Per-fiber state that tasks must inherit
   implements `ContextCarrier` and registers with `ContextRegistry` (`ReentrancyTokenContext` does).
 - **Public API.** Classes in an `Internal` namespace and classes marked `@internal` (such as `Dapr\Helpers`) may

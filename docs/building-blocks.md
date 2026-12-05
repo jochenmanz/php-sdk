@@ -38,7 +38,7 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()
 
 | You want to... | Use | On failure |
 | --- | --- | --- |
-| Read and write keys | `$client->state` (`StateHandler`) | throws `DaprException`; an ETag mismatch throws its subclass `EtagConflict` |
+| Read and write keys | `$client->state` (`StateHandler`) | throws `DaprException`; a save or delete the sidecar rejects with `409 Conflict` for a stale ETag throws its subclass `EtagConflict` |
 | Map an object's public properties to keys | `StateManager::loadObject()` / `saveObject()` | throws `SaveStateFailure` / `DeleteStateFailure` / `StaleObjectEtags` |
 | Change several properties atomically | a `TransactionalState` subclass: `begin()` ... `commit()` | throws; nothing is written before `commit()` |
 
@@ -70,7 +70,9 @@ $client->state->delete('statestore', 'a', new DeleteTransactionRequest(key: '0',
 with a non-empty ETag use `first-write` concurrency at the requested consistency level, even when the caller selects
 `last-write`. An empty ETag supplies no match condition. For saves, an explicitly requested `first-write` with an
 empty ETag can still be insert-only, as with Redis. Conditional deletes send the ETag for the store to check. A write
-the store refuses because an ETag no longer matches throws `EtagConflict`.
+the sidecar answers with `409 Conflict` because an ETag no longer matches throws `EtagConflict`. That is the boundary:
+a store may report a stale ETag differently. A Redis transaction upsert with a stale ETag, for example, comes back as
+HTTP 500, so `transaction()` throws a plain `DaprException` there.
 
 `delete()` takes any number of keys and runs the deletes in parallel; use `transaction()` for an atomic batch. A string
 is an unconditional key; pass a `DeleteTransactionRequest` to supply an ETag or per-item consistency and metadata.

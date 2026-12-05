@@ -43,7 +43,7 @@ $client->saveState(storeName: 'statestore', key: 'key', value: 'value');
 
 // 2.0
 $client = \Dapr\Client\DaprClient::create();
-$client->state->save(storeName: 'statestore', key: 'key', value: 'value');
+$client->state->save('statestore', new \Dapr\State\StateItem('key', 'value'));
 ```
 
 `DaprClient::create()` finds the sidecar through `DAPR_HTTP_ENDPOINT`, else `http://localhost:` plus `DAPR_HTTP_PORT`

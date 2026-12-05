@@ -9,15 +9,20 @@ use Dapr\Client\Conversation\ConversationMessage;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\BindingHandler;
+use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Handlers\ConversationHandler;
 use Dapr\Client\Handlers\CryptoHandler;
 use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\JobsHandler;
+use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
+use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Client\Handlers\SearchHandler;
 use Dapr\Client\Handlers\SecretsHandler;
+use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\VectorHandler;
+use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\DaprException;
@@ -162,6 +167,92 @@ final class HandlerSuspensionTest extends TestCase
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->deleteActorTimer(
                 new ActorReference('id', 'Type'),
                 't',
+            ),
+        ];
+        yield 'sidecar health' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new SidecarHandler($sidecar)->isHealthy(),
+        ];
+        yield 'sidecar shutdown' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new SidecarHandler($sidecar)->shutdown(),
+        ];
+        yield 'workflow schedule' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler(
+                $sidecar,
+            )->scheduleNewWorkflow('wf', ['a' => 1]),
+        ];
+        yield 'workflow state' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler(
+                $sidecar,
+            )->getWorkflowState('wf'),
+        ];
+        yield 'workflow terminate' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler(
+                $sidecar,
+            )->terminateWorkflow('wf'),
+        ];
+        yield 'workflow suspend' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler(
+                $sidecar,
+            )->suspendWorkflow('wf'),
+        ];
+        yield 'workflow resume' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler($sidecar)->resumeWorkflow(
+                'wf',
+            ),
+        ];
+        yield 'workflow purge' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler($sidecar)->purgeWorkflow(
+                'wf',
+            ),
+        ];
+        yield 'workflow raise event' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler($sidecar)->raiseEvent(
+                'wf',
+                'approved',
+            ),
+        ];
+        yield 'lock' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new LockHandler($sidecar)->lock(
+                'locks',
+                'resource',
+                'owner',
+                30,
+            ),
+        ];
+        yield 'unlock' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new LockHandler($sidecar)->unlock(
+                'locks',
+                'resource',
+                'owner',
+            ),
+        ];
+        yield 'configuration get' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ConfigurationHandler(
+                $sidecar,
+            )->get('config', ['key']),
+        ];
+        yield 'configuration register' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ConfigurationHandler(
+                $sidecar,
+            )->register('config', ['key']),
+        ];
+        yield 'configuration unsubscribe' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ConfigurationHandler(
+                $sidecar,
+            )->unsubscribe('config', 'sub-1'),
+        ];
+        yield 'pubsub publish' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new PubSubHandler($sidecar)->publish(
+                'pubsub',
+                'topic',
+                ['a' => 1],
+            ),
+        ];
+        yield 'pubsub publish bulk' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new PubSubHandler($sidecar)->publishBulk(
+                'pubsub',
+                'topic',
+                [['a' => 1]],
             ),
         ];
     }

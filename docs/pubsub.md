@@ -16,7 +16,12 @@ if ($result->hasFailedMessages()) {
 
 Bulk publishing sends each array as the event payload. An array with an `event` key and only the optional `entryId`,
 `contentType` and `metadata` keys is treated as an explicit envelope; an `event` key alongside other business fields
-stays part of the payload. To send a payload that itself matches the envelope shape, nest it under `event`.
+stays part of the payload. To send a payload that itself matches the envelope shape (an `event` key and nothing but
+`entryId`, `contentType` and `metadata`), nest it under `event`: it is always read as an envelope.
+
+The result lists the entries the sidecar reported as failed, with their original messages, even when the HTTP call
+itself failed. A failure that names no entries (an unreachable sidecar, a non-JSON or malformed error body) is thrown
+as a `DaprException`, as a failed single `publish()` is.
 
 To publish to one topic repeatedly, `new \Dapr\PubSub\Topic('pubsub', 'orders', $client->pubsub, $logger)->publish($event)`
 binds the names once. A `CloudEvent` object is sent as `application/cloudevents+json`.

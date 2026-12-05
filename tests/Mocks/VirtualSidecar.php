@@ -20,10 +20,14 @@ final class VirtualSidecar implements PollableTransport, Ticker
 {
     public int $now = 0;
     public int $cancelled = 0;
+    /** How often a caller waited on a call blockingly, driving the transfer itself instead of letting the scheduler poll. */
+    public int $blockingWaits = 0;
     /** @var list<array<string, mixed>> the request headers, in the order they were sent */
     public array $headers = [];
     /** @var list<string> the request bodies, in the order they were sent */
     public array $bodies = [];
+    /** @var list<string> the request paths, in the order they were sent */
+    public array $paths = [];
     /** @var list<string> keys in the order they were requested */
     public array $requested = [];
     /** @var array<int, array{due: int, key: string, promise: Promise, body: string, path: string}> */
@@ -59,12 +63,14 @@ final class VirtualSidecar implements PollableTransport, Ticker
     {
         $key = rawurldecode(basename($path));
         $this->requested[] = $key;
+        $this->paths[] = $path;
         $this->bodies[] = (string) ($options['body'] ?? '');
         $this->headers[] = $options['headers'] ?? [];
         $id = $this->nextId++;
         $promise = new Promise(
             function () use ($id): void {
                 // what Guzzle's wait function does: drive the transfer until it settles
+                ++$this->blockingWaits;
                 while (isset($this->pending[$id])) {
                     $this->tick();
                 }

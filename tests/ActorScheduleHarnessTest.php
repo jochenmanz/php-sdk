@@ -22,7 +22,11 @@ use PHPUnit\Framework\TestCase;
  */
 final class ActorScheduleHarnessTest extends TestCase
 {
-    public function testLostWriteOracleDetectsBypassedSettlementAdmission(): void
+    /**
+     * With the runtime's settlement admission bypassed, a turn that writes while the outermost commit is in flight
+     * used to lose its write. The state's own committing phase now refuses it, so no write is lost either way.
+     */
+    public function testStateCommitGuardRefusesAWriteWhenSettlementAdmissionIsBypassed(): void
     {
         $harness = ActorScheduleHarness::create(brokenGuard: true);
         $ref = new ActorReference('mut-r15', 'SeamActor');
@@ -31,10 +35,8 @@ final class ActorScheduleHarnessTest extends TestCase
         $session->spawn('turn-B', static fn() => $harness->turn($ref, static fn(SeamActor $a) => $a->writeValue('from-B')));
         $session->spawn('turn-C', static fn() => $harness->turn($ref, static fn(SeamActor $a) => $a->writeSecondary('from-C')));
         self::assertSame(Seams::TRANSPORT_COMMIT, $session->start('turn-B')->suspension?->point);
-        self::assertTrue($session->runToCompletion('turn-C')->returned());
+        self::assertTrue($session->runToCompletion('turn-C')->threw(\Dapr\Exceptions\IllegalStateTransition::class));
         self::assertTrue($session->runToCompletion('turn-B')->returned());
-        $this->expectException(\PHPUnit\Framework\AssertionFailedError::class);
-        $this->expectExceptionMessage('NoLostWrite');
         $harness->assertNoLostWrites();
     }
 

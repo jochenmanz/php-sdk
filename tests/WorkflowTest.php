@@ -14,7 +14,7 @@ class WorkflowTest extends DaprTests
     public function testGetWorkflowStateReadsStalledInstances(): void
     {
         $stack = $this->getHttpClientStack([
-            new Response(200, body: '{"instanceID":"wf-9","runtimeStatus":"STALLED"}'),
+            new Response(200, body: '{"instanceID":"wf-9","runtimeStatus":"STALLED","createdAt":"2025-01-01T00:00:00Z","lastUpdatedAt":"2025-01-01T00:00:01Z"}'),
         ]);
 
         $state = $this->getNewWorkflowHandler($stack->client)->getWorkflowState('wf-9');

@@ -4,6 +4,7 @@ The last path segment is the state key: `d<ms>` answers after that many millisec
 them. The first argument is the port.
 """
 
+import hashlib
 import re
 import sys
 import time
@@ -29,6 +30,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body.encode())
+
+    def do_POST(self):
+        # Echoes the length and SHA-1 of the request body it received, so a test can compare them with what it sent
+        length = int(self.headers.get("Content-Length", "0"))
+        received = self.rfile.read(length)
+        body = '{"length":%d,"sha1":"%s"}' % (len(received), hashlib.sha1(received).hexdigest())
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+    do_PUT = do_POST
 
     def log_message(self, *args):
         pass

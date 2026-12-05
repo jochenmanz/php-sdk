@@ -12,6 +12,7 @@ use Dapr\Client\Search\IndexWriteResult;
 use Dapr\Client\Search\SearchDocument;
 use Dapr\Client\Search\SearchResult;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataQuery;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -28,12 +29,12 @@ class SearchHandler
     /** @param array<string, string> $metadata */
     public function createIndex(string $storeName, string $index, array $metadata = []): void
     {
-        $this->createIndexAsync($storeName, $index, $metadata)->wait(true);
+        Await::on($this->createIndexRequest($storeName, $index, $metadata), $this->transport);
     }
 
     /** @param array<string, string> $metadata
      * @return PromiseInterface<null> */
-    public function createIndexAsync(string $storeName, string $index, array $metadata = []): PromiseInterface
+    private function createIndexRequest(string $storeName, string $index, array $metadata = []): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request(
@@ -51,12 +52,12 @@ class SearchHandler
     /** @param array<string, string> $metadata */
     public function getIndex(string $storeName, string $index, array $metadata = []): IndexInfo
     {
-        return $this->getIndexAsync($storeName, $index, $metadata)->wait(true);
+        return Await::on($this->getIndexRequest($storeName, $index, $metadata), $this->transport);
     }
 
     /** @param array<string, string> $metadata
      * @return PromiseInterface<IndexInfo> */
-    public function getIndexAsync(string $storeName, string $index, array $metadata = []): PromiseInterface
+    private function getIndexRequest(string $storeName, string $index, array $metadata = []): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request(
@@ -72,12 +73,12 @@ class SearchHandler
      * @return list<string> */
     public function listIndexes(string $storeName, array $metadata = []): array
     {
-        return $this->listIndexesAsync($storeName, $metadata)->wait(true);
+        return Await::on($this->listIndexesRequest($storeName, $metadata), $this->transport);
     }
 
     /** @param array<string, string> $metadata
      * @return PromiseInterface<list<string>> */
-    public function listIndexesAsync(string $storeName, array $metadata = []): PromiseInterface
+    private function listIndexesRequest(string $storeName, array $metadata = []): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('GET', '/v1.0-alpha1/search/' . rawurlencode($storeName) . '/indexes', [
@@ -93,12 +94,12 @@ class SearchHandler
     /** @param array<string, string> $metadata */
     public function deleteIndex(string $storeName, string $index, array $metadata = []): void
     {
-        $this->deleteIndexAsync($storeName, $index, $metadata)->wait(true);
+        Await::on($this->deleteIndexRequest($storeName, $index, $metadata), $this->transport);
     }
 
     /** @param array<string, string> $metadata
      * @return PromiseInterface<null> */
-    public function deleteIndexAsync(string $storeName, string $index, array $metadata = []): PromiseInterface
+    private function deleteIndexRequest(string $storeName, string $index, array $metadata = []): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request(
@@ -120,14 +121,17 @@ class SearchHandler
         ?array $options = null,
         array $metadata = [],
     ): IndexWriteResult {
-        return $this->indexDocumentsAsync($storeName, $index, $documents, $options, $metadata)->wait(true);
+        return Await::on(
+            $this->indexDocumentsRequest($storeName, $index, $documents, $options, $metadata),
+            $this->transport,
+        );
     }
 
     /** @param list<SearchDocument> $documents
      * @param array<array-key, mixed>|null $options
      * @param array<string, string> $metadata
      * @return PromiseInterface<IndexWriteResult> */
-    public function indexDocumentsAsync(
+    private function indexDocumentsRequest(
         string $storeName,
         string $index,
         array $documents,
@@ -168,13 +172,16 @@ class SearchHandler
         ?bool $includeContent = null,
         array $metadata = [],
     ): array {
-        return $this->getDocumentsAsync($storeName, $index, $ids, $includeContent, $metadata)->wait(true);
+        return Await::on(
+            $this->getDocumentsRequest($storeName, $index, $ids, $includeContent, $metadata),
+            $this->transport,
+        );
     }
 
     /** @param list<string> $ids
      * @param array<string, string> $metadata
      * @return PromiseInterface<list<SearchDocument>> */
-    public function getDocumentsAsync(
+    private function getDocumentsRequest(
         string $storeName,
         string $index,
         array $ids,
@@ -216,14 +223,17 @@ class SearchHandler
         ?array $options = null,
         array $metadata = [],
     ): IndexWriteResult {
-        return $this->deleteDocumentsAsync($storeName, $index, $ids, $options, $metadata)->wait(true);
+        return Await::on(
+            $this->deleteDocumentsRequest($storeName, $index, $ids, $options, $metadata),
+            $this->transport,
+        );
     }
 
     /** @param list<string> $ids
      * @param array<array-key, mixed>|null $options
      * @param array<string, string> $metadata
      * @return PromiseInterface<IndexWriteResult> */
-    public function deleteDocumentsAsync(
+    private function deleteDocumentsRequest(
         string $storeName,
         string $index,
         array $ids,
@@ -258,13 +268,13 @@ class SearchHandler
      * @param array<string, string> $metadata */
     public function search(string $storeName, string $index, ?array $query = null, array $metadata = []): SearchResult
     {
-        return $this->searchAsync($storeName, $index, $query, $metadata)->wait(true);
+        return Await::on($this->searchRequest($storeName, $index, $query, $metadata), $this->transport);
     }
 
     /** @param array<array-key, mixed>|null $query Dapr SearchQuery fields (text/native, filter, pagination, projection, sort and highlights).
      * @param array<string, string> $metadata
      * @return PromiseInterface<SearchResult> */
-    public function searchAsync(
+    private function searchRequest(
         string $storeName,
         string $index,
         ?array $query = null,

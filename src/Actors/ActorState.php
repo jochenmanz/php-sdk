@@ -6,10 +6,10 @@ namespace Dapr\Actors;
 
 use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Actors\Internal\ActorStatePhase;
+use Dapr\Actors\Internal\CommitFlush;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\KeyNotFound;
-use Dapr\Exceptions\SaveStateFailure;
 use Dapr\Helpers\Hydrator;
 use Dapr\State\Internal\DeclaredProperties;
 use Dapr\State\Transaction;
@@ -17,10 +17,10 @@ use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionProperty;
-use Throwable;
 
 // @mago-expect lint:cyclomatic-complexity — the magic accessors, the lifecycle guards and the commit sequence belong together
 // @mago-expect lint:too-many-methods — one guard per entry point plus the property interception
+// @mago-expect lint:kan-defect — the phase guard, the property hooks and the commit sequence share one lifecycle
 abstract class ActorState
 {
     private ActorStatePhase $phase = ActorStatePhase::Uninitialized;
@@ -89,11 +89,14 @@ abstract class ActorState
     }
 
     /**
-     * @throws IllegalStateTransition Before init()
+     * Writes need a ready state. Reads are allowed while a commit is in flight too: the pending operations and the
+     * cache stay as they are until it has been acknowledged.
+     *
+     * @throws IllegalStateTransition Before init(), and for a write while a commit is in flight
      */
-    private function assertReady(string $trigger): void
+    private function assertPhase(string $trigger, ActorStatePhase ...$allowed): void
     {
-        if ($this->phase !== ActorStatePhase::Ready) {
+        if (!in_array($this->phase, $allowed, true)) {
             throw IllegalStateTransition::of($this, $this->phase, $trigger);
         }
     }
@@ -108,7 +111,7 @@ abstract class ActorState
      * @param array<ActorState> $states
      *
      * @throws InvalidArgumentException when the states belong to different actors or queue the same key
-     * @throws SaveStateFailure when the sidecar does not acknowledge the transaction
+     * @throws \Dapr\Exceptions\DaprException when the sidecar refuses the transaction or does not acknowledge it
      */
     public static function saveBatch(array $states): void
     {
@@ -118,7 +121,7 @@ abstract class ActorState
         }
 
         foreach ($states as $state) {
-            $state->assertReady('save');
+            $state->assertPhase('save', ActorStatePhase::Ready);
             if (
                 $state->reference->getActorType() !== $first->reference->getActorType()
                 || $state->reference->getActorId() !== $first->reference->getActorId()
@@ -135,35 +138,43 @@ abstract class ActorState
             't' => $first->reference->getActorType(),
             'i' => $first->reference->getActorId(),
         ]);
-        if (!$first->actorHandler->saveActorState($first->reference, $transaction)) {
-            throw new SaveStateFailure('Failed to commit actor state');
-        }
 
-        // The sidecar holds the operations now, so they are never sent again, even when a cache cannot be written.
+        // The commit waits on the sidecar, so a sibling task can run meanwhile: refuse what would race it
+        self::setPhase($states, ActorStatePhase::Committing);
+        try {
+            $first->actorHandler->saveActorState($first->reference, $transaction);
+            self::acknowledge($states);
+        } finally {
+            self::setPhase($states, ActorStatePhase::Ready);
+        }
+    }
+
+    /**
+     * @param array<ActorState> $states
+     */
+    private static function setPhase(array $states, ActorStatePhase $phase): void
+    {
+        foreach ($states as $state) {
+            $state->phase = $phase;
+        }
+    }
+
+    /**
+     * The sidecar holds the operations now, so they are never sent again, even when a cache cannot be written.
+     *
+     * @param array<ActorState> $states
+     */
+    private static function acknowledge(array $states): void
+    {
         foreach ($states as $state) {
             $state->transaction = new Transaction();
-            $state->lastCommitCacheClean = true;
-
-            try {
-                $state->cache->flushCache();
-            } catch (Throwable $flushError) {
-                $state->lastCommitCacheClean = false;
-                $state->logger->error('Actor state cache flush failed after commit', ['exception' => $flushError]);
-
-                // A cache that missed the committed values would serve stale state, so empty it in memory and storage.
-                try {
-                    $state->cache->reset();
-                    $state->cache->flushCache();
-                } catch (Throwable $invalidateError) {
-                    $state->logger->error('Actor state cache invalidation failed', ['exception' => $invalidateError]);
-                }
-            }
+            $state->lastCommitCacheClean = CommitFlush::run($state->cache, $state->logger);
         }
     }
 
     public function rollBack(): void
     {
-        $this->assertReady('rollBack');
+        $this->assertPhase('rollBack', ActorStatePhase::Ready);
         $this->cache->reset();
         $this->logger->debug('Rolled back transaction');
         $this->transaction = new Transaction();
@@ -171,7 +182,7 @@ abstract class ActorState
 
     public function __get(string $key): mixed
     {
-        $this->assertReady('read');
+        $this->assertPhase('read', ActorStatePhase::Ready, ActorStatePhase::Committing);
         if ($this->reflection->hasProperty($key)) {
             return Hydrator::resolveFromProperty($this->reflection->getProperty($key), $this->currentValue($key));
         }
@@ -204,7 +215,7 @@ abstract class ActorState
 
     public function __set(string $key, mixed $value): void
     {
-        $this->assertReady('write');
+        $this->assertPhase('write', ActorStatePhase::Ready);
         if (!$this->reflection->hasProperty($key)) {
             throw new InvalidArgumentException(
                 "{$key} on " . static::class . ' is not defined and thus will not be stored.',
@@ -219,8 +230,11 @@ abstract class ActorState
         $property = $this->reflection->getProperty($key);
 
         try {
+            // Waits for the answer instead of suspending the task: while this property hook runs, PHP's recursion guard
+            // makes a sibling's read of the same property bypass the hook, and a sibling could assign or delete the
+            // key before the fetched value is cached
             // @mago-expect analysis:mixed-assignment — actor state values are intentionally untyped payloads
-            $state = $this->actorHandler->getActorState($this->reference, $key);
+            $state = $this->actorHandler->getActorStateBlocking($this->reference, $key);
         } catch (KeyNotFound) {
             // @mago-expect analysis:mixed-assignment — reflected state defaults may have any declared type
             $state = self::absentValue($property);
@@ -233,14 +247,14 @@ abstract class ActorState
 
     public function __isset(string $key): bool
     {
-        $this->assertReady('read');
+        $this->assertPhase('read', ActorStatePhase::Ready, ActorStatePhase::Committing);
 
         return $this->currentValue($key) !== null;
     }
 
     public function __unset(string $key): void
     {
-        $this->assertReady('unset');
+        $this->assertPhase('unset', ActorStatePhase::Ready);
         $this->transaction->delete($key);
         $this->cache->evict($key);
     }

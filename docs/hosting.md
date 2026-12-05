@@ -194,7 +194,13 @@ Enable optional Symfony component adapters under `dapr.transports` (or instantia
   Symfony's `CombinedStore`, configure its logger (since `CombinedStore` catches member release exceptions), retain the
   `Key` for explicit release retries, and assign distinct `storeIdentity` values if two members share a component name
   and owner prefix against different backends. To release a serialized `Key` across processes, reconstruct the store with
-  the same `storeName`, `owner` and `storeIdentity`.
+  the same `storeName`, `owner` and `storeIdentity`. Inside `Concurrent::all()` the lock calls suspend their task, so
+  another task may act on the same `Key` meanwhile: while an acquisition waits for the sidecar, a second `save()` of
+  that key throws `LockAcquiringException` (not `LockConflictedException`: Symfony's blocking `acquire(true)` retries a
+  conflict with `usleep()`, which would stall the scheduler and the acquisition it waits for) and a `delete()` throws
+  `LockReleasingException` instead of acting on a key that is not yet held. This holds across store instances with the
+  same configuration, and a release that is still pending confirms only its own record: another release or acquisition
+  on the same `Key` is not undone by its late reply. A lost reply to the lock call can leave a lock held in Dapr until its lease ends.
 
 ## Laravel
 

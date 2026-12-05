@@ -16,12 +16,32 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     default) for easy test fakes.
   - `SidecarConfig` reads `DAPR_HTTP_ENDPOINT`, `DAPR_HTTP_PORT`, `DAPR_GRPC_ENDPOINT`, `DAPR_GRPC_PORT` and
     `DAPR_API_TOKEN` for both HTTP and gRPC clients.
-  - Typed promises: every `...Async` method declares `@return PromiseInterface<T>`.
+  - Typed promises: every private request builder declares `@return PromiseInterface<T>`.
   - Fiber concurrency: `Concurrent::all()` runs closures at the same time and returns their results under the
     arguments' keys; the first failure cancels the siblings and their descendants with `TaskCancelled`. Blocking client
     methods suspend the calling task instead of blocking. `Concurrent::capture()` and `Context::run()` carry the
     actor reentrancy token into fibers the SDK did not create. `DaprHttpClient` owns and polls its cURL handle
-    (`selectTimeout`, 0.02 s). State is converted first: `StateHandler` has no `...Async` methods.
+    (`selectTimeout`, 0.02 s). State is converted first, then every other HTTP handler: no `...Async` methods remain. `Concurrent::delay()` pauses a task without
+    holding up the others (it refuses a negative, infinite, NaN or unrepresentable duration with
+    `InvalidArgumentException`), and `waitForWorkflowStart()`, `waitForWorkflowCompletion()` and `awaitSidecarStarted()` use it.
+    `bulk` publishing throws a `DaprException` for a failure without a per-entry report; `unsubscribe()` throws for an
+    error status instead of returning false; a workflow state without a timestamp is refused; `isHealthy()` lets a
+    cancellation through and the shutdown handler logs instead of throwing. `DaprLockStore` refuses an acquire (with
+    `LockAcquiringException`, not `LockConflictedException`) or release of a key whose acquisition is pending, across
+    equivalent store instances, and a late release reply no longer removes a lease acquired meanwhile. `jobs->get()` throws a
+    `DaprException` for a job that does not exist, which Dapr 1.19 reports as HTTP 500 (`DAPR_SCHEDULER_GET_JOB`); it
+    returns null only for a success without a job. Caller-supplied hydration (`$as` classes with `fromArray()` or a
+    constructor) runs in the calling task, after the wait, so it sees that task's actor reentrancy token. A PSR-7 body
+    of `invoke()` / `invokeMethod()` is sent while the call blocks. `actor->saveActorState()` returns void and throws a `DaprException` when the
+    sidecar does not answer `204`; `actor->getActorState()` throws a `DaprException` with the status for an unexpected
+    one; `actor->invokeActorMethod()` refuses a parameter for GET and DELETE instead of dropping it.
+  - Concurrency hardening: an empty or ID-less bulk failure report is thrown, not read as success; an `ActorState` in
+    the middle of a commit refuses writes, rollbacks and saves with `IllegalStateTransition` and keeps its property
+    reads blocking; a cancellation during an actor's `onActivation()` reaches the caller as `TaskCancelled` instead of
+    `NotFound`; the streamed entry points (`binaryStore->getStream()`, `crypto->encryptStream()`, `decryptStream()`)
+    and a stream body of `binaryStore->set()` wait blockingly; `TaskCancelled::$orphanedSubscription` carries a
+    configuration subscription that a cancellation caught after its answer and that could not be unsubscribed;
+    `SidecarHandler::awaitSidecarStarted()` polls through the protected `probeHealth()` hook.
   - Unified error contract: every SDK exception implements `Dapr\Exceptions\DaprThrowable`; `DaprException` carries HTTP
     status and `errorCode`; `SidecarUnavailable` reports unreachable sidecars; `GrpcException` carries gRPC status,
     details and trailers.
@@ -33,14 +53,14 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     distributed lock (`lock`, `unlock`, `UnlockStatus`), metadata (`get`, `set`), sidecar (`isHealthy`,
     `awaitSidecarStarted`, `shutdown`, `createShutdownHandler`), state queries, `delete` of several keys (with conditional
     `DeleteTransactionRequest`), `getBulk` (`BulkStateItem`), and bulk pub/sub publishing.
-  - Service invocation: `$client->invoke->invoke()` (and `invokeAsync()`) returns the decoded body; `invokeMethod()`
+  - Service invocation: `$client->invoke->invoke()` returns the decoded body; `invokeMethod()`
     accepts `HttpMethod`, query parameters, content type and stream bodies; `DaprAppBuilder::invocation()` serves
     invoked methods.
   - Pub/sub routing rules (`Subscription::$rules`, `RoutingRule`) and optional gRPC `StreamingSubscription` for workers
     without an HTTP app server.
-  - Configuration subscriptions matching Dapr 1.19 over HTTP: `configuration->register()` / `registerAsync()` returning
-    `ConfigurationSubscription`, `unsubscribe()` / `unsubscribeAsync()`, and `Dapr\AppCallback\ConfigurationReceiver`
-    delivering typed `ConfigurationUpdate`s. The SSE `subscribe()`, `subscribeAsync()` and
+  - Configuration subscriptions matching Dapr 1.19 over HTTP: `configuration->register()` returning
+    `ConfigurationSubscription`, `unsubscribe()`, and `Dapr\AppCallback\ConfigurationReceiver`
+    delivering typed `ConfigurationUpdate`s. The SSE `subscribe()` and
     `SubscribeConfigurationStream` are deprecated and throw `ConfigurationStreamUnsupported` on finite registrations
     after unsubscribing.
   - Dapr 1.19 alpha data APIs: `binaryStore`, `search` and `vector` HTTP handlers with streaming, partial-write failure

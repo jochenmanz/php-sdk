@@ -7,6 +7,7 @@ namespace Dapr\Client\Handlers;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Client\UnlockStatus;
+use Dapr\Concurrency\Await;
 use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -19,13 +20,13 @@ class LockHandler
 
     public function lock(string $storeName, string $resourceId, string $lockOwner, int $expiryInSeconds): bool
     {
-        return $this->lockAsync($storeName, $resourceId, $lockOwner, $expiryInSeconds)->wait(true);
+        return Await::on($this->lockRequest($storeName, $resourceId, $lockOwner, $expiryInSeconds), $this->transport);
     }
 
     /**
      * @return PromiseInterface<bool>
      */
-    public function lockAsync(
+    private function lockRequest(
         string $storeName,
         string $resourceId,
         string $lockOwner,
@@ -57,13 +58,13 @@ class LockHandler
      */
     public function unlock(string $storeName, string $resourceId, string $lockOwner): UnlockStatus
     {
-        return $this->unlockAsync($storeName, $resourceId, $lockOwner)->wait(true);
+        return Await::on($this->unlockRequest($storeName, $resourceId, $lockOwner), $this->transport);
     }
 
     /**
      * @return PromiseInterface<UnlockStatus>
      */
-    public function unlockAsync(string $storeName, string $resourceId, string $lockOwner): PromiseInterface
+    private function unlockRequest(string $storeName, string $resourceId, string $lockOwner): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('POST', '/v1.0-alpha1/unlock/' . rawurlencode($storeName), [

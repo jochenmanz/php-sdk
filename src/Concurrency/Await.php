@@ -6,6 +6,7 @@ namespace Dapr\Concurrency;
 
 use Dapr\Client\Transport\PollableTransport;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Internal\Task;
 use Dapr\Exceptions\TaskCancelled;
 use GuzzleHttp\Promise\PromiseInterface;
 
@@ -34,6 +35,23 @@ final class Await
         if ($task === null || !$transport instanceof PollableTransport || !$transport->isPolled()) {
             return $promise->wait();
         }
+
+        return self::suspendTask($task, $promise);
+    }
+
+    /**
+     * Suspends the current task until the promise settles.
+     *
+     * @template T
+     *
+     * @param PromiseInterface<T, mixed> $promise
+     *
+     * @return T
+     *
+     * @throws TaskCancelled in a task whose group was cancelled
+     */
+    public static function suspendTask(Task $task, PromiseInterface $promise): mixed
+    {
         $task->suspendOn($promise);
         \Fiber::suspend();
 

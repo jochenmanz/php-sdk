@@ -6,6 +6,7 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Await;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
@@ -26,24 +27,24 @@ class CryptoHandler
         ?string $decryptionKeyName = null,
         ?bool $omitDecryptionKeyName = null,
     ): string {
-        // @mago-expect lint:inline-variable-return — preserves the response transform's string type across wait().
-        $encryptedData = $this->encryptAsync(
-            $storeName,
-            $keyName,
-            $data,
-            $keyWrapAlgorithm,
-            $cipher,
-            $decryptionKeyName,
-            $omitDecryptionKeyName,
-        )->wait(true);
-
-        return $encryptedData;
+        return Await::on(
+            $this->encryptRequest(
+                $storeName,
+                $keyName,
+                $data,
+                $keyWrapAlgorithm,
+                $cipher,
+                $decryptionKeyName,
+                $omitDecryptionKeyName,
+            ),
+            $this->transport,
+        );
     }
 
     /**
      * @return PromiseInterface<string>
      */
-    public function encryptAsync(
+    private function encryptRequest(
         string $storeName,
         string $keyName,
         string $data,
@@ -74,16 +75,13 @@ class CryptoHandler
 
     public function decrypt(string $storeName, string $keyName, string $data): string
     {
-        // @mago-expect lint:inline-variable-return — preserves the response transform's string type across wait().
-        $decryptedData = $this->decryptAsync($storeName, $keyName, $data)->wait(true);
-
-        return $decryptedData;
+        return Await::on($this->decryptRequest($storeName, $keyName, $data), $this->transport);
     }
 
     /**
      * @return PromiseInterface<string>
      */
-    public function decryptAsync(string $storeName, string $keyName, string $data): PromiseInterface
+    private function decryptRequest(string $storeName, string $keyName, string $data): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('PUT', '/v1.0-alpha1/crypto/' . rawurlencode($storeName) . '/decrypt', [
@@ -100,6 +98,9 @@ class CryptoHandler
     /**
      * Encrypts a stream without loading it into memory: the body is sent as it
      * is read and the ciphertext comes back as a stream to copy where it belongs.
+     *
+     * The call waits for the response to start instead of suspending the task: the caller reads the stream outside the
+     * scheduler, and a sibling task that ran meanwhile could wait for a server still busy writing this response.
      *
      *     $sealed = $client->crypto->encryptStream('vault', 'app-key', Utils::streamFor(fopen('big.bin', 'r')), 'RSA');
      *     Utils::copyToStream($sealed, Utils::streamFor(fopen('big.bin.enc', 'w')));
@@ -124,17 +125,18 @@ class CryptoHandler
             $omitDecryptionKeyName,
         );
 
-        return $this->streamed('encrypt', $storeName, $headers, $data)->wait(true);
+        return $this->streamed('encrypt', $storeName, $headers, $data)->wait();
     }
 
     /**
-     * Decrypts a stream without loading it into memory; the plaintext comes back as a stream.
+     * Decrypts a stream without loading it into memory; the plaintext comes back as a stream. Like
+     * {@see encryptStream()}, it waits for the response to start instead of suspending the task.
      *
      * @throws \Dapr\Exceptions\DaprException when the sidecar refuses
      */
     public function decryptStream(string $storeName, string $keyName, StreamInterface $data): StreamInterface
     {
-        return $this->streamed('decrypt', $storeName, ['dapr-key-name' => $keyName], $data)->wait(true);
+        return $this->streamed('decrypt', $storeName, ['dapr-key-name' => $keyName], $data)->wait();
     }
 
     /**

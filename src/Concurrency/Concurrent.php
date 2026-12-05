@@ -17,7 +17,8 @@ use Dapr\Exceptions\TaskCancelled;
  * );
  * ```
  *
- * Outside a group the same methods simply wait, so existing blocking code is unchanged.
+ * Outside a group the same methods simply wait, so existing blocking code is unchanged. A few calls always wait, which
+ * holds up the group while they run (streamed responses and PSR-7 request bodies); `docs/client.md` lists them.
  */
 final class Concurrent
 {
@@ -43,6 +44,39 @@ final class Concurrent
     public static function all(\Closure ...$tasks): array
     {
         return Scheduler::get()->all($tasks);
+    }
+
+    /**
+     * Pauses for the given time. Inside a group only the calling task pauses: the others go on, and a failure elsewhere
+     * in the group cancels the delay at once ({@see TaskCancelled} is thrown at this call). Elsewhere it just sleeps.
+     *
+     * @param float $seconds a finite duration from 0 up to the longest pause `usleep()` can express (about 292,000
+     *                       years)
+     *
+     * @throws \InvalidArgumentException for a negative, infinite or NaN duration, or one `usleep()` cannot express:
+     *                                   such a delay would keep its group alive forever, or fail only at the sleep
+     */
+    public static function delay(float $seconds): void
+    {
+        if (is_nan($seconds) || $seconds < 0 || $seconds > (PHP_INT_MAX / 1e6)) {
+            throw new \InvalidArgumentException(
+                'A delay must be between 0 and the longest sleep PHP can express, got '
+                . var_export($seconds, true)
+                . ' seconds.',
+            );
+        }
+        $scheduler = Scheduler::get();
+        $task = $scheduler->current();
+        if ($task === null) {
+            if ($seconds > 0) {
+                usleep(max(0, (int) round($seconds * 1e6)));
+            }
+
+            return;
+        }
+        if ($seconds > 0) {
+            Await::suspendTask($task, $scheduler->delay($seconds));
+        }
     }
 
     /**

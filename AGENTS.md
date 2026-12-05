@@ -20,7 +20,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 - **Errors.** Every SDK exception implements `Dapr\Exceptions\DaprThrowable`. `GuzzleTransport` turns an error response
   into `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and a request without a response
-  into `SidecarUnavailable`. Blocking calls `wait()` on their async twin, so no Guzzle exception reaches the caller.
+  into `SidecarUnavailable`. Every public method awaits its private request through `Await::on()`, so no Guzzle exception reaches the caller.
 - **Transport.** Handlers depend only on `Client\Transport\SidecarTransport::request($method, $path, $options)` with
   the SDK's own options (`body`, `query`, `headers`, `stream`); `GuzzleTransport` is the default and maps Guzzle's
   failures to `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and `SidecarUnavailable`.
@@ -28,20 +28,26 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   argument. Never use Guzzle in a handler.
 - **Configuration.** `Client\SidecarConfig::fromEnvironment()` is the only reader of `DAPR_*` variables, for HTTP
   (`DaprHttpClient`) and gRPC (`WorkflowRuntime`) alike.
-- **Typed promises.** Every `...Async` method, and every private method that builds a promise for `Await::on()`,
-  declares `@return PromiseInterface<T>`, where `T` is what the blocking method returns; `mago analyze` checks it. Do
+- **Typed promises.** Every private method that builds a promise for `Await::on()` declares `@return PromiseInterface<T>`, where `T` is what the blocking method returns; `mago analyze` checks it. Do
   not add `@var` casts or `@mago-expect` for `wait()` results. `Await::on()` is generic over the promise, so the
   blocking method needs no cast either.
 - **Concurrency.** A handler converted to the Fiber model has one public method per operation: it builds a promise in a
   private method and returns `Await::on($promise, $this->transport)`, which suspends the calling task inside
   `Concurrent::all()` when the transport is a `PollableTransport` that reports `isPolled()`, and waits (blocks)
-  otherwise. It has no `...Async` twin. `Concurrency\Scheduler` (one per process) polls every
+  otherwise. It has no `...Async` twin: every HTTP handler is converted. `Concurrency\Scheduler` (one per process) polls every
   `Concurrency\Internal\Ticker` (`DaprHttpClient` registers its cURL handle where `ext-curl` exists and marks its client
   `dapr_polled`; `GuzzleTransport::isPolled()` reads that). A caller-supplied Guzzle client is not polled, so its calls
   block. `Client\Internal\RetryingCall` owns every attempt of a retried call, so cancelling it cancels the attempt in
   flight or in backoff. `Task` and `Group` guard their own lifecycle
   (`TaskPhase`, `Cancellation`, `GroupPhase`); `TaskRunner` owns the fibers. Per-fiber state that tasks must inherit
-  implements `ContextCarrier` and registers with `ContextRegistry` (`ReentrancyTokenContext` does).
+  implements `ContextCarrier` and registers with `ContextRegistry` (`ReentrancyTokenContext` does). A wait inside a handler pauses with
+  `Concurrent::delay()`, never `usleep()`; a catch around a suspending call names `DaprException`, never `\Throwable` or
+  `DaprThrowable`, so `TaskCancelled` passes. A class that checks state, suspends on a call and then acts (the lock
+  store, the cache pool, `TransactionalState`, `ActorState`) must treat the suspension as an interleaving point. Caller
+  code (hydration into `$as`, callbacks) runs after the `Await::on()`, in the calling task, never inside a promise
+  callback; an entry point that hands a stream to or from the caller (`getStream()`, `encryptStream()`, a PSR-7 body)
+  waits blockingly instead; and a PHP property hook (`ActorState::__get()`) never suspends, because PHP keeps its
+  recursion guard while it is suspended.
 - **Public API.** Classes in an `Internal` namespace and classes marked `@internal` (such as `Dapr\Helpers`) may
   change; nothing public may take or return them. `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
   public because `ActorHandler` uses them.
@@ -86,8 +92,8 @@ The core needs no container. `DaprAppBuilder` wires the handler directly, and ac
 `DaprClient` composes one handler per building block in `src/Client/Handlers/`, each constructed with the shared
 `SidecarTransport`: `StateHandler`, `ActorHandler`, `PubSubHandler`, `BindingHandler`, `SecretsHandler`, `InvokeHandler`,
 `WorkflowHandler`, `ConfigurationHandler`, `LockHandler`, `MetadataHandler`, `SidecarHandler`, `JobsHandler`,
-`CryptoHandler`, `ConversationHandler`, `BinaryStoreHandler`, `SearchHandler` and `VectorHandler`. Each operation has a
-synchronous method and an `...Async` method that returns a promise. Request metadata becomes `metadata.<name>` query
+`CryptoHandler`, `ConversationHandler`, `BinaryStoreHandler`, `SearchHandler` and `VectorHandler`. Each operation is one
+blocking-looking method (see Concurrency above); there are no `...Async` methods on the HTTP handlers. Request metadata becomes `metadata.<name>` query
 parameters through `Helpers\MetadataQuery::from()`.
 
 Optional gRPC surfaces share `SidecarConfig` and `Client\Grpc\GrpcConnection` / `RpcInvoker`: `DaprGrpcClient`

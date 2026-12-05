@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
+use Dapr\Client\AppId;
 use Dapr\Client\DaprHttpClient;
+use Dapr\Client\Handlers\BinaryStoreHandler;
+use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Internal\HandlerStacks;
 use Dapr\Client\Transport\GuzzleTransport;
@@ -11,9 +14,13 @@ use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Exceptions\TaskCancelled;
+use Dapr\Mocks\FixtureServer;
 use GuzzleHttp\Handler\CurlMultiHandler;
+use GuzzleHttp\Psr7\Utils;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\StreamInterface;
 
 /**
  * The scheduler against a real HTTP server with a fixed latency per call (a threaded Python server) and the SDK's
@@ -21,52 +28,23 @@ use PHPUnit\Framework\TestCase;
  */
 final class RealLatencyTest extends TestCase
 {
-    /** @var resource|null */
-    private static $server = null;
+    private static ?FixtureServer $server = null;
     private static int $port = 0;
 
     #[\Override]
     public static function setUpBeforeClass(): void
     {
-        if (trim((string) shell_exec('command -v python3')) === '') {
+        self::$server = FixtureServer::start(__DIR__ . '/latency-server.py');
+        if (self::$server === null) {
             self::markTestSkipped('python3 is needed for the latency server');
         }
-        $socket = stream_socket_server('tcp://127.0.0.1:0', $errno, $error);
-        self::assertNotFalse($socket, (string) $error);
-        self::$port = (int) parse_url('tcp://' . stream_socket_get_name($socket, false), PHP_URL_PORT);
-        fclose($socket);
-
-        $command = ['python3', __DIR__ . '/latency-server.py', (string) self::$port];
-        $process = proc_open(
-            $command,
-            [
-                ['file', '/dev/null', 'r'],
-                ['file', '/dev/null', 'w'],
-                ['file', '/dev/null', 'w'],
-            ],
-            $pipes,
-        );
-        self::assertIsResource($process);
-        self::$server = $process;
-        for ($attempt = 0; $attempt < 100; ++$attempt) {
-            $probe = @stream_socket_client('tcp://127.0.0.1:' . self::$port, timeout: 0.1);
-            if ($probe !== false) {
-                fclose($probe);
-
-                return;
-            }
-            usleep(50_000);
-        }
-        self::fail('the latency server did not start');
+        self::$port = self::$server->port;
     }
 
     #[\Override]
     public static function tearDownAfterClass(): void
     {
-        if (self::$server !== null) {
-            proc_terminate(self::$server);
-            proc_close(self::$server);
-        }
+        self::$server?->stop();
     }
 
     #[\Override]
@@ -166,6 +144,93 @@ final class RealLatencyTest extends TestCase
         self::assertLessThan(0.7, $seconds);
     }
 
+    public function testStreamedCallsWorkInAGroupButTheSchedulerCannotPollThem(): void
+    {
+        $client = DaprHttpClient::sidecar(self::$port, timeout: 5.0);
+        $store = new BinaryStoreHandler(new GuzzleTransport($client));
+
+        $started = hrtime(true);
+        $contents = Concurrent::all(
+            static fn(): string => $store->getStream('s', 'd300')->getContents(),
+            static fn(): string => $store->getStream('s', 'd300')->getContents(),
+        );
+        $seconds = (hrtime(true) - $started) / 1e9;
+        $this->report('2 streamed calls of 0.30 s in one group', sprintf(
+            '%.3f s (serial: Guzzle streams block)',
+            $seconds,
+        ));
+
+        self::assertSame(['{"key":"d300"}', '{"key":"d300"}'], $contents);
+        // Guzzle's stream handler runs the whole request inside the call, outside the cURL handle the scheduler polls
+        self::assertGreaterThan(0.55, $seconds);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(InvokeHandler, StreamInterface): string}>
+     */
+    public static function invokeCallsWithAStream(): iterable
+    {
+        yield 'invokeMethod' => [
+            static fn(InvokeHandler $invoke, StreamInterface $body): string => $invoke
+                ->invokeMethod('POST', new AppId('app'), 'upload', $body, contentType: 'application/octet-stream')
+                ->getBody()
+                ->getContents(),
+        ];
+        yield 'invoke' => [
+            static fn(InvokeHandler $invoke, StreamInterface $body): string => json_encode($invoke->invoke(
+                'app',
+                'upload',
+                $body,
+                headers: ['Content-Type' => 'application/octet-stream'],
+            )),
+        ];
+    }
+
+    /**
+     * A caller's PSR-7 body is read by cURL while the scheduler polls, outside the task that owns it. Two tasks that
+     * send the one stream must therefore be sent one after another: interleaved reads corrupt both bodies.
+     *
+     * @param Closure(InvokeHandler, StreamInterface): string $call
+     */
+    #[DataProvider('invokeCallsWithAStream')]
+    public function testAStreamBodyIsSentWhileTheCallBlocks(Closure $call): void
+    {
+        $this->requireCurl();
+        $invoke = new InvokeHandler(new GuzzleTransport(DaprHttpClient::sidecar(self::$port, timeout: 5.0)));
+        $bytes = random_bytes(2_000_000);
+        $body = Utils::streamFor($bytes);
+        $expected = ['length' => strlen($bytes), 'sha1' => sha1($bytes)];
+
+        $received = Concurrent::all(
+            static fn(): string => $call($invoke, $body),
+            static fn(): string => $call($invoke, $body),
+        );
+
+        self::assertSame(
+            [$expected, $expected],
+            array_map(static fn(string $json): mixed => json_decode($json, true), $received),
+        );
+    }
+
+    public function testABinaryStoreUploadOfAStreamIsSentWhileTheCallBlocks(): void
+    {
+        $this->requireCurl();
+        $store = new BinaryStoreHandler(new GuzzleTransport(DaprHttpClient::sidecar(self::$port, timeout: 5.0)));
+        $body = Utils::streamFor(random_bytes(2_000_000));
+
+        $sent = Concurrent::all(static function () use ($store, $body): bool {
+            $store->set('s', 'file', $body, overwrite: true);
+
+            return true;
+        }, static function () use ($store, $body): bool {
+            $store->set('s', 'file', $body, overwrite: true);
+
+            return true;
+        });
+
+        self::assertSame([true, true], $sent, 'one stream sent twice in a group: the sends do not interleave');
+    }
+
     #[Group('probe')]
     public function testFiveThousandTasksKeepMemoryBoundedAndLeakNoHandles(): void
     {
@@ -225,6 +290,9 @@ final class RealLatencyTest extends TestCase
         $open = 0;
         $tickers = new ReflectionProperty(Scheduler::class, 'tickers')->getValue(Scheduler::get());
         foreach ($tickers as $ticker => $_) {
+            if (!$ticker instanceof \Dapr\Client\Internal\CurlTicker) {
+                continue;
+            }
             $multi = new ReflectionProperty($ticker, 'multi')->getValue($ticker);
             self::assertInstanceOf(CurlMultiHandler::class, $multi);
             $open += count(new ReflectionProperty(CurlMultiHandler::class, 'handles')->getValue($multi));

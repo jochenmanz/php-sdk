@@ -74,13 +74,13 @@ class ConversationHandler
     private function converseRequest(
         string $componentName,
         array $inputs,
-        ?string $contextId = null,
-        ?float $temperature = null,
-        bool $scrubPii = false,
-        array $parameters = [],
-        array $metadata = [],
-        ?array $tools = null,
-        ?string $toolChoice = null,
+        ?string $contextId,
+        ?float $temperature,
+        bool $scrubPii,
+        array $parameters,
+        array $metadata,
+        ?array $tools,
+        ?string $toolChoice,
     ): PromiseInterface {
         $messages = array_values(array_filter(
             $inputs,

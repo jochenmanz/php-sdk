@@ -31,12 +31,7 @@ class JsonHelper
             return $value->format('Y-m-d\TH:i:s.uP');
         }
         if ($value instanceof \DateInterval) {
-            $duration = $value->format('P%yY%mM%dDT%hH%iM%sS');
-            $fraction = rtrim(rtrim(sprintf('%.6F', $value->f), '0'), '.');
-            if ($fraction !== '' && $fraction !== '0') {
-                $duration = substr($duration, 0, -1) . substr($fraction, 1) . 'S';
-            }
-            return ($value->invert === 1 ? '-' : '') . $duration;
+            return self::formatInterval($value);
         }
         if (is_array($value)) {
             $result = [];
@@ -50,20 +45,35 @@ class JsonHelper
             return $value;
         }
         if (is_object($value)) {
-            if ($ancestors->offsetExists($value)) {
-                throw new \JsonException('Recursion detected', JSON_ERROR_RECURSION);
-            }
-            $ancestors[$value] = true;
-            try {
-                if ($value instanceof \JsonSerializable) {
-                    return self::normalize($value->jsonSerialize(), $ancestors, $depth + 1);
-                }
-                return (object) self::normalize(get_object_vars($value), $ancestors, $depth + 1);
-            } finally {
-                unset($ancestors[$value]);
-            }
+            return self::normalizeObject($value, $ancestors, $depth);
         }
 
         return $value;
+    }
+
+    private static function formatInterval(\DateInterval $value): string
+    {
+        $duration = $value->format('P%yY%mM%dDT%hH%iM%sS');
+        $fraction = rtrim(rtrim(sprintf('%.6F', $value->f), '0'), '.');
+        if ($fraction !== '' && $fraction !== '0') {
+            $duration = substr($duration, 0, -1) . substr($fraction, 1) . 'S';
+        }
+        return ($value->invert === 1 ? '-' : '') . $duration;
+    }
+
+    private static function normalizeObject(object $value, \SplObjectStorage $ancestors, int $depth): mixed
+    {
+        if ($ancestors->offsetExists($value)) {
+            throw new \JsonException('Recursion detected', JSON_ERROR_RECURSION);
+        }
+        $ancestors[$value] = true;
+        try {
+            if ($value instanceof \JsonSerializable) {
+                return self::normalize($value->jsonSerialize(), $ancestors, $depth + 1);
+            }
+            return (object) self::normalize(get_object_vars($value), $ancestors, $depth + 1);
+        } finally {
+            unset($ancestors[$value]);
+        }
     }
 }

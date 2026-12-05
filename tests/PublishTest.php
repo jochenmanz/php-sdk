@@ -282,7 +282,16 @@ class PublishTest extends DaprTests
 
     public function testMalformedFailureReportsThrowTheFailure(): void
     {
-        foreach (['{"failedEntries":"x"}', '{"failedEntries":["x"]}', '{"failedEntries":[{"entryId":[]}]}'] as $body) {
+        $malformed = [
+            '{"failedEntries":"x"}',
+            '{"failedEntries":["x"]}',
+            '{"failedEntries":[{"entryId":[]}]}',
+            '{"failedEntries":[]}',
+            '{"failedEntries":[{"error":"boom"}]}',
+            '{"failedEntries":[{"entryId":"","error":"boom"}]}',
+            '{"failedEntries":[{"entryId":"msg-1","error":"boom"},{"error":"no id"}]}',
+        ];
+        foreach ($malformed as $body) {
             $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(503, body: $body)]);
 
             try {

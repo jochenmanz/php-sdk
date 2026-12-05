@@ -20,7 +20,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 - **Errors.** Every SDK exception implements `Dapr\Exceptions\DaprThrowable`. `GuzzleTransport` turns an error response
   into `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and a request without a response
-  into `SidecarUnavailable`. Blocking calls `wait()` on their async twin, so no Guzzle exception reaches the caller.
+  into `SidecarUnavailable`. Every public method awaits its private request through `Await::on()`, so no Guzzle exception reaches the caller.
 - **Transport.** Handlers depend only on `Client\Transport\SidecarTransport::request($method, $path, $options)` with
   the SDK's own options (`body`, `query`, `headers`, `stream`); `GuzzleTransport` is the default and maps Guzzle's
   failures to `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and `SidecarUnavailable`.

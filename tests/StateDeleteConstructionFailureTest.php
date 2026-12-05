@@ -38,7 +38,7 @@ final class StateDeleteConstructionFailureTest extends TestCase
         };
 
         try {
-            new StateHandler($transport)->deleteAsync('s', 'a', 'b');
+            new StateHandler($transport)->delete('s', 'a', 'b');
             self::fail('the construction failure must surface');
         } catch (\RuntimeException) {
         }

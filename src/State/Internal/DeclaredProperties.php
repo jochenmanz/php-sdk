@@ -55,31 +55,6 @@ final class DeclaredProperties
     }
 
     /**
-     * Puts every initialized declared property back to its declared default, or leaves it uninitialized when it has
-     * none: the state an object that was never written is in. A load that failed halfway has assigned some properties.
-     *
-     * @param ReflectionClass $reflection
-     */
-    public static function restoreDefaults(object $state, ReflectionClass $reflection): void
-    {
-        foreach (self::of($reflection) as $property) {
-            if (!$property->isInitialized($state)) {
-                continue;
-            }
-
-            if ($property->hasDefaultValue()) {
-                $property->setValue($state, $property->getDefaultValue());
-
-                continue;
-            }
-
-            // @mago-expect analysis:string-member-selector — unset the reflected public property to leave it uninitialized
-            // @mago-expect analysis:ambiguous-object-property-access — the state class is only known at runtime
-            unset($state->{$property->getName()});
-        }
-    }
-
-    /**
      * The declared default of every property that has one, by property name.
      *
      * @param ReflectionClass $reflection

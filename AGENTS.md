@@ -28,8 +28,20 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   argument. Never use Guzzle in a handler.
 - **Configuration.** `Client\SidecarConfig::fromEnvironment()` is the only reader of `DAPR_*` variables, for HTTP
   (`DaprHttpClient`) and gRPC (`WorkflowRuntime`) alike.
-- **Typed promises.** Every `...Async` method declares `@return PromiseInterface<T>`, where `T` is what its blocking
-  twin returns; `mago analyze` checks it. Do not add `@var` casts or `@mago-expect` for `wait()` results.
+- **Typed promises.** Every `...Async` method, and every private method that builds a promise for `Await::on()`,
+  declares `@return PromiseInterface<T>`, where `T` is what the blocking method returns; `mago analyze` checks it. Do
+  not add `@var` casts or `@mago-expect` for `wait()` results. `Await::on()` is generic over the promise, so the
+  blocking method needs no cast either.
+- **Concurrency.** A handler converted to the Fiber model has one public method per operation: it builds a promise in a
+  private method and returns `Await::on($promise, $this->transport)`, which suspends the calling task inside
+  `Concurrent::all()` when the transport is a `PollableTransport` that reports `isPolled()`, and waits (blocks)
+  otherwise. It has no `...Async` twin. `Concurrency\Scheduler` (one per process) polls every
+  `Concurrency\Internal\Ticker` (`DaprHttpClient` registers its cURL handle where `ext-curl` exists and marks its client
+  `dapr_polled`; `GuzzleTransport::isPolled()` reads that). A caller-supplied Guzzle client is not polled, so its calls
+  block. `Client\Internal\RetryingCall` owns every attempt of a retried call, so cancelling it cancels the attempt in
+  flight or in backoff. `Task` and `Group` guard their own lifecycle
+  (`TaskPhase`, `Cancellation`, `GroupPhase`); `TaskRunner` owns the fibers. Per-fiber state that tasks must inherit
+  implements `ContextCarrier` and registers with `ContextRegistry` (`ReentrancyTokenContext` does).
 - **Public API.** Classes in an `Internal` namespace and classes marked `@internal` (such as `Dapr\Helpers`) may
   change; nothing public may take or return them. `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
   public because `ActorHandler` uses them.

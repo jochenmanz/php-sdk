@@ -4,12 +4,18 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
+use Dapr\Concurrency\Internal\ContextCarrier;
+use Dapr\Concurrency\Internal\ContextRegistry;
+
 /**
  * Request-scoped context for actor reentrancy tokens.
  *
- * Replaces the static mutable state in ActorToken with a container-managed service.
+ * Replaces the static mutable state in ActorToken with a container-managed service. The token is kept per Fiber, and
+ * the tasks of `Concurrent::all()` inherit their creator's token.
+ *
+ * @implements ContextCarrier<array<string>>
  */
-class ReentrancyTokenContext
+class ReentrancyTokenContext implements ContextCarrier
 {
     /** @var \WeakMap<\Fiber, array<string>> */
     private \WeakMap $fiberTokens;
@@ -19,6 +25,29 @@ class ReentrancyTokenContext
     public function __construct()
     {
         $this->fiberTokens = new \WeakMap();
+        ContextRegistry::register($this);
+    }
+
+    /**
+     * @internal part of the scheduler's context propagation
+     *
+     * @return array<string>
+     */
+    #[\Override]
+    public function snapshot(): array
+    {
+        return $this->getToken();
+    }
+
+    /**
+     * @internal part of the scheduler's context propagation
+     *
+     * @param array<string> $snapshot
+     */
+    #[\Override]
+    public function restore(mixed $snapshot): void
+    {
+        $snapshot === [] ? $this->clearToken() : $this->setToken($snapshot);
     }
 
     /**

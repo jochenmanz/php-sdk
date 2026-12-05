@@ -31,7 +31,7 @@ final class AppCallbacks
     private array $invocations = [];
 
     /**
-     * Registers a method other apps call through service invocation, like the JS SDK's `server.invoker.listen()`.
+     * Registers a method other apps call through service invocation.
      *
      * The handler is an {@see InvocationHandler}, a closure with the same shape (`fn(InvocationEvent): mixed`), or an
      * identifier for the {@see HandlerResolver}. The sidecar forwards the call to `/{$method}`; `$method` may contain

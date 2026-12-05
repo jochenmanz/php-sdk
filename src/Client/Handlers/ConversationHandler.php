@@ -20,7 +20,7 @@ class ConversationHandler
     ) {}
 
     /**
-     * Sends messages to a conversation (LLM) component, like the JS SDK's `conversation.converse()`:
+     * Sends messages to a conversation (LLM) component:
      *
      *     $reply = $client->conversation->converse('openai', [
      *         ConversationMessage::system('Answer in one sentence.'),

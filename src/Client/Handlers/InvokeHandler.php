@@ -22,8 +22,7 @@ class InvokeHandler
     ) {}
 
     /**
-     * Calls a method on another Dapr app and returns its decoded response body, the way the JS SDK's
-     * `invoker.invoke()` does. Use {@see invokeMethod()} for the status and headers.
+     * Calls a method on another Dapr app and returns its decoded response body. Use {@see invokeMethod()} for the status and headers.
      *
      * @param AppId|string $appId the target app ID, or an {@see AppId} with a namespace
      * @param string $as the type to hydrate the JSON response into; `mixed` keeps decoded JSON, and an empty or

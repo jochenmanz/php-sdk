@@ -137,7 +137,7 @@ class WorkflowContext
     }
 
     /**
-     * Create a timer, like the JS SDK's `createTimer(fireAt | seconds)`. Yield it to wait.
+     * Create a timer. Yield it to wait.
      *
      * @param int|float|\DateInterval|\DateTimeInterface $delay seconds (fractions allowed) or an interval, both counted
      *                                                       from {@see getCurrentDateTime()}, or the time to fire at.

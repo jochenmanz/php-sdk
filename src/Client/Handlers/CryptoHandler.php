@@ -98,7 +98,7 @@ class CryptoHandler
     }
 
     /**
-     * Encrypts a stream without loading it into memory, like the JS SDK's streaming `encrypt()`: the body is sent as it
+     * Encrypts a stream without loading it into memory: the body is sent as it
      * is read and the ciphertext comes back as a stream to copy where it belongs.
      *
      *     $sealed = $client->crypto->encryptStream('vault', 'app-key', Utils::streamFor(fopen('big.bin', 'r')), 'RSA');

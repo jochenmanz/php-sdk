@@ -32,7 +32,7 @@ class HandlerResponseTypeTest extends DaprTests
         $actor = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('id', 'Actor');
         $results = [
-            (new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client)))->get('store', 'key', \DateTimeImmutable::class),
+            (new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client)))->get('store', 'key', \DateTimeImmutable::class)->value,
             $actor->invokeActorMethod('POST', $reference, 'method', as: \DateTimeImmutable::class),
             $actor->getActorState($reference, 'key', \DateTimeImmutable::class),
             (new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client)))
@@ -64,7 +64,7 @@ class HandlerResponseTypeTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, ['Etag' => 'version'], '{"name":"typed"}')]);
         $handler = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
 
-        $result = $handler->getWithEtagAsync('store', 'key', HandlerResponseDto::class)->wait();
+        $result = $handler->getAsync('store', 'key', HandlerResponseDto::class)->wait();
 
         self::assertInstanceOf(HandlerResponseDto::class, $result->value);
         self::assertSame('typed', $result->value->name);

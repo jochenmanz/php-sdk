@@ -1,0 +1,40 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Concurrency;
+
+use Dapr\Exceptions\TaskCancelled;
+use GuzzleHttp\Promise\PromiseInterface;
+
+/**
+ * How a blocking client method waits for the promise it built: a task of {@see Concurrent::all()} suspends, anything
+ * else waits.
+ *
+ * @internal used by the client handlers
+ */
+final class Await
+{
+    private function __construct() {}
+
+    /**
+     * @template T
+     *
+     * @param PromiseInterface<T, mixed> $promise
+     *
+     * @return T the fulfilled value; a rejection is thrown
+     *
+     * @throws TaskCancelled in a task whose group was cancelled
+     */
+    public static function on(PromiseInterface $promise): mixed
+    {
+        $task = Scheduler::get()->current();
+        if ($task === null) {
+            return $promise->wait();
+        }
+        $task->suspendOn($promise);
+        \Fiber::suspend();
+
+        return $promise->wait();
+    }
+}

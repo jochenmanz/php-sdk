@@ -12,6 +12,7 @@ use Dapr\Client\StateQueryResponse;
 use Dapr\Client\StateQueryResult;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Client\UpsertTransactionRequest;
+use Dapr\Concurrency\Await;
 use Dapr\Consistency\Consistency;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\EtagConflict;
@@ -45,7 +46,7 @@ class StateHandler
         ?Consistency $consistency = null,
         array $metadata = [],
     ): StateItem {
-        return $this->getAsync($storeName, $key, $as, $consistency, $metadata)->wait();
+        return Await::on($this->getRequest($storeName, $key, $as, $consistency, $metadata));
     }
 
     /**
@@ -53,7 +54,7 @@ class StateHandler
      *
      * @return PromiseInterface<StateItem>
      */
-    public function getAsync(
+    private function getRequest(
         string $storeName,
         string $key,
         string $as = 'array',
@@ -88,7 +89,7 @@ class StateHandler
      */
     public function getBulk(string $storeName, array $keys, int $parallelism = 10, array $metadata = []): array
     {
-        return $this->getBulkAsync($storeName, $keys, $parallelism, $metadata)->wait();
+        return Await::on($this->getBulkRequest($storeName, $keys, $parallelism, $metadata));
     }
 
     /**
@@ -97,7 +98,7 @@ class StateHandler
      *
      * @return PromiseInterface<array<string, BulkStateItem>>
      */
-    public function getBulkAsync(
+    private function getBulkRequest(
         string $storeName,
         array $keys,
         int $parallelism = 10,
@@ -128,13 +129,13 @@ class StateHandler
      */
     public function save(string $storeName, StateItem ...$items): void
     {
-        $this->saveAsync($storeName, ...$items)->wait();
+        Await::on($this->saveRequest($storeName, ...$items));
     }
 
     /**
      * @return PromiseInterface<null>
      */
-    public function saveAsync(string $storeName, StateItem ...$items): PromiseInterface
+    private function saveRequest(string $storeName, StateItem ...$items): PromiseInterface
     {
         return $this->writeRequest('POST', self::storePath($storeName), [
             'body' => JsonHelper::encode($items),
@@ -151,13 +152,13 @@ class StateHandler
      */
     public function delete(string $storeName, DeleteTransactionRequest|string ...$keys): void
     {
-        $this->deleteAsync($storeName, ...$keys)->wait();
+        Await::on($this->deleteRequests($storeName, ...$keys));
     }
 
     /**
      * @return PromiseInterface<null>
      */
-    public function deleteAsync(string $storeName, DeleteTransactionRequest|string ...$keys): PromiseInterface
+    private function deleteRequests(string $storeName, DeleteTransactionRequest|string ...$keys): PromiseInterface
     {
         $deletes = [];
         foreach ($keys as $key) {
@@ -173,7 +174,7 @@ class StateHandler
      */
     public function transaction(string $storeName, array $operations, array $metadata = []): void
     {
-        $this->transactionAsync($storeName, $operations, $metadata)->wait();
+        Await::on($this->transactionRequest($storeName, $operations, $metadata));
     }
 
     /**
@@ -182,7 +183,7 @@ class StateHandler
      *
      * @return PromiseInterface<null>
      */
-    public function transactionAsync(string $storeName, array $operations, array $metadata = []): PromiseInterface
+    private function transactionRequest(string $storeName, array $operations, array $metadata = []): PromiseInterface
     {
         $body = [
             'operations' => array_map(
@@ -207,7 +208,7 @@ class StateHandler
      */
     public function query(string $storeName, array|StateQuery $query, array $metadata = []): StateQueryResponse
     {
-        return $this->queryAsync($storeName, $query, $metadata)->wait(true);
+        return Await::on($this->queryRequest($storeName, $query, $metadata));
     }
 
     /**
@@ -216,7 +217,7 @@ class StateHandler
      *
      * @return PromiseInterface<StateQueryResponse>
      */
-    public function queryAsync(string $storeName, array|StateQuery $query, array $metadata = []): PromiseInterface
+    private function queryRequest(string $storeName, array|StateQuery $query, array $metadata = []): PromiseInterface
     {
         $storeName = rawurlencode($storeName);
         return PromiseHandler::handle(

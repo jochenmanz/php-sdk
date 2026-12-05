@@ -1,0 +1,63 @@
+<?php
+
+declare(strict_types=1);
+
+use Dapr\Client\DaprHttpClient;
+use Dapr\Client\Internal\HandlerStacks;
+use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Concurrency\Scheduler;
+use GuzzleHttp\Client;
+use GuzzleHttp\HandlerStack;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
+
+/**
+ * The HTTP client polls an SDK-owned cURL handle only where ext-curl exists (it is a `suggest`, not a requirement);
+ * without it Guzzle picks its own handler and the retry and logging middleware stay.
+ */
+final class HandlerStacksTest extends TestCase
+{
+    public function testWithoutCurlGuzzlePicksItsHandlerAndNothingIsPolled(): void
+    {
+        $before = $this->tickers();
+
+        $stack = HandlerStacks::unpolled(logger: new NullLogger(), retries: 2);
+
+        self::assertSame($before, $this->tickers(), 'no cURL handle was attached to the scheduler');
+        self::assertTrue($this->hasMiddleware($stack, 'dapr_log'));
+        self::assertTrue($this->hasMiddleware($stack, 'dapr_retry'));
+    }
+
+    public function testWithCurlTheSchedulerPollsTheHandleAndTheMiddlewareStays(): void
+    {
+        $before = $this->tickers();
+
+        $stack = HandlerStacks::polled(logger: new NullLogger(), retries: 2, selectTimeout: 0.02);
+
+        self::assertSame($before + 1, $this->tickers());
+        self::assertTrue($this->hasMiddleware($stack, 'dapr_log'));
+        self::assertTrue($this->hasMiddleware($stack, 'dapr_retry'));
+    }
+
+    public function testOnlyTheSdksOwnClientsAreReportedAsPolled(): void
+    {
+        self::assertTrue(new GuzzleTransport(DaprHttpClient::sidecar(3500))->isPolled());
+        self::assertFalse(new GuzzleTransport(new Client())->isPolled(), 'a client you built yourself is not polled');
+    }
+
+    private function hasMiddleware(HandlerStack $stack, string $name): bool
+    {
+        try {
+            $stack->before($name, static fn(callable $next): callable => $next); // throws for an unknown name
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private function tickers(): int
+    {
+        return count(new ReflectionProperty(Scheduler::class, 'tickers')->getValue(Scheduler::get()));
+    }
+}

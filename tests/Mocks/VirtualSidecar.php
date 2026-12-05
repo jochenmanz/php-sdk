@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Mocks;
 
-use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Client\Transport\PollableTransport;
 use Dapr\Concurrency\Internal\Ticker;
 use Dapr\Exceptions\DaprException;
 use GuzzleHttp\Promise\Promise;
@@ -16,7 +16,7 @@ use GuzzleHttp\Psr7\Response;
  * after `latency[k]` ticks (default 1). Keys listed in `failing` answer with a 500. It is both the transport and the
  * scheduler's ticker, so a test controls completion order without sleeping.
  */
-final class VirtualSidecar implements SidecarTransport, Ticker
+final class VirtualSidecar implements PollableTransport, Ticker
 {
     public int $now = 0;
     public int $cancelled = 0;
@@ -29,11 +29,20 @@ final class VirtualSidecar implements SidecarTransport, Ticker
     /**
      * @param array<string, int> $latency ticks until the answer, by state key
      * @param list<string> $failing keys the sidecar rejects
+     * @param bool $polled false for a transport the scheduler does not poll, like a caller-supplied Guzzle client: its
+     *                     promises settle only when waited on
      */
     public function __construct(
         private readonly array $latency = [],
         private readonly array $failing = [],
+        private readonly bool $polled = true,
     ) {}
+
+    #[\Override]
+    public function isPolled(): bool
+    {
+        return $this->polled;
+    }
 
     #[\Override]
     public function request(string $method, string $path, array $options = []): PromiseInterface

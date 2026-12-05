@@ -4,15 +4,11 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-use Dapr\Client\Internal\CurlTicker;
-use Dapr\Client\Internal\IdempotentRetry;
+use Dapr\Client\Internal\HandlerStacks;
 use Dapr\Client\Internal\TokenRequestOptions;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Client\Transport\GuzzleTransport;
 use GuzzleHttp\Client;
 use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Promise\PromiseInterface;
-use Psr\Http\Message\RequestInterface;
-use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -48,11 +44,16 @@ class DaprHttpClient
         int $retries = 0,
         float $selectTimeout = self::DEFAULT_SELECT_TIMEOUT,
     ): Client {
+        $curl = HandlerStacks::curlUsable();
+
         return self::client(
             SidecarConfig::forHttp()->httpEndpoint,
             $timeout,
             $connectTimeout,
-            self::stack($logger, $retries, $selectTimeout),
+            $curl
+                ? HandlerStacks::polled($logger, $retries, $selectTimeout)
+                : HandlerStacks::unpolled($logger, $retries),
+            $curl,
         );
     }
 
@@ -74,34 +75,26 @@ class DaprHttpClient
     ): Client {
         $port = $httpPort === null || $httpPort === '' ? '3500' : (string) $httpPort;
 
+        $curl = HandlerStacks::curlUsable();
+
         return self::client(
             'http://localhost:' . $port,
             $timeout,
             $connectTimeout,
-            self::stack($logger, $retries, self::DEFAULT_SELECT_TIMEOUT),
+            $curl
+                ? HandlerStacks::polled($logger, $retries, self::DEFAULT_SELECT_TIMEOUT)
+                : HandlerStacks::unpolled($logger, $retries),
+            $curl,
         );
     }
 
-    /**
-     * The handler stack over a cURL handle the SDK owns, so that the scheduler can poll it while tasks wait.
-     */
-    private static function stack(?LoggerInterface $logger, int $retries, float $selectTimeout): HandlerStack
-    {
-        $ticker = new CurlTicker($selectTimeout);
-        Scheduler::get()->attach($ticker);
-        $stack = HandlerStack::create($ticker->handler());
-        if ($logger !== null) {
-            $stack->push(self::logging($logger), 'dapr_log');
-        }
-        if ($retries > 0) {
-            $stack->push(IdempotentRetry::middleware($retries), 'dapr_retry');
-        }
-
-        return $stack;
-    }
-
-    private static function client(string $baseUri, ?float $timeout, float $connectTimeout, HandlerStack $stack): Client
-    {
+    private static function client(
+        string $baseUri,
+        ?float $timeout,
+        float $connectTimeout,
+        HandlerStack $stack,
+        bool $polled,
+    ): Client {
         $config = [
             'base_uri' => $baseUri,
             'allow_redirects' => false,
@@ -116,50 +109,9 @@ class DaprHttpClient
             $config['timeout'] = $timeout;
         }
         $config['handler'] = $stack;
+        $config[GuzzleTransport::POLLED_OPTION] = $polled;
 
         return self::create($config);
-    }
-
-    /**
-     * @return callable(callable): callable
-     */
-    private static function logging(LoggerInterface $logger): callable
-    {
-        return static fn(callable $next): callable => static function (RequestInterface $request, array $options) use (
-            $next,
-            $logger,
-        ): PromiseInterface {
-            $started = hrtime(true);
-            $context = static fn(?int $status): array => [
-                'method' => $request->getMethod(),
-                // The path only: query values (state metadata, configuration keys) stay out of the logs
-                'uri' => $request->getUri()->getPath(),
-                'status' => $status,
-                'ms' => round((hrtime(true) - $started) / 1e6, 1),
-            ];
-
-            /** @var PromiseInterface $promise */
-            $promise = $next($request, $options);
-
-            return $promise->then(static function (ResponseInterface $response) use (
-                $logger,
-                $context,
-            ): ResponseInterface {
-                $logger->debug(
-                    'Dapr {method} {uri} answered {status} in {ms} ms',
-                    $context($response->getStatusCode()),
-                );
-
-                return $response;
-            }, static function (\Throwable $reason) use ($logger, $context): never {
-                $logger->debug('Dapr {method} {uri} failed after {ms} ms: {error}', [
-                    ...$context(null),
-                    'error' => $reason::class,
-                ]);
-
-                throw $reason;
-            });
-        };
     }
 
     public static function create(#[\SensitiveParameter] array $config): Client

@@ -84,7 +84,7 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
 - Hydration parameter renamed to `as` everywhere (replacing `asType`); values are JSON-encoded and hydrated from
   declared types (`JsonSerializable` / `fromArray()`).
 - Consistency is now the `Dapr\Consistency\Consistency` enum.
-- No client call silently hides failures: a write the store refuses because an ETag no longer matches throws
+- No client call silently hides failures: a write the sidecar rejects with `409 Conflict` because an ETag no longer matches throws
   `EtagConflict`, any other failure throws `DaprException`; `state->save()` takes `StateItem`s, `state->get()` returns
   one, and `metadata->set()` returns `void` and throws; `metadata->get()` never returns `null`; `invoke->invoke()` decodes JSON responses and throws `JsonException` on
   malformed JSON; unserved 3xx sidecar responses throw `DaprException` (`invokeMethod()` still returns the called app's

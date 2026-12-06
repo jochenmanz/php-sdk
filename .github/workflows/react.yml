@@ -11,6 +11,7 @@ on:
       - 'composer.lock'
       - 'examples/concurrency/**'
       - 'examples/react/**'
+      - 'src/Bridge/React/**'
       - 'src/Client/**'
       - 'src/Concurrency/**'
       - '.github/workflows/react.yml'
@@ -20,6 +21,7 @@ on:
       - 'composer.lock'
       - 'examples/concurrency/**'
       - 'examples/react/**'
+      - 'src/Bridge/React/**'
       - 'src/Client/**'
       - 'src/Concurrency/**'
       - '.github/workflows/react.yml'
@@ -43,8 +45,6 @@ jobs:
       - name: Install dependencies
         run: |
           composer install --prefer-dist --no-progress
-          composer install --prefer-dist --no-progress --working-dir=examples/react
-          composer show --working-dir=examples/react
 
       - name: Run the ReactPHP cases
         run: |

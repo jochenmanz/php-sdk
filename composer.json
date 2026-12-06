@@ -46,8 +46,10 @@
     "dapr/php-sdk": "*"
   },
   "suggest": {
+    "amphp/amp": "Drives the scheduler from an Amp v3 (Revolt) host loop: Dapr\\Bridge\\Amp",
     "ext-curl": "Lets Guzzle use its cURL handler instead of the slower stream wrapper",
     "ext-grpc": "Required for DaprGrpcClient, WorkflowClient and the workflow runtime",
+    "ext-swoole": "Drives the scheduler from a Swoole timer: Dapr\\Bridge\\Swoole",
     "grpc/grpc": "Required for DaprGrpcClient, WorkflowClient and the workflow runtime",
     "google/protobuf": "Required for DaprGrpcClient, WorkflowClient and the workflow runtime",
     "php-di/php-di": "Required for Dapr\\Bridge\\PhpDi",
@@ -57,6 +59,8 @@
     "illuminate/http": "Required to host the app callbacks in Laravel (Dapr\\Bridge\\Laravel\\Controller)",
     "illuminate/routing": "Required to register the Dapr routes in a Laravel app (Dapr\\Bridge\\Laravel)",
     "psr/cache": "Required for the Symfony cache pool (Dapr\\Bridge\\Symfony\\Cache)",
+    "react/async": "Required for Dapr\\Bridge\\React, with react/event-loop",
+    "react/event-loop": "Required for Dapr\\Bridge\\React, with react/async",
     "symfony/config": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
     "symfony/dependency-injection": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
     "symfony/framework-bundle": "Loads the Dapr route loader and controller in a Symfony app (Dapr\\Bridge\\Symfony\\Routing)",
@@ -67,6 +71,7 @@
     "symfony/routing": "Required to import the Dapr routes into a Symfony app (Dapr\\Bridge\\Symfony\\Routing)"
   },
   "require-dev": {
+    "amphp/amp": "^3.1",
     "carthage-software/mago": "^1.44",
     "google/protobuf": "^5.35",
     "grpc/grpc": "^1.84.1",
@@ -78,6 +83,8 @@
     "phpunit/phpunit": "^12.2.7",
     "psr/cache": "^3.0",
     "psr/container": "^1.1|^2.0",
+    "react/async": "^4.3",
+    "react/event-loop": "^1.6",
     "symfony/config": "^8.1",
     "symfony/dependency-injection": "^8.1",
     "symfony/framework-bundle": "^8.1",

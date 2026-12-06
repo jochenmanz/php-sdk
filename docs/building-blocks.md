@@ -2,9 +2,9 @@
 
 Every operation below is available on `DaprClient` (see [Creating a Dapr Client](client.md#creating-a-dapr-client))
 and is one blocking-looking method with no `...Async` twin: run several calls at
-the same time with [`Concurrent::all()`](client.md#concurrency). The calls that hand a stream to or from you
+the same time with [`Concurrent::all()`](concurrency.md). The calls that hand a stream to or from you
 (`binaryStore->getStream()`, `crypto->encryptStream()` and `decryptStream()`, a stream body of `binaryStore->set()` or
-`invoke`) block the whole group while they run; see [Concurrency](client.md#concurrency).
+`invoke`) block the whole group while they run; see [Concurrency](concurrency.md#what-still-blocks).
 
 ## Service invocation
 
@@ -283,7 +283,7 @@ materializes the response as a string; use `getStream()` for large objects and c
 (including slashes) are encoded as a single path segment. Streamed responses keep the client's finite timeout.
 
 `getStream()` and a stream passed to `set()` block every task of a `Concurrent::all()` group until the response has
-started or the stream has been sent (see [Concurrency](client.md#concurrency)): drain and close the stream before you
+started or the stream has been sent (see [Concurrency](concurrency.md#what-still-blocks)): drain and close the stream before you
 start further work in the same group.
 
 ### Search

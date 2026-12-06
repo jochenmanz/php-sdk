@@ -6,7 +6,7 @@ declare(strict_types=1);
  * One case per process: `php cases.php <case> <fixture base uri>`. Prints a single `RESULT {json}` line.
  * run.php starts the shared fixture and runs every case; `cases.php --list` names them.
  *
- * The only host-specific code is `SwooleHost`, which suspends a top-level `Concurrent::all()` on a
+ * The host loop comes from `Dapr\Bridge\Swoole\HostLoop`: it suspends a top-level `Concurrent::all()` on a
  * `Swoole\Coroutine\Channel` and drives `Scheduler::get()->pump()` from a 5 ms `Swoole\Timer::tick()`.
  * Both Swoole curl hook bits (`SWOOLE_HOOK_CURL | SWOOLE_HOOK_NATIVE_CURL`) must stay off because hooked curl
  * breaks Guzzle 8.
@@ -14,12 +14,12 @@ declare(strict_types=1);
 
 namespace Dapr\Examples\Swoole\Cases;
 
+use Dapr\Bridge\Swoole\HostLoop;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Scheduler;
 use GuzzleHttp\Exception\InvalidArgumentException as GuzzleInvalidArgumentException;
 use Swoole\Coroutine;
-use Swoole\Coroutine\Channel;
 use Swoole\Coroutine\WaitGroup;
 use Swoole\Runtime;
 use Swoole\Timer;
@@ -44,71 +44,6 @@ function curlHookMask(): int
 function noCurlFlags(): int
 {
     return \SWOOLE_HOOK_ALL & ~curlHookMask();
-}
-
-/**
- * Drives the SDK's production {@see Scheduler::pump()} from a Swoole timer only while tasks are pending.
- */
-final class SwooleHost
-{
-    private ?int $timer = null;
-    public int $ticks = 0;
-    /** @var list<Channel> */
-    private array $ready = [];
-
-    public function __construct(
-        private readonly int $periodMs = 5,
-    ) {}
-
-    public function install(): void
-    {
-        Scheduler::get()->setWaiter(function (\Closure $whenSettled): void {
-            if (Coroutine::getCid() < 0) {
-                return;
-            }
-            $channel = new Channel(1);
-            $whenSettled(function () use ($channel): void {
-                $this->ready[] = $channel;
-            });
-            $this->ensureTimer();
-            $channel->pop();
-        });
-    }
-
-    public function stop(): void
-    {
-        Scheduler::get()->setWaiter(null);
-        if ($this->timer !== null) {
-            Timer::clear($this->timer);
-            $this->timer = null;
-        }
-        $this->ready = [];
-    }
-
-    public function timerRunning(): bool
-    {
-        return $this->timer !== null;
-    }
-
-    private function ensureTimer(): void
-    {
-        if ($this->timer !== null) {
-            return;
-        }
-        $this->timer = Timer::tick($this->periodMs, function (): void {
-            $this->ticks++;
-            $scheduler = Scheduler::get();
-            $scheduler->pump();
-            if ($scheduler->liveTasks() === 0 && $scheduler->inFlight() === 0 && $this->timer !== null) {
-                Timer::clear($this->timer);
-                $this->timer = null;
-            }
-            while ($this->ready !== []) {
-                $channel = array_shift($this->ready);
-                $channel->push(true);
-            }
-        });
-    }
 }
 
 /** A 10 ms Swoole coroutine heartbeat that records beat gaps including the trailing interval to stop(). */
@@ -228,7 +163,7 @@ function timerDriven(string $base): array
         $out = withHeartbeat(static function (Heartbeat $beat) use ($base): array {
             $curlHooked = (Runtime::getHookFlags() & curlHookMask()) !== 0;
             $client = makeClient($base, selectTimeout: 0.0);
-            $host = new SwooleHost(periodMs: 5);
+            $host = new HostLoop(period: 0.005);
             $host->install();
             try {
                 $start = microtime(true);
@@ -237,7 +172,7 @@ function timerDriven(string $base): array
                     range(1, 5),
                 ));
                 $wall = round(microtime(true) - $start, 3);
-                $timerLeft = $host->timerRunning();
+                $timerLeft = $host->running();
             } finally {
                 $host->stop();
                 $beat->stop();
@@ -272,7 +207,7 @@ function concurrentCoroutines(string $base): array
         $out = withHeartbeat(static function (Heartbeat $beat) use ($base): array {
             $curlHooked = (Runtime::getHookFlags() & curlHookMask()) !== 0;
             $client = makeClient($base, selectTimeout: 0.0);
-            $host = new SwooleHost(periodMs: 5);
+            $host = new HostLoop(period: 0.005);
             $host->install();
             $groups = [];
             try {
@@ -296,7 +231,7 @@ function concurrentCoroutines(string $base): array
                 }
                 $wg->wait();
                 $wall = round(microtime(true) - $start, 3);
-                $timerLeft = $host->timerRunning();
+                $timerLeft = $host->running();
             } finally {
                 $host->stop();
                 $beat->stop();
@@ -336,11 +271,11 @@ function cancelInHostLoop(string $base): array
     runCoroutine(noCurlFlags(), static function () use ($base, &$out): void {
         $out = withHeartbeat(static function (Heartbeat $beat) use ($base): array {
             $client = makeClient($base, selectTimeout: 0.0);
-            $host = new SwooleHost(periodMs: 5);
+            $host = new HostLoop(period: 0.005);
             $host->install();
             try {
                 $probe = runCancellationProbe($client);
-                $timerLeft = $host->timerRunning();
+                $timerLeft = $host->running();
             } finally {
                 $host->stop();
                 $beat->stop();
@@ -366,7 +301,7 @@ function tokensContext(string $base): array
     runCoroutine(noCurlFlags(), static function () use ($base, &$out): void {
         $tokens = new ReentrancyTokenContext();
         $client = makeClient($base, selectTimeout: 0.0, tokens: $tokens);
-        $host = new SwooleHost(periodMs: 5);
+        $host = new HostLoop(period: 0.005);
         $host->install();
         try {
             $tokens->setToken(['PARENT']);

@@ -5,6 +5,7 @@ php-version = "8.5"
 paths = ["src"]
 includes = [
   "vendor",
+  "stubs",
   "src/Workflow/Proto",
   "src/Proto",
 ]

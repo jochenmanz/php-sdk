@@ -97,7 +97,7 @@ The `SidecarUnavailable` message and its previous exception can contain transpor
 ## Asynchronous calls
 
 The HTTP client has no `...Async` methods: every operation is one blocking-looking method, and you run several at the
-same time with [`Concurrent::all()`](#concurrency). (The gRPC client and the gRPC workflow client keep their typed
+same time with [`Concurrent::all()`](concurrency.md). (The gRPC client and the gRPC workflow client keep their typed
 `...Async` twins, see below.)
 
 Three kinds of call are loops or streams rather than one request, and the scheduler cannot split them into pollable
@@ -106,71 +106,26 @@ requests:
 - `workflow->waitForWorkflowStart()`, `waitForWorkflowCompletion()` and `sidecar->awaitSidecarStarted()` poll. Inside a
   group they pause with `Concurrent::delay()`, so they do not hold up the other tasks and a cancellation ends them.
 - `crypto->encryptStream()`, `decryptStream()`, `binaryStore->getStream()` and a PSR-7 body of `invoke` work inside a
-  group but block it, see [Concurrency](#concurrency).
+  group but block it, see [Concurrency](concurrency.md#what-still-blocks).
 - The deprecated `configuration->subscribe()` reads a stream with blocking I/O until it ends or the callback stops it.
   Inside a group it holds up every task and a cancellation cannot interrupt it, so run it in a worker process. Use
   `configuration->register()` instead.
 
 ## Concurrency
 
-`Dapr\Concurrency\Concurrent::all()` runs closures at the same time on one thread. A client method called inside one suspends that closure (a PHP Fiber) instead of blocking, so the others go on. Results come back
-under the keys of the arguments, in argument order, whatever order the calls finished in:
+`Dapr\Concurrency\Concurrent::all()` runs closures at the same time on one thread: a client method called inside one
+suspends its closure (a PHP Fiber) instead of blocking, so the others make progress.
 
 ```php
-use Dapr\Concurrency\Concurrent;
-
-[$user, $cart] = Concurrent::all(
+[$user, $cart] = \Dapr\Concurrency\Concurrent::all(
     fn() => $client->state->get('statestore', 'user'),
     fn() => $client->state->get('statestore', 'cart'),
-); // about one call's latency, not two
+);
 ```
 
-- Every HTTP handler suspends its task, and so does what is built on them: `StateManager`, `TransactionalState`, the
-  Symfony cache pool and the Symfony lock store. The gRPC clients are not driven by the scheduler. This section is the
-  one place that lists what suspends and what does not; the other pages link here.
-- `Concurrent::delay($seconds)` pauses only the calling task; elsewhere it just sleeps. The duration must be finite and
-  not negative, and no longer than `usleep()` can express, or `InvalidArgumentException` is thrown (an infinite delay
-  would keep its group alive forever).
-- Some calls block the whole group while they run, because they hand a stream to or from the caller:
-  - Streamed responses (`binaryStore->getStream()`, `crypto->encryptStream()` and `decryptStream()`) are waited on until
-    the response has started. Guzzle's stream handler runs the whole request inside the call, outside the cURL handle
-    the scheduler polls, and the caller drains the stream afterwards; such a call cannot be cancelled while it runs.
-  - A PSR-7 stream as the body of `invoke->invoke()`, `invokeMethod()` or `binaryStore->set()` is read by cURL while
-    the scheduler polls, outside the caller's task, so that call is waited on until the body has been sent.
-  - The deprecated `configuration->subscribe()` reads a blocking stream (see above).
-- Groups nest: a closure may call `all()` itself and all levels run together.
-- The first failure cancels every sibling and descendant: their pending calls are aborted and
-  `Dapr\Exceptions\TaskCancelled` is thrown into them at the call they wait on, so `finally` blocks run. A task that
-  waits on a nested group is cancelled only after that group has ended, so cleanup in the descendants finishes first.
-  Then the first failure is rethrown. `TaskCancelled` is a `DaprThrowable` but not a `DaprException`, so
-  `catch (DaprException)` does not swallow it. Code that catches it may still make cleanup calls; the group waits for
-  them.
-- Outside a group the same methods just wait, so existing blocking code is unchanged.
-- The SDK actor token follows the closures. A fiber the SDK did not create (`async()` of a host library, `new Fiber`, a
-  coroutine) does not inherit it: capture it where the work starts with `$context = Concurrent::capture();` and run the
-  work in `$context->run(fn() => ...)`.
-- `DaprHttpClient::fromEnvironment()` and `sidecar()` build a client whose cURL handle the SDK owns and polls
-  (`selectTimeout`, 0.02 s by default; Guzzle's default of one second delays wake-ups). The transport reports whether
-  its calls are polled. A call that is not polled is waited on at once, which blocks every task until it answers: that
-  is the case for a client you build yourself (`DaprHttpClient::create()`, or any Guzzle client you pass in) and for a
-  PHP without `ext-curl`, where Guzzle picks its own handler. Retries and logging work in both cases.
-
-Limits:
-
-- A call that never answers keeps its group waiting; the client timeout is what ends it. There is no timeout for a
-  group as a whole.
-- A top-level `all()` drives the scheduler itself and returns when its group has ended. Called from inside a host
-  event loop (Revolt, ReactPHP, Swoole), it blocks that loop meanwhile, and so does any blocking call.
-- Inside a task, wait only through the SDK: its client calls and nested `all()`. A host library's own await (an
-  `async()` future, a coroutine channel) can suspend the task's fiber without telling the scheduler, which then never
-  resumes it, and cancellation cannot reach it.
-- `Scheduler::get()->setWaiter()` and `Scheduler::get()->pump()` let a host event loop (Revolt, ReactPHP, Swoole)
-  suspend a top-level `all()` instead of blocking and drive the scheduler from its own periodic timer (with
-  `DaprHttpClient::fromEnvironment(selectTimeout: 0.0)`). The wake callback registered through `setWaiter()` runs
-  from `pump()` after Guzzle's promise queue drains and must schedule resumption through the host loop rather than
-  resuming synchronously. `Scheduler::get()->inFlight()` counts transfers that have not settled and delays that have
-  not elapsed, not unfinished tasks; `liveTasks()` counts those.
-- The scheduler uses Guzzle's process-wide promise queue.
+[Concurrency](concurrency.md) is the guide for the full behavior: results and nesting, `Concurrent::delay()`,
+cancellation with `TaskCancelled`, the calls that still block the group, `Concurrent::capture()` / `Context::run()`, and
+driving the scheduler from a host event loop with `Scheduler::pump()` and `Scheduler::setWaiter()`.
 
 ## Serialization and typed responses
 

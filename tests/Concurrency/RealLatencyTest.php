@@ -126,6 +126,35 @@ final class RealLatencyTest extends TestCase
         self::assertLessThan(0.3, $seconds);
     }
 
+    public function testRaceReturnsTheFirstAnswerAndCancelsTheSlowLosers(): void
+    {
+        $this->requireCurl();
+        $state = $this->state();
+        $cancelled = 0;
+        $loser = static function () use ($state, &$cancelled): string {
+            try {
+                return $state->get('s', 'd2000')->key;
+            } catch (TaskCancelled $thrown) {
+                ++$cancelled;
+
+                throw $thrown;
+            }
+        };
+
+        $started = hrtime(true);
+        $winner = Concurrent::race(static fn(): string => $state->get('s', 'd80')->key, $loser, $loser);
+        $seconds = (hrtime(true) - $started) / 1e9;
+        $this->report('race: 0.08 s answer beside two 2 s calls', sprintf(
+            'won after %.3f s, %d losers got TaskCancelled',
+            $seconds,
+            $cancelled,
+        ));
+
+        self::assertSame('d80', $winner);
+        self::assertSame(2, $cancelled, 'both slow calls were cancelled, not left to time out');
+        self::assertLessThan(0.5, $seconds);
+    }
+
     public function testUnavailableAnswerIsRetriedAfterItsBackoffThroughTheSdksOwnCurl(): void
     {
         $state = $this->state(retries: 2);

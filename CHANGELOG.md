@@ -18,7 +18,10 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     `DAPR_API_TOKEN` for both HTTP and gRPC clients.
   - Typed promises: every private request builder declares `@return PromiseInterface<T>`.
   - Fiber concurrency: `Concurrent::all()` runs closures at the same time and returns their results under the
-    arguments' keys; the first failure cancels the siblings and their descendants with `TaskCancelled`. Blocking client
+    arguments' keys; `Concurrent::race()` returns the first success and cancels the losing tasks and their descendants
+    with `TaskCancelled` (a failure before any success is rethrown, like an `all()` failure; the `TaskCancelled`
+    message now reads "...because another task in its group settled first.", also for `all()`). The first failure of an
+    `all()` group cancels the siblings and their descendants with `TaskCancelled`. Blocking client
     methods suspend the calling task instead of blocking. `Concurrent::capture()` and `Context::run()` carry the
     actor reentrancy token into fibers the SDK did not create. `DaprHttpClient` owns and polls its cURL handle
     (`selectTimeout`, 0.02 s). State is converted first, then every other HTTP handler: no `...Async` methods remain. `Concurrent::delay()` pauses a task without
@@ -94,9 +97,9 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     `listWorkflowInstances` and `rerunWorkflow`.
 - **Documentation**
   - Split documentation into focused guides under `docs/` with `readme.md` as the landing page.
-  - `docs/concurrency.md` collects Fiber concurrency in one guide: `Concurrent::all()` and `delay()`, cancellation with
-    `TaskCancelled`, the calls that still block a group, `Concurrent::capture()` / `Context::run()`, and driving the
-    scheduler from a host event loop.
+  - `docs/concurrency.md` collects Fiber concurrency in one guide: `Concurrent::all()`, `Concurrent::race()` and
+    `delay()`, cancellation with `TaskCancelled`, the calls that still block a group, `Concurrent::capture()` /
+    `Context::run()`, and driving the scheduler from a host event loop.
 
 ### Changed
 

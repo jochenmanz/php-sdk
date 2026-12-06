@@ -6,6 +6,7 @@ namespace Dapr\Concurrency;
 
 use Dapr\Concurrency\Internal\DelayClock;
 use Dapr\Concurrency\Internal\Group;
+use Dapr\Concurrency\Internal\GroupCompletion;
 use Dapr\Concurrency\Internal\GroupPhase;
 use Dapr\Concurrency\Internal\HostWaiter;
 use Dapr\Concurrency\Internal\Task;
@@ -17,18 +18,19 @@ use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
 
 /**
- * The one scheduler of the process. It starts the tasks of {@see Concurrent::all()}, polls the HTTP clients' cURL
- * handles and resumes each task when the call it waits on has settled.
+ * The one scheduler of the process. It starts the tasks of {@see Concurrent::all()} and {@see Concurrent::race()},
+ * polls the HTTP clients' cURL handles and resumes each task when the call it waits on has settled.
  *
- * PHP's cURL extension offers no readiness callback, so something has to poll. A top-level `all()` does that itself
- * until its group has ended. A host that runs its own loop (Revolt, ReactPHP, Swoole) calls {@see pump()} from a
- * periodic timer instead.
+ * PHP's cURL extension offers no readiness callback, so something has to poll. A top-level `all()` or `race()` does
+ * that itself until its group has ended. A host that runs its own loop (Revolt, ReactPHP, Swoole) calls {@see pump()}
+ * from a periodic timer instead.
  *
  * Known limits: a call the scheduler cannot poll (a Guzzle client you supplied yourself, or a PHP without ext-curl) is
  * waited on blockingly, which stalls every task; a blocking call inside a host loop stalls that loop; cancellation
  * cannot reach a wait that a foreign fiber (`async()`, `new Fiber`) is suspended on; the scheduler uses Guzzle's
  * process-wide promise queue.
  */
+// @mago-expect lint:too-many-methods — one public entry per `Concurrent` operation (`all`, `race`, `delay`) beside the host hooks
 final class Scheduler
 {
     private static ?self $instance = null;
@@ -131,7 +133,35 @@ final class Scheduler
         if ($closures === []) {
             return [];
         }
-        $group = new Group();
+        $group = $this->run(new Group(), $closures);
+
+        return $group->phase() === GroupPhase::Failed ? throw $group->failure() : $group->results();
+    }
+
+    /**
+     * @param array<array-key, \Closure> $closures
+     *
+     * @return mixed the first success; a failure before any success is thrown once the siblings have ended
+     *
+     * @internal use {@see Concurrent::race()}
+     */
+    public function race(array $closures): mixed
+    {
+        if ($closures === []) {
+            throw new \InvalidArgumentException('race() needs at least one closure.');
+        }
+        $group = $this->run(new Group(GroupCompletion::First), $closures);
+
+        return array_first($group->phase() === GroupPhase::Failed ? throw $group->failure() : $group->results());
+    }
+
+    /**
+     * Launches the group's tasks and waits until it has settled, from inside a task (nested) or at top level.
+     *
+     * @param array<array-key, \Closure> $closures
+     */
+    private function run(Group $group, array $closures): Group
+    {
         $this->tasks->launch($group, $closures);
         $parent = $group->isSettled() ? null : $this->current();
         if ($parent !== null) {
@@ -142,11 +172,11 @@ final class Scheduler
             $this->waiter->await($group, $this->pump(...), $this->tasks->cancelGroup(...));
         }
 
-        return $group->phase() === GroupPhase::Failed ? throw $group->failure() : $group->results();
+        return $group;
     }
 
     /**
-     * Installs how a top-level {@see Concurrent::all()} waits for its group to settle, so a host event loop
+     * Installs how a top-level {@see Concurrent::all()} or {@see Concurrent::race()} waits for its group to settle, so a host event loop
      * (Revolt, ReactPHP, Swoole) can suspend the caller and drive {@see pump()} from a periodic timer instead of
      * blocking in a busy loop. Pass `null` to restore the default blocking loop.
      *

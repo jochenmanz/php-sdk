@@ -8,7 +8,7 @@ use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\TaskCancelled;
 
 /**
- * The tasks started by one `Concurrent::all()` call, their results and the failure that stopped them.
+ * The tasks started by one `Concurrent::all()` or `Concurrent::race()` call, their results and what stopped them.
  *
  * @internal
  */
@@ -21,8 +21,13 @@ final class Group
     private int $remaining = 0;
     /** @var array<array-key, mixed> */
     private array $returned = [];
+    private int|string|null $winnerKey = null;
     /** @var list<\Closure(): void> */
     private array $onSettled = [];
+
+    public function __construct(
+        private readonly GroupCompletion $completion = GroupCompletion::All,
+    ) {}
 
     public function add(Task $task): void
     {
@@ -46,7 +51,8 @@ final class Group
     /**
      * Records how a task ended. A failure that the group's own cancellation caused does not count.
      *
-     * @return bool true when this is the group's first failure, so its siblings must be cancelled
+     * @return bool true when the group has to cancel the tasks still running: its first failure, or the first
+     *              success of a race
      */
     public function taskEnded(Task $task, ?\Throwable $failure): bool
     {
@@ -54,21 +60,31 @@ final class Group
         if ($failure === null) {
             $this->returned[$task->key] = $task->fiber->getReturn();
 
+            if ($this->completion === GroupCompletion::First && $this->conclude(GroupPhase::Won)) {
+                $this->winnerKey = $task->key;
+
+                return true;
+            }
+
             return false;
         }
         $causedByCancellation = $failure instanceof TaskCancelled && $task->cancellation() !== Cancellation::None;
 
-        return !$causedByCancellation && $this->fail($failure);
-    }
-
-    /** Records the first failure and returns true; a later one is discarded and returns false. */
-    private function fail(\Throwable $failure): bool
-    {
-        if ($this->phase === GroupPhase::Failed) {
+        if ($causedByCancellation || !$this->conclude(GroupPhase::Failed)) {
             return false;
         }
-        $this->phase = GroupPhase::Failed;
         $this->failure = $failure;
+
+        return true;
+    }
+
+    /** Moves from Running to the given phase and returns true; once a group has concluded, a later outcome is discarded. */
+    private function conclude(GroupPhase $phase): bool
+    {
+        if ($this->phase !== GroupPhase::Running) {
+            return false;
+        }
+        $this->phase = $phase;
 
         return true;
     }
@@ -122,10 +138,14 @@ final class Group
     }
 
     /**
-     * @return array<array-key, mixed> the results under the keys the tasks were added with, in that order
+     * @return array<array-key, mixed> the results under the keys the tasks were added with, in that order; for a
+     *                                 race only the winner's
      */
     public function results(): array
     {
+        if ($this->phase === GroupPhase::Won && $this->winnerKey !== null) {
+            return [$this->winnerKey => $this->returned[$this->winnerKey]];
+        }
         if ($this->phase !== GroupPhase::Running) {
             throw IllegalStateTransition::of($this, $this->phase, 'read results');
         }

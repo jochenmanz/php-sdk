@@ -10,7 +10,8 @@ use Dapr\Concurrency\Internal\ContextRegistry;
 /**
  * The SDK state of one fiber, such as the actor reentrancy token, captured to be used in another.
  *
- * Tasks of {@see Concurrent::all()} inherit it automatically. A fiber the SDK did not create (`async()` of a host
+ * Tasks of {@see Concurrent::all()} and {@see Concurrent::race()} inherit it automatically. A fiber the SDK did not
+ * create (`async()` of a host
  * library, `new Fiber`, a coroutine) does not, so capture it where the work starts and run the work inside it:
  *
  * ```php

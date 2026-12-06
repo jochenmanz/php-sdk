@@ -7,11 +7,12 @@ namespace Dapr\Exceptions;
 use Dapr\Client\ConfigurationSubscription;
 
 /**
- * Thrown into a task that a {@see \Dapr\Concurrency\Concurrent::all()} group cancelled, at the call it was suspended
- * on, so its `finally` blocks run. It is not a {@see DaprException}: `catch (DaprException)` never swallows it.
+ * Thrown into a task that a {@see \Dapr\Concurrency\Concurrent::all()} group or a
+ * {@see \Dapr\Concurrency\Concurrent::race()} cancelled, at the call it was suspended on, so its `finally` blocks run.
+ * It is not a {@see DaprException}: `catch (DaprException)` never swallows it.
  *
- * Code that catches it may finish its cleanup, including further sidecar calls, but its result is discarded and the
- * group rethrows the failure that caused the cancellation.
+ * Code that catches it may finish its cleanup, including further sidecar calls, but its result is discarded: an
+ * `all()` group rethrows the failure that caused the cancellation, and a race returns the task that won.
  */
 final class TaskCancelled extends \Exception implements DaprThrowable
 {
@@ -24,6 +25,9 @@ final class TaskCancelled extends \Exception implements DaprThrowable
         public readonly ?ConfigurationSubscription $orphanedSubscription = null,
         ?\Throwable $previous = null,
     ) {
-        parent::__construct('The task was cancelled because a sibling task failed.', previous: $previous);
+        parent::__construct(
+            'The task was cancelled because another task in its group settled first.',
+            previous: $previous,
+        );
     }
 }

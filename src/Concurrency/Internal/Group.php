@@ -18,12 +18,16 @@ final class Group
     private ?\Throwable $failure = null;
     /** @var array<array-key, Task> */
     private array $tasks = [];
+    private int $remaining = 0;
     /** @var array<array-key, mixed> */
     private array $returned = [];
+    /** @var list<\Closure(): void> */
+    private array $onSettled = [];
 
     public function add(Task $task): void
     {
         $this->tasks[$task->key] = $task;
+        ++$this->remaining;
     }
 
     /**
@@ -46,6 +50,7 @@ final class Group
      */
     public function taskEnded(Task $task, ?\Throwable $failure): bool
     {
+        --$this->remaining;
         if ($failure === null) {
             $this->returned[$task->key] = $task->fiber->getReturn();
 
@@ -71,7 +76,44 @@ final class Group
     /** True once every task has ended, cleanup after a cancellation included. */
     public function isSettled(): bool
     {
-        return array_all($this->tasks, static fn(Task $task): bool => $task->isFinished());
+        return $this->remaining === 0;
+    }
+
+    /**
+     * Arranges for `$listener` to run once this group has settled (immediately if it already has).
+     *
+     * @param \Closure(): void $listener
+     */
+    public function onSettled(\Closure $listener): void
+    {
+        if ($this->isSettled()) {
+            $listener();
+
+            return;
+        }
+        $this->onSettled[] = $listener;
+    }
+
+    /**
+     * Returns and clears all registered settlement listeners once the group has settled.
+     *
+     * @return list<\Closure(): void>
+     */
+    public function takeSettledListeners(): array
+    {
+        if ($this->onSettled === [] || !$this->isSettled()) {
+            return [];
+        }
+        $listeners = $this->onSettled;
+        $this->onSettled = [];
+
+        return $listeners;
+    }
+
+    /** Drops registered settlement listeners once no caller is waiting on them. */
+    public function clearSettledListeners(): void
+    {
+        $this->onSettled = [];
     }
 
     public function failure(): \Throwable

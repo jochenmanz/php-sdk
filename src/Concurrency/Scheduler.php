@@ -7,6 +7,7 @@ namespace Dapr\Concurrency;
 use Dapr\Concurrency\Internal\DelayClock;
 use Dapr\Concurrency\Internal\Group;
 use Dapr\Concurrency\Internal\GroupPhase;
+use Dapr\Concurrency\Internal\HostWaiter;
 use Dapr\Concurrency\Internal\Task;
 use Dapr\Concurrency\Internal\TaskRegistry;
 use Dapr\Concurrency\Internal\TaskRunner;
@@ -35,6 +36,7 @@ final class Scheduler
     /** @var \WeakMap<Ticker, true> */
     private \WeakMap $tickers;
     private TaskRegistry $registry;
+    private HostWaiter $waiter;
     private TaskRunner $tasks;
     private DelayClock $delays;
 
@@ -42,7 +44,8 @@ final class Scheduler
     {
         $this->tickers = new \WeakMap();
         $this->registry = new TaskRegistry();
-        $this->tasks = new TaskRunner($this->registry);
+        $this->waiter = new HostWaiter();
+        $this->tasks = new TaskRunner($this->registry, $this->waiter);
         $this->delays = new DelayClock();
         $this->tickers[$this->delays] = true;
     }
@@ -111,6 +114,8 @@ final class Scheduler
             Utils::queue()->run();
             $advanced += $round;
         } while ($round > 0);
+        $this->waiter->notifyAll();
+
         return $advanced;
     }
 
@@ -128,35 +133,34 @@ final class Scheduler
         }
         $group = new Group();
         $this->tasks->launch($group, $closures);
-        $this->join($group);
+        $parent = $group->isSettled() ? null : $this->current();
+        if ($parent !== null) {
+            $parent->suspendOn($group);
+            Fiber::suspend();
+        }
+        if (!$group->isSettled()) {
+            $this->waiter->await($group, $this->pump(...), $this->tasks->cancelGroup(...));
+        }
 
         return $group->phase() === GroupPhase::Failed ? throw $group->failure() : $group->results();
     }
 
-    /** Waits for the group from inside a task (suspend) or from outside (pump until it has ended). */
-    private function join(Group $group): void
+    /**
+     * Installs how a top-level {@see Concurrent::all()} waits for its group to settle, so a host event loop
+     * (Revolt, ReactPHP, Swoole) can suspend the caller and drive {@see pump()} from a periodic timer instead of
+     * blocking in a busy loop. Pass `null` to restore the default blocking loop.
+     *
+     * The waiter receives `$whenSettled`: calling `$whenSettled($wake)` arranges for `$wake` to run from {@see pump()}
+     * after the group has ended and Guzzle's promise queue has drained (or immediately if the group already ended).
+     * `$wake` must schedule the host resumption through its own event loop rather than resuming synchronously inside
+     * `pump()`. Every registered callback is invoked independently. If the waiter returns before the group settles —
+     * for instance when called outside the host loop — the scheduler falls back to its own pump loop.
+     *
+     * @param (?\Closure(\Closure(\Closure(): void): void): void) $waiter
+     */
+    public function setWaiter(?\Closure $waiter): void
     {
-        if ($group->isSettled()) {
-            return;
-        }
-        $parent = $this->current();
-        if ($parent !== null) {
-            $parent->suspendOn($group);
-            Fiber::suspend();
-
-            return;
-        }
-        try {
-            while (!$group->isSettled()) {
-                $advanced = $this->pump();
-                if ($advanced === 0) {
-                    usleep(300); // do not spin while only a retry delay runs
-                }
-            }
-        } catch (\Throwable $failure) {
-            $this->tasks->cancelGroup($group);
-            throw $failure;
-        }
+        $this->waiter->set($waiter);
     }
 
     /** The calls started through the clients this scheduler polls, and the pending delays, that have not settled; a host timer may stop at 0. */

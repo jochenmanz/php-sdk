@@ -164,9 +164,12 @@ Limits:
 - Inside a task, wait only through the SDK: its client calls and nested `all()`. A host library's own await (an
   `async()` future, a coroutine channel) can suspend the task's fiber without telling the scheduler, which then never
   resumes it, and cancellation cannot reach it.
-- `Scheduler::get()->pump()` is a hook for future host adapters, which will drive the scheduler from the host's timer.
-  Until they exist nothing needs it. `Scheduler::get()->inFlight()` counts transfers that have not settled and delays that have not elapsed, not
-  unfinished tasks; `liveTasks()` counts those.
+- `Scheduler::get()->setWaiter()` and `Scheduler::get()->pump()` let a host event loop (Revolt, ReactPHP, Swoole)
+  suspend a top-level `all()` instead of blocking and drive the scheduler from its own periodic timer (with
+  `DaprHttpClient::fromEnvironment(selectTimeout: 0.0)`). The wake callback registered through `setWaiter()` runs
+  from `pump()` after Guzzle's promise queue drains and must schedule resumption through the host loop rather than
+  resuming synchronously. `Scheduler::get()->inFlight()` counts transfers that have not settled and delays that have
+  not elapsed, not unfinished tasks; `liveTasks()` counts those.
 - The scheduler uses Guzzle's process-wide promise queue.
 
 ## Serialization and typed responses

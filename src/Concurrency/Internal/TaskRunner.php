@@ -20,6 +20,7 @@ final class TaskRunner
 {
     public function __construct(
         private readonly TaskRegistry $tasks,
+        private readonly HostWaiter $waiter,
     ) {}
 
     /**
@@ -88,6 +89,9 @@ final class TaskRunner
         $this->tasks->remove($task);
         if ($task->group->taskEnded($task, $failure)) {
             $this->cancelGroup($task->group);
+        }
+        if ($task->group->isSettled()) {
+            $this->waiter->enqueueFrom($task->group);
         }
     }
 

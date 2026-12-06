@@ -92,7 +92,9 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
   changes unless reassigned.
 - **Timers and reminders:** `AbstractActor` (or implementing `Actor` with `ActorTrait`) provides `createTimer()`,
   `deleteTimer()`, `createReminder()`, `getReminder()`, and `deleteReminder()`, plus `onActivation()`,
-  `onDeactivation()`, and `remind()` hooks. Timers are ephemeral and invoke a method on a marked interface; reminders
+  `onDeactivation()`, and `remind()` hooks. `createTimer()`, `deleteTimer()`, `createReminder()` and `deleteReminder()`
+  return `void` and throw a `DaprException` unless the sidecar answers `204`; inside `Concurrent::all()` they suspend
+  the calling task. Timers are ephemeral and invoke a method on a marked interface; reminders
   are persisted by Dapr and invoke `remind()`. The runtime binds these helpers to the activation's type and ID before
   `onActivation()` runs (unless the actor overrides `init()`).
 - **Actor configuration:** Pass `ActorConfig` (or `actors_config` in Symfony/Laravel) to configure `idleTimeout`,

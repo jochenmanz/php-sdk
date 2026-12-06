@@ -533,22 +533,13 @@ final class HostedOwnInitActor implements Actor, HostedOwnInitActorApi
     public function onDeactivation(): void {}
 
     #[\Override]
-    public function deleteTimer(string $name): bool
-    {
-        return false;
-    }
+    public function deleteTimer(string $name): void {}
 
     #[\Override]
-    public function createTimer(Timer $timer): bool
-    {
-        return false;
-    }
+    public function createTimer(Timer $timer): void {}
 
     #[\Override]
-    public function deleteReminder(string $name): bool
-    {
-        return false;
-    }
+    public function deleteReminder(string $name): void {}
 
     #[\Override]
     public function getReminder(string $name): ?Reminder
@@ -557,10 +548,7 @@ final class HostedOwnInitActor implements Actor, HostedOwnInitActorApi
     }
 
     #[\Override]
-    public function createReminder(Reminder $reminder): bool
-    {
-        return false;
-    }
+    public function createReminder(Reminder $reminder): void {}
 
     public function ping(): string
     {

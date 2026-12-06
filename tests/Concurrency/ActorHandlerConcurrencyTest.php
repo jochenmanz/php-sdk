@@ -10,6 +10,8 @@ use Dapr\Actors\ActorState;
 use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ConstructorObjectFactory;
+use Dapr\Actors\Reminder;
+use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\ReentrancyTokenContext;
@@ -18,6 +20,7 @@ use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Mocks\VirtualSidecar;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -227,10 +230,10 @@ final class ActorHandlerConcurrencyTest extends TestCase
             return isset($stored[$key]) ? [200, json_encode($stored[$key])] : [204, ''];
         });
         $reference = new ActorReference('s', 'Stateful');
-        $write = fn(string $value): mixed => $this->runtime->resolveActor(
-            $reference,
-            fn(StatefulActor $actor): string => $actor->write($value),
-        );
+        $write =
+            fn(string $value): mixed => $this->runtime->resolveActor($reference, fn(StatefulActor $actor): string => $actor->write(
+                $value,
+            ));
         $cancelledInTheCommit = false;
 
         try {
@@ -257,6 +260,62 @@ final class ActorHandlerConcurrencyTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{0: Closure(ActorHandler, ActorReference): void}>
+     */
+    public static function reminderAndTimerCalls(): iterable
+    {
+        yield 'create reminder' => [
+            static fn(ActorHandler $handler, ActorReference $actor) => $handler->createActorReminder(
+                $actor,
+                new Reminder('r', new DateInterval('PT1S'), []),
+            ),
+        ];
+        yield 'delete reminder' => [
+            static fn(ActorHandler $handler, ActorReference $actor) => $handler->deleteActorReminder($actor, 'r'),
+        ];
+        yield 'create timer' => [
+            static fn(ActorHandler $handler, ActorReference $actor) => $handler->createActorTimer(
+                $actor,
+                new Timer('t', new DateInterval('PT1S'), new DateInterval('PT1S'), 'tick'),
+            ),
+        ];
+        yield 'delete timer' => [
+            static fn(ActorHandler $handler, ActorReference $actor) => $handler->deleteActorTimer($actor, 't'),
+        ];
+    }
+
+    /**
+     * @param Closure(ActorHandler, ActorReference): void $call
+     */
+    #[DataProvider('reminderAndTimerCalls')]
+    public function testReminderAndTimerCallsSuspendTheirTaskAndConfirmWith204(Closure $call): void
+    {
+        $this->build(['r' => 3, 't' => 3], answers: static fn(): array => [204, '']);
+        $actor = new ActorReference('a', 'Ping');
+
+        Concurrent::all(fn() => $call($this->handler, $actor), fn() => $call($this->handler, $actor));
+
+        self::assertSame(3, $this->sidecar->now, 'two calls of three ticks finish after three, not six');
+        self::assertSame(0, $this->sidecar->blockingWaits, 'the tasks were suspended, not blocked');
+    }
+
+    /**
+     * @param Closure(ActorHandler, ActorReference): void $call
+     */
+    #[DataProvider('reminderAndTimerCalls')]
+    public function testReminderAndTimerCallsThrowUnlessTheSidecarAnswers204(Closure $call): void
+    {
+        $this->build([], answers: static fn(): array => [200, '{"ok":true}']);
+
+        try {
+            Concurrent::all(fn() => $call($this->handler, new ActorReference('a', 'Ping')));
+            self::fail('a 200 does not confirm the change');
+        } catch (DaprException $exception) {
+            self::assertSame(200, $exception->getCode());
+        }
+    }
+
+    /**
      * @param array<string, int> $latency
      * @param list<string> $failing
      * @param (Closure(string, string): ?array{0: int, 1: string})|null $answers
@@ -268,7 +327,11 @@ final class ActorHandlerConcurrencyTest extends TestCase
         $this->tokens = new ReentrancyTokenContext();
         $this->handler = new ActorHandler($this->sidecar, $this->tokens);
         $logger = new NullLogger();
-        $config = new ActorConfig(['Ping' => PingActor::class, 'Activating' => ActivatingActor::class, 'Stateful' => StatefulActor::class], cacheClass: MemoryCache::class);
+        $config = new ActorConfig([
+            'Ping' => PingActor::class,
+            'Activating' => ActivatingActor::class,
+            'Stateful' => StatefulActor::class,
+        ], cacheClass: MemoryCache::class);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $this->handler,
             \Psr\Log\LoggerInterface::class => $logger,

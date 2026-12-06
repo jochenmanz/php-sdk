@@ -39,12 +39,11 @@ trait ActorTrait
      *
      * @param Reminder $reminder The reminder to create
      *
-     * @return bool True if successful
      * @throws DaprException
      */
-    public function createReminder(Reminder $reminder): bool
+    public function createReminder(Reminder $reminder): void
     {
-        return $this->actorHandler->createActorReminder($this->getActorReference(), $reminder);
+        $this->actorHandler->createActorReminder($this->getActorReference(), $reminder);
     }
 
     /**
@@ -65,12 +64,11 @@ trait ActorTrait
      *
      * @param string $name The name of the reminder to delete
      *
-     * @return bool True if successful
      * @throws DaprException
      */
-    public function deleteReminder(string $name): bool
+    public function deleteReminder(string $name): void
     {
-        return $this->actorHandler->deleteActorReminder($this->getActorReference(), $name);
+        $this->actorHandler->deleteActorReminder($this->getActorReference(), $name);
     }
 
     /**
@@ -78,12 +76,11 @@ trait ActorTrait
      *
      * @param Timer $timer The timer to create
      *
-     * @return bool True if successful
      * @throws DaprException
      */
-    public function createTimer(Timer $timer): bool
+    public function createTimer(Timer $timer): void
     {
-        return $this->actorHandler->createActorTimer($this->getActorReference(), $timer);
+        $this->actorHandler->createActorTimer($this->getActorReference(), $timer);
     }
 
     /**
@@ -91,11 +88,10 @@ trait ActorTrait
      *
      * @param string $name The name of the timer
      *
-     * @return bool True if successful
      * @throws DaprException
      */
-    public function deleteTimer(string $name): bool
+    public function deleteTimer(string $name): void
     {
-        return $this->actorHandler->deleteActorTimer($this->getActorReference(), $name);
+        $this->actorHandler->deleteActorTimer($this->getActorReference(), $name);
     }
 }

@@ -129,6 +129,10 @@ final class VirtualSidecar implements PollableTransport, Ticker
         if ($call['key'] === 'healthz') {
             return new Response(204);
         }
+        // the sidecar confirms an actor reminder or timer change with 204
+        if (preg_match('#/v1\.0/actors/[^/]+/[^/]+/(reminders|timers)/[^/]+$#', $call['path']) === 1) {
+            return new Response(204);
+        }
         $routes = [
             '#/workflows/dapr/[^/]+/start$#' => '{"instanceID":"wf"}',
             '#/workflows/dapr/[^/]+$#' => '{"instanceID":"wf","runtimeStatus":"RUNNING","createdAt":"2025-01-01T00:00:00Z","lastUpdatedAt":"2025-01-01T00:00:00Z"}',

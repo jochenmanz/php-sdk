@@ -100,6 +100,20 @@ class ActorHandler
         ));
     }
 
+    /**
+     * The sidecar confirms a write with 204; anything else did not confirm it.
+     *
+     * @throws DaprException for any other status
+     */
+    private static function confirmNoContent(ResponseInterface $response): null
+    {
+        if ($response->getStatusCode() !== 204) {
+            throw DaprException::fromResponse($response);
+        }
+
+        return null;
+    }
+
     /** Encodes each segment after rejecting empty and reserved dot segments. */
     private function actorPath(ActorReference $actor, string ...$segments): string
     {
@@ -135,14 +149,7 @@ class ActorHandler
         $options = ['body' => JsonHelper::encode($transaction->getTransaction())];
         return PromiseHandler::handle(
             $this->transport->request('POST', $this->actorPath($actor, 'state'), $options),
-            static function (ResponseInterface $response): null {
-                // The sidecar answers a saved transaction with 204; anything else did not confirm the write
-                if ($response->getStatusCode() !== 204) {
-                    throw DaprException::fromResponse($response);
-                }
-
-                return null;
-            },
+            self::confirmNoContent(...),
         );
     }
 
@@ -184,13 +191,16 @@ class ActorHandler
         );
     }
 
-    public function createActorReminder(ActorReference $actor, Reminder $reminder): bool
+    /**
+     * @throws DaprException when the sidecar refuses it, or answers with any status but `204 No Content`
+     */
+    public function createActorReminder(ActorReference $actor, Reminder $reminder): void
     {
-        return Await::on($this->createActorReminderRequest($actor, $reminder), $this->transport);
+        Await::on($this->createActorReminderRequest($actor, $reminder), $this->transport);
     }
 
     /**
-     * @return PromiseInterface<bool>
+     * @return PromiseInterface<null>
      */
     private function createActorReminderRequest(ActorReference $actor, Reminder $reminder): PromiseInterface
     {
@@ -198,7 +208,7 @@ class ActorHandler
             $this->transport->request('POST', $this->actorPath($actor, 'reminders', $reminder->name), [
                 'body' => JsonHelper::encode($reminder),
             ]),
-            static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
+            self::confirmNoContent(...),
         );
     }
 
@@ -230,29 +240,35 @@ class ActorHandler
         );
     }
 
-    public function deleteActorReminder(ActorReference $actor, string $name): bool
+    /**
+     * @throws DaprException when the sidecar refuses it, or answers with any status but `204 No Content`
+     */
+    public function deleteActorReminder(ActorReference $actor, string $name): void
     {
-        return Await::on($this->deleteActorReminderRequest($actor, $name), $this->transport);
+        Await::on($this->deleteActorReminderRequest($actor, $name), $this->transport);
     }
 
     /**
-     * @return PromiseInterface<bool>
+     * @return PromiseInterface<null>
      */
     private function deleteActorReminderRequest(ActorReference $actor, string $name): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('DELETE', $this->actorPath($actor, 'reminders', $name)),
-            static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
+            self::confirmNoContent(...),
         );
     }
 
-    public function createActorTimer(ActorReference $actor, Timer $timer): bool
+    /**
+     * @throws DaprException when the sidecar refuses it, or answers with any status but `204 No Content`
+     */
+    public function createActorTimer(ActorReference $actor, Timer $timer): void
     {
-        return Await::on($this->createActorTimerRequest($actor, $timer), $this->transport);
+        Await::on($this->createActorTimerRequest($actor, $timer), $this->transport);
     }
 
     /**
-     * @return PromiseInterface<bool>
+     * @return PromiseInterface<null>
      */
     private function createActorTimerRequest(ActorReference $actor, Timer $timer): PromiseInterface
     {
@@ -260,23 +276,26 @@ class ActorHandler
             $this->transport->request('POST', $this->actorPath($actor, 'timers', $timer->name), [
                 'body' => JsonHelper::encode($timer),
             ]),
-            static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
+            self::confirmNoContent(...),
         );
     }
 
-    public function deleteActorTimer(ActorReference $actor, string $name): bool
+    /**
+     * @throws DaprException when the sidecar refuses it, or answers with any status but `204 No Content`
+     */
+    public function deleteActorTimer(ActorReference $actor, string $name): void
     {
-        return Await::on($this->deleteActorTimerRequest($actor, $name), $this->transport);
+        Await::on($this->deleteActorTimerRequest($actor, $name), $this->transport);
     }
 
     /**
-     * @return PromiseInterface<bool>
+     * @return PromiseInterface<null>
      */
     private function deleteActorTimerRequest(ActorReference $actor, string $name): PromiseInterface
     {
         return PromiseHandler::handle(
             $this->transport->request('DELETE', $this->actorPath($actor, 'timers', $name)),
-            static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
+            self::confirmNoContent(...),
         );
     }
 }

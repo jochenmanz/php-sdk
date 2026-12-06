@@ -45,27 +45,27 @@ interface Actor
      *
      * @param string $name The name of the timer to delete
      *
-     * @return bool
+     * @throws \Dapr\Exceptions\DaprException unless the sidecar answers 204
      */
-    function deleteTimer(string $name): bool;
+    function deleteTimer(string $name): void;
 
     /**
      * Creates a new timer, which lasts until the actor is deactivated.
      *
      * @param Timer $timer
      *
-     * @return bool
+     * @throws \Dapr\Exceptions\DaprException unless the sidecar answers 204
      */
-    function createTimer(Timer $timer): bool;
+    function createTimer(Timer $timer): void;
 
     /**
      * Deletes a reminder
      *
      * @param string $name The name of the reminder to delete
      *
-     * @return bool Whether the deletion was successful
+     * @throws \Dapr\Exceptions\DaprException unless the sidecar answers 204
      */
-    function deleteReminder(string $name): bool;
+    function deleteReminder(string $name): void;
 
     /**
      * Get a reminder by name
@@ -81,7 +81,7 @@ interface Actor
      *
      * @param Reminder $reminder
      *
-     * @return bool Whether the reminder was successfully created
+     * @throws \Dapr\Exceptions\DaprException unless the sidecar answers 204
      */
-    function createReminder(Reminder $reminder): bool;
+    function createReminder(Reminder $reminder): void;
 }

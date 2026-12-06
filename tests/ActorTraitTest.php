@@ -35,7 +35,7 @@ class ActorTraitTest extends DaprTests
         $actor->init($handler, new ActorReference('test-id', 'TraitTest'));
         $reminder = new Reminder('my-reminder', new DateInterval('PT1S'), ['key' => 'val']);
 
-        $this->assertTrue($actor->createReminder($reminder));
+        $actor->createReminder($reminder);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -49,7 +49,7 @@ class ActorTraitTest extends DaprTests
         $actor = new TraitTestActor('test-id');
         $actor->init($handler, new ActorReference('test-id', 'TraitTest'));
 
-        $this->assertTrue($actor->deleteReminder('my-reminder'));
+        $actor->deleteReminder('my-reminder');
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('DELETE', $request);
@@ -64,7 +64,7 @@ class ActorTraitTest extends DaprTests
         $actor->init($handler, new ActorReference('test-id', 'TraitTest'));
         $timer = new Timer('my-timer', new DateInterval('PT1S'), new DateInterval('PT2S'), 'callback');
 
-        $this->assertTrue($actor->createTimer($timer));
+        $actor->createTimer($timer);
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -78,7 +78,7 @@ class ActorTraitTest extends DaprTests
         $actor = new TraitTestActor('test-id');
         $actor->init($handler, new ActorReference('test-id', 'TraitTest'));
 
-        $this->assertTrue($actor->deleteTimer('my-timer'));
+        $actor->deleteTimer('my-timer');
 
         $request = $stack->history[0]['request'];
         $this->assertRequestMethod('DELETE', $request);

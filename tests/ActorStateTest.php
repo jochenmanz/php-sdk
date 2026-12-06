@@ -476,7 +476,8 @@ class ActorStateTest extends DaprTests
         $handler = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('id', 'type');
         $reminder = new \Dapr\Actors\Reminder('test', new \DateInterval('PT1S'), []);
-        $this->assertTrue($handler->createActorReminder($reference, $reminder));
+        $handler->createActorReminder($reference, $reminder);
+        $this->addToAssertionCount(1);
     }
 
     public function testCreateActorTimerStatus204(): void
@@ -485,7 +486,8 @@ class ActorStateTest extends DaprTests
         $handler = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('id', 'type');
         $timer = new \Dapr\Actors\Timer('test', new \DateInterval('PT1S'), new \DateInterval('PT1S'), 'method');
-        $this->assertTrue($handler->createActorTimer($reference, $timer));
+        $handler->createActorTimer($reference, $timer);
+        $this->addToAssertionCount(1);
     }
 
     public function testDeleteActorReminderStatus204(): void
@@ -493,7 +495,8 @@ class ActorStateTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('id', 'type');
-        $this->assertTrue($handler->deleteActorReminder($reference, 'test'));
+        $handler->deleteActorReminder($reference, 'test');
+        $this->addToAssertionCount(1);
     }
 
     public function testDeleteActorTimerStatus204(): void
@@ -501,7 +504,8 @@ class ActorStateTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('id', 'type');
-        $this->assertTrue($handler->deleteActorTimer($reference, 'test'));
+        $handler->deleteActorTimer($reference, 'test');
+        $this->addToAssertionCount(1);
     }
 
     public function testLoadingNoActor(): void

@@ -34,7 +34,9 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     constructor) runs in the calling task, after the wait, so it sees that task's actor reentrancy token. A PSR-7 body
     of `invoke()` / `invokeMethod()` is sent while the call blocks. `actor->saveActorState()` returns void and throws a `DaprException` when the
     sidecar does not answer `204`; `actor->getActorState()` throws a `DaprException` with the status for an unexpected
-    one; `actor->invokeActorMethod()` refuses a parameter for GET and DELETE instead of dropping it.
+    one; `actor->invokeActorMethod()` refuses a parameter for GET and DELETE instead of dropping it. `actor->createActorReminder()`, `deleteActorReminder()`,
+    `createActorTimer()` and `deleteActorTimer()`, and the actor's `createReminder()`, `deleteReminder()`, `createTimer()` and
+    `deleteTimer()`, return void and throw a `DaprException` unless the sidecar answers `204`, instead of returning a bool.
   - Concurrency hardening: an empty or ID-less bulk failure report is thrown, not read as success; an `ActorState` in
     the middle of a commit refuses writes, rollbacks and saves with `IllegalStateTransition` and keeps its property
     reads blocking; a cancellation during an actor's `onActivation()` reaches the caller as `TaskCancelled` instead of

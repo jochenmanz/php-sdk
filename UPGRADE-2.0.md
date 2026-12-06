@@ -64,6 +64,7 @@ $client->state->save('statestore', new \Dapr\State\StateItem('key', 'value'));
 | `invokeBinding` | `$client->binding->send` |
 | `getSecret`, `getBulkSecret` | `$client->secret->get`, `getBulk` |
 | `invokeActorMethod`, `getActorState`, `saveActorState`, `createActorReminder`, `getActorReminder`, `deleteActorReminder`, `createActorTimer`, `deleteActorTimer` | `$client->actor->…` |
+| the actor reminder and timer methods (`createActorReminder`, `deleteActorReminder`, `createActorTimer`, `deleteActorTimer`, and the actor's `createReminder()`, `deleteReminder()`, `createTimer()`, `deleteTimer()`) | return `void` and throw a `DaprException` unless the sidecar answers `204`, where 1.x returned a bool; drop any `if (!$actor->createTimer(...))` check and catch `DaprException` instead |
 | `isDaprHealthy()` | `$client->sidecar->isHealthy()` |
 | `getMetadata()` | `$client->metadata->get()` |
 | `shutdown(afterRequest: …)` | `$client->sidecar->shutdown()`, or `register_shutdown_function($client->sidecar->createShutdownHandler())` |

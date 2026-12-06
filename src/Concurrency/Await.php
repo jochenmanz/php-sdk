@@ -11,7 +11,8 @@ use Dapr\Exceptions\TaskCancelled;
 use GuzzleHttp\Promise\PromiseInterface;
 
 /**
- * How a blocking client method waits for the promise it built: a task of {@see Concurrent::all()} suspends when the
+ * How a blocking client method waits for the promise it built: a task of {@see Concurrent::all()} or
+ * {@see Concurrent::race()} suspends when the
  * transport's calls are polled by the scheduler; anything else waits, which blocks.
  *
  * @internal used by the client handlers

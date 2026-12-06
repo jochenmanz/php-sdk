@@ -68,9 +68,10 @@ $client->pubsub->publish(pubsubName: 'pubsub', topicName: 'orders', data: ['id' 
 $order = $client->invoke->invoke('orders', 'orders/create', ['item' => 'book']);
 ```
 
-Every call throws a
-`Dapr\Exceptions\DaprException` on failure; run several calls at the same time with `Concurrent::all()` (streamed methods block the group, see [Concurrency](docs/concurrency.md#what-still-blocks)). By default a call times out after 60 seconds and
-is not retried; `DaprClient::create(timeout: 10.0, retries: 3)` changes both.
+Every call throws a `Dapr\Exceptions\DaprException` on failure; run several calls at the same time with
+`Concurrent::all()` or take the first with `Concurrent::race()` (streamed methods block the group, see
+[Concurrency](docs/concurrency.md#what-still-blocks)). By default a call times out after 60 seconds and is not retried;
+`DaprClient::create(timeout: 10.0, retries: 3)` changes both.
 [`examples/quickstart`](examples/quickstart/index.php) is a complete app that also receives events and serves a method.
 
 # Documentation
@@ -82,7 +83,7 @@ is not retried; `DaprClient::create(timeout: 10.0, retries: 3)` changes both.
 | [Pub/sub](docs/pubsub.md) | Publishing, callback subscriptions, bulk delivery, routing rules, gRPC streaming subscriptions |
 | [Hosting the app callbacks](docs/hosting.md) | Plain-PHP host, Symfony bundle (including Messenger, Lock, Cache), Laravel provider, configuration updates |
 | [Actors](docs/actors.md) | Defining, hosting and calling actors; timers, reminders, typed proxies |
-| [Concurrency](docs/concurrency.md) | `Concurrent::all()` and `delay()`, cancellation, what still blocks, context capture, driving a host event loop (Amp, ReactPHP, Swoole) |
+| [Concurrency](docs/concurrency.md) | `Concurrent::all()`, `Concurrent::race()` and `delay()`, cancellation, what still blocks, context capture, driving a host event loop (Amp, ReactPHP, Swoole) |
 | [Workflows](docs/workflows.md) | Authoring, determinism rules, retries, task execution IDs, managing instances, gRPC history/list/rerun |
 | [UPGRADE-2.0.md](UPGRADE-2.0.md) | Moving from `dapr/php-sdk` 1.x |
 

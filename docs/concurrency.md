@@ -1,7 +1,8 @@
 # Concurrency
 
-Inside [`Concurrent::all()`](#concurrentall), the client's blocking-looking methods suspend their task at each pollable
-wait instead of blocking, so several calls run at the same time on one thread. An operation can wait more than once:
+Inside [`Concurrent::all()`](#concurrentall) or [`Concurrent::race()`](#concurrentrace), the client's blocking-looking
+methods suspend their task at each pollable wait instead of blocking, so several calls run at the same time on one
+thread. An operation can wait more than once:
 `state->delete()` sends one request per key in parallel, and the workflow and sidecar wait methods poll with
 `Concurrent::delay()`. This page is the one place that lists what suspends, what still blocks, and how to drive the
 scheduler from a host event loop.
@@ -44,6 +45,27 @@ started yet, so they never run.
 - The result of a closure is the value its blocking twin returns, so `$client->state->get(...)` gives a `StateItem` and
   `->key` reads the key.
 
+## `Concurrent::race()`
+
+`Concurrent::race(\Closure ...$tasks)` runs the closures concurrently and returns the result of the first one
+that succeeds. The other tasks, and the tasks of any `all()` or `race()` inside them, are cancelled the same way as in
+[Cancellation](#cancellation); their cleanup finishes before the winner is returned.
+
+```php
+$fastest = Concurrent::race(
+    fn() => $client->state->get('statestore', 'replica-a'),
+    fn() => $client->state->get('statestore', 'replica-b'),
+); // the first replica to answer; the other call is cancelled
+```
+
+- A failure before any success cancels the remaining tasks and is rethrown once they have ended, like the first failure
+  of `all()`. A success that arrives first wins even when a slower sibling would have failed.
+- Each closure's result is returned as-is. Use `all()` when you need every result under its argument key.
+- `race()` nests with `all()` in either direction: a race inside a group cancels only its own losers.
+- A loser's exception or return value after the win is discarded, and a loser that has not started yet never runs.
+- `race()` needs at least one closure and throws `\InvalidArgumentException` for an empty call; use `all()` to get `[]`
+  for no work.
+
 ## Pausing a task: `Concurrent::delay()`
 
 `Concurrent::delay($seconds)` pauses only the calling task; the group's other tasks keep going. Outside a group it
@@ -72,6 +94,9 @@ channel) can suspend the task's fiber without telling the scheduler, which then 
 The first failure cancels every sibling and descendant of its group: their pending calls are aborted and
 `Dapr\Exceptions\TaskCancelled` is thrown into them at the call they are suspended on, so their `finally` blocks run.
 Once all of them have ended, the first failure is rethrown and the later ones are discarded.
+
+A `race()` cancels its losers the same way as soon as one task succeeds: their pending calls and delays are dropped,
+their `finally` blocks run, and the winner is returned once they have all ended.
 
 ```php
 use Dapr\Concurrency\Concurrent;
@@ -120,8 +145,9 @@ These calls hold up the whole group (or host loop) while they run, because they 
 
 ## Context
 
-The SDK keeps per-fiber state, currently the actor reentrancy token. Tasks started by `Concurrent::all()` inherit the
-state of the fiber that called it, so an actor's token follows its calls into the tasks.
+The SDK keeps per-fiber state, currently the actor reentrancy token. Tasks started by `Concurrent::all()` or
+`Concurrent::race()` inherit the state of the fiber that called it, so an actor's token follows its calls into the
+tasks.
 
 A fiber the SDK did not create does not inherit it: `Amp\async()`, `React\Async\async()`, a Swoole coroutine or a raw
 `new \Fiber`. Capture the state where the work starts and run the work inside the captured context. A raw `\Fiber` is
@@ -149,15 +175,15 @@ crosses the context like any other exception.
 
 ## Driving a host event loop
 
-A top-level `all()` drives the scheduler itself: it pumps until its group has ended. Called from inside a host event
-loop (Revolt, ReactPHP, Swoole), that busy loop blocks the host. The scheduler exposes two seams so the host can drive
-it instead:
+A top-level `all()` or `race()` drives the scheduler itself: it pumps until its group has ended. Called from inside a
+host event loop (Revolt, ReactPHP, Swoole), that busy loop blocks the host. The scheduler exposes two seams so the host
+can drive it instead:
 
 - `Scheduler::get()->pump()` is one scheduling round: it polls the clients' cURL handles, runs Guzzle's promise
   callbacks and advances every task that can go on. It is cheap, and a host calls it from a short periodic timer.
-- `Scheduler::get()->setWaiter($waiter)` installs how a top-level `all()` waits for its group. The waiter receives
-  `$whenSettled`: calling `$whenSettled($wake)` arranges for `$wake` to run from `pump()` after the group has ended and
-  Guzzle's promise queue has drained (or immediately when the group has already ended). `$wake` must schedule the host
+- `Scheduler::get()->setWaiter($waiter)` installs how a top-level `all()` or `race()` waits for its group. The waiter
+  receives `$whenSettled`: calling `$whenSettled($wake)` arranges for `$wake` to run from `pump()` after the group has
+  ended and Guzzle's promise queue has drained (or immediately when the group has already ended). `$wake` must schedule the host
   resumption through the host's own loop rather than resuming synchronously inside `pump()`. Pass `null` to restore the
   default blocking loop. Return from the waiter without suspending when it cannot resume the call on its host loop — no
   current PHP Fiber for Amp and React, not in a Swoole coroutine — so the scheduler falls back to its own pump loop.
@@ -202,8 +228,8 @@ The three ready-made adapters below install the waiter and the timer for you.
 ## Host adapters
 
 Each adapter is a thin wrapper around `Scheduler::get()->pump()` and `Scheduler::get()->setWaiter()`: it suspends a
-top-level `all()` on its own loop and pumps the scheduler from a short timer until `liveTasks()` and `inFlight()` are
-both 0, then stops the timer again. They change nothing in the scheduler itself.
+top-level `all()` or `race()` on its own loop and pumps the scheduler from a short timer until `liveTasks()` and
+`inFlight()` are both 0, then stops the timer again. They change nothing in the scheduler itself.
 
 | Adapter | Needs | Suspends a group on | Pumps from |
 | --- | --- | --- | --- |
@@ -215,9 +241,9 @@ Each host library is optional; it is listed under `suggest` in `composer.json` a
 it.
 
 Create one adapter per process and install it around the whole workload: `install()` before the first host-driven
-`Concurrent::all()`, `stop()` after the last call has returned. The timer and the waiter are shared: a second
-`install()` replaces the waiter, and `stop()` cancels the timer, so stopping from one call's cleanup leaves another
-call that is still waiting without a timer to resume it.
+`Concurrent::all()` or `Concurrent::race()`, `stop()` after the last call has returned. The timer and the waiter are
+shared: a second `install()` replaces the waiter, and `stop()` cancels the timer, so stopping from one call's cleanup
+leaves another call that is still waiting without a timer to resume it.
 
 ### Amp
 

@@ -13,8 +13,8 @@ use Dapr\Mocks\VirtualSidecar;
 use PHPUnit\Framework\TestCase;
 
 /**
- * `Concurrent::all()` through the real `StateHandler`, against a sidecar whose answers arrive after a chosen number
- * of scheduler ticks.
+ * `Concurrent::all()` and `Concurrent::race()` through the real `StateHandler`, against a sidecar whose answers arrive
+ * after a chosen number of scheduler ticks.
  */
 final class ConcurrentTest extends TestCase
 {
@@ -356,6 +356,189 @@ final class ConcurrentTest extends TestCase
         $fiber->start();
 
         self::assertSame([['fiber']], $fiber->getReturn());
+    }
+
+    public function testRaceReturnsTheFirstSuccessEvenWhenItIsNotTheFirstArgument(): void
+    {
+        [$state, $sidecar] = $this->sidecar(['slow' => 5, 'fast' => 1]);
+
+        $winner = Concurrent::race(
+            static fn(): string => $state->get('s', 'slow')->key,
+            static fn(): string => $state->get('s', 'fast')->key,
+        );
+
+        self::assertSame('fast', $winner);
+        self::assertSame(1, $sidecar->now, 'race returns on the first answer, not the slowest');
+        self::assertSame(1, $sidecar->cancelled, 'the pending loser was cancelled');
+        self::assertSame(0, $sidecar->inFlight());
+        self::assertSame(0, Scheduler::get()->inFlight());
+    }
+
+    public function testRaceCancelsALosingDelayAndRunsItsFinallyBlock(): void
+    {
+        [$state, $sidecar] = $this->sidecar(['fast' => 2]);
+        $unwound = false;
+
+        $started = hrtime(true);
+        $winner = Concurrent::race(static fn(): string => $state->get('s', 'fast')->key, static function () use (
+            &$unwound,
+        ): string {
+            try {
+                Concurrent::delay(60);
+                return 'late';
+            } finally {
+                $unwound = true;
+            }
+        });
+
+        self::assertSame('fast', $winner);
+        self::assertLessThan(5.0, (hrtime(true) - $started) / 1e9, 'the 60 s delay was cancelled, not waited out');
+        self::assertTrue($unwound, 'the losing delay was cancelled and its finally block ran');
+        self::assertSame(0, Scheduler::get()->inFlight(), 'the losing delay was dropped');
+        self::assertSame(0, $sidecar->inFlight());
+    }
+
+    public function testASuccessEndsTheRaceBeforeASlowerFailure(): void
+    {
+        [$state, $sidecar] = $this->sidecar(['fast' => 1, 'bad' => 9], failing: ['bad']);
+
+        self::assertSame('fast', Concurrent::race(
+            static fn(): string => $state->get('s', 'fast')->key,
+            static fn(): mixed => $state->get('s', 'bad'),
+        ));
+
+        self::assertSame(1, $sidecar->now);
+        self::assertSame(1, $sidecar->cancelled, 'the sibling that would have failed was cancelled first');
+        self::assertSame(0, $sidecar->inFlight());
+    }
+
+    public function testAFailureBeforeAnySuccessCancelsTheLosersAndIsRethrown(): void
+    {
+        [$state, $sidecar] = $this->sidecar(['bad' => 1, 'slow' => 9], failing: ['bad']);
+
+        try {
+            Concurrent::race(
+                static fn(): mixed => $state->get('s', 'bad'),
+                static fn(): mixed => $state->get('s', 'slow'),
+            );
+            self::fail('the failure must be rethrown');
+        } catch (DaprException $failure) {
+            self::assertStringContainsString('bad', $failure->getMessage());
+        }
+
+        self::assertSame(1, $sidecar->now, 'the failure ended the race at once');
+        self::assertSame(1, $sidecar->cancelled, 'the sibling was cancelled');
+        self::assertSame(0, $sidecar->inFlight());
+    }
+
+    public function testALoserThatThrowsWhenCancelledDoesNotChangeTheWinner(): void
+    {
+        [$state, $sidecar] = $this->sidecar(['fast' => 1, 'slow' => 9]);
+
+        $winner = Concurrent::race(static fn(): string => $state->get('s', 'fast')->key, static function () use (
+            $state,
+        ): string {
+            try {
+                return $state->get('s', 'slow')->key;
+            } catch (TaskCancelled) {
+                throw new \RuntimeException('cleanup failed');
+            }
+        });
+
+        self::assertSame('fast', $winner);
+        self::assertSame(0, $sidecar->inFlight());
+    }
+
+    public function testALoserThatReturnsWhenCancelledDoesNotChangeTheWinner(): void
+    {
+        [$state, $sidecar] = $this->sidecar(['fast' => 1, 'slow' => 9]);
+
+        $winner = Concurrent::race(static fn(): string => $state->get('s', 'fast')->key, static function () use (
+            $state,
+        ): string {
+            try {
+                return $state->get('s', 'slow')->key;
+            } catch (TaskCancelled) {
+                return 'x';
+            }
+        });
+
+        self::assertSame('fast', $winner);
+        self::assertSame(0, $sidecar->inFlight());
+    }
+
+    public function testASiblingThatReturnsWhenCancelledDoesNotTurnAFailureIntoAWin(): void
+    {
+        [$state, $sidecar] = $this->sidecar(['bad' => 1, 'slow' => 9], failing: ['bad']);
+
+        try {
+            Concurrent::race(static fn(): mixed => $state->get('s', 'bad'), static function () use ($state): string {
+                try {
+                    return $state->get('s', 'slow')->key;
+                } catch (TaskCancelled) {
+                    return 'x';
+                }
+            });
+            self::fail('the first failure must be rethrown');
+        } catch (DaprException $failure) {
+            self::assertStringContainsString('bad', $failure->getMessage());
+        }
+
+        self::assertSame(0, $sidecar->inFlight());
+    }
+
+    public function testEmptyRaceIsRefused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('at least one');
+
+        Concurrent::race();
+    }
+
+    public function testRaceNestsInsideAGroupAndCancelsOnlyItsOwnLosers(): void
+    {
+        [$state, $sidecar] = $this->sidecar(['fast' => 2, 'race-slow' => 9, 'sibling' => 3]);
+
+        $results = Concurrent::all(
+            static fn(): string => Concurrent::race(
+                static fn(): string => $state->get('s', 'fast')->key,
+                static fn(): string => $state->get('s', 'race-slow')->key,
+            ),
+            static fn(): string => $state->get('s', 'sibling')->key,
+        );
+
+        self::assertSame(['fast', 'sibling'], $results);
+        self::assertSame(3, $sidecar->now, 'the outer group still waits for its own sibling');
+        self::assertSame(1, $sidecar->cancelled, 'only the race loser was cancelled');
+        self::assertSame(0, $sidecar->inFlight());
+    }
+
+    public function testRaceWinsAgainstANestedGroupByCancellingItsDescendants(): void
+    {
+        [$state, $sidecar] = $this->sidecar(['fast' => 1, 'deep' => 9]);
+        $unwound = [];
+
+        $winner = Concurrent::race(static fn(): string => $state->get('s', 'fast')->key, static function () use (
+            $state,
+            &$unwound,
+        ): array {
+            try {
+                return Concurrent::all(static function () use ($state, &$unwound): mixed {
+                    try {
+                        return $state->get('s', 'deep');
+                    } finally {
+                        $unwound[] = 'descendant';
+                    }
+                });
+            } finally {
+                $unwound[] = 'parent';
+            }
+        });
+
+        self::assertSame('fast', $winner);
+        self::assertSame(['descendant', 'parent'], $unwound, 'descendants unwind before their parent');
+        self::assertSame(1, $sidecar->cancelled);
+        self::assertSame(0, $sidecar->inFlight());
     }
 
     /**

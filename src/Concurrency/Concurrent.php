@@ -47,6 +47,28 @@ final class Concurrent
     }
 
     /**
+     * Runs the closures at the same time and returns the result of the first one that succeeds. The other tasks, and
+     * their descendants, are cancelled the same way a failure cancels an `all()` group ({@see TaskCancelled} is
+     * thrown into them so `finally` blocks run); the group waits for their cleanup before returning the winner.
+     *
+     * A failure before any success cancels the remaining tasks and is rethrown once they have ended, like the first
+     * failure of `all()`. A success that arrives first wins even when a slower sibling would have failed.
+     *
+     * `race()` needs at least one closure (`\InvalidArgumentException`) and nests like `all()`.
+     *
+     * @template T
+     *
+     * @param \Closure(): T ...$tasks
+     *
+     * @return T
+     */
+    public static function race(\Closure ...$tasks): mixed
+    {
+        // @mago-expect analysis:mixed-return-statement — the closures share one untyped Group, so T is erased there
+        return Scheduler::get()->race($tasks);
+    }
+
+    /**
      * Pauses for the given time. Inside a group only the calling task pauses: the others go on, and a failure elsewhere
      * in the group cancels the delay at once ({@see TaskCancelled} is thrown at this call). Elsewhere it just sleeps.
      *

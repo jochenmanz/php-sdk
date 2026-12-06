@@ -7,7 +7,9 @@ concurrency, loop-starvation, cancellation or context-propagation regressions.
 
 ## Driving `Scheduler::pump()` from Revolt
 
-The only host-specific code lives in `AmpHost` inside [cases.php](cases.php) (nothing in `src/` depends on Amp):
+The host loop is `Dapr\Bridge\Amp\HostLoop`, the adapter in `src/Bridge/Amp`: it suspends a top-level
+`Concurrent::all()` on a Revolt suspension and drives `Scheduler::get()->pump()` from a 5 ms `Revolt\EventLoop::repeat()`
+(see [docs/concurrency.md](../../docs/concurrency.md#host-adapters)).
 
 ```php
 // Configure the HTTP client with selectTimeout: 0.0 so curl_multi_select never blocks Revolt.
@@ -15,43 +17,25 @@ $client = \Dapr\Client\DaprClient::create(
     httpClient: \Dapr\Client\DaprHttpClient::fromEnvironment(selectTimeout: 0.0),
 );
 
-$ticker = null;
-$ensureTicker = static function () use (&$ticker): void {
-    if ($ticker !== null) {
-        return;
-    }
-    $ticker = \Revolt\EventLoop::repeat(0.005, static function () use (&$ticker): void {
-        $scheduler = \Dapr\Concurrency\Scheduler::get();
-        $scheduler->pump();
-        if ($scheduler->liveTasks() === 0 && $scheduler->inFlight() === 0 && $ticker !== null) {
-            \Revolt\EventLoop::cancel($ticker);
-            $ticker = null;
-        }
-    });
-};
+$loop = new \Dapr\Bridge\Amp\HostLoop();
+$loop->install(); // once per process, before the first Concurrent::all()
 
-\Dapr\Concurrency\Scheduler::get()->setWaiter(static function (\Closure $whenSettled) use ($ensureTicker): void {
-    if (\Fiber::getCurrent() === null) {
-        return; // outside Revolt: fall back to the default pump loop
-    }
-    $settled = false;
-    $suspension = \Revolt\EventLoop::getSuspension();
-    $whenSettled(static function () use (&$settled, $suspension): void {
-        $settled = true;
-        $suspension->resume();
-    });
-    $ensureTicker();
-    if (!$settled) {
-        $suspension->suspend();
-    }
-});
+try {
+    $keys = \Amp\async(static fn(): array => \Dapr\Concurrency\Concurrent::all(
+        static fn(): string => $client->state->get('s', 'k1')->key,
+        static fn(): string => $client->state->get('s', 'k2')->key,
+    ))->await();
+} finally {
+    $loop->stop(); // after the last call has returned
+}
 ```
 
 ## Running it
 
+Run these from the repository root; the host libraries are root development dependencies:
+
 ```bash
 composer install
-composer install --working-dir=examples/amp
 php examples/amp/run.php
 php examples/amp/run.php --only=baseline,timer-driven
 php examples/amp/cases.php --list

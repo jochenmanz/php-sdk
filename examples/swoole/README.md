@@ -7,7 +7,10 @@ concurrency, loop-starvation, cancellation, context-propagation or curl-hook reg
 
 ## Driving `Scheduler::pump()` from Swoole
 
-The only host-specific code lives in `SwooleHost` inside [cases.php](cases.php) (nothing in `src/` depends on Swoole).
+The host loop is `Dapr\Bridge\Swoole\HostLoop`, the adapter in `src/Bridge/Swoole`: it suspends a top-level
+`Concurrent::all()` on a `Swoole\Coroutine\Channel` and drives `Scheduler::get()->pump()` from a 5 ms
+`Swoole\Timer::tick()` (see [docs/concurrency.md](../../docs/concurrency.md#host-adapters)).
+
 Swoole's curl hooks (`SWOOLE_HOOK_CURL` and, when built with native curl, `SWOOLE_HOOK_NATIVE_CURL`) break Guzzle 8 and
 **must stay off**:
 
@@ -15,41 +18,25 @@ Swoole's curl hooks (`SWOOLE_HOOK_CURL` and, when built with native curl, `SWOOL
 $curlHooks = \SWOOLE_HOOK_CURL | (defined('SWOOLE_HOOK_NATIVE_CURL') ? \SWOOLE_HOOK_NATIVE_CURL : 0);
 \Swoole\Coroutine::set(['hook_flags' => \SWOOLE_HOOK_ALL & ~$curlHooks]);
 
-// Configure the HTTP client with selectTimeout: 0.0 so curl_multi_select never blocks the Swoole worker.
+// selectTimeout: 0.0 so curl_multi_select never blocks the Swoole worker
 $client = \Dapr\Client\DaprClient::create(
     httpClient: \Dapr\Client\DaprHttpClient::fromEnvironment(selectTimeout: 0.0),
 );
 
-$timer = null;
-$ready = [];
-$ensureTimer = static function () use (&$timer, &$ready): void {
-    if ($timer !== null) {
-        return;
-    }
-    $timer = \Swoole\Timer::tick(5, static function () use (&$timer, &$ready): void {
-        $scheduler = \Dapr\Concurrency\Scheduler::get();
-        $scheduler->pump();
-        if ($scheduler->liveTasks() === 0 && $scheduler->inFlight() === 0 && $timer !== null) {
-            \Swoole\Timer::clear($timer);
-            $timer = null;
-        }
-        while ($ready !== []) {
-            array_shift($ready)->push(true);
-        }
-    });
-};
+$loop = new \Dapr\Bridge\Swoole\HostLoop();
+$loop->install(); // once per process, before the first Concurrent::all()
 
-\Dapr\Concurrency\Scheduler::get()->setWaiter(static function (\Closure $whenSettled) use ($ensureTimer, &$ready): void {
-    if (\Swoole\Coroutine::getCid() < 0) {
-        return; // outside a coroutine: fall back to the default pump loop
-    }
-    $channel = new \Swoole\Coroutine\Channel(1);
-    $whenSettled(static function () use ($channel, &$ready): void {
-        $ready[] = $channel;
+try {
+    $keys = null;
+    \Swoole\Coroutine\run(static function () use ($client, &$keys): void {
+        $keys = \Dapr\Concurrency\Concurrent::all(
+            static fn(): string => $client->state->get('s', 'k1')->key,
+            static fn(): string => $client->state->get('s', 'k2')->key,
+        );
     });
-    $ensureTimer();
-    $channel->pop();
-});
+} finally {
+    $loop->stop(); // after the last call has returned
+}
 ```
 
 ## Running it

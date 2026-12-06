@@ -42,6 +42,9 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     and a stream body of `binaryStore->set()` wait blockingly; `TaskCancelled::$orphanedSubscription` carries a
     configuration subscription that a cancellation caught after its answer and that could not be unsubscribed;
     `SidecarHandler::awaitSidecarStarted()` polls through the protected `probeHealth()` hook.
+  - Host loop adapters `Dapr\Bridge\Amp\HostLoop`, `Dapr\Bridge\React\HostLoop` and `Dapr\Bridge\Swoole\HostLoop` suspend a
+    top-level `Concurrent::all()` on the host's loop and pump the scheduler from its timer instead of blocking it. The
+    host libraries stay optional (`suggest`); `examples/{amp,react,swoole}` use the adapters.
   - Unified error contract: every SDK exception implements `Dapr\Exceptions\DaprThrowable`; `DaprException` carries HTTP
     status and `errorCode`; `SidecarUnavailable` reports unreachable sidecars; `GrpcException` carries gRPC status,
     details and trailers.
@@ -89,6 +92,9 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     `listWorkflowInstances` and `rerunWorkflow`.
 - **Documentation**
   - Split documentation into focused guides under `docs/` with `readme.md` as the landing page.
+  - `docs/concurrency.md` collects Fiber concurrency in one guide: `Concurrent::all()` and `delay()`, cancellation with
+    `TaskCancelled`, the calls that still block a group, `Concurrent::capture()` / `Context::run()`, and driving the
+    scheduler from a host event loop.
 
 ### Changed
 

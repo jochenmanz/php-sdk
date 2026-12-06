@@ -11,6 +11,7 @@ on:
       - 'composer.lock'
       - 'examples/concurrency/**'
       - 'examples/amp/**'
+      - 'src/Bridge/Amp/**'
       - 'src/Client/**'
       - 'src/Concurrency/**'
       - '.github/workflows/amp.yml'
@@ -20,6 +21,7 @@ on:
       - 'composer.lock'
       - 'examples/concurrency/**'
       - 'examples/amp/**'
+      - 'src/Bridge/Amp/**'
       - 'src/Client/**'
       - 'src/Concurrency/**'
       - '.github/workflows/amp.yml'
@@ -43,8 +45,6 @@ jobs:
       - name: Install dependencies
         run: |
           composer install --prefer-dist --no-progress
-          composer install --prefer-dist --no-progress --working-dir=examples/amp
-          composer show --working-dir=examples/amp
 
       - name: Run the Amp cases
         run: |

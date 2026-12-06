@@ -38,7 +38,8 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   `Concurrency\Internal\Ticker` (`DaprHttpClient` registers its cURL handle where `ext-curl` exists and marks its client
   `dapr_polled`; `GuzzleTransport::isPolled()` reads that). A caller-supplied Guzzle client is not polled, so its calls
   block. `Client\Internal\RetryingCall` owns every attempt of a retried call, so cancelling it cancels the attempt in
-  flight or in backoff. `Task` and `Group` guard their own lifecycle
+  flight or in backoff. `Bridge\{Amp,React,Swoole}\HostLoop` drives `Scheduler::pump()` and its waiter from the host's
+  own timer and fiber (the host library stays optional). `Task` and `Group` guard their own lifecycle
   (`TaskPhase`, `Cancellation`, `GroupPhase`); `TaskRunner` owns the fibers. Per-fiber state that tasks must inherit
   implements `ContextCarrier` and registers with `ContextRegistry` (`ReentrancyTokenContext` does). A wait inside a handler pauses with
   `Concurrent::delay()`, never `usleep()`; a catch around a suspending call names `DaprException`, never `\Throwable` or
@@ -103,8 +104,9 @@ Optional gRPC surfaces share `SidecarConfig` and `Client\Grpc\GrpcConnection` / 
 ## Documentation
 
 `readme.md` is the landing page (support matrix, quick start, guide index). The guides are in `docs/`: `client.md`
-(including gRPC client and serialization), `building-blocks.md` (including binary store, search, vector), `pubsub.md`,
-`hosting.md` (including Symfony Lock, Messenger and Cache), `actors.md`, `workflows.md`. Update the guide when a public method changes.
+(including gRPC client and serialization), `concurrency.md` (Fiber concurrency and host event loops), `building-blocks.md`
+(including binary store, search, vector), `pubsub.md`, `hosting.md` (including Symfony Lock, Messenger and Cache),
+`actors.md`, `workflows.md`. Update the guide when a public method changes.
 
 ## Code Style
 

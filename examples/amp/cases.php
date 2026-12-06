@@ -6,13 +6,14 @@ declare(strict_types=1);
  * One case per process: `php cases.php <case> <fixture base uri>`. Prints a single `RESULT {json}` line.
  * run.php starts the shared fixture and runs every case; `cases.php --list` names them.
  *
- * The only host-specific code is `AmpHost`, which suspends a top-level `Concurrent::all()` on a Revolt suspension
- * and drives `Scheduler::get()->pump()` from a 5 ms Revolt timer.
+ * The host loop comes from `Dapr\Bridge\Amp\HostLoop`: it suspends a top-level `Concurrent::all()` on a Revolt
+ * suspension and drives `Scheduler::get()->pump()` from a 5 ms Revolt timer.
  */
 
 namespace Dapr\Examples\Amp\Cases;
 
 use Amp\Future;
+use Dapr\Bridge\Amp\HostLoop;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Scheduler;
@@ -29,70 +30,7 @@ use const Dapr\Examples\Concurrency\LATENCY;
 use const Dapr\Examples\Concurrency\LIMIT;
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
-require __DIR__ . '/vendor/autoload.php';
 require dirname(__DIR__) . '/concurrency/common.php';
-
-/**
- * Drives the SDK's production {@see Scheduler::pump()} from a Revolt timer only while tasks are pending.
- */
-final class AmpHost
-{
-    private ?string $ticker = null;
-    public int $ticks = 0;
-
-    public function __construct(
-        private readonly float $period = 0.005,
-    ) {}
-
-    public function install(): void
-    {
-        Scheduler::get()->setWaiter(function (\Closure $whenSettled): void {
-            if (\Fiber::getCurrent() === null) {
-                return;
-            }
-            $settled = false;
-            $suspension = EventLoop::getSuspension();
-            $whenSettled(static function () use (&$settled, $suspension): void {
-                $settled = true;
-                $suspension->resume();
-            });
-            $this->ensureTicker();
-            if (!$settled) {
-                $suspension->suspend();
-            }
-        });
-    }
-
-    public function stop(): void
-    {
-        Scheduler::get()->setWaiter(null);
-        if ($this->ticker !== null) {
-            EventLoop::cancel($this->ticker);
-            $this->ticker = null;
-        }
-    }
-
-    public function tickerRunning(): bool
-    {
-        return $this->ticker !== null;
-    }
-
-    private function ensureTicker(): void
-    {
-        if ($this->ticker !== null) {
-            return;
-        }
-        $this->ticker = EventLoop::repeat($this->period, function (): void {
-            $this->ticks++;
-            $scheduler = Scheduler::get();
-            $scheduler->pump();
-            if ($scheduler->liveTasks() === 0 && $scheduler->inFlight() === 0 && $this->ticker !== null) {
-                EventLoop::cancel($this->ticker);
-                $this->ticker = null;
-            }
-        });
-    }
-}
 
 /** A 10 ms Revolt timer that records beat gaps including the trailing interval to stop(). */
 final class Heartbeat
@@ -174,7 +112,7 @@ function timerDriven(string $base): array
 {
     return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
         $client = makeClient($base, selectTimeout: 0.0);
-        $host = new AmpHost(period: 0.005);
+        $host = new HostLoop(period: 0.005);
         $host->install();
         try {
             $start = microtime(true);
@@ -183,7 +121,7 @@ function timerDriven(string $base): array
                 range(1, 5),
             ));
             $wall = round(microtime(true) - $start, 3);
-            $tickerLeft = $host->tickerRunning();
+            $tickerLeft = $host->running();
         } finally {
             $host->stop();
             $beat->stop();
@@ -210,7 +148,7 @@ function concurrentAsyncGroups(string $base): array
 {
     return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
         $client = makeClient($base, selectTimeout: 0.0);
-        $host = new AmpHost(period: 0.005);
+        $host = new HostLoop(period: 0.005);
         $host->install();
         try {
             $start = microtime(true);
@@ -222,7 +160,7 @@ function concurrentAsyncGroups(string $base): array
                 [1, 2, 3],
             ));
             $wall = round(microtime(true) - $start, 3);
-            $tickerLeft = $host->tickerRunning();
+            $tickerLeft = $host->running();
         } finally {
             $host->stop();
             $beat->stop();
@@ -255,7 +193,7 @@ function mixAmpDelayAndSdk(string $base): array
 {
     return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
         $client = makeClient($base, selectTimeout: 0.0);
-        $host = new AmpHost(period: 0.005);
+        $host = new HostLoop(period: 0.005);
         $host->install();
         try {
             $start = microtime(true);
@@ -272,7 +210,7 @@ function mixAmpDelayAndSdk(string $base): array
                 }),
             ]);
             $wall = round(microtime(true) - $start, 3);
-            $tickerLeft = $host->tickerRunning();
+            $tickerLeft = $host->running();
         } finally {
             $host->stop();
             $beat->stop();
@@ -301,11 +239,11 @@ function cancelInHostLoop(string $base): array
 {
     return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
         $client = makeClient($base, selectTimeout: 0.0);
-        $host = new AmpHost(period: 0.005);
+        $host = new HostLoop(period: 0.005);
         $host->install();
         try {
             $probe = runCancellationProbe($client);
-            $tickerLeft = $host->tickerRunning();
+            $tickerLeft = $host->running();
         } finally {
             $host->stop();
             $beat->stop();
@@ -327,7 +265,7 @@ function tokensContext(string $base): array
     return inLoop(static function () use ($base): array {
         $tokens = new ReentrancyTokenContext();
         $client = makeClient($base, selectTimeout: 0.0, tokens: $tokens);
-        $host = new AmpHost(period: 0.005);
+        $host = new HostLoop(period: 0.005);
         $host->install();
         try {
             $sdkInherited = null;

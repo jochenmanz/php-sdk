@@ -6,12 +6,13 @@ declare(strict_types=1);
  * One case per process: `php cases.php <case> <fixture base uri>`. Prints a single `RESULT {json}` line.
  * run.php starts the shared fixture and runs every case; `cases.php --list` names them.
  *
- * The only host-specific code is `ReactHost`, which suspends a top-level `Concurrent::all()` via a React
+ * The host loop comes from `Dapr\Bridge\React\HostLoop`: it suspends a top-level `Concurrent::all()` via a React
  * Deferred + `React\Async\await()` and drives `Scheduler::get()->pump()` from a 5 ms React periodic timer.
  */
 
 namespace Dapr\Examples\React\Cases;
 
+use Dapr\Bridge\React\HostLoop;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Scheduler;
@@ -32,64 +33,7 @@ use const Dapr\Examples\Concurrency\LATENCY;
 use const Dapr\Examples\Concurrency\LIMIT;
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
-require __DIR__ . '/vendor/autoload.php';
 require dirname(__DIR__) . '/concurrency/common.php';
-
-/**
- * Drives the SDK's production {@see Scheduler::pump()} from a React periodic timer only while tasks are pending.
- */
-final class ReactHost
-{
-    private ?TimerInterface $timer = null;
-    public int $ticks = 0;
-
-    public function __construct(
-        private readonly float $period = 0.005,
-    ) {}
-
-    public function install(): void
-    {
-        Scheduler::get()->setWaiter(function (\Closure $whenSettled): void {
-            if (\Fiber::getCurrent() === null) {
-                return;
-            }
-            $deferred = new Deferred();
-            $whenSettled(static fn() => Loop::futureTick(static fn() => $deferred->resolve(null)));
-            $this->ensureTimer();
-            await($deferred->promise());
-        });
-    }
-
-    public function stop(): void
-    {
-        Scheduler::get()->setWaiter(null);
-        if ($this->timer !== null) {
-            Loop::cancelTimer($this->timer);
-            $this->timer = null;
-        }
-    }
-
-    public function timerRunning(): bool
-    {
-        return $this->timer !== null;
-    }
-
-    private function ensureTimer(): void
-    {
-        if ($this->timer !== null) {
-            return;
-        }
-        $this->timer = Loop::addPeriodicTimer($this->period, function (): void {
-            $this->ticks++;
-            $scheduler = Scheduler::get();
-            $scheduler->pump();
-            if ($scheduler->liveTasks() === 0 && $scheduler->inFlight() === 0 && $this->timer !== null) {
-                Loop::cancelTimer($this->timer);
-                $this->timer = null;
-            }
-        });
-    }
-}
 
 /** A 10 ms React periodic timer that records beat gaps including the trailing interval to stop(). */
 final class Heartbeat
@@ -193,7 +137,7 @@ function timerDriven(string $base): array
 {
     return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
         $client = makeClient($base, selectTimeout: 0.0);
-        $host = new ReactHost(period: 0.005);
+        $host = new HostLoop(period: 0.005);
         $host->install();
         try {
             $start = microtime(true);
@@ -202,7 +146,7 @@ function timerDriven(string $base): array
                 range(1, 5),
             ));
             $wall = round(microtime(true) - $start, 3);
-            $timerLeft = $host->timerRunning();
+            $timerLeft = $host->running();
         } finally {
             $host->stop();
             $beat->stop();
@@ -229,7 +173,7 @@ function concurrentAsyncGroups(string $base): array
 {
     return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
         $client = makeClient($base, selectTimeout: 0.0);
-        $host = new ReactHost(period: 0.005);
+        $host = new HostLoop(period: 0.005);
         $host->install();
         try {
             $start = microtime(true);
@@ -241,7 +185,7 @@ function concurrentAsyncGroups(string $base): array
                 [1, 2, 3],
             )));
             $wall = round(microtime(true) - $start, 3);
-            $timerLeft = $host->timerRunning();
+            $timerLeft = $host->running();
         } finally {
             $host->stop();
             $beat->stop();
@@ -274,7 +218,7 @@ function mixReactTimerAndSdk(string $base): array
 {
     return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
         $client = makeClient($base, selectTimeout: 0.0);
-        $host = new ReactHost(period: 0.005);
+        $host = new HostLoop(period: 0.005);
         $host->install();
         try {
             $start = microtime(true);
@@ -287,7 +231,7 @@ function mixReactTimerAndSdk(string $base): array
                 reactDelay(LATENCY, 'delayed'),
             ]));
             $wall = round(microtime(true) - $start, 3);
-            $timerLeft = $host->timerRunning();
+            $timerLeft = $host->running();
         } finally {
             $host->stop();
             $beat->stop();
@@ -315,11 +259,11 @@ function cancelInHostLoop(string $base): array
 {
     return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
         $client = makeClient($base, selectTimeout: 0.0);
-        $host = new ReactHost(period: 0.005);
+        $host = new HostLoop(period: 0.005);
         $host->install();
         try {
             $probe = runCancellationProbe($client);
-            $timerLeft = $host->timerRunning();
+            $timerLeft = $host->running();
         } finally {
             $host->stop();
             $beat->stop();
@@ -341,7 +285,7 @@ function tokensContext(string $base): array
     return inLoop(static function () use ($base): array {
         $tokens = new ReentrancyTokenContext();
         $client = makeClient($base, selectTimeout: 0.0, tokens: $tokens);
-        $host = new ReactHost(period: 0.005);
+        $host = new HostLoop(period: 0.005);
         $host->install();
         try {
             $tokens->setToken(['PARENT']);

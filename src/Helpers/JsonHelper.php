@@ -51,14 +51,14 @@ class JsonHelper
         return $value;
     }
 
-    private static function formatInterval(\DateInterval $value): string
+    /**
+     * An ISO 8601 duration with an optional leading `-` and up to six fractional digits, as {@see IntervalHelper::fromIso8601()} reads it.
+     *
+     * @throws \JsonException When the interval is a relative date-string interval or has mixed-sign components
+     */
+    public static function formatInterval(\DateInterval $value): string
     {
-        $duration = $value->format('P%yY%mM%dDT%hH%iM%sS');
-        $fraction = rtrim(rtrim(sprintf('%.6F', $value->f), '0'), '.');
-        if ($fraction !== '' && $fraction !== '0') {
-            $duration = substr($duration, 0, -1) . substr($fraction, 1) . 'S';
-        }
-        return ($value->invert === 1 ? '-' : '') . $duration;
+        return Internal\Iso8601Interval::format($value);
     }
 
     private static function normalizeObject(object $value, \SplObjectStorage $ancestors, int $depth): mixed

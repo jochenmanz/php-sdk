@@ -74,10 +74,32 @@ null (1.x threw when it was unset), and `getStatusCode()` is new. A sidecar that
 `SidecarUnavailable`, a `DaprException`, instead of Guzzle's `ConnectException`. `serializeToArray()` and
 `deserializeFromArray()` are removed. Every SDK exception implements `Dapr\Exceptions\DaprThrowable`. The namespace is
 now `Dapr\Exceptions` (1.x: `Dapr\exceptions`); update your imports. See
-[Error handling](docs/client.md#error-handling).
+[Error handling](docs/client.md#error-handling). Runtime failures from the SDK no longer escape `catch (DaprThrowable)`
+as bare `\TypeError`s or `\RuntimeException`s: a response of the wrong shape throws `MalformedResponse`, the actor
+cache throws `CacheFailure`, the workflow `Registry` throws `RegistryException` (all three still extend
+`\RuntimeException` or `DaprException`; workflow failure details for unregistered handlers now report
+`Dapr\Workflow\Runtime\RegistryException` as `errorType` instead of `RuntimeException`), and `WorkflowRuntime::start()`
+on a running or used runtime throws `IllegalStateTransition`, a `\LogicException`, so any `catch (\RuntimeException)`
+around it must catch `IllegalStateTransition` or `DaprThrowable` instead. JSON encoding errors (`\JsonException`) and
+caller-contract validation errors (`\InvalidArgumentException`, `\LogicException`) remain standard SPL exceptions.
 
 The deprecated 1.x classes are gone: `Dapr\DaprClient` and `Dapr\Client` (the old clients), `Dapr\SecretManager`,
 `Dapr\PubSub\Publish`, `Dapr\State\StateManagerOld` and `Dapr\State\TransactionalStateOld`.
+
+**Tightened HTTP client contracts.**
+
+- A per-call `Dapr-Api-Token` header (in any case) no longer overrides the configured `DAPR_API_TOKEN`; the configured
+  token is always sent.
+- Every client handler rejects empty, `.` and `..` identifiers (`storeName`, `key`, `topic`, `instanceId`, etc.) with
+  `InvalidArgumentException` before any request; `invoke()` and `invokeMethod()` reject an empty method name or one
+  containing a `.` or `..` segment.
+- Opt-in retries (`DaprClient::create(retries: n)`) repeat idempotent calls that received `503` or no response (dropped
+  or timed-out connection) after normalising the request path, and never retry service invocations (whether targeted via
+  `/v1.0/invoke/`, the `dapr-app-id` header, or Basic Auth with username `dapr-app-id`), actor calls, output bindings,
+  or configuration register/unsubscribe calls. Other Basic Auth credentials (such as proxy credentials on a metadata
+  `GET`) still retry.
+- `DaprAppBuilder` passes its configured `logger()` to the default sidecar HTTP client as well as the callback handlers
+  and runtime.
 
 ## 4. Replace `App` with the app callback handler
 
@@ -154,6 +176,11 @@ on an interface marked `#[\Dapr\Actors\Attributes\ActorInterface]` that the regi
 sidecar call any public method. Any other name answers `404 ERR_ACTOR_NOT_FOUND`, so an unmarked 1.x actor fails on
 its first call. Mark the interface, and include the methods your timers call. Lifecycle and reminder callbacks do not
 need it. See [The remote interface](docs/actors.md#the-remote-interface).
+
+**Actor registration validates classes upfront.** `ActorConfig` and `DaprAppBuilder::actors()` reject unservable
+registrations immediately with an `InvalidArgumentException` naming the class: interfaces, abstract classes, classes
+that do not implement `Actor`, and remote interfaces whose methods declare more than one parameter (matching the
+proxy's single-argument rule). Previously these failed per request or not at all.
 
 ```php
 #[\Dapr\Actors\Attributes\ActorInterface]
@@ -255,17 +282,26 @@ return RectorConfig::configure()
 
 Named arguments (`store_name:` and the others) are not renamed by these rules; update them by hand.
 
-**Saves with an ETag are conditional.** A save or transaction upsert that carries a non-empty ETag always uses
-`first-write` concurrency, even when you ask for `last-write`; an empty ETag adds no match condition. Conditional
-`delete()` needs explicit `DeleteTransactionRequest` objects.
+**Writes and deletes with an ETag are conditional.** A save, transaction upsert, `StateHandler::delete()` or
+`DeleteTransactionRequest` carrying a non-empty ETag always sends `first-write` concurrency, even when `last-write` was
+requested, so the precondition is enforced; an empty ETag adds no match condition. Conditional `delete()` needs
+explicit `DeleteTransactionRequest` objects.
 
-**Failed writes throw.** `save()` and `delete()` (1.x: `trySaveState()`, `tryDeleteState()`) throw
-`Dapr\Exceptions\EtagConflict` when the ETag no longer matches and `DaprException` for any other failure (1.x
+**Failed writes throw and spent ETags are refused.** `save()` and `delete()` (1.x: `trySaveState()`, `tryDeleteState()`)
+throw `Dapr\Exceptions\EtagConflict` when the ETag no longer matches and `DaprException` for any other failure (1.x
 returned `false` for every failure). `get()` returns a `StateItem` instead of `['value' => ..., 'etag' => ...]`.
 On `StateManager`, `save()` with an ETag, `saveObject()` and `deleteKeys()` throw
 `Dapr\Exceptions\SaveStateFailure` or `DeleteStateFailure` when the sidecar rejects the write, such as on an ETag
-mismatch. 1.x returned silently. Saving the same object twice with first-write consistency without loading it again
-throws `StaleObjectEtags`: load it again first.
+mismatch. 1.x returned silently. Spent-ETag checks apply in both write orders when the loaded object held at least one
+ETag:
+- `saveObject()` → `saveObject()` or `commit()` → `saveObject()`: `StateManager::saveObject()` refuses to resend ETags
+  already spent by an earlier save or `TransactionalState::commit()`, throwing `StaleObjectEtags` without sending a
+  request unless an explicit last-write consistency is passed. Call `loadObject()` (or `begin()`) again first. Objects
+  loaded with no ETags are not marked spent, so repeated untagged saves on a last-write store still succeed.
+- `saveObject()` → `commit()`: `TransactionalState::commit()` refuses to send ETags already spent by `saveObject()`
+  (throwing `StaleObjectEtags` without sending a request), and marks the object's ETag snapshot spent after a successful
+  commit only when at least one operation actually carried an ETag (committing only new, untagged properties leaves
+  other loaded ETags unspent).
 
 **`TransactionalState` is stricter.**
 
@@ -281,7 +317,12 @@ The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserializ
 `IDeserializer`, `SerializationConfig`, `DeserializationConfig`, custom (de)serializers, and the `#[ArrayOf]`,
 `#[AsClass]` and `#[AlwaysObject]` attributes. `Dapr\Formats` is removed as well.
 
-- Outgoing values are JSON-encoded. Implement `JsonSerializable` to control a class's JSON.
+- Outgoing values are JSON-encoded. Implement `JsonSerializable` to control a class's JSON. Fixed `DateInterval`s
+  encode as ISO 8601 duration strings (in workflow payloads too); relative date-string intervals
+  (`DateInterval::createFromDateString()`) and mixed-sign intervals throw `JsonException`.
+- Workflow replay note: fixing timed `waitForExternalEvent()` calls created after an earlier wait claims a buffered
+  event (issue #97 A) is deferred to a separate ticket that introduces replay versioning or a timer origin marker so
+  pre-existing histories keep their exact sequence-ID allocations.
 - Incoming values are hydrated into the type you ask for (`as`; 1.x `StateHandler` called it `asType`; or the declared type of a property or
   parameter). A class with a static `fromArray()` builds itself. Otherwise constructor arguments and public properties
   are filled recursively from their declared types. Dates are ISO-8601 strings with six fractional digits, and backed
@@ -299,14 +340,28 @@ The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserializ
 - Or publish directly with `$client->pubsub->publish(...)`. `publishBulk()` is new.
 - Subscribing moved to `DaprAppBuilder::topic()` (see step 4).
 
-## 9. Middleware
+## 9. Framework bridges and cache
+
+- **Removed config keys.** Remove `grpc_port`, `log_level` and `state.default_store` from Symfony's `dapr`
+  configuration and Laravel's `config/dapr.php`. Nothing read them: Symfony rejects them as unrecognized options, and
+  Laravel no longer publishes them. Configure sidecar endpoints and ports through `DAPR_HTTP_ENDPOINT`,
+  `DAPR_HTTP_PORT`, `DAPR_GRPC_ENDPOINT` and `DAPR_GRPC_PORT` (read by `SidecarConfig`). In Laravel apps with an older
+  published `config/dapr.php` that pins `http_port`, remove that line or set it to `null` so environment variables take
+  effect.
+- **Consistent config errors.** Invalid Laravel `config/dapr.php` values now throw `InvalidArgumentException` naming
+  the key, matching the Symfony bridge, instead of a `TypeError` from deep inside the provider.
+- **Signed Symfony cache entries.** `DaprCachePool` with a `serializationKey` no longer returns entries without the
+  signed, versioned envelope (written by an earlier build, or planted in the store): they are cache misses, so each is
+  recomputed and saved signed on first use. Without a key, such legacy entries are still read.
+
+## 10. Middleware
 
 `RequestMiddleware`, `ResponseMiddleware` and the default middleware (`ActorToken`, `TokenAuth`, `Tracing`,
 `ApplicationJson`) still exist. They are configured with `Dapr\Middleware\HttpMiddlewareConfiguration` and passed to
 `DaprAppBuilder::middleware()`, instead of the `dapr.http.middleware.request` and `dapr.http.middleware.response`
 container keys. `HttpMiddlewareConfiguration::defaults()` gives you the default stack.
 
-## 10. Renamed types
+## 11. Renamed types
 
 | 1.x | 2.0 |
 | --- | --- |
@@ -332,6 +387,7 @@ container keys. `HttpMiddlewareConfiguration::defaults()` gives you the default 
 - [ ] `Consistency` enum instead of the consistency classes.
 - [ ] No property assignments in `ActorState` or `TransactionalState` constructors.
 - [ ] Custom serializers replaced by `JsonSerializable` and `fromArray()`.
-- [ ] Renamed types and the `as:` argument updated (step 10).
+- [ ] Renamed types and the `as:` argument updated (step 11).
+- [ ] Removed `grpc_port`, `log_level` and `state.default_store` from Symfony/Laravel config (step 9).
 - [ ] Code that caught Guzzle exceptions from client calls catches `DaprException` or `SidecarUnavailable`.
 - [ ] Callers that expected `204` or `500` from actor and health callbacks updated.

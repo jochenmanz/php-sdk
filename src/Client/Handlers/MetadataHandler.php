@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\MetadataResponse;
 use Dapr\Client\Transport\SidecarTransport;
@@ -56,7 +57,7 @@ class MetadataHandler
      */
     private function setRequest(string $key, string $value): PromiseInterface
     {
-        $key = rawurlencode($key);
+        $key = PathSegment::encode($key, 'key');
         return PromiseHandler::handle($this->transport->request('PUT', "/v1.0/metadata/{$key}", [
             'body' => $value,
             'headers' => ['Content-Type' => 'text/plain'],

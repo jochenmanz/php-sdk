@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
@@ -96,6 +97,11 @@ class BinaryStoreHandler
 
     private static function path(string $storeName, string $fileName): string
     {
-        return '/v1.0-alpha1/binarystore/' . rawurlencode($storeName) . '/' . rawurlencode($fileName);
+        return (
+            '/v1.0-alpha1/binarystore/'
+            . PathSegment::encode($storeName, 'storeName')
+            . '/'
+            . PathSegment::encode($fileName, 'fileName')
+        );
     }
 }

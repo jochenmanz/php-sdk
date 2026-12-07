@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Handlers\Internal\AlphaRequest;
 use Dapr\Client\Internal\AlphaQuery;
 use Dapr\Client\Internal\AlphaResponse;
 use Dapr\Client\Internal\PromiseHandler;
@@ -14,8 +15,6 @@ use Dapr\Client\Vector\CollectionInfo;
 use Dapr\Client\Vector\VectorQueryResult;
 use Dapr\Client\Vector\VectorRecord;
 use Dapr\Concurrency\Await;
-use Dapr\Helpers\JsonHelper;
-use Dapr\Helpers\MetadataQuery;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -51,17 +50,11 @@ class VectorHandler
         array $metadata = [],
     ): PromiseInterface {
         return PromiseHandler::handle(
-            $this->transport->request(
+            AlphaRequest::json(
+                $this->transport,
                 'POST',
-                '/v1.0-alpha1/vector/' . rawurlencode($storeName) . '/collections/' . rawurlencode($collection),
-                [
-                    'headers' => ['Content-Type' => 'application/json'],
-                    'body' => JsonHelper::encode((object) [
-                        'dimensions' => $dimensions,
-                        'metric' => $metric,
-                        'metadata' => (object) $metadata,
-                    ]),
-                ],
+                AlphaRequest::path('vector', $storeName, 'collections', $collection),
+                ['dimensions' => $dimensions, 'metric' => $metric, 'metadata' => (object) $metadata],
             ),
             static fn(ResponseInterface $response): null => null,
         );
@@ -80,8 +73,8 @@ class VectorHandler
         return PromiseHandler::handle(
             $this->transport->request(
                 'GET',
-                '/v1.0-alpha1/vector/' . rawurlencode($storeName) . '/collections/' . rawurlencode($collection),
-                ['query' => MetadataQuery::from($metadata)],
+                AlphaRequest::path('vector', $storeName, 'collections', $collection),
+                AlphaRequest::query($metadata),
             ),
             static fn(ResponseInterface $response): CollectionInfo => CollectionInfo::fromArray(AlphaResponse::decode(
                 $response,
@@ -101,9 +94,11 @@ class VectorHandler
     private function listCollectionsRequest(string $storeName, array $metadata = []): PromiseInterface
     {
         return PromiseHandler::handle(
-            $this->transport->request('GET', '/v1.0-alpha1/vector/' . rawurlencode($storeName) . '/collections', [
-                'query' => MetadataQuery::from($metadata),
-            ]),
+            $this->transport->request(
+                'GET',
+                AlphaRequest::path('vector', $storeName, 'collections'),
+                AlphaRequest::query($metadata),
+            ),
             static fn(ResponseInterface $response): array => array_values(AlphaResponse::strings(
                 AlphaResponse::decode($response),
                 'collections',
@@ -127,8 +122,8 @@ class VectorHandler
         return PromiseHandler::handle(
             $this->transport->request(
                 'DELETE',
-                '/v1.0-alpha1/vector/' . rawurlencode($storeName) . '/collections/' . rawurlencode($collection),
-                ['query' => MetadataQuery::from($metadata)],
+                AlphaRequest::path('vector', $storeName, 'collections', $collection),
+                AlphaRequest::query($metadata),
             ),
             static fn(ResponseInterface $response): null => null,
         );
@@ -162,26 +157,19 @@ class VectorHandler
         array $metadata = [],
     ): PromiseInterface {
         return PromiseHandler::handle(
-            $this->transport->request(
+            AlphaRequest::json(
+                $this->transport,
                 'POST',
-                '/v1.0-alpha1/vector/'
-                . rawurlencode($storeName)
-                . '/collections'
-                . '/'
-                . rawurlencode($collection)
-                . '/vectors',
+                AlphaRequest::path('vector', $storeName, 'collections', $collection, 'vectors'),
                 [
-                    'headers' => ['Content-Type' => 'application/json'],
-                    'body' => JsonHelper::encode((object) [
-                        'records' => $records,
-                        ...($options === null ? [] : ['options' => (object) $options]),
-                        'metadata' => (object) $metadata,
-                    ]),
+                    'records' => $records,
+                    ...AlphaRequest::optionalObject('options', $options),
+                    'metadata' => (object) $metadata,
                 ],
             ),
-            static fn(ResponseInterface $response): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode(
-                $response,
-            )),
+            static fn(
+                ResponseInterface $response,
+            ): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode($response)),
         );
     }
 
@@ -212,21 +200,14 @@ class VectorHandler
         array $metadata = [],
     ): PromiseInterface {
         return PromiseHandler::handle(
-            $this->transport->request(
+            AlphaRequest::json(
+                $this->transport,
                 'POST',
-                '/v1.0-alpha1/vector/'
-                . rawurlencode($storeName)
-                . '/collections'
-                . '/'
-                . rawurlencode($collection)
-                . '/vectors/get',
+                AlphaRequest::path('vector', $storeName, 'collections', $collection, 'vectors', 'get'),
                 [
-                    'headers' => ['Content-Type' => 'application/json'],
-                    'body' => JsonHelper::encode((object) [
-                        'ids' => $ids,
-                        ...($includeValues === null ? [] : ['includeValues' => $includeValues]),
-                        'metadata' => (object) $metadata,
-                    ]),
+                    'ids' => $ids,
+                    ...AlphaRequest::optional('includeValues', $includeValues),
+                    'metadata' => (object) $metadata,
                 ],
             ),
             static fn(ResponseInterface $response): array => array_map(
@@ -264,26 +245,19 @@ class VectorHandler
         array $metadata = [],
     ): PromiseInterface {
         return PromiseHandler::handle(
-            $this->transport->request(
+            AlphaRequest::json(
+                $this->transport,
                 'POST',
-                '/v1.0-alpha1/vector/'
-                . rawurlencode($storeName)
-                . '/collections'
-                . '/'
-                . rawurlencode($collection)
-                . '/vectors/delete',
+                AlphaRequest::path('vector', $storeName, 'collections', $collection, 'vectors', 'delete'),
                 [
-                    'headers' => ['Content-Type' => 'application/json'],
-                    'body' => JsonHelper::encode((object) [
-                        'ids' => $ids,
-                        ...($options === null ? [] : ['options' => (object) $options]),
-                        'metadata' => (object) $metadata,
-                    ]),
+                    'ids' => $ids,
+                    ...AlphaRequest::optionalObject('options', $options),
+                    'metadata' => (object) $metadata,
                 ],
             ),
-            static fn(ResponseInterface $response): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode(
-                $response,
-            )),
+            static fn(
+                ResponseInterface $response,
+            ): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode($response)),
         );
     }
 
@@ -308,25 +282,15 @@ class VectorHandler
         array $metadata = [],
     ): PromiseInterface {
         return PromiseHandler::handle(
-            $this->transport->request(
+            AlphaRequest::json(
+                $this->transport,
                 'POST',
-                '/v1.0-alpha1/vector/'
-                . rawurlencode($storeName)
-                . '/collections'
-                . '/'
-                . rawurlencode($collection)
-                . '/query',
-                [
-                    'headers' => ['Content-Type' => 'application/json'],
-                    'body' => JsonHelper::encode((object) [
-                        'query' => AlphaQuery::json($query),
-                        'metadata' => (object) $metadata,
-                    ]),
-                ],
+                AlphaRequest::path('vector', $storeName, 'collections', $collection, 'query'),
+                ['query' => AlphaQuery::json($query), 'metadata' => (object) $metadata],
             ),
-            static fn(ResponseInterface $response): VectorQueryResult => VectorQueryResult::fromArray(AlphaResponse::decode(
-                $response,
-            )),
+            static fn(
+                ResponseInterface $response,
+            ): VectorQueryResult => VectorQueryResult::fromArray(AlphaResponse::decode($response)),
         );
     }
 
@@ -355,20 +319,13 @@ class VectorHandler
         array $metadata = [],
     ): PromiseInterface {
         return PromiseHandler::handle(
-            $this->transport->request(
+            AlphaRequest::json(
+                $this->transport,
                 'POST',
-                '/v1.0-alpha1/vector/'
-                . rawurlencode($storeName)
-                . '/collections'
-                . '/'
-                . rawurlencode($collection)
-                . '/batch-query',
+                AlphaRequest::path('vector', $storeName, 'collections', $collection, 'batch-query'),
                 [
-                    'headers' => ['Content-Type' => 'application/json'],
-                    'body' => JsonHelper::encode((object) [
-                        'queries' => array_map(AlphaQuery::json(...), $queries),
-                        'metadata' => (object) $metadata,
-                    ]),
+                    'queries' => array_map(AlphaQuery::json(...), $queries),
+                    'metadata' => (object) $metadata,
                 ],
             ),
             static fn(ResponseInterface $response): array => array_map(

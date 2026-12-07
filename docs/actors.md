@@ -48,6 +48,11 @@ class Counter extends AbstractActor implements ICounter
         parent::__construct($id);
     }
 
+    public function getType(): string
+    {
+        return 'Counter';
+    }
+
     public function increment(int $amount): void
     {
         $this->state->count += $amount;
@@ -97,9 +102,11 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
   the calling task. Timers are ephemeral and invoke a method on a marked interface; reminders
   are persisted by Dapr and invoke `remind()`. The runtime binds these helpers to the activation's type and ID before
   `onActivation()` runs (unless the actor overrides `init()`).
-- **Actor configuration:** Pass `ActorConfig` (or `actors_config` in Symfony/Laravel) to configure `idleTimeout`,
-  `scanInterval`, `drainTimeout`, `drainEnabled`, `remindersStoragePartitions`, `cacheClass` (`MemoryCache` by default,
-  or `FileCache` with a private `sys_temp_dir`/`TMPDIR`), and `reentrantConfig` (`ReentrantConfig`).
+- **Actor configuration:** Pass `ActorConfig` to configure the constructor parameters `idleTimeout`, `scanInterval`,
+  `drainTimeout`, `drainEnabled`, `remindersStoragePartitions`, `cacheClass` (`MemoryCache` by default, or `FileCache`
+  with a private `sys_temp_dir`/`TMPDIR`), and `reentrantConfig` (`ReentrantConfig`). The Symfony `actors_config` and
+  Laravel `dapr.actors_config` keys are snake_case: `idle_timeout`, `scan_interval`, `drain_timeout`, `drain_enabled`,
+  `reminders_storage_partitions`, `cache_class`, and `reentrancy` (`enabled`, `max_stack_depth`).
 
 ## Building actors without a container
 
@@ -169,6 +176,11 @@ or `#[Delete]` (`Dapr\Actors\Attributes`) to override. Actor methods accept at m
 hydrated into the declared return type. `GET` and `DELETE` carry no body: calling a `#[Get]` or `#[Delete]` method with
 an argument throws `InvalidArgumentException` instead of dropping the argument, so give a method that takes a parameter
 `#[Post]` or `#[Put]`.
+
+Registration rejects what the runtime could never serve, so these fail when `ActorConfig` is built rather than on the
+first call: an interface or a name that is not a class, a class that does not implement `Dapr\Actors\Actor`, an abstract
+class, and a remote method that declares more than one parameter (optional extra parameters count too, such as
+`?string $fallback = null`).
 
 Each proxy class is generated once per interface into a plain PHP file and loaded with `require` (opcache-friendly, no
 `eval`). Without a framework, files go to a private per-user directory, or a custom directory passed as the third

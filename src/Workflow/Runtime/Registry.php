@@ -38,7 +38,7 @@ class Registry
         $this->assertNotFrozen();
 
         if (array_key_exists($name, $this->orchestrators)) {
-            throw new \RuntimeException("Orchestrator '{$name}' is already registered.");
+            throw new RegistryException("Orchestrator '{$name}' is already registered.");
         }
 
         $this->orchestrators[$name] = $fn;
@@ -64,7 +64,7 @@ class Registry
         $this->assertNotFrozen();
 
         if (array_key_exists($name, $this->activities)) {
-            throw new \RuntimeException("Activity '{$name}' is already registered.");
+            throw new RegistryException("Activity '{$name}' is already registered.");
         }
 
         $this->activities[$name] = $fn;
@@ -76,7 +76,7 @@ class Registry
     public function getOrchestrator(string $name): callable
     {
         if (!array_key_exists($name, $this->orchestrators)) {
-            throw new \RuntimeException("Orchestrator '{$name}' is not registered.");
+            throw new RegistryException("Orchestrator '{$name}' is not registered.");
         }
 
         return $this->orchestrators[$name];
@@ -88,7 +88,7 @@ class Registry
     public function getActivity(string $name): callable
     {
         if (!array_key_exists($name, $this->activities)) {
-            throw new \RuntimeException("Activity '{$name}' is not registered.");
+            throw new RegistryException("Activity '{$name}' is not registered.");
         }
 
         return $this->activities[$name];
@@ -163,7 +163,7 @@ class Registry
     private function assertNotFrozen(): void
     {
         if ($this->frozen) {
-            throw new \RuntimeException(
+            throw new RegistryException(
                 'Cannot register workflows or activities once the worker has started running: the registry is frozen.',
             );
         }
@@ -177,21 +177,20 @@ class Registry
      */
     private function getFunctionName(mixed $fn, string $namedMethod): string
     {
-        if (is_array($fn) && (is_string($fn[0] ?? null) || is_object($fn[0] ?? null)) && is_string($fn[1] ?? null)) {
-            $class = is_string($fn[0]) ? $fn[0] : $fn[0]::class;
-            return $class . '.' . $fn[1];
-        }
-
-        if ($fn instanceof \Closure) {
-            throw new \RuntimeException(
-                "Cannot determine a name for a closure. Register it with {$namedMethod}() and an explicit name.",
-            );
-        }
-
         if (is_string($fn)) {
             return $fn;
         }
 
-        throw new \RuntimeException('Invalid callable type.');
+        if ($fn instanceof \Closure) {
+            throw new RegistryException(
+                "Cannot determine a name for a closure. Register it with {$namedMethod}() and an explicit name.",
+            );
+        }
+
+        if (is_array($fn) && (is_string($fn[0] ?? null) || is_object($fn[0] ?? null)) && is_string($fn[1] ?? null)) {
+            return (is_string($fn[0]) ? $fn[0] : $fn[0]::class) . '.' . $fn[1];
+        }
+
+        throw new RegistryException('Invalid callable type.');
     }
 }

@@ -170,7 +170,7 @@ abstract class TransactionalState
             // until the outcome is known. A failed commit leaves the transaction open for another attempt.
             $this->phase = TransactionPhase::Committing;
             try {
-                $this->stateManager->executeTransaction($store->name, $operations, $metadata ?? []);
+                $this->stateManager->executeObjectTransaction($this, $store->name, $operations, $metadata ?? []);
             } catch (\Throwable $failure) {
                 $this->phase = TransactionPhase::Open;
                 throw $failure;

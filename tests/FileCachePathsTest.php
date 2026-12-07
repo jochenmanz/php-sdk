@@ -33,6 +33,37 @@ final class FileCachePathsTest extends TestCase
         }
     }
 
+    public function testACacheFileThatIsNotAJsonObjectIsDiscardedLikeACorruptOne(): void
+    {
+        $type = 'test-corrupt-' . bin2hex(random_bytes(12));
+        $reference = new ActorReference('actor-1', $type);
+        $cache = new FileCache($reference, 'state');
+        $file =
+            sys_get_temp_dir()
+            . DIRECTORY_SEPARATOR
+            . 'actor-cache'
+            . DIRECTORY_SEPARATOR
+            . hash('sha256', $type)
+            . DIRECTORY_SEPARATOR
+            . hash('sha256', 'actor-1')
+            . DIRECTORY_SEPARATOR
+            . hash('sha256', 'state')
+            . '.actor';
+
+        try {
+            $cache->setKey('value', 'persisted');
+            $cache->flushCache();
+            self::assertFileExists($file);
+
+            foreach (['5', '"text"', 'true', '{broken'] as $content) {
+                file_put_contents($file, $content);
+                self::assertFalse(new FileCache($reference, 'state')->hasKey('value'), $content);
+            }
+        } finally {
+            $cache->clearActor($type, 'actor-1');
+        }
+    }
+
     public function testClearActorNoOpsWhenDirectoryAbsentAndThrowsWhenEntryCannotBeRemoved(): void
     {
         $type = 'test-clear-' . bin2hex(random_bytes(12));
@@ -63,6 +94,8 @@ final class FileCachePathsTest extends TestCase
             }
 
             self::assertInstanceOf(RuntimeException::class, $thrown);
+            self::assertInstanceOf(\Dapr\Exceptions\DaprThrowable::class, $thrown);
+            self::assertInstanceOf(\Dapr\Exceptions\CacheFailure::class, $thrown);
             self::assertTrue(
                 new FileCache($reference, 'state')->hasKey('value'),
                 'stale file still exists after failed clear',
@@ -94,7 +127,12 @@ final class FileCachePathsTest extends TestCase
                 }
             }
             self::assertInstanceOf(
-                RuntimeException::class,
+                \Dapr\Exceptions\DaprThrowable::class,
+                $ancestorError,
+                'non-directory type ancestor must fail clearActor() with a DaprThrowable',
+            );
+            self::assertInstanceOf(
+                \Dapr\Exceptions\CacheFailure::class,
                 $ancestorError,
                 'non-directory type ancestor must fail clearActor()',
             );

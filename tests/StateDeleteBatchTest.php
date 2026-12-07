@@ -95,6 +95,26 @@ final class StateDeleteBatchTest extends TestCase implements Ticker
         self::assertSame([], $this->received, 'the first delete was never dispatched');
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function invalidKeys(): iterable
+    {
+        yield 'empty key' => [''];
+        yield 'dot key' => ['.'];
+        yield 'parent segment key' => ['..'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidKeys')]
+    public function testAnInvalidKeyOnALaterMemberSendsNothing(string $badKey): void
+    {
+        try {
+            $this->state()->delete('s', 'a', $badKey);
+            self::fail('the invalid key must be refused');
+        } catch (\InvalidArgumentException) {
+        }
+
+        self::assertSame([], $this->received, 'the first delete was never dispatched');
+    }
+
     private function state(): StateHandler
     {
         $handler = function (RequestInterface $request): PromiseInterface {

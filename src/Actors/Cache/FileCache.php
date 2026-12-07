@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Actors\Cache;
 
 use Dapr\Actors\ActorReference;
+use Dapr\Exceptions\CacheFailure;
 use Dapr\Helpers\JsonHelper;
 use Dapr\State\FileWriter;
 
@@ -49,10 +50,10 @@ class FileCache extends MemoryCache implements CacheInterface
         $root = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'actor-cache';
         foreach ([$root, dirname($path), $path] as $directory) {
             if (is_link($directory)) {
-                throw new \RuntimeException('Symlink in actor cache path');
+                throw new CacheFailure('Symlink in actor cache path');
             }
             if (!is_dir($directory) && !mkdir($directory, 0o700) && !is_dir($directory)) {
-                throw new \RuntimeException('Unable to create actor cache directory');
+                throw new CacheFailure('Unable to create actor cache directory');
             }
         }
     }
@@ -66,10 +67,8 @@ class FileCache extends MemoryCache implements CacheInterface
             try {
                 // @mago-expect analysis:mixed-assignment — JSON can decode to any value; the array boundary is checked immediately below
                 $decoded = JsonHelper::decode((string) file_get_contents($this->cache_file));
-                if (!is_array($decoded)) {
-                    throw new \TypeError('Actor cache data must be a JSON object or array.');
-                }
-                $this->data = $decoded;
+                // The cache only holds copies, so a file of another shape is discarded like a corrupt one
+                $this->data = is_array($decoded) ? $decoded : [];
             } catch (\JsonException) {
                 $this->data = [];
             }
@@ -83,7 +82,7 @@ class FileCache extends MemoryCache implements CacheInterface
         $typeDir = dirname($path);
         $root = dirname($typeDir);
         if (is_link($root) || is_link($typeDir) || is_link($path)) {
-            throw new \RuntimeException('Symlink in actor cache path');
+            throw new CacheFailure('Symlink in actor cache path');
         }
         foreach ([
             [dirname($root), $root],
@@ -100,11 +99,11 @@ class FileCache extends MemoryCache implements CacheInterface
     private static function removeDirectory(string $path): void
     {
         if (!is_readable($path)) {
-            throw new \RuntimeException('Unable to read actor cache directory');
+            throw new CacheFailure('Unable to read actor cache directory');
         }
         $files = scandir($path);
         if ($files === false) {
-            throw new \RuntimeException('Unable to read actor cache directory');
+            throw new CacheFailure('Unable to read actor cache directory');
         }
         foreach ($files as $file) {
             if ($file === '.' || $file === '..') {
@@ -112,11 +111,11 @@ class FileCache extends MemoryCache implements CacheInterface
             }
             $entry = $path . DIRECTORY_SEPARATOR . $file;
             if (!is_file($entry) && !is_link($entry) || !unlink($entry) && (file_exists($entry) || is_link($entry))) {
-                throw new \RuntimeException('Unable to clear actor cache entry');
+                throw new CacheFailure('Unable to clear actor cache entry');
             }
         }
         if (!rmdir($path) || is_dir($path)) {
-            throw new \RuntimeException('Unable to remove actor cache directory');
+            throw new CacheFailure('Unable to remove actor cache directory');
         }
     }
 
@@ -128,20 +127,20 @@ class FileCache extends MemoryCache implements CacheInterface
     private static function directoryHasChild(string $parent, string $childName, string $childPath): bool
     {
         if (!is_dir($parent)) {
-            throw new \RuntimeException('Actor cache ancestor is not an accessible directory');
+            throw new CacheFailure('Actor cache ancestor is not an accessible directory');
         }
         if (!is_readable($parent)) {
-            throw new \RuntimeException('Unable to read actor cache ancestor directory');
+            throw new CacheFailure('Unable to read actor cache ancestor directory');
         }
         $entries = scandir($parent);
         if ($entries === false) {
-            throw new \RuntimeException('Unable to read actor cache ancestor directory');
+            throw new CacheFailure('Unable to read actor cache ancestor directory');
         }
         if (!in_array($childName, $entries, true)) {
             return false;
         }
         if (!is_dir($childPath)) {
-            throw new \RuntimeException('Actor cache path is not an accessible directory');
+            throw new CacheFailure('Actor cache path is not an accessible directory');
         }
 
         return true;
@@ -165,11 +164,11 @@ class FileCache extends MemoryCache implements CacheInterface
     {
         self::ensureDirectory(dirname($this->cache_file));
         if (is_link($this->cache_file)) {
-            throw new \RuntimeException('Symlink in actor cache path');
+            throw new CacheFailure('Symlink in actor cache path');
         }
         if ($this->data === []) {
             if (file_exists($this->cache_file) && !unlink($this->cache_file) && file_exists($this->cache_file)) {
-                throw new \RuntimeException('Unable to remove empty actor cache file');
+                throw new CacheFailure('Unable to remove empty actor cache file');
             }
 
             return;

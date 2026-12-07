@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Internal;
 
-use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\NetworkException;
 use GuzzleHttp\Promise\PromiseInterface;
+use GuzzleHttp\Psr7\UriNormalizer;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -18,6 +19,9 @@ final class IdempotentRetry
 {
     /** Eligible HTTP methods; calls into application code are excluded separately. */
     private const array IDEMPOTENT = ['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS'];
+
+    /** Path prefixes routed to application code whose side effects the HTTP method does not describe. */
+    private const string EFFECTFUL_PATH = '#^/v1\.0/(?:invoke|actors|bindings)/#';
 
     /**
      * Configuration registration and unsubscribe. Store names and IDs arrive percent-encoded, so an encoded slash stays
@@ -57,20 +61,52 @@ final class IdempotentRetry
         ?ResponseInterface $response,
         ?\Throwable $failure,
     ): bool {
-        $path = $request->getUri()->getPath();
+        // Judge the path the sidecar will route: a dot segment or a doubled slash must not hide an excluded prefix
+        $path = UriNormalizer::normalize(
+            $request->getUri(),
+            UriNormalizer::DECODE_UNRESERVED_CHARACTERS
+            | UriNormalizer::REMOVE_DOT_SEGMENTS
+            | UriNormalizer::REMOVE_DUPLICATE_SLASHES,
+        )->getPath();
 
         return (
             in_array(strtoupper($request->getMethod()), self::IDEMPOTENT, true)
-            // Application code may have acted before failing; only the caller knows whether it can repeat
-            && !str_starts_with($path, '/v1.0/invoke/')
-            && !str_starts_with($path, '/v1.0/actors/')
-            && !str_starts_with($path, '/v1.0/bindings/')
-            // A registration GET creates a sidecar subscription; a lost answer leaves one nobody can unsubscribe.
-            // A repeated unsubscribe answers "does not exist", which would hide whether the first one ended it.
-            && preg_match(self::CONFIGURATION_SUBSCRIPTION, $path) !== 1
-            && ($failure instanceof ConnectException || $response?->getStatusCode() === 503)
+            && !self::isEffectful($request, $path)
+            // No response arrived: a refused, dropped or timed-out connection. A response that timed out while arriving
+            // is a ResponseException, so the sidecar already served the call and it is not repeated.
+            && ($failure instanceof NetworkException || $response?->getStatusCode() === 503)
             && self::rewindBody($request)
         );
+    }
+
+    private static function isEffectful(RequestInterface $request, string $path): bool
+    {
+        return (
+            // Application code may have acted before failing; only the caller knows whether it can repeat
+            preg_match(self::EFFECTFUL_PATH, $path) === 1
+            // HTTP service invocation also selects the target app via the dapr-app-id header or Basic Auth user
+            || $request->hasHeader('dapr-app-id')
+            || self::hasBasicAuthAppId($request)
+            // A registration GET creates a sidecar subscription; a lost answer leaves one nobody can unsubscribe.
+            // A repeated unsubscribe answers "does not exist", which would hide whether the first one ended it.
+            || preg_match(self::CONFIGURATION_SUBSCRIPTION, $path) === 1
+        );
+    }
+
+    private static function hasBasicAuthAppId(RequestInterface $request): bool
+    {
+        if (str_starts_with(strtolower(rawurldecode($request->getUri()->getUserInfo())), 'dapr-app-id:')) {
+            return true;
+        }
+
+        return array_any($request->getHeader('Authorization'), static function (string $value): bool {
+            $match = [];
+
+            return (
+                preg_match('/^\s*Basic\s+(\S+)\s*$/i', $value, $match) === 1
+                && str_starts_with(strtolower((string) base64_decode($match[1], true)), 'dapr-app-id:')
+            );
+        });
     }
 
     private static function rewindBody(RequestInterface $request): bool

@@ -71,7 +71,7 @@ class ConfigurationHandlerTest extends DaprTests
     {
         yield 'empty body' => ['', \JsonException::class];
         yield 'not JSON' => ['{', \JsonException::class];
-        yield 'a JSON scalar' => ['"text"', \TypeError::class];
+        yield 'a JSON scalar' => ['"text"', \Dapr\Exceptions\MalformedResponse::class];
     }
 
     /** @param class-string<\Throwable> $failure */

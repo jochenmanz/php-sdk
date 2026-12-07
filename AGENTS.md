@@ -25,7 +25,8 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   the SDK's own options (`body`, `query`, `headers`, `stream`); `GuzzleTransport` is the default and maps Guzzle's
   failures to `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and `SidecarUnavailable`.
   The internal, static `PromiseHandler::handle()` only maps results with typed generics; it is never a constructor
-  argument. Never use Guzzle in a handler.
+  argument. Handlers never call the Guzzle client or catch its exceptions; they may import `GuzzleHttp\Promise` types
+  (`PromiseInterface`, `Utils`) and PSR-7 helpers such as `GuzzleHttp\Psr7\Query`.
 - **Configuration.** `Client\SidecarConfig::fromEnvironment()` is the only reader of `DAPR_*` variables, for HTTP
   (`DaprHttpClient`) and gRPC (`WorkflowRuntime`) alike.
 - **Typed promises.** Every private method that builds a promise for `Await::on()` declares `@return PromiseInterface<T>`, where `T` is what the blocking method returns; `mago analyze` checks it. Do

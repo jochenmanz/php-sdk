@@ -101,8 +101,53 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     `delay()`, cancellation with `TaskCancelled`, the calls that still block a group, `Concurrent::capture()` /
     `Context::run()`, and driving the scheduler from a host event loop.
 
+### Fixed
+
+- Opt-in retries (`DaprClient::create(retries: n)`) now also repeat idempotent calls whose connection was dropped or
+  timed out before any response, as documented. Before, only refused connections were retried. Responses that timed
+  out while arriving, non-idempotent calls, and effectful calls (including service invocations selected via
+  `/v1.0/invoke/`, the `dapr-app-id` header, or Basic Auth username `dapr-app-id`) are never retried; other Basic Auth
+  credentials (such as proxy auth on a metadata `GET`) still retry.
+
+- A sidecar answer of the wrong shape (a JSON scalar where an object is documented, a non-boolean `success` of
+  `lock()`) throws `MalformedResponse` (a `DaprException` carrying the status and body) instead of a bare `\TypeError`.
+  This covers configuration reads, actor reminders, secrets, jobs, conversations, lock and the alpha search and vector
+  APIs. A cache file of the file-based actor cache that holds no JSON object is discarded like a corrupt one instead of
+  throwing a `\TypeError`. Every remaining bare `\RuntimeException` or `\TypeError` thrown for a runtime failure now
+  implements `DaprThrowable`, so one `catch (DaprThrowable)` covers it: `FileCache` and `FileWriter` throw
+  `CacheFailure` (still a `\RuntimeException`), `Registry` throws `RegistryException` (still a `\RuntimeException`) for
+  duplicate, frozen, unnamed and unknown registrations, and `WorkflowRuntime::start()` on a running or used runtime
+  throws `IllegalStateTransition` (a `\LogicException` rather than `\RuntimeException`, so callers catching only
+  `\RuntimeException` must update to `IllegalStateTransition` or `DaprThrowable`). A missing gRPC extension in the
+  workflow worker throws a `DaprException`, like `DaprGrpcClient`. The failure details a workflow reports for an
+  unregistered orchestrator or activity now name `Dapr\Workflow\Runtime\RegistryException` as the error type instead of
+  `RuntimeException`. A test scans `src/` so a bare `\RuntimeException` or `\TypeError` throw cannot return outside an
+  explicit allow-list of caller-contract errors.
+
 ### Changed
 
+- Internal structure only, no public-API change: the alpha vector, search and state handlers share
+  `Handlers\Internal\AlphaRequest` and `AllOrNone`; the Laravel bridge moves provider helpers into `HttpClientFactory`
+  and `ProviderSettings`; the Symfony bridge extracts `ActorConfiguration`. All of these are `@internal`.
+- `DaprAppBuilder` passes its `logger()` to the default sidecar HTTP client, so per-call debug lines from the outbound
+  client reach the app's logger (previously only the handlers and runtime did). Nothing changes with the default
+  `NullLogger`.
+- Actor registration (`ActorConfig`, `DaprAppBuilder::actors()`) rejects classes the runtime could never serve with an
+  `InvalidArgumentException` naming the class: interfaces, classes that do not implement `Actor`, abstract classes, and
+  remote interfaces whose methods declare more than one parameter (matching the proxy's one-argument rule). Previously
+  these failed per request, or not at all.
+- A delete with an ETag is sent with `concurrency: first-write`, as an upsert with an ETag already was, so the
+  precondition is enforced even when last-write was requested. Applies to `StateHandler::delete()` and to
+  `DeleteTransactionRequest` in transactions.
+- `StateManager::saveObject()` and `TransactionalState::commit()` enforce spent-ETag checks in both write orders:
+  - `saveObject()` refuses to resend ETags already spent by an earlier `saveObject()` or `commit()`, throwing
+    `StaleObjectEtags` without sending a request unless an explicit last-write consistency is passed. Objects loaded
+    without any ETags are not marked spent, so repeated untagged saves on a last-write store still succeed.
+  - `TransactionalState::commit()` refuses to resend ETags already spent by `saveObject()` (throwing
+    `StaleObjectEtags` without sending a request), and marks the snapshot spent after a successful commit only when at
+    least one operation carried an ETag (committing only new, untagged properties leaves loaded ETags unspent).
+- Laravel config validation errors now throw `InvalidArgumentException` naming the key, matching the Symfony bridge,
+  instead of a `TypeError` from deep inside the provider.
 - Requires PHP 8.5, Guzzle 8 and targets Dapr 1.19. Runtime dependencies are limited to Guzzle and PSR interfaces;
   containers, frameworks and gRPC are optional.
 - `DaprClient` groups calls by building block using short method names (`$client->state->save/get/delete/getBulk/transaction/query`,
@@ -134,6 +179,24 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
 - Symfony and Laravel bridges resolve the sidecar via `SidecarConfig` (`DAPR_HTTP_ENDPOINT`, then `DAPR_HTTP_PORT`,
   then `3500`) with `http_port` defaulting to `null` (Laravel apps with an older published `config/dapr.php` pinning
   `http_port` should remove that line or set it to `null`).
+- A `Dapr-Api-Token` header passed to a single call (in any case) no longer replaces the configured `DAPR_API_TOKEN`;
+  the configured token is always the one sent. Every client handler (state, secrets, pub/sub, workflow, bindings,
+  configuration, lock, jobs, crypto, search, vector, ...) now rejects an empty, `.` or `..` store, key, topic or
+  instance identifier with `InvalidArgumentException` before any request, as actor calls already did, and
+  `invoke()` rejects an empty method name or one with a `.` or `..` segment. The retry policy judges the normalised path
+  and `dapr-app-id` invocation headers/Basic Auth credentials, so a dot segment, doubled slash, or header-targeted
+  service invocation cannot be retried.
+- Workflow payloads (inputs, outputs, event data) encode fixed `DateInterval`s as ISO 8601 duration strings (normalizing
+  all-negative components to a leading `-`) so the hydrator reads them back into typed `DateInterval` parameters, where
+  previously `json_encode()` serialized their raw internal properties. Relative date-string intervals
+  (`DateInterval::createFromDateString()`) and mixed-sign intervals throw `JsonException` instead of encoding a zero or
+  unhydratable string; non-`DateInterval` values encode as before. (The early-event timeout timer fix for concurrent
+  `waitForExternalEvent()` calls — issue #97 A — is deferred to its own ticket because changing timer allocation safely
+  for pre-existing histories requires replay versioning or a recorded timer origin marker.)
+- `DaprCachePool` with a `serializationKey` treats an entry without the versioned, signed envelope (no `codec`, or a
+  signature that does not verify) as a cache miss instead of returning its raw value: an unsigned entry cannot be
+  authenticated, and anyone able to write to the state store could plant one. Entries written before the envelope
+  existed are therefore recomputed once and saved again signed. Without a key, codec-less legacy entries are still read.
 
 ### Removed
 
@@ -142,3 +205,6 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
   `PubSub\Subscriptions`, `StateManagerOld`, `TransactionalStateOld`.
 - Legacy actor proxy generators and the `#[DaprType]` attribute.
 - The configurable serialization/deserialization framework and `Dapr\Formats`.
+- Config keys that nothing read: `grpc_port` and `log_level` (Symfony `dapr` config and Laravel `config/dapr.php`), and
+  `state.default_store`. Ports come from `DAPR_*` environment variables through `SidecarConfig`. Remove these keys from
+  existing configuration: Symfony rejects them as unrecognized options, and Laravel no longer publishes them.

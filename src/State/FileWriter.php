@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\State;
 
+use Dapr\Exceptions\CacheFailure;
+
 /**
  * Class FileWriter
  * @package Dapr\State
@@ -24,17 +26,17 @@ class FileWriter
         $directory = dirname($filename);
         $temporary = tempnam($directory, '.dapr-');
         if ($temporary === false) {
-            throw new \RuntimeException('Unable to open ' . $filename . ' for writing!');
+            throw new CacheFailure('Unable to open ' . $filename . ' for writing!');
         }
         try {
             if (
                 dirname($temporary) !== realpath($directory)
                 || file_put_contents($temporary, $contents) !== strlen($contents)
             ) {
-                throw new \RuntimeException('Failed to write all content to ' . $filename);
+                throw new CacheFailure('Failed to write all content to ' . $filename);
             }
             if (!rename($temporary, $filename)) {
-                throw new \RuntimeException('Failed to replace ' . $filename);
+                throw new CacheFailure('Failed to replace ' . $filename);
             }
         } finally {
             if (is_file($temporary)) {

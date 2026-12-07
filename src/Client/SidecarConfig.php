@@ -63,7 +63,7 @@ final readonly class SidecarConfig
 
         $parts = parse_url(str_contains($endpoint, '://') ? $endpoint : 'dns://' . $endpoint);
         $host = is_array($parts) ? $parts['host'] ?? '' : '';
-        if (!is_array($parts) || $host === '') {
+        if ($host === '') {
             throw new \InvalidArgumentException('DAPR_GRPC_ENDPOINT names no host');
         }
         $scheme = strtolower($parts['scheme'] ?? '');

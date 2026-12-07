@@ -349,6 +349,49 @@ class LaravelProviderTest extends TestCase
     }
 
     /**
+     * The sidecar ports and log level come from DAPR_* env through SidecarConfig, and nothing reads a state store
+     * default, so none of these keys may be published as if they were settings.
+     */
+    public function testThePublishedConfigDoesNotDeclareKeysNothingReads(): void
+    {
+        /** @var array<string, mixed> $config */
+        $config = require __DIR__ . '/../src/Bridge/Laravel/Resources/config/dapr.php';
+
+        self::assertArrayNotHasKey('grpc_port', $config);
+        self::assertArrayNotHasKey('log_level', $config);
+        self::assertArrayNotHasKey('state', $config);
+    }
+
+    /**
+     * Mistyped scalar config is reported like every other invalid key: InvalidArgumentException naming the key.
+     *
+     * @param array<string, mixed> $actorsConfig
+     */
+    #[DataProvider('mistypedActorsConfig')]
+    public function testMistypedActorsConfigIsRejectedWithAnInvalidArgumentNamingTheKey(
+        array $actorsConfig,
+        string $key,
+    ): void {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($key);
+
+        $this->actorConfig(['actors_config' => $actorsConfig]);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, string}>
+     */
+    public static function mistypedActorsConfig(): iterable
+    {
+        yield 'drain_enabled as a string' => [['drain_enabled' => 'yes'], 'dapr.actors_config.drain_enabled'];
+        yield 'reminders_storage_partitions as a string' => [
+            ['reminders_storage_partitions' => '4'],
+            'dapr.actors_config.reminders_storage_partitions',
+        ];
+        yield 'cache_class as an integer' => [['cache_class' => 1], 'dapr.actors_config.cache_class'];
+    }
+
+    /**
      * @param array<string, mixed> $dapr
      */
     private function actorConfig(array $dapr): ActorConfig

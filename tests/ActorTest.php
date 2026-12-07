@@ -1,13 +1,13 @@
 <?php
 
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorRuntime;
-use Dapr\Actors\Actor;
 use Dapr\Actors\Reminder;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Exceptions\SaveStateFailure;
 use Dapr\Exceptions\Http\NotFound;
+use Dapr\Exceptions\SaveStateFailure;
 use DI\DependencyException;
 use DI\NotFoundException;
 use Fixtures\ActorClass;
@@ -84,24 +84,33 @@ class ActorTest extends DaprTests
     public function testActorProxyImplementsTheInterface(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '["ok"]')]);
-        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client)))
-            ->get(ITestActor::class, 'id-1', 'TestActor');
+        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(
+            ITestActor::class,
+            'id-1',
+            'TestActor',
+        );
 
         self::assertInstanceOf(ITestActor::class, $proxy);
         $typed = static fn(ITestActor $actor): array => $actor->aFunction(['foo' => 'bar']);
         self::assertSame(['ok'], $typed($proxy));
         self::assertSame(
             \get_class($proxy),
-            \get_class((new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client)))
-                ->get(ITestActor::class, 'id-2', 'TestActor')),
+            \get_class(new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(
+                ITestActor::class,
+                'id-2',
+                'TestActor',
+            )),
         );
     }
 
     public function testActorProxyImplementsActorInterfaces(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '3'), new Response(200, body: 'null')]);
-        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client)))
-            ->get(IFullActor::class, 'id-1', 'Full');
+        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(
+            IFullActor::class,
+            'id-1',
+            'Full',
+        );
 
         self::assertSame('id-1', $proxy->getId());
         self::assertSame('Full', $proxy->getType());
@@ -154,8 +163,10 @@ class ActorTest extends DaprTests
         $directory = self::proxyTestDirectory();
         mkdir($directory);
         try {
-            [$file] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory . '/./../'
-                . basename($directory) . '//cache');
+            [$file] = \Dapr\Actors\Internal\ProxyClass::warm(
+                [IFullActor::class],
+                $directory . '/./../' . basename($directory) . '//cache',
+            );
 
             self::assertFileExists($file);
             self::assertSame($directory . '/cache', realpath(dirname($file)));
@@ -199,10 +210,15 @@ class ActorTest extends DaprTests
             exit((fileperms($directory) & 0777) === 0700 && realpath($aliased) === realpath($canonical) ? 0 : 1);
             PHP;
         try {
-            $command = escapeshellarg(PHP_BINARY)
-                . ' -d ' . escapeshellarg('sys_temp_dir=' . $directory)
-                . ' -r ' . escapeshellarg($script)
-                . ' ' . escapeshellarg(dirname(__DIR__) . '/vendor/autoload.php') . ' 2>&1';
+            $command =
+                escapeshellarg(PHP_BINARY)
+                . ' -d '
+                . escapeshellarg('sys_temp_dir=' . $directory)
+                . ' -r '
+                . escapeshellarg($script)
+                . ' '
+                . escapeshellarg(dirname(__DIR__) . '/vendor/autoload.php')
+                . ' 2>&1';
             exec($command, $output, $status);
 
             self::assertSame(0, $status, implode("\n", $output));
@@ -259,7 +275,7 @@ class ActorTest extends DaprTests
     public function testTheActorTypeDefaultsToTheInterfaceName(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '3')]);
-        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client)))->get(IFullActor::class, 'id-1');
+        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(IFullActor::class, 'id-1');
 
         self::assertSame('FullActor', $proxy->getType());
         $proxy->count(1);
@@ -270,15 +286,21 @@ class ActorTest extends DaprTests
     {
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('it is not an interface');
-        (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($this->getHttpClientStack([])->client)))
-            ->get(ActorClass::class, 'id-1', 'TestActor');
+        new \Dapr\Actors\ActorProxy($this->getNewActorHandler($this->getHttpClientStack([])->client))->get(
+            ActorClass::class,
+            'id-1',
+            'TestActor',
+        );
     }
 
     public function testActorProxyInvokesRemoteMethod(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '["ok"]')]);
-        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger()))
-            ->get(ITestActor::class, 'id-1', 'TestActor');
+        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger())->get(
+            ITestActor::class,
+            'id-1',
+            'TestActor',
+        );
 
         $this->assertSame(['ok'], $proxy->aFunction(['foo' => 'bar']));
 
@@ -291,8 +313,11 @@ class ActorTest extends DaprTests
     public function testActorProxyUsesGetWithoutArguments(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: 'null')]);
-        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger()))
-            ->get(ITestActor::class, 'id-1', 'TestActor');
+        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger())->get(
+            ITestActor::class,
+            'id-1',
+            'TestActor',
+        );
 
         $proxy->emptyFunc();
 
@@ -302,8 +327,11 @@ class ActorTest extends DaprTests
     public function testActorProxyUsesPostForAnnotatedNoArgumentMutator(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '1')]);
-        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger()))
-            ->get(INoArgumentPostActor::class, 'id-1', 'TestActor');
+        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger())->get(
+            INoArgumentPostActor::class,
+            'id-1',
+            'TestActor',
+        );
 
         self::assertSame(1, $proxy->write());
         $this->assertRequestMethod('POST', $stack->history[0]['request']);
@@ -312,8 +340,11 @@ class ActorTest extends DaprTests
     public function testActorProxyRejectsUnknownMethod(): void
     {
         $stack = $this->getHttpClientStack([]);
-        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger()))
-            ->get(ITestActor::class, 'id-1', 'TestActor');
+        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger())->get(
+            ITestActor::class,
+            'id-1',
+            'TestActor',
+        );
 
         $this->expectException(\BadMethodCallException::class);
         $proxy->notOnInterface();
@@ -322,8 +353,11 @@ class ActorTest extends DaprTests
     public function testActorProxyRejectsMethodsWithMultipleArguments(): void
     {
         $stack = $this->getHttpClientStack([]);
-        $proxy = (new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger()))
-            ->get(IMultiArgumentActor::class, 'id-1', 'TestActor');
+        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger())->get(
+            IMultiArgumentActor::class,
+            'id-1',
+            'TestActor',
+        );
 
         $this->expectException(\BadMethodCallException::class);
         $this->expectExceptionMessage('Dapr actor calls support only one argument');
@@ -341,10 +375,11 @@ class ActorTest extends DaprTests
             $id,
         );
         $runtime = $this->resolve(ActorRuntime::class);
-        $result = $runtime->resolveActor(
-            new ActorReference($id, 'TestActor'),
-            fn($actor) => $runtime->doMethod($actor, 'aFunction', 'new value'),
-        );
+        $result = $runtime->resolveActor(new ActorReference($id, 'TestActor'), fn($actor) => $runtime->doMethod(
+            $actor,
+            'aFunction',
+            'new value',
+        ));
         $this->assertSame(['new value'], $result);
         $assert();
     }
@@ -352,16 +387,13 @@ class ActorTest extends DaprTests
     private function registerActor(string $name, string $implementation): void
     {
         $config = [$name => $implementation];
-        $this->setOverride(
-            ActorConfig::class,
-            new class($config) extends ActorConfig {
-                #[Pure]
-                public function __construct(array $actors = [])
-                {
-                    parent::__construct($actors);
-                }
-            },
-        );
+        $this->setOverride(ActorConfig::class, new class($config) extends ActorConfig {
+            #[Pure]
+            public function __construct(array $actors = [])
+            {
+                parent::__construct($actors);
+            }
+        });
     }
 
     private function assertState(array $transactions, string $id): callable
@@ -401,15 +433,13 @@ class ActorTest extends DaprTests
             $id,
         );
         $runtime = $this->resolve(ActorRuntime::class);
-        $result = $runtime->resolveActor(
-            new ActorReference($id, 'TestActor'),
-            fn($actor) => $runtime->doMethod($actor, 'aFunction', 'new value'),
-        );
+        $result = $runtime->resolveActor(new ActorReference($id, 'TestActor'), fn($actor) => $runtime->doMethod(
+            $actor,
+            'aFunction',
+            'new value',
+        ));
         $this->assertSame(['new value'], $result);
-        $runtime->resolveActor(
-            new ActorReference($id, 'TestActor'),
-            fn($actor) => $runtime->deactivateActor($actor),
-        );
+        $runtime->resolveActor(new ActorReference($id, 'TestActor'), fn($actor) => $runtime->deactivateActor($actor));
         $assert();
     }
 
@@ -461,30 +491,15 @@ class ActorTest extends DaprTests
         $this->registerActor('TestActor', ActorClass::class);
         $runtime = $this->resolve(ActorRuntime::class);
         $this->expectException(NotFound::class);
-        $runtime->resolveActor(
-            new ActorReference('1', 'NonExistent'),
-            fn($actor) => null,
-        );
+        $runtime->resolveActor(new ActorReference('1', 'NonExistent'), fn($actor) => null);
     }
 
     public function testActorNotInstantiable(): void
     {
-        $this->setOverride(
-            ActorConfig::class,
-            new class() extends ActorConfig {
-                #[Pure]
-                public function __construct()
-                {
-                    parent::__construct(['BrokenActor' => \Fixtures\IBrokenActor::class]);
-                }
-            },
-        );
-        $runtime = $this->resolve(ActorRuntime::class);
-        $this->expectException(NotFound::class);
-        $runtime->resolveActor(
-            new ActorReference('1', 'BrokenActor'),
-            fn($actor) => null,
-        );
+        // An interface is rejected when the config is built, so it never reaches a call as NotFound.
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('is an interface');
+        new ActorConfig(['BrokenActor' => \Fixtures\IBrokenActor::class]);
     }
 
     public function testActorStateResolutionFailure(): void
@@ -493,9 +508,6 @@ class ActorTest extends DaprTests
         $runtime = $this->resolve(ActorRuntime::class);
         $this->expectException(NotFound::class);
         $this->expectExceptionMessage('Actor could not be located');
-        $runtime->resolveActor(
-            new ActorReference('1', 'BrokenState'),
-            fn($actor) => null,
-        );
+        $runtime->resolveActor(new ActorReference('1', 'BrokenState'), fn($actor) => null);
     }
 }

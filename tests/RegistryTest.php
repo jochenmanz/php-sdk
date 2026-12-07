@@ -59,6 +59,33 @@ class RegistryTest extends DaprTests
         $registry->getOrchestrator('NonExistent');
     }
 
+    public function testEveryRegistryFailureIsADaprThrowable()
+    {
+        $registry = new Registry();
+        $registry->addNamedOrchestrator('Taken', static function () {});
+        $registry->addNamedActivity('Taken', static function () {});
+        $failures = [
+            'duplicate orchestrator' => static fn() => $registry->addNamedOrchestrator('Taken', static function () {}),
+            'duplicate activity' => static fn() => $registry->addNamedActivity('Taken', static function () {}),
+            'unknown orchestrator' => static fn() => $registry->getOrchestrator('Missing'),
+            'unknown activity' => static fn() => $registry->getActivity('Missing'),
+            'closure without a name' => static fn() => $registry->addOrchestrator(static function () {}),
+            'frozen registry' => static function () use ($registry): void {
+                $registry->freeze();
+                $registry->addNamedActivity('Late', static function () {});
+            },
+        ];
+
+        foreach ($failures as $name => $failure) {
+            try {
+                $failure();
+                $this->fail("{$name} must fail.");
+            } catch (\Dapr\Exceptions\DaprThrowable $thrown) {
+                $this->assertInstanceOf(\Dapr\Workflow\Runtime\RegistryException::class, $thrown, $name);
+            }
+        }
+    }
+
     public function testStaticCallableNameIncludesMethod()
     {
         $registry = new Registry();

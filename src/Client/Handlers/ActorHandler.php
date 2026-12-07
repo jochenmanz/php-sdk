@@ -8,12 +8,14 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\KeyResponse;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
+use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\KeyNotFound;
+use Dapr\Exceptions\MalformedResponse;
 use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
 use Dapr\State\Transaction;
@@ -118,13 +120,12 @@ class ActorHandler
     private function actorPath(ActorReference $actor, string ...$segments): string
     {
         $parts = [$actor->getActorType(), $actor->getActorId(), ...$segments];
-        foreach ($parts as $part) {
-            if (in_array($part, ['', '.', '..'], true)) {
-                throw new \InvalidArgumentException("Actor path segment '{$part}' is not a valid identifier");
-            }
-        }
 
-        return '/v1.0/actors/' . implode('/', array_map(rawurlencode(...), $parts));
+        return '/v1.0/actors/'
+        . implode('/', array_map(static fn(string $part): string => PathSegment::encode(
+            $part,
+            'actor path segment',
+        ), $parts));
     }
 
     /**
@@ -224,19 +225,20 @@ class ActorHandler
     {
         return PromiseHandler::handle(
             $this->transport->request('GET', $this->actorPath($actor, 'reminders', $name)),
-            static fn(ResponseInterface $response): ?Reminder => $response->getStatusCode() === 200
-                ? Reminder::fromApi(
-                    $name,
-                    // @mago-expect analysis:possibly-invalid-argument — Dapr supplies reminder fields; Reminder::fromApi retains validation of their values
-                    (static function (mixed $value): ?array {
-                        if ($value !== null && !is_array($value)) {
-                            throw new \TypeError('Reminder response must decode to an array or null.');
-                        }
+            static function (ResponseInterface $response) use ($name): ?Reminder {
+                if ($response->getStatusCode() !== 200) {
+                    return null;
+                }
+                $body = $response->getBody()->getContents();
+                // @mago-expect analysis:mixed-assignment — Dapr supplies reminder fields; validated below before Reminder::fromApi
+                $value = JsonHelper::decode($body);
+                if ($value !== null && !is_array($value)) {
+                    throw MalformedResponse::expected('a JSON object or null', $response, $body);
+                }
 
-                        return $value;
-                    })(JsonHelper::decode($response->getBody()->getContents())),
-                )
-                : null,
+                // @mago-expect analysis:possibly-invalid-argument — Dapr supplies reminder fields; Reminder::fromApi retains validation of their values
+                return Reminder::fromApi($name, $value);
+            },
         );
     }
 

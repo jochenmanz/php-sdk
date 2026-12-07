@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Internal;
 
+use Dapr\Exceptions\MalformedResponse;
 use Dapr\Helpers\JsonHelper;
 use Psr\Http\Message\ResponseInterface;
 
@@ -13,10 +14,11 @@ final class AlphaResponse
     /** @return array<array-key, mixed> */
     public static function decode(ResponseInterface $response): array
     {
+        $body = $response->getBody()->getContents();
         // @mago-expect analysis:mixed-assignment — JSON is narrowed at the boundary.
-        $value = JsonHelper::decode($response->getBody()->getContents());
+        $value = JsonHelper::decode($body);
         if (!is_array($value)) {
-            throw new \TypeError('An alpha API response must be a JSON object.');
+            throw MalformedResponse::expected('a JSON object', $response, $body);
         }
         return $value;
     }

@@ -707,7 +707,7 @@ class StateTest extends DaprTests
                     'request' => [
                         'key' => 'p_without_initial',
                         'etag' => 'e2',
-                        'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
+                        'options' => ['consistency' => 'eventual', 'concurrency' => 'first-write'],
                     ],
                 ],
             ]]),

@@ -105,14 +105,25 @@ class LockHandlerTest extends DaprTests
     public function testUnlockStatusFromWire(mixed $status, \Dapr\Client\UnlockStatus $expected): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: json_encode(['status' => $status]))]);
-        self::assertSame($expected, $this->getNewLockHandler($stack->client)->unlock('lock/store', 'resource', 'owner'));
+        self::assertSame($expected, $this->getNewLockHandler($stack->client)->unlock(
+            'lock/store',
+            'resource',
+            'owner',
+        ));
         self::assertSame('/v1.0-alpha1/unlock/lock%2Fstore', $stack->history[0]['request']->getUri()->getPath());
     }
 
     public function testLockRejectsNonBooleanSuccess(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '{"success":"true"}')]);
-        $this->expectException(\TypeError::class);
-        $this->getNewLockHandler($stack->client)->lock('store', 'resource', 'owner', 60);
+
+        try {
+            $this->getNewLockHandler($stack->client)->lock('store', 'resource', 'owner', 60);
+            self::fail('A non-boolean success field must be rejected.');
+        } catch (\Throwable $failure) {
+            self::assertInstanceOf(\Dapr\Exceptions\DaprThrowable::class, $failure);
+            self::assertInstanceOf(\Dapr\Exceptions\DaprException::class, $failure);
+            self::assertInstanceOf(\Dapr\Exceptions\MalformedResponse::class, $failure);
+        }
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
@@ -46,7 +47,7 @@ class WorkflowHandler
             'body' => $input !== null ? JsonHelper::encode($input) : null,
         ];
 
-        $workflowName = rawurlencode($workflowName);
+        $workflowName = PathSegment::encode($workflowName, 'workflowName');
         return PromiseHandler::handle(
             $this->transport->request('POST', "/v1.0/workflows/dapr/{$workflowName}/start", $options),
             $this->parseStartWorkflowResponse(...),
@@ -70,7 +71,7 @@ class WorkflowHandler
      */
     private function getWorkflowStateRequest(string $instanceId): PromiseInterface
     {
-        $instanceId = rawurlencode($instanceId);
+        $instanceId = PathSegment::encode($instanceId, 'instanceId');
         return PromiseHandler::handle(
             $this->transport->request('GET', "/v1.0/workflows/dapr/{$instanceId}"),
             $this->parseWorkflowStateResponse(...),
@@ -203,7 +204,7 @@ class WorkflowHandler
      */
     private function terminateWorkflowRequest(string $instanceId): PromiseInterface
     {
-        $instanceId = rawurlencode($instanceId);
+        $instanceId = PathSegment::encode($instanceId, 'instanceId');
         return PromiseHandler::handle($this->transport->request(
             'POST',
             "/v1.0/workflows/dapr/{$instanceId}/terminate",
@@ -220,7 +221,7 @@ class WorkflowHandler
      */
     private function suspendWorkflowRequest(string $instanceId): PromiseInterface
     {
-        $instanceId = rawurlencode($instanceId);
+        $instanceId = PathSegment::encode($instanceId, 'instanceId');
         return PromiseHandler::handle($this->transport->request('POST', "/v1.0/workflows/dapr/{$instanceId}/pause"));
     }
 
@@ -234,7 +235,7 @@ class WorkflowHandler
      */
     private function resumeWorkflowRequest(string $instanceId): PromiseInterface
     {
-        $instanceId = rawurlencode($instanceId);
+        $instanceId = PathSegment::encode($instanceId, 'instanceId');
         return PromiseHandler::handle($this->transport->request('POST', "/v1.0/workflows/dapr/{$instanceId}/resume"));
     }
 
@@ -248,7 +249,7 @@ class WorkflowHandler
      */
     private function purgeWorkflowRequest(string $instanceId): PromiseInterface
     {
-        $instanceId = rawurlencode($instanceId);
+        $instanceId = PathSegment::encode($instanceId, 'instanceId');
         return PromiseHandler::handle($this->transport->request('POST', "/v1.0/workflows/dapr/{$instanceId}/purge"));
     }
 
@@ -262,8 +263,8 @@ class WorkflowHandler
      */
     private function raiseEventRequest(string $instanceId, string $eventName, mixed $eventData = null): PromiseInterface
     {
-        $instanceId = rawurlencode($instanceId);
-        $eventName = rawurlencode($eventName);
+        $instanceId = PathSegment::encode($instanceId, 'instanceId');
+        $eventName = PathSegment::encode($eventName, 'eventName');
 
         $options = [
             'body' => $eventData !== null ? JsonHelper::encode($eventData) : null,

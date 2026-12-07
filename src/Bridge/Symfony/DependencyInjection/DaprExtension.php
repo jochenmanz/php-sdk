@@ -39,8 +39,6 @@ use Symfony\Component\DependencyInjection\Reference;
  * }
  * @phpstan-type DaprConfig array{
  *     http_port: string|int|null,
- *     grpc_port: string,
- *     log_level: string,
  *     client: array{timeout: float, connect_timeout: float, retries: int, log_calls: bool},
  *     actors: list<array{class: class-string, type: string}>,
  *     actor_proxies: list<class-string>,
@@ -75,8 +73,6 @@ class DaprExtension extends Extension
         ClientDefinition::configure($container->getDefinition(Client::class), $config['http_port'], $config['client']);
 
         $container->setParameter('dapr.http_port', $config['http_port']);
-        $container->setParameter('dapr.grpc_port', $config['grpc_port']);
-        $container->setParameter('dapr.log_level', $config['log_level']);
 
         $this->configureActors($config, $container);
         $this->configureCallbacks($config, $container);

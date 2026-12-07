@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
@@ -65,10 +66,14 @@ class CryptoHandler
         ];
 
         return PromiseHandler::handle(
-            $this->transport->request('PUT', '/v1.0-alpha1/crypto/' . rawurlencode($storeName) . '/encrypt', [
-                'headers' => $headers,
-                'body' => $data,
-            ]),
+            $this->transport->request(
+                'PUT',
+                '/v1.0-alpha1/crypto/' . PathSegment::encode($storeName, 'storeName') . '/encrypt',
+                [
+                    'headers' => $headers,
+                    'body' => $data,
+                ],
+            ),
             static fn(ResponseInterface $response): string => $response->getBody()->getContents(),
         );
     }
@@ -84,13 +89,17 @@ class CryptoHandler
     private function decryptRequest(string $storeName, string $keyName, string $data): PromiseInterface
     {
         return PromiseHandler::handle(
-            $this->transport->request('PUT', '/v1.0-alpha1/crypto/' . rawurlencode($storeName) . '/decrypt', [
-                'headers' => [
-                    'dapr-key-name' => $keyName,
-                    'Content-Type' => 'application/octet-stream',
+            $this->transport->request(
+                'PUT',
+                '/v1.0-alpha1/crypto/' . PathSegment::encode($storeName, 'storeName') . '/decrypt',
+                [
+                    'headers' => [
+                        'dapr-key-name' => $keyName,
+                        'Content-Type' => 'application/octet-stream',
+                    ],
+                    'body' => $data,
                 ],
-                'body' => $data,
-            ]),
+            ),
             static fn(ResponseInterface $response): string => $response->getBody()->getContents(),
         );
     }
@@ -151,11 +160,15 @@ class CryptoHandler
         StreamInterface $data,
     ): PromiseInterface {
         return PromiseHandler::handle(
-            $this->transport->request('PUT', '/v1.0-alpha1/crypto/' . rawurlencode($storeName) . '/' . $operation, [
-                'headers' => [...$headers, 'Content-Type' => 'application/octet-stream'],
-                'body' => $data,
-                'stream' => true,
-            ]),
+            $this->transport->request(
+                'PUT',
+                '/v1.0-alpha1/crypto/' . PathSegment::encode($storeName, 'storeName') . '/' . $operation,
+                [
+                    'headers' => [...$headers, 'Content-Type' => 'application/octet-stream'],
+                    'body' => $data,
+                    'stream' => true,
+                ],
+            ),
             static fn(ResponseInterface $response): StreamInterface => $response->getBody(),
         );
     }

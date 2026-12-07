@@ -18,6 +18,16 @@ class IntervalHelper
     private const float NANOSECOND_TO_SECOND = 1.0000E-9;
     private const float MICROSECOND_TO_SECOND = 0.000_001;
     private const float MILLISECOND_TO_SECOND = 0.001;
+    /** @var array<string, float> Seconds per Dapr time unit; units not listed here contribute nothing */
+    private const array SECONDS_PER_UNIT = [
+        'ns' => self::NANOSECOND_TO_SECOND,
+        'us' => self::MICROSECOND_TO_SECOND,
+        'µs' => self::MICROSECOND_TO_SECOND,
+        'ms' => self::MILLISECOND_TO_SECOND,
+        's' => 1.0,
+    ];
+    /** @var array<string, string> ISO-8601 designators for the units a duration keeps as-is */
+    private const array ISO_DESIGNATORS = ['m' => 'M', 'h' => 'H'];
 
     public static function normalizeInterval(?DateInterval $interval): string
     {
@@ -86,18 +96,12 @@ class IntervalHelper
         $seconds = 0.0;
         foreach ($parts as $time => $value) {
             $numericValue = is_numeric($value) ? (float) $value : 0.0;
-            $seconds += match ($time) {
-                'ns' => $numericValue * self::NANOSECOND_TO_SECOND,
-                'us', 'µs' => $numericValue * self::MICROSECOND_TO_SECOND,
-                'ms' => $numericValue * self::MILLISECOND_TO_SECOND,
-                's' => $numericValue,
-                default => 0,
-            };
-            $interval[] = match ($time) {
-                'm' => $value . 'M',
-                'h' => $value . 'H',
-                default => null,
-            };
+            if (array_key_exists($time, self::SECONDS_PER_UNIT)) {
+                $seconds += $numericValue * self::SECONDS_PER_UNIT[$time];
+            }
+            if (array_key_exists($time, self::ISO_DESIGNATORS)) {
+                $interval[] = $value . self::ISO_DESIGNATORS[$time];
+            }
         }
         if ($seconds > 0) {
             $interval[] = $seconds . 'S';

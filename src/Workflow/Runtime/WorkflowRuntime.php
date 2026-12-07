@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Runtime;
 
 use Dapr\Client\SidecarConfig;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\IllegalStateTransition;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -105,16 +107,18 @@ class WorkflowRuntime
      * again; it may reuse the same worker. A start that fails before the worker connected (such as missing gRPC
      * support) does not use the runtime up.
      *
-     * @throws \RuntimeException If ext-grpc, grpc/grpc or google/protobuf is missing, or the runtime is
-     *                           running or has already run
+     * @throws DaprException If ext-grpc, grpc/grpc or google/protobuf is missing
+     * @throws IllegalStateTransition If the runtime is running or has already run
      */
     public function start(): void
     {
         if ($this->running) {
-            throw new \RuntimeException('Runtime is already running.');
+            throw new IllegalStateTransition('Runtime is already running.');
         }
         if ($this->registry->isFrozen()) {
-            throw new \RuntimeException('A runtime that has run cannot be restarted. Create a new WorkflowRuntime.');
+            throw new IllegalStateTransition(
+                'A runtime that has run cannot be restarted. Create a new WorkflowRuntime.',
+            );
         }
 
         $this->running = true;

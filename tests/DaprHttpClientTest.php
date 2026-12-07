@@ -130,7 +130,10 @@ class DaprHttpClientTest extends TestCase
 
     public function testSidecarClientBoundsTheConnectionAndOptionallyTheCall(): void
     {
-        self::assertSame(DaprHttpClient::DEFAULT_CONNECT_TIMEOUT, DaprHttpClient::sidecar()->getConfig('connect_timeout'));
+        self::assertSame(
+            DaprHttpClient::DEFAULT_CONNECT_TIMEOUT,
+            DaprHttpClient::sidecar()->getConfig('connect_timeout'),
+        );
         self::assertSame(DaprHttpClient::DEFAULT_TIMEOUT, DaprHttpClient::sidecar()->getConfig('timeout'));
         self::assertNull(DaprHttpClient::sidecar(timeout: null)->getConfig('timeout'));
         self::assertSame(2.5, DaprHttpClient::sidecar(timeout: 2.5)->getConfig('timeout'));
@@ -141,9 +144,15 @@ class DaprHttpClientTest extends TestCase
         putenv('DAPR_HTTP_PORT=3999');
         putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com:8443/');
         try {
-            self::assertSame('https://dapr.example.com:8443', (string) DaprHttpClient::fromEnvironment()->getConfig('base_uri'));
+            self::assertSame(
+                'https://dapr.example.com:8443',
+                (string) DaprHttpClient::fromEnvironment()->getConfig('base_uri'),
+            );
             putenv('DAPR_HTTP_ENDPOINT');
-            self::assertSame('http://localhost:3999', (string) DaprHttpClient::fromEnvironment()->getConfig('base_uri'));
+            self::assertSame(
+                'http://localhost:3999',
+                (string) DaprHttpClient::fromEnvironment()->getConfig('base_uri'),
+            );
         } finally {
             putenv('DAPR_HTTP_ENDPOINT');
             putenv('DAPR_HTTP_PORT');
@@ -158,11 +167,14 @@ class DaprHttpClientTest extends TestCase
 
             public function log($level, string|\Stringable $message, array $context = []): void
             {
-                $this->lines[] = $level . ' ' . strtr((string) $message, [
-                    '{method}' => $context['method'] ?? '',
-                    '{uri}' => $context['uri'] ?? '',
-                    '{status}' => (string) ($context['status'] ?? ''),
-                ]);
+                $this->lines[] =
+                    $level
+                    . ' '
+                    . strtr((string) $message, [
+                        '{method}' => $context['method'] ?? '',
+                        '{uri}' => $context['uri'] ?? '',
+                        '{status}' => (string) ($context['status'] ?? ''),
+                    ]);
             }
         };
         $client = DaprHttpClient::sidecar(logger: $logger);
@@ -215,6 +227,10 @@ class DaprHttpClientTest extends TestCase
     {
         yield 'service invocation' => ['PUT', '/v1.0/invoke/orders/method/charge'];
         yield 'binding operation' => ['PUT', '/v1.0/bindings/orders'];
+        // A path that only reaches an excluded prefix after normalisation is still that call
+        yield 'invocation behind a dot segment' => ['PUT', '/v1.0/state/../invoke/orders/method/charge'];
+        yield 'invocation behind an encoded dot segment' => ['PUT', '/v1.0/state/%2E%2E/invoke/orders/method/charge'];
+        yield 'invocation behind a doubled slash' => ['PUT', '/v1.0//invoke/orders/method/charge'];
         yield 'actor without arguments' => ['GET', '/v1.0/actors/Cart/one/method/charge'];
         yield 'actor with arguments' => ['PUT', '/v1.0/actors/Cart/one/method/charge'];
         // A registration creates a sidecar subscription; a lost answer would leave one the caller cannot unsubscribe
@@ -275,13 +291,16 @@ class DaprHttpClientTest extends TestCase
         } catch (\Dapr\Exceptions\SidecarUnavailable $e) {
             // The outcome is unknown: the original failure, not the "does not exist" of a repeat
             self::assertStringContainsString($failureDetails, $e->getMessage());
-            self::assertSame([
-                'method' => 'GET',
-                'uri' => '/v1.0/configuration/team%2Fconfig/sub-1/unsubscribe',
-                'status' => null,
-                'ms' => $logger->context['ms'],
-                'error' => \GuzzleHttp\Exception\ConnectException::class,
-            ], $logger->context);
+            self::assertSame(
+                [
+                    'method' => 'GET',
+                    'uri' => '/v1.0/configuration/team%2Fconfig/sub-1/unsubscribe',
+                    'status' => null,
+                    'ms' => $logger->context['ms'],
+                    'error' => \GuzzleHttp\Exception\ConnectException::class,
+                ],
+                $logger->context,
+            );
             self::assertSame(1, $mock->count(), 'the second response was not requested');
             self::assertSame(
                 '/v1.0/configuration/team%2Fconfig/sub-1/unsubscribe',
@@ -310,7 +329,10 @@ class DaprHttpClientTest extends TestCase
             self::assertSame(503, $e->getStatusCode());
             self::assertSame('ERR_CONFIGURATION_SUBSCRIBE', $e->getDaprErrorCode());
             self::assertSame(1, $mock->count(), 'the second response was not requested');
-            self::assertSame('/v1.0/configuration/team%2Fconfig/subscribe', $mock->getLastRequest()?->getUri()->getPath());
+            self::assertSame(
+                '/v1.0/configuration/team%2Fconfig/subscribe',
+                $mock->getLastRequest()?->getUri()->getPath(),
+            );
         }
     }
 
@@ -336,7 +358,10 @@ class DaprHttpClientTest extends TestCase
     public function testEffectfulCallsAreNeverRetried(string $method, string $path): void
     {
         $client = DaprHttpClient::sidecar(retries: 2);
-        $mock = new \GuzzleHttp\Handler\MockHandler([new \GuzzleHttp\Psr7\Response(503), new \GuzzleHttp\Psr7\Response(200)]);
+        $mock = new \GuzzleHttp\Handler\MockHandler([
+            new \GuzzleHttp\Psr7\Response(503),
+            new \GuzzleHttp\Psr7\Response(200),
+        ]);
         /** @var \GuzzleHttp\HandlerStack $stack */
         $stack = $client->getConfig('handler');
         $stack->setHandler($mock);
@@ -347,5 +372,191 @@ class DaprHttpClientTest extends TestCase
         } catch (\GuzzleHttp\Exception\ServerException) {
             self::assertSame(1, $mock->count(), 'the second response was not requested');
         }
+    }
+
+    public function testAnIdempotentCallWithoutAResponseIsRetried(): void
+    {
+        $client = DaprHttpClient::sidecar(retries: 2);
+        $request = new \GuzzleHttp\Psr7\Request('GET', '/v1.0/state/s/k');
+        $mock = new MockHandler([
+            new \GuzzleHttp\Exception\NetworkTimeoutException('read timed out', $request),
+            new \GuzzleHttp\Exception\NetworkException('connection reset by peer', $request),
+            new Response(200, body: '"ok"'),
+        ]);
+        $client->getConfig('handler')->setHandler($mock);
+
+        self::assertSame('"ok"', (string) $client->get('/v1.0/state/s/k')->getBody());
+        self::assertSame(0, $mock->count());
+    }
+
+    public function testAPutWithoutAResponseIsRetriedWhenItsBodyCanBeRewound(): void
+    {
+        $client = DaprHttpClient::sidecar(retries: 1);
+        $request = new \GuzzleHttp\Psr7\Request('PUT', '/v1.0/state/s/k');
+        $mock = new MockHandler([
+            new \GuzzleHttp\Exception\NetworkTimeoutException('read timed out', $request),
+            new Response(204),
+        ]);
+        $client->getConfig('handler')->setHandler($mock);
+
+        self::assertSame(204, $client->put('/v1.0/state/s/k', ['body' => 'value'])->getStatusCode());
+        self::assertSame(0, $mock->count());
+    }
+
+    public function testAPostThatTimedOutIsNotRetried(): void
+    {
+        $client = DaprHttpClient::sidecar(retries: 2);
+        $request = new \GuzzleHttp\Psr7\Request('POST', '/v1.0/publish/p/t');
+        $mock = new MockHandler([
+            new \GuzzleHttp\Exception\NetworkTimeoutException('read timed out', $request),
+            new Response(204),
+        ]);
+        $client->getConfig('handler')->setHandler($mock);
+
+        try {
+            $client->post('/v1.0/publish/p/t');
+            self::fail('expected the timeout');
+        } catch (\GuzzleHttp\Exception\NetworkTimeoutException) {
+            // The publish may have reached the broker: the caller decides whether to send it again
+            self::assertSame(1, $mock->count(), 'the second response was not requested');
+        }
+    }
+
+    public function testAResponseThatTimedOutWhileArrivingIsNotRetried(): void
+    {
+        $client = DaprHttpClient::sidecar(retries: 2);
+        $request = new \GuzzleHttp\Psr7\Request('GET', '/v1.0/state/s/k');
+        $mock = new MockHandler([
+            new \GuzzleHttp\Exception\ResponseTimeoutException('body timed out', $request, new Response(200)),
+            new Response(200, body: '"ok"'),
+        ]);
+        $client->getConfig('handler')->setHandler($mock);
+
+        try {
+            $client->get('/v1.0/state/s/k');
+            self::fail('expected the timeout');
+        } catch (\GuzzleHttp\Exception\ResponseTimeoutException) {
+            // The sidecar answered, so the call was served
+            self::assertSame(1, $mock->count(), 'the second response was not requested');
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('effectfulCalls')]
+    public function testEffectfulCallsAreNeverRetriedAfterATimeout(string $method, string $path): void
+    {
+        $client = DaprHttpClient::sidecar(retries: 2);
+        $request = new \GuzzleHttp\Psr7\Request($method, $path);
+        $mock = new MockHandler([
+            new \GuzzleHttp\Exception\NetworkTimeoutException('read timed out', $request),
+            new Response(200),
+        ]);
+        $client->getConfig('handler')->setHandler($mock);
+
+        try {
+            $client->request($method, $path);
+            self::fail('expected the timeout');
+        } catch (\GuzzleHttp\Exception\NetworkTimeoutException) {
+            self::assertSame(1, $mock->count(), 'the second response was not requested');
+        }
+    }
+
+    /** @return iterable<string, array{string, string, array<string, mixed>}> */
+    public static function headerAndBasicAuthInvocations(): iterable
+    {
+        yield 'dapr-app-id header' => ['GET', '/charge', ['headers' => ['dapr-app-id' => 'orders']]];
+        yield 'Dapr-App-Id mixed-case header' => ['PUT', '/charge', ['headers' => ['Dapr-App-Id' => 'orders']]];
+        yield 'Basic Auth Authorization header with dapr-app-id' => [
+            'GET',
+            '/charge',
+            ['headers' => ['Authorization' => 'Basic ' . base64_encode('dapr-app-id:orders')]],
+        ];
+        yield 'Basic Auth via Guzzle auth option with dapr-app-id' => [
+            'PUT',
+            '/charge',
+            ['auth' => ['dapr-app-id', 'orders']],
+        ];
+        yield 'Basic Auth dapr-app-id username in URL' => [
+            'GET',
+            'http://dapr-app-id:orders@localhost:3500/charge',
+            [],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('headerAndBasicAuthInvocations')]
+    public function testHeaderAndBasicAuthInvocationsAreNeverRetriedAfterAReadTimeout(
+        string $method,
+        string $uri,
+        array $options,
+    ): void {
+        $client = DaprHttpClient::sidecar(retries: 2);
+        $request = new \GuzzleHttp\Psr7\Request($method, $uri);
+        $mock = new MockHandler([
+            new \GuzzleHttp\Exception\NetworkTimeoutException('read timed out', $request),
+            new Response(200),
+        ]);
+        $client->getConfig('handler')->setHandler($mock);
+
+        try {
+            $client->request($method, $uri, $options);
+            self::fail('expected the read timeout');
+        } catch (\GuzzleHttp\Exception\NetworkTimeoutException) {
+            self::assertSame(1, $mock->count(), 'the second response was not requested');
+        }
+    }
+
+    /** @return iterable<string, array{string, array<string, mixed>}> */
+    public static function proxyBasicAuthMetadataGets(): iterable
+    {
+        yield 'Authorization header' => [
+            '/v1.0/metadata',
+            ['headers' => ['Authorization' => 'Basic ' . base64_encode('proxy-user:secret')]],
+        ];
+        yield 'Guzzle auth option' => ['/v1.0/metadata', ['auth' => ['proxy-user', 'secret']]];
+        yield 'URL userinfo' => ['http://proxy-user:secret@localhost:3500/v1.0/metadata', []];
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('proxyBasicAuthMetadataGets')]
+    public function testPlainMetadataGetWithProxyBasicAuthStillRetries(string $uri, array $options): void
+    {
+        $client = DaprHttpClient::sidecar(retries: 2);
+        $request = new \GuzzleHttp\Psr7\Request('GET', $uri);
+        $mock = new MockHandler([
+            new \GuzzleHttp\Exception\NetworkTimeoutException('read timed out', $request),
+            new Response(200, body: '{"id":"app"}'),
+        ]);
+        $client->getConfig('handler')->setHandler($mock);
+
+        self::assertSame('{"id":"app"}', (string) $client->get($uri, $options)->getBody());
+        self::assertSame(0, $mock->count());
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function perCallTokenHeaderNames(): iterable
+    {
+        yield 'canonical case' => ['Dapr-Api-Token'];
+        yield 'lower case' => ['dapr-api-token'];
+        yield 'upper case' => ['DAPR-API-TOKEN'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('perCallTokenHeaderNames')]
+    public function testPerCallTokenHeaderCannotReplaceTheConfiguredToken(string $headerName): void
+    {
+        putenv('DAPR_API_TOKEN=configured-token');
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([new Response(204)]));
+        $stack->push(\GuzzleHttp\Middleware::history($history));
+        $transport = new \Dapr\Client\Transport\GuzzleTransport(DaprHttpClient::create(['handler' => $stack]));
+
+        new \Dapr\Client\Handlers\InvokeHandler($transport)->invoke('target-app', 'do-thing', headers: [
+            $headerName => 'caller-token',
+        ]);
+
+        self::assertSame(['configured-token'], $history[0]['request']->getHeader('dapr-api-token'));
     }
 }

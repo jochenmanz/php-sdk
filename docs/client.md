@@ -22,7 +22,7 @@ reads these variables, `DAPR_API_TOKEN` and the gRPC ones for the gRPC clients a
 | --- | --- | --- |
 | Whole-call timeout | 60 s (the deprecated configuration stream is exempt) | `timeout: 10.0`, or `null` for none |
 | Connect timeout | 5 s | `connectTimeout: 2.0` |
-| Retries | none | `retries: 3`: retries GET, PUT, DELETE, HEAD and OPTIONS calls with seekable bodies that got no response or a `503`, with exponential backoff. Service invocation, actor calls, output bindings, configuration registration and configuration unsubscribe are excluded. |
+| Retries | none | `retries: 3`: retries GET, PUT, DELETE, HEAD and OPTIONS calls with seekable bodies that got no response (connection refused, dropped or timed out before any reply) or a `503`, with exponential backoff. A response that timed out while arriving is not retried: the sidecar already served the call. Service invocation, actor calls, output bindings, configuration registration and configuration unsubscribe are excluded. |
 | Logging | none | `logger: $psr3Logger`: one debug line per call with method, path (no query values), status and duration. Transport failures include the exception class. |
 | API token | `DAPR_API_TOKEN` | |
 
@@ -75,6 +75,12 @@ value that cannot be encoded or a JSON response that cannot be decoded (`\JsonEx
 | `GrpcException` (a `DaprException`) | A gRPC call failed. Exposes `grpcStatus`, `details` and trailer `metadata`. | Inspect `grpcStatus`, retry or fix credentials/config. |
 | `SaveStateFailure`, `DeleteStateFailure`, `StaleObjectEtags` (all `DaprException`) | A state write was rejected, for example by an ETag conflict. | Reload the state and try again. |
 | `ConfigurationStreamUnsupported` (a `DaprException`) | The deprecated `configuration->subscribe()` got Dapr 1.19's finite registration instead of a stream. `cleanedUp` says whether the sidecar confirmed that the SDK unsubscribed it; if not, `subscriptionId` (when known) is the ID to unsubscribe. | Move to `register()` and a mounted `ConfigurationReceiver`. |
+| `EtagConflict` (a `DaprException`) | A state write was refused because the stored ETag no longer matches the one sent. | Read the item again and retry, or give up. |
+| `MalformedResponse` (a `DaprException`) | The sidecar answered successfully, but the body has not the documented shape, such as a JSON string where an object belongs. `getStatusCode()` and `getResponseBody()` show what arrived. | Check the SDK and sidecar versions and the component. |
+| `WaitTimedOut` | `waitForWorkflowStart()` or `waitForWorkflowCompletion()` ran past its timeout. The workflow may still reach the status later. | Wait again with a longer timeout, or query the status. |
+| `HttpException` and its subclasses `MalformedRequest`, `NotFound`, `Unauthorized`, `ActorBusy` | Raised while serving an incoming sidecar callback or an actor call: the request was malformed, named something unknown, was unauthorized, or hit an actor that is ending a turn (`ActorBusy`). | Fix the request or the app configuration. `ActorBusy` is worth retrying. |
+| `CacheFailure` | The file-based actor cache could not read, write or remove its files, or met a symlink. The actor's own state is intact. | Fix the permissions or disk, then retry. |
+| `RegistryException` | A workflow or activity could not be registered or found: its name is taken or cannot be derived, the registry is frozen, or the sidecar asked for an unregistered name. | Register it by name before the runtime starts. |
 | `KeyNotFound` | A requested actor state key holds no value. | Treat as absent. |
 | `IllegalStateTransition` | Your code used an object out of order, such as committing a transaction twice. | Fix the calling code. |
 | `ObjectCreationFailed` | An actor, state or handler could not be built from its dependencies. | Register the missing service. |

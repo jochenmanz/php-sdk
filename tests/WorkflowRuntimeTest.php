@@ -113,7 +113,7 @@ class WorkflowRuntimeTest extends DaprTests
         try {
             $runtime->start();
             $this->fail('A stopped worker stays stopped, so a second start() would return without serving.');
-        } catch (\RuntimeException $e) {
+        } catch (\Dapr\Exceptions\IllegalStateTransition $e) {
             $this->assertStringContainsString('cannot be restarted', $e->getMessage());
         }
 
@@ -135,7 +135,7 @@ class WorkflowRuntimeTest extends DaprTests
         } catch (\RuntimeException) {
         }
 
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(\Dapr\Exceptions\IllegalStateTransition::class);
         $this->expectExceptionMessage('cannot be restarted');
         $runtime->start();
     }
@@ -148,10 +148,11 @@ class WorkflowRuntimeTest extends DaprTests
         $runtime->registerActivity('Again', static function () use ($runtime, &$rejection): string {
             try {
                 $runtime->start();
-            } catch (\RuntimeException $e) {
+            } catch (\Dapr\Exceptions\IllegalStateTransition $e) {
                 $rejection = $e->getMessage();
+            } finally {
+                $runtime->stop();
             }
-            $runtime->stop();
 
             return 'done';
         });
@@ -190,6 +191,19 @@ class WorkflowRuntimeTest extends DaprTests
                 $this->assertStringContainsString('ext-grpc', $e->getMessage(), "Attempt {$attempt}");
             }
         }
+    }
+
+    public function testAnUnregisteredActivityFailsTheWorkItemWithAnSdkException()
+    {
+        $worker = new TestableTaskHubGrpcWorker();
+
+        $worker->processWorkItemForTest($this->activityItem('Missing'), new Registry());
+
+        $responses = $worker->getActivityResponses();
+        $this->assertCount(1, $responses);
+        $failure = $responses[0]->getFailureDetails();
+        $this->assertSame(\Dapr\Workflow\Runtime\RegistryException::class, $failure->getErrorType());
+        $this->assertStringContainsString("Activity 'Missing' is not registered", $failure->getErrorMessage());
     }
 
     private function activityItem(string $name): Proto\WorkItem

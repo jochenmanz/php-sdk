@@ -54,17 +54,11 @@ class Reminder implements \JsonSerializable
     #[ArrayShape(['dueTime' => 'string', 'period' => 'string', 'data' => 'mixed'])]
     public function jsonSerialize(): array
     {
-        if ($this->repetitions >= 0) {
-            return [
-                'dueTime' => IntervalHelper::normalizeInterval($this->dueTime),
-                'period' => "R{$this->repetitions}/" . IntervalHelper::normalizeInterval($this->period),
-                'data' => $this->data,
-            ];
-        }
+        $period = IntervalHelper::normalizeInterval($this->period);
 
         return [
             'dueTime' => IntervalHelper::normalizeInterval($this->dueTime),
-            'period' => IntervalHelper::normalizeInterval($this->period),
+            'period' => $this->repetitions >= 0 ? "R{$this->repetitions}/{$period}" : $period,
             'data' => $this->data,
         ];
     }

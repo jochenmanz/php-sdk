@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Client\UnlockStatus;
 use Dapr\Concurrency\Await;
+use Dapr\Exceptions\MalformedResponse;
 use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -33,7 +35,7 @@ class LockHandler
         int $expiryInSeconds,
     ): PromiseInterface {
         return PromiseHandler::handle(
-            $this->transport->request('POST', '/v1.0-alpha1/lock/' . rawurlencode($storeName), [
+            $this->transport->request('POST', '/v1.0-alpha1/lock/' . PathSegment::encode($storeName, 'storeName'), [
                 'body' => JsonHelper::encode([
                     'resourceId' => $resourceId,
                     'lockOwner' => $lockOwner,
@@ -41,11 +43,12 @@ class LockHandler
                 ]),
             ]),
             static function (ResponseInterface $response): bool {
+                $body = $response->getBody()->getContents();
                 // @mago-expect analysis:mixed-assignment — decoded JSON has no schema; validate the success field below.
-                $success = JsonHelper::decode($response->getBody()->getContents())['success'] ?? false;
+                $success = JsonHelper::decode($body)['success'] ?? false;
 
                 if (!is_bool($success)) {
-                    throw new \TypeError('Lock success status must be a bool.');
+                    throw MalformedResponse::expected('a JSON object with a boolean success', $response, $body);
                 }
 
                 return $success;
@@ -67,7 +70,7 @@ class LockHandler
     private function unlockRequest(string $storeName, string $resourceId, string $lockOwner): PromiseInterface
     {
         return PromiseHandler::handle(
-            $this->transport->request('POST', '/v1.0-alpha1/unlock/' . rawurlencode($storeName), [
+            $this->transport->request('POST', '/v1.0-alpha1/unlock/' . PathSegment::encode($storeName, 'storeName'), [
                 'body' => JsonHelper::encode([
                     'resourceId' => $resourceId,
                     'lockOwner' => $lockOwner,

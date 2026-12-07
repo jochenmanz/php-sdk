@@ -6,6 +6,9 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\BulkStateItem;
 use Dapr\Client\DeleteTransactionRequest;
+use Dapr\Client\Handlers\Internal\AllOrNone;
+use Dapr\Client\Handlers\Internal\AlphaRequest;
+use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\StateQuery;
 use Dapr\Client\StateQueryResponse;
@@ -20,9 +23,7 @@ use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataQuery;
 use Dapr\State\StateItem;
-use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
-use GuzzleHttp\Promise\Utils;
 use Psr\Http\Message\ResponseInterface;
 
 // @mago-expect lint:cyclomatic-complexity — Dapr state operations form one cohesive building block
@@ -161,60 +162,25 @@ class StateHandler
         )
                 ? new DeleteTransactionRequest($key)
                 : $key, array_values($keys));
+        $prepared = [];
         foreach ($requests as $request) {
             // Refuse before the first delete is sent: the sidecar never sees half of a batch that cannot be built
             if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $request->etag) === 1) {
                 throw new \InvalidArgumentException("The ETag of key \"{$request->key}\" is not a valid header value.");
             }
+            $prepared[] = [self::keyPath($storeName, $request->key), $request];
         }
         $deletes = [];
         try {
-            foreach ($requests as $request) {
-                $deletes[] = $this->deleteRequest($storeName, $request);
+            foreach ($prepared as [$path, $request]) {
+                $deletes[] = $this->deleteRequest($path, $request);
             }
         } catch (\Throwable $failure) {
-            self::cancelAll($deletes);
+            AllOrNone::cancelAll($deletes);
             throw $failure;
         }
 
-        return self::allOrNone($deletes);
-    }
-
-    /**
-     * Settles when every member has, and rejects with the first failure after cancelling the members still pending.
-     * Cancelling the result cancels them too: Guzzle's own aggregate leaves its members running.
-     *
-     * @param list<PromiseInterface<null>> $members
-     *
-     * @return PromiseInterface<null>
-     */
-    private static function allOrNone(array $members): PromiseInterface
-    {
-        $aggregate = Utils::all($members);
-        $result = new Promise(static function () use ($aggregate): void {
-            $aggregate->wait(false);
-        }, static function () use ($members): void {
-            self::cancelAll($members);
-        });
-        $aggregate->then(static fn(): mixed => $result->resolve(null), static function (mixed $failure) use (
-            $members,
-            $result,
-        ): void {
-            self::cancelAll($members);
-            $result->reject($failure);
-        });
-
-        return $result;
-    }
-
-    /**
-     * @param list<PromiseInterface<null>> $promises
-     */
-    private static function cancelAll(array $promises): void
-    {
-        foreach ($promises as $promise) {
-            $promise->cancel();
-        }
+        return AllOrNone::settle($deletes);
     }
 
     /**
@@ -268,9 +234,8 @@ class StateHandler
      */
     private function queryRequest(string $storeName, array|StateQuery $query, array $metadata = []): PromiseInterface
     {
-        $storeName = rawurlencode($storeName);
         return PromiseHandler::handle(
-            $this->transport->request('POST', "/v1.0-alpha1/state/{$storeName}/query", [
+            $this->transport->request('POST', AlphaRequest::path('state', $storeName, 'query'), [
                 'body' => JsonHelper::encode($query),
                 'query' => MetadataQuery::from($metadata),
             ]),
@@ -284,12 +249,12 @@ class StateHandler
 
     private static function storePath(string $storeName, string $suffix = ''): string
     {
-        return '/v1.0/state/' . rawurlencode($storeName) . $suffix;
+        return '/v1.0/state/' . PathSegment::encode($storeName, 'storeName') . $suffix;
     }
 
     private static function keyPath(string $storeName, string $key): string
     {
-        return self::storePath($storeName, '/' . rawurlencode($key));
+        return self::storePath($storeName, '/' . PathSegment::encode($key, 'key'));
     }
 
     /**
@@ -358,11 +323,17 @@ class StateHandler
     /**
      * @return PromiseInterface<null>
      */
-    private function deleteRequest(string $storeName, DeleteTransactionRequest $delete): PromiseInterface
+    private function deleteRequest(string $path, DeleteTransactionRequest $delete): PromiseInterface
     {
         $consistency =
             $delete->consistency
             ?? ($delete->etag !== '' ? Consistency::EventualFirstWrite : Consistency::EventualLastWrite);
+        // An ETag forces first-write, keeping the requested strength
+        if ($delete->etag !== '' && !$consistency->isFirstWrite()) {
+            $consistency = $consistency === Consistency::StrongLastWrite
+                ? Consistency::StrongFirstWrite
+                : Consistency::EventualFirstWrite;
+        }
         $options = [
             'query' => [
                 'consistency' => $consistency->consistency(),
@@ -373,7 +344,7 @@ class StateHandler
         if ($delete->etag !== '') {
             $options['headers'] = ['If-Match' => $delete->etag];
         }
-        return $this->writeRequest('DELETE', self::keyPath($storeName, $delete->key), $options);
+        return $this->writeRequest('DELETE', $path, $options);
     }
 
     /**

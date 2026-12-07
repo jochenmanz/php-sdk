@@ -312,7 +312,9 @@ class DaprAppBuilder
         );
 
         $actorHandler = $this->daprClient->actor ?? new ActorHandler(
-            $this->transport ?? new GuzzleTransport($this->httpClient ?? DaprHttpClient::fromEnvironment()),
+            $this->transport ?? new GuzzleTransport(
+                $this->httpClient ?? DaprHttpClient::fromEnvironment(logger: $logger),
+            ),
             reentrancyTokenContext: $tokenContext,
         );
         $objectFactory = $this->objectFactory ?? new ConstructorObjectFactory([

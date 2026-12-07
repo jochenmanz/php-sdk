@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Job;
 use Dapr\Client\JobFailurePolicy;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\MalformedResponse;
 use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -81,9 +83,12 @@ class JobsHandler
             $body['failure_policy'] = $failurePolicy;
         }
 
-        return PromiseHandler::handle($this->transport->request('POST', '/v1.0/jobs/' . rawurlencode($name), [
-            'body' => JsonHelper::encode($body),
-        ]), static fn(ResponseInterface $response): null => null);
+        return PromiseHandler::handle(
+            $this->transport->request('POST', '/v1.0/jobs/' . PathSegment::encode($name, 'name'), [
+                'body' => JsonHelper::encode($body),
+            ]),
+            static fn(ResponseInterface $response): null => null,
+        );
     }
 
     /**
@@ -104,22 +109,23 @@ class JobsHandler
     private function getRequest(string $name): PromiseInterface
     {
         return PromiseHandler::handle(
-            $this->transport->request('GET', '/v1.0/jobs/' . rawurlencode($name)),
+            $this->transport->request('GET', '/v1.0/jobs/' . PathSegment::encode($name, 'name')),
             static fn(ResponseInterface $response): ?Job => $response->getStatusCode() === 200
-                ? self::decodeJob($response->getBody()->getContents())
+                ? self::decodeJob($response)
                 : null,
         );
     }
 
-    private static function decodeJob(string $json): ?Job
+    private static function decodeJob(ResponseInterface $response): ?Job
     {
+        $body = $response->getBody()->getContents();
         // @mago-expect analysis:mixed-assignment — JSON decoding is mixed by contract; the result is narrowed below.
-        $job = JsonHelper::decode($json);
+        $job = JsonHelper::decode($body);
 
         return match (true) {
             $job === null => null,
             is_array($job) => Job::fromArray($job),
-            default => throw new \TypeError('A decoded job must be an array or null.'),
+            default => throw MalformedResponse::expected('a JSON object or null', $response, $body),
         };
     }
 
@@ -134,7 +140,7 @@ class JobsHandler
     private function deleteRequest(string $name): PromiseInterface
     {
         return PromiseHandler::handle(
-            $this->transport->request('DELETE', '/v1.0/jobs/' . rawurlencode($name)),
+            $this->transport->request('DELETE', '/v1.0/jobs/' . PathSegment::encode($name, 'name')),
             static fn(ResponseInterface $response): null => null,
         );
     }

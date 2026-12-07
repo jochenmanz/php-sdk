@@ -44,17 +44,9 @@ class DaprHttpClient
         int $retries = 0,
         float $selectTimeout = self::DEFAULT_SELECT_TIMEOUT,
     ): Client {
-        $curl = HandlerStacks::curlUsable();
+        [$stack, $polled] = self::stack($logger, $retries, $selectTimeout);
 
-        return self::client(
-            SidecarConfig::forHttp()->httpEndpoint,
-            $timeout,
-            $connectTimeout,
-            $curl
-                ? HandlerStacks::polled($logger, $retries, $selectTimeout)
-                : HandlerStacks::unpolled($logger, $retries),
-            $curl,
-        );
+        return self::client(SidecarConfig::forHttp()->httpEndpoint, $timeout, $connectTimeout, $stack, $polled);
     }
 
     /**
@@ -74,17 +66,22 @@ class DaprHttpClient
         int $retries = 0,
     ): Client {
         $port = $httpPort === null || $httpPort === '' ? '3500' : (string) $httpPort;
+        [$stack, $polled] = self::stack($logger, $retries, self::DEFAULT_SELECT_TIMEOUT);
 
-        $curl = HandlerStacks::curlUsable();
+        return self::client('http://localhost:' . $port, $timeout, $connectTimeout, $stack, $polled);
+    }
 
-        return self::client(
-            'http://localhost:' . $port,
-            $timeout,
-            $connectTimeout,
-            $curl
-                ? HandlerStacks::polled($logger, $retries, self::DEFAULT_SELECT_TIMEOUT)
-                : HandlerStacks::unpolled($logger, $retries),
-            $curl,
+    /**
+     * The curl stack when cURL is usable, so the scheduler can poll it; otherwise the unpolled stack.
+     *
+     * @return array{HandlerStack, bool}
+     */
+    private static function stack(?LoggerInterface $logger, int $retries, float $selectTimeout): array
+    {
+        return (
+            HandlerStacks::curlUsable()
+                ? [HandlerStacks::polled($logger, $retries, $selectTimeout), true]
+                : [HandlerStacks::unpolled($logger, $retries), false]
         );
     }
 

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
+use Dapr\Exceptions\MalformedResponse;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataQuery;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -28,14 +30,11 @@ class SecretsHandler
      */
     private function getRequest(string $storeName, string $key, array $metadata = []): PromiseInterface
     {
-        $storeName = rawurlencode($storeName);
-        $key = rawurlencode($key);
-        return PromiseHandler::handle(
-            $this->transport->request('GET', "/v1.0/secrets/{$storeName}/{$key}", [
-                'query' => MetadataQuery::from($metadata),
-            ]),
-            static fn(ResponseInterface $response): ?array => self::decodeJson($response->getBody()->getContents()),
-        );
+        $storeName = PathSegment::encode($storeName, 'storeName');
+        $key = PathSegment::encode($key, 'key');
+        return PromiseHandler::handle($this->transport->request('GET', "/v1.0/secrets/{$storeName}/{$key}", [
+            'query' => MetadataQuery::from($metadata),
+        ]), self::decodeJson(...));
     }
 
     public function getBulk(string $storeName, array $metadata = []): array
@@ -48,15 +47,16 @@ class SecretsHandler
      */
     private function getBulkRequest(string $storeName, array $metadata = []): PromiseInterface
     {
-        $storeName = rawurlencode($storeName);
+        $storeName = PathSegment::encode($storeName, 'storeName');
         return PromiseHandler::handle($this->transport->request('GET', "/v1.0/secrets/{$storeName}/bulk", [
             'query' => MetadataQuery::from($metadata),
-        ]), static fn(ResponseInterface $response): array => self::decodeJson($response->getBody()->getContents()) ?? []);
+        ]), static fn(ResponseInterface $response): array => self::decodeJson($response) ?? []);
     }
 
-    private static function decodeJson(string $json): ?array
+    private static function decodeJson(ResponseInterface $response): ?array
     {
-        $trimmed = trim($json);
+        $body = $response->getBody()->getContents();
+        $trimmed = trim($body);
         if ($trimmed === '' || $trimmed === 'null') {
             return null;
         }
@@ -67,6 +67,6 @@ class SecretsHandler
             return $decoded;
         }
 
-        throw new \TypeError('Decoded secret response must be an array or null.');
+        throw MalformedResponse::expected('a JSON object or null', $response, $body);
     }
 }

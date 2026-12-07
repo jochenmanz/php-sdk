@@ -5,6 +5,7 @@ use Fixtures\ActorClass;
 
 require_once __DIR__ . '/DaprTests.php';
 
+// @mago-expect lint:too-many-methods — one test per registration rule; each is a separate failure mode
 class ActorConfigTest extends DaprTests
 {
     public function testAListOfClassesHasNoActorTypes(): void
@@ -36,6 +37,41 @@ class ActorConfigTest extends DaprTests
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('reuses an SDK actor method name');
         new ActorConfig(['reserved' => ReservedMethodActor::class]);
+    }
+
+    public function testInterfaceIsRejectedAsAnActorClass(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("Actor class 'GhostActorApi' is an interface");
+        new ActorConfig(['Ghost' => GhostActorApi::class]);
+    }
+
+    public function testClassThatDoesNotImplementActorIsRejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("Actor class 'PlainNotAnActor' must implement Dapr\\Actors\\Actor");
+        new ActorConfig(['Plain' => PlainNotAnActor::class]);
+    }
+
+    public function testAbstractActorIsRejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("Actor class 'AbstractOnlyActor' cannot be instantiated");
+        new ActorConfig(['Abstract' => AbstractOnlyActor::class]);
+    }
+
+    public function testRemoteMethodWithTwoRequiredParametersIsRejectedAtRegistration(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('declares 2 parameters, but actor methods accept at most one argument');
+        new ActorConfig(['TwoArgs' => TwoArgumentActor::class]);
+    }
+
+    public function testRemoteMethodWithOptionalSecondParameterIsRejectedAtRegistration(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('declares 2 parameters, but actor methods accept at most one argument');
+        new ActorConfig(['OptionalArg' => OptionalArgumentActor::class]);
     }
 
     public function testSerialization(): void
@@ -108,12 +144,68 @@ class ActorConfigTest extends DaprTests
     }
 }
 
-class DuplicateStateActor
+class DuplicateStateActor extends \Dapr\Actors\AbstractActor
 {
     public function __construct(
         public \Fixtures\TestActorState $first,
         public \Fixtures\TestActorState $second,
     ) {}
+
+    public function getType(): string
+    {
+        return 'duplicate';
+    }
+}
+
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface GhostActorApi
+{
+    public function ping(): void;
+}
+
+class PlainNotAnActor
+{
+    public function getType(): string
+    {
+        return 'plain';
+    }
+}
+
+abstract class AbstractOnlyActor extends \Dapr\Actors\AbstractActor {}
+
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface TwoArgumentApi
+{
+    public function transfer(string $from, string $to): void;
+}
+
+final class TwoArgumentActor extends \Dapr\Actors\AbstractActor implements TwoArgumentApi
+{
+    public function getType(): string
+    {
+        return 'two-args';
+    }
+
+    public function transfer(string $from, string $to): void {}
+}
+
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface OptionalArgumentApi
+{
+    public function lookup(string $key, ?string $fallback = null): ?string;
+}
+
+final class OptionalArgumentActor extends \Dapr\Actors\AbstractActor implements OptionalArgumentApi
+{
+    public function getType(): string
+    {
+        return 'optional-args';
+    }
+
+    public function lookup(string $key, ?string $fallback = null): ?string
+    {
+        return $key;
+    }
 }
 
 #[\Dapr\Actors\Attributes\ActorInterface]

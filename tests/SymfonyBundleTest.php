@@ -251,6 +251,10 @@ class SymfonyBundleTest extends TestCase
         ];
         yield 'a binding without a handler' => [['bindings' => [['name' => 'cron']]], 'handler'];
         yield 'a job without a name' => [['jobs' => [['handler' => 'app.job_handler']]], 'name'];
+        // Ports come from DAPR_* env through SidecarConfig, and nothing reads these options: they are not accepted.
+        yield 'a grpc_port option' => [['grpc_port' => '50002'], 'grpc_port'];
+        yield 'a log_level option' => [['log_level' => 'debug'], 'log_level'];
+        yield 'a state option' => [['state' => ['default_store' => 'statestore']], 'state'];
     }
 
     /**

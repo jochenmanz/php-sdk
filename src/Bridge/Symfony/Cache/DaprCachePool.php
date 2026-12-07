@@ -282,22 +282,22 @@ class DaprCachePool implements CacheItemPoolInterface
         }
 
         $expiration = is_int($payload['expiration'] ?? null) ? $payload['expiration'] : null;
-        // @mago-expect analysis:mixed-assignment — Cache values are intentionally mixed.
-        $value = $payload['value'];
-        if (array_key_exists('codec', $payload)) {
-            $serialized = $this->verifiedSerialization($key, $payload, $expiration);
-            if ($serialized === null) {
-                return null;
-            }
-            try {
-                // @mago-expect analysis:mixed-assignment — Cache values are intentionally mixed.
-                $value = $this->unserializeComplete($serialized);
-            } catch (\Throwable) {
-                return null;
-            }
+        if (!array_key_exists('codec', $payload)) {
+            // A codec-less entry carries no signature to verify. With a serialization key configured, anyone who can
+            // write to the store could plant one, so it is a miss; without a key the legacy read stays supported.
+            return (
+                $this->serializationKey === null ? ['value' => $payload['value'], 'expiration' => $expiration] : null
+            );
         }
-
-        return ['value' => $value, 'expiration' => $expiration];
+        $serialized = $this->verifiedSerialization($key, $payload, $expiration);
+        if ($serialized === null) {
+            return null;
+        }
+        try {
+            return ['value' => $this->unserializeComplete($serialized), 'expiration' => $expiration];
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**

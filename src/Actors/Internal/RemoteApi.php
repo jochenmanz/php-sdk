@@ -24,7 +24,7 @@ final class RemoteApi
      * @param class-string $class
      * @return array<string, string> lower-cased method name => declared name
      *
-     * @throws InvalidArgumentException when a marked interface declares an SDK method name
+     * @throws InvalidArgumentException when a marked interface declares an SDK method name or a method with more than one parameter
      */
     public static function forClass(string $class): array
     {
@@ -38,6 +38,7 @@ final class RemoteApi
                     continue;
                 }
                 self::assertNotSdkMethod($interface, $method);
+                self::assertAtMostOneParameter($interface, $method);
                 $api[strtolower($method->getName())] = $method->getName();
             }
         }
@@ -52,6 +53,22 @@ final class RemoteApi
             || str_starts_with($method->getName(), '__')
             || $method->getDeclaringClass()->getName() === Actor::class
         );
+    }
+
+    /**
+     * Matches the proxy: a remote call carries one argument, so a method declaring more is rejected at registration
+     * rather than having its extra arguments dropped.
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function assertAtMostOneParameter(ReflectionClass $interface, ReflectionMethod $method): void
+    {
+        $count = $method->getNumberOfParameters();
+        if ($count > 1) {
+            throw new InvalidArgumentException(
+                "{$interface->getName()}::{$method->getName()}() declares {$count} parameters, but actor methods accept at most one argument",
+            );
+        }
     }
 
     private static function assertNotSdkMethod(ReflectionClass $interface, ReflectionMethod $method): void

@@ -7,12 +7,14 @@ namespace Dapr\Client\Handlers;
 use Dapr\Client\ConfigurationItem;
 use Dapr\Client\ConfigurationSubscription;
 use Dapr\Client\Internal\ConfigurationRegistration;
+use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\SubscribeConfigurationStream;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\ConfigurationStreamUnsupported;
 use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\MalformedResponse;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataQuery;
@@ -47,7 +49,7 @@ class ConfigurationHandler
     private function getRequest(string $storeName, array $keys = [], array $metadata = []): PromiseInterface
     {
         $query = $this->buildQuery($keys, $metadata);
-        $storeName = rawurlencode($storeName);
+        $storeName = PathSegment::encode($storeName, 'storeName');
         return PromiseHandler::handle(
             $this->transport->request('GET', "/v1.0/configuration/{$storeName}", ['query' => $query]),
             static function (ResponseInterface $response): array {
@@ -56,10 +58,11 @@ class ConfigurationHandler
                     return [];
                 }
 
+                $body = $response->getBody()->getContents();
                 // @mago-expect analysis:mixed-assignment — JsonHelper::decode mirrors json_decode's mixed result before validation.
-                $configuration = JsonHelper::decode($response->getBody()->getContents());
+                $configuration = JsonHelper::decode($body);
                 if (!is_array($configuration)) {
-                    throw new \TypeError('Configuration response must decode to an array.');
+                    throw MalformedResponse::expected('a JSON object', $response, $body);
                 }
 
                 return ConfigurationItem::listFromArray($configuration);
@@ -221,7 +224,11 @@ class ConfigurationHandler
     private function unsubscribeRequest(string $storeName, string $subscriptionId): PromiseInterface
     {
         $path =
-            '/v1.0/configuration/' . rawurlencode($storeName) . '/' . rawurlencode($subscriptionId) . '/unsubscribe';
+            '/v1.0/configuration/'
+            . PathSegment::encode($storeName, 'storeName')
+            . '/'
+            . PathSegment::encode($subscriptionId, 'subscriptionId')
+            . '/unsubscribe';
 
         return PromiseHandler::handle(
             $this->transport->request('GET', $path),
@@ -253,7 +260,7 @@ class ConfigurationHandler
 
     private static function subscribePath(string $storeName): string
     {
-        return '/v1.0/configuration/' . rawurlencode($storeName) . '/subscribe';
+        return '/v1.0/configuration/' . PathSegment::encode($storeName, 'storeName') . '/subscribe';
     }
 
     /**

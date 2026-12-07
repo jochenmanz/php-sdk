@@ -104,33 +104,55 @@ class DaprCacheWireTest extends TestCase
         }
     }
 
-    public function testLegacyReadIsRewrittenWithVersionedEnvelope(): void
+    public function testLegacyReadIsAMissWhenSerializationKeyIsSet(): void
     {
-        $mock = new MockHandler([
-            new Response(200, body: '{"value":{"legacy":true},"expiration":null}'),
-            new Response(204),
-        ]);
-        $history = [];
-        $stack = HandlerStack::create($mock);
-        $stack->push(Middleware::history($history));
+        // Security over migration: a codec-less entry cannot be authenticated, so it is never a hit once a key is set.
+        // The caller recomputes and saves it, which writes the versioned, signed envelope.
+        $mock = new MockHandler([new Response(200, body: '{"value":{"legacy":true},"expiration":null}')]);
         $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
-            'handler' => $stack,
+            'handler' => HandlerStack::create($mock),
         ]))), serializationKey: 'secret');
+
+        self::assertFalse($pool->getItem('key')->isHit());
+    }
+
+    public function testLegacyReadStillWorksWithoutASerializationKey(): void
+    {
+        $mock = new MockHandler([new Response(200, body: '{"value":{"legacy":true},"expiration":null}')]);
+        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
+            'handler' => HandlerStack::create($mock),
+        ]))));
+
         $item = $pool->getItem('key');
         self::assertTrue($item->isHit());
         self::assertSame(['legacy' => true], $item->get());
-        self::assertTrue($pool->save($item));
-        $posted = json_decode((string) $history[1]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        self::assertSame(1, $posted[0]['value']['codec']);
-        self::assertSame(base64_encode(serialize(['legacy' => true])), $posted[0]['value']['value']);
-        self::assertSame(
-            hash_hmac(
-                'sha256',
-                serialize(['statestore', 'cache:', 'key', null, serialize(['legacy' => true])]),
-                'secret',
+    }
+
+    public function testUnsignedCodecLessEntryIsMissWhenSerializationKeyIsSet(): void
+    {
+        // A planted entry with no codec and no signature must not be returned as a hit once a signing key is set.
+        $mock = new MockHandler([
+            new Response(200, body: '{"value":{"role":"admin"},"expiration":null}'),
+        ]);
+        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
+            'handler' => HandlerStack::create($mock),
+        ]))), serializationKey: 'secret');
+        self::assertFalse($pool->getItem('key')->isHit());
+    }
+
+    public function testCodecLessEntryCarryingAWrongSignatureIsMissWhenSerializationKeyIsSet(): void
+    {
+        // The signature is present but the entry has no codec, so no versioned envelope is verified.
+        $mock = new MockHandler([
+            new Response(
+                200,
+                body: '{"value":{"role":"admin"},"expiration":null,"signature":"' . str_repeat('0', 64) . '"}',
             ),
-            $posted[0]['value']['signature'],
-        );
+        ]);
+        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
+            'handler' => HandlerStack::create($mock),
+        ]))), serializationKey: 'secret');
+        self::assertFalse($pool->getItem('key')->isHit());
     }
 
     public function testDeferredExceptionRetainsFailingAndLaterEntriesForRetry(): void

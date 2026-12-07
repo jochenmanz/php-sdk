@@ -45,4 +45,15 @@ final class TransactionOperations
 
         return $operations;
     }
+
+    /**
+     * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
+     */
+    public static function carriesEtag(array $operations): bool
+    {
+        return array_any(
+            $operations,
+            static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): bool => $operation->etag !== '',
+        );
+    }
 }

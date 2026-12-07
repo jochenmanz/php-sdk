@@ -7,6 +7,7 @@ namespace Dapr\Workflow\Runtime;
 use Dapr\Client\Grpc\Internal\CallMetadata;
 use Dapr\Client\Grpc\Internal\ChannelSettings;
 use Dapr\Client\Grpc\Internal\RpcResponse;
+use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Workflow\Proto;
@@ -186,7 +187,7 @@ class TaskHubGrpcWorker
      * grpc/grpc and google/protobuf are optional (suggested) dependencies, so
      * the Dapr\Workflow\Proto classes must not be touched until this passes.
      *
-     * @throws \RuntimeException If the extension or a Composer package is missing
+     * @throws DaprException If the extension or a Composer package is missing
      */
     public static function assertGrpcAvailable(): void
     {
@@ -206,7 +207,7 @@ class TaskHubGrpcWorker
         }
 
         if ($missing !== []) {
-            throw new \RuntimeException(
+            throw new DaprException(
                 'The Dapr workflow runtime needs gRPC support that is not installed. Missing: '
                 . implode('; ', $missing)
                 . '.',
@@ -459,7 +460,7 @@ class TaskHubGrpcWorker
         $orchestratorName = $started->name ?? '';
 
         if (!$registry->hasOrchestrator($orchestratorName)) {
-            throw new \RuntimeException("Orchestrator '{$orchestratorName}' is not registered.");
+            throw new RegistryException("Orchestrator '{$orchestratorName}' is not registered.");
         }
 
         $orchestrator = $registry->getOrchestrator($orchestratorName);
@@ -517,7 +518,7 @@ class TaskHubGrpcWorker
     {
         $name = $request->getName();
         if (!$registry->hasActivity($name)) {
-            throw new \RuntimeException("Activity '{$name}' is not registered.");
+            throw new RegistryException("Activity '{$name}' is not registered.");
         }
 
         $activity = $registry->getActivity($name);

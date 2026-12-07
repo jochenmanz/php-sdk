@@ -23,6 +23,13 @@ class InternalProxy
 {
     use ActorTrait;
 
+    private const HTTP_METHODS = [
+        Get::class => 'GET',
+        Post::class => 'POST',
+        Put::class => 'PUT',
+        Delete::class => 'DELETE',
+    ];
+
     /**
      * @param class-string $interface
      */
@@ -31,7 +38,7 @@ class InternalProxy
     ) {}
 
     /**
-     * Rejects names the interface does not declare, with the same message a declared but unsupported method gets.
+     * Forwards every call on the proxy to {@see invokeRemote()}, which validates the name against the interface.
      */
     public function __call(string $name, array $arguments): mixed
     {
@@ -58,13 +65,7 @@ class InternalProxy
 
         $httpMethod = $method->getNumberOfParameters() === 0 ? 'GET' : 'POST';
         foreach ($method->getAttributes() as $attribute) {
-            $httpMethod = match ($attribute->getName()) {
-                Get::class => 'GET',
-                Post::class => 'POST',
-                Put::class => 'PUT',
-                Delete::class => 'DELETE',
-                default => $httpMethod,
-            };
+            $httpMethod = self::HTTP_METHODS[$attribute->getName()] ?? $httpMethod;
         }
 
         // @mago-expect analysis:mixed-assignment — the actor handler returns the remote method's unconstrained value
@@ -76,15 +77,14 @@ class InternalProxy
         );
 
         $returnType = $method->getReturnType();
-        if (!$returnType instanceof \ReflectionNamedType) {
-            return $result;
-        }
-        if ($returnType->getName() === 'void') {
-            return null;
-        }
-        $className = $returnType->getName();
-        if (!$returnType->isBuiltin() && is_array($result) && class_exists($className)) {
-            return Hydrator::hydrateFromArray($className, $result);
+        if ($returnType instanceof \ReflectionNamedType) {
+            $typeName = $returnType->getName();
+            if ($typeName === 'void') {
+                return null;
+            }
+            if (!$returnType->isBuiltin() && is_array($result) && class_exists($typeName)) {
+                return Hydrator::hydrateFromArray($typeName, $result);
+            }
         }
 
         return $result;

@@ -86,9 +86,9 @@ is an unconditional key; pass a `DeleteTransactionRequest` to supply an ETag or 
 #[\Dapr\State\Attributes\StateStore('statestore', 'eventual-last-write')] // a Consistency value
 class MyState
 {
-    public string $string_value;
-    public array $complex_type; // arrays hold decoded JSON; hydrate elements yourself
-    public SomeObject $object_type;
+    // Every public property needs a default: saveObject() reads them all, and an uninitialized typed property throws.
+    public string $string_value = '';
+    public array $complex_type = []; // arrays hold decoded JSON; hydrate elements yourself
     public int $counter = 0;
 
     public function increment(int $amount = 1): void

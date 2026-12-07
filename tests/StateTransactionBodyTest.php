@@ -40,7 +40,16 @@ class StateTransactionBodyTest extends DaprTests
         ];
         yield 'delete with etag and no consistency' => [
             [StateTransactionRequest::delete('k', etag: '3')],
-            [['operation' => 'delete', 'request' => ['key' => 'k', 'etag' => '3']]],
+            [
+                [
+                    'operation' => 'delete',
+                    'request' => [
+                        'key' => 'k',
+                        'etag' => '3',
+                        'options' => ['consistency' => 'eventual', 'concurrency' => 'first-write'],
+                    ],
+                ],
+            ],
         ];
         yield 'delete with consistency but no etag' => [
             [StateTransactionRequest::delete('k', consistency: $strong)],

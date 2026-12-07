@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
@@ -40,12 +41,16 @@ class BindingHandler
      */
     private function sendRequest(\Dapr\Client\BindingRequest $bindingRequest): PromiseInterface
     {
-        return $this->transport->request('PUT', '/v1.0/bindings/' . rawurlencode($bindingRequest->bindingName), [
-            'body' => JsonHelper::encode([
-                'data' => $bindingRequest->data,
-                'metadata' => $bindingRequest->metadata,
-                'operation' => $bindingRequest->operation,
-            ]),
-        ]);
+        return $this->transport->request(
+            'PUT',
+            '/v1.0/bindings/' . PathSegment::encode($bindingRequest->bindingName, 'bindingName'),
+            [
+                'body' => JsonHelper::encode([
+                    'data' => $bindingRequest->data,
+                    'metadata' => $bindingRequest->metadata,
+                    'operation' => $bindingRequest->operation,
+                ]),
+            ],
+        );
     }
 }

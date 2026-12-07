@@ -6,6 +6,7 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\BulkPublishFailedEntry;
 use Dapr\Client\BulkPublishResponse;
+use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
@@ -50,8 +51,8 @@ class PubSubHandler
                 'Content-Type' => $contentType,
             ],
         ];
-        $pubsubName = rawurlencode($pubsubName);
-        $topicName = rawurlencode($topicName);
+        $pubsubName = PathSegment::encode($pubsubName, 'pubsubName');
+        $topicName = PathSegment::encode($topicName, 'topicName');
         return PromiseHandler::handle($this->transport->request(
             'POST',
             "/v1.0/publish/{$pubsubName}/{$topicName}",
@@ -89,8 +90,8 @@ class PubSubHandler
         array $messages,
         array $metadata = [],
     ): PromiseInterface {
-        $pubsubName = rawurlencode($pubsubName);
-        $topicName = rawurlencode($topicName);
+        $pubsubName = PathSegment::encode($pubsubName, 'pubsubName');
+        $topicName = PathSegment::encode($topicName, 'topicName');
         /** @var array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries */
         $entries = array_map(static function (array $message): array {
             $envelope =

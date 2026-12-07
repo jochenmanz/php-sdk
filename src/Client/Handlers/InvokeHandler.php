@@ -6,6 +6,7 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\AppId;
 use Dapr\Client\HttpMethod;
+use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
@@ -142,8 +143,8 @@ class InvokeHandler
         if ($query !== []) {
             $options['query'] = $query;
         }
-        $appId = rawurlencode($appId->getAddress());
-        $methodName = str_replace('%2F', '/', rawurlencode($methodName));
+        $appId = PathSegment::encode($appId->getAddress(), 'appId');
+        $methodName = PathSegment::encodePath($methodName, 'methodName');
 
         return $this->transport->request(
             $httpMethod instanceof HttpMethod ? $httpMethod->value : strtoupper($httpMethod),

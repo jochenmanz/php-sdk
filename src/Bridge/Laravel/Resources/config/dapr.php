@@ -6,8 +6,6 @@ return [
     // Port of a sidecar on localhost. Leave null to find it as every Dapr SDK does: `DAPR_HTTP_ENDPOINT`, then
     // `DAPR_HTTP_PORT`, then 3500.
     'http_port' => null,
-    'grpc_port' => env('DAPR_GRPC_PORT', '50001'),
-    'log_level' => env('DAPR_LOG_LEVEL', 'warning'),
     // How the client reaches the sidecar. `timeout` is in seconds for a whole call (null for no limit); `retries`
     // repeats idempotent calls that got no response or a 503; `log_calls` logs every call at debug level.
     'client' => [
@@ -18,9 +16,6 @@ return [
     ],
     'pubsub' => [
         'default' => env('DAPR_PUBSUB_NAME', 'pubsub'),
-    ],
-    'state' => [
-        'default_store' => env('DAPR_STATE_STORE', null),
     ],
     'routes' => [
         // Registers the routes that the sidecar calls (actors, subscriptions, bindings, jobs, health). They are

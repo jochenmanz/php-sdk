@@ -87,14 +87,16 @@ class CloudEvent implements \JsonSerializable
      */
     private static function requiredAttribute(array $raw, string $name): string
     {
-        if (self::optionalAttribute($raw, $name) === '') {
+        $value = self::optionalAttribute($raw, $name);
+
+        if ($value === null) {
+            throw new InvalidArgumentException("Cloud Event has no '{$name}' attribute");
+        }
+        if ($value === '') {
             throw new InvalidArgumentException("Cloud Event has an empty '{$name}' attribute");
         }
-        return (
-            self::optionalAttribute($raw, $name) ?? throw new InvalidArgumentException(
-                "Cloud Event has no '{$name}' attribute",
-            )
-        );
+
+        return $value;
     }
 
     /**
@@ -175,22 +177,13 @@ class CloudEvent implements \JsonSerializable
 
     public function validate(): bool
     {
-        if ($this->spec_version !== '1.0') {
-            return false;
-        }
-
-        if ($this->id === '' || $this->source === '' || $this->type === '') {
-            return false;
-        }
-
-        if ($this->data_content_type !== null && $this->data_content_type === '') {
-            return false;
-        }
-
-        if ($this->subject !== null && $this->subject === '') {
-            return false;
-        }
-
-        return true;
+        return (
+            $this->spec_version === '1.0'
+            && $this->id !== ''
+            && $this->source !== ''
+            && $this->type !== ''
+            && $this->data_content_type !== ''
+            && $this->subject !== ''
+        );
     }
 }

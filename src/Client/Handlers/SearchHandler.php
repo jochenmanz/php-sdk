@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Handlers\Internal\AlphaRequest;
 use Dapr\Client\Internal\AlphaQuery;
 use Dapr\Client\Internal\AlphaResponse;
 use Dapr\Client\Internal\PromiseHandler;
@@ -13,8 +14,6 @@ use Dapr\Client\Search\SearchDocument;
 use Dapr\Client\Search\SearchResult;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
-use Dapr\Helpers\JsonHelper;
-use Dapr\Helpers\MetadataQuery;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -37,13 +36,11 @@ class SearchHandler
     private function createIndexRequest(string $storeName, string $index, array $metadata = []): PromiseInterface
     {
         return PromiseHandler::handle(
-            $this->transport->request(
+            AlphaRequest::json(
+                $this->transport,
                 'POST',
-                '/v1.0-alpha1/search/' . rawurlencode($storeName) . '/indexes/' . rawurlencode($index),
-                [
-                    'headers' => ['Content-Type' => 'application/json'],
-                    'body' => JsonHelper::encode((object) ($metadata === [] ? [] : ['metadata' => (object) $metadata])),
-                ],
+                AlphaRequest::path('search', $storeName, 'indexes', $index),
+                $metadata === [] ? [] : ['metadata' => (object) $metadata],
             ),
             static fn(ResponseInterface $response): null => null,
         );
@@ -62,8 +59,8 @@ class SearchHandler
         return PromiseHandler::handle(
             $this->transport->request(
                 'GET',
-                '/v1.0-alpha1/search/' . rawurlencode($storeName) . '/indexes/' . rawurlencode($index),
-                ['query' => MetadataQuery::from($metadata)],
+                AlphaRequest::path('search', $storeName, 'indexes', $index),
+                AlphaRequest::query($metadata),
             ),
             static fn(ResponseInterface $response): IndexInfo => IndexInfo::fromArray(AlphaResponse::decode($response)),
         );
@@ -81,9 +78,11 @@ class SearchHandler
     private function listIndexesRequest(string $storeName, array $metadata = []): PromiseInterface
     {
         return PromiseHandler::handle(
-            $this->transport->request('GET', '/v1.0-alpha1/search/' . rawurlencode($storeName) . '/indexes', [
-                'query' => MetadataQuery::from($metadata),
-            ]),
+            $this->transport->request(
+                'GET',
+                AlphaRequest::path('search', $storeName, 'indexes'),
+                AlphaRequest::query($metadata),
+            ),
             static fn(ResponseInterface $response): array => array_values(AlphaResponse::strings(
                 AlphaResponse::decode($response),
                 'indexes',
@@ -104,8 +103,8 @@ class SearchHandler
         return PromiseHandler::handle(
             $this->transport->request(
                 'DELETE',
-                '/v1.0-alpha1/search/' . rawurlencode($storeName) . '/indexes/' . rawurlencode($index),
-                ['query' => MetadataQuery::from($metadata)],
+                AlphaRequest::path('search', $storeName, 'indexes', $index),
+                AlphaRequest::query($metadata),
             ),
             static fn(ResponseInterface $response): null => null,
         );
@@ -139,26 +138,19 @@ class SearchHandler
         array $metadata = [],
     ): PromiseInterface {
         return PromiseHandler::handle(
-            $this->transport->request(
+            AlphaRequest::json(
+                $this->transport,
                 'POST',
-                '/v1.0-alpha1/search/'
-                . rawurlencode($storeName)
-                . '/indexes'
-                . '/'
-                . rawurlencode($index)
-                . '/documents',
+                AlphaRequest::path('search', $storeName, 'indexes', $index, 'documents'),
                 [
-                    'headers' => ['Content-Type' => 'application/json'],
-                    'body' => JsonHelper::encode((object) [
-                        'documents' => $documents,
-                        ...($options === null ? [] : ['options' => (object) $options]),
-                        'metadata' => (object) $metadata,
-                    ]),
+                    'documents' => $documents,
+                    ...AlphaRequest::optionalObject('options', $options),
+                    'metadata' => (object) $metadata,
                 ],
             ),
-            static fn(ResponseInterface $response): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode(
-                $response,
-            )),
+            static fn(
+                ResponseInterface $response,
+            ): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode($response)),
         );
     }
 
@@ -189,21 +181,14 @@ class SearchHandler
         array $metadata = [],
     ): PromiseInterface {
         return PromiseHandler::handle(
-            $this->transport->request(
+            AlphaRequest::json(
+                $this->transport,
                 'POST',
-                '/v1.0-alpha1/search/'
-                . rawurlencode($storeName)
-                . '/indexes'
-                . '/'
-                . rawurlencode($index)
-                . '/documents/get',
+                AlphaRequest::path('search', $storeName, 'indexes', $index, 'documents', 'get'),
                 [
-                    'headers' => ['Content-Type' => 'application/json'],
-                    'body' => JsonHelper::encode((object) [
-                        'ids' => $ids,
-                        ...($includeContent === null ? [] : ['includeContent' => $includeContent]),
-                        'metadata' => (object) $metadata,
-                    ]),
+                    'ids' => $ids,
+                    ...AlphaRequest::optional('includeContent', $includeContent),
+                    'metadata' => (object) $metadata,
                 ],
             ),
             static fn(ResponseInterface $response): array => array_map(
@@ -241,26 +226,19 @@ class SearchHandler
         array $metadata = [],
     ): PromiseInterface {
         return PromiseHandler::handle(
-            $this->transport->request(
+            AlphaRequest::json(
+                $this->transport,
                 'POST',
-                '/v1.0-alpha1/search/'
-                . rawurlencode($storeName)
-                . '/indexes'
-                . '/'
-                . rawurlencode($index)
-                . '/documents/delete',
+                AlphaRequest::path('search', $storeName, 'indexes', $index, 'documents', 'delete'),
                 [
-                    'headers' => ['Content-Type' => 'application/json'],
-                    'body' => JsonHelper::encode((object) [
-                        'ids' => $ids,
-                        ...($options === null ? [] : ['options' => (object) $options]),
-                        'metadata' => (object) $metadata,
-                    ]),
+                    'ids' => $ids,
+                    ...AlphaRequest::optionalObject('options', $options),
+                    'metadata' => (object) $metadata,
                 ],
             ),
-            static fn(ResponseInterface $response): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode(
-                $response,
-            )),
+            static fn(
+                ResponseInterface $response,
+            ): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode($response)),
         );
     }
 
@@ -281,15 +259,13 @@ class SearchHandler
         array $metadata = [],
     ): PromiseInterface {
         return PromiseHandler::handle(
-            $this->transport->request(
+            AlphaRequest::json(
+                $this->transport,
                 'POST',
-                '/v1.0-alpha1/search/' . rawurlencode($storeName) . '/indexes/' . rawurlencode($index) . '/query',
+                AlphaRequest::path('search', $storeName, 'indexes', $index, 'query'),
                 [
-                    'headers' => ['Content-Type' => 'application/json'],
-                    'body' => JsonHelper::encode((object) [
-                        ...($query === null ? [] : ['query' => AlphaQuery::json($query)]),
-                        'metadata' => (object) $metadata,
-                    ]),
+                    ...($query === null ? [] : ['query' => AlphaQuery::json($query)]),
+                    'metadata' => (object) $metadata,
                 ],
             ),
             static fn(ResponseInterface $response): SearchResult => SearchResult::fromArray(AlphaResponse::decode(

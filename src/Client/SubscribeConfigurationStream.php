@@ -109,13 +109,12 @@ class SubscribeConfigurationStream
             if ($char === '') {
                 break;
             }
-            if ($char === "\r") {
-                continue;
-            }
             if ($char === "\n") {
                 return $line;
             }
-            $line .= $char;
+            if ($char !== "\r") {
+                $line .= $char;
+            }
         }
         return $line === '' && $this->stream->eof() ? null : $line;
     }

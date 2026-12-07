@@ -12,14 +12,15 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\DeleteStateFailure;
 use Dapr\Exceptions\EtagConflict;
 use Dapr\Exceptions\SaveStateFailure;
-use Dapr\Exceptions\StaleObjectEtags;
 use Dapr\Helpers\Hydrator;
 use Dapr\State\Internal\DeclaredProperties;
 use Dapr\State\Internal\LoadedObject;
 use Dapr\State\Internal\ObjectEtags;
 use Dapr\State\Internal\StateHelpers;
+use Dapr\State\Internal\TransactionOperations;
 
 // @mago-expect lint:cyclomatic-complexity — every persistence failure path is reported as an exception here
+// @mago-expect lint:too-many-methods — the object, bulk and transaction entry points share one ETag map
 /**
  * Class StateManager
  * @package Dapr\State
@@ -123,8 +124,9 @@ class StateManager
         // ETags belong to the keys they were loaded under: a save under another prefix has none to send
         $loaded = $this->objMap[$item] ?? null;
         $loaded = $loaded?->prefix === $prefix ? $loaded : null;
-        if ($loaded?->spent === true && $consistency?->isFirstWrite() === true) {
-            throw new StaleObjectEtags($item::class);
+        // A save that sends the ETags, whether asked for first-write or defaulted to it, must not reuse spent ones
+        if (!$unconditional) {
+            $loaded?->assertFresh($item::class);
         }
         $keys = $unconditional ? [] : $loaded->etags ?? [];
         $items = [];
@@ -224,6 +226,27 @@ class StateManager
     public function executeTransaction(string $storeName, array $operations, array $metadata = []): void
     {
         $this->state->transaction($storeName, $operations, $metadata);
+    }
+
+    /**
+     * Executes a transaction built from the object's ETags, refusing to resend spent ETags and spending the snapshot
+     * only when the transaction actually carried an ETag.
+     *
+     * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
+     * @param array<array-key, mixed> $metadata
+     *
+     * @internal part of {@see TransactionalState::commit()}
+     */
+    public function executeObjectTransaction(object $obj, string $storeName, array $operations, array $metadata): void
+    {
+        $loaded = TransactionOperations::carriesEtag($operations) ? $this->objMap[$obj] ?? null : null;
+        $loaded?->assertFresh($obj::class);
+        $this->state->transaction($storeName, $operations, $metadata);
+        // The transaction waited for the store: a load may have installed fresher ETags since. Only a snapshot whose
+        // ETags were actually sent by this transaction is spent.
+        if ($loaded !== null && ($this->objMap[$obj] ?? null) === $loaded) {
+            $this->objMap[$obj] = $loaded->spend();
+        }
     }
 
     /** @return array<string, int|string|null> */

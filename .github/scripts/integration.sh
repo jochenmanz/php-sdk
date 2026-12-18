@@ -2,7 +2,6 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-php --ri grpc
 test_dir=$(mktemp -d)
 export DAPR_TEST_COMPONENTS="$test_dir/components"
 mkdir "$DAPR_TEST_COMPONENTS"
@@ -39,12 +38,9 @@ app_pid=$!
 "${compose[@]}" up -d --no-build
 for _ in $(seq 1 60); do
     if curl --fail --silent http://localhost:3500/v1.0/healthz > /dev/null \
-        && curl --fail --silent http://localhost:7700/health > /dev/null \
-        && curl --fail --silent -H 'dapr-api-token: sdk-integration-token' http://localhost:3501/v1.0/healthz > /dev/null; then
+        && curl --fail --silent http://localhost:7700/health > /dev/null; then
         DAPR_TEST_BASE_URL=http://localhost:9502 \
             DAPR_TEST_BINARY_STORE=binarystore DAPR_TEST_SEARCH_STORE=search DAPR_TEST_VECTOR_STORE=vector \
-            DAPR_TEST_AUTH_GRPC_ENDPOINT=localhost:50002 DAPR_TEST_AUTH_HTTP_URL=http://localhost:3501 \
-            DAPR_TEST_AUTH_TOKEN=sdk-integration-token \
             vendor/bin/phpunit -c tests/integration/phpunit.xml --testdox --fail-on-skipped
         exit 0
     fi

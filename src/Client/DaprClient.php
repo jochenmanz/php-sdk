@@ -140,10 +140,4 @@ class DaprClient
             vector: new VectorHandler($transport),
         );
     }
-
-    /** Create the typed gRPC runtime client, sharing the canonical sidecar environment settings. */
-    public static function grpc(float $timeout = 60.0): DaprGrpcClient
-    {
-        return DaprGrpcClient::fromEnvironment($timeout);
-    }
 }

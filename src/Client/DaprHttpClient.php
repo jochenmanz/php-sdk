@@ -46,7 +46,7 @@ class DaprHttpClient
     ): Client {
         [$stack, $polled] = self::stack($logger, $retries, $selectTimeout);
 
-        return self::client(SidecarConfig::forHttp()->httpEndpoint, $timeout, $connectTimeout, $stack, $polled);
+        return self::client(SidecarConfig::fromEnvironment()->httpEndpoint, $timeout, $connectTimeout, $stack, $polled);
     }
 
     /**
@@ -113,6 +113,6 @@ class DaprHttpClient
 
     public static function create(#[\SensitiveParameter] array $config): Client
     {
-        return TokenRequestOptions::client($config, SidecarConfig::forHttp()->apiToken);
+        return TokenRequestOptions::client($config, SidecarConfig::fromEnvironment()->apiToken);
     }
 }

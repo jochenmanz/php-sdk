@@ -178,7 +178,7 @@ Enable optional Symfony component adapters under `dapr.transports` (or instantia
 - **Messenger (`transports.messenger: true`, requires `symfony/messenger`):** Registers
   `Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory` for `dapr://{pubsub_name}/{topic}` DSNs (or `pubsub_name`
   and `topic` transport options; defaults to `pubsub` and `messages`). `DaprPubSubTransport` is send-only—it publishes
-  envelopes via `PubSubHandler::publish()`, while inbound delivery uses Dapr's HTTP callbacks or `StreamingSubscription`
+  envelopes via `PubSubHandler::publish()`, while inbound delivery uses Dapr's HTTP callbacks
   (`get()` returns `[]`).
 - **PSR-6 Cache (`transports.cache: true`, requires `psr/cache`):** Registers `Dapr\Bridge\Symfony\Cache\DaprCachePool`
   backed by a Dapr state store (default store `statestore`, prefix `cache:`). Scalar/array values work out of the box;

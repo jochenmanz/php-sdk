@@ -1,7 +1,6 @@
 # Pub/sub
 
-Publish with `$client->pubsub`; receive through `DaprAppHandler` callbacks (HTTP) or, for standalone workers without an
-HTTP server, through `StreamingSubscription` (optional gRPC).
+Publish with `$client->pubsub`; receive through `DaprAppHandler` callbacks (HTTP).
 
 ## Publishing
 
@@ -90,46 +89,3 @@ new \Dapr\PubSub\Subscription('pubsub', 'orders', '/orders', rules: [
     new \Dapr\PubSub\RoutingRule('event.type == "order.paid"', '/orders/paid'),
 ]);
 ```
-
-## Streaming without an HTTP server
-
-A standalone worker can consume individual messages over Dapr's gRPC alpha streaming subscription API. Install the
-optional gRPC dependencies described in [gRPC client](client.md#grpc-client). The stream reuses the same endpoint, TLS
-and `DAPR_API_TOKEN` configuration as other gRPC clients.
-
-```php
-use Dapr\AppCallback\DeliveryStatus;
-use Dapr\Client\Grpc\GrpcConnection;
-use Dapr\PubSub\StreamingMessage;
-use Dapr\PubSub\StreamingSubscription;
-
-$subscription = StreamingSubscription::connect(
-    GrpcConnection::fromEnvironment(),
-    'pubsub',
-    'orders',
-    deadLetterTopic: 'orders-dead',
-);
-
-try {
-    while ($subscription->processNext(static function (StreamingMessage $message): DeliveryStatus {
-        $order = $message->json(); // throws on invalid JSON; raw bytes stay on $message->data
-        // process idempotently before acknowledging
-        return DeliveryStatus::SUCCESS;
-    })) {
-    }
-} finally {
-    $subscription->cancel();
-}
-```
-
-- `processNext()` blocks until one delivery arrives or the stream ends. Return `SUCCESS`, `RETRY` or `DROP` explicitly.
-  A handler or JSON-decoding exception sends `RETRY` and rethrows. Configure an inbound Dapr resiliency retry policy
-  when relying on `RETRY`.
-- `StreamingMessage` keeps raw data bytes, CloudEvent attributes and extension fields; `json()` is an optional decoder.
-  Pass broker options in `metadata` and gRPC headers in `rpcMetadata`. The Dapr 1.19 stream does not support bulk
-  delivery or routing rules—use HTTP callback subscriptions for those.
-- Streams have no automatic reconnect and no implicit deadline: surface errors to your own backoff/reconnect loop and
-  always call `cancel()` on shutdown (cancelling mid-handler waits for its return value before closing).
-- Because PHP's blocking gRPC read defers PHP signal dispatch while idle, pass a finite `timeout` (for example
-  `StreamingSubscription::connect(..., timeout: 5.0)`) in signal-managed workers. The deadline applies to the whole
-  stream; on expiry, handle pending shutdown or open a fresh subscription.

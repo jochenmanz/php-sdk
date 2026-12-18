@@ -1,7 +1,7 @@
 # Swoole + Dapr PHP SDK Concurrency
 
-Host CI check for epic [#108](https://github.com/jochenmanz/dapr-php-sdk/issues/108) (ticket
-[#121](https://github.com/jochenmanz/dapr-php-sdk/issues/121)): runs the production `Dapr\Concurrency\Concurrent`,
+Host CI check for epic [#108](https://github.com/dapr/php-sdk/issues/108) (ticket
+[#121](https://github.com/dapr/php-sdk/issues/121)): runs the production `Dapr\Concurrency\Concurrent`,
 `Scheduler`, `Context` and `DaprClient` inside a [Swoole](https://swoole.com) coroutine host and fails CI on
 concurrency, loop-starvation, cancellation, context-propagation or curl-hook regressions.
 

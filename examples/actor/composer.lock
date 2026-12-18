@@ -4,26 +4,110 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "67a2faa44b49c5523c2352c79a2b17c2",
+    "content-hash": "39fee08fc44b27f876b69d201c9a4ebd",
     "packages": [
         {
+            "name": "dapr/php-sdk",
+            "version": "dev-release/2.0-http",
+            "dist": {
+                "type": "path",
+                "url": ".sdk",
+                "reference": "5b53f52b958973c3826de7071677509ec6008769"
+            },
+            "require": {
+                "ext-json": "*",
+                "ext-mbstring": "*",
+                "guzzlehttp/guzzle": "^8.0.1",
+                "guzzlehttp/promises": "^3.0",
+                "guzzlehttp/psr7": "^3.0",
+                "php": "^8.5",
+                "psr/http-factory": "^1.1",
+                "psr/http-message": "^2.0",
+                "psr/http-server-handler": "^1.0",
+                "psr/log": "^1.1|^2.0|^3.0.2"
+            },
+            "suggest": {
+                "amphp/amp": "Drives the scheduler from an Amp v3 (Revolt) host loop: Dapr\\Bridge\\Amp",
+                "ext-curl": "Lets Guzzle use its cURL handler instead of the slower stream wrapper",
+                "ext-swoole": "Drives the scheduler from a Swoole timer: Dapr\\Bridge\\Swoole",
+                "illuminate/contracts": "Required for Dapr\\Bridge\\Laravel",
+                "illuminate/http": "Required to host the app callbacks in Laravel (Dapr\\Bridge\\Laravel\\Controller)",
+                "illuminate/routing": "Required to register the Dapr routes in a Laravel app (Dapr\\Bridge\\Laravel)",
+                "illuminate/support": "Required for Dapr\\Bridge\\Laravel",
+                "php-di/php-di": "Required for Dapr\\Bridge\\PhpDi",
+                "psr/cache": "Required for the Symfony cache pool (Dapr\\Bridge\\Symfony\\Cache)",
+                "psr/container": "Required for Dapr\\Bridge\\Psr11 and Dapr\\Bridge\\PhpDi; any PSR-11 container already depends on it",
+                "react/async": "Required for Dapr\\Bridge\\React, with react/event-loop",
+                "react/event-loop": "Required for Dapr\\Bridge\\React, with react/async",
+                "symfony/config": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
+                "symfony/dependency-injection": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
+                "symfony/framework-bundle": "Loads the Dapr route loader and controller in a Symfony app (Dapr\\Bridge\\Symfony\\Routing)",
+                "symfony/http-foundation": "Required to host the app callbacks in Symfony or Laravel (Dapr\\Bridge\\HttpFoundation)",
+                "symfony/http-kernel": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
+                "symfony/lock": "Use Dapr distributed lock as a Symfony Lock store",
+                "symfony/messenger": "Use Dapr Pub/Sub as a Symfony Messenger transport",
+                "symfony/routing": "Required to import the Dapr routes into a Symfony app (Dapr\\Bridge\\Symfony\\Routing)"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Dapr\\": "src"
+                }
+            },
+            "license": [
+                "Apache-2.0"
+            ],
+            "authors": [
+                {
+                    "name": "jochenmanz",
+                    "homepage": "https://github.com/jochenmanz"
+                },
+                {
+                    "name": "Rob Landers",
+                    "email": "landers.robert@gmail.com"
+                },
+                {
+                    "name": "Hendrik Heil",
+                    "email": "hendrik@ciidyr.com"
+                }
+            ],
+            "description": "PHP SDK for Dapr: client, actors, workflow management, app callbacks and Symfony/Laravel bridges",
+            "homepage": "https://github.com/jochenmanz/php-sdk",
+            "keywords": [
+                "actors",
+                "dapr",
+                "microservices",
+                "pubsub",
+                "sdk",
+                "workflow"
+            ],
+            "support": {
+                "issues": "https://github.com/jochenmanz/php-sdk/issues",
+                "source": "https://github.com/jochenmanz/php-sdk"
+            },
+            "transport-options": {
+                "symlink": false,
+                "relative": true
+            }
+        },
+        {
             "name": "guzzlehttp/guzzle",
-            "version": "8.5.0",
+            "version": "8.8.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/guzzle/guzzle.git",
-                "reference": "f8aca40edffeae0ec508b92f4594766083c6e203"
+                "reference": "fbc5dc33a2e3acbac915b72caa9a61340c4103e4"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/guzzle/guzzle/zipball/f8aca40edffeae0ec508b92f4594766083c6e203",
-                "reference": "f8aca40edffeae0ec508b92f4594766083c6e203",
+                "url": "https://api.github.com/repos/guzzle/guzzle/zipball/fbc5dc33a2e3acbac915b72caa9a61340c4103e4",
+                "reference": "fbc5dc33a2e3acbac915b72caa9a61340c4103e4",
                 "shasum": ""
             },
             "require": {
                 "ext-json": "*",
-                "guzzlehttp/promises": "^3.1",
-                "guzzlehttp/psr7": "^3.4",
+                "guzzlehttp/promises": "^3.2",
+                "guzzlehttp/psr7": "^3.6.2",
                 "php": "^7.4 || ^8.0",
                 "psr/http-client": "^1.0",
                 "psr/http-factory": "^1.0",
@@ -115,7 +199,7 @@
             ],
             "support": {
                 "issues": "https://github.com/guzzle/guzzle/issues",
-                "source": "https://github.com/guzzle/guzzle/tree/8.5.0"
+                "source": "https://github.com/guzzle/guzzle/tree/8.8.1"
             },
             "funding": [
                 {
@@ -131,21 +215,21 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-13T03:12:32+00:00",
-            "published-time": "2026-11-13T03:13:04+00:00"
+            "time": "2026-12-17T00:46:46+00:00",
+            "published-time": "2026-12-17T00:48:01+00:00"
         },
         {
             "name": "guzzlehttp/promises",
-            "version": "3.1.0",
+            "version": "3.2.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/guzzle/promises.git",
-                "reference": "094d0ec418eb3b1411ea271a180ec95cae6ae933"
+                "reference": "a201cc78db93065f891278f86eaeaa1c97c5a158"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/guzzle/promises/zipball/094d0ec418eb3b1411ea271a180ec95cae6ae933",
-                "reference": "094d0ec418eb3b1411ea271a180ec95cae6ae933",
+                "url": "https://api.github.com/repos/guzzle/promises/zipball/a201cc78db93065f891278f86eaeaa1c97c5a158",
+                "reference": "a201cc78db93065f891278f86eaeaa1c97c5a158",
                 "shasum": ""
             },
             "require": {
@@ -200,7 +284,7 @@
             ],
             "support": {
                 "issues": "https://github.com/guzzle/promises/issues",
-                "source": "https://github.com/guzzle/promises/tree/3.1.0"
+                "source": "https://github.com/guzzle/promises/tree/3.2.0"
             },
             "funding": [
                 {
@@ -216,21 +300,21 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-10-18T12:48:16+00:00",
-            "published-time": "2026-10-18T12:48:47+00:00"
+            "time": "2026-11-21T03:48:02+00:00",
+            "published-time": "2026-11-21T03:48:27+00:00"
         },
         {
             "name": "guzzlehttp/psr7",
-            "version": "3.4.0",
+            "version": "3.7.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/guzzle/psr7.git",
-                "reference": "180bd6fcebd1dc289cbec5c576135f4b6f576e02"
+                "reference": "97cc897a292daba6e5d89d864d9012edb8d2d2f4"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/guzzle/psr7/zipball/180bd6fcebd1dc289cbec5c576135f4b6f576e02",
-                "reference": "180bd6fcebd1dc289cbec5c576135f4b6f576e02",
+                "url": "https://api.github.com/repos/guzzle/psr7/zipball/97cc897a292daba6e5d89d864d9012edb8d2d2f4",
+                "reference": "97cc897a292daba6e5d89d864d9012edb8d2d2f4",
                 "shasum": ""
             },
             "require": {
@@ -253,6 +337,7 @@
                 "phpunit/phpunit": "^9.6.34"
             },
             "suggest": {
+                "ext-intl": "Convert internationalized hosts with Idna",
                 "laminas/laminas-httphandlerrunner": "Emit PSR-7 responses"
             },
             "type": "library",
@@ -321,7 +406,7 @@
             ],
             "support": {
                 "issues": "https://github.com/guzzle/psr7/issues",
-                "source": "https://github.com/guzzle/psr7/tree/3.4.0"
+                "source": "https://github.com/guzzle/psr7/tree/3.7.0"
             },
             "funding": [
                 {
@@ -337,94 +422,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-13T03:03:24+00:00",
-            "published-time": "2026-11-13T03:06:05+00:00"
-        },
-        {
-            "name": "jochenmanz/dapr-php-sdk",
-            "version": "dev-fix/explicit-state-machines",
-            "dist": {
-                "type": "path",
-                "url": ".sdk",
-                "reference": "5876d1fa18b47ee469339f35dadf4ff37704a416"
-            },
-            "require": {
-                "ext-json": "*",
-                "ext-mbstring": "*",
-                "guzzlehttp/guzzle": "^8.0",
-                "guzzlehttp/promises": "^3.0",
-                "guzzlehttp/psr7": "^3.0",
-                "php": "^8.5",
-                "psr/http-factory": "^1.1",
-                "psr/http-message": "^2.0",
-                "psr/http-server-handler": "^1.0",
-                "psr/log": "^1.1|^2.0|^3.0.2"
-            },
-            "conflict": {
-                "dapr/php-sdk": "*"
-            },
-            "suggest": {
-                "ext-curl": "Lets Guzzle use its cURL handler instead of the slower stream wrapper",
-                "ext-grpc": "Required for the workflow runtime (Dapr\\Workflow\\Runtime)",
-                "google/protobuf": "Required for the workflow runtime (Dapr\\Workflow\\Runtime)",
-                "grpc/grpc": "Required for the workflow runtime (Dapr\\Workflow\\Runtime)",
-                "illuminate/contracts": "Required for Dapr\\Bridge\\Laravel",
-                "illuminate/http": "Required to host the app callbacks in Laravel (Dapr\\Bridge\\Laravel\\Controller)",
-                "illuminate/routing": "Required to register the Dapr routes in a Laravel app (Dapr\\Bridge\\Laravel)",
-                "illuminate/support": "Required for Dapr\\Bridge\\Laravel",
-                "php-di/php-di": "Required for Dapr\\Bridge\\PhpDi",
-                "psr/cache": "Required for the Symfony cache pool (Dapr\\Bridge\\Symfony\\Cache)",
-                "psr/container": "Required for Dapr\\Bridge\\Psr11 and Dapr\\Bridge\\PhpDi; any PSR-11 container already depends on it",
-                "symfony/config": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
-                "symfony/dependency-injection": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
-                "symfony/framework-bundle": "Loads the Dapr route loader and controller in a Symfony app (Dapr\\Bridge\\Symfony\\Routing)",
-                "symfony/http-foundation": "Required to host the app callbacks in Symfony or Laravel (Dapr\\Bridge\\HttpFoundation)",
-                "symfony/http-kernel": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
-                "symfony/lock": "Use Dapr distributed lock as a Symfony Lock store",
-                "symfony/messenger": "Use Dapr Pub/Sub as a Symfony Messenger transport",
-                "symfony/routing": "Required to import the Dapr routes into a Symfony app (Dapr\\Bridge\\Symfony\\Routing)"
-            },
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "Dapr\\": "src"
-                }
-            },
-            "license": [
-                "Apache-2.0"
-            ],
-            "authors": [
-                {
-                    "name": "jochenmanz",
-                    "homepage": "https://github.com/jochenmanz"
-                },
-                {
-                    "name": "Rob Landers",
-                    "email": "landers.robert@gmail.com"
-                },
-                {
-                    "name": "Hendrik Heil",
-                    "email": "hendrik@ciidyr.com"
-                }
-            ],
-            "description": "PHP SDK for Dapr: client, actors, workflows, app callbacks and Symfony/Laravel bridges",
-            "homepage": "https://github.com/jochenmanz/dapr-php-sdk",
-            "keywords": [
-                "actors",
-                "dapr",
-                "microservices",
-                "pubsub",
-                "sdk",
-                "workflow"
-            ],
-            "support": {
-                "issues": "https://github.com/jochenmanz/dapr-php-sdk/issues",
-                "source": "https://github.com/jochenmanz/dapr-php-sdk"
-            },
-            "transport-options": {
-                "symlink": false,
-                "relative": true
-            }
+            "time": "2026-12-17T02:59:12+00:00",
+            "published-time": "2026-12-17T02:59:37+00:00"
         },
         {
             "name": "psr/http-client",
@@ -940,7 +939,7 @@
     "aliases": [],
     "minimum-stability": "stable",
     "stability-flags": {
-        "jochenmanz/dapr-php-sdk": 20
+        "dapr/php-sdk": 20
     },
     "prefer-stable": false,
     "prefer-lowest": false,

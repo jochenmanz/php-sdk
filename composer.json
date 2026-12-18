@@ -1,7 +1,7 @@
 {
-  "name": "jochenmanz/dapr-php-sdk",
+  "name": "dapr/php-sdk",
   "type": "library",
-  "description": "PHP SDK for Dapr: client, actors, workflows, app callbacks and Symfony/Laravel bridges",
+  "description": "PHP SDK for Dapr: client, actors, workflow management, app callbacks and Symfony/Laravel bridges",
   "keywords": [
     "dapr",
     "microservices",
@@ -10,7 +10,7 @@
     "pubsub",
     "sdk"
   ],
-  "homepage": "https://github.com/jochenmanz/dapr-php-sdk",
+  "homepage": "https://github.com/jochenmanz/php-sdk",
   "license": "Apache-2.0",
   "authors": [
     {
@@ -27,8 +27,8 @@
     }
   ],
   "support": {
-    "issues": "https://github.com/jochenmanz/dapr-php-sdk/issues",
-    "source": "https://github.com/jochenmanz/dapr-php-sdk"
+    "issues": "https://github.com/jochenmanz/php-sdk/issues",
+    "source": "https://github.com/jochenmanz/php-sdk"
   },
   "require": {
     "php": "^8.5",
@@ -42,16 +42,10 @@
     "psr/http-server-handler": "^1.0",
     "psr/log": "^1.1|^2.0|^3.0.2"
   },
-  "conflict": {
-    "dapr/php-sdk": "*"
-  },
   "suggest": {
     "amphp/amp": "Drives the scheduler from an Amp v3 (Revolt) host loop: Dapr\\Bridge\\Amp",
     "ext-curl": "Lets Guzzle use its cURL handler instead of the slower stream wrapper",
-    "ext-grpc": "Required for DaprGrpcClient, WorkflowClient and the workflow runtime",
     "ext-swoole": "Drives the scheduler from a Swoole timer: Dapr\\Bridge\\Swoole",
-    "grpc/grpc": "Required for DaprGrpcClient, WorkflowClient and the workflow runtime",
-    "google/protobuf": "Required for DaprGrpcClient, WorkflowClient and the workflow runtime",
     "php-di/php-di": "Required for Dapr\\Bridge\\PhpDi",
     "psr/container": "Required for Dapr\\Bridge\\Psr11 and Dapr\\Bridge\\PhpDi; any PSR-11 container already depends on it",
     "illuminate/support": "Required for Dapr\\Bridge\\Laravel",
@@ -73,8 +67,6 @@
   "require-dev": {
     "amphp/amp": "^3.1",
     "carthage-software/mago": "^1.44",
-    "google/protobuf": "^5.35",
-    "grpc/grpc": "^1.84.1",
     "jetbrains/phpstorm-attributes": "1.2",
     "laravel/framework": "^13.0",
     "monolog/monolog": "^3.9",

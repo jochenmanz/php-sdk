@@ -3,4 +3,4 @@
 ## Issue tracker
 
 - Tracker: GitHub
-- Repository: `jochenmanz/dapr-php-sdk`
+- Repository: `jochenmanz/php-sdk`

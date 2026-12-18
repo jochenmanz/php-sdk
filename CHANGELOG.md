@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The project follows [Se
 
 ## 2.0.0 (unreleased)
 
-First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgrading from 1.x requires code changes; see
+HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 [UPGRADE-2.0.md](UPGRADE-2.0.md).
 
 ### Added
@@ -14,8 +14,8 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     timeout, opt-in retries of idempotent calls (never service invocation, actor calls, output bindings, or
     configuration register/unsubscribe), debug call logging, and a replaceable `SidecarTransport` (`GuzzleTransport` by
     default) for easy test fakes.
-  - `SidecarConfig` reads `DAPR_HTTP_ENDPOINT`, `DAPR_HTTP_PORT`, `DAPR_GRPC_ENDPOINT`, `DAPR_GRPC_PORT` and
-    `DAPR_API_TOKEN` for both HTTP and gRPC clients.
+  - `SidecarConfig` reads `DAPR_HTTP_ENDPOINT`, `DAPR_HTTP_PORT` and
+    `DAPR_API_TOKEN`.
   - Typed promises: every private request builder declares `@return PromiseInterface<T>`.
   - Fiber concurrency: `Concurrent::all()` runs closures at the same time and returns their results under the
     arguments' keys; `Concurrent::race()` returns the first success and cancels the losing tasks and their descendants
@@ -51,10 +51,7 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
     top-level `Concurrent::all()` on the host's loop and pump the scheduler from its timer instead of blocking it. The
     host libraries stay optional (`suggest`); `examples/{amp,react,swoole}` use the adapters.
   - Unified error contract: every SDK exception implements `Dapr\Exceptions\DaprThrowable`; `DaprException` carries HTTP
-    status and `errorCode`; `SidecarUnavailable` reports unreachable sidecars; `GrpcException` carries gRPC status,
-    details and trailers.
-  - Optional native gRPC client (`DaprGrpcClient` / `DaprClient::grpc()`) with pinned, reproducible runtime protobuf
-    bindings, byte-preserving shortcuts, token authentication, deadlines and `RpcInvoker` test boundary.
+    status and `errorCode`; `SidecarUnavailable` reports unreachable sidecars.
 - **Building blocks**
   - Jobs (`schedule`, `get`, `delete`, typed `Job` and `JobFailurePolicy`), cryptography (`encrypt`, `decrypt`,
     `encryptStream`, `decryptStream`), conversation (`converse`, `ConversationMessage`, `ConversationResponse`),
@@ -64,8 +61,7 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
   - Service invocation: `$client->invoke->invoke()` returns the decoded body; `invokeMethod()`
     accepts `HttpMethod`, query parameters, content type and stream bodies; `DaprAppBuilder::invocation()` serves
     invoked methods.
-  - Pub/sub routing rules (`Subscription::$rules`, `RoutingRule`) and optional gRPC `StreamingSubscription` for workers
-    without an HTTP app server.
+  - Pub/sub routing rules (`Subscription::$rules`, `RoutingRule`).
   - Configuration subscriptions matching Dapr 1.19 over HTTP: `configuration->register()` returning
     `ConfigurationSubscription`, `unsubscribe()`, and `Dapr\AppCallback\ConfigurationReceiver`
     delivering typed `ConfigurationUpdate`s. The SSE `subscribe()` and
@@ -86,15 +82,9 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
   - `ActorProxy::get()` generates an opcache-friendly PHP proxy class file once per interface (no `eval`), defaulting
     the actor type from the interface name (`ICounter` → `Counter`).
 - **Workflows**
-  - Durable workflow and activity gRPC runtime (`Dapr\Workflow\Runtime\WorkflowRuntime`) with replay mismatch detection,
-    `whenAll`/`whenAny`, typed `TaskFailedException`, activity and child-workflow `RetryPolicy` (`NonRetriableException`),
-    deterministic `TaskExecutionId`, `WorkflowContext::createTimer()` (seconds, `DateInterval`, or timestamp), replay-
-    stable `getRandomId()` (v2 default), and `DAPR_API_TOKEN` authentication (fail-fast on `UNAUTHENTICATED` /
-    `PERMISSION_DENIED`).
   - HTTP workflow lifecycle management (`$client->workflow`: `scheduleNewWorkflow`, `waitForWorkflowStart`,
     `waitForWorkflowCompletion`, `getWorkflowState`, `raiseEvent`, `suspendWorkflow`, `resumeWorkflow`,
-    `terminateWorkflow`, `purgeWorkflow`) and optional gRPC `WorkflowClient` for `getWorkflowHistory`,
-    `listWorkflowInstances` and `rerunWorkflow`.
+    `terminateWorkflow`, `purgeWorkflow`).
 - **Documentation**
   - Split documentation into focused guides under `docs/` with `readme.md` as the landing page.
   - `docs/concurrency.md` collects Fiber concurrency in one guide: `Concurrent::all()`, `Concurrent::race()` and
@@ -115,14 +105,7 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
   APIs. A cache file of the file-based actor cache that holds no JSON object is discarded like a corrupt one instead of
   throwing a `\TypeError`. Every remaining bare `\RuntimeException` or `\TypeError` thrown for a runtime failure now
   implements `DaprThrowable`, so one `catch (DaprThrowable)` covers it: `FileCache` and `FileWriter` throw
-  `CacheFailure` (still a `\RuntimeException`), `Registry` throws `RegistryException` (still a `\RuntimeException`) for
-  duplicate, frozen, unnamed and unknown registrations, and `WorkflowRuntime::start()` on a running or used runtime
-  throws `IllegalStateTransition` (a `\LogicException` rather than `\RuntimeException`, so callers catching only
-  `\RuntimeException` must update to `IllegalStateTransition` or `DaprThrowable`). A missing gRPC extension in the
-  workflow worker throws a `DaprException`, like `DaprGrpcClient`. The failure details a workflow reports for an
-  unregistered orchestrator or activity now name `Dapr\Workflow\Runtime\RegistryException` as the error type instead of
-  `RuntimeException`. A test scans `src/` so a bare `\RuntimeException` or `\TypeError` throw cannot return outside an
-  explicit allow-list of caller-contract errors.
+  `CacheFailure` (still a `\RuntimeException`).
 
 ### Changed
 
@@ -149,15 +132,14 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
 - Laravel config validation errors now throw `InvalidArgumentException` naming the key, matching the Symfony bridge,
   instead of a `TypeError` from deep inside the provider.
 - Requires PHP 8.5, Guzzle 8 and targets Dapr 1.19. Runtime dependencies are limited to Guzzle and PSR interfaces;
-  containers, frameworks and gRPC are optional.
+  containers and frameworks are optional.
 - `DaprClient` groups calls by building block using short method names (`$client->state->save/get/delete/getBulk/transaction/query`,
   `$client->pubsub->publish`, `$client->secret->get/getBulk`, `$client->binding->send`, `$client->lock->lock/unlock`,
   `$client->invoke->invoke`, `$client->configuration->get`, `$client->jobs->schedule/get/delete`,
   `$client->metadata->get/set`, `$client->workflow->scheduleNewWorkflow/suspendWorkflow/raiseEvent`), with camelCase
   methods and named arguments throughout.
 - Handlers take a `SidecarTransport` instead of a Guzzle client and a `PromiseHandler`.
-- Exceptions moved to `Dapr\Exceptions` (1.x: `Dapr\exceptions`), including workflow exceptions implementing
-  `DaprThrowable`.
+- Exceptions moved to `Dapr\Exceptions` (1.x: `Dapr\exceptions`).
 - Interfaces dropped the `I` prefix (`IActor` → `Actor`, base class `AbstractActor`; `IRequestMiddleware` /
   `IResponseMiddleware` → `RequestMiddleware` / `ResponseMiddleware`; `IActorReference` and `IManageState` removed in
   favor of `ActorReference` and `StateManager`).
@@ -190,9 +172,7 @@ First release as `jochenmanz/dapr-php-sdk`, continuing `dapr/php-sdk` 1.2. Upgra
   all-negative components to a leading `-`) so the hydrator reads them back into typed `DateInterval` parameters, where
   previously `json_encode()` serialized their raw internal properties. Relative date-string intervals
   (`DateInterval::createFromDateString()`) and mixed-sign intervals throw `JsonException` instead of encoding a zero or
-  unhydratable string; non-`DateInterval` values encode as before. (The early-event timeout timer fix for concurrent
-  `waitForExternalEvent()` calls — issue #97 A — is deferred to its own ticket because changing timer allocation safely
-  for pre-existing histories requires replay versioning or a recorded timer origin marker.)
+  unhydratable string; non-`DateInterval` values encode as before.
 - `DaprCachePool` with a `serializationKey` treats an entry without the versioned, signed envelope (no `codec`, or a
   signature that does not verify) as a cache miss instead of returning its raw value: an unsigned entry cannot be
   authenticated, and anyone able to write to the state store could plant one. Entries written before the envelope

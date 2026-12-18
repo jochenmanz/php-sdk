@@ -28,7 +28,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   argument. Handlers never call the Guzzle client or catch its exceptions; they may import `GuzzleHttp\Promise` types
   (`PromiseInterface`, `Utils`) and PSR-7 helpers such as `GuzzleHttp\Psr7\Query`.
 - **Configuration.** `Client\SidecarConfig::fromEnvironment()` is the only reader of `DAPR_*` variables, for HTTP
-  (`DaprHttpClient`) and gRPC (`WorkflowRuntime`) alike.
+  (`DaprHttpClient`).
 - **Typed promises.** Every private method that builds a promise for `Await::on()` declares `@return PromiseInterface<T>`, where `T` is what the blocking method returns; `mago analyze` checks it. Do
   not add `@var` casts or `@mago-expect` for `wait()` results. `Await::on()` is generic over the promise, so the
   blocking method needs no cast either.
@@ -65,23 +65,17 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 3. **Pub/Sub** (`src/PubSub/`): Topic, Subscription, CloudEvent
 4. **Bindings** (`src/Client/Handlers/BindingHandler.php`): Input/Output bindings
 5. **Secrets** (`src/Client/Handlers/SecretsHandler.php`): Secret store access
-6. **Workflows** (`src/Workflow/`): `Runtime/` holds the registry, the replaying `OrchestrationExecutor`, the typed
-   `Action/` variants it emits, the typed `History/` events it replays (`HistoryEventMapper` reads the sidecar's,
-   `HistoryEventArrays` the legacy array format), its per-call `ReplayState` and the gRPC `TaskHubGrpcWorker`;
-   `Proto/` is generated.
+6. **Workflow management**: HTTP lifecycle operations through `WorkflowHandler`.
 
 ### Explicit lifecycles
 
 State that changes over an object's life is an enum or a small set of readonly variants, not a bool or a nullable
 field: `TransactionPhase` (`TransactionalState`), `ActorStatePhase`, `KeyLedger`, its slot variants (`Activating`,
-`Active`, `RollingBackNested`, `Settling`, `Clearing`, `Evicting`) and `Retention` (`ActorRuntime`), `WorkerPhase` and
-`ReconnectBackoff` (`TaskHubGrpcWorker`), `OrchestrationPhase` (`ReplayState`),
+`Active`, `RollingBackNested`, `Settling`, `Clearing`, `Evicting`) and `Retention` (`ActorRuntime`),
 `TaskOutcome` and `TaskKind` (`Task`), `AttemptInFlight`/`RetryTimerInFlight` (`RetryingTask`), `ObjectEtags`
 (`StateManager`) and `LockKeyPhase` (`DaprLockStore`). The object that holds the state guards its transitions and throws
-`Dapr\Exceptions\IllegalStateTransition` for misuse by the caller; input from the sidecar (history events, callbacks) is
-tolerated, never rejected. The decisions that need outside facts stay in the orchestrating class, so
-`OrchestrationExecutor` still allocates every sequence ID: do not move an allocation or change the order in which
-transitions apply, replays depend on it.
+`Dapr\Exceptions\IllegalStateTransition` for misuse by the caller; input from the sidecar (callbacks) is
+tolerated, never rejected.
 
 ### Dependency Injection
 
@@ -98,14 +92,10 @@ The core needs no container. `DaprAppBuilder` wires the handler directly, and ac
 blocking-looking method (see Concurrency above); there are no `...Async` methods on the HTTP handlers. Request metadata becomes `metadata.<name>` query
 parameters through `Helpers\MetadataQuery::from()`.
 
-Optional gRPC surfaces share `SidecarConfig` and `Client\Grpc\GrpcConnection` / `RpcInvoker`: `DaprGrpcClient`
-(generated runtime protobuf bindings under `src/Proto/`), `Workflow\WorkflowClient` (history/listing/rerun), and
-`PubSub\StreamingSubscription`.
-
 ## Documentation
 
 `readme.md` is the landing page (support matrix, quick start, guide index). The guides are in `docs/`: `client.md`
-(including gRPC client and serialization), `concurrency.md` (Fiber concurrency and host event loops), `building-blocks.md`
+(including serialization), `concurrency.md` (Fiber concurrency and host event loops), `building-blocks.md`
 (including binary store, search, vector), `pubsub.md`, `hosting.md` (including Symfony Lock, Messenger and Cache),
 `actors.md`, `workflows.md`. Update the guide when a public method changes.
 
@@ -143,8 +133,7 @@ composer test:coverage
 - Tests use Guzzle MockHandler for HTTP request mocking
 - Each test file focuses on a specific component (StateTest, ActorTest, etc.)
 - Fixtures in `tests/Fixtures/` and mocks in `tests/Mocks/` (both are classmap-autoloaded: run
-  `composer dump-autoload` after adding a class there). `tests/Mocks/ReplayHarness.php` drives the workflow executor
-  turn by turn and proves replay determinism.
+  `composer dump-autoload` after adding a class there).
 
 ### Writing Tests
 
@@ -156,7 +145,7 @@ composer test:coverage
 
 ### Integration Tests
 
-Requires Docker and PHP 8.5 with `grpc`. Run with:
+Requires Docker and PHP 8.5. Run with:
 ```bash
 composer integration-tests
 ```
@@ -184,7 +173,6 @@ Runtime (`require`): `guzzlehttp/guzzle`, `guzzlehttp/psr7`, `guzzlehttp/promise
 `psr/http-message`, `psr/log`.
 
 Optional, listed under `suggest` and installed through `require-dev` for tests:
-- `grpc/grpc`, `google/protobuf`, `ext-grpc`: workflow runtime (`src/Workflow/Runtime`, `src/Workflow/Proto`)
 - `php-di/php-di`, `psr/container`: `src/Bridge/PhpDi`, `src/Bridge/Psr11`
 - `symfony/*`, `illuminate/*`: `src/Bridge/Symfony`, `src/Bridge/Laravel`
 

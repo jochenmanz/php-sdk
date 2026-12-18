@@ -13,7 +13,7 @@ COPY src /sdk/src
 WORKDIR /app
 COPY examples/symfony ./
 RUN composer config repositories.sdk '{"type": "path", "url": "/sdk", "options": {"symlink": false}}' \
-    && composer require --no-interaction --no-progress 'jochenmanz/dapr-php-sdk:*@dev' \
+    && composer require --no-interaction --no-progress 'dapr/php-sdk:*@dev' \
     && composer install --no-dev --optimize-autoloader --no-interaction
 
 EXPOSE 8080

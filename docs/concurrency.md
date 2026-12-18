@@ -138,7 +138,6 @@ These calls hold up the whole group (or host loop) while they run, because they 
 | `invoke->invoke()`, `invoke->invokeMethod()`, `binaryStore->set()` with a PSR-7 stream as the body | cURL reads the caller's own stream while the scheduler polls, outside the calling task, so the call is waited on until the body has been sent. |
 | `configuration->subscribe()` (deprecated) | It reads a stream with blocking I/O until it ends or the callback stops it. Run it in a worker process; use `configuration->register()` instead. |
 | A client that is not polled | A client from `DaprHttpClient::create()` or a `GuzzleHttp\Client` you built yourself is not polled, so the scheduler waits on its calls blockingly. A polled client from `DaprHttpClient::fromEnvironment()` or `DaprHttpClient::sidecar()` stays polled when you pass it as `DaprClient::create(httpClient: ...)`: polling is a client option, so passing the client does not lose its cURL handle. A PHP without `ext-curl` has no multi handle at all and blocks the same way. |
-| gRPC clients | `DaprGrpcClient`, `Workflow\WorkflowClient` and the workflow runtime wait on their gRPC calls directly; the scheduler drives only the HTTP transport. |
 | Actor state property reads | `ActorState::__get()` waits for the value blockingly, because PHP keeps a property hook's recursion guard while its fiber is suspended. |
 
 `configuration->subscribe()` and the streamed calls are also described in [the client guide](client.md#asynchronous-calls).

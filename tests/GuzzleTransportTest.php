@@ -126,7 +126,6 @@ class GuzzleTransportTest extends TestCase
             new \Dapr\Exceptions\WaitTimedOut(),
             new \Dapr\Exceptions\MalformedResponse(),
             new \Dapr\Exceptions\CacheFailure(),
-            new \Dapr\Workflow\Runtime\RegistryException(),
         ] as $exception) {
             self::assertInstanceOf(DaprThrowable::class, $exception, $exception::class);
         }
@@ -141,7 +140,7 @@ class GuzzleTransportTest extends TestCase
         $missing = [];
         $checked = 0;
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source)) as $file) {
-            if (!$file instanceof \SplFileInfo || $file->getExtension() !== 'php' || str_contains($file->getPathname(), '/Proto/')) {
+            if (!$file instanceof \SplFileInfo || $file->getExtension() !== 'php') {
                 continue;
             }
             $relative = substr($file->getPathname(), strlen($source) + 1, -strlen('.php'));
@@ -174,7 +173,7 @@ class GuzzleTransportTest extends TestCase
         self::assertIsString($source);
         $offenders = [];
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source)) as $file) {
-            if (!$file instanceof \SplFileInfo || $file->getExtension() !== 'php' || str_contains($file->getPathname(), '/Proto/')) {
+            if (!$file instanceof \SplFileInfo || $file->getExtension() !== 'php') {
                 continue;
             }
             $relative = substr($file->getPathname(), strlen($source) + 1);

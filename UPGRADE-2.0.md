@@ -1,6 +1,6 @@
-# Upgrading from `dapr/php-sdk` 1.x to `jochenmanz/dapr-php-sdk` 2.0
+# Upgrading from `dapr/php-sdk` 1.x to `dapr/php-sdk` 2.0
 
-`jochenmanz/dapr-php-sdk` 2.0 continues `dapr/php-sdk` 1.2. The `Dapr\` namespace and most building-block APIs are
+`dapr/php-sdk` 2.0 continues `dapr/php-sdk` 1.2. The `Dapr\` namespace and most building-block APIs are
 the same, but 2.0 is a library, not an app framework: the `App` class, its php-di container and its router are gone.
 The SDK now answers the sidecar's callbacks through a PSR-15 handler that you mount in plain PHP, Symfony or Laravel.
 
@@ -17,18 +17,17 @@ This guide lists every change a 1.x application has to make, in the order you wi
 | Required packages | php-di, php-di/invoker, nikic/fast-route, nyholm/psr7, nyholm/psr7-server, laminas-httphandlerrunner, monolog, nette/php-generator | Guzzle and PSR interfaces only |
 
 Everything else is optional and only needed for the feature that uses it (see `suggest` in `composer.json`):
-`ext-grpc`, `grpc/grpc` and `google/protobuf` for workflows, `php-di/php-di` for `Dapr\Bridge\PhpDi`, and the Symfony
+`php-di/php-di` for `Dapr\Bridge\PhpDi`, and the Symfony
 or Laravel components for their bridges. If your own code used Monolog or php-di through the SDK, require them
 directly.
 
-## 2. Switch the package
+## 2. Upgrade the package
 
 ```bash
-composer remove dapr/php-sdk
-composer require jochenmanz/dapr-php-sdk:^2.0
+composer require dapr/php-sdk:^2.0
 ```
 
-The two packages declare the same classes, so they conflict and cannot be installed together. The PSR-4 root moved
+The PSR-4 root moved
 from `src/lib` to `src`; this only matters if you referenced files inside the package by path.
 
 ## 3. Create the client
@@ -76,11 +75,7 @@ null (1.x threw when it was unset), and `getStatusCode()` is new. A sidecar that
 now `Dapr\Exceptions` (1.x: `Dapr\exceptions`); update your imports. See
 [Error handling](docs/client.md#error-handling). Runtime failures from the SDK no longer escape `catch (DaprThrowable)`
 as bare `\TypeError`s or `\RuntimeException`s: a response of the wrong shape throws `MalformedResponse`, the actor
-cache throws `CacheFailure`, the workflow `Registry` throws `RegistryException` (all three still extend
-`\RuntimeException` or `DaprException`; workflow failure details for unregistered handlers now report
-`Dapr\Workflow\Runtime\RegistryException` as `errorType` instead of `RuntimeException`), and `WorkflowRuntime::start()`
-on a running or used runtime throws `IllegalStateTransition`, a `\LogicException`, so any `catch (\RuntimeException)`
-around it must catch `IllegalStateTransition` or `DaprThrowable` instead. JSON encoding errors (`\JsonException`) and
+cache throws `CacheFailure`. JSON encoding errors (`\JsonException`) and
 caller-contract validation errors (`\InvalidArgumentException`, `\LogicException`) remain standard SPL exceptions.
 
 The deprecated 1.x classes are gone: `Dapr\DaprClient` and `Dapr\Client` (the old clients), `Dapr\SecretManager`,
@@ -320,9 +315,6 @@ The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserializ
 - Outgoing values are JSON-encoded. Implement `JsonSerializable` to control a class's JSON. Fixed `DateInterval`s
   encode as ISO 8601 duration strings (in workflow payloads too); relative date-string intervals
   (`DateInterval::createFromDateString()`) and mixed-sign intervals throw `JsonException`.
-- Workflow replay note: fixing timed `waitForExternalEvent()` calls created after an earlier wait claims a buffered
-  event (issue #97 A) is deferred to a separate ticket that introduces replay versioning or a timer origin marker so
-  pre-existing histories keep their exact sequence-ID allocations.
 - Incoming values are hydrated into the type you ask for (`as`; 1.x `StateHandler` called it `asType`; or the declared type of a property or
   parameter). A class with a static `fromArray()` builds itself. Otherwise constructor arguments and public properties
   are filled recursively from their declared types. Dates are ISO-8601 strings with six fractional digits, and backed
@@ -345,7 +337,7 @@ The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserializ
 - **Removed config keys.** Remove `grpc_port`, `log_level` and `state.default_store` from Symfony's `dapr`
   configuration and Laravel's `config/dapr.php`. Nothing read them: Symfony rejects them as unrecognized options, and
   Laravel no longer publishes them. Configure sidecar endpoints and ports through `DAPR_HTTP_ENDPOINT`,
-  `DAPR_HTTP_PORT`, `DAPR_GRPC_ENDPOINT` and `DAPR_GRPC_PORT` (read by `SidecarConfig`). In Laravel apps with an older
+  `DAPR_HTTP_PORT` (read by `SidecarConfig`). In Laravel apps with an older
   published `config/dapr.php` that pins `http_port`, remove that line or set it to `null` so environment variables take
   effect.
 - **Consistent config errors.** Invalid Laravel `config/dapr.php` values now throw `InvalidArgumentException` naming
@@ -376,7 +368,7 @@ container keys. `HttpMiddlewareConfiguration::defaults()` gives you the default 
 
 ## Checklist
 
-- [ ] PHP 8.5, Dapr 1.19, `jochenmanz/dapr-php-sdk` installed and `dapr/php-sdk` removed.
+- [ ] PHP 8.5, Dapr 1.19, `dapr/php-sdk` installed.
 - [ ] `DaprClient::create()` (or your framework's client) instead of `clientBuilder()`, and calls through
       `$client->state`, `->pubsub`, `->actor` and the other handlers.
 - [ ] `App` replaced by `DaprAppBuilder`, the Symfony bundle or the Laravel provider; your own routes moved to your

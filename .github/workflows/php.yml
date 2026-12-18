@@ -21,6 +21,7 @@ jobs:
         with:
           php-version: '8.5'
           coverage: xdebug
+          extensions: :grpc, :protobuf
           tools: composer
 
       - name: Validate composer.json and composer.lock
@@ -37,6 +38,8 @@ jobs:
       - name: Install dependencies
         # Regenerate autoload files for this checkout even when the packages are cached.
         run: composer install --prefer-dist --no-progress
+      - name: Verify HTTP-only installation
+        run: php -r 'require "vendor/autoload.php"; if (extension_loaded("grpc") || class_exists("Grpc\BaseStub") || class_exists("Google\Protobuf\Internal\Message")) exit(1); Dapr\Client\DaprClient::create();'
 
       - name: Run test suite
         run: composer run-script test:coverage

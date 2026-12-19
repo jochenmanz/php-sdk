@@ -83,7 +83,11 @@ class InternalProxy
                 return null;
             }
             // A class, a backed enum or a date comes back in its JSON form: an object, a scalar or a string
-            if (!$returnType->isBuiltin() && $result !== null && class_exists($typeName)) {
+            if (
+                !$returnType->isBuiltin()
+                && $result !== null
+                && (class_exists($typeName) || interface_exists($typeName))
+            ) {
                 return Hydrator::hydrate($typeName, $result);
             }
         }

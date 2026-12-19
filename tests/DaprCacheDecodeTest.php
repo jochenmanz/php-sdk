@@ -125,6 +125,27 @@ class DaprCacheDecodeTest extends TestCase
         self::assertFalse($pool->save(new DaprCacheItem('deep')->set(self::nested(130))));
     }
 
+    public function testUnauthenticatedPoolKeepsTextThatLooksLikeAClassRecord(): void
+    {
+        $text = 'Log says E:3:"abc" and O:8:"stdClass"';
+        $stored = null;
+        $state = $this->createMock(StateHandler::class);
+        $state->expects($this->once())->method('save')->willReturnCallback(
+            static function (string $store, StateItem $item) use (&$stored): void {
+                $stored = $item->value;
+            },
+        );
+        $state->expects($this->once())->method('get')->willReturnCallback(
+            static function (string $store, string $key) use (&$stored): StateItem {
+                return new StateItem($key, $stored);
+            },
+        );
+        $pool = new DaprCachePool($state);
+
+        self::assertTrue($pool->save(new DaprCacheItem('text')->set($text)));
+        self::assertSame($text, $pool->getItem('text')->get());
+    }
+
     public function testUnauthenticatedPoolRefusesEveryObject(): void
     {
         $state = $this->createMock(StateHandler::class);

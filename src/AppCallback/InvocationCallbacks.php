@@ -35,18 +35,24 @@ final readonly class InvocationCallbacks
     public function register(RouteTable $routes): void
     {
         foreach ($this->invocations as $invocation) {
-            $routes->addUserRoute(
-                new CallbackRoute($invocation->httpMethods, $invocation->route()),
-                fn(ServerRequestInterface $request): ResponseInterface => $this->deliver($request, $invocation),
-            );
+            $routes->addUserRoute(new CallbackRoute($invocation->httpMethods, $invocation->route()), fn(
+                ServerRequestInterface $request,
+                array $parameters,
+            ): ResponseInterface => $this->deliver($request, $invocation, $parameters));
         }
     }
 
     /**
      * @throws CallbackFailed when the handler throws or resolves to something that cannot handle the call
      */
-    private function deliver(ServerRequestInterface $request, InvocationRegistration $invocation): ResponseInterface
-    {
+    /**
+     * @param array<string, string> $parameters
+     */
+    private function deliver(
+        ServerRequestInterface $request,
+        InvocationRegistration $invocation,
+        array $parameters,
+    ): ResponseInterface {
         $body = (string) $request->getBody();
         $contentType = $request->getHeaderLine('Content-Type');
         $event = new InvocationEvent(
@@ -57,6 +63,7 @@ final readonly class InvocationCallbacks
             $contentType === '' ? null : $contentType,
             RequestHeaders::metadata($request),
             $request->getQueryParams(),
+            $parameters,
         );
 
         try {

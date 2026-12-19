@@ -34,6 +34,9 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()
     ->invocation('orders', static fn(\Dapr\AppCallback\InvocationEvent $call): array => [
         'page' => (int) ($call->query['page'] ?? 1),
     ], httpMethods: ['GET'])
+    ->invocation('orders/{id}', static fn(\Dapr\AppCallback\InvocationEvent $call): array => [
+        'id' => $call->parameters['id'], // the route's placeholders, percent-decoded
+    ], httpMethods: ['GET'])
     ->build();
 ```
 

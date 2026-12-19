@@ -77,6 +77,22 @@ abstract class TransactionalState
         $this->phase = TransactionPhase::Open;
     }
 
+    /**
+     * Refuses StateManager::loadObject() and saveObject() once begin() has run: the properties then go through the
+     * transaction, so a direct load would stage the loaded values as writes, under the transaction's own prefix and
+     * with ETags read for another.
+     *
+     * @internal called by {@see StateManager}
+     *
+     * @throws IllegalStateTransition
+     */
+    public static function assertOutsideTransaction(object $object, string $trigger): void
+    {
+        if ($object instanceof self && $object->phase !== TransactionPhase::New) {
+            throw IllegalStateTransition::of($object, $object->phase, $trigger);
+        }
+    }
+
     public function __get(string $key): mixed
     {
         return $this->values[$key] ?? null;

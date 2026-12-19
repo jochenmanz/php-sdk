@@ -7,10 +7,6 @@ namespace Dapr\Workflow;
 use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
 
-/**
- * A workflow instance as the sidecar reports it. The input, output, custom status and failure come from
- * `properties`, under the `dapr.workflow.*` keys.
- */
 class WorkflowState
 {
     // @mago-expect lint:excessive-parameter-list

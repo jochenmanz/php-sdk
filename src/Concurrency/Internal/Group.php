@@ -76,7 +76,6 @@ final class Group
         return true;
     }
 
-    /** Moves from Running to the given phase and returns true; once a group has concluded, a later outcome is discarded. */
     private function conclude(GroupPhase $phase): bool
     {
         if ($this->phase !== GroupPhase::Running) {

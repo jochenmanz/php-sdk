@@ -217,7 +217,6 @@ final class Scheduler
         $this->waiter->set($waiter);
     }
 
-    /** The calls started through the clients this scheduler polls, and the pending delays, that have not settled; a host timer may stop at 0. */
     public function inFlight(): int
     {
         $total = 0;

@@ -11,9 +11,6 @@ enum UnlockStatus: string
     case LockBelongsToOthers = 'LOCK_BELONGS_TO_OTHERS';
     case InternalError = 'INTERNAL_ERROR';
 
-    /**
-     * Reads the sidecar's `status`, as its number or its name; anything else is an internal error.
-     */
     public static function fromSidecar(mixed $status): self
     {
         return match (true) {

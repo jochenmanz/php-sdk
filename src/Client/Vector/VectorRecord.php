@@ -6,7 +6,6 @@ namespace Dapr\Client\Vector;
 
 use Dapr\Client\Internal\AlphaResponse;
 
-/** Payload is raw bytes. Metadata is a structured filterable JSON object. */
 final readonly class VectorRecord implements \JsonSerializable
 {
     /** @param list<float|int> $values

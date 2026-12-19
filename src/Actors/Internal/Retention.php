@@ -14,7 +14,6 @@ enum Retention: int
 {
     case Keep = 0;
 
-    /** Vacate slot after outermost settlement (commit of a surviving outer turn's post-rollback writes, or rollback when the outermost turn failed) without requesting cache eviction. */
     case Drop = 1;
 
     case Clear = 2;

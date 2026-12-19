@@ -8,31 +8,9 @@ use Dapr\Concurrency\Scheduler;
 use Revolt\EventLoop;
 
 /**
- * Drives the SDK's {@see Scheduler} from the Revolt event loop that Amp v3 runs on.
- *
- * `install()` installs a waiter that suspends a top-level `Concurrent::all()` on a Revolt suspension instead of
- * blocking, and pumps the scheduler from a 5 ms timer while a group is pending. `stop()` restores the default blocking
- * loop.
- *
- * ```php
- * $loop = new HostLoop();
- * $loop->install(); // once per process, before the first Concurrent::all()
- *
- * try {
- *     $result = \Amp\async(static fn(): array => \Dapr\Concurrency\Concurrent::all(
- *         fn() => $client->state->get('statestore', 'user'),
- *         fn() => $client->state->get('statestore', 'cart'),
- *     ))->await();
- * } finally {
- *     $loop->stop(); // after the last call has returned
- * }
- * ```
- *
  * The waiter falls back to the scheduler's own pump loop only when the call has no current PHP Fiber. A raw
  * `new \Fiber` is one, so it is suspended on Revolt and resumes only while that loop runs. Use a client built with
  * `DaprHttpClient::fromEnvironment(selectTimeout: 0.0)` so a pump never blocks the loop.
- *
- * Requires `amphp/amp`.
  */
 final class HostLoop
 {

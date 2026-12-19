@@ -12,11 +12,6 @@ final readonly class SidecarConfig
         public ?string $apiToken = null,
     ) {}
 
-    /**
-     * - HTTP: `DAPR_HTTP_ENDPOINT` (such as `https://dapr.example.com`), otherwise `http://localhost:$DAPR_HTTP_PORT`
-     *   (default 3500).
-     * - `DAPR_API_TOKEN`, sent on every call when set.
-     */
     public static function fromEnvironment(): self
     {
         return new self(httpEndpoint: self::httpEndpoint(), apiToken: self::env('DAPR_API_TOKEN'));

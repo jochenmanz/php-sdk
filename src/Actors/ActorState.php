@@ -130,18 +130,18 @@ abstract class ActorState
             }
         }
 
-        $transaction = Transaction::merge(...array_map(
-            static fn(self $state): Transaction => $state->transaction,
-            array_values($states),
-        ));
-        $first->logger->debug('Committing transaction for {t}||{i}', [
-            't' => $first->reference->getActorType(),
-            'i' => $first->reference->getActorId(),
-        ]);
-
-        // The commit waits on the sidecar, so a sibling task can run meanwhile: refuse what would race it
+        // The commit waits on the sidecar, and building and logging it may run caller code that suspends, so a
+        // sibling task can run meanwhile: refuse what would race it from the first step on
         self::setPhase($states, ActorStatePhase::Committing);
         try {
+            $transaction = Transaction::merge(...array_map(
+                static fn(self $state): Transaction => $state->transaction,
+                array_values($states),
+            ));
+            $first->logger->debug('Committing transaction for {t}||{i}', [
+                't' => $first->reference->getActorType(),
+                'i' => $first->reference->getActorId(),
+            ]);
             $first->actorHandler->saveActorState($first->reference, $transaction);
             self::acknowledge($states);
         } finally {
@@ -166,8 +166,12 @@ abstract class ActorState
      */
     private static function acknowledge(array $states): void
     {
+        // Every state forgets its operations before any cache flush, which may suspend: an error thrown into a flush
+        // must not leave a later state holding operations the sidecar already applied.
         foreach ($states as $state) {
             $state->transaction = new Transaction();
+        }
+        foreach ($states as $state) {
             $state->lastCommitCacheClean = CommitFlush::run($state->cache, $state->logger);
         }
     }

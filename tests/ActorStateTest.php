@@ -428,6 +428,22 @@ class ActorStateTest extends DaprTests
         $this->assertCount(1, $stack->history);
     }
 
+    public function testSaveActorStateSendsAnEmptyObjectAsAnObject(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $transaction = new Transaction();
+        $transaction->upsert('object', new \stdClass());
+        $transaction->upsert('list', []);
+
+        $this->getNewActorHandler($stack->client)->saveActorState(new ActorReference('id', 'type'), $transaction);
+
+        $this->assertSame(
+            '[{"operation":"upsert","request":{"key":"object","value":{}}},'
+            . '{"operation":"upsert","request":{"key":"list","value":[]}}]',
+            (string) $this->getLastRequest($stack)->getBody(),
+        );
+    }
+
     public function testSaveActorStateNon204ThrowsInsteadOfReturningAFlag(): void
     {
         $stack = $this->getHttpClientStack([new Response(200)]);

@@ -97,9 +97,12 @@ class ActorHandler
         }
         $request = $this->transport->request($httpMethod, $uri, $options);
 
-        return PromiseHandler::handle($request, static fn(ResponseInterface $response): mixed => JsonHelper::decode(
-            $response->getBody()->getContents(),
-        ));
+        return PromiseHandler::handle($request, static function (ResponseInterface $response): mixed {
+            $body = $response->getBody()->getContents();
+
+            // An actor of another SDK answers a void method with an empty body
+            return $body === '' ? null : JsonHelper::decode($body);
+        });
     }
 
     /**

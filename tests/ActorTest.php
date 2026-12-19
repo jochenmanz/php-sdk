@@ -141,6 +141,16 @@ class ActorTest extends DaprTests
         );
     }
 
+    public function testAnEmptyAnswerToAnActorCallIsNull(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200), new Response(204)]);
+        $handler = $this->getNewActorHandler($stack->client);
+        $actor = new ActorReference('id', 'GoActor');
+
+        self::assertNull($handler->invokeActorMethod('POST', $actor, 'reset', ['x' => 1]));
+        self::assertNull($handler->invokeActorMethod('GET', $actor, 'touch'));
+    }
+
     public function testActorProxyHydratesABackedEnumAndRefusesAVariadicCall(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '"ready"')]);

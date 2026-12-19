@@ -74,6 +74,18 @@ class MalformedResponseTest extends DaprTests
             )->getBulk('store', ['a']),
             '[{"data":1}]',
         ];
+        yield 'state get, not JSON' => [
+            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\StateHandler(
+                new GuzzleTransport($client),
+            )->get('store', 'a'),
+            'not json',
+        ];
+        yield 'bulk state, an ETag that is an object' => [
+            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\StateHandler(
+                new GuzzleTransport($client),
+            )->getBulk('store', ['a']),
+            '[{"key":"a","data":1,"etag":{"v":1}}]',
+        ];
         yield 'state query, results not a list' => [
             static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\StateHandler(
                 new GuzzleTransport($client),

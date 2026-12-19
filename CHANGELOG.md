@@ -109,6 +109,10 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Changed
 
+- `InvocationEvent` carries the route's `{placeholder}` values in `parameters`.
+- A sidecar answer whose body did not complete (it timed out after the headers arrived) is a `DaprException` with the
+  answer's status, not `SidecarUnavailable`: the sidecar was reached and may have acted.
+- `isset()` on an undeclared `ActorState` property is `false`, and `unset()` of one throws `InvalidArgumentException`.
 - `PubSubHandler::publish()` (and `Topic::publish()`) sends a string as is when the content type is not JSON, such as
   `text/plain` or `application/octet-stream`; it used to JSON-encode it into a quoted string.
 - The Symfony bundle and the Laravel provider register the sidecar's Guzzle client under its own id,
@@ -192,7 +196,8 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Removed
 
-- `Dapr\App`, its router, php-di configuration keys and route parameter injection.
+- `Dapr\App`, its router, php-di configuration keys and route parameter injection, including the
+  `Dapr\Attributes\FromBody` attribute.
 - Deprecated 1.x classes: `Dapr\DaprClient`, `Dapr\Client`, `DaprClientBuilder`, `SecretManager`, `PubSub\Publish`,
   `PubSub\Subscriptions`, `StateManagerOld`, `TransactionalStateOld`.
 - Legacy actor proxy generators and the `#[DaprType]` attribute.

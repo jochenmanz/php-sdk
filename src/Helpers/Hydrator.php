@@ -57,7 +57,10 @@ class Hydrator
     /**
      * Sets every public instance property that `$data` names and the constructor did not already set.
      *
-     * @param \ReflectionClass<object> $reflection
+     * @template T of object
+     *
+     * @param \ReflectionClass<T> $reflection
+     * @param T $object
      * @param array<array-key, mixed> $data
      */
     private static function assignPublicProperties(

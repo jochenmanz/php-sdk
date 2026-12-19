@@ -47,7 +47,31 @@ class PublishTest extends DaprTests
         $this->assertRequestUri('/v1.0/publish/pubsub/test', $request);
         $this->assertRequestQueryString('', $request);
         $this->assertRequestHasHeaders(['Content-Type' => 'application/octet-stream'], $request);
-        $this->assertRequestBody('"data"', $request);
+        $this->assertRequestBody('data', $request);
+    }
+
+    public function testPlainTextIsSentAsIsAndAJsonStringStillEncoded(): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204), new \GuzzleHttp\Psr7\Response(204)]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $handler->publish('pubsub', 'test', 'hello', contentType: 'text/plain');
+        $handler->publish('pubsub', 'test', 'hello');
+
+        $this->assertSame('hello', (string) $container->history[0]['request']->getBody());
+        $this->assertSame('"hello"', (string) $container->history[1]['request']->getBody());
+    }
+
+    public function testPublishBulkSendsASparseListOfMessagesAsAList(): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204)]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $handler->publishBulk('pubsub', 'test', [1 => ['name' => 'one'], 5 => ['name' => 'five']]);
+
+        $body = (string) $container->history[0]['request']->getBody();
+        $this->assertTrue(array_is_list(json_decode($body, true, flags: JSON_THROW_ON_ERROR)));
+        $this->assertStringStartsWith('[', $body);
     }
 
     /**

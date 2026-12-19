@@ -23,6 +23,10 @@ class PubSubHandler
         private SidecarTransport $transport,
     ) {}
 
+    /**
+     * Publishes one event. The data is sent as JSON, except a string with a content type other than JSON (such as
+     * `text/plain` or `application/octet-stream`), which is sent as is.
+     */
     public function publish(
         string $pubsubName,
         string $topicName,
@@ -43,10 +47,11 @@ class PubSubHandler
         array $metadata = [],
         string $contentType = 'application/json',
     ): PromiseInterface {
-        $json = JsonHelper::encode($data);
+        // A string for a content type other than JSON is the payload itself (text or binary), sent as is
+        $raw = is_string($data) && !str_contains(strtolower($contentType), 'json');
         $options = [
             'query' => MetadataQuery::from($metadata),
-            'body' => $json,
+            'body' => $raw ? $data : JsonHelper::encode($data),
             'headers' => [
                 'Content-Type' => $contentType,
             ],
@@ -93,7 +98,8 @@ class PubSubHandler
         $pubsubName = PathSegment::encode($pubsubName, 'pubsubName');
         $topicName = PathSegment::encode($topicName, 'topicName');
         /** @var array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries */
-        $entries = array_map(static function (array $message): array {
+        // A list for the sidecar whatever the caller's keys: a sparse or keyed array would encode as a JSON object
+        $entries = array_values(array_map(static function (array $message): array {
             $envelope =
                 array_key_exists('event', $message)
                 && array_diff_key($message, [
@@ -110,7 +116,7 @@ class PubSubHandler
                 'contentType' => $options['contentType'] ?? 'application/json',
                 'metadata' => $options['metadata'] ?? (object) [],
             ];
-        }, $messages);
+        }, $messages));
         $options = [
             'body' => JsonHelper::encode($entries),
             'query' => MetadataQuery::from($metadata),

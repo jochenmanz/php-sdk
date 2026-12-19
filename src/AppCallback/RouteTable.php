@@ -129,9 +129,18 @@ final class RouteTable
 
     private static function isReserved(string $path): bool
     {
-        return (
-            in_array($path, self::RESERVED_PATHS, true)
-            || array_any(self::RESERVED_PREFIXES, static fn(string $prefix): bool => str_starts_with($path, $prefix))
+        // Dispatch compares literal segments after percent-decoding, so `/%6Aob/x` is `/job/x`: check that spelling too
+        $decoded = implode('/', array_map(rawurldecode(...), explode('/', $path)));
+
+        return array_any(
+            [$path, $decoded],
+            static fn(string $spelling): bool => (
+                in_array($spelling, self::RESERVED_PATHS, true)
+                || array_any(self::RESERVED_PREFIXES, static fn(string $prefix): bool => str_starts_with(
+                    $spelling,
+                    $prefix,
+                ))
+            ),
         );
     }
 }

@@ -150,6 +150,9 @@ class RouteTableTest extends TestCase
         yield 'actor method' => ['/actors/{type}/{id}/method/{name}'];
         yield 'actor prefix' => ['/actors/anything'];
         yield 'job' => ['/job/{name}'];
+        yield 'job, percent-encoded' => ['/%6Aob/invoice'];
+        yield 'health, percent-encoded' => ['/%68ealthz'];
+        yield 'actor prefix, percent-encoded' => ['/%61ctors/anything'];
     }
 
     public function testUserRouteOutsideTheReservedPathsIsAccepted(): void

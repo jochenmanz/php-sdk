@@ -371,4 +371,32 @@ class PublishTest extends DaprTests
         $this->expectExceptionMessage('ERR_PUBSUB_NOT_FOUND: pubsub nope not found');
         $topic->publish(['my' => 'event']);
     }
+
+    public function testPublishBulkSendsAnEnvelopesEmptyMetadataAsAnObject(): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204)]);
+
+        $this->getNewPubSubHandler($container->client)->publishBulk('pubsub', 'test', [
+            ['event' => ['x' => 1], 'entryId' => '1', 'metadata' => []],
+        ]);
+
+        $this->assertStringContainsString('"metadata":{}', (string) $container->history[0]['request']->getBody());
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function malformedBulkAnswers(): iterable
+    {
+        yield 'a string' => ['"ok"'];
+        yield 'failed entries that are no list' => ['{"failedEntries":"bad"}'];
+        yield 'a failed entry that is no object' => ['{"failedEntries":["x"]}'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('malformedBulkAnswers')]
+    public function testAMalformedBulkAnswerIsAMalformedResponse(string $body): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(200, body: $body)]);
+
+        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
+        $this->getNewPubSubHandler($container->client)->publishBulk('pubsub', 'test', [['x' => 1]]);
+    }
 }

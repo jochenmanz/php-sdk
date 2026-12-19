@@ -11,6 +11,7 @@ use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\Exceptions\Http\NotFound;
 use Dapr\Exceptions\Http\Unauthorized;
+use Dapr\Exceptions\TaskCancelled;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\Middleware\RequestMiddleware;
@@ -114,6 +115,9 @@ class DaprAppHandler implements RequestHandlerInterface
                     $request = $this->asServerRequest($middleware->request($request));
                 }
                 $response = $this->dispatch($request);
+            } catch (TaskCancelled $cancelled) {
+                // The caller's own decision, not a failure of the callback: it passes through unchanged
+                throw $cancelled;
             } catch (Throwable $exception) {
                 $response = $this->errorResponse($exception);
             }

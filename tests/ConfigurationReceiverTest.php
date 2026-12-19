@@ -150,7 +150,7 @@ class ConfigurationReceiverTest extends TestCase
         $response = $receiver->handle(self::sidecarPost('/configuration/configstore/a', '{"id":"s","items":{"a":{}}}'));
 
         self::assertSame(500, $response->getStatusCode());
-        self::assertSame(['errorCode' => 'ERR_CALLBACK_FAILED', 'message' => 'boom'], self::error($response));
+        self::assertSame(['errorCode' => 'ERR_CALLBACK_FAILED', 'message' => 'Callback failed'], self::error($response));
         self::assertSame([['error', $failure]], $logger->records);
     }
 

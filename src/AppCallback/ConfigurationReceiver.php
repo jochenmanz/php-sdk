@@ -6,6 +6,7 @@ namespace Dapr\AppCallback;
 
 use Closure;
 use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\TaskCancelled;
 use GuzzleHttp\Psr7\HttpFactory;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
@@ -88,6 +89,9 @@ final class ConfigurationReceiver implements RequestHandlerInterface
 
         try {
             ($this->onUpdate)($update);
+        } catch (TaskCancelled $cancelled) {
+            // The caller's own decision, not a failure of the callback: it passes through unchanged
+            throw $cancelled;
         } catch (Throwable $failure) {
             $this->logger->error('Configuration update of store {store} failed: {message}', [
                 'store' => $this->storeName,
@@ -95,7 +99,8 @@ final class ConfigurationReceiver implements RequestHandlerInterface
                 'exception' => $failure,
             ]);
 
-            return $this->responses->error(500, 'ERR_CALLBACK_FAILED', $failure->getMessage());
+            // The message stays in the log: it is the app's own and may carry configuration values
+            return $this->responses->error(500, 'ERR_CALLBACK_FAILED', 'Callback failed');
         }
 
         return $this->responses->empty();

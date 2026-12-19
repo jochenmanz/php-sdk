@@ -539,6 +539,36 @@ class PubSubCallbackTest extends TestCase
 
     // Bulk delivery
 
+    /**
+     * The task handling a bulk delivery loses a race while its first entry waits: the cancellation ends the delivery,
+     * so no later entry is handled and no answer reports the cancelled entry as a failure to retry.
+     */
+    public function testACancelledBulkDeliveryHandlesNoFurtherEntry(): void
+    {
+        $topic = new RecordingTopicHandler(static function (TopicEvent $event): ?DeliveryStatus {
+            if ($event->entryId === 'e1') {
+                \Dapr\Concurrency\Concurrent::delay(0.05);
+            }
+
+            return null;
+        });
+        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
+            $b->topic(new Subscription('ps', 'orders', '/orders-bulk', bulkSubscribe: new BulkSubscribe()), $topic);
+        });
+        $request = $this->request('POST', '/orders-bulk', self::bulkEnvelope([
+            ['entryId' => 'e1', 'event' => self::cloudEventData()],
+            ['entryId' => 'e2', 'event' => self::cloudEventData()],
+        ]));
+
+        $winner = \Dapr\Concurrency\Concurrent::race(
+            static fn(): ResponseInterface => $handler->handle($request),
+            static fn(): string => 'first',
+        );
+
+        self::assertSame('first', $winner);
+        self::assertSame(['e1'], array_map(static fn(TopicEvent $event): ?string => $event->entryId, $topic->events));
+    }
+
     public function testBulkDeliveryCallsTheHandlerOncePerEntryAndAnswersEveryEntryId(): void
     {
         $topic = new RecordingTopicHandler(static fn(TopicEvent $event): ?DeliveryStatus => match ($event->entryId) {

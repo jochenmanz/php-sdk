@@ -6,6 +6,7 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Conversation\ConversationMessage;
 use Dapr\Client\Conversation\ConversationResponse;
+use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
@@ -97,26 +98,13 @@ class ConversationHandler
         $body = [
             'inputs' => $messages === [] ? $inputs : [['messages' => $messages, 'scrubPii' => $scrubPii]],
             'scrubPii' => $scrubPii,
+            ...RequestFields::optional('contextId', $contextId),
+            ...RequestFields::optional('temperature', $temperature),
+            ...RequestFields::nonEmpty('parameters', $parameters),
+            ...RequestFields::nonEmpty('metadata', $metadata),
+            ...RequestFields::optional('tools', $tools),
+            ...RequestFields::optional('toolChoice', $toolChoice),
         ];
-
-        if ($contextId !== null) {
-            $body['contextId'] = $contextId;
-        }
-        if ($temperature !== null) {
-            $body['temperature'] = $temperature;
-        }
-        if ($parameters !== []) {
-            $body['parameters'] = $parameters;
-        }
-        if ($metadata !== []) {
-            $body['metadata'] = $metadata;
-        }
-        if ($tools !== null) {
-            $body['tools'] = $tools;
-        }
-        if ($toolChoice !== null) {
-            $body['toolChoice'] = $toolChoice;
-        }
 
         return PromiseHandler::handle(
             $this->transport->request(

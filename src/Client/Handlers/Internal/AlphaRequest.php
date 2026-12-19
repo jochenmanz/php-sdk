@@ -51,19 +51,4 @@ final class AlphaRequest
     {
         return ['query' => MetadataQuery::from($metadata)];
     }
-
-    /** @return array<string, mixed> `[$key => $value]`, or nothing when the value is null. */
-    public static function optional(string $key, mixed $value): array
-    {
-        return $value === null ? [] : [$key => $value];
-    }
-
-    /**
-     * @param array<array-key, mixed>|null $value
-     * @return array<string, object> `[$key => (object) $value]`, or nothing when the value is null.
-     */
-    public static function optionalObject(string $key, ?array $value): array
-    {
-        return $value === null ? [] : [$key => (object) $value];
-    }
 }

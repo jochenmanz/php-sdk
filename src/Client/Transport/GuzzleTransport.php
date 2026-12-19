@@ -9,6 +9,7 @@ use Dapr\Exceptions\SidecarUnavailable;
 use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\BadResponseException;
+use GuzzleHttp\Exception\ResponseException;
 use GuzzleHttp\Exception\TransferException;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\RequestOptions;
@@ -75,11 +76,30 @@ final readonly class GuzzleTransport implements PollableTransport
     {
         return match (true) {
             $failure instanceof BadResponseException => DaprException::fromResponse($failure->getResponse(), $failure),
+            // An answer that began but did not finish (its body timed out): the sidecar was reached and may have acted,
+            // so it is not the retry-safe SidecarUnavailable
+            $failure instanceof ResponseException => self::incomplete($failure),
             $failure instanceof TransferException => new SidecarUnavailable(
                 "The Dapr sidecar could not be reached: {$failure->getMessage()}",
                 previous: $failure,
             ),
             default => $failure,
         };
+    }
+
+    /**
+     * An answer that began but did not finish (its body timed out): the sidecar was reached and may have acted, so it
+     * is not the retry-safe {@see SidecarUnavailable}.
+     */
+    private static function incomplete(ResponseException $failure): DaprException
+    {
+        $status = $failure->getResponse()->getStatusCode();
+
+        return new DaprException(
+            "The Dapr sidecar's answer did not complete: {$failure->getMessage()}",
+            $status,
+            $failure,
+            statusCode: $status,
+        );
     }
 }

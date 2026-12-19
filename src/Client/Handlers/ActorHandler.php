@@ -10,6 +10,7 @@ use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
@@ -101,7 +102,7 @@ class ActorHandler
             $body = $response->getBody()->getContents();
 
             // An actor of another SDK answers a void method with an empty body
-            return $body === '' ? null : JsonHelper::decode($body);
+            return $body === '' ? null : ResponseJson::parse($response, $body, 'a JSON value');
         });
     }
 
@@ -188,7 +189,7 @@ class ActorHandler
         return PromiseHandler::handle(
             $this->transport->request('GET', $this->actorPath($actor, 'state', $key)),
             static fn(ResponseInterface $response): mixed => match ($response->getStatusCode()) {
-                KeyResponse::SUCCESS => JsonHelper::decode($response->getBody()->getContents()),
+                KeyResponse::SUCCESS => ResponseJson::value($response, 'a JSON value'),
                 KeyResponse::KEY_NOT_FOUND => throw new KeyNotFound(),
                 default => throw DaprException::fromResponse($response),
             },
@@ -234,7 +235,7 @@ class ActorHandler
                 }
                 $body = $response->getBody()->getContents();
                 // @mago-expect analysis:mixed-assignment — Dapr supplies reminder fields; validated below before Reminder::fromApi
-                $value = JsonHelper::decode($body);
+                $value = ResponseJson::parse($response, $body, 'a JSON object or null');
                 if ($value !== null && !is_array($value)) {
                     throw MalformedResponse::expected('a JSON object or null', $response, $body);
                 }

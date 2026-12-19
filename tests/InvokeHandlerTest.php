@@ -121,7 +121,7 @@ class InvokeHandlerTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(200, ['Content-Type' => 'application/json'], '{oops')]);
 
-        $this->expectException(\JsonException::class);
+        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
         new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->invoke('orders', 'create');
     }
 

@@ -69,8 +69,8 @@ class ConfigurationHandlerTest extends DaprTests
     /** @return iterable<string, array{string, class-string<\Throwable>}> */
     public static function malformedReads(): iterable
     {
-        yield 'empty body' => ['', \JsonException::class];
-        yield 'not JSON' => ['{', \JsonException::class];
+        yield 'empty body' => ['', \Dapr\Exceptions\MalformedResponse::class];
+        yield 'not JSON' => ['{', \Dapr\Exceptions\MalformedResponse::class];
         yield 'a JSON scalar' => ['"text"', \Dapr\Exceptions\MalformedResponse::class];
     }
 
@@ -160,7 +160,7 @@ class ConfigurationHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, body: '{')]);
         $handler = $this->getNewConfigurationHandler($stack->client);
 
-        $this->expectException(\JsonException::class);
+        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
         $handler->register('config');
     }
 

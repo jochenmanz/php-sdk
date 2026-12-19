@@ -6,10 +6,10 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\MalformedResponse;
-use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataQuery;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -62,7 +62,7 @@ class SecretsHandler
         }
 
         /** @var array<array-key, mixed>|int|float|string|bool|null $decoded json_decode(..., true) return types. */
-        $decoded = JsonHelper::decode($trimmed);
+        $decoded = ResponseJson::parse($response, $trimmed, 'a JSON object or null');
         if (is_array($decoded) || $decoded === null) {
             return $decoded;
         }

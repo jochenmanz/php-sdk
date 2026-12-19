@@ -7,6 +7,7 @@ namespace Dapr\Client\Handlers;
 use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Job;
 use Dapr\Client\JobFailurePolicy;
 use Dapr\Client\Transport\SidecarTransport;
@@ -108,7 +109,7 @@ class JobsHandler
     {
         $body = $response->getBody()->getContents();
         // @mago-expect analysis:mixed-assignment — JSON decoding is mixed by contract; the result is narrowed below.
-        $job = JsonHelper::decode($body);
+        $job = ResponseJson::parse($response, $body, 'a JSON object or null');
 
         return match (true) {
             $job === null => null,

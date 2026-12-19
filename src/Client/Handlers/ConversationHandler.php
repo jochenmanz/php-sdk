@@ -9,6 +9,7 @@ use Dapr\Client\Conversation\ConversationResponse;
 use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\MalformedResponse;
@@ -117,7 +118,7 @@ class ConversationHandler
             static function (ResponseInterface $response): ConversationResponse {
                 $body = $response->getBody()->getContents();
                 // @mago-expect analysis:mixed-assignment — JsonHelper exposes mixed JSON values, which are narrowed immediately below.
-                $decoded = JsonHelper::decode($body);
+                $decoded = ResponseJson::parse($response, $body, 'a JSON object');
                 if (!is_array($decoded)) {
                     throw MalformedResponse::expected('a JSON object', $response, $body);
                 }

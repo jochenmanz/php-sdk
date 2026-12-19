@@ -148,6 +148,10 @@ class Hydrator
 
     public static function hydrate(string $type, mixed $data): mixed
     {
+        // JSON writes a whole float such as 10.0 as 10: a float target gets it back as a float
+        if (in_array($type, ['float', 'double'], true) && is_int($data)) {
+            return (float) $data;
+        }
         if (in_array(
             $type,
             ['array', 'mixed', 'string', 'int', 'integer', 'float', 'double', 'bool', 'boolean', 'object', 'null'],

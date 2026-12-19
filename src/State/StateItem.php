@@ -46,7 +46,7 @@ class StateItem implements \JsonSerializable
         }
 
         if ($this->metadata !== []) {
-            $item['metadata'] = $this->metadata;
+            $item['metadata'] = \Dapr\Helpers\MetadataValue::map($this->metadata);
         }
 
         return $item;

@@ -19,7 +19,10 @@ final class MetadataQuery
     {
         return array_combine(
             array_map(static fn(int|string $name): string => "metadata.{$name}", array_keys($metadata)),
-            $metadata,
+            // A bool is `true`/`false` in the query, as in a body, not PHP's `1` and ``
+            array_map(static fn(mixed $value): mixed => is_bool($value)
+                ? MetadataValue::toString($value)
+                : $value, $metadata),
         );
     }
 }

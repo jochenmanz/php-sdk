@@ -67,7 +67,7 @@ class SidecarHandler
     /**
      * Polls `/v1.0/healthz` until the sidecar reports healthy.
      *
-     * @throws SidecarUnavailable when it is still unhealthy after `$maxRetries` attempts
+     * @throws SidecarUnavailable when it is still unhealthy after `$maxRetries` attempts (at least one)
      */
     public function awaitSidecarStarted(int $retryIntervalMs = 500, int $maxRetries = 10): void
     {
@@ -76,7 +76,12 @@ class SidecarHandler
         }
 
         $lastFailure = null;
-        for ($i = 0; $i < $maxRetries; $i++) {
+        // At least one probe; a pause only between two of them, none after the last
+        $attempts = max(1, $maxRetries);
+        for ($i = 0; $i < $attempts; $i++) {
+            if ($i > 0) {
+                Concurrent::delay($retryIntervalMs / 1000);
+            }
             try {
                 if ($this->probeHealth()) {
                     return;
@@ -84,8 +89,6 @@ class SidecarHandler
             } catch (DaprException $failure) {
                 $lastFailure = $failure;
             }
-
-            Concurrent::delay($retryIntervalMs / 1000);
         }
 
         throw new SidecarUnavailable(

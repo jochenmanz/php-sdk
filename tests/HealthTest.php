@@ -98,4 +98,25 @@ class HealthTest extends DaprTests
         self::assertSame('POST', $container->history[0]['request']->getMethod());
         self::assertSame('/v1.0/shutdown', $container->history[0]['request']->getUri()->getPath());
     }
+
+    public function testAFailedWaitDoesNotPauseAfterItsLastProbeAndProbesAtLeastOnce(): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(500), new \GuzzleHttp\Psr7\Response(500)]);
+        $handler = $this->getNewSidecarHandler($container->client);
+        $started = hrtime(true);
+
+        try {
+            $handler->awaitSidecarStarted(retryIntervalMs: 300, maxRetries: 1);
+            self::fail('the sidecar never became healthy');
+        } catch (\Dapr\Exceptions\SidecarUnavailable) {
+        }
+
+        self::assertLessThan(0.25, (hrtime(true) - $started) / 1e9, 'no pause after the only probe');
+        self::assertCount(1, $container->history);
+        try {
+            $handler->awaitSidecarStarted(retryIntervalMs: 0, maxRetries: 0);
+        } catch (\Dapr\Exceptions\SidecarUnavailable) {
+        }
+        self::assertCount(2, $container->history, 'maxRetries: 0 still probes once');
+    }
 }

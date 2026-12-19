@@ -177,6 +177,32 @@ class DaprCachePoolTest extends TestCase
         $this->pool->commit();
     }
 
+    public function testADeferredEntryIsReadBackBeforeItIsCommitted(): void
+    {
+        $this->state->expects($this->never())->method('get');
+        $this->pool->saveDeferred(new DaprCacheItem('k')->set('v1'));
+
+        $item = $this->pool->getItem('k');
+
+        self::assertTrue($item->isHit());
+        self::assertSame('v1', $item->get());
+    }
+
+    public function testASaveSupersedesAnOlderDeferredEntryOfTheSameKey(): void
+    {
+        $sent = [];
+        $this->state->expects($this->once())->method('save')->willReturnCallback(static function (string $store, StateItem $item) use (
+            &$sent,
+        ): void {
+            $sent[] = $item->key;
+        });
+        $this->pool->saveDeferred(new DaprCacheItem('k')->set('v1'));
+        $this->pool->save(new DaprCacheItem('k')->set('v2'));
+
+        self::assertTrue($this->pool->commit());
+        self::assertSame(['cache:k'], $sent, 'only v2 was sent; the older deferred v1 is not sent after it');
+    }
+
     public function testClearReportsFailureWhenPersistedEntriesCannotBeEnumerated(): void
     {
         $item = new DaprCacheItem('k');

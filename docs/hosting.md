@@ -183,7 +183,9 @@ Enable optional Symfony component adapters under `dapr.transports` (or instantia
 - **PSR-6 Cache (`transports.cache: true`, requires `psr/cache`):** Registers `Dapr\Bridge\Symfony\Cache\DaprCachePool`
   backed by a Dapr state store (default store `statestore`, prefix `cache:`). Scalar/array values work out of the box;
   pass a non-empty `$serializationKey` to HMAC-sign serialized payloads if you cache PHP objects (objects are rejected
-  without a signing key). With a key, an entry that lacks the signed envelope is a cache miss. `clear()` drops deferred items and returns
+  without a signing key). With a key, an entry that lacks the signed envelope is a cache miss. A deferred item reads back from
+  `getItem()` until `commit()` sends it, and a later `save()` of the same key replaces it; deferred items not committed
+  are lost with the pool, so call `commit()`. `clear()` drops deferred items and returns
   `false` because Dapr state stores do not support
   portable prefix enumeration.
 - **Distributed Locks (`transports.lock_store: true`, requires `symfony/lock`):** Pass

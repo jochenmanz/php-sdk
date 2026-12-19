@@ -8,6 +8,7 @@ use Dapr\Client\BulkPublishFailedEntry;
 use Dapr\Client\BulkPublishResponse;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
@@ -99,24 +100,28 @@ class PubSubHandler
         $topicName = PathSegment::encode($topicName, 'topicName');
         /** @var array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries */
         // A list for the sidecar whatever the caller's keys: a sparse or keyed array would encode as a JSON object
-        $entries = array_values(array_map(static function (array $message): array {
-            $envelope =
-                array_key_exists('event', $message)
-                && array_diff_key($message, [
-                    'event' => true,
-                    'entryId' => true,
-                    'contentType' => true,
-                    'metadata' => true,
-                ]) === [];
-            $options = $envelope ? $message : [];
+        $entries = array_values(array_map(
+            static function (array $message): array {
+                $envelope =
+                    array_key_exists('event', $message)
+                    && array_diff_key($message, [
+                        'event' => true,
+                        'entryId' => true,
+                        'contentType' => true,
+                        'metadata' => true,
+                    ]) === [];
+                $options = $envelope ? $message : [];
 
-            return [
-                'entryId' => $options['entryId'] ?? bin2hex(random_bytes(16)),
-                'event' => $envelope ? $message['event'] : $message,
-                'contentType' => $options['contentType'] ?? 'application/json',
-                'metadata' => $options['metadata'] ?? (object) [],
-            ];
-        }, $messages));
+                return [
+                    'entryId' => $options['entryId'] ?? bin2hex(random_bytes(16)),
+                    'event' => $envelope ? $message['event'] : $message,
+                    'contentType' => $options['contentType'] ?? 'application/json',
+                    // The sidecar reads metadata as a string map: an empty one is `{}`, never `[]`
+                    'metadata' => (object) ($options['metadata'] ?? []),
+                ];
+            },
+            $messages,
+        ));
         $options = [
             'body' => JsonHelper::encode($entries),
             'query' => MetadataQuery::from($metadata),
@@ -136,8 +141,15 @@ class PubSubHandler
         if ($response->getStatusCode() === 204) {
             return new BulkPublishResponse();
         }
+        $data = ResponseJson::decode(
+            $response,
+            'a JSON object with a list of failed entries',
+            static fn(array $data): bool => (
+                (!array_is_list($data) || $data === [])
+                && ResponseJson::listOfRecords($data, 'failedEntries', [])
+            ),
+        );
         /** @var array{failedEntries?: list<array{entryId?: string, error?: string}>} $data */
-        $data = JsonHelper::decode($response->getBody()->getContents());
 
         return new BulkPublishResponse($this->matchFailedEntries($data['failedEntries'] ?? [], $entries));
     }

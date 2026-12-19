@@ -98,9 +98,9 @@ final class ProxyCachePath
         }
     }
 
-    private static function untrusted(string $path): \RuntimeException
+    private static function untrusted(string $path): \Dapr\Exceptions\CacheFailure
     {
-        return new \RuntimeException(
+        return new \Dapr\Exceptions\CacheFailure(
             "Cannot write actor proxy classes or safely load them from '{$path}'. Use a trusted proxy cache directory.",
         );
     }

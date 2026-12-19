@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Internal;
 
+use Dapr\Exceptions\MalformedResponse;
 use Psr\Http\Message\ResponseInterface;
 
 /** @internal JSON boundary for the alpha search and vector APIs. */
@@ -62,7 +63,7 @@ final class AlphaResponse
     {
         $bytes = base64_decode($encoded, true);
         if ($bytes === false) {
-            throw new \UnexpectedValueException('An alpha API bytes field must be base64 encoded.');
+            throw new MalformedResponse('An alpha API bytes field must be base64 encoded.');
         }
         return $bytes;
     }

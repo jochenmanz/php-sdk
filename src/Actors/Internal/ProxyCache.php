@@ -141,9 +141,9 @@ final readonly class ProxyCache
         }
     }
 
-    private static function unwritable(string $directory): \RuntimeException
+    private static function unwritable(string $directory): \Dapr\Exceptions\CacheFailure
     {
-        return new \RuntimeException(
+        return new \Dapr\Exceptions\CacheFailure(
             "Cannot write actor proxy classes to '{$directory}'. Use a trusted, writable directory, pass another directory to "
             . 'ActorProxy, or generate the proxies ahead of time with ProxyClass::warm().',
         );

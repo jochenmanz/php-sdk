@@ -126,4 +126,23 @@ class LockHandlerTest extends DaprTests
             self::assertInstanceOf(\Dapr\Exceptions\MalformedResponse::class, $failure);
         }
     }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function scalarAnswers(): iterable
+    {
+        yield 'lock, a string' => ['lock', '"not-an-object"'];
+        yield 'lock, a number' => ['lock', '123'];
+        yield 'unlock, a string' => ['unlock', '"not-an-object"'];
+        yield 'unlock, null' => ['unlock', 'null'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('scalarAnswers')]
+    public function testAnAnswerThatIsNoObjectIsAMalformedResponse(string $operation, string $body): void
+    {
+        $stack = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(200, body: $body)]);
+        $handler = new \Dapr\Client\Handlers\LockHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+
+        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
+        $operation === 'lock' ? $handler->lock('store', 'r', 'o', 5) : $handler->unlock('store', 'r', 'o');
+    }
 }

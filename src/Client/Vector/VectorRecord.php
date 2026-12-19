@@ -24,7 +24,7 @@ final readonly class VectorRecord implements \JsonSerializable
         $values = array_values(array_map(
             static fn(mixed $entry): float|int => is_int($entry) || is_float($entry)
                 ? $entry
-                : throw new \UnexpectedValueException('Vector values must be numbers.'),
+                : throw new \Dapr\Exceptions\MalformedResponse('Vector values must be numbers.'),
             AlphaResponse::object($value, 'values'),
         ));
         return new self(

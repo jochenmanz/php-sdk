@@ -6,10 +6,10 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Client\UnlockStatus;
 use Dapr\Concurrency\Await;
-use Dapr\Exceptions\MalformedResponse;
 use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -43,15 +43,17 @@ class LockHandler
                 ]),
             ]),
             static function (ResponseInterface $response): bool {
-                $body = $response->getBody()->getContents();
-                // @mago-expect analysis:mixed-assignment — decoded JSON has no schema; validate the success field below.
-                $success = JsonHelper::decode($body)['success'] ?? false;
+                // The sidecar omits a false success (a protobuf zero value), so `{}` is a refused lock
+                $answer = ResponseJson::decode(
+                    $response,
+                    'a JSON object with a boolean success',
+                    static fn(array $answer): bool => (
+                        (!array_is_list($answer) || $answer === [])
+                        && is_bool($answer['success'] ?? false)
+                    ),
+                );
 
-                if (!is_bool($success)) {
-                    throw MalformedResponse::expected('a JSON object with a boolean success', $response, $body);
-                }
-
-                return $success;
+                return ($answer['success'] ?? false) === true;
             },
         );
     }
@@ -77,7 +79,11 @@ class LockHandler
                 ]),
             ]),
             static fn(ResponseInterface $response): UnlockStatus => UnlockStatus::fromSidecar(
-                JsonHelper::decode($response->getBody()->getContents())['status'] ?? null,
+                ResponseJson::decode(
+                    $response,
+                    'a JSON object with an unlock status',
+                    static fn(array $answer): bool => !array_is_list($answer) || $answer === [],
+                )['status'] ?? null,
             ),
         );
     }

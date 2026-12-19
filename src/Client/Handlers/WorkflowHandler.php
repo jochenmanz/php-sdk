@@ -193,11 +193,12 @@ class WorkflowHandler
         float $timeoutSeconds,
         int $pollIntervalMs,
     ): WorkflowState {
-        if ($pollIntervalMs < 0 || $timeoutSeconds < 0) {
+        if ($pollIntervalMs < 0 || is_nan($timeoutSeconds) || $timeoutSeconds < 0) {
             throw new \InvalidArgumentException('The timeout and the poll interval must not be negative');
         }
 
-        $deadline = hrtime(true) + (int) ($timeoutSeconds * 1e9);
+        // A float, so INF (wait as long as it takes) and huge timeouts do not overflow the integer clock
+        $deadline = hrtime(true) + $timeoutSeconds * 1e9;
         while (true) {
             $state = $this->getWorkflowState($instanceId);
             if ($reached($state)) {

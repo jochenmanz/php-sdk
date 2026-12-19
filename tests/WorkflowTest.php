@@ -270,6 +270,25 @@ class WorkflowTest extends DaprTests
         $this->getNewWorkflowHandler($stack->client)->scheduleNewWorkflow('wf', instanceId: '..');
     }
 
+    public function testAnInfiniteTimeoutWaitsUntilTheInstanceFinishes(): void
+    {
+        $stack = $this->getHttpClientStack([
+            self::stateResponse('RUNNING'),
+            self::stateResponse('RUNNING'),
+            self::stateResponse('COMPLETED'),
+        ]);
+
+        $state = $this->getNewWorkflowHandler($stack->client)->waitForWorkflowCompletion(
+            'wf-1',
+            timeoutSeconds: INF,
+            pollIntervalMs: 0,
+        );
+
+        self::assertSame(\Dapr\Workflow\WorkflowStatus::COMPLETED, $state->runtimeStatus);
+        $this->expectException(\InvalidArgumentException::class);
+        $this->getNewWorkflowHandler($stack->client)->waitForWorkflowStart('wf-1', timeoutSeconds: NAN);
+    }
+
     public function testAFailedWorkflowReportsItsFailure(): void
     {
         $stack = $this->getHttpClientStack([self::stateResponse('FAILED', [

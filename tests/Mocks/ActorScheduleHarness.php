@@ -198,10 +198,6 @@ final class ActorScheduleHarness
         $this->world->assertRefusalPurity();
     }
 
-    /**
-     * Property P6 (Quiescence): after all Fibers have finished or unwound, verify that `$reference`
-     * returns to an idle/vacant state capable of admitting a fresh turn and committing its write to the sidecar.
-     */
     public function assertQuiescence(ActorReference $reference): void
     {
         $key = ActorWorld::keyOf($reference);

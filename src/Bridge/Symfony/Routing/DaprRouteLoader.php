@@ -35,7 +35,6 @@ use Symfony\Component\Routing\RouteCollection;
  */
 final class DaprRouteLoader extends Loader
 {
-    /** The path prefixes that `Dapr\AppCallback\RouteTable` reserves for the sidecar's own callbacks. */
     private const array SIDECAR_PREFIXES = ['/actors/', '/job/'];
 
     public function __construct(

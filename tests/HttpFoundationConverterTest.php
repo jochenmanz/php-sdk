@@ -10,10 +10,6 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
-/**
- * Both bridges hand the sidecar's calls to the PSR-7 handler through this converter, so what it drops or re-encodes
- * changes what the handler sees.
- */
 class HttpFoundationConverterTest extends TestCase
 {
     private const string TARGET = '/actors/a%3Ab/x%2Fy/method/do%20it?filter=a%2Bb&ids%5B%5D=1&ids%5B%5D=2';

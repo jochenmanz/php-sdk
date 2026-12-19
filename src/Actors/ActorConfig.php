@@ -41,8 +41,6 @@ class ActorConfig implements \JsonSerializable
     }
 
     /**
-     * Rejects a registered class that the runtime could never create as an actor.
-     *
      * @throws InvalidArgumentException
      * @psalm-assert class-string<Actor> $class
      */
@@ -67,8 +65,6 @@ class ActorConfig implements \JsonSerializable
     }
 
     /**
-     * Checks the configuration, and keeps the cache class once it is known to exist.
-     *
      * @param array<array-key, mixed> $actors
      * @return array<array-key, string>
      */

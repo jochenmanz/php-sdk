@@ -12,11 +12,6 @@ use Fixtures\Laravel\Counter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/**
- * What `config/dapr.php` turns into once `DaprServiceProvider` is registered in an Illuminate container: the actor
- * types, `DateInterval`s and reentrancy that `ActorConfig` takes, and the subscriptions the callbacks register.
- * The routes and the requests that cross them are in `LaravelRoutesTest`.
- */
 interface LaravelCounterClient
 {
     public function get(): int;
@@ -385,10 +380,6 @@ class LaravelProviderTest extends TestCase
         self::assertSame([], $config['routes']['middleware']);
     }
 
-    /**
-     * The sidecar ports and log level come from DAPR_* env through SidecarConfig, and nothing reads a state store
-     * default, so none of these keys may be published as if they were settings.
-     */
     public function testThePublishedConfigDoesNotDeclareKeysNothingReads(): void
     {
         /** @var array<string, mixed> $config */

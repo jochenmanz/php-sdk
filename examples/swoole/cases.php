@@ -2,15 +2,6 @@
 
 declare(strict_types=1);
 
-/**
- * One case per process: `php cases.php <case> <fixture base uri>`. Prints a single `RESULT {json}` line.
- * run.php starts the shared fixture and runs every case; `cases.php --list` names them.
- *
- * The host loop comes from `Dapr\Bridge\Swoole\HostLoop`: it suspends a top-level `Concurrent::all()` on a
- * `Swoole\Coroutine\Channel` and drives `Scheduler::get()->pump()` from a 5 ms `Swoole\Timer::tick()`.
- * Both Swoole curl hook bits (`SWOOLE_HOOK_CURL | SWOOLE_HOOK_NATIVE_CURL`) must stay off because hooked curl
- * breaks Guzzle 8.
- */
 
 namespace Dapr\Examples\Swoole\Cases;
 
@@ -46,7 +37,6 @@ function noCurlFlags(): int
     return \SWOOLE_HOOK_ALL & ~curlHookMask();
 }
 
-/** A 10 ms Swoole coroutine heartbeat that records beat gaps including the trailing interval to stop(). */
 final class Heartbeat
 {
     /** @var list<float> */
@@ -132,7 +122,6 @@ function spawn(\Closure $fn): void
     });
 }
 
-/** Runs $main in Swoole\Coroutine\run with exactly the given hook flags (Co\run would otherwise enable all hooks). */
 function runCoroutine(int $hooks, \Closure $main): void
 {
     Coroutine::set(['hook_flags' => $hooks]);

@@ -57,7 +57,6 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(\Dapr\Client\Transport\GuzzleTransport::class)->args([service('dapr.http_client')]);
     $services->alias(\Dapr\Client\Transport\SidecarTransport::class, \Dapr\Client\Transport\GuzzleTransport::class);
 
-    // Handlers
     $services->set(StateHandler::class);
     $services->set(ActorHandler::class)->arg('$reentrancyTokenContext', service(ReentrancyTokenContext::class));
     $services->set(PubSubHandler::class);
@@ -76,10 +75,8 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(\Dapr\Client\Handlers\SearchHandler::class);
     $services->set(\Dapr\Client\Handlers\VectorHandler::class);
 
-    // Facade
     $services->set(DaprClient::class);
 
-    // Actors
     $services
         ->set(ActorConfig::class)
         ->arg('$actors', [])
@@ -98,11 +95,9 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(ActorRuntime::class);
     $services->set(ActorProxy::class);
 
-    // Cache
     $services->alias(CacheInterface::class, MemoryCache::class);
     $services->set(MemoryCache::class);
 
-    // Middleware
     $services->set(ApplicationJson::class);
     $services->set(ActorToken::class);
     $services->set(TokenAuth::class);
@@ -115,7 +110,6 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$tokenAuth', service(TokenAuth::class))
         ->arg('$applicationJson', service(ApplicationJson::class));
 
-    // Pub/Sub
     $services->set(PubSubConfiguration::class)->arg('$default', 'pubsub')->arg('$subscriptions', []);
 
     // App callbacks. DaprExtension fills AppCallbacks with the configured topics, bindings and jobs, and gives the
@@ -136,10 +130,8 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(DaprCallbackController::class)->public()->tag('controller.service_arguments');
     $services->set(DaprRouteLoader::class)->tag('routing.loader');
 
-    // State
     $services->set(StateManager::class);
 
-    // Other
     $services->set(HttpFactory::class);
     $services->set(ReentrancyTokenContext::class);
 };

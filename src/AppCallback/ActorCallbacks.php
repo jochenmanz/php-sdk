@@ -140,8 +140,6 @@ final readonly class ActorCallbacks
     }
 
     /**
-     * Runs one actor turn: state is committed when the loan returns and rolled back when it throws.
-     *
      * @param array<string, string> $parameters
      * @param callable(Actor): ResponseInterface $loan
      */

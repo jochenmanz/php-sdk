@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Concurrency\Internal;
 
 /**
- * What ends a group early, besides every task having ended.
- *
  * @internal
  */
 enum GroupCompletion

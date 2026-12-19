@@ -31,13 +31,11 @@ final readonly class Active
         public array $openTurns = [],
     ) {}
 
-    /** Copy with `$turnId` admitted as one more open turn. */
     public function withTurnOpened(int $turnId): self
     {
         return clone($this, ['turns' => $this->turns + 1, 'openTurns' => $this->openTurns + [$turnId => true]]);
     }
 
-    /** Copy with the open turn `$turnId` closed. */
     public function withoutTurn(int $turnId): self
     {
         $openTurns = $this->openTurns;
@@ -56,7 +54,6 @@ final readonly class Active
         return clone($this, ['hookCalled' => true]);
     }
 
-    /** The exclusive nested-rollback slot for this generation, keeping its remaining turns. */
     public function rollingBack(int $stepId, Retention $retention): RollingBackNested
     {
         return new RollingBackNested(

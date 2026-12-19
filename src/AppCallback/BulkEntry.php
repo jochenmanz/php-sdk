@@ -7,8 +7,6 @@ namespace Dapr\AppCallback;
 use Dapr\Exceptions\Http\MalformedRequest;
 
 /**
- * One entry of a bulk delivery envelope.
- *
  * @internal
  */
 final readonly class BulkEntry

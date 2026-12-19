@@ -52,8 +52,6 @@ class JsonHelper
     }
 
     /**
-     * An ISO 8601 duration with an optional leading `-` and up to six fractional digits, as {@see IntervalHelper::fromIso8601()} reads it.
-     *
      * @throws \JsonException When the interval is a relative date-string interval or has mixed-sign components
      */
     public static function formatInterval(\DateInterval $value): string

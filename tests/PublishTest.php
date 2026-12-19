@@ -7,9 +7,6 @@ use DI\NotFoundException;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/**
- * Class PublishTest
- */
 class PublishTest extends DaprTests
 {
     /**

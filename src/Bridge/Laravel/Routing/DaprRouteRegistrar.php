@@ -25,7 +25,6 @@ use Illuminate\Routing\Router;
  */
 final readonly class DaprRouteRegistrar
 {
-    /** The path prefixes that `Dapr\AppCallback\RouteTable` reserves for the sidecar's own callbacks. */
     private const array SIDECAR_PREFIXES = ['/actors/', '/job/'];
 
     /**

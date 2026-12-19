@@ -19,8 +19,6 @@ interface ContextCarrier
     public function snapshot(): mixed;
 
     /**
-     * Makes the current fiber's state the snapshot.
-     *
      * @param TSnapshot $snapshot
      */
     public function restore(mixed $snapshot): void;

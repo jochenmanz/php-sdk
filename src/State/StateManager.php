@@ -21,10 +21,6 @@ use Dapr\State\Internal\TransactionOperations;
 
 // @mago-expect lint:cyclomatic-complexity — every persistence failure path is reported as an exception here
 // @mago-expect lint:too-many-methods — the object, bulk and transaction entry points share one ETag map
-/**
- * Class StateManager
- * @package Dapr\State
- */
 class StateManager
 {
     use StateHelpers;
@@ -39,8 +35,6 @@ class StateManager
     }
 
     /**
-     * Save state to a state store
-     *
      * @param string $storeName The store name
      * @param StateItem $item
      */
@@ -86,8 +80,6 @@ class StateManager
     }
 
     /**
-     * Delete state keys
-     *
      * @param string $storeName The store name
      * @param list<string> $keys The keys to delete
      * @param array<array-key, mixed> $metadata Metadata to pass on to the store
@@ -104,8 +96,6 @@ class StateManager
     }
 
     /**
-     * Saves an object where each property is a key in the store.
-     *
      * @param object $item The item to store as keys
      * @param string $prefix Prefix keys with this string
      * @param array<array-key, mixed>|null $metadata Metadata
@@ -156,8 +146,6 @@ class StateManager
     }
 
     /**
-     * Load keys into an object
-     *
      * @param object $into The object to load keys into
      * @param string $prefix The prefix of the keys
      * @param int $parallelism The amount of keys to load at one time
@@ -210,8 +198,6 @@ class StateManager
     }
 
     /**
-     * The synchronous half of {@see loadObject()}: assigns what was read and remembers its ETags.
-     *
      * @internal part of {@see TransactionalState::begin()}
      */
     public function applyObject(object $into, LoadedObject $loaded): void

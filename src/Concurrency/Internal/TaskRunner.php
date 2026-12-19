@@ -24,8 +24,6 @@ final class TaskRunner
     ) {}
 
     /**
-     * Creates the tasks of a group, each with the context of the fiber that calls this, then starts them in order.
-     *
      * @param array<array-key, \Closure> $closures
      */
     public function launch(Group $group, array $closures): void
@@ -45,8 +43,6 @@ final class TaskRunner
     }
 
     /**
-     * Advances the tasks that can go on, skipping one that an earlier advance cancelled.
-     *
      * @return int how many tasks it advanced
      */
     public function advanceReady(): int
@@ -74,7 +70,6 @@ final class TaskRunner
         }
     }
 
-    /** Advances the task and records how it ended, or that it waits again. */
     public function advance(Task $task): void
     {
         $failure = $task->drive();

@@ -17,7 +17,6 @@ final class SuspensionHolds
     /** @var \WeakMap<Fiber, int> */
     private \WeakMap $fibers;
 
-    /** The sections open outside any fiber. */
     private int $main = 0;
 
     public function __construct()
@@ -43,7 +42,6 @@ final class SuspensionHolds
         }
     }
 
-    /** Whether the current fiber (or the main program) is inside a section. */
     public function isHeld(): bool
     {
         $fiber = Fiber::getCurrent();

@@ -6,10 +6,6 @@ use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 
-/**
- * Class MockedHttpClientContainer
- * @package Dapr\Mocks
- */
 class MockedHttpClientContainer
 {
     public array $history = [];

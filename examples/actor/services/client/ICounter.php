@@ -2,9 +2,6 @@
 
 use Dapr\Actors\Attributes\Post;
 
-/**
- * Interface ICounter
- */
 interface ICounter
 {
     /**

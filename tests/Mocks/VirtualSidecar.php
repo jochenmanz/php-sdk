@@ -11,16 +11,10 @@ use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Response;
 
-/**
- * A sidecar with a virtual clock: every scheduler pump advances it by one tick, and a call to state key `k` answers
- * after `latency[k]` ticks (default 1). Keys listed in `failing` answer with a 500. It is both the transport and the
- * scheduler's ticker, so a test controls completion order without sleeping.
- */
 final class VirtualSidecar implements PollableTransport, Ticker
 {
     public int $now = 0;
     public int $cancelled = 0;
-    /** How often a caller waited on a call blockingly, driving the transfer itself instead of letting the scheduler poll. */
     public int $blockingWaits = 0;
     /** @var list<array<string, mixed>> the request headers, in the order they were sent */
     public array $headers = [];

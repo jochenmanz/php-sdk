@@ -6,9 +6,6 @@ namespace Dapr\AppCallback;
 
 use Dapr\PubSub\CloudEvent;
 
-/**
- * One event delivered to a topic handler.
- */
 final readonly class TopicEvent
 {
     /**

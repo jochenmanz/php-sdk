@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-/**
- * What the sidecar answered to an unlock request.
- */
 enum UnlockStatus: string
 {
     case Success = 'SUCCESS';

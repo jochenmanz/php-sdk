@@ -22,10 +22,6 @@ use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
-/**
- * Sends requests through a Symfony `HttpKernel` with the `dapr` route loader's routes next to application routes
- * that would shadow some of them, down to handler services of a kernel booted with `DaprBundle`.
- */
 // @mago-expect lint:too-many-methods — one test per sidecar callback that crosses the bridge
 class SymfonyBridgeTest extends TestCase
 {
@@ -46,7 +42,6 @@ class SymfonyBridgeTest extends TestCase
     /** @var list<SymfonyBridgeKernel> */
     private array $kernels = [];
 
-    /** The default kernel is compiled once for the class; each test only clears what its handlers recorded. */
     private static ?SymfonyBridgeKernel $sharedKernel = null;
 
     private static ?HttpKernel $sharedHttp = null;
@@ -210,10 +205,6 @@ class SymfonyBridgeTest extends TestCase
         self::assertSame(['a/b'], array_map(static fn($e) => $e->name, $this->container->get('test.any_job')->received));
     }
 
-    /**
-     * Registration rejects job names with a slash, so the real cases are requests for names that no handler owns.
-     * Their 404 has to be the core's JSON, which the sidecar reads, and not Symfony's page.
-     */
     public function testAnUnregisteredJobNameWithAnEncodedSlashGetsTheCoreNotFound(): void
     {
         $this->http = $this->boot(['jobs' => [['name' => 'nightly', 'handler' => 'app.job_handler']]] + self::DAPR_WITHOUT_JOBS);
@@ -227,10 +218,6 @@ class SymfonyBridgeTest extends TestCase
         self::assertStringContainsString('ERR_NOT_FOUND', (string) $split->getContent());
     }
 
-    /**
-     * The relaxed placeholders only belong to the two prefixes the core reserves. An application route elsewhere, or
-     * under a prefix with another method, keeps working.
-     */
     public function testRelaxedPlaceholdersDoNotShadowApplicationRoutes(): void
     {
         self::assertSame('app ui', $this->send('GET', '/actors-ui/1/2')->getContent());
@@ -241,9 +228,6 @@ class SymfonyBridgeTest extends TestCase
         self::assertSame('app hook items', $this->send('POST', '/hooks/1/items')->getContent());
     }
 
-    /**
-     * The default route of a subscription holds the `rawurlencode`d names, but Symfony matches the decoded path.
-     */
     public function testTopicDeliveryWithASpaceAndAColonInTheNamesReachesTheHandlerService(): void
     {
         $this->http = $this->boot([
@@ -336,10 +320,6 @@ class SymfonyBridgeTest extends TestCase
         self::assertSame([], $this->container->get('test.topic')->received);
     }
 
-    /**
-     * A decoded literal stays literal: the route of a topic named `a{b}` must not read the braces as a placeholder
-     * and take the path of another topic.
-     */
     public function testALiteralWithBracesDoesNotMatchOtherPaths(): void
     {
         $this->http = $this->boot([

@@ -41,8 +41,6 @@ final readonly class RouteTemplate
     }
 
     /**
-     * Splits a request path into raw segments.
-     *
      * @return list<string>|null null when the path is not absolute
      */
     public static function splitRequestPath(string $path): ?array

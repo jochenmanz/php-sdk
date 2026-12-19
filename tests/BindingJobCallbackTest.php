@@ -117,7 +117,6 @@ class BindingJobCallbackTest extends TestCase
         $this->logger = new CallbackLogger();
     }
 
-    // Input binding probe
 
     public function testTheProbeOfARegisteredBindingAnswers200(): void
     {
@@ -199,7 +198,6 @@ class BindingJobCallbackTest extends TestCase
         self::assertEqualsCanonicalizing(['OPTIONS', 'POST'], explode(', ', $response->getHeaderLine('Allow')));
     }
 
-    // Input binding events
 
     public function testTheEventCarriesTheDecodedBodyTheRawBodyTheContentTypeAndTheHeaders(): void
     {
@@ -361,7 +359,6 @@ class BindingJobCallbackTest extends TestCase
         self::assertCount(2, $binding->events);
     }
 
-    // Registration
 
     public function testABindingCannotTakeAReservedPath(): void
     {
@@ -465,7 +462,6 @@ class BindingJobCallbackTest extends TestCase
         self::assertCount(1, $job->events);
     }
 
-    // Jobs
 
     public function testANamedJobReceivesItsDecodedDataAndRawBody(): void
     {

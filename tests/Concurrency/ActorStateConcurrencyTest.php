@@ -25,7 +25,6 @@ final class SiblingState extends ActorState
     public ?SlowItem $item = null;
 }
 
-/** A value whose hydration waits, as one that looks something up may. */
 final readonly class SlowItem
 {
     public function __construct(
@@ -40,10 +39,6 @@ final readonly class SlowItem
     }
 }
 
-/**
- * Tasks of one group that use the same `ActorState` while one of them waits on the sidecar. A virtual sidecar answers a
- * read of any key with `"old"` and a commit with 204.
- */
 final class ActorStateConcurrencyTest extends TestCase
 {
     private VirtualSidecar $sidecar;

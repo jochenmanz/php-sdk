@@ -41,9 +41,6 @@ final readonly class ConversationResponse
         );
     }
 
-    /**
-     * The first choice's text; null when the model answered with tool calls only.
-     */
     public function text(): ?string
     {
         return ($this->choices[0] ?? null)?->content;

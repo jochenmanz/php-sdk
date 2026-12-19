@@ -173,7 +173,6 @@ final class HostLoopAdapterTest extends TestCase
     }
 }
 
-/** A stand-in for `Swoole\Coroutine\Channel` that needs no extension: it runs a callback instead of waking a coroutine. */
 final class FakeSwooleChannel
 {
     /**

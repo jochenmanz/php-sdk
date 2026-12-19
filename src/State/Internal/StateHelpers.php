@@ -8,15 +8,9 @@ use Dapr\State\Attributes\StateStore;
 use LogicException;
 use ReflectionClass;
 
-/**
- * Trait StateHelpers
- * @package Dapr\State\Internal
- */
 trait StateHelpers
 {
     /**
-     * Get the StateStore attribute for the current class.
-     *
      * @param ReflectionClass $reflection
      *
      * @return StateStore

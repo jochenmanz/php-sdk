@@ -23,25 +23,16 @@ class WorkflowState
         public readonly array $properties = [],
     ) {}
 
-    /**
-     * The workflow's input, hydrated into `$as` (decoded JSON by default); null when it had none.
-     */
     public function getInput(string $as = 'mixed'): mixed
     {
         return $this->decoded('dapr.workflow.input', $as);
     }
 
-    /**
-     * The value the workflow returned, hydrated into `$as` (decoded JSON by default); null until it completed.
-     */
     public function getOutput(string $as = 'mixed'): mixed
     {
         return $this->decoded('dapr.workflow.output', $as);
     }
 
-    /**
-     * The custom status the workflow set, decoded; null when it set none.
-     */
     public function getCustomStatus(): mixed
     {
         return $this->decoded('dapr.workflow.custom_status', 'mixed');

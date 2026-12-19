@@ -6,9 +6,6 @@ namespace Dapr\PubSub;
 
 use InvalidArgumentException;
 
-/**
- * Typed configuration for pub/sub defaults and subscriptions.
- */
 class PubSubConfiguration
 {
     /**

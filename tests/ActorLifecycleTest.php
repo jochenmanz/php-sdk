@@ -76,9 +76,6 @@ final class LifecycleActor extends AbstractActor implements LifecycleActorApi
     }
 }
 
-/**
- * The activation lifecycle of an actor in the runtime, against the real file cache.
- */
 class ActorLifecycleTest extends DaprTests
 {
     /** @var list<string> */

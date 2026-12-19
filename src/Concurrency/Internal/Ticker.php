@@ -11,9 +11,7 @@ namespace Dapr\Concurrency\Internal;
  */
 interface Ticker
 {
-    /** Advances the transfers, blocking for at most a short, bounded time. */
     public function tick(): void;
 
-    /** The number of calls started through this ticker that have not settled. */
     public function inFlight(): int;
 }

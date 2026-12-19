@@ -16,10 +16,6 @@ enum TurnOutcome: string
     case Abandoned = 'abandoned';
 }
 
-/**
- * Deterministic in-memory ground truth for an actor schedule run: tracks sidecar state,
- * persisted cache generations, turns, commits, resets, clearings, hooks, and property checks.
- */
 final class ActorWorld
 {
     private int $sequence = 0;
@@ -568,11 +564,6 @@ final class ActorWorld
         }
     }
 
-    /**
-     * Property P1 (No lost writes): every turn that returned success had each of its state writes
-     * included in a succeeded sidecar commit (unless superseded by a later committed write from another
-     * succeeded turn) and not silently wiped by a concurrent reset/commit.
-     */
     public function assertNoLostWrites(): void
     {
         $violations = [];
@@ -611,10 +602,6 @@ final class ActorWorld
         }
     }
 
-    /**
-     * Property P2 (Single cache clearing): each deactivated generation clears its cache at most once,
-     * and overlapping deactivations (held or unheld in the same wave) never clear the same key twice.
-     */
     public function assertSingleClearing(?string $key = null): void
     {
         $clears = $this->cacheClears($key);
@@ -657,10 +644,6 @@ final class ActorWorld
         }
     }
 
-    /**
-     * Property P3 (Replacement integrity): no late clearing from an earlier generation or unheld
-     * deactivation removes cache entries written by a replacement activation.
-     */
     public function assertReplacementIntegrity(?string $key = null): void
     {
         $violations = $key === null
@@ -675,10 +658,6 @@ final class ActorWorld
         }
     }
 
-    /**
-     * Property P4 (Refusal purity): an ActorBusy refusal sent no sidecar request, ran no hook,
-     * and performed no cache mutation.
-     */
     public function assertRefusalPurity(): void
     {
         if ($this->refusalViolations !== []) {

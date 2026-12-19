@@ -25,10 +25,6 @@ final class ActivationTestActor extends AbstractActor
     }
 }
 
-/**
- * The ledger counts open turns per activation generation, and only the outermost turn settles. A turn ticket that has
- * already left is refused without altering the count or phase, so the next real turn is still the outermost one.
- */
 final class ActorActivationTest extends TestCase
 {
     public function testLeavingWithAClosedTurnTicketWhenIdleIsRefusedAndKeepsTheCount(): void

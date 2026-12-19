@@ -2,10 +2,6 @@
 
 declare(strict_types=1);
 
-/**
- * Shared SDK helpers for the Swoole, Amp and ReactPHP host checks: client setup, leak accounting,
- * baseline concurrency/order check, and 3-level nested cancellation workload.
- */
 
 namespace Dapr\Examples\Concurrency;
 
@@ -33,7 +29,6 @@ function makeClient(string $base, float $selectTimeout = 0.0, ?ReentrancyTokenCo
     );
 }
 
-/** Open cURL handles across every CurlTicker attached to the production Scheduler. */
 function openCurlHandles(): int
 {
     $open = 0;

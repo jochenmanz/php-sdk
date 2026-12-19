@@ -12,7 +12,6 @@ namespace Dapr\Actors\Internal;
  */
 enum LoanPhase
 {
-    /** Not run, and not failed before admission. */
     case Waiting;
 
     /** Run, so any `ActorBusy` or `NotFound` that follows is not the callback's own. */

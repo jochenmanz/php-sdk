@@ -114,7 +114,6 @@ final class RetryingCall
         return true;
     }
 
-    /** Milliseconds before the n-th retry: 100, 200, 400 ... up to 2000. */
     private static function backoff(int $retry): int
     {
         return min(self::FIRST_BACKOFF_MS * (2 ** ($retry - 1)), self::LONGEST_BACKOFF_MS);

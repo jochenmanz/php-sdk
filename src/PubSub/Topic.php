@@ -8,10 +8,6 @@ use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Exceptions\DaprException;
 use Psr\Log\LoggerInterface;
 
-/**
- * One topic of one pub/sub component, to publish to repeatedly. Equivalent to
- * `$client->pubsub->publish($pubsub, $topic, ...)`.
- */
 class Topic
 {
     public function __construct(
@@ -22,8 +18,6 @@ class Topic
     ) {}
 
     /**
-     * Publish an event to the topic
-     *
      * @param CloudEvent|mixed $event The event to publish
      * @param array|null $metadata Additional metadata to pass to the component
      * @param string $contentType The header to include in the publish request. Ignored when $event is a CloudEvent

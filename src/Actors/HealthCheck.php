@@ -4,11 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-/**
- * Class HealthCheck
- * @package Dapr\Actors
- * @codeCoverageIgnore Overridden by user code.
- */
 class HealthCheck
 {
     /**

@@ -14,7 +14,6 @@ $builder->fallback(new class(new InvokeHandler(new \Dapr\Client\Transport\Guzzle
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
         if ($request->getMethod() === 'GET' && $request->getUri()->getPath() === '/run') {
-            // The secrets service's answer is the client's answer.
             try {
                 return $this->handler->invokeMethod('GET', new AppId('secrets'), 'list-secrets');
             } catch (\Dapr\Exceptions\DaprException) {

@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback;
 
-/**
- * One call another app made to this app through service invocation.
- */
 final readonly class InvocationEvent
 {
     /**

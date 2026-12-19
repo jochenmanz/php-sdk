@@ -9,8 +9,6 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 
 /**
- * Exclusive slot while the outermost turn commits or rolls back state.
- *
  * @internal
  */
 final readonly class Settling

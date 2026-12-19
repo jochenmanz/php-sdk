@@ -19,8 +19,6 @@ class Transaction
     private int $counter = 0;
 
     /**
-     * Combines transactions into one that keeps their operations in order.
-     *
      * @throws InvalidArgumentException when a key is touched by more than one transaction
      */
     public static function merge(self ...$transactions): self

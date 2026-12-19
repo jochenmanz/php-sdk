@@ -30,8 +30,6 @@ final class RouteTable
     private array $taken = [];
 
     /**
-     * Adds a route the handler owns.
-     *
      * @param Closure(ServerRequestInterface, array<string, string>): ResponseInterface $target
      *
      * @throws InvalidArgumentException when the template is malformed or the method and path are already taken

@@ -6,11 +6,6 @@ namespace Dapr\PubSub;
 
 use JsonSerializable;
 
-/**
- * A topic subscription, serialised as an entry of the `/dapr/subscribe` discovery document.
- *
- * @codeCoverageIgnore via integration tests
- */
 class Subscription implements JsonSerializable
 {
     /** Where the sidecar delivers events; {@see self::defaultRoute()} when the constructor gets none. */
@@ -37,8 +32,6 @@ class Subscription implements JsonSerializable
     }
 
     /**
-     * Every path the sidecar may deliver this subscription's events to: the route, then each rule's path.
-     *
      * @return non-empty-list<string>
      */
     public function paths(): array

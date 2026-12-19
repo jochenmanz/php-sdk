@@ -30,8 +30,6 @@ final readonly class ProxyCache
     }
 
     /**
-     * Loads the class from its file, writing the file first when it does not exist yet.
-     *
      * @param \Closure(): string $source the class's source, without the opening `<?php`
      *
      * @throws \RuntimeException when the file is missing and cannot be written
@@ -42,8 +40,6 @@ final readonly class ProxyCache
     }
 
     /**
-     * Writes the class's file unless it exists, without loading it.
-     *
      * @param \Closure(): string $source the class's source, without the opening `<?php`
      *
      * @return string the file
@@ -123,8 +119,6 @@ final readonly class ProxyCache
     }
 
     /**
-     * Runs a filesystem call with its warnings silenced: the result says whether it worked.
-     *
      * @template T
      *
      * @param \Closure(): T $call

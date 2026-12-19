@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback;
 
-/**
- * One job trigger delivered to a job handler.
- */
 final readonly class JobEvent
 {
     /**

@@ -8,9 +8,6 @@ use Dapr\Actors\Cache\MemoryCache;
 
 require_once __DIR__.'/DaprTests.php';
 
-/**
- * Class ActorStateTest
- */
 class ActorCacheTest extends DaprTests {
     public function testNoCache() {
         $cache = new MemoryCache(new ActorReference('',''),'');

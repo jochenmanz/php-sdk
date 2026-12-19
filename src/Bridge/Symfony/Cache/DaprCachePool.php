@@ -50,7 +50,6 @@ class DaprCachePool implements CacheItemPoolInterface
             return DaprCacheItem::fromPayload($key, $queued->toPayload());
         }
 
-        // StateHandler returns mixed because state stores can deserialize arbitrary values.
         // @mago-expect analysis:mixed-assignment — Validated by CacheEnvelope::decode().
         $payload = $this->state->get($this->storeName, $this->prefix . $key)->value;
         $data = $this->envelope->decode($key, $payload);

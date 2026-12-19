@@ -8,9 +8,6 @@ use Closure;
 use Fiber;
 use Throwable;
 
-/**
- * Controlled suspension and fault-injection registry for deterministic Fiber scheduling.
- */
 final class Seams
 {
     public const string FACTORY_MAKE = 'factory.make';
@@ -253,9 +250,6 @@ final class Seams
     }
 }
 
-/**
- * Value yielded by a Fiber when suspended at a seam point.
- */
 final readonly class SuspensionPoint
 {
     /**

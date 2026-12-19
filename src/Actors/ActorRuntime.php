@@ -120,8 +120,6 @@ class ActorRuntime
     }
 
     /**
-     * Builds the actor of an activating key, binds the fresh instance in the ledger, and runs `onActivation()`.
-     *
      * @param class-string<Actor> $class
      *
      * @throws NotFound
@@ -244,8 +242,6 @@ class ActorRuntime
     }
 
     /**
-     * Executes a turn authorized by `$ticket`, guarding Fiber unwind and settling state when leaving.
-     *
      * @param callable(Actor): mixed $loan
      */
     private function executeTurn(TurnTicket $ticket, callable $loan): mixed
@@ -318,9 +314,6 @@ class ActorRuntime
         }
     }
 
-    /**
-     * Executes an exclusive nested rollback, deferring outermost settlement if all enclosing turns exited meanwhile.
-     */
     private function runNestedRollback(NestedRollbackTicket $ticket): void
     {
         try {
@@ -433,9 +426,6 @@ class ActorRuntime
         }
     }
 
-    /**
-     * Runs `onDeactivation()` and clears cache for an unheld actor on a vacant key under an exclusive `EvictTicket`.
-     */
     private function runEvict(EvictTicket $ticket, Actor $actor): void
     {
         try {

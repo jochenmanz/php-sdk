@@ -13,7 +13,6 @@ use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/** A state whose first property has no declared default, which PHP leaves uninitialized until something assigns it. */
 #[\Dapr\State\Attributes\StateStore('store')]
 final class NoDefaultTestState extends \Dapr\State\TransactionalState
 {

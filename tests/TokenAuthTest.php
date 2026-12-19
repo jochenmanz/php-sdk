@@ -7,9 +7,6 @@ use Dapr\Middleware\Defaults\TokenAuth;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
 
-/**
- * The app API token checked on every sidecar callback, wherever the deployment put it.
- */
 final class TokenAuthTest extends TestCase
 {
     #[\Override]

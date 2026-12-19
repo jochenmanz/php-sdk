@@ -29,9 +29,6 @@ final class RecordingCache extends MemoryCache
     }
 }
 
-/**
- * Runs the actor runtime with SDK-owned wiring only: no DI container builds the actor, its state or the cache.
- */
 class ActorRuntimeWithoutContainerTest extends DaprTests
 {
     public function testActorTurnCommitsStateThroughDefaultFactory(): void

@@ -11,7 +11,6 @@ use Dapr\Middleware\Defaults\TokenAuth;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/** The Laravel controller that `docs/hosting.md` shows for configuration updates, verbatim apart from its namespace. */
 final readonly class ConfigurationController
 {
     public function __construct(

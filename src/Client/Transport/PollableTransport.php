@@ -10,6 +10,5 @@ namespace Dapr\Client\Transport;
  */
 interface PollableTransport extends SidecarTransport
 {
-    /** True when the calls of this transport make progress while the scheduler polls its tickers. */
     public function isPolled(): bool;
 }

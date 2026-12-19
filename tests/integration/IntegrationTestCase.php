@@ -13,7 +13,6 @@ abstract class IntegrationTestCase extends TestCase
     protected Client $httpClient;
     protected string $baseUrl = 'http://localhost:9502';
 
-    /** Decided once per process, pass or fail: later tests neither wait for nor probe the sidecar again. */
     private static ?bool $sidecarReady = null;
 
     protected function setUp(): void
@@ -102,9 +101,6 @@ abstract class IntegrationTestCase extends TestCase
         return json_decode((string) $response->getBody(), true) ?? [];
     }
 
-    /**
-     * Asserts that /do_tests ran this route and that it passed.
-     */
     protected function assertRouteInDoTests(array $results, string $route): void
     {
         $this->assertArrayHasKey($route, $results['results'] ?? [], "/do_tests does not run {$route}");

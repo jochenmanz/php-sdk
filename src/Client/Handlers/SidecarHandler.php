@@ -15,9 +15,6 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
-/**
- * The sidecar itself: health, readiness and shutdown.
- */
 class SidecarHandler
 {
     public function __construct(
@@ -65,8 +62,6 @@ class SidecarHandler
     }
 
     /**
-     * Polls `/v1.0/healthz` until the sidecar reports healthy.
-     *
      * @throws SidecarUnavailable when it is still unhealthy after `$maxRetries` attempts (at least one)
      */
     public function awaitSidecarStarted(int $retryIntervalMs = 500, int $maxRetries = 10): void
@@ -98,8 +93,6 @@ class SidecarHandler
     }
 
     /**
-     * Asks the sidecar to shut down now.
-     *
      * @throws DaprException when the sidecar refuses or cannot be reached
      */
     public function shutdown(): void

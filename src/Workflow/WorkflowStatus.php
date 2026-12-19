@@ -17,9 +17,6 @@ enum WorkflowStatus: string
     /** The instance's history needs a workflow version this app does not provide. */
     case STALLED = 'STALLED';
 
-    /**
-     * Whether the instance has finished and will not change again on its own.
-     */
     public function isTerminal(): bool
     {
         return match ($this) {

@@ -8,8 +8,6 @@ use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\TaskCancelled;
 
 /**
- * The tasks started by one `Concurrent::all()` or `Concurrent::race()` call, their results and what stopped them.
- *
  * @internal
  */
 final class Group
@@ -111,8 +109,6 @@ final class Group
     }
 
     /**
-     * Returns and clears all registered settlement listeners once the group has settled.
-     *
      * @return list<\Closure(): void>
      */
     public function takeSettledListeners(): array
@@ -126,7 +122,6 @@ final class Group
         return $listeners;
     }
 
-    /** Drops registered settlement listeners once no caller is waiting on them. */
     public function clearSettledListeners(): void
     {
         $this->onSettled = [];

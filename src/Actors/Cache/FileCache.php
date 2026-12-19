@@ -9,10 +9,6 @@ use Dapr\Exceptions\CacheFailure;
 use Dapr\Helpers\JsonHelper;
 use Dapr\State\FileWriter;
 
-/**
- * Class FileCache
- * @package Dapr\Actors\Cache
- */
 // @mago-expect lint:cyclomatic-complexity,kan-defect — cache operations include filesystem safety checks
 class FileCache extends MemoryCache implements CacheInterface
 {

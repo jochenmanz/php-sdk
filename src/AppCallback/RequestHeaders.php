@@ -12,8 +12,6 @@ use Psr\Http\Message\ServerRequestInterface;
 final class RequestHeaders
 {
     /**
-     * The metadata the sidecar hands to app code in request headers: Dapr's own and the component's.
-     *
      * @return array<string, string> the request headers with multiple values joined, without the sidecar's API token
      */
     public static function metadata(ServerRequestInterface $request): array

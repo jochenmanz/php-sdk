@@ -65,9 +65,6 @@ final class TopicLogger extends AbstractLogger
     }
 }
 
-/**
- * Drives the pub/sub callbacks with PSR-7 requests shaped like Dapr 1.19 deliveries.
- */
 class PubSubCallbackTest extends TestCase
 {
     private TopicLogger $logger;
@@ -78,7 +75,6 @@ class PubSubCallbackTest extends TestCase
         $this->logger = new TopicLogger();
     }
 
-    // Discovery
 
     public function testDiscoveryListsHandledAndDeclarationOnlySubscriptionsInTheDaprShape(): void
     {
@@ -242,7 +238,6 @@ class PubSubCallbackTest extends TestCase
         self::assertNotContains('POST /declared', $described);
     }
 
-    // Registration errors
 
     public function testTwoHandlersOnTheSameRouteThrowWhenTheHandlerIsBuilt(): void
     {
@@ -286,7 +281,6 @@ class PubSubCallbackTest extends TestCase
         self::assertSame(200, $handler->handle($this->request('GET', '/healthz'))->getStatusCode());
     }
 
-    // Single delivery
 
     public function testSingleDeliveryCallsTheHandlerAndAnswersSuccessForNull(): void
     {
@@ -537,12 +531,7 @@ class PubSubCallbackTest extends TestCase
         self::assertSame([], $bulk->events);
     }
 
-    // Bulk delivery
 
-    /**
-     * The task handling a bulk delivery loses a race while its first entry waits: the cancellation ends the delivery,
-     * so no later entry is handled and no answer reports the cancelled entry as a failure to retry.
-     */
     public function testACancelledBulkDeliveryHandlesNoFurtherEntry(): void
     {
         $topic = new RecordingTopicHandler(static function (TopicEvent $event): ?DeliveryStatus {
@@ -986,7 +975,6 @@ class PubSubCallbackTest extends TestCase
         self::assertSame([], $topic->events);
     }
 
-    // Fixtures
 
     /**
      * A CloudEvent as the Dapr 1.19 sidecar delivers it: extension fields and a nanosecond `time` included.

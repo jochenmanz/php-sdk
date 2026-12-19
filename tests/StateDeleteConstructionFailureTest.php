@@ -8,9 +8,6 @@ use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 use PHPUnit\Framework\TestCase;
 
-/**
- * A delete batch whose later request cannot be built must take back the requests it already sent.
- */
 final class StateDeleteConstructionFailureTest extends TestCase
 {
     public function testARequestThatCannotBeBuiltCancelsTheOnesAlreadyDispatched(): void

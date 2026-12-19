@@ -9,9 +9,6 @@ use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/**
- * A save that sends a spent ETag must be refused, whatever consistency it was given or defaulted to.
- */
 class StateSpentEtagTest extends DaprTests
 {
     public function testSecondSaveWithDefaultConsistencyDoesNotResendSpentEtags(): void

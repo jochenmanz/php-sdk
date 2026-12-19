@@ -45,7 +45,6 @@ final class HostLoop
         private readonly float $period = 0.005,
     ) {}
 
-    /** How many times the periodic timer has pumped the scheduler. */
     public private(set) int $ticks = 0;
 
     /**
@@ -79,7 +78,6 @@ final class HostLoop
         $this->cancelTimer();
     }
 
-    /** Whether the periodic timer is still pumping the scheduler. */
     public function running(): bool
     {
         return $this->timer !== null;

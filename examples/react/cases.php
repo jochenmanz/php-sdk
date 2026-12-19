@@ -2,13 +2,6 @@
 
 declare(strict_types=1);
 
-/**
- * One case per process: `php cases.php <case> <fixture base uri>`. Prints a single `RESULT {json}` line.
- * run.php starts the shared fixture and runs every case; `cases.php --list` names them.
- *
- * The host loop comes from `Dapr\Bridge\React\HostLoop`: it suspends a top-level `Concurrent::all()` via a React
- * Deferred + `React\Async\await()` and drives `Scheduler::get()->pump()` from a 5 ms React periodic timer.
- */
 
 namespace Dapr\Examples\React\Cases;
 
@@ -35,7 +28,6 @@ use const Dapr\Examples\Concurrency\LIMIT;
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 require dirname(__DIR__) . '/concurrency/common.php';
 
-/** A 10 ms React periodic timer that records beat gaps including the trailing interval to stop(). */
 final class Heartbeat
 {
     /** @var list<float> */
@@ -95,7 +87,6 @@ function cases(): array
     ];
 }
 
-/** Runs $main inside a React\Async\async() fiber on the React event loop and returns its result. */
 function inLoop(\Closure $main): mixed
 {
     $result = null;

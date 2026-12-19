@@ -7,13 +7,6 @@ namespace Dapr\Actors;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\DaprException;
 
-/**
- * Trait Actor
- *
- * Implements most of Actor and provides access to timers and reminders.
- *
- * @package Dapr
- */
 trait ActorTrait
 {
     private \Dapr\Client\Handlers\ActorHandler $actorHandler;
@@ -35,8 +28,6 @@ trait ActorTrait
     }
 
     /**
-     * Creates a reminder. These are persisted.
-     *
      * @param Reminder $reminder The reminder to create
      *
      * @throws DaprException
@@ -47,8 +38,6 @@ trait ActorTrait
     }
 
     /**
-     * Get a reminder by name
-     *
      * @param string $name The name of the reminder
      *
      * @return Reminder|null The reminder
@@ -60,8 +49,6 @@ trait ActorTrait
     }
 
     /**
-     * Delete a reminder
-     *
      * @param string $name The name of the reminder to delete
      *
      * @throws DaprException
@@ -72,8 +59,6 @@ trait ActorTrait
     }
 
     /**
-     * Create a timer. These are not persisted.
-     *
      * @param Timer $timer The timer to create
      *
      * @throws DaprException
@@ -84,8 +69,6 @@ trait ActorTrait
     }
 
     /**
-     * Delete a timer
-     *
      * @param string $name The name of the timer
      *
      * @throws DaprException

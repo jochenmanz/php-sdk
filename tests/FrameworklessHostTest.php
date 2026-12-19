@@ -6,10 +6,6 @@ use GuzzleHttp\Client;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 
-/**
- * Runs `examples/frameworkless/index.php` under PHP's built-in web server and calls it the way a sidecar would. None
- * of these endpoints call out, so no sidecar is needed. Skips when the sandbox cannot start a server or bind a port.
- */
 // @mago-expect lint:too-many-methods — one test per sidecar callback the host answers
 class FrameworklessHostTest extends TestCase
 {

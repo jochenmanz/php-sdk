@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Concurrency\Internal;
 
 /**
- * What the runner must do to cancel one task, decided by the task from its own phase.
- *
  * @internal
  */
 enum CancelStep

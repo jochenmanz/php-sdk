@@ -11,8 +11,6 @@ use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * The opt-in retry policy of the default HTTP client.
- *
  * @internal
  */
 final class IdempotentRetry

@@ -20,8 +20,6 @@ use Psr\Http\Message\StreamInterface;
 interface SidecarTransport
 {
     /**
-     * Sends one call to the sidecar.
-     *
      * @param string $path the API path, such as `/v1.0/state/statestore`, already percent-encoded
      * @param array{
      *     body?: string|StreamInterface|null,

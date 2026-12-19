@@ -6,7 +6,6 @@ use Dapr\Actors\Internal\InternalProxy;
 use Dapr\Actors\Internal\ProxyClass;
 use PHPUnit\Framework\TestCase;
 
-/** Methods named like nothing the proxy declares, among them names an SDK helper might take. */
 interface ProxyClassPlainNames
 {
     public function result(): int;
@@ -14,19 +13,16 @@ interface ProxyClassPlainNames
     public function httpMethod(string $name): string;
 }
 
-/** The proxy's own public `createReminder()`, with the same signature: the proxy's helper stands for it. */
 interface ProxyClassSameSignature
 {
     public function createReminder(\Dapr\Actors\Reminder $reminder): void;
 }
 
-/** The proxy's own public `init()`, with another signature. */
 interface ProxyClassOtherSignature
 {
     public function init(): void;
 }
 
-/** A method named like the proxy's own protected `invokeRemote()`. */
 interface ProxyClassCollidingName
 {
     public function invokeRemote(): void;
@@ -96,7 +92,6 @@ final class ProxyClassTest extends TestCase
     }
 }
 
-/** Only used by the test above, so no earlier test has loaded its proxy. */
 interface ProxyClassUnwrittenApi
 {
     public function ping(): void;

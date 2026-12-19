@@ -10,12 +10,6 @@ use Dapr\Middleware\ResponseMiddleware;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
-/**
- * Middleware that extracts and sets actor reentrancy tokens.
- *
- * Uses ReentrancyTokenContext for request-scoped token storage,
- * replacing the previous static mutable state.
- */
 class ActorToken implements RequestMiddleware, ResponseMiddleware
 {
     public function __construct(

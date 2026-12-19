@@ -25,7 +25,6 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Response;
 
-/** Actor whose short class name (`Counter`) differs from the type its `getType()` reports. */
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface CounterApi
 {
@@ -40,7 +39,6 @@ final class Counter extends AbstractActor implements CounterApi
         return 'Bridge';
     }
 
-    /** Answers the id the sidecar addressed, as the core decoded it from the request path. */
     public function run(): string
     {
         return $this->getId();
@@ -56,7 +54,6 @@ final class Cart extends AbstractActor
     }
 }
 
-/** Records the topic deliveries that reach it, so a test can follow a request into a container-built handler. */
 final class RecordingTopicHandler implements TopicHandler
 {
     public static int $instances = 0;
@@ -104,10 +101,6 @@ final class RecordingJobHandler implements JobHandler
     }
 }
 
-/**
- * Appends the name of every job it receives to the file in `DAPR_TEST_LOG`, so a test that runs the app in another
- * process can see that the handler ran.
- */
 final class FileLoggingJobHandler implements JobHandler
 {
     #[\Override]
@@ -117,7 +110,6 @@ final class FileLoggingJobHandler implements JobHandler
     }
 }
 
-/** The catch-all job handler, a class of its own so the container holds it apart from the named-job handler. */
 final class RecordingAnyJobHandler implements JobHandler
 {
     /** @var list<JobEvent> */
@@ -130,7 +122,6 @@ final class RecordingAnyJobHandler implements JobHandler
     }
 }
 
-/** Stands in for the `web` group's `VerifyCsrfToken`: refuses every request that is not a GET. */
 final class RejectUnsafeMethods
 {
     public function handle(Request $request, Closure $next): mixed
@@ -139,7 +130,6 @@ final class RejectUnsafeMethods
     }
 }
 
-/** An application middleware that a deployment lists in `dapr.routes.middleware`. */
 final class MarkResponse
 {
     public function handle(Request $request, Closure $next): mixed
@@ -160,7 +150,6 @@ final class AppPageController
     }
 }
 
-/** A form the application serves in the `web` group, behind its CSRF check. */
 final class AppFormController
 {
     public function __invoke(): string
@@ -169,11 +158,6 @@ final class AppFormController
     }
 }
 
-/**
- * The part of a Laravel application the provider touches: an Illuminate container with the real `Router`,
- * `Repository` and event dispatcher bound under the names the framework uses, and the request bound per call the way
- * the HTTP kernel does it. `laravel/framework` is not installed, so this is the Foundation `Application` stand-in.
- */
 final class Application extends Container implements CachesRoutes
 {
     public bool $routesCached = false;
@@ -219,7 +203,6 @@ final class Application extends Container implements CachesRoutes
         return sys_get_temp_dir() . '/config/' . $path;
     }
 
-    /** Dispatches like `Illuminate\Foundation\Http\Kernel`: binds the request, then lets the router run it. */
     public function handle(Request $request): \Symfony\Component\HttpFoundation\Response
     {
         $this->instance('request', $request);

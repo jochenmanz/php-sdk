@@ -29,8 +29,6 @@ final class ProviderSettings
     }
 
     /**
-     * The `dapr` block of the config, which the settings readers validate.
-     *
      * @return array<array-key, mixed>
      */
     public static function dapr(Container $app): array

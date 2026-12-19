@@ -10,8 +10,6 @@ use Illuminate\Contracts\Container\Container;
 use Psr\Log\LoggerInterface;
 
 /**
- * Builds the Guzzle client behind the Dapr transport from the `dapr.client.*` and `dapr.http_port` config.
- *
  * @internal
  */
 final class HttpClientFactory

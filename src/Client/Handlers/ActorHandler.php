@@ -120,7 +120,6 @@ class ActorHandler
         return null;
     }
 
-    /** Encodes each segment after rejecting empty and reserved dot segments. */
     private function actorPath(ActorReference $actor, string ...$segments): string
     {
         $parts = [$actor->getActorType(), $actor->getActorId(), ...$segments];

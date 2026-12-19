@@ -12,7 +12,6 @@ use Dapr\Exceptions\DaprException;
 use GuzzleHttp\Psr7\Utils;
 use PHPUnit\Framework\TestCase;
 
-/** Requires Dapr 1.19 and explicit component names; search/vector can use native Meilisearch. */
 final class AlphaDataIntegrationTest extends TestCase
 {
     private function component(string $variable): string

@@ -9,8 +9,6 @@ use Dapr\PubSub\Subscription;
 use LogicException;
 
 /**
- * A registered subscription and, unless it only declares the subscription, its handler.
- *
  * @internal
  */
 final readonly class TopicRegistration
@@ -21,8 +19,6 @@ final readonly class TopicRegistration
     ) {}
 
     /**
-     * Resolves the handler on first use and runs it for one event.
-     *
      * @throws LogicException when the handler is neither a {@see TopicHandler} nor a closure, or returns another type
      */
     public function dispatch(HandlerResolver $resolver, TopicEvent $event): DeliveryStatus

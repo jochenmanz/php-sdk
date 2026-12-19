@@ -17,10 +17,6 @@ use Fixtures\Laravel\RejectUnsafeMethods;
 use Illuminate\Routing\Router;
 use PHPUnit\Framework\TestCase;
 
-/**
- * The provider's routes on a real Illuminate `Router`: what it registers, outside which middleware, and that requests
- * dispatched through it, cached or not, reach the `DaprAppHandler` and come back intact.
- */
 class LaravelRoutesTest extends TestCase
 {
     private const string EVENT = '{"specversion":"1.0","id":"e1","source":"test","type":"t","datacontenttype":"application/json","data":{"sku":"a-1"}}';
@@ -331,10 +327,6 @@ class LaravelRoutesTest extends TestCase
         self::assertSame('app page about', $cached->send('GET', '/about')->getContent());
     }
 
-    /**
-     * Compiles the registered routes the way `artisan route:cache` does and loads them into a new application. Fails
-     * when an action cannot be serialized, which a closure would.
-     */
     private function roundTripThroughRouteCache(Application $registered): Application
     {
         $file = tempnam(sys_get_temp_dir(), 'dapr-routes-');

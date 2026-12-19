@@ -8,8 +8,6 @@ use Closure;
 use LogicException;
 
 /**
- * A registered input binding: the component's name, the route the sidecar calls and the handler.
- *
  * @internal
  */
 final readonly class BindingRegistration
@@ -21,8 +19,6 @@ final readonly class BindingRegistration
     ) {}
 
     /**
-     * Resolves the handler on first use and runs it for one event.
-     *
      * @throws LogicException when the handler is neither an {@see InputBindingHandler} nor a closure
      */
     public function dispatch(HandlerResolver $resolver, BindingEvent $event): mixed

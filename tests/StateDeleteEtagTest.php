@@ -6,10 +6,6 @@ use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Consistency\Consistency;
 use GuzzleHttp\Psr7\Response;
 
-/**
- * An ETag forces first-write on every state write, deletes included: a last-write concurrency next to an If-Match
- * header would let the sidecar overwrite a concurrent change instead of rejecting it.
- */
 class StateDeleteEtagTest extends DaprTests
 {
     public function testTransactionDeleteWithEtagSendsFirstWriteEvenWhenLastWriteIsRequested(): void

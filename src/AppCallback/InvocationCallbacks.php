@@ -28,8 +28,6 @@ final readonly class InvocationCallbacks
     ) {}
 
     /**
-     * Adds the route of every registered method to the table.
-     *
      * @throws InvalidArgumentException when a route is reserved, malformed or already taken
      */
     public function register(RouteTable $routes): void

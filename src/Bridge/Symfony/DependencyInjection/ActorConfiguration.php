@@ -101,7 +101,6 @@ final class ActorConfiguration
      */
     private static function defaultActorType(array $configured): array
     {
-        // basename() reads the short class name after the last separator
         $configured['type'] ??= basename(str_replace('\\', '/', (string) $configured['class']));
 
         return $configured;

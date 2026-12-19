@@ -67,17 +67,11 @@ class DaprException extends RuntimeException implements DaprThrowable
         );
     }
 
-    /**
-     * The `errorCode` the sidecar sent, such as `ERR_STATE_STORE_NOT_FOUND`; null when it sent none.
-     */
     public function getDaprErrorCode(): ?string
     {
         return $this->daprErrorCode;
     }
 
-    /**
-     * The HTTP status the sidecar answered with; null when there was no response.
-     */
     public function getStatusCode(): ?int
     {
         return $this->statusCode;

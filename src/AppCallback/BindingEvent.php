@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback;
 
-/**
- * One event delivered to an input binding handler.
- */
 final readonly class BindingEvent
 {
     /**

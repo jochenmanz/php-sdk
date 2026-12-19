@@ -17,9 +17,6 @@ final class StoredVisits
     public int $visits = 0;
 }
 
-/**
- * An older `saveObject()` that is still waiting while a newer `loadObject()` finishes.
- */
 final class StateManagerConcurrencyTest extends TestCase
 {
     public function testAnOlderSaveDoesNotSpendTheEtagsOfAFresherLoad(): void

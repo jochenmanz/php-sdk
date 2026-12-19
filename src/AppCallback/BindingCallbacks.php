@@ -30,8 +30,6 @@ final readonly class BindingCallbacks
     ) {}
 
     /**
-     * Adds the probe and the event route of every binding to the table.
-     *
      * @throws InvalidArgumentException when a route is reserved, malformed or already taken
      */
     public function register(RouteTable $routes): void

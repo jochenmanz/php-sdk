@@ -2,11 +2,6 @@
 
 declare(strict_types=1);
 
-/**
- * Runs every Swoole host check case against the shared fixture server.
- *
- *   php examples/swoole/run.php [--only=case,case] [--json=results.json]
- */
 
 require dirname(__DIR__) . '/concurrency/runner.php';
 

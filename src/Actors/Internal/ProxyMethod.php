@@ -38,7 +38,6 @@ final class ProxyMethod
         return "{$signature}\n    {\n        {$body}\n    }\n";
     }
 
-    /** An untyped parameter that keeps the declared by-reference, variadic and optional shape. */
     private static function parameter(ReflectionParameter $parameter): string
     {
         return (

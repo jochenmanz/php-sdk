@@ -8,9 +8,6 @@ use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/**
- * The operations a state transaction posts: which optional fields each request carries and in what order.
- */
 class StateTransactionBodyTest extends DaprTests
 {
     /**

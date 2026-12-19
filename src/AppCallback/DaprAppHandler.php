@@ -95,8 +95,6 @@ class DaprAppHandler implements RequestHandlerInterface
     }
 
     /**
-     * The routes this handler serves, literal paths before templated ones.
-     *
      * @return list<CallbackRoute>
      */
     public function routes(): array

@@ -55,8 +55,6 @@ final class DeclaredProperties
     }
 
     /**
-     * The declared default of every property that has one, by property name.
-     *
      * @param ReflectionClass $reflection
      * @return array<string, mixed>
      */

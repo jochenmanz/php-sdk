@@ -6,10 +6,6 @@ use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Scheduler;
 use PHPUnit\Framework\TestCase;
 
-/**
- * A withoutSuspending() section, which an actor property hook runs in: SDK waits inside it block, it never lets a
- * sibling task run in its middle, and it holds only the fiber that opened it.
- */
 final class WithoutSuspendingTest extends TestCase
 {
     #[\Override]

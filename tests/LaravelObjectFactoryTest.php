@@ -25,9 +25,6 @@ use Psr\Log\NullLogger;
 
 require_once __DIR__ . '/ConstructorObjectFactoryTest.php';
 
-/**
- * Exercises the Laravel adapter against a real Illuminate container.
- */
 class LaravelObjectFactoryTest extends TestCase
 {
     public function testRuntimeArgumentsOverrideConstructorParameters(): void

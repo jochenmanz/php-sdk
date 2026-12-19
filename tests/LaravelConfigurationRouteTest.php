@@ -12,12 +12,6 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 use Orchestra\Testbench\TestCase;
 
-/**
- * The Laravel mount of `ConfigurationReceiver` that `docs/hosting.md` documents, in a real application built the way
- * an app's `bootstrap/app.php` builds it: the route is registered in the `then` callback of `withRouting()`, after the
- * app's `routes/web.php`, on the root path the sidecar calls. Requests go through the real HTTP kernel; the `web` group's
- * CSRF check is active, because the app runs as `local`.
- */
 class LaravelConfigurationRouteTest extends TestCase
 {
     private const string UPDATE = '{"id":"sub-1","items":{"team/flag?x=1":{"value":"on","version":"3"}}}';

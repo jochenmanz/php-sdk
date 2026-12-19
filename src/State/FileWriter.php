@@ -6,10 +6,6 @@ namespace Dapr\State;
 
 use Dapr\Exceptions\CacheFailure;
 
-/**
- * Class FileWriter
- * @package Dapr\State
- */
 class FileWriter
 {
     /**

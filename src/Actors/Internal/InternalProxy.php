@@ -46,8 +46,6 @@ class InternalProxy
     }
 
     /**
-     * Invokes the interface method on the remote actor via the Dapr sidecar.
-     *
      * @param array<array-key, mixed> $arguments
      */
     protected function invokeRemote(string $name, array $arguments): mixed

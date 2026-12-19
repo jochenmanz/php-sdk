@@ -18,7 +18,6 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\Kernel;
 
-/** Actor whose short class name differs from its Dapr type, to tell a configured `type` from the default. */
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface SymfonyBridgeActorApi
 {
@@ -33,7 +32,6 @@ final class SymfonyBridgeActor extends AbstractActor implements SymfonyBridgeAct
         return 'Bridge';
     }
 
-    /** Answers the id the sidecar addressed, as the core decoded it from the request path. */
     public function run(): string
     {
         return $this->getId();
@@ -49,7 +47,6 @@ final class SymfonyPlainActor extends AbstractActor
     }
 }
 
-/** Records the topic deliveries that reach it, so a test can follow a request into a service. */
 final class SymfonyRecordingTopicHandler implements TopicHandler
 {
     /** @var list<TopicEvent> */
@@ -158,7 +155,6 @@ final class SymfonyBridgeKernel extends Kernel
     }
 }
 
-/** An application controller that would shadow some of the Dapr routes if it came first. */
 final class SymfonyAppPageController
 {
     public function __invoke(string $page): \Symfony\Component\HttpFoundation\Response
@@ -167,10 +163,6 @@ final class SymfonyAppPageController
     }
 }
 
-/**
- * A micro kernel with FrameworkBundle and `DaprBundle` that imports the Dapr routes the way an application does:
- * `$routes->import('.', 'dapr')`. `framework.test` exposes the private services through `test.service_container`.
- */
 final class SymfonyFrameworkKernel extends Kernel
 {
     use \Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;

@@ -10,9 +10,6 @@ use LogicException;
 use Throwable;
 use WeakMap;
 
-/**
- * Step-by-step deterministic Fiber scheduler supporting start, resume, and forced Fiber abandonment/unwind.
- */
 final class ScheduleSession
 {
     /** @var ?WeakMap<Fiber, string> */
@@ -137,9 +134,6 @@ final class ScheduleSession
         return $this->recordStep($name, $fiber, $yielded);
     }
 
-    /**
-     * Start an unstarted Fiber or resume a suspended one.
-     */
     public function step(string $name, mixed $value = null): StepResult
     {
         $state = $this->states[$name] ?? throw new LogicException("Unknown fiber '{$name}'");
@@ -151,9 +145,6 @@ final class ScheduleSession
         };
     }
 
-    /**
-     * Drive `$name` across any remaining suspension points until it returns or throws.
-     */
     public function runToCompletion(string $name, int $maxSteps = 100): StepResult
     {
         $steps = 0;
@@ -170,9 +161,6 @@ final class ScheduleSession
         return $this->outcomes[$name] ?? throw new LogicException("Fiber '{$name}' has no terminal outcome");
     }
 
-    /**
-     * Abandon and destroy a suspended Fiber, forcing PHP to unwind its stack and run `finally` blocks.
-     */
     public function abandon(string $name): AbandonResult
     {
         $this->assertState($name, 'suspended', 'abandon');
@@ -328,9 +316,6 @@ final class ScheduleSession
     }
 }
 
-/**
- * Internal wrapper so a Fiber can return a caught Throwable without losing unwind detection.
- */
 final readonly class FiberThrown
 {
     public function __construct(
@@ -338,9 +323,6 @@ final readonly class FiberThrown
     ) {}
 }
 
-/**
- * Result of a single start/resume step on a Fiber.
- */
 final readonly class StepResult
 {
     /**
@@ -374,9 +356,6 @@ final readonly class StepResult
     }
 }
 
-/**
- * Result of abandoning and force-closing a suspended Fiber.
- */
 final readonly class AbandonResult
 {
     public function __construct(
@@ -387,9 +366,6 @@ final readonly class AbandonResult
     ) {}
 }
 
-/**
- * One scheduler decision in a deterministic schedule.
- */
 final readonly class ScheduleChoice
 {
     /**
@@ -421,9 +397,6 @@ final readonly class ScheduleChoice
     }
 }
 
-/**
- * A property failure discovered on a concrete schedule.
- */
 final readonly class ScheduleFailure
 {
     /**
@@ -444,9 +417,6 @@ final readonly class ScheduleFailure
     }
 }
 
-/**
- * Summary of a bounded schedule exploration run.
- */
 final readonly class ScheduleReport
 {
     /**

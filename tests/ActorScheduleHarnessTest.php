@@ -15,17 +15,8 @@ use Dapr\Mocks\ActorScheduleHarness;
 use Dapr\Mocks\ScheduleExplorer;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Spec 020 deterministic Fiber schedule harness tests: verifies KeyLedger-backed ActorRuntime invariants
- * (settlement admission, nested rollback exclusivity, D3 single hook, D4 Evicting exclusivity and deferred clear,
- * Fiber-unwind recovery & dirty-key pre-activation cache clearing).
- */
 final class ActorScheduleHarnessTest extends TestCase
 {
-    /**
-     * With the runtime's settlement admission bypassed, a turn that writes while the outermost commit is in flight
-     * used to lose its write. The state's own committing phase now refuses it, so no write is lost either way.
-     */
     public function testStateCommitGuardRefusesAWriteWhenSettlementAdmissionIsBypassed(): void
     {
         $harness = ActorScheduleHarness::create(brokenGuard: true);
@@ -40,9 +31,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $harness->assertNoLostWrites();
     }
 
-    // -------------------------------------------------------------------------
-    // 1. Outermost settlement, overlapping deactivation (D3), unheld eviction (D4)
-    // -------------------------------------------------------------------------
 
     public function testSettlementRefusesConcurrentTurnDuringOutermostCommitAndPreventsLostWrite(): void
     {
@@ -64,16 +52,13 @@ final class ActorScheduleHarnessTest extends TestCase
             return 'ok-C';
         }));
 
-        // Turn B writes state and suspends mid-commit inside SidecarTransport.
         $stepB = $session->start('turn-B');
         $this->assertTrue($stepB->isSuspended());
         $this->assertSame(Seams::TRANSPORT_COMMIT, $stepB->suspension?->point);
 
-        // Turn C arrives during outermost commit settlement and is refused with ActorBusy before mutating state.
         $stepC = $session->runToCompletion('turn-C');
         $this->assertTrue($stepC->threw(ActorBusy::class));
 
-        // Turn B resumes and commits cleanly.
         $doneB = $session->runToCompletion('turn-B');
         $this->assertTrue($doneB->returned());
         $this->assertSame('ok-B', $doneB->returnValue);
@@ -122,7 +107,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $ref = new ActorReference('held-1', 'SeamActor');
         $key = ActorWorld::keyOf($ref);
 
-        // Activate generation 1 and commit state so persisted cache has data.
         /** @var SeamActor $actor */
         $actor = $harness->turn($ref, static function (SeamActor $a): SeamActor {
             $a->writeValue('gen-1');
@@ -139,20 +123,15 @@ final class ActorScheduleHarnessTest extends TestCase
         $session->spawn('deact-2', static fn() => $harness->deactivate($actor));
         $session->spawn('deact-3', static fn() => $harness->deactivate($actor));
 
-        // D3: Deact-1 claims the single onDeactivation() hook for generation 1 and suspends.
         $this->assertSame(Seams::ACTOR_ON_DEACTIVATION, $session->start('deact-1')->suspension?->point);
 
-        // D3: Overlapping deact-2 enters as a nested turn, skips the already-claimed hook, and returns cleanly.
         $done2 = $session->runToCompletion('deact-2');
         $this->assertTrue($done2->returned());
 
-        // Deact-1 resumes from hook, commits, and suspends inside Clearing (clearActor()).
         $this->assertSame(Seams::CACHE_CLEAR_ACTOR, $session->resume('deact-1')->suspension?->point);
 
-        // Deact-3 arrives while generation 1 is in exclusive Clearing and is refused with ActorBusy.
         $this->assertTrue($session->runToCompletion('deact-3')->threw(ActorBusy::class));
 
-        // Deact-1 completes its clearing.
         $done1 = $session->runToCompletion('deact-1');
         $this->assertTrue($done1->returned());
 
@@ -183,14 +162,11 @@ final class ActorScheduleHarnessTest extends TestCase
             $a->writeValue('blocked-by-evicting');
         }));
 
-        // D4: Deact-1 claims exclusive Evicting on the vacant key and suspends inside onDeactivation().
         $this->assertSame(Seams::ACTOR_ON_DEACTIVATION, $session->start('deact-1')->suspension?->point);
 
-        // D4: Concurrent unheld deactivation and turn are both refused with ActorBusy while Evicting holds the key.
         $this->assertTrue($session->runToCompletion('deact-2')->threw(ActorBusy::class));
         $this->assertTrue($session->runToCompletion('turn-during-evict')->threw(ActorBusy::class));
 
-        // Deact-1 resumes into clearActor() and completes clearing.
         $this->assertSame(Seams::CACHE_CLEAR_ACTOR, $session->resume('deact-1')->suspension?->point);
         $this->assertTrue($session->runToCompletion('deact-1')->returned());
 
@@ -205,8 +181,6 @@ final class ActorScheduleHarnessTest extends TestCase
 
     public function testLateDeactivationCompletionPreservesReplacementActivationCacheForHeldAndUnheldInstances(): void
     {
-        // Case A: held generation 1 deactivated concurrently; deact-2 skips hook (D3), deact-1 clears once,
-        // and replacement generation 2 activates cleanly afterwards without interference.
         $harness = ActorScheduleHarness::create();
         $ref = new ActorReference('replace-held', 'SeamActor');
         $key = ActorWorld::keyOf($ref);
@@ -244,8 +218,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $harness->assertReplacementIntegrity($ref);
         $harness->assertNoLostWrites();
 
-        // Case B: live replacement generation 1 is already active when an unheld deactivation arrives (D4):
-        // the unheld hook runs, a warning is logged, and the live activation's cache is left untouched.
         $unheldHarness = ActorScheduleHarness::create();
         $unheldRef = new ActorReference('replace-unheld', 'SeamActor');
         $unheldKey = ActorWorld::keyOf($unheldRef);
@@ -291,14 +263,11 @@ final class ActorScheduleHarnessTest extends TestCase
         }));
         $session->spawn('deact-unheld', static fn() => $harness->deactivate($unheld, 'SeamActor'));
 
-        // Replacement activation begins first and suspends inside onActivation().
         $this->assertSame(Seams::ACTOR_ON_ACTIVATION, $session->start('failing-activation')->suspension?->point);
 
-        // D4: Unheld deactivation arrives while the key is Activating -> defers cache clearing to Activating.
         $this->assertTrue($session->runToCompletion('deact-unheld')->returned());
         $this->assertCount(0, $harness->world->cacheClears($key));
 
-        // Activation resumes and fails -> clears deferred cache exactly once.
         $actResult = $session->runToCompletion('failing-activation');
         $this->assertTrue($actResult->threw(NotFound::class));
         $this->assertCount(1, $harness->world->cacheClears($key));
@@ -348,9 +317,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $this->assertGreaterThan(5, $report->schedulesExplored);
     }
 
-    // -------------------------------------------------------------------------
-    // 2. Closed concurrency & abandonment gaps (verified against KeyLedger)
-    // -------------------------------------------------------------------------
 
     public function testNestedRollbackSuspensionRefusesConcurrentTurnAndPreventsLostWrite(): void
     {
@@ -358,7 +324,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $ref = new ActorReference('rollback-gap', 'SeamActor');
         $key = ActorWorld::keyOf($ref);
 
-        // Pre-activate so outer turn A enters an existing activation cleanly.
         $harness->turn($ref, static function (SeamActor $a): void {
             $a->writeValue('initial');
         });
@@ -367,7 +332,6 @@ final class ActorScheduleHarnessTest extends TestCase
 
         $session = $harness->session();
 
-        // Outer turn A pauses inside its loan while nested turn B runs and throws, then writes after recovery.
         $session->spawn('outer-A', static fn(): mixed => $harness->turn($ref, static function (SeamActor $actor) use (
             $harness,
         ): string {
@@ -377,13 +341,11 @@ final class ActorScheduleHarnessTest extends TestCase
             return 'outer-completed';
         }));
 
-        // Nested turn B throws -> KeyLedger enters exclusive RollingBackNested and suspends in CacheInterface::reset().
         $session->spawn('nested-B', static fn(): mixed => $harness->turn($ref, static function (SeamActor $actor): never {
             $actor->writeValue('nested-failing');
             throw new RuntimeException('nested boom');
         }));
 
-        // Concurrent Fiber C arrives while nested-B is suspended inside CacheInterface::reset().
         $session->spawn('concurrent-C', static fn(): mixed => $harness->turn($ref, static function (SeamActor $actor): string {
             $actor->writeSecondary('from-C');
 
@@ -392,24 +354,18 @@ final class ActorScheduleHarnessTest extends TestCase
 
         $harness->seams->suspendOnce(Seams::LOAN);
 
-        // 1. Outer turn A enters (turns = 1) and suspends inside loan.
         $this->assertSame(Seams::LOAN, $session->start('outer-A')->suspension?->point);
 
-        // 2. Nested turn B enters (turns = 2), throws, transitions to exclusive RollingBackNested (turns = 1),
-        //    and suspends inside CacheInterface::reset().
         $stepB = $session->start('nested-B');
         $this->assertTrue($stepB->isSuspended());
         $this->assertSame(Seams::CACHE_RESET, $stepB->suspension?->point);
 
-        // 3. RollingBackNested refuses concurrent Fiber C with ActorBusy before it can mutate state.
         $stepC = $session->runToCompletion('concurrent-C');
         $this->assertTrue($stepC->threw(ActorBusy::class));
 
-        // 4. Nested turn B resumes from CacheInterface::reset(), returns slot to Active(Drop), and rethrows.
         $doneB = $session->runToCompletion('nested-B');
         $this->assertTrue($doneB->threw(RuntimeException::class));
 
-        // 5. Outer turn A resumes, writes post-rollback state, commits cleanly, and drops the activation (T16).
         $doneA = $session->runToCompletion('outer-A');
         $this->assertTrue($doneA->returned());
         $this->assertSame('outer-completed', $doneA->returnValue);
@@ -482,7 +438,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $step = $session->start('activating');
         $this->assertSame(Seams::ACTOR_ON_ACTIVATION, $step->suspension?->point);
 
-        // Destroy/unwind the suspended Fiber mid-activation: unwindActivation() releases the slot synchronously.
         $abandoned = $session->abandon('activating');
         $this->assertTrue($abandoned->unwound);
         $this->assertNull($abandoned->unwindError);
@@ -534,13 +489,10 @@ final class ActorScheduleHarnessTest extends TestCase
         $step = $session->start('abandoned-turn');
         $this->assertSame(Seams::LOAN, $step->suspension?->point);
 
-        // Abandon the active turn Fiber: unwindTurn() vacates the slot and marks the key dirty without suspending.
         $abandoned = $session->abandon('abandoned-turn');
         $this->assertTrue($abandoned->unwound);
         $this->assertNull($abandoned->unwindError);
 
-        // Next turn re-activates generation 2 with clearFirst=true, clears stale cache before resolveStates(),
-        // and commits cleanly to the sidecar.
         $harness->turn($ref, static function (SeamActor $actor): void {
             $actor->writeValue('after-abandon');
         });
@@ -555,8 +507,6 @@ final class ActorScheduleHarnessTest extends TestCase
 
     public function testAbandonedFiberInClearingAndEvictingMarksDirtyAndNextActivationClearsStaleCache(): void
     {
-        // Part A: abandoning a Fiber during Evicting clearActor() marks the key dirty so the next activation
-        // runs pre-activation clearActor() BEFORE resolveStates() constructs SeamCache.
         $vacantHarness = ActorScheduleHarness::create();
         $vacantRef = new ActorReference('abandoned-evict', 'SeamActor');
         $vacantKey = ActorWorld::keyOf($vacantRef);
@@ -574,7 +524,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $this->assertTrue($abandonedVacant->unwound);
         $this->assertNull($abandonedVacant->unwindError);
 
-        // Interrupted clearActor() left stale cache on disk until the next activation's pre-activation clear wipes it.
         $this->assertSame(
             ['value' => 'stale-vacant'],
             $vacantHarness->world->persistedCache($vacantKey)[SeamActorState::class]['data'],
@@ -586,8 +535,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $vacantHarness->assertReplacementIntegrity($vacantRef);
         $vacantHarness->assertQuiescence($vacantRef);
 
-        // Part B: abandoning a Fiber during Clearing clearActor() marks the key dirty so generation 2 wipes
-        // generation 1's stale persisted cache before resolveStates() reads it.
         $retireHarness = ActorScheduleHarness::create();
         $retireRef = new ActorReference('abandoned-retire', 'SeamActor');
         $retireKey = ActorWorld::keyOf($retireRef);
@@ -609,7 +556,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $this->assertTrue($abandonedRetire->unwound);
         $this->assertNull($abandonedRetire->unwindError);
 
-        // Simulate authoritative sidecar moving ahead while gen-1's stale cache file remained on disk.
         $retireHarness->world->seedSidecarState($retireRef, 'value', 'from-sidecar-after-gen1');
         $this->assertSame(
             ['value' => 'gen-1-cached'],
@@ -684,20 +630,14 @@ final class ActorScheduleHarnessTest extends TestCase
             throw new RuntimeException('nested boom');
         }));
 
-        // 1. Outer turn A enters and suspends inside its loan.
         $this->assertSame(Seams::LOAN, $session->start('outer-A')->suspension?->point);
 
-        // 2. Nested turn B throws -> enters exclusive RollingBackNested and suspends inside CacheInterface::reset().
         $this->assertSame(Seams::CACHE_RESET, $session->start('nested-B')->suspension?->point);
 
-        // 3. While nested-B is still suspended in CACHE_RESET, outer-A returns from its loan -> leaveReturnedTurn()
-        //    receives PoisonedTurn and throws IllegalStateTransition without committing.
         $doneA = $session->runToCompletion('outer-A');
         $this->assertTrue($doneA->threw(IllegalStateTransition::class));
         $this->assertCount($commitsBefore, $harness->world->commits($key), 'poisoned outer turn must not commit');
 
-        // 4. Nested-B resumes from CACHE_RESET -> finishNestedRollback() sees turns === 0 and returns deferred
-        //    SettleTicket(RollBack, Poison), running rollback + clearActor() before rethrowing its RuntimeException.
         $doneB = $session->runToCompletion('nested-B');
         $this->assertTrue($doneB->threw(RuntimeException::class));
 
@@ -711,8 +651,6 @@ final class ActorScheduleHarnessTest extends TestCase
 
     public function testOuterTurnReturningAfterNestedAbandonOrFailedResetRollsBackClearsAndThrows(): void
     {
-        // Case 2a: nested turn is abandoned inside its loan (poisons slot), then outer turn returns normally ->
-        // leaveReturnedTurn() gets SettleTicket(RollBack, Poison), rolls back, clears cache, and throws.
         $abandonHarness = ActorScheduleHarness::create();
         $refA = new ActorReference('poison-nested-abandon', 'SeamActor');
         $keyA = ActorWorld::keyOf($refA);
@@ -756,9 +694,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $abandonHarness->assertNoLostWrites();
         $abandonHarness->assertQuiescence($refA);
 
-        // Case 2b: outer turn catches exception from nested turn whose CacheInterface::reset() threw
-        // (finishNestedRollback(ok: false) raises Retention::Poison), then outer turn returns normally ->
-        // outer rolls back, clears cache, and throws IllegalStateTransition.
         $resetHarness = ActorScheduleHarness::create();
         $refB = new ActorReference('poison-reset-throw', 'SeamActor');
         $keyB = ActorWorld::keyOf($refB);
@@ -800,10 +735,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $resetHarness->assertQuiescence($refB);
     }
 
-    /**
-     * A deactivation turn writes in `onDeactivation()`, its commit fails, and clearing the cache afterwards fails too:
-     * the commit's error is reported, not the clearing's.
-     */
     public function testDeactivationWhoseCommitAndCacheClearBothFailReportsTheCommitError(): void
     {
         $harness = ActorScheduleHarness::create();
@@ -831,10 +762,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $harness->assertQuiescence($ref);
     }
 
-    /**
-     * A turn throws, rolling its state back fails, and clearing the cache afterwards fails too: the turn's own error is
-     * reported, not the clearing's.
-     */
     public function testFailedTurnWhoseRollbackAndCacheClearBothFailReportsTheTurnError(): void
     {
         $harness = ActorScheduleHarness::create();
@@ -860,10 +787,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $harness->assertQuiescence($ref);
     }
 
-    /**
-     * An outer turn returns after a nested turn's rollback failed, so it rolls back and clears the cache instead of
-     * committing. When that clearing fails, its error is reported instead of the refusal to commit.
-     */
     public function testOuterTurnRolledBackAfterFailedNestedResetReportsAFailedCacheClear(): void
     {
         $harness = ActorScheduleHarness::create();
@@ -897,10 +820,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $harness->assertQuiescence($ref);
     }
 
-    /**
-     * A turn throws, and its task is cancelled while the cache is cleared after the rollback: the cancellation ends
-     * the turn, not the turn's own error, and the key is left dirty for the next activation.
-     */
     public function testCancellationWhileClearingAfterAFailedTurnIsNotSwallowed(): void
     {
         $harness = ActorScheduleHarness::create();
@@ -925,10 +844,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $harness->assertQuiescence($ref);
     }
 
-    /**
-     * The task is cancelled while the cache is flushed after a commit the sidecar accepted: the cache is invalidated
-     * so it cannot serve stale state, the cancellation is thrown, and the commit is not sent again.
-     */
     public function testCancellationWhileFlushingAfterACommitInvalidatesTheCacheAndIsThrown(): void
     {
         $harness = ActorScheduleHarness::create();
@@ -955,10 +870,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $harness->assertQuiescence($ref);
     }
 
-    /**
-     * A turn throws, and its task is cancelled while its state is rolled back: the cancellation ends the turn, not the
-     * turn's own error.
-     */
     public function testCancellationWhileRollingBackAFailedTurnIsNotSwallowed(): void
     {
         $harness = ActorScheduleHarness::create();
@@ -982,10 +893,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $harness->assertQuiescence($ref);
     }
 
-    /**
-     * An unheld instance's onDeactivation() throws, and the task is cancelled while the cache is cleared afterwards:
-     * the cancellation ends the eviction, not the hook's error.
-     */
     public function testCancellationWhileClearingAfterAFailedEvictionHookIsNotSwallowed(): void
     {
         $harness = ActorScheduleHarness::create();
@@ -1007,8 +914,6 @@ final class ActorScheduleHarnessTest extends TestCase
 
     public function testAbandonedFiberDuringCommitAndNestedRollbackUnwindsMarksDirtyAndNextTurnRecovers(): void
     {
-        // Part A: abandoning a Fiber suspended in Seams::TRANSPORT_COMMIT during outermost commit unwinds
-        // synchronously via unwindSettle(), marks the key dirty, and the next turn clears stale cache before resolveStates().
         $commitHarness = ActorScheduleHarness::create();
         $commitRef = new ActorReference('abandoned-commit', 'SeamActor');
         $commitKey = ActorWorld::keyOf($commitRef);
@@ -1060,8 +965,6 @@ final class ActorScheduleHarnessTest extends TestCase
         );
         $commitHarness->assertQuiescence($commitRef);
 
-        // Part B: abandoning a Fiber suspended in Seams::CACHE_RESET during nested rollback after the outer turn
-        // already unwound (turns === 0) vacates via unwindNestedRollback() and marks the key dirty.
         $rbZeroHarness = ActorScheduleHarness::create();
         $rbZeroRef = new ActorReference('abandoned-nested-rb-zero', 'SeamActor');
         $rbZeroKey = ActorWorld::keyOf($rbZeroRef);
@@ -1104,8 +1007,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $this->assertCount(1, $rbZeroHarness->world->cacheClears($rbZeroKey));
         $rbZeroHarness->assertQuiescence($rbZeroRef);
 
-        // Part C: abandoning a Fiber suspended in Seams::CACHE_RESET while an outer turn still runs restores
-        // Active(turns: 1, Poison) and marks dirty; when the outer turn returns, it rolls back, clears, and throws.
         $rbActiveHarness = ActorScheduleHarness::create();
         $rbActiveRef = new ActorReference('abandoned-nested-rb-active', 'SeamActor');
         $rbActiveKey = ActorWorld::keyOf($rbActiveRef);
@@ -1150,12 +1051,10 @@ final class ActorScheduleHarnessTest extends TestCase
         $ref = new ActorReference('dirty-clear-fail', 'SeamActor');
         $key = ActorWorld::keyOf($ref);
 
-        // 1. Activate gen 1 and populate persisted cache.
         $harness->turn($ref, static function (SeamActor $actor): void {
             $actor->writeValue('stale-gen-1');
         });
 
-        // 2. Fail a commit so the key vacates and is marked dirty with stale cache still persisted.
         $harness->seams->failOnce(Seams::TRANSPORT_COMMIT, new RuntimeException('commit failed'));
         try {
             $harness->turn($ref, static function (SeamActor $actor): void {
@@ -1165,14 +1064,12 @@ final class ActorScheduleHarnessTest extends TestCase
         } catch (RuntimeException) {
         }
 
-        // Advance authoritative sidecar state while stale gen-1 cache remains persisted.
         $harness->world->seedSidecarState($ref, 'value', 'fresh-sidecar');
         $this->assertSame(
             ['value' => 'stale-gen-1'],
             $harness->world->persistedCache($key)[SeamActorState::class]['data'],
         );
 
-        // 3. Inject failure on pre-activation clearActor(): must throw NotFound, skip resolveStates(), and stay dirty.
         $harness->seams->failOnce(Seams::CACHE_CLEAR_ACTOR, new RuntimeException('clear store down'));
         $hitsBeforeFail = count($harness->seams->hits());
         $failure = null;
@@ -1203,7 +1100,6 @@ final class ActorScheduleHarnessTest extends TestCase
             $harness->world->persistedCache($key)[SeamActorState::class]['data'],
         );
 
-        // 4. Subsequent activation (once clearActor() succeeds) must still run clearActor() before resolveStates().
         $hitsBeforeRetry = count($harness->seams->hits());
         $observed = $harness->turn($ref, static fn(SeamActor $actor): ?string => $actor->readValue());
 
@@ -1236,10 +1132,6 @@ final class ActorScheduleHarnessTest extends TestCase
 
     public function testPostCommitCacheFlushAndInvalidationFailuresMarkLedgerDirtyWithoutResendingCommit(): void
     {
-        // R1 Case A: surviving outer turn after nested rollback (Retention::Drop) commits to sidecar,
-        // but both initial flushCache() and invalidation flushCache() fail. The turn still succeeds without
-        // resending the commit, vacates the slot, marks the key dirty, and the next activation runs clearActor()
-        // before resolveStates() so stale gen-1 cache is wiped.
         $harness = ActorScheduleHarness::create();
         $ref = new ActorReference('r1-drop-flush-fail', 'SeamActor');
         $key = ActorWorld::keyOf($ref);
@@ -1252,7 +1144,6 @@ final class ActorScheduleHarnessTest extends TestCase
             $harness->world->persistedCache($key)[SeamActorState::class]['data'],
         );
 
-        // Fail both the initial post-commit flush and the invalidation flush.
         $harness->seams->failOnce(Seams::CACHE_FLUSH, new RuntimeException('initial flush failed'));
         $harness->seams->failOnce(Seams::CACHE_FLUSH, new RuntimeException('invalidation flush failed'));
 
@@ -1272,21 +1163,16 @@ final class ActorScheduleHarnessTest extends TestCase
         $this->assertSame('committed-ok', $result);
         $this->assertCount($commitsBefore + 1, $harness->world->commits($key), 'sidecar commit must not be resent');
         $this->assertSame(['value' => 'committed-gen-1'], $harness->world->sidecarState($key));
-        // Stale gen-1 cache remained persisted because both flushes failed.
         $this->assertSame(
             ['value' => 'stale-gen-1'],
             $harness->world->persistedCache($key)[SeamActorState::class]['data'],
         );
 
-        // Next turn activates generation 2 with clearFirst=true, wiping stale cache before resolveStates().
         $observed = $harness->turn($ref, static fn(SeamActor $actor): ?string => $actor->readValue());
         $this->assertSame('committed-gen-1', $observed);
         $this->assertSame(2, $harness->world->latestGeneration($key));
         $this->assertCount(1, $harness->world->cacheClears($key));
 
-        // R1 Case B: regular turn (Retention::Keep) where both flushes fail marks the key dirty;
-        // if a subsequent turn fails and rolls back (vacating with Retention::Drop), the dirty mark persists
-        // and generation 3 clears the stale cache before reading.
         $harness->seams->failOnce(Seams::CACHE_FLUSH, new RuntimeException('keep flush 1 failed'));
         $harness->seams->failOnce(Seams::CACHE_FLUSH, new RuntimeException('keep flush 2 failed'));
 
@@ -1318,10 +1204,6 @@ final class ActorScheduleHarnessTest extends TestCase
 
     public function testUnheldCollisionDuringSuspendedPreActivationClearDoesNotTriggerSecondClearOrConsumeDirtyMarkWhenPreClearFails(): void
     {
-        // R4: Dirty key starts activation (clearFirst=true) and suspends in pre-activation clearActor().
-        // While suspended, an unheld deactivation for the same key collides (setting deferredClear=true).
-        // The pre-activation clearActor() then throws: failActivation() must NOT issue a second ClearTicket
-        // and must leave the key dirty for the next activation.
         $harness = ActorScheduleHarness::create();
         $ref = new ActorReference('r4-preclear-collision', 'SeamActor');
         $key = ActorWorld::keyOf($ref);
@@ -1330,7 +1212,6 @@ final class ActorScheduleHarnessTest extends TestCase
             $actor->writeValue('stale-gen-1');
         });
 
-        // Mark key dirty via a failed commit.
         $harness->seams->failOnce(Seams::TRANSPORT_COMMIT, new RuntimeException('commit failed'));
         try {
             $harness->turn($ref, static function (SeamActor $actor): void {
@@ -1342,7 +1223,6 @@ final class ActorScheduleHarnessTest extends TestCase
         $harness->world->seedSidecarState($ref, 'value', 'authoritative-sidecar');
         $unheld = $harness->createUnheldActor('r4-preclear-collision');
 
-        // Pre-activation clear suspends and then throws on resume.
         $harness->seams->suspendOnce(Seams::CACHE_CLEAR_ACTOR);
         $harness->seams->failOnce(Seams::CACHE_CLEAR_ACTOR, new RuntimeException('pre-activation clear failed'));
 
@@ -1352,10 +1232,8 @@ final class ActorScheduleHarnessTest extends TestCase
 
         $this->assertSame(Seams::CACHE_CLEAR_ACTOR, $session->start('dirty-activation')->suspension?->point);
 
-        // Unheld deactivation collides while pre-activation clearActor() is suspended.
         $this->assertTrue($session->runToCompletion('unheld-collision')->returned());
 
-        // Pre-activation clearActor() resumes and throws -> activation fails with NotFound without a second clear attempt.
         $actDone = $session->runToCompletion('dirty-activation');
         $this->assertTrue($actDone->threw(NotFound::class));
         $this->assertCount(
@@ -1370,7 +1248,6 @@ final class ActorScheduleHarnessTest extends TestCase
             'stale cache still present on disk because pre-activation clear failed and no second clear ran',
         );
 
-        // Next turn still sees the dirty mark, runs pre-activation clearActor() before resolveStates(), and reads fresh state.
         $observed = $harness->turn($ref, static fn(SeamActor $actor): ?string => $actor->readValue());
         $this->assertSame('authoritative-sidecar', $observed);
         $this->assertCount(2, $harness->world->cacheClears($key));

@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Client;
 
 /**
- * Class BindingResponse
- * @package Dapr\Client
  * @template T
  */
 class BindingResponse

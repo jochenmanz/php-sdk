@@ -9,8 +9,6 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\RequestInterface;
 
 /**
- * Enforces the token policy on every request, after Guzzle has merged the client defaults with the call's options.
- *
  * @internal
  */
 final class TokenGuard

@@ -11,7 +11,6 @@ use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Response;
 use Orchestra\Testbench\TestCase;
 
-/** Sets a reminder as soon as it is activated, through the helper `AbstractActor` brings. */
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface LaravelReminderActorApi
 {
@@ -38,7 +37,6 @@ final class LaravelReminderActor extends AbstractActor implements LaravelReminde
     }
 }
 
-/** Stands in for the sidecar: records each outbound call and accepts it. */
 final class LaravelRecordingTransport implements SidecarTransport
 {
     /** @var list<array{string, string}> */
@@ -53,9 +51,6 @@ final class LaravelRecordingTransport implements SidecarTransport
     }
 }
 
-/**
- * The runtime the Laravel provider builds, reached through the app's HTTP kernel the way the sidecar calls it.
- */
 final class LaravelHostedActorTest extends TestCase
 {
     /**

@@ -96,9 +96,6 @@ class SimpleActor extends AbstractActor implements ISimpleActor
         record('reminder', ['actorId' => $this->id, 'name' => $name, 'data' => $data->data]);
     }
 
-    /**
-     * The method the sidecar calls when a timer fires, with the timer's `data`.
-     */
     public function recordTimer(?array $data = null): void
     {
         record('timer', ['actorId' => $this->id, 'data' => $data]);

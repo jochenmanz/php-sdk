@@ -126,10 +126,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Makes a shared service available to actors and states built by the default object factory, by class or
-     * interface name.
-     */
     public function service(string $type, object $service): static
     {
         $this->services[$type] = $service;
@@ -158,9 +154,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Replaces the HTTP client the default `ActorHandler` uses to reach the sidecar.
-     */
     public function httpClient(ClientInterface $client): static
     {
         $this->httpClient = $client;
@@ -168,9 +161,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Replaces the transport the actor handler reaches the sidecar through, for example with a fake in tests.
-     */
     public function transport(SidecarTransport $transport): static
     {
         $this->transport = $transport;
@@ -241,8 +231,6 @@ class DaprAppBuilder
     }
 
     /**
-     * Registers a method other apps call through service invocation; see {@see AppCallbacks::invocation()}.
-     *
      * @param non-empty-list<string> $httpMethods
      */
     public function invocation(
@@ -290,9 +278,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Serves every request the Dapr handler does not own, such as the app's own routes.
-     */
     public function fallback(RequestHandlerInterface $fallback): static
     {
         $this->fallback = $fallback;

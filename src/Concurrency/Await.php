@@ -41,8 +41,6 @@ final class Await
     }
 
     /**
-     * Suspends the current task until the promise settles.
-     *
      * @template T
      *
      * @param PromiseInterface<T, mixed> $promise

@@ -10,8 +10,6 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
- * What happens to an actor state's cache once the sidecar has acknowledged a commit.
- *
  * @internal
  */
 final class CommitFlush

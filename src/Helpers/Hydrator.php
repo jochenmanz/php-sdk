@@ -55,8 +55,6 @@ class Hydrator
     }
 
     /**
-     * Sets every public instance property that `$data` names and the constructor did not already set.
-     *
      * @template T of object
      *
      * @param \ReflectionClass<T> $reflection

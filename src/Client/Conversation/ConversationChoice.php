@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Conversation;
 
-/**
- * One answer of the model: its text, or the tools it wants called.
- */
 final readonly class ConversationChoice
 {
     /**

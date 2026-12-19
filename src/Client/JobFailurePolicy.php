@@ -31,9 +31,6 @@ final readonly class JobFailurePolicy implements JsonSerializable
         return new self(['constant' => $constant]);
     }
 
-    /**
-     * Gives up on the first failure.
-     */
     public static function drop(): self
     {
         return new self(['drop' => new \stdClass()]);

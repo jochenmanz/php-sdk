@@ -6,10 +6,6 @@ namespace Dapr\Actors\Cache;
 
 use Dapr\Actors\ActorReference;
 
-/**
- * Class MemoryCache
- * @package Dapr\Actors\Cache
- */
 class MemoryCache implements CacheInterface
 {
     protected array $data = [];

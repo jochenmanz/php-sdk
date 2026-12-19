@@ -7,9 +7,6 @@ namespace Dapr\Bridge\Symfony\Cache;
 use Dapr\Actors\Internal\ProxyClass;
 use Symfony\Component\HttpKernel\CacheWarmer\CacheWarmerInterface;
 
-/**
- * Writes the actor proxy classes of `dapr.actor_proxies` during `cache:warmup`, so requests only `require` them.
- */
 final readonly class ActorProxyCacheWarmer implements CacheWarmerInterface
 {
     /**

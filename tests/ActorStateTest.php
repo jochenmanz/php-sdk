@@ -312,7 +312,6 @@ class ActorStateTest extends DaprTests
         return $state;
     }
 
-    /** A second state class of the same actor, so its key does not collide with the first state's `state`. */
     private function getSecondState(
         ActorHandler $handler,
         CacheInterface $cache,
@@ -653,7 +652,6 @@ class RecordingActorCache extends MemoryCache
 {
     public int $flushes = 0;
     public int $resets = 0;
-    /** Number of upcoming flushes that throw. */
     public int $failFlushes = 0;
 
     #[\Override]

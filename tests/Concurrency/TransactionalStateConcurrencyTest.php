@@ -26,9 +26,6 @@ final class VisitsState extends TransactionalState
     public mixed $payload = null;
 }
 
-/**
- * A task writes to a transactional state while another waits for `begin()` to read it.
- */
 final class TransactionalStateConcurrencyTest extends TestCase
 {
     private VirtualSidecar $sidecar;

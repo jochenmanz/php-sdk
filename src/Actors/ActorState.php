@@ -37,8 +37,6 @@ abstract class ActorState
     ) {}
 
     /**
-     * Whether the most recent committed batch flushed this state's cache without error.
-     *
      * @internal
      */
     public function isLastCommitCacheClean(): bool

@@ -6,15 +6,9 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * The production wiring: FrameworkBundle loads `DaprBundle`, the application imports the Dapr routes with
- * `$routes->import('.', 'dapr')`, and requests go through `Kernel::handle()` with the compiled router, the
- * `routing.loader` tag and `controller.service_arguments` resolving the bridge controller.
- */
 // @mago-expect lint:too-many-methods — one test per wiring concern of the compiled router
 class SymfonyFrameworkBundleTest extends TestCase
 {
-    /** Compiled once for the class: each test only clears what the handlers recorded. */
     private static ?SymfonyFrameworkKernel $sharedKernel = null;
 
     private SymfonyFrameworkKernel $kernel;
@@ -139,9 +133,6 @@ class SymfonyFrameworkBundleTest extends TestCase
         self::assertSame([$topic], array_map(static fn($e) => $e->topic, $this->service('app.topic_handler')->received));
     }
 
-    /**
-     * Regex-sensitive characters stay literal, both inline (`a.b`) and in a requirement (`x.y{`).
-     */
     public function testRegexSensitiveTopicsDoNotMatchLookalikePaths(): void
     {
         $event = '{"specversion":"1.0","id":"e1","source":"test","type":"t","datacontenttype":"application/json","data":{"sku":"a-1"}}';

@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-/**
- * Class AppId
- * @package Dapr\Client
- */
 class AppId
 {
     public function __construct(

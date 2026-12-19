@@ -2,12 +2,6 @@
 
 declare(strict_types=1);
 
-/**
- * Plain-PHP Dapr host: the library's request handler plus a fallback for the app's own routes. No framework, no
- * container. From the repository root:
- *
- *     php -S 127.0.0.1:8080 examples/frameworkless/index.php
- */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 

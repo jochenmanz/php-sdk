@@ -9,8 +9,6 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
- * A route that matched a request, with its decoded path parameters.
- *
  * @internal
  */
 final readonly class MatchedRoute

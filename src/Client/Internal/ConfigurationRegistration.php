@@ -8,8 +8,6 @@ use Dapr\Helpers\JsonHelper;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * Reads the `{"id": "..."}` answer of a configuration subscription request.
- *
  * @internal
  */
 final class ConfigurationRegistration
@@ -29,8 +27,6 @@ final class ConfigurationRegistration
     }
 
     /**
-     * Reads the body of a response that may be a stream, closes it, and takes the registration ID out of it.
-     *
      * @return array{body: string, id: ?non-empty-string} the ID is null when the body carries none
      */
     public static function readAndClose(ResponseInterface $response): array

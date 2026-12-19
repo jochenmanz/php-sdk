@@ -66,9 +66,6 @@ final class TurnActor extends AbstractActor implements TurnActorApi
     }
 }
 
-/**
- * Tasks of one `Concurrent::all()` group that call the same actor while one of them waits on the sidecar.
- */
 final class ActorTurnsTest extends TestCase
 {
     private ?VirtualSidecar $sidecar = null;

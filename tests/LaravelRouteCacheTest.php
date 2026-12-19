@@ -6,12 +6,6 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-/**
- * `php artisan route:cache` on a real Laravel application: a directory with `bootstrap/app.php`,
- * `bootstrap/providers.php`, `config/dapr.php` and `routes/web.php`, as an app has them. The cache is written by the
- * real command, then a fresh process boots the app and sends requests through its HTTP kernel, with the cached routes.
- * Each process is a fresh application, as `route:cache` itself builds one.
- */
 class LaravelRouteCacheTest extends TestCase
 {
     private const string EVENT = '{"specversion":"1.0","id":"e1","source":"test","type":"t","datacontenttype":"application/json","data":{"sku":"a-1"}}';

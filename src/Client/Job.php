@@ -6,9 +6,6 @@ namespace Dapr\Client;
 
 use Dapr\Helpers\Hydrator;
 
-/**
- * A scheduled job as the sidecar reports it.
- */
 final readonly class Job
 {
     /**
@@ -47,9 +44,6 @@ final readonly class Job
         );
     }
 
-    /**
-     * The job's data hydrated into `$as`, such as a class with `fromArray()`.
-     */
     public function getData(string $as = 'mixed'): mixed
     {
         return Hydrator::hydrate($as, $this->data);

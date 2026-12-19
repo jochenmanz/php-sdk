@@ -2,14 +2,6 @@
 
 declare(strict_types=1);
 
-/**
- * The smallest complete Dapr app: it saves state, publishes an event, receives it, and serves a method other apps
- * invoke. From the repository root, with the Dapr CLI and its default components (`dapr init`):
- *
- *     dapr run --app-id quickstart --app-port 8080 -- php -S 127.0.0.1:8080 examples/quickstart/index.php
- *     curl -X POST localhost:8080/order -d '{"item":"book"}'     # through your app
- *     dapr invoke --app-id quickstart --method order --data '{"item":"pen"}'   # through Dapr
- */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 

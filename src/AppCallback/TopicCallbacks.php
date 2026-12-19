@@ -42,8 +42,6 @@ final readonly class TopicCallbacks
     }
 
     /**
-     * Adds the delivery routes of every subscription that has a handler: its route and each routing rule's path.
-     *
      * @throws InvalidArgumentException when a route is reserved, malformed or already taken
      */
     public function register(RouteTable $routes): void

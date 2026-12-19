@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+use Dapr\Actors\Internal\InternalProxy;
+use Dapr\Actors\Internal\ProxyClass;
+use PHPUnit\Framework\TestCase;
+
+/** Methods named like nothing the proxy declares, among them names an SDK helper might take. */
+interface ProxyClassPlainNames
+{
+    public function result(): int;
+
+    public function httpMethod(string $name): string;
+}
+
+/** A method named like the proxy's own protected `invokeRemote()`. */
+interface ProxyClassCollidingName
+{
+    public function invokeRemote(): void;
+}
+
+final class ProxyClassTest extends TestCase
+{
+    private string $cacheDir;
+
+    #[\Override]
+    protected function setUp(): void
+    {
+        $this->cacheDir = sys_get_temp_dir() . '/dapr-proxy-class-test-' . bin2hex(random_bytes(6));
+    }
+
+    #[\Override]
+    protected function tearDown(): void
+    {
+        foreach (glob($this->cacheDir . '/*') ?: [] as $file) {
+            unlink($file);
+        }
+        if (is_dir($this->cacheDir)) {
+            rmdir($this->cacheDir);
+        }
+    }
+
+    public function testGeneratesEveryMethodOfAnInterfaceWhoseNamesTheProxyDoesNotUse(): void
+    {
+        $class = ProxyClass::for(ProxyClassPlainNames::class, $this->cacheDir);
+
+        self::assertTrue(is_subclass_of($class, InternalProxy::class));
+        self::assertTrue(is_subclass_of($class, ProxyClassPlainNames::class));
+        self::assertSame($class, new ReflectionMethod($class, 'result')->getDeclaringClass()->getName());
+        self::assertSame($class, new ReflectionMethod($class, 'httpMethod')->getDeclaringClass()->getName());
+    }
+
+    public function testRefusesAnInterfaceMethodNamedLikeOneTheProxyUsesItself(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('invokeRemote()');
+
+        ProxyClass::for(ProxyClassCollidingName::class, $this->cacheDir);
+    }
+}

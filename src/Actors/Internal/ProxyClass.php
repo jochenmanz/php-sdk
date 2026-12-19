@@ -28,7 +28,8 @@ final class ProxyClass
      *
      * @return class-string<InternalProxy>
      *
-     * @throws \InvalidArgumentException when `$interface` is not an interface
+     * @throws \InvalidArgumentException when `$interface` is not an interface, or declares a method named like one the
+     *     proxy uses internally
      * @throws \RuntimeException when the proxy file is missing and the directory is not writable
      */
     public static function for(string $interface, ?string $cacheDir = null): string
@@ -93,6 +94,14 @@ final class ProxyClass
         $methods = [];
         foreach ($interface->getMethods() as $method) {
             if ($base->hasMethod($method->getName()) && !$base->getMethod($method->getName())->isAbstract()) {
+                if (!$base->getMethod($method->getName())->isPublic()) {
+                    throw new \InvalidArgumentException(sprintf(
+                        "Cannot build an actor proxy for '%s': its method %s() has the name of a method the proxy uses itself. Rename the method.",
+                        $interface->getName(),
+                        $method->getName(),
+                    ));
+                }
+
                 continue;
             }
             $methods[] = ProxyMethod::source($method);

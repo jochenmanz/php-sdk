@@ -22,6 +22,22 @@ final class SiblingState extends ActorState
     public string $typed = '';
     public ?string $name = null;
     public mixed $payload = null;
+    public ?SlowItem $item = null;
+}
+
+/** A value whose hydration waits, as one that looks something up may. */
+final readonly class SlowItem
+{
+    public function __construct(
+        public string $v,
+    ) {}
+
+    public static function fromArray(array $data): self
+    {
+        Concurrent::delay(0.001);
+
+        return new self((string) $data['v']);
+    }
 }
 
 /**
@@ -45,6 +61,15 @@ final class ActorStateConcurrencyTest extends TestCase
         $reads = Concurrent::all(static fn(): string => $state->typed, static fn(): string => $state->typed);
 
         self::assertSame(['old', 'old'], $reads);
+    }
+
+    public function testTwoReadsOfOnePropertyWhoseHydrationWaitsBothSeeTheValue(): void
+    {
+        $state = $this->state([]);
+
+        $reads = Concurrent::all(static fn(): string => $state->item->v, static fn(): string => $state->item->v);
+
+        self::assertSame(['x', 'x'], $reads);
     }
 
     public function testTwoIssetOfOneExistingUncachedPropertyBothSayYes(): void
@@ -193,6 +218,9 @@ final class ActorStateConcurrencyTest extends TestCase
         $this->sidecar = new VirtualSidecar($latency, $failing, answers: static function (string $path) use (
             &$refuseCommits,
         ): array {
+            if (str_ends_with($path, '/state/item')) {
+                return [200, '{"v":"x"}', ['Content-Type' => 'application/json']];
+            }
             if (!str_ends_with($path, '/state')) {
                 return [200, '"old"', ['Content-Type' => 'application/json']];
             }

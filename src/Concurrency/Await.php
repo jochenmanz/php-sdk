@@ -32,7 +32,7 @@ final class Await
      */
     public static function on(PromiseInterface $promise, SidecarTransport $transport): mixed
     {
-        $task = Scheduler::get()->current();
+        $task = Scheduler::get()->suspendable();
         if ($task === null || !$transport instanceof PollableTransport || !$transport->isPolled()) {
             return $promise->wait();
         }

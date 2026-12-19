@@ -88,7 +88,7 @@ final class Concurrent
             );
         }
         $scheduler = Scheduler::get();
-        $task = $scheduler->current();
+        $task = $scheduler->suspendable();
         if ($task === null) {
             if ($seconds > 0) {
                 usleep(max(0, (int) round($seconds * 1e6)));

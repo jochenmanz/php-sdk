@@ -110,8 +110,10 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 ### Changed
 
 - Internal structure only, no public-API change: the alpha vector, search and state handlers share
-  `Handlers\Internal\AlphaRequest` and `AllOrNone`; the Laravel bridge moves provider helpers into `HttpClientFactory`
-  and `ProviderSettings`; the Symfony bridge extracts `ActorConfiguration`. All of these are `@internal`.
+  `Handlers\Internal\AlphaRequest` and `AllOrNone`, and they and the conversation and jobs handlers build optional
+  body fields through `Handlers\Internal\RequestFields`; the Laravel bridge moves provider helpers into
+  `HttpClientFactory` and `ProviderSettings`; the Symfony bridge extracts `ActorConfiguration`, and `DaprCachePool`
+  moves its entry encoding and verification into `Cache\Internal\CacheEnvelope`. All of these are `@internal`.
 - `DaprAppBuilder` passes its `logger()` to the default sidecar HTTP client, so per-call debug lines from the outbound
   client reach the app's logger (previously only the handlers and runtime did). Nothing changes with the default
   `NullLogger`.

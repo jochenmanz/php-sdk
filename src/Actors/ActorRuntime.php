@@ -331,6 +331,7 @@ class ActorRuntime
         }
 
         if ($settleTicket !== null) {
+            // The nested turn's own error, rethrown by the caller, takes precedence over a failed clear
             $this->runSettle($settleTicket);
         }
     }

@@ -25,7 +25,16 @@ final class ResponseJson
      */
     public static function value(ResponseInterface $response, string $expected): mixed
     {
-        $body = $response->getBody()->getContents();
+        return self::parse($response, $response->getBody()->getContents(), $expected);
+    }
+
+    /**
+     * `$body`, already read from `$response`, decoded as any JSON value.
+     *
+     * @throws MalformedResponse when the body is not JSON
+     */
+    public static function parse(ResponseInterface $response, string $body, string $expected): mixed
+    {
         try {
             return JsonHelper::decode($body);
         } catch (\JsonException) {

@@ -62,7 +62,8 @@ register_shutdown_function($client->sidecar->createShutdownHandler());
 A failed call to the sidecar throws a `DaprException`, and every exception the SDK defines implements
 `Dapr\Exceptions\DaprThrowable`. Two kinds of failure are PHP's own exceptions instead: an argument that breaks a
 method's contract (`\InvalidArgumentException`, for example an unknown `as` type or mixed conversation inputs), and a
-value that cannot be encoded or a JSON response that cannot be decoded (`\JsonException`).
+value that cannot be encoded (`\JsonException`). A JSON answer from the sidecar that cannot be decoded, or that has the
+wrong shape, is a `MalformedResponse`.
 
 | Exception | Meaning | What to do |
 | --- | --- | --- |

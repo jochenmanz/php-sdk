@@ -64,4 +64,12 @@ class BindingHandlerTest extends DaprTests
             (string) $stack->history[0]['request']->getBody(),
         );
     }
+
+    public function testABindingThatAnswersTextReturnsItAsIs(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, ['Content-Type' => 'text/plain'], 'file contents')]);
+        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+
+        self::assertSame('file contents', $handler->send(new BindingRequest('files', 'get'))->data);
+    }
 }

@@ -116,6 +116,36 @@ class MalformedResponseTest extends DaprTests
             )->getWorkflowState('id'),
             '{"instanceID":"id"}',
         ];
+        yield 'secret, not JSON' => [
+            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\SecretsHandler(
+                new GuzzleTransport($client),
+            )->get('store', 'key'),
+            'not json at all',
+        ];
+        yield 'job, not JSON' => [
+            static fn(\GuzzleHttp\Client $client): mixed => new JobsHandler(new GuzzleTransport($client))->get('job'),
+            'not json at all',
+        ];
+        yield 'conversation, not JSON' => [
+            static fn(\GuzzleHttp\Client $client): mixed => new ConversationHandler(
+                new GuzzleTransport($client),
+            )->converse('llm', [['content' => 'hi']]),
+            'not json at all',
+        ];
+        yield 'actor state, not JSON' => [
+            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
+                new GuzzleTransport($client),
+                new \Dapr\Client\ReentrancyTokenContext(),
+            )->getActorState(new ActorReference('1', 'Type'), 'key'),
+            'not json at all',
+        ];
+        yield 'actor method, not JSON' => [
+            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
+                new GuzzleTransport($client),
+                new \Dapr\Client\ReentrancyTokenContext(),
+            )->invokeActorMethod('GET', new ActorReference('1', 'Type'), 'm'),
+            'not json at all',
+        ];
         yield 'alpha search response' => [
             static fn(\GuzzleHttp\Client $client): mixed => new SearchHandler(new GuzzleTransport($client))->getIndex(
                 'store',

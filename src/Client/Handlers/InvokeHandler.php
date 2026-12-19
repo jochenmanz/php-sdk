@@ -7,6 +7,7 @@ namespace Dapr\Client\Handlers;
 use Dapr\Client\AppId;
 use Dapr\Client\HttpMethod;
 use Dapr\Client\Internal\PathSegment;
+use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
@@ -58,7 +59,7 @@ class InvokeHandler
         return match (true) {
             $body === '' => null,
             $contentType !== '' && !str_contains($contentType, 'json') => $body,
-            default => Hydrator::hydrate($as, JsonHelper::decode($body)),
+            default => Hydrator::hydrate($as, ResponseJson::parse($response, $body, 'a JSON value')),
         };
     }
 

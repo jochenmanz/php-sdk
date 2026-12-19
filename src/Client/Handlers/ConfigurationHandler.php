@@ -9,6 +9,7 @@ use Dapr\Client\ConfigurationSubscription;
 use Dapr\Client\Internal\ConfigurationRegistration;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\SubscribeConfigurationStream;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
@@ -60,7 +61,7 @@ class ConfigurationHandler
 
                 $body = $response->getBody()->getContents();
                 // @mago-expect analysis:mixed-assignment — JsonHelper::decode mirrors json_decode's mixed result before validation.
-                $configuration = JsonHelper::decode($body);
+                $configuration = ResponseJson::parse($response, $body, 'a JSON object');
                 if (!is_array($configuration)) {
                     throw MalformedResponse::expected('a JSON object', $response, $body);
                 }
@@ -143,7 +144,7 @@ class ConfigurationHandler
             static function (ResponseInterface $response) use ($storeName): ConfigurationSubscription {
                 $body = (string) $response->getBody();
                 // @mago-expect analysis:mixed-assignment — decoded JSON; the ID is checked below
-                $registration = JsonHelper::decode($body);
+                $registration = ResponseJson::parse($response, $body, 'a JSON registration');
                 $id = ConfigurationRegistration::id($registration);
                 if ($id === null) {
                     throw new DaprException(

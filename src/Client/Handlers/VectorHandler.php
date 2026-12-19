@@ -168,9 +168,9 @@ class VectorHandler
                     'metadata' => (object) $metadata,
                 ],
             ),
-            static fn(
-                ResponseInterface $response,
-            ): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode($response)),
+            static fn(ResponseInterface $response): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode(
+                $response,
+            )),
         );
     }
 
@@ -256,9 +256,9 @@ class VectorHandler
                     'metadata' => (object) $metadata,
                 ],
             ),
-            static fn(
-                ResponseInterface $response,
-            ): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode($response)),
+            static fn(ResponseInterface $response): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode(
+                $response,
+            )),
         );
     }
 
@@ -289,9 +289,9 @@ class VectorHandler
                 AlphaRequest::path('vector', $storeName, 'collections', $collection, 'query'),
                 ['query' => AlphaQuery::json($query), 'metadata' => (object) $metadata],
             ),
-            static fn(
-                ResponseInterface $response,
-            ): VectorQueryResult => VectorQueryResult::fromArray(AlphaResponse::decode($response)),
+            static fn(ResponseInterface $response): VectorQueryResult => VectorQueryResult::fromArray(AlphaResponse::decode(
+                $response,
+            )),
         );
     }
 

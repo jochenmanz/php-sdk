@@ -48,4 +48,29 @@ class IntervalHelperTest extends TestCase
             $this->assertEquals($expected, $converted);
         }
     }
+
+    public function testFromDaprReadsSubSecondUnitsAndFractions(): void
+    {
+        $interval = IntervalHelper::fromDaprInterval('1h30m500ms');
+
+        self::assertSame([1, 30, 0], [$interval->h, $interval->i, $interval->s]);
+        self::assertEqualsWithDelta(0.5, $interval->f, 1e-9);
+        self::assertSame('0h1m30s0us', IntervalHelper::normalizeInterval(IntervalHelper::fromDaprInterval('1.5m')));
+    }
+
+    public function testFromDaprReadsARepeatingIsoInterval(): void
+    {
+        $interval = IntervalHelper::fromDaprInterval('R3/PT5S');
+
+        self::assertSame(5, $interval->s);
+        self::assertSame(3, IntervalHelper::repetitionsOf('R3/PT5S'));
+        self::assertNull(IntervalHelper::repetitionsOf('0h0m5s0us'));
+    }
+
+    public function testFromDaprRejectsTextThatIsNoInterval(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        IntervalHelper::fromDaprInterval('5 seconds');
+    }
 }

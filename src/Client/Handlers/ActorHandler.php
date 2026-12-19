@@ -236,6 +236,12 @@ class ActorHandler
                     throw MalformedResponse::expected('a JSON object or null', $response, $body);
                 }
 
+                // The sidecar embeds the data as a JSON value, while Reminder::fromApi() decodes the JSON text of it
+                // (as the reminder callback hands it over): encode it again, so "hello" and "123" stay strings
+                if (is_array($value) && array_key_exists('data', $value)) {
+                    $value['data'] = JsonHelper::encode($value['data']);
+                }
+
                 // @mago-expect analysis:possibly-invalid-argument — Dapr supplies reminder fields; Reminder::fromApi retains validation of their values
                 return Reminder::fromApi($name, $value);
             },

@@ -86,7 +86,7 @@ final readonly class ActorCallbacks
             default => throw new MalformedRequest("Reminder '{$name}' has an invalid period"),
         };
         $repetitions = match (true) {
-            !array_key_exists('repetitions', $body), $body['repetitions'] === null => -1,
+            !array_key_exists('repetitions', $body), $body['repetitions'] === null => null,
             is_int($body['repetitions']) => $body['repetitions'],
             default => throw new MalformedRequest("Reminder '{$name}' has invalid repetitions"),
         };

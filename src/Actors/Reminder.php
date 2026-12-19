@@ -19,7 +19,7 @@ class Reminder implements \JsonSerializable
     ) {}
 
     /**
-     * @param array{dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int}|null $api
+     * @param array{dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int|null}|null $api
      */
     public static function fromApi(string $name, ?array $api): ?Reminder
     {
@@ -32,33 +32,34 @@ class Reminder implements \JsonSerializable
             'dueTime' => $api['dueTime'] ?? '',
             'data' => $api['data'] ?? '[]',
             'period' => $api['period'] ?? '',
-            'repetitions' => $api['repetitions'] ?? -1,
+            'repetitions' => $api['repetitions'] ?? null,
         ]);
     }
 
     /**
-     * @param array{name?: string, dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int} $data
+     * @param array{name?: string, dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int|null} $data
      */
     public static function fromArray(array $data): self
     {
+        $period = $data['period'] ?? '';
+
         return new self(
             name: $data['name'] ?? '',
             // Dapr sends an empty dueTime when invoking an already-due reminder
             dueTime: IntervalHelper::fromDaprInterval($data['dueTime'] ?? '') ?? new DateInterval('PT0S'),
             data: is_string($data['data'] ?? null) ? json_decode($data['data'], true) ?? [] : $data['data'] ?? [],
-            period: IntervalHelper::fromDaprInterval($data['period'] ?? ''),
-            repetitions: $data['repetitions'] ?? -1,
+            period: IntervalHelper::fromDaprInterval($period),
+            // A repeating ISO period (`R3/PT5S`) carries the count when the reminder has none of its own
+            repetitions: $data['repetitions'] ?? IntervalHelper::repetitionsOf($period) ?? -1,
         );
     }
 
     #[ArrayShape(['dueTime' => 'string', 'period' => 'string', 'data' => 'mixed'])]
     public function jsonSerialize(): array
     {
-        $period = IntervalHelper::normalizeInterval($this->period);
-
         return [
             'dueTime' => IntervalHelper::normalizeInterval($this->dueTime),
-            'period' => $this->repetitions >= 0 ? "R{$this->repetitions}/{$period}" : $period,
+            'period' => IntervalHelper::reminderPeriod($this->period, $this->repetitions),
             'data' => $this->data,
         ];
     }

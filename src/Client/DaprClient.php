@@ -30,7 +30,8 @@ use Psr\Log\NullLogger;
 /**
  * One entry point to every Dapr building block, each a public property: `$client->state`, `->pubsub`, `->actor`,
  * `->invoke`, `->binding`, `->secret`, `->workflow`, `->configuration`, `->lock`, `->metadata`, `->sidecar`,
- * `->jobs`, `->crypto` and `->conversation`. Every operation is one blocking-looking method: inside
+ * `->jobs`, `->crypto`, `->conversation`, and the alpha data APIs `->binaryStore`, `->search` and `->vector`. Every
+ * operation is one blocking-looking method: inside
  * {@see \Dapr\Concurrency\Concurrent::all()} it suspends the calling task, elsewhere it waits. Which calls suspend and
  * which block a group is listed once, in `docs/client.md` under "Concurrency".
  *

@@ -536,8 +536,9 @@ class ActorRuntime
     {
         try {
             return $this->lookUpClass($reference);
-        } catch (NotFound $notFound) {
-            throw $notFound;
+        } catch (NotFound|TaskCancelled $passThrough) {
+            // A cancellation is the caller's own decision, not a failed lookup
+            throw $passThrough;
         } catch (\Throwable $exception) {
             // A host's own `ActorConfig` may fail to look the type up: the actor is not found, as before 011.
             throw $this->notLocated($exception);
@@ -658,9 +659,11 @@ class ActorRuntime
         // No argument invokes the method bare, unless its one parameter is required and takes null: then null is the
         // argument (a nullable or mixed parameter has no other way to receive one)
         if ($arg === null) {
-            return $parameter !== null && !$parameter->isOptional() && $parameter->allowsNull()
-                ? $method->invokeArgs($actor, [$parameter->getName() => null])
-                : $method->invoke($actor);
+            return (
+                $parameter !== null && !$parameter->isOptional() && $parameter->allowsNull()
+                    ? $method->invokeArgs($actor, [$parameter->getName() => null])
+                    : $method->invoke($actor)
+            );
         }
 
         if ($parameter === null) {

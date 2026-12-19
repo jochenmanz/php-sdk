@@ -49,7 +49,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   code (hydration into `$as`, callbacks) runs after the `Await::on()`, in the calling task, never inside a promise
   callback; an entry point that hands a stream to or from the caller (`getStream()`, `encryptStream()`, a PSR-7 body)
   waits blockingly instead; and a PHP property hook (`ActorState::__get()`) never suspends, because PHP keeps its
-  recursion guard while it is suspended.
+  recursion guard while it is suspended: it runs inside `Scheduler::withoutSuspending()`, where every SDK wait blocks.
 - **Public API.** Classes in an `Internal` namespace and classes marked `@internal` (such as `Dapr\Helpers`) may
   change; nothing public may take or return them. `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
   public because `ActorHandler` uses them.

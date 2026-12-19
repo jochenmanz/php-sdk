@@ -8,6 +8,7 @@ use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Actors\Internal\ActorStatePhase;
 use Dapr\Actors\Internal\CommitFlush;
 use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\KeyNotFound;
 use Dapr\Helpers\Hydrator;
@@ -187,11 +188,17 @@ abstract class ActorState
     public function __get(string $key): mixed
     {
         $this->assertPhase('read', ActorStatePhase::Ready, ActorStatePhase::Committing);
-        if ($this->reflection->hasProperty($key)) {
-            return Hydrator::resolveFromProperty($this->reflection->getProperty($key), $this->currentValue($key));
+        if (!$this->reflection->hasProperty($key)) {
+            return null;
         }
 
-        return null;
+        // A property hook never suspends: PHP keeps its recursion guard up while the fiber is suspended, so a sibling's
+        // read of the same property would bypass the hook. Every wait in here, the cache's or a value's own
+        // hydration included, blocks instead.
+        return Scheduler::get()->withoutSuspending(fn(): mixed => Hydrator::resolveFromProperty(
+            $this->reflection->getProperty($key),
+            $this->currentValue($key),
+        ));
     }
 
     /**
@@ -253,7 +260,8 @@ abstract class ActorState
     {
         $this->assertPhase('read', ActorStatePhase::Ready, ActorStatePhase::Committing);
 
-        return $this->currentValue($key) !== null;
+        // A property hook never suspends; see __get()
+        return Scheduler::get()->withoutSuspending(fn(): bool => $this->currentValue($key) !== null);
     }
 
     public function __unset(string $key): void

@@ -42,6 +42,9 @@ final class Scheduler
     private TaskRunner $tasks;
     private DelayClock $delays;
 
+    /** How many {@see withoutSuspending()} sections are open. */
+    private int $holds = 0;
+
     private function __construct()
     {
         $this->tickers = new \WeakMap();
@@ -93,6 +96,39 @@ final class Scheduler
     public function current(): ?Task
     {
         return $this->registry->current();
+    }
+
+    /**
+     * The task a wait may suspend: the current one, unless a {@see withoutSuspending()} section is open.
+     *
+     * @internal
+     */
+    public function suspendable(): ?Task
+    {
+        return $this->holds > 0 ? null : $this->registry->current();
+    }
+
+    /**
+     * Runs `$section` so that every SDK wait inside it (a client call, `Concurrent::delay()`, a nested group) blocks
+     * instead of suspending the task. For code PHP must not see suspended, such as a property hook, whose recursion
+     * guard stays up while its fiber is suspended.
+     *
+     * @template T
+     *
+     * @param \Closure(): T $section
+     *
+     * @return T
+     *
+     * @internal
+     */
+    public function withoutSuspending(\Closure $section): mixed
+    {
+        ++$this->holds;
+        try {
+            return $section();
+        } finally {
+            --$this->holds;
+        }
     }
 
     /**
@@ -163,7 +199,7 @@ final class Scheduler
     private function run(Group $group, array $closures): Group
     {
         $this->tasks->launch($group, $closures);
-        $parent = $group->isSettled() ? null : $this->current();
+        $parent = $group->isSettled() ? null : $this->suspendable();
         if ($parent !== null) {
             $parent->suspendOn($group);
             Fiber::suspend();

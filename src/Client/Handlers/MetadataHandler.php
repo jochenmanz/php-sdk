@@ -6,10 +6,10 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\MetadataResponse;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
-use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -34,12 +34,7 @@ class MetadataHandler
      */
     private function getRequest(): PromiseInterface
     {
-        return PromiseHandler::handle(
-            $this->transport->request('GET', '/v1.0/metadata'),
-            fn(ResponseInterface $response): MetadataResponse => $this->parseMetadata(
-                $response->getBody()->getContents(),
-            ),
-        );
+        return PromiseHandler::handle($this->transport->request('GET', '/v1.0/metadata'), $this->parseMetadata(...));
     }
 
     /**
@@ -64,13 +59,16 @@ class MetadataHandler
         ]), static fn(ResponseInterface $response): null => null);
     }
 
-    private function parseMetadata(string $json): MetadataResponse
+    private function parseMetadata(ResponseInterface $response): MetadataResponse
     {
-        // @mago-expect analysis:mixed-assignment — JsonHelper::decode() returns mixed and is narrowed immediately below
-        $data = JsonHelper::decode($json);
-        if (!is_array($data)) {
-            throw new \UnexpectedValueException('Metadata response must decode to an array.');
-        }
+        $data = ResponseJson::decode(
+            $response,
+            'a JSON object with lists of typed actors and named components',
+            static fn(array $data): bool => (
+                ResponseJson::listOfRecords($data, 'actors', ['type'])
+                && ResponseJson::listOfRecords($data, 'components', ['name', 'type'])
+            ),
+        );
 
         /** @var array{
          *     id?: string,

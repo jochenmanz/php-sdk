@@ -68,6 +68,42 @@ class MalformedResponseTest extends DaprTests
             )->converse('llm', [['content' => 'hi']]),
             '5',
         ];
+        yield 'bulk state, not a list of items with keys' => [
+            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\StateHandler(
+                new GuzzleTransport($client),
+            )->getBulk('store', ['a']),
+            '[{"data":1}]',
+        ];
+        yield 'state query, results not a list' => [
+            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\StateHandler(
+                new GuzzleTransport($client),
+            )->query('store', []),
+            '{"results":"none"}',
+        ];
+        yield 'metadata, an actor without a type' => [
+            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\MetadataHandler(
+                new GuzzleTransport($client),
+            )->get(),
+            '{"id":"app","actors":[{"count":1}]}',
+        ];
+        yield 'metadata, not JSON' => [
+            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\MetadataHandler(
+                new GuzzleTransport($client),
+            )->get(),
+            'not json',
+        ];
+        yield 'workflow start without an instance id' => [
+            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\WorkflowHandler(
+                new GuzzleTransport($client),
+            )->scheduleNewWorkflow('wf'),
+            '{}',
+        ];
+        yield 'workflow state without a runtime status' => [
+            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\WorkflowHandler(
+                new GuzzleTransport($client),
+            )->getWorkflowState('id'),
+            '{"instanceID":"id"}',
+        ];
         yield 'alpha search response' => [
             static fn(\GuzzleHttp\Client $client): mixed => new SearchHandler(new GuzzleTransport($client))->getIndex(
                 'store',

@@ -10,6 +10,7 @@ use Dapr\Client\Handlers\Internal\AllOrNone;
 use Dapr\Client\Handlers\Internal\AlphaRequest;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\StateQuery;
 use Dapr\Client\StateQueryResponse;
 use Dapr\Client\StateQueryResult;
@@ -109,8 +110,12 @@ class StateHandler
                 'query' => MetadataQuery::from($metadata),
             ]),
             static function (ResponseInterface $response): array {
+                $items = ResponseJson::decode(
+                    $response,
+                    'a JSON list of state items with keys',
+                    static fn(array $items): bool => array_is_list($items) && ResponseJson::records($items, ['key']),
+                );
                 /** @var list<array{key: string, data?: mixed, etag?: string|int|null, error?: string}> $items */
-                $items = JsonHelper::decode($response->getBody()->getContents());
                 return self::bulkItems($items);
             },
         );
@@ -240,8 +245,15 @@ class StateHandler
                 'query' => MetadataQuery::from($metadata),
             ]),
             static function (ResponseInterface $response): StateQueryResponse {
+                $data = ResponseJson::decode(
+                    $response,
+                    'a JSON object with a list of results',
+                    static fn(array $data): bool => (
+                        ResponseJson::listOfRecords($data, 'results', [])
+                        && in_array(get_debug_type($data['token'] ?? null), ['null', 'string'], true)
+                    ),
+                );
                 /** @var array<string, mixed> $data */
-                $data = JsonHelper::decode($response->getBody()->getContents());
                 return self::queryResponse($data);
             },
         );

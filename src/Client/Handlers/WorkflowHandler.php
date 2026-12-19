@@ -6,6 +6,7 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
+use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Concurrency\Concurrent;
@@ -18,6 +19,7 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
 // @mago-expect lint:too-many-methods — each workflow operation is a public method and a private request builder
+// @mago-expect lint:cyclomatic-complexity — the operations plus the shape checks of the answers they read
 class WorkflowHandler
 {
     public function __construct(
@@ -56,8 +58,12 @@ class WorkflowHandler
 
     private function parseStartWorkflowResponse(ResponseInterface $response): string
     {
+        $result = ResponseJson::decode(
+            $response,
+            'a JSON object with an instanceID',
+            static fn(array $result): bool => ResponseJson::records([$result], ['instanceID']),
+        );
         /** @var array{instanceID: string} $result */
-        $result = JsonHelper::decode($response->getBody()->getContents());
         return $result['instanceID'];
     }
 
@@ -89,7 +95,13 @@ class WorkflowHandler
          *     properties?: array<array-key, mixed>|null,
          * } $data
          */
-        $data = JsonHelper::decode($response->getBody()->getContents());
+        $data = ResponseJson::decode(
+            $response,
+            'a JSON object with an instanceID and a runtimeStatus',
+            static fn(array $data): bool => (
+                ResponseJson::records([$data], ['instanceID', 'runtimeStatus']) && is_array($data['properties'] ?? [])
+            ),
+        );
 
         // Dapr omits empty fields (e.g. workflowName while an instance is still PENDING)
         return new WorkflowState(

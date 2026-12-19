@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Internal;
 
-use Dapr\Exceptions\MalformedResponse;
-use Dapr\Helpers\JsonHelper;
 use Psr\Http\Message\ResponseInterface;
 
 /** @internal JSON boundary for the alpha search and vector APIs. */
@@ -14,13 +12,7 @@ final class AlphaResponse
     /** @return array<array-key, mixed> */
     public static function decode(ResponseInterface $response): array
     {
-        $body = $response->getBody()->getContents();
-        // @mago-expect analysis:mixed-assignment — JSON is narrowed at the boundary.
-        $value = JsonHelper::decode($body);
-        if (!is_array($value)) {
-            throw MalformedResponse::expected('a JSON object', $response, $body);
-        }
-        return $value;
+        return ResponseJson::decode($response, 'a JSON object');
     }
 
     /** @param array<array-key, mixed> $value */

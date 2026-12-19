@@ -11,16 +11,12 @@ use Fiber;
 use GuzzleHttp\Promise\PromiseInterface;
 
 /**
- * One closure of a group, running in its own fiber. The task guards its own transitions; the scheduler decides when
- * they happen.
- *
  * @internal
  */
 final class Task
 {
     private TaskPhase $phase = TaskPhase::NotStarted;
     private Cancellation $cancellation = Cancellation::None;
-    /** Set exactly while the phase is {@see TaskPhase::Suspended}. */
     private PromiseInterface|Group|null $suspendedOn = null;
 
     public function __construct(

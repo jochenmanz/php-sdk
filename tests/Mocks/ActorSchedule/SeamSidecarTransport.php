@@ -11,9 +11,6 @@ use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Response;
 use Throwable;
 
-/**
- * In-memory {@see SidecarTransport} seam double for actor state commits, reads, and helper requests.
- */
 final class SeamSidecarTransport implements SidecarTransport
 {
     public function __construct(

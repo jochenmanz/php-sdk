@@ -93,8 +93,6 @@ final class Group
     }
 
     /**
-     * Arranges for `$listener` to run once this group has settled (immediately if it already has).
-     *
      * @param \Closure(): void $listener
      */
     public function onSettled(\Closure $listener): void

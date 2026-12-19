@@ -11,8 +11,6 @@ use InvalidArgumentException;
 use LogicException;
 
 /**
- * Typed reads of the `dapr` config block for {@see DaprServiceProvider} and its factories. Each failure names the key.
- *
  * @internal
  */
 final class ProviderSettings

@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Conversation;
 
-/**
- * What a conversation component answered. {@see text()} is the first choice's text; the choices of every output
- * and the raw response are kept for tool calls, usage and provider-specific fields.
- */
 final readonly class ConversationResponse
 {
     /**
@@ -47,8 +43,6 @@ final readonly class ConversationResponse
     }
 
     /**
-     * Every tool call the model asked for, across the choices.
-     *
      * @return list<array<array-key, mixed>>
      */
     public function toolCalls(): array

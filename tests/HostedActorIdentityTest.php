@@ -624,9 +624,6 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     /**
-     * The class declares `HostedDeclared` and is also registered under it. Deactivating the `AliasA` instance without
-     * naming a type must not reach the `HostedDeclared` activation with the same id, nor must naming that type.
-     *
      * @return iterable<string, array{?string}>
      */
     public static function typeArguments(): iterable
@@ -2378,9 +2375,6 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     /**
-     * Starts an activation of `AliasA` that waits in `onActivation()` (and fails once resumed), then starts an unheld
-     * deactivation while `AliasA` is `Activating` so `deferredClear` is recorded and the unheld hook suspends.
-     *
      * @return array{Fiber, Fiber} The deactivation and the activation, both waiting
      */
     private function failingActivationWithUnheldDeactivation(ActorRuntime $runtime, ActorReference $reference): array
@@ -2512,8 +2506,6 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     /**
-     * Starts turn C in its own Fiber. Admitted, it writes `$value` and waits, as a turn that calls another actor would.
-     *
      * @return Fiber Returns the refusal, or null when the turn ended successfully
      */
     private function startTurnC(ActorRuntime $runtime, ActorReference $reference, string $value): Fiber
@@ -3008,8 +3000,6 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     /**
-     * A runtime built with the four constructor arguments, so it has no `ActorHandler` of its own.
-     *
      * @param array<string, class-string>|null $actors
      * @param ActorHandler|null $boundHandler Bound to `HostedAliasActor` helpers by the object factory, as by a container
      * @param bool $reuseInstances Whether the object factory hands one actor instance to every activation
@@ -3045,9 +3035,6 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     /**
-     * Wires a {@see HostedRecordingRuntime} into the app handler, as a container that binds `ActorRuntime` to a subclass
-     * does.
-     *
      * @param array<string, class-string> $actors
      * @param bool $reuseInstances Whether the object factory hands one actor instance to every activation
      * @param bool $cloneInstances Whether the object factory hands every activation after the first a clone of the

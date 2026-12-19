@@ -173,8 +173,6 @@ function record_path(string $source): string
 }
 
 /**
- * Polls until a recorded callback of this source satisfies `$matches`; null when none does within the timeout.
- *
  * @param callable(array): bool $matches
  */
 function await_record(string $source, callable $matches, float $timeoutSeconds = 15.0): ?array

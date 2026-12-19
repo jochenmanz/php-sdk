@@ -220,9 +220,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Registers an input binding; see {@see AppCallbacks::binding()}.
-     */
     public function binding(string $name, InputBindingHandler|Closure|string $handler, ?string $route = null): static
     {
         $this->registry()->binding($name, $handler, $route);
@@ -243,9 +240,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Registers the handler of one job; see {@see AppCallbacks::job()}.
-     */
     public function job(string $name, JobHandler|Closure|string $handler): static
     {
         $this->registry()->job($name, $handler);
@@ -253,9 +247,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Registers the handler of every job without a handler of its own; see {@see AppCallbacks::anyJob()}.
-     */
     public function anyJob(JobHandler|Closure|string $handler): static
     {
         $this->registry()->anyJob($handler);

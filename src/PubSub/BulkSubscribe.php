@@ -7,9 +7,6 @@ namespace Dapr\PubSub;
 use InvalidArgumentException;
 use JsonSerializable;
 
-/**
- * Bulk-subscribe settings of a {@see Subscription}. With `enabled`, the sidecar delivers batches to the route.
- */
 final readonly class BulkSubscribe implements JsonSerializable
 {
     /**

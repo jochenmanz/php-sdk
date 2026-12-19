@@ -26,9 +26,6 @@ class JobsHandler
     ) {}
 
     /**
-     * Schedules a job; the sidecar calls the app's job handler ({@see \Dapr\AppCallback\DaprAppBuilder::job()}) when it
-     * is due.
-     *
      * @param ?string $schedule a cron expression or `@every 1m`-style period
      * @param ?string $dueTime when to trigger first: an RFC 3339 time or a Go duration such as `10s`
      * @param JobFailurePolicy|array<string, mixed>|null $failurePolicy what to do when the app fails to handle it

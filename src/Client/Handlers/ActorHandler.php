@@ -41,8 +41,6 @@ class ActorHandler
     }
 
     /**
-     * Calls a method of the actor and returns its decoded answer, hydrated into `$as`.
-     *
      * @param string $httpMethod `GET`, `POST`, `PUT` or `DELETE`
      * @param mixed $parameter the single argument, sent as the JSON body of a `POST` or `PUT`
      *

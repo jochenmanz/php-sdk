@@ -72,8 +72,6 @@ final class Seams
     }
 
     /**
-     * Suspend the next matching hit at `$point` once.
-     *
      * @param ?Closure(array<string, mixed>): bool $when
      */
     public function suspendOnce(string $point, ?Closure $when = null): self
@@ -84,8 +82,6 @@ final class Seams
     }
 
     /**
-     * Suspend whenever `$predicate($context)` returns true at `$point`.
-     *
      * @param Closure(array<string, mixed>): bool $predicate
      */
     public function suspendWhen(string $point, Closure $predicate): self
@@ -106,8 +102,6 @@ final class Seams
     }
 
     /**
-     * Throw `$error` on the next matching hit at `$point` (after any suspension resumes).
-     *
      * @param ?Closure(array<string, mixed>): bool $when
      */
     public function failOnce(string $point, Throwable $error, ?Closure $when = null): self
@@ -125,8 +119,6 @@ final class Seams
     }
 
     /**
-     * Run `$callback($context, $this)` before suspension at `$point`.
-     *
      * @param Closure(array<string, mixed>, self): void $callback
      */
     public function before(string $point, Closure $callback): self
@@ -137,8 +129,6 @@ final class Seams
     }
 
     /**
-     * Run `$callback($context, $this)` after any suspension resumes at `$point`.
-     *
      * @param Closure(array<string, mixed>, self): void $callback
      */
     public function after(string $point, Closure $callback): self
@@ -159,8 +149,6 @@ final class Seams
     }
 
     /**
-     * Record a seam hit, optionally suspend the current Fiber, and apply any scripted fault.
-     *
      * @param array<string, mixed> $context
      */
     public function point(string $name, array $context = []): void

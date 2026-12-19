@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-/**
- * What every actor implements. Extend {@see AbstractActor} for the defaults.
- */
 interface Actor
 {
     public function getType(): string;

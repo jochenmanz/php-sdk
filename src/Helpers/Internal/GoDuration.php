@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Helpers\Internal;
 
 /**
- * A Go duration (`1h30m`, `500ms`, `0h0m1s0us`) as Dapr writes intervals.
- *
  * @internal
  */
 final class GoDuration

@@ -97,8 +97,6 @@ class LaravelRouteCacheTest extends TestCase
     }
 
     /**
-     * Boots the application in a new process and sends the requests through its HTTP kernel.
-     *
      * @param array<string, array{method: string, uri: string, body?: string, contentType?: string}> $requests
      *
      * @return array{routesAreCached: bool, responses: array<string, array{status: int, body: string}>}

@@ -26,8 +26,6 @@ final class AlphaRequest
     }
 
     /**
-     * Sends the fields as a JSON object body.
-     *
      * @param array<string, mixed> $fields
      * @return PromiseInterface<ResponseInterface>
      */

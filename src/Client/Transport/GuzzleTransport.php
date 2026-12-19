@@ -21,7 +21,6 @@ use Psr\Http\Message\ResponseInterface;
  */
 final readonly class GuzzleTransport implements PollableTransport
 {
-    /** The client option {@see \Dapr\Client\DaprHttpClient} sets when the scheduler polls the client's cURL handle. */
     public const string POLLED_OPTION = 'dapr_polled';
 
     public function __construct(

@@ -28,8 +28,6 @@ final class ValueGraph
     }
 
     /**
-     * Whether `$isBad` accepts any node of `$value`'s graph, or the graph is too deep or too large to walk.
-     *
      * @param \Closure(mixed): bool $isBad
      */
     public static function any(mixed $value, \Closure $isBad): bool

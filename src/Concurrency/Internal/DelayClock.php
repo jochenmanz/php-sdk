@@ -8,9 +8,6 @@ use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 
 /**
- * The delays of {@see \Dapr\Concurrency\Concurrent::delay()}: each is a promise the scheduler settles once its deadline
- * has passed. Cancelling the promise drops the delay.
- *
  * @internal
  */
 final class DelayClock implements Ticker

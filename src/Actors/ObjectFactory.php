@@ -6,12 +6,6 @@ namespace Dapr\Actors;
 
 use Dapr\Exceptions\ObjectCreationFailed;
 
-/**
- * Builds the objects the actor runtime owns: actors, their state objects and cache objects.
- *
- * The core ships {@see ConstructorObjectFactory}, which needs no container. Hosts that already have a
- * container plug in an adapter instead, so actors can declare their own service dependencies.
- */
 interface ObjectFactory
 {
     /**

@@ -12,8 +12,6 @@ use Symfony\Component\Config\Definition\Builder\ScalarNodeDefinition;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 
 /**
- * The actor section of the dapr configuration tree, built by Configuration.
- *
  * @internal
  */
 final class ActorConfiguration

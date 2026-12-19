@@ -46,8 +46,6 @@ class DaprHttpClient
     }
 
     /**
-     * The client for a sidecar on localhost: no redirects, JSON in and out.
-     *
      * @param string|int|null $httpPort Dapr's default, 3500, when null or empty: an unset `DAPR_HTTP_PORT` arrives as
      *                                  either
      * @param ?float $timeout seconds a whole call may take; null for no limit
@@ -68,8 +66,6 @@ class DaprHttpClient
     }
 
     /**
-     * The curl stack when cURL is usable, so the scheduler can poll it; otherwise the unpolled stack.
-     *
      * @return array{HandlerStack, bool}
      */
     private static function stack(?LoggerInterface $logger, int $retries, float $selectTimeout): array

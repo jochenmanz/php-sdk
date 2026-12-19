@@ -68,8 +68,6 @@ class LaravelFoundationTest extends TestCase
     }
 
     /**
-     * The app's routes file: a `web` form and a catch-all page, registered after the providers booted.
-     *
      * @param \Illuminate\Routing\Router $router
      */
     #[\Override]

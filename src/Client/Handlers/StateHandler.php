@@ -239,8 +239,6 @@ class StateHandler
     }
 
     /**
-     * Queries a state store (Dapr alpha API) with a {@see StateQuery} (filter, sort, page) or the raw query array.
-     *
      * @param array<array-key, mixed>|StateQuery $query
      * @param array<array-key, mixed> $metadata
      */

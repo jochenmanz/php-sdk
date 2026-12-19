@@ -9,10 +9,6 @@ use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Exceptions\KeyNotFound;
 use Throwable;
 
-/**
- * In-memory {@see CacheInterface} seam double backed by {@see ActorWorld} with per-operation
- * suspension seams and generation-tracked persistence (mirroring FileCache without disk I/O).
- */
 final class SeamCache implements CacheInterface
 {
     /** @var array<string, mixed> */

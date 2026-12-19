@@ -977,8 +977,6 @@ class PubSubCallbackTest extends TestCase
 
 
     /**
-     * A CloudEvent as the Dapr 1.19 sidecar delivers it: extension fields and a nanosecond `time` included.
-     *
      * @return array<string, mixed>
      */
     private static function cloudEventData(): array

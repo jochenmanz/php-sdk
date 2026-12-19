@@ -49,9 +49,6 @@ final class HostLoop
 
     public private(set) int $ticks = 0;
 
-    /**
-     * Installs the waiter and starts the timer on the first call of {@see Scheduler::all()}.
-     */
     public function install(): void
     {
         Scheduler::get()->setWaiter(function (\Closure $whenSettled): void {

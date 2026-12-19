@@ -140,8 +140,6 @@ class InvokeHandler
     }
 
     /**
-     * The metadata as headers, with `$contentType`, when given, replacing any `Content-Type` the metadata names.
-     *
      * @param array<string, string|non-empty-array<array-key, string>> $metadata
      *
      * @return array<string, string|non-empty-array<array-key, string>>
@@ -162,8 +160,6 @@ class InvokeHandler
     }
 
     /**
-     * The request body: a stream as is, a string as is unless its content type is JSON, anything else JSON-encoded.
-     *
      * @param array<string, string|non-empty-array<array-key, string>> $headers
      */
     private static function body(mixed $data, array $headers): StreamInterface|string|null

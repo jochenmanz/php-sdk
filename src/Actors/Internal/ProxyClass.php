@@ -20,9 +20,6 @@ final class ProxyClass
     private const string GENERATOR_VERSION = '2';
 
     /**
-     * The proxy class for `$interface`. Its source is written once to a PHP file in `$cacheDir` and loaded with
-     * `require`, so opcache keeps it compiled across requests.
-     *
      * @param class-string $interface
      * @param ?string $cacheDir where the generated files live; {@see ProxyCache::defaultDirectory()} when null
      *
@@ -47,9 +44,6 @@ final class ProxyClass
     }
 
     /**
-     * Writes the proxies of `$interfaces` to `$cacheDir` ahead of time, for example during a deployment, so requests
-     * only load them. Files that already exist are kept.
-     *
      * @param list<class-string> $interfaces
      *
      * @return list<string> the proxy files, one per interface

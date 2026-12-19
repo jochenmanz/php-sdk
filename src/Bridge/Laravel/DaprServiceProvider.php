@@ -51,10 +51,6 @@ use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
 use Psr\Log\LoggerInterface;
 
-/**
- * Registers the Dapr services and, on boot, the routes that host the sidecar's callbacks (actors, subscriptions,
- * input bindings and jobs) through {@see DaprAppHandler}. See docs/hosting.md for the `config/dapr.php` reference.
- */
 class DaprServiceProvider extends ServiceProvider
 {
     public const string HTTP_CLIENT = 'dapr.http_client';

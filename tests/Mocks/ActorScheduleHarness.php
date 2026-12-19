@@ -26,12 +26,6 @@ use Dapr\Mocks\ActorSchedule\TurnOutcome;
 use PHPUnit\Framework\Assert;
 use Throwable;
 
-/**
- * Self-contained deterministic Fiber schedule harness for {@see ActorRuntime}.
- *
- * Wires controlled seam doubles for ObjectFactory, CacheInterface, Actor hooks/getters,
- * sidecar state commit transport, and LoggerInterface around the real {@see ActorRuntime}, and provides invariant assertions.
- */
 final class ActorScheduleHarness
 {
     public readonly Seams $seams;
@@ -79,25 +73,17 @@ final class ActorScheduleHarness
         return new self($actors, $brokenGuard);
     }
 
-    /**
-     * Create a {@see ScheduleSession} wired to notify {@see ActorWorld} when a Fiber unwinds on abandonment.
-     */
     public function session(): ScheduleSession
     {
         return ScheduleExplorer::session(fn(string $fiber): null => $this->onFiberUnwound($fiber));
     }
 
-    /**
-     * Bind an externally created {@see ScheduleSession} (for {@see ScheduleExplorer::explore()}) to this harness's world.
-     */
     public function bindUnwindHandler(): Closure
     {
         return fn(string $fiber): null => $this->onFiberUnwound($fiber);
     }
 
     /**
-     * Run one turn through {@see ActorRuntime::resolveActor()} with full turn/write/refusal accounting.
-     *
      * @param Closure(SeamActor): mixed $loan
      */
     public function turn(ActorReference $reference, Closure $loan): mixed
@@ -139,9 +125,6 @@ final class ActorScheduleHarness
         return $result;
     }
 
-    /**
-     * Run a deactivation through {@see ActorRuntime::deactivateActor()} with generation & refusal accounting.
-     */
     public function deactivate(Actor $actor, ?string $actorType = null): void
     {
         $fiber = ScheduleSession::currentFiberName();
@@ -168,9 +151,6 @@ final class ActorScheduleHarness
         }
     }
 
-    /**
-     * Construct a standalone {@see SeamActor} instance not held by the runtime (generation 0).
-     */
     public function createUnheldActor(string $id, string $declaredType = 'SeamActor'): SeamActor
     {
         $state = new SeamActorState($this->actorHandler, $this->logger);

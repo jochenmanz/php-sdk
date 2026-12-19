@@ -10,9 +10,6 @@ use Dapr\State\StateItem;
 use Psr\Cache\CacheItemInterface;
 use Psr\Cache\CacheItemPoolInterface;
 
-/**
- * PSR-6 pool over a Dapr state store. {@see CacheEnvelope} encodes, signs and verifies the stored entries.
- */
 // @mago-expect lint:too-many-methods — PSR-6 CacheItemPoolInterface requires 11 public methods by spec
 // @mago-expect lint:cyclomatic-complexity — PSR-6 deferred entries are read back, superseded and committed per key
 class DaprCachePool implements CacheItemPoolInterface

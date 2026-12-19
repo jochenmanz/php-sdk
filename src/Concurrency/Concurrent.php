@@ -101,9 +101,6 @@ final class Concurrent
         }
     }
 
-    /**
-     * Captures the SDK state of the current fiber for {@see Context::run()}.
-     */
     public static function capture(): Context
     {
         return Context::current();

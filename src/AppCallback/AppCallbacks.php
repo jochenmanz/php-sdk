@@ -102,9 +102,6 @@ final class AppCallbacks
         return $this;
     }
 
-    /**
-     * Registers the handler of every job that has no handler of its own; see {@see self::job()}.
-     */
     public function anyJob(JobHandler|Closure|string $handler): static
     {
         // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both

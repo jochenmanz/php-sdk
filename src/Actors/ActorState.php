@@ -45,8 +45,6 @@ abstract class ActorState
     }
 
     /**
-     * Binds the state to its actor and cache. The actor runtime calls it before the actor's turn.
-     *
      * @internal called by {@see ActorStateManager}; application code never initializes a state itself
      *
      * @throws IllegalStateTransition When the state is already initialized, or a property was assigned before: such a

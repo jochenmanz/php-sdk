@@ -199,9 +199,6 @@ class StateManager
     }
 
     /**
-     * Executes a transaction built from the object's ETags, refusing to resend spent ETags and spending the snapshot
-     * only when the transaction actually carried an ETag.
-     *
      * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
      * @param array<array-key, mixed> $metadata
      *

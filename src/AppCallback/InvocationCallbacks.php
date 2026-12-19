@@ -11,9 +11,6 @@ use Psr\Http\Message\ServerRequestInterface;
 use Throwable;
 
 /**
- * The methods this app serves for service invocation. The sidecar forwards `/v1.0/invoke/{app}/method/{name}` to
- * `/{name}` with the caller's HTTP method, headers, query and body.
- *
  * @internal
  */
 final readonly class InvocationCallbacks

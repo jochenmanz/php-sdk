@@ -7,8 +7,6 @@ namespace Dapr\Bridge\Laravel;
 use InvalidArgumentException;
 
 /**
- * Typed reads of one entry of `config/dapr.php`. Each failure names the key, such as `dapr.bindings[0].handler`.
- *
  * @internal
  */
 final class ConfigValue

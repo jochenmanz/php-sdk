@@ -334,9 +334,6 @@ class SymfonyBridgeTest extends TestCase
     }
 
     /**
-     * Whatever Symfony matches, the core matches the original request again, so every shape must answer exactly as it
-     * does when the handler is called directly.
-     *
      * @return iterable<string, array{string, string, string}>
      */
     public static function requests(): iterable

@@ -59,8 +59,6 @@ final class RouteTable
     }
 
     /**
-     * Adds a route an app registered. It must not shadow a path the handler reserves for Dapr's own callbacks.
-     *
      * @param Closure(ServerRequestInterface, array<string, string>): ResponseInterface $target
      *
      * @throws InvalidArgumentException when the path is reserved, malformed or already taken

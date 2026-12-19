@@ -391,8 +391,6 @@ class LaravelProviderTest extends TestCase
     }
 
     /**
-     * Mistyped scalar config is reported like every other invalid key: InvalidArgumentException naming the key.
-     *
      * @param array<string, mixed> $actorsConfig
      */
     #[DataProvider('mistypedActorsConfig')]

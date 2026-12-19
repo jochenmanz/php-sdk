@@ -32,8 +32,6 @@ final readonly class CacheEnvelope
     }
 
     /**
-     * The payload to store for `$item`, or null when its value cannot be cached.
-     *
      * @return array{value: string, expiration: int|null, codec: int, signature: string}|null
      */
     public function encode(DaprCacheItem $item): ?array
@@ -61,8 +59,6 @@ final readonly class CacheEnvelope
     }
 
     /**
-     * Reads a stored entry, whose shape, signature and serialization come from a store anyone may have written to.
-     *
      * @return array{value: mixed, expiration: int|null}|null The entry's payload, or null when it is absent,
      *     malformed, not authentic or corrupt
      */
@@ -141,8 +137,6 @@ final readonly class CacheEnvelope
     }
 
     /**
-     * The serialized value of a versioned entry, or null when the entry is malformed or not authentic.
-     *
      * @param array<array-key, mixed> $envelope
      */
     private function verifiedSerialization(string $key, array $envelope, ?int $expiration): ?string

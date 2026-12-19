@@ -79,8 +79,6 @@ final class LaravelHostedActorTest extends TestCase
     }
 
     /**
-     * Runs after the provider registered its own transport, so the provider's handlers send through the recorder.
-     *
      * @param \Illuminate\Foundation\Application $app
      */
     #[\Override]

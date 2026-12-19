@@ -52,9 +52,6 @@ final class KeyLedgerTestState extends ActorState
     public ?string $value = null;
 }
 
-/**
- * Pure unit and model-based state-exploration tests for {@see KeyLedger}.
- */
 final class KeyLedgerTest extends TestCase
 {
     public function testKeyOfEncodesCanonicalJsonAndRejectsInvalidUtf8(): void
@@ -1619,8 +1616,6 @@ final class KeyLedgerTest extends TestCase
     }
 
     /**
-     * Verifies liveness: every reachable state can return to vacant or idle `Active(turns: 0)` via unwinds.
-     *
      * @param list<string> $trace
      * @param array<string, ActorState> $states
      */
@@ -1656,8 +1651,6 @@ final class KeyLedgerTest extends TestCase
     }
 
     /**
-     * Canonical state signature (generation-agnostic) for bounded state-graph deduplication.
-     *
      * @param array<int, TurnTicket> $openTurns
      */
     private function stateSignature(KeyLedger $ledger, string $key, array $openTurns): string

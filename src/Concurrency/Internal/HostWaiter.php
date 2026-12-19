@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Concurrency\Internal;
 
 /**
- * Coordinates an optional host-loop waiter and dispatches settlement wake callbacks after a scheduler pump drains.
- *
  * @internal
  */
 final class HostWaiter

@@ -11,19 +11,9 @@ use Dapr\Mocks\ActorSchedule\ScheduleReport;
 use Dapr\Mocks\ActorSchedule\ScheduleSession;
 use Throwable;
 
-/**
- * Deterministic Fiber schedule driver and bounded-preemption schedule explorer.
- *
- * Scenarios build a fresh isolated world per schedule replay and spawn named Fibers on the provided
- * {@see ScheduleSession}. Each seam point reached inside a Fiber yields control to the explorer, which
- * systematically explores interleavings up to `$preemptionBound` preemptions (and optional Fiber abandonment)
- * and checks `$properties` at quiescence.
- */
 final class ScheduleExplorer
 {
     /**
-     * Create a fresh step-by-step schedule session.
-     *
      * @param ?Closure(string): void $onFiberUnwound
      */
     public static function session(?Closure $onFiberUnwound = null): ScheduleSession
@@ -32,8 +22,6 @@ final class ScheduleExplorer
     }
 
     /**
-     * Replay a single concrete schedule from scratch.
-     *
      * @template TContext
      *
      * @param Closure(ScheduleSession): TContext          $scenario
@@ -58,8 +46,6 @@ final class ScheduleExplorer
     }
 
     /**
-     * Explore Fiber interleavings with depth-first bounded preemptions, replaying from scratch at branch points.
-     *
      * @template TContext
      *
      * @param Closure(ScheduleSession): TContext        $scenario

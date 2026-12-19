@@ -16,9 +16,6 @@ use GuzzleHttp\Promise\Utils;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Driving {@see Scheduler::pump()} from a host event loop via {@see Scheduler::setWaiter()}.
- */
 final class HostWaiterTest extends TestCase
 {
     /** @var list<VirtualSidecar> keeps the weakly held tickers alive for the length of the test */

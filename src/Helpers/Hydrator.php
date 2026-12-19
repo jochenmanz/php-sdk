@@ -199,8 +199,6 @@ class Hydrator
     }
 
     /**
-     * Hydrates PHP's serialized `{date, timezone}` form, or recurses into a bare `date` value.
-     *
      * @param class-string<\DateTimeInterface> $className
      * @param array<array-key, mixed> $data
      */

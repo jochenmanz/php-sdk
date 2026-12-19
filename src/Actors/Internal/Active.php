@@ -9,8 +9,6 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 
 /**
- * Live slot for an activated actor. Idle when `$turns === 0`; shared by reentrant/nested turns when `$turns > 0`.
- *
  * @internal
  */
 final readonly class Active

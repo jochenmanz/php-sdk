@@ -6,9 +6,6 @@ namespace Dapr\Mocks\ActorSchedule;
 
 use Dapr\Actors\AbstractActor;
 
-/**
- * Controlled {@see AbstractActor} seam double with suspension points on activation/deactivation hooks and getters.
- */
 final class SeamActor extends AbstractActor
 {
     private readonly string $actorKey;

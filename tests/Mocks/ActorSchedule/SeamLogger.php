@@ -7,10 +7,6 @@ namespace Dapr\Mocks\ActorSchedule;
 use Psr\Log\AbstractLogger;
 use Stringable;
 
-/**
- * {@see \Psr\Log\LoggerInterface} seam double that records entries in {@see ActorWorld}
- * and exposes a suspension/fault seam at {@see Seams::LOGGER_LOG}.
- */
 final class SeamLogger extends AbstractLogger
 {
     public function __construct(

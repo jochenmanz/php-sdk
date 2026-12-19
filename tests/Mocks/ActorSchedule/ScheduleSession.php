@@ -45,8 +45,6 @@ final class ScheduleSession
     }
 
     /**
-     * Attach or replace the callback notified whenever a Fiber in this session is abandoned and unwound.
-     *
      * @param Closure(string): void $onFiberUnwound
      */
     public function onFiberUnwound(Closure $onFiberUnwound): self
@@ -69,8 +67,6 @@ final class ScheduleSession
     }
 
     /**
-     * Register a named Fiber operation without starting it yet.
-     *
      * @param Closure(): mixed $operation
      */
     public function spawn(string $name, Closure $operation): self

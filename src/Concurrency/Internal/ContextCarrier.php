@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Concurrency\Internal;
 
 /**
- * Per-fiber state that tasks inherit from the fiber that created them, such as the actor reentrancy token.
- *
  * @template TSnapshot
  *
  * @internal

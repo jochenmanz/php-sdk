@@ -9,10 +9,6 @@ use Dapr\Exceptions\ObjectCreationFailed;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\Container;
 
-/**
- * {@see ObjectFactory} backed by the Laravel container, which autowires actors, state objects and their
- * service dependencies. Runtime arguments are passed as named constructor overrides.
- */
 final readonly class LaravelObjectFactory implements ObjectFactory
 {
     public function __construct(

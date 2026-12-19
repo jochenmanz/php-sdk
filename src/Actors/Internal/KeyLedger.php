@@ -13,9 +13,6 @@ use JsonException;
 use WeakMap;
 
 /**
- * Pure synchronous state machine owning per-key actor lifecycle slots, instance-to-key bindings, and dirty-cache
- * tracking. Performs no I/O, reflection, logging, or Fiber suspension.
- *
  * @internal
  */
 // @mago-expect lint:too-many-methods — complete transition table, unwind exits, and read-only inspection for one ledger
@@ -116,8 +113,6 @@ final class KeyLedger
     }
 
     /**
-     * Marks that state cache construction has started during activation so failure or unwind clears or dirties the key.
-     *
      * @throws IllegalStateTransition When the ticket is stale
      */
     public function markStatesResolved(ActivationTicket $ticket): void

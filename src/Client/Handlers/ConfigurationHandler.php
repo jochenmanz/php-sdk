@@ -110,12 +110,23 @@ class ConfigurationHandler
         }
         $subscription = $request->wait();
         try {
-            Await::on($this->unsubscribeRequest($subscription->storeName, $subscription->id), $this->transport);
+            $confirmed = Await::on(
+                $this->unsubscribeRequest($subscription->storeName, $subscription->id),
+                $this->transport,
+            );
         } catch (DaprException $failure) {
             return new TaskCancelled($subscription, $failure);
         }
 
-        return $cancelled;
+        // An answer that does not confirm the unsubscription leaves the subscription possibly live: it travels too
+        return $confirmed
+            ? $cancelled
+            : new TaskCancelled(
+                $subscription,
+                new DaprException(
+                    "The sidecar did not confirm unsubscribing '{$subscription->id}' from store '{$subscription->storeName}'",
+                ),
+            );
     }
 
     /**

@@ -12,6 +12,11 @@ use PHPUnit\Framework\TestCase;
 /**
  * What the cache pool accepts from the state store and what it refuses to store: every stored entry is untrusted input.
  */
+enum CacheDecodeStage: string
+{
+    case Ready = 'ready';
+}
+
 class DaprCacheDecodeTest extends TestCase
 {
     private const string SECRET = 'secret';
@@ -34,6 +39,12 @@ class DaprCacheDecodeTest extends TestCase
         yield 'value that is not base64' => [['codec' => 1, 'value' => '***', 'expiration' => null]];
         yield 'serialized object without a key' => [
             ['codec' => 1, 'value' => base64_encode(serialize(new stdClass())), 'expiration' => null],
+        ];
+        yield 'serialized enum without a key' => [
+            ['codec' => 1, 'value' => base64_encode(serialize(CacheDecodeStage::Ready)), 'expiration' => null],
+        ];
+        yield 'serialized enum nested in an array without a key' => [
+            ['codec' => 1, 'value' => base64_encode(serialize(['s' => CacheDecodeStage::Ready])), 'expiration' => null],
         ];
     }
 
@@ -122,6 +133,7 @@ class DaprCacheDecodeTest extends TestCase
 
         self::assertFalse($pool->save(new DaprCacheItem('object')->set(new stdClass())));
         self::assertFalse($pool->save(new DaprCacheItem('nested')->set(['inner' => new DateTimeImmutable()])));
+        self::assertFalse($pool->save(new DaprCacheItem('enum')->set(CacheDecodeStage::Ready)));
     }
 
     /** @return array<mixed> */

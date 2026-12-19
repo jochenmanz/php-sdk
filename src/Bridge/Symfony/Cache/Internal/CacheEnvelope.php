@@ -130,10 +130,13 @@ final readonly class CacheEnvelope
         });
     }
 
-    /** The serialization names a class, so restoring it without a serialization key is not safe. */
+    /**
+     * The serialization names a class (an object `O`, a custom-serialized `C` or an enum case `E` record), so
+     * restoring it without a serialization key is not safe: `allowed_classes => false` still restores enum cases.
+     */
     private static function namesAClass(string $serialized): bool
     {
-        return preg_match('/[OC]:\d+:"/', $serialized) === 1;
+        return preg_match('/[OCE]:\d+:"/', $serialized) === 1;
     }
 
     private function signature(string $key, string $serialized, ?int $expiration): string

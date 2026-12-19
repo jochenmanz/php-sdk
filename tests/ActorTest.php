@@ -73,6 +73,8 @@ interface ActorTestTypedApi
 {
     public function stage(): ActorTestStage;
 
+    public function since(): \DateTimeInterface;
+
     public function tag(string ...$tags): void;
 }
 
@@ -153,7 +155,10 @@ class ActorTest extends DaprTests
 
     public function testActorProxyHydratesABackedEnumAndRefusesAVariadicCall(): void
     {
-        $stack = $this->getHttpClientStack([new Response(200, body: '"ready"')]);
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: '"ready"'),
+            new Response(200, body: '"2026-01-02T03:04:05+00:00"'),
+        ]);
         $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(
             ActorTestTypedApi::class,
             'id-1',
@@ -161,6 +166,7 @@ class ActorTest extends DaprTests
         );
 
         self::assertSame(ActorTestStage::Ready, $proxy->stage());
+        self::assertSame('2026-01-02', $proxy->since()->format('Y-m-d'));
         $this->expectException(\BadMethodCallException::class);
         $proxy->tag('a', 'b');
     }

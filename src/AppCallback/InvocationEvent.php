@@ -17,6 +17,8 @@ final readonly class InvocationEvent
      * @param array<string, string> $headers the request headers (multiple values joined with `, `, never the sidecar's
      *                                       API token)
      * @param array<array-key, mixed> $query the query parameters
+     * @param array<string, string> $parameters the values of the route's `{placeholders}`, percent-decoded: `orders/{id}`
+     *                                          called as `orders/17` gives `['id' => '17']`
      */
     // @mago-expect lint:excessive-parameter-list — the parts of the incoming request
     public function __construct(
@@ -27,5 +29,6 @@ final readonly class InvocationEvent
         public ?string $contentType,
         public array $headers = [],
         public array $query = [],
+        public array $parameters = [],
     ) {}
 }

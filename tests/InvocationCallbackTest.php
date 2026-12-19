@@ -37,7 +37,11 @@ class InvocationCallbackTest extends TestCase
     {
         $handler = new DaprAppBuilder()
             ->invocation('ping', static fn(InvocationEvent $event): null => null, ['GET'])
-            ->invocation('orders/{id}', static fn(InvocationEvent $event): Response => new Response(201, body: $event->body))
+            ->invocation('orders/{id}', static fn(InvocationEvent $event): Response => new Response(
+                201,
+                ['X-Order' => $event->parameters['id'] ?? ''],
+                $event->body,
+            ))
             ->build();
 
         self::assertSame(200, $handler->handle(new ServerRequest('GET', '/ping'))->getStatusCode());
@@ -45,6 +49,7 @@ class InvocationCallbackTest extends TestCase
         $created = $handler->handle(new ServerRequest('PUT', '/orders/7', [], 'raw'));
         self::assertSame(201, $created->getStatusCode());
         self::assertSame('raw', (string) $created->getBody());
+        self::assertSame('7', $created->getHeaderLine('X-Order'), 'the placeholder reaches the handler');
     }
 
     public function testAThrowingMethodAnswers500(): void

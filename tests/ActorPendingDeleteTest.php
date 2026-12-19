@@ -106,12 +106,8 @@ final class ActorPendingDeleteTest extends DaprTests
         $this->sidecar->store = ['removed' => 'old value'];
         $state = $this->activate();
 
-        try {
-            isset($state->removed);
-            self::fail('An undeclared property must fail before fetching its value');
-        } catch (\ReflectionException) {
-            self::assertSame([], $this->sidecar->reads);
-        }
+        self::assertFalse(isset($state->removed), 'an undeclared property is not set, as for any object');
+        self::assertSame([], $this->sidecar->reads);
     }
 
     public function testRollBackDiscardsThePendingDeleteAndReadsTheCommittedValue(): void

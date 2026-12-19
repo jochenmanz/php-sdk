@@ -232,7 +232,8 @@ abstract class ActorState
                 "{$key} on " . static::class . ' is not defined and thus will not be stored.',
             );
         }
-        $this->cache->setKey($key, $value);
+        // A property hook never suspends; see __get()
+        Scheduler::get()->withoutSuspending(fn() => $this->cache->setKey($key, $value));
         $this->transaction->upsert($key, $value);
     }
 
@@ -259,6 +260,9 @@ abstract class ActorState
     public function __isset(string $key): bool
     {
         $this->assertPhase('read', ActorStatePhase::Ready, ActorStatePhase::Committing);
+        if (!$this->reflection->hasProperty($key)) {
+            return false;
+        }
 
         // A property hook never suspends; see __get()
         return Scheduler::get()->withoutSuspending(fn(): bool => $this->currentValue($key) !== null);
@@ -267,7 +271,13 @@ abstract class ActorState
     public function __unset(string $key): void
     {
         $this->assertPhase('unset', ActorStatePhase::Ready);
+        if (!$this->reflection->hasProperty($key)) {
+            throw new InvalidArgumentException(
+                "{$key} on " . static::class . ' is not defined and thus cannot be deleted.',
+            );
+        }
         $this->transaction->delete($key);
-        $this->cache->evict($key);
+        // A property hook never suspends; see __get()
+        Scheduler::get()->withoutSuspending(fn() => $this->cache->evict($key));
     }
 }

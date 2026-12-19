@@ -119,7 +119,11 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   `Handlers\Internal\AlphaRequest` and `AllOrNone`, and they and the conversation and jobs handlers build optional
   body fields through `Handlers\Internal\RequestFields`; the Laravel bridge moves provider helpers into
   `HttpClientFactory` and `ProviderSettings`; the Symfony bridge extracts `ActorConfiguration`, and `DaprCachePool`
-  moves its entry encoding and verification into `Cache\Internal\CacheEnvelope`. All of these are `@internal`.
+  moves its entry encoding and verification into `Cache\Internal\CacheEnvelope` and `Cache\Internal\ValueGraph`. All
+  of these are `@internal`.
+- The Laravel provider refuses a `dapr.client.timeout` or `connect_timeout` that is not a non-negative number and
+  `retries` that are not a non-negative integer, instead of silently dropping the setting (a `null` timeout still
+  means no limit).
 - `DaprAppBuilder` passes its `logger()` to the default sidecar HTTP client, so per-call debug lines from the outbound
   client reach the app's logger (previously only the handlers and runtime did). Nothing changes with the default
   `NullLogger`.

@@ -30,4 +30,45 @@ final readonly class Active
         public bool $hookCalled,
         public array $openTurns = [],
     ) {}
+
+    /** Copy with `$turnId` admitted as one more open turn. */
+    public function withTurnOpened(int $turnId): self
+    {
+        return clone($this, ['turns' => $this->turns + 1, 'openTurns' => $this->openTurns + [$turnId => true]]);
+    }
+
+    /** Copy with the open turn `$turnId` closed. */
+    public function withoutTurn(int $turnId): self
+    {
+        $openTurns = $this->openTurns;
+        unset($openTurns[$turnId]);
+
+        return clone($this, ['turns' => $this->turns - 1, 'openTurns' => $openTurns]);
+    }
+
+    public function withRetention(Retention $retention): self
+    {
+        return clone($this, ['retention' => $retention]);
+    }
+
+    public function withHookCalled(): self
+    {
+        return clone($this, ['hookCalled' => true]);
+    }
+
+    /** The exclusive nested-rollback slot for this generation, keeping its remaining turns. */
+    public function rollingBack(int $stepId, Retention $retention): RollingBackNested
+    {
+        return new RollingBackNested(
+            gen: $this->gen,
+            reference: $this->reference,
+            actor: $this->actor,
+            states: $this->states,
+            turns: $this->turns,
+            retention: $retention,
+            hookCalled: $this->hookCalled,
+            openTurns: $this->openTurns,
+            stepId: $stepId,
+        );
+    }
 }

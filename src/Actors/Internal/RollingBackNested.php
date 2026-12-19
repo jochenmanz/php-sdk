@@ -34,4 +34,33 @@ final readonly class RollingBackNested
         public array $openTurns = [],
         public int $stepId = 0,
     ) {}
+
+    /** Copy with the open turn `$turnId` closed. */
+    public function withoutTurn(int $turnId): self
+    {
+        $openTurns = $this->openTurns;
+        unset($openTurns[$turnId]);
+
+        return clone($this, ['turns' => $this->turns - 1, 'openTurns' => $openTurns]);
+    }
+
+    public function withRetention(Retention $retention): self
+    {
+        return clone($this, ['retention' => $retention]);
+    }
+
+    /** The shared `Active` slot that resumes once the rollback ends, keeping the enclosing turns. */
+    public function resume(Retention $retention): Active
+    {
+        return new Active(
+            gen: $this->gen,
+            reference: $this->reference,
+            actor: $this->actor,
+            states: $this->states,
+            turns: $this->turns,
+            retention: $retention,
+            hookCalled: $this->hookCalled,
+            openTurns: $this->openTurns,
+        );
+    }
 }

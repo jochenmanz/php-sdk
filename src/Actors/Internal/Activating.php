@@ -24,4 +24,24 @@ final readonly class Activating
         public bool $statesResolved = false,
         public bool $deferredClear = false,
     ) {}
+
+    public function withActor(Actor $actor): self
+    {
+        return clone($this, ['actor' => $actor]);
+    }
+
+    public function withPreActivationCleared(): self
+    {
+        return clone($this, ['preActivationCleared' => true]);
+    }
+
+    public function withStatesResolved(): self
+    {
+        return clone($this, ['statesResolved' => true]);
+    }
+
+    public function withDeferredClear(): self
+    {
+        return clone($this, ['deferredClear' => true]);
+    }
 }

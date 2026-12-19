@@ -73,7 +73,7 @@ final class KeyLedger
         }
 
         if ($slot instanceof Active) {
-            return $this->enterRegularTurn($key, $slot);
+            return $this->enterTurn($key, $slot, Retention::Keep);
         }
 
         throw new ActorBusy($reference);
@@ -92,15 +92,7 @@ final class KeyLedger
         }
 
         unset($this->dirty[$ticket->key]);
-        $this->slots[$ticket->key] = new Activating(
-            gen: $slot->gen,
-            reference: $slot->reference,
-            clearFirst: $slot->clearFirst,
-            actor: $slot->actor,
-            preActivationCleared: true,
-            statesResolved: $slot->statesResolved,
-            deferredClear: $slot->deferredClear,
-        );
+        $this->slots[$ticket->key] = $slot->withPreActivationCleared();
     }
 
     /**
@@ -126,15 +118,7 @@ final class KeyLedger
         }
 
         $this->byInstance[$actor] = $ticket->key;
-        $this->slots[$ticket->key] = new Activating(
-            gen: $slot->gen,
-            reference: $slot->reference,
-            clearFirst: $slot->clearFirst,
-            actor: $actor,
-            preActivationCleared: $slot->preActivationCleared,
-            statesResolved: $slot->statesResolved,
-            deferredClear: $slot->deferredClear,
-        );
+        $this->slots[$ticket->key] = $slot->withActor($actor);
 
         return null;
     }
@@ -147,15 +131,7 @@ final class KeyLedger
     public function markStatesResolved(ActivationTicket $ticket): void
     {
         $slot = $this->requireActivating($ticket, 'markStatesResolved');
-        $this->slots[$ticket->key] = new Activating(
-            gen: $slot->gen,
-            reference: $slot->reference,
-            clearFirst: $slot->clearFirst,
-            actor: $slot->actor,
-            preActivationCleared: $slot->preActivationCleared,
-            statesResolved: true,
-            deferredClear: $slot->deferredClear,
-        );
+        $this->slots[$ticket->key] = $slot->withStatesResolved();
     }
 
     /**
@@ -214,7 +190,7 @@ final class KeyLedger
         }
 
         if ($slot->deferredClear || $states !== [] && $slot->preActivationCleared) {
-            return $this->transitionToClearing($ticket->key, $slot->gen, $slot->reference, $slot->actor);
+            return $this->transitionToClearing($ticket->key, $slot);
         }
 
         $this->vacateFailedActivation($ticket->key, $slot, markDirty: $slot->statesResolved || $states !== []);
@@ -234,16 +210,7 @@ final class KeyLedger
             return false;
         }
 
-        $this->slots[$ticket->key] = new Active(
-            gen: $slot->gen,
-            reference: $slot->reference,
-            actor: $slot->actor,
-            states: $slot->states,
-            turns: $slot->turns,
-            retention: $slot->retention,
-            hookCalled: true,
-            openTurns: $slot->openTurns,
-        );
+        $this->slots[$ticket->key] = $slot->withHookCalled();
 
         return true;
     }
@@ -257,33 +224,20 @@ final class KeyLedger
         TurnTicket $ticket,
         TurnExit $exit,
     ): SharedTurn|PoisonedTurn|NestedRollbackTicket|SettleTicket {
-        $slot = $this->requireOpenTurnSlot($ticket, 'leaveTurn');
-        $openTurns = $slot->openTurns;
-        unset($openTurns[$ticket->turnId]);
-        $remaining = $slot->turns - 1;
+        $left = $this->requireOpenTurnSlot($ticket, 'leaveTurn')->withoutTurn($ticket->turnId);
 
-        if ($slot instanceof RollingBackNested) {
+        if ($left instanceof RollingBackNested) {
             $this->dirty[$ticket->key] = true;
-            $this->slots[$ticket->key] = new RollingBackNested(
-                gen: $slot->gen,
-                reference: $slot->reference,
-                actor: $slot->actor,
-                states: $slot->states,
-                turns: $remaining,
-                retention: $slot->retention->raise(Retention::Poison),
-                hookCalled: $slot->hookCalled,
-                openTurns: $openTurns,
-                stepId: $slot->stepId,
-            );
+            $this->slots[$ticket->key] = $left->withRetention($left->retention->raise(Retention::Poison));
 
             return new PoisonedTurn();
         }
 
-        if ($remaining > 0) {
-            return $this->leaveNestedTurn($ticket->key, $slot, $exit, $remaining, $openTurns);
+        if ($left->turns > 0) {
+            return $this->leaveNestedTurn($ticket->key, $left, $exit);
         }
 
-        return $this->leaveOutermostTurn($ticket->key, $slot, $exit);
+        return $this->leaveOutermostTurn($ticket->key, $left, $exit);
     }
 
     /**
@@ -309,26 +263,14 @@ final class KeyLedger
         }
 
         if ($slot->turns > 0) {
-            $this->slots[$ticket->key] = new Active(
-                gen: $slot->gen,
-                reference: $slot->reference,
-                actor: $slot->actor,
-                states: $slot->states,
-                turns: $slot->turns,
-                retention: $retention,
-                hookCalled: $slot->hookCalled,
-                openTurns: $slot->openTurns,
-            );
+            $this->slots[$ticket->key] = $slot->resume($retention);
 
             return null;
         }
 
         return $this->transitionToSettling(
             $ticket->key,
-            $slot->gen,
-            $slot->reference,
-            $slot->actor,
-            $slot->states,
+            $slot,
             SettleOp::RollBack,
             $retention->raise(Retention::Poison),
         );
@@ -369,10 +311,7 @@ final class KeyLedger
             throw IllegalStateTransition::of($this, $this->slotName($slot), 'finishClear');
         }
 
-        if ($slot->actor !== null) {
-            unset($this->byInstance[$slot->actor]);
-        }
-        unset($this->slots[$ticket->key]);
+        $this->vacate($ticket->key, $slot->actor);
         $this->updateDirty($ticket->key, $ok);
     }
 
@@ -397,7 +336,7 @@ final class KeyLedger
     {
         $slot = $this->slots[$ownedKey] ?? null;
         if ($slot instanceof Active) {
-            return $this->enterDeactivationTurn($ownedKey, $slot);
+            return $this->enterTurn($ownedKey, $slot, Retention::Clear);
         }
 
         if ($slot === null || $slot instanceof Evicting) {
@@ -431,15 +370,7 @@ final class KeyLedger
 
         $deferredToActivation = $slot instanceof Activating;
         if ($deferredToActivation) {
-            $this->slots[$fallbackKey] = new Activating(
-                gen: $slot->gen,
-                reference: $slot->reference,
-                clearFirst: $slot->clearFirst,
-                actor: $slot->actor,
-                preActivationCleared: $slot->preActivationCleared,
-                statesResolved: $slot->statesResolved,
-                deferredClear: true,
-            );
+            $this->slots[$fallbackKey] = $slot->withDeferredClear();
         }
 
         $stepId = $this->nextGen++;
@@ -494,10 +425,7 @@ final class KeyLedger
             return;
         }
 
-        if ($slot->actor !== null) {
-            unset($this->byInstance[$slot->actor]);
-        }
-        unset($this->slots[$ticket->key]);
+        $this->vacate($ticket->key, $slot->actor);
 
         if ($slot->clearFirst || $slot->statesResolved || $slot->deferredClear || $slot->actor !== null) {
             $this->dirty[$ticket->key] = true;
@@ -514,39 +442,16 @@ final class KeyLedger
             return;
         }
 
-        $openTurns = $slot->openTurns;
-        unset($openTurns[$ticket->turnId]);
-        $remaining = $slot->turns - 1;
+        $left = $slot->withoutTurn($ticket->turnId);
         $this->dirty[$ticket->key] = true;
 
-        if ($slot instanceof Active && $remaining === 0) {
-            unset($this->byInstance[$slot->actor], $this->slots[$ticket->key]);
+        if ($left instanceof Active && $left->turns === 0) {
+            $this->vacate($ticket->key, $left->actor);
 
             return;
         }
 
-        $this->slots[$ticket->key] = $slot instanceof Active
-            ? new Active(
-                gen: $slot->gen,
-                reference: $slot->reference,
-                actor: $slot->actor,
-                states: $slot->states,
-                turns: $remaining,
-                retention: Retention::Poison,
-                hookCalled: $slot->hookCalled,
-                openTurns: $openTurns,
-            )
-            : new RollingBackNested(
-                gen: $slot->gen,
-                reference: $slot->reference,
-                actor: $slot->actor,
-                states: $slot->states,
-                turns: $remaining,
-                retention: Retention::Poison,
-                hookCalled: $slot->hookCalled,
-                openTurns: $openTurns,
-                stepId: $slot->stepId,
-            );
+        $this->slots[$ticket->key] = $left->withRetention(Retention::Poison);
     }
 
     /**
@@ -561,21 +466,12 @@ final class KeyLedger
 
         $this->dirty[$ticket->key] = true;
         if ($slot->turns > 0) {
-            $this->slots[$ticket->key] = new Active(
-                gen: $slot->gen,
-                reference: $slot->reference,
-                actor: $slot->actor,
-                states: $slot->states,
-                turns: $slot->turns,
-                retention: Retention::Poison,
-                hookCalled: $slot->hookCalled,
-                openTurns: $slot->openTurns,
-            );
+            $this->slots[$ticket->key] = $slot->resume(Retention::Poison);
 
             return;
         }
 
-        unset($this->byInstance[$slot->actor], $this->slots[$ticket->key]);
+        $this->vacate($ticket->key, $slot->actor);
     }
 
     /**
@@ -588,7 +484,7 @@ final class KeyLedger
             return;
         }
 
-        unset($this->byInstance[$slot->actor], $this->slots[$ticket->key]);
+        $this->vacate($ticket->key, $slot->actor);
         $this->dirty[$ticket->key] = true;
     }
 
@@ -602,10 +498,7 @@ final class KeyLedger
             return;
         }
 
-        if ($slot->actor !== null) {
-            unset($this->byInstance[$slot->actor]);
-        }
-        unset($this->slots[$ticket->key]);
+        $this->vacate($ticket->key, $slot->actor);
         $this->dirty[$ticket->key] = true;
     }
 
@@ -705,99 +598,41 @@ final class KeyLedger
         return new ActivationTicket(key: $key, gen: $gen, reference: $reference, clearFirst: $clearFirst);
     }
 
-    private function enterRegularTurn(string $key, Active $slot): TurnTicket
-    {
-        $turnId = $this->nextTurnId++;
-        $openTurns = $slot->openTurns;
-        $openTurns[$turnId] = true;
-
-        $this->slots[$key] = new Active(
-            gen: $slot->gen,
-            reference: $slot->reference,
-            actor: $slot->actor,
-            states: $slot->states,
-            turns: $slot->turns + 1,
-            retention: $slot->retention,
-            hookCalled: $slot->hookCalled,
-            openTurns: $openTurns,
-        );
-
-        return new TurnTicket(
-            key: $key,
-            gen: $slot->gen,
-            turnId: $turnId,
-            reference: $slot->reference,
-            actor: $slot->actor,
-            isDeactivationTurn: false,
-        );
-    }
-
-    private function enterDeactivationTurn(string $key, Active $slot): TurnTicket
-    {
-        $turnId = $this->nextTurnId++;
-        $openTurns = $slot->openTurns;
-        $openTurns[$turnId] = true;
-
-        $this->slots[$key] = new Active(
-            gen: $slot->gen,
-            reference: $slot->reference,
-            actor: $slot->actor,
-            states: $slot->states,
-            turns: $slot->turns + 1,
-            retention: $slot->retention->raise(Retention::Clear),
-            hookCalled: $slot->hookCalled,
-            openTurns: $openTurns,
-        );
-
-        return new TurnTicket(
-            key: $key,
-            gen: $slot->gen,
-            turnId: $turnId,
-            reference: $slot->reference,
-            actor: $slot->actor,
-            isDeactivationTurn: true,
-        );
-    }
-
     /**
-     * @param array<int, true> $openTurns
+     * Opens a turn on an `Active` slot. A deactivation turn raises retention to `Clear`; a regular turn (`Keep`) leaves
+     * it unchanged.
      */
+    private function enterTurn(string $key, Active $slot, Retention $raiseTo): TurnTicket
+    {
+        $turnId = $this->nextTurnId++;
+        $this->slots[$key] = $slot->withTurnOpened($turnId)->withRetention($slot->retention->raise($raiseTo));
+
+        return new TurnTicket(
+            key: $key,
+            gen: $slot->gen,
+            turnId: $turnId,
+            reference: $slot->reference,
+            actor: $slot->actor,
+            isDeactivationTurn: $raiseTo === Retention::Clear,
+        );
+    }
+
+    /** `$left` is the slot after the leaving turn closed, with enclosing turns still open. */
     private function leaveNestedTurn(
         string $key,
-        Active $slot,
+        Active $left,
         TurnExit $exit,
-        int $remaining,
-        array $openTurns,
     ): SharedTurn|PoisonedTurn|NestedRollbackTicket {
         if ($exit === TurnExit::Threw) {
             $stepId = $this->nextStepId++;
-            $this->slots[$key] = new RollingBackNested(
-                gen: $slot->gen,
-                reference: $slot->reference,
-                actor: $slot->actor,
-                states: $slot->states,
-                turns: $remaining,
-                retention: $slot->retention->raise(Retention::Drop),
-                hookCalled: $slot->hookCalled,
-                openTurns: $openTurns,
-                stepId: $stepId,
-            );
+            $this->slots[$key] = $left->rollingBack($stepId, $left->retention->raise(Retention::Drop));
 
-            return new NestedRollbackTicket(key: $key, gen: $slot->gen, states: $slot->states, stepId: $stepId);
+            return new NestedRollbackTicket(key: $key, gen: $left->gen, states: $left->states, stepId: $stepId);
         }
 
-        $this->slots[$key] = new Active(
-            gen: $slot->gen,
-            reference: $slot->reference,
-            actor: $slot->actor,
-            states: $slot->states,
-            turns: $remaining,
-            retention: $slot->retention,
-            hookCalled: $slot->hookCalled,
-            openTurns: $openTurns,
-        );
+        $this->slots[$key] = $left;
 
-        if ($slot->retention === Retention::Poison) {
+        if ($left->retention === Retention::Poison) {
             $this->dirty[$key] = true;
 
             return new PoisonedTurn();
@@ -806,29 +641,13 @@ final class KeyLedger
         return new SharedTurn();
     }
 
-    private function leaveOutermostTurn(string $key, Active $slot, TurnExit $exit): SettleTicket
+    private function leaveOutermostTurn(string $key, Active $left, TurnExit $exit): SettleTicket
     {
-        if ($exit === TurnExit::Returned && $slot->retention !== Retention::Poison) {
-            return $this->transitionToSettling(
-                $key,
-                $slot->gen,
-                $slot->reference,
-                $slot->actor,
-                $slot->states,
-                SettleOp::Commit,
-                $slot->retention,
-            );
+        if ($exit === TurnExit::Returned && $left->retention !== Retention::Poison) {
+            return $this->transitionToSettling($key, $left, SettleOp::Commit, $left->retention);
         }
 
-        return $this->transitionToSettling(
-            $key,
-            $slot->gen,
-            $slot->reference,
-            $slot->actor,
-            $slot->states,
-            SettleOp::RollBack,
-            $slot->retention->raise(Retention::Drop),
-        );
+        return $this->transitionToSettling($key, $left, SettleOp::RollBack, $left->retention->raise(Retention::Drop));
     }
 
     // @mago-expect lint:no-boolean-flag-parameter — propagates finishSettle outcome flags
@@ -839,7 +658,7 @@ final class KeyLedger
         }
 
         if ($slot->retention === Retention::Clear) {
-            return $this->transitionToClearing($key, $slot->gen, $slot->reference, $slot->actor);
+            return $this->transitionToClearing($key, $slot);
         }
 
         if ($ok && $slot->retention === Retention::Keep) {
@@ -857,7 +676,7 @@ final class KeyLedger
             return null;
         }
 
-        unset($this->byInstance[$slot->actor], $this->slots[$key]);
+        $this->vacate($key, $slot->actor);
 
         return null;
     }
@@ -870,55 +689,54 @@ final class KeyLedger
         }
 
         if (!$ok || $slot->retention === Retention::Clear || $slot->retention === Retention::Poison) {
-            return $this->transitionToClearing($key, $slot->gen, $slot->reference, $slot->actor);
+            return $this->transitionToClearing($key, $slot);
         }
 
-        unset($this->byInstance[$slot->actor], $this->slots[$key]);
+        $this->vacate($key, $slot->actor);
 
         return null;
     }
 
-    /**
-     * @param array<string, ActorState> $states
-     */
-    // @mago-expect lint:excessive-parameter-list — internal helper constructing Settling slot and matching SettleTicket
     private function transitionToSettling(
         string $key,
-        int $gen,
-        ActorReference $reference,
-        Actor $actor,
-        array $states,
+        Active|RollingBackNested $slot,
         SettleOp $op,
         Retention $retention,
     ): SettleTicket {
         $stepId = $this->nextStepId++;
         $this->slots[$key] = new Settling(
-            gen: $gen,
-            reference: $reference,
-            actor: $actor,
-            states: $states,
+            gen: $slot->gen,
+            reference: $slot->reference,
+            actor: $slot->actor,
+            states: $slot->states,
             op: $op,
             retention: $retention,
             stepId: $stepId,
         );
 
-        return new SettleTicket(key: $key, gen: $gen, op: $op, states: $states, stepId: $stepId);
+        return new SettleTicket(key: $key, gen: $slot->gen, op: $op, states: $slot->states, stepId: $stepId);
     }
 
-    private function transitionToClearing(string $key, int $gen, ActorReference $reference, ?Actor $actor): ClearTicket
+    private function transitionToClearing(string $key, Activating|Settling $slot): ClearTicket
     {
-        $this->slots[$key] = new Clearing(gen: $gen, reference: $reference, actor: $actor);
+        $this->slots[$key] = new Clearing(gen: $slot->gen, reference: $slot->reference, actor: $slot->actor);
 
-        return new ClearTicket(key: $key, gen: $gen, reference: $reference);
+        return new ClearTicket(key: $key, gen: $slot->gen, reference: $slot->reference);
+    }
+
+    /** Empties `$key`'s slot and unbinds the instance it held, if any. */
+    private function vacate(string $key, ?Actor $actor): void
+    {
+        if ($actor !== null) {
+            unset($this->byInstance[$actor]);
+        }
+        unset($this->slots[$key]);
     }
 
     // @mago-expect lint:no-boolean-flag-parameter — internal helper vacating a failed activation and updating dirty state
     private function vacateFailedActivation(string $key, Activating $slot, bool $markDirty): void
     {
-        if ($slot->actor !== null) {
-            unset($this->byInstance[$slot->actor]);
-        }
-        unset($this->slots[$key]);
+        $this->vacate($key, $slot->actor);
         if ($markDirty) {
             $this->dirty[$key] = true;
         }

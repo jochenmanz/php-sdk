@@ -36,7 +36,7 @@ final class TransactionOperations
             $operations[] = $operation['operation'] === 'upsert'
                 ? new UpsertTransactionRequest(
                     $prefix . $key,
-                    $operation['request']['value'],
+                    $operation['request']['value'] ?? null,
                     $etag,
                     consistency: $consistency,
                 )

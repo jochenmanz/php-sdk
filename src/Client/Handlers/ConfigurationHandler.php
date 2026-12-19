@@ -180,6 +180,7 @@ class ConfigurationHandler
             throw $this->unsupportedStream($storeName, $response);
         }
 
+        // @mago-expect analysis:deprecated-class — the deprecated subscribe() returns its own deprecated stream
         $stream = new SubscribeConfigurationStream(
             $response->getBody(),
             $callback(...),

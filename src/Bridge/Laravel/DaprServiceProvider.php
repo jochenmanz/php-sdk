@@ -102,7 +102,7 @@ class DaprServiceProvider extends ServiceProvider
 
         $this->registerRoutes();
 
-        // @mago-expect analysis:redundant-condition-given-docblock-type — the provider also runs on a bare container (illuminate/* without the framework)
+        // @mago-expect analysis:redundant-logical-operation — the provider also runs on a bare container (illuminate/* without the framework)
         if ($this->app instanceof \Illuminate\Contracts\Foundation\Application && $this->app->runningInConsole()) {
             $this->commands([GenerateActorProxies::class]);
             $this->optimizes(optimize: 'dapr:proxies');

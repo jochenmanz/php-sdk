@@ -19,6 +19,21 @@ final class ResponseJson
     private function __construct() {}
 
     /**
+     * The decoded body, any JSON value.
+     *
+     * @throws MalformedResponse when the body is not JSON
+     */
+    public static function value(ResponseInterface $response, string $expected): mixed
+    {
+        $body = $response->getBody()->getContents();
+        try {
+            return JsonHelper::decode($body);
+        } catch (\JsonException) {
+            throw MalformedResponse::expected($expected, $response, $body);
+        }
+    }
+
+    /**
      * The decoded body, which must be a JSON object or list, and checked by `$valid` when given.
      *
      * @param ?\Closure(array<array-key, mixed>): bool $valid

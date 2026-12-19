@@ -115,7 +115,18 @@ class StateHandler
                 $items = ResponseJson::decode(
                     $response,
                     'a JSON list of state items with keys',
-                    static fn(array $items): bool => array_is_list($items) && ResponseJson::records($items, ['key']),
+                    static fn(array $items): bool => (
+                        array_is_list($items)
+                        && ResponseJson::records($items, ['key'])
+                        // An ETag is text (or a number some stores report); an error is text
+                        && array_all(
+                            $items,
+                            static fn(array $item): bool => (
+                                in_array(get_debug_type($item['etag'] ?? null), ['null', 'string', 'int'], true)
+                                && in_array(get_debug_type($item['error'] ?? null), ['null', 'string'], true)
+                            ),
+                        )
+                    ),
                 );
                 /** @var list<array{key: string, data?: mixed, etag?: string|int|null, error?: string}> $items */
                 return self::bulkItems($items);
@@ -303,7 +314,7 @@ class StateHandler
     ): StateItem {
         // Dapr answers a missing key with 204 and an empty body
         /** @var mixed $value */
-        $value = $response->getStatusCode() === 204 ? null : JsonHelper::decode($response->getBody()->getContents());
+        $value = $response->getStatusCode() === 204 ? null : ResponseJson::value($response, 'a JSON value');
         /** @var mixed $value */
         $value = Hydrator::hydrate($as, $value);
 

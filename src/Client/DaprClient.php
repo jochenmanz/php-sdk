@@ -55,11 +55,6 @@ class DaprClient
     ) {}
 
     /**
-     * Builds a client with every building block, without a container. All handlers share one transport: by default a
-     * {@see GuzzleTransport} over {@see DaprHttpClient::fromEnvironment()}, which finds the sidecar through
-     * `DAPR_HTTP_ENDPOINT` or `DAPR_HTTP_PORT`. The actor handler gets a reentrancy context, so the client can be
-     * passed to {@see \Dapr\AppCallback\DaprAppBuilder::daprClient()}.
-     *
      * @param ?ClientInterface $httpClient a Guzzle client to send through instead of the default one; configure its
      *                                     timeouts, retries and logging yourself (combining it with those arguments
      *                                     throws)

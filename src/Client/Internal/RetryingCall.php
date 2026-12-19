@@ -24,7 +24,7 @@ final class RetryingCall
 
     private RetryPhase $phase = RetryPhase::Attempting;
     private int $retried = 0;
-    /** @var PromiseInterface<ResponseInterface, mixed> the attempt in flight, or backing off */
+    /** @var PromiseInterface<ResponseInterface, mixed> */
     private PromiseInterface $attempt;
     /** @var Promise<ResponseInterface, mixed> */
     private Promise $result;

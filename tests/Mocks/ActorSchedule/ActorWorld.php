@@ -22,19 +22,19 @@ final class ActorWorld
 
     private int $nextTurnId = 0;
 
-    /** @var array<string, array<string, mixed>> key => [property => value] */
+    /** @var array<string, array<string, mixed>> */
     private array $sidecarState = [];
 
-    /** @var array<string, array<string, array{data: array<string, mixed>, generation: int}>> key => stateName => bucket */
+    /** @var array<string, array<string, array{data: array<string, mixed>, generation: int}>> */
     private array $persistedCache = [];
 
-    /** @var array<string, int> key => highest allocated generation */
+    /** @var array<string, int> */
     private array $generations = [];
 
-    /** @var array<string, int> key => generation currently being constructed */
+    /** @var array<string, int> */
     private array $constructingGeneration = [];
 
-    /** @var array<string, int> key => wave id for unheld clearings */
+    /** @var array<string, int> */
     private array $unheldWaves = [];
 
     /**
@@ -51,13 +51,13 @@ final class ActorWorld
      */
     private array $turns = [];
 
-    /** @var array<string, list<int>> fiber => stack of active turn ids */
+    /** @var array<string, list<int>> */
     private array $fiberTurnStack = [];
 
-    /** @var array<string, array<string, int>> fiber => key => generation */
+    /** @var array<string, array<string, int>> */
     private array $fiberTurnGeneration = [];
 
-    /** @var array<string, array<string, int>> fiber => key => generation being deactivated */
+    /** @var array<string, array<string, int>> */
     private array $fiberDeactivationGeneration = [];
 
     private int $nextDeactivationId = 0;
@@ -65,7 +65,7 @@ final class ActorWorld
     /** @var array<int, array{id: int, fiber: string, key: string, generation: int, startedAtSeq: int, endedAtSeq: ?int}> */
     private array $deactivations = [];
 
-    /** @var array<string, list<int>> fiber => stack of active deactivation ids */
+    /** @var array<string, list<int>> */
     private array $fiberDeactivationStack = [];
 
     /**

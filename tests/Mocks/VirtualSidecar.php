@@ -16,13 +16,13 @@ final class VirtualSidecar implements PollableTransport, Ticker
     public int $now = 0;
     public int $cancelled = 0;
     public int $blockingWaits = 0;
-    /** @var list<array<string, mixed>> the request headers, in the order they were sent */
+    /** @var list<array<string, mixed>> */
     public array $headers = [];
-    /** @var list<string> the request bodies, in the order they were sent */
+    /** @var list<string> */
     public array $bodies = [];
-    /** @var list<string> the request paths, in the order they were sent */
+    /** @var list<string> */
     public array $paths = [];
-    /** @var list<string> keys in the order they were requested */
+    /** @var list<string> */
     public array $requested = [];
     /** @var array<int, array{due: int, key: string, promise: Promise, body: string, path: string}> */
     private array $pending = [];

@@ -26,7 +26,7 @@ final class RouteTable
     /** @var list<array{route: CallbackRoute, template: RouteTemplate, target: Closure(ServerRequestInterface, array<string, string>): ResponseInterface}> */
     private array $entries = [];
 
-    /** @var array<string, true> "METHOD pattern" keys */
+    /** @var array<string, true> */
     private array $taken = [];
 
     /**

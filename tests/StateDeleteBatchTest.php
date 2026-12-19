@@ -21,13 +21,13 @@ use Psr\Http\Message\RequestInterface;
 
 final class StateDeleteBatchTest extends TestCase implements Ticker
 {
-    /** @var array<string, Promise> the DELETE requests the server has received and not answered, by key */
+    /** @var array<string, Promise> */
     private array $open = [];
     /** @var list<string> */
     private array $cancelled = [];
-    /** @var list<string> keys the server answers 409 on the next tick */
+    /** @var list<string> */
     private array $conflicting = [];
-    /** @var list<string> every key the server received a DELETE for */
+    /** @var list<string> */
     private array $received = [];
 
     #[\Override]

@@ -98,7 +98,7 @@ final class HostedFaultyFileCache extends FileCache
 
 final class HostedScriptedLogger extends \Psr\Log\AbstractLogger
 {
-    /** @var array<string, Closure> Runs once, at the next record of its level */
+    /** @var array<string, Closure> */
     public array $next = [];
 
     /** @var list<array{level: string, message: string, context: array<mixed>}> */
@@ -233,7 +233,7 @@ final class HostedNumericActor extends AbstractActor implements HostedNumericAct
         return (int) $this->id;
     }
 
-    /** @var list<string> The id each activation addressed, as its helpers see it in `onActivation()` */
+    /** @var list<string> */
     public static array $activatedIds = [];
 
     #[\Override]
@@ -242,7 +242,7 @@ final class HostedNumericActor extends AbstractActor implements HostedNumericAct
         self::$activatedIds[] = $this->getActorReference()->getActorId();
     }
 
-    /** @var list<string> The id each deactivation addressed, as its helpers see it in `onDeactivation()` */
+    /** @var list<string> */
     public static array $deactivatedIds = [];
 
     #[\Override]
@@ -273,7 +273,7 @@ final class HostedNumericActor extends AbstractActor implements HostedNumericAct
 
 final class HostedRecordingRuntime extends ActorRuntime
 {
-    /** @var list<array{string, ?string}> The id each instance reports and the type the override was given */
+    /** @var list<array{string, ?string}> */
     public array $deactivations = [];
 
     public ?Closure $beforeDeactivating = null;

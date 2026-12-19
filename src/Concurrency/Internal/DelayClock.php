@@ -23,18 +23,15 @@ final class DelayClock implements Ticker
     {
         $id = $this->nextId++;
         $deadline = self::now() + max(0.0, $seconds);
-        $promise = new Promise(
-            function () use ($id, $deadline): void {
-                $remaining = $deadline - self::now();
-                if ($remaining > 0) {
-                    usleep(max(0, (int) ceil($remaining * 1e6)));
-                }
-                $this->fire($id);
-            },
-            function () use ($id): void {
-                unset($this->pending[$id]);
-            },
-        );
+        $promise = new Promise(function () use ($id, $deadline): void {
+            $remaining = $deadline - self::now();
+            if ($remaining > 0) {
+                usleep(max(0, (int) ceil($remaining * 1e6)));
+            }
+            $this->fire($id);
+        }, function () use ($id): void {
+            unset($this->pending[$id]);
+        });
         $this->pending[$id] = [$deadline, $promise];
 
         return $promise;

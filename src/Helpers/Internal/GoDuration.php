@@ -9,7 +9,7 @@ namespace Dapr\Helpers\Internal;
  */
 final class GoDuration
 {
-    /** @var array<string, float> Seconds per unit below a minute */
+    /** @var array<string, float> */
     private const array SECONDS_PER_UNIT = [
         'ns' => 1.0E-9,
         'us' => 0.000_001,

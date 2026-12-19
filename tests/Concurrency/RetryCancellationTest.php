@@ -22,7 +22,7 @@ use Psr\Http\Message\RequestInterface;
 final class RetryCancellationTest extends TestCase implements Ticker
 {
     private int $now = 0;
-    /** @var list<int> the attempts that reached the server */
+    /** @var list<int> */
     private array $sent = [];
     private int $attempts = 0;
     /** @var array<int, array{due: int, promise: Promise, attempt: int}> */

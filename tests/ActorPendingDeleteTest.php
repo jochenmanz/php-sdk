@@ -194,7 +194,7 @@ final class FakeActorSidecar
     /** @var array<string, mixed> */
     public array $store = [];
 
-    /** @var list<string> Keys read through the state API, in order */
+    /** @var list<string> */
     public array $reads = [];
 
     public int $commits = 0;

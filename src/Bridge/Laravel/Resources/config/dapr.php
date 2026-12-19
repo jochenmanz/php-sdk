@@ -23,10 +23,8 @@ return [
         'enabled' => true,
         'middleware' => [],
     ],
-    'actors' => [
-    ],
-    'actor_proxies' => [
-    ],
+    'actors' => [],
+    'actor_proxies' => [],
     'actor_proxy_cache_dir' => null,
     'actors_config' => [
         // Integer seconds or an ISO 8601 duration such as 'PT30S'; months and years are rejected.
@@ -38,10 +36,7 @@ return [
         'cache_class' => Dapr\Actors\Cache\MemoryCache::class,
         'reentrancy' => ['enabled' => false, 'max_stack_depth' => null],
     ],
-    'subscriptions' => [
-    ],
-    'bindings' => [
-    ],
-    'jobs' => [
-    ],
+    'subscriptions' => [],
+    'bindings' => [],
+    'jobs' => [],
 ];

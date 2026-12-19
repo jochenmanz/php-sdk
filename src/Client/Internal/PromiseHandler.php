@@ -7,9 +7,6 @@ namespace Dapr\Client\Internal;
 use GuzzleHttp\Promise\PromiseInterface;
 
 /**
- * Maps the outcome of a sidecar call to a handler's result type, keeping the promise's type visible to static
- * analysis. Failures arrive already mapped to the SDK's exceptions by the {@see \Dapr\Client\Transport\SidecarTransport}.
- *
  * @internal shared by the client handlers
  */
 final class PromiseHandler

@@ -59,7 +59,6 @@ interface ISimpleActor
 class SimpleObject
 {
     public string $foo = '';
-    /** @var array */
     public array $bar = [];
 
     public static function fromArray(array $data): self

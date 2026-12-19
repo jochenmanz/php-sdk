@@ -134,9 +134,6 @@ class StateHandler
     }
 
     /**
-     * Saves one or several items in one call. An item with an ETag is saved only if the stored ETag still matches
-     * (optimistic concurrency).
-     *
      * @throws EtagConflict when the sidecar answers `409 Conflict`, which is how it reports a stale ETag on a save. A
      *                      store may report a stale ETag some other way, which then surfaces as a `DaprException`.
      * @throws DaprException when the store rejects the write for another reason

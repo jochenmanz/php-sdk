@@ -19,7 +19,7 @@ use Swoole\Timer;
  */
 final class HostLoop
 {
-    /** @var list<Channel> channels of suspended callers, woken after the next pump */
+    /** @var list<Channel> */
     private array $ready = [];
     private ?int $timer = null;
 

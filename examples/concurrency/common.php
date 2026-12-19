@@ -100,8 +100,6 @@ function baselineCase(string $base): array
 }
 
 /**
- * Runs a 3-level nested Concurrent::all() where one sibling fails after 80 ms beside 4 slow (2 s) siblings.
- *
  * @return array{
  *   ok: bool,
  *   wall: float,

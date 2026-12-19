@@ -25,9 +25,6 @@ class DaprHttpClient
     public const float DEFAULT_SELECT_TIMEOUT = 0.02;
 
     /**
-     * The client for this app's sidecar, located like every Dapr SDK does: `DAPR_HTTP_ENDPOINT` when set (such as
-     * `https://dapr.example.com:443`), otherwise `http://localhost:` plus `DAPR_HTTP_PORT` (default 3500).
-     *
      * @param ?float $timeout seconds a whole call may take; null waits as long as the sidecar needs
      * @param int $retries retries of an idempotent call that got no response or a `503`, with exponential backoff
      * @param float $selectTimeout seconds one scheduler poll may block; 0 never blocks (for a host loop's timer)

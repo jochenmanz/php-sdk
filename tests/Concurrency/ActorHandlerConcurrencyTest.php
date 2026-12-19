@@ -206,7 +206,7 @@ final class ActorHandlerConcurrencyTest extends TestCase
 
     public function testATurnCancelledDuringItsCommitLeavesStateThatALaterTurnCanReadAndCommit(): void
     {
-        /** @var array<string, string> $stored the sidecar's actor state */
+        /** @var array<string, string> $stored */
         $stored = [];
         $this->build(['bad' => 1, 'state' => 9], failing: ['bad'], answers: static function (
             string $path,

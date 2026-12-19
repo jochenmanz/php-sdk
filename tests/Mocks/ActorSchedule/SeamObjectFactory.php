@@ -17,7 +17,7 @@ final class SeamObjectFactory implements ObjectFactory
 {
     private readonly ConstructorObjectFactory $fallback;
 
-    /** @var array<string, array{key: string, type: string, generation: int}> fiber => pending activation metadata */
+    /** @var array<string, array{key: string, type: string, generation: int}> */
     private array $pendingActivationByFiber = [];
 
     /** @var ?Closure(string, array<string, mixed>, ActorWorld, Seams): ?object */

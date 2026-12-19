@@ -18,7 +18,7 @@ use Symfony\Component\Lock\Key;
  */
 final class PendingAcquisitions
 {
-    /** @var \WeakMap<Key, list<string>>|null the pending slots by key */
+    /** @var \WeakMap<Key, list<string>>|null */
     private static ?\WeakMap $pending = null;
 
     private function __construct() {}

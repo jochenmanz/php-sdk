@@ -9,9 +9,6 @@ use Dapr\Exceptions\TaskCancelled;
 use GuzzleHttp\Promise\PromiseInterface;
 
 /**
- * Owns the fibers of all tasks: starts them, resumes them, and cancels them. It never polls or waits; the
- * {@see \Dapr\Concurrency\Scheduler} decides when a task may advance.
- *
  * @internal
  */
 // @mago-expect lint:kan-defect — starting, resuming, ending and cancelling a task recurse into each other (a failure cancels

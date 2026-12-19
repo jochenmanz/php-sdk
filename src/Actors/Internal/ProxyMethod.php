@@ -6,6 +6,8 @@ namespace Dapr\Actors\Internal;
 
 use ReflectionMethod;
 use ReflectionNamedType;
+use ReflectionParameter;
+use ReflectionType;
 
 /**
  * The source of one method of a generated actor proxy: the interface's signature, with untyped parameters (a legal
@@ -22,29 +24,38 @@ final class ProxyMethod
 
     public static function source(ReflectionMethod $method): string
     {
-        $name = $method->getName();
-        $parameters = [];
-        foreach ($method->getParameters() as $parameter) {
-            $parameters[] =
-                ($parameter->isPassedByReference() ? '&' : '')
-                . ($parameter->isVariadic() ? '...' : '')
-                . '$'
-                . $parameter->getName()
-                . ($parameter->isOptional() && !$parameter->isVariadic() ? ' = null' : '');
-        }
-
         $returnType = $method->getReturnType();
         $signature = sprintf(
             '    public %sfunction %s%s(%s)%s',
             $method->isStatic() ? 'static ' : '',
             $method->returnsReference() ? '&' : '',
-            $name,
-            implode(', ', $parameters),
+            $method->getName(),
+            implode(', ', array_map(self::parameter(...), $method->getParameters())),
             $returnType === null ? '' : ': ' . TypeDeclaration::render($returnType, $method->getDeclaringClass()),
         );
+        $body = self::body($method, $returnType);
 
+        return "{$signature}\n    {\n        {$body}\n    }\n";
+    }
+
+    /** An untyped parameter that keeps the declared by-reference, variadic and optional shape. */
+    private static function parameter(ReflectionParameter $parameter): string
+    {
+        return (
+            ($parameter->isPassedByReference() ? '&' : '')
+            . ($parameter->isVariadic() ? '...' : '')
+            . '$'
+            . $parameter->getName()
+            . ($parameter->isOptional() && !$parameter->isVariadic() ? ' = null' : '')
+        );
+    }
+
+    private static function body(ReflectionMethod $method, ?ReflectionType $returnType): string
+    {
+        $name = $method->getName();
         $export = var_export($name, true);
-        $body = match (true) {
+
+        return match (true) {
             $method->isStatic()
                 => "throw new \\BadMethodCallException('Static method ' . {$export} . ' cannot be called on a remote actor');",
             in_array(strtolower($name), self::RUNTIME_ONLY, true)
@@ -56,7 +67,5 @@ final class ProxyMethod
                 . ($returnType->getName() === 'never' ? " throw new \\LogicException({$export} . '() returned');" : ''),
             default => "return \$this->invokeRemote({$export}, \\func_get_args());",
         };
-
-        return "{$signature}\n    {\n        {$body}\n    }\n";
     }
 }

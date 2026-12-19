@@ -14,6 +14,7 @@ use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataQuery;
+use Dapr\Helpers\MetadataValue;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -117,7 +118,9 @@ class PubSubHandler
                     'event' => $envelope ? $message['event'] : $message,
                     'contentType' => $options['contentType'] ?? 'application/json',
                     // The sidecar reads metadata as a string map: an empty one is `{}`, never `[]`
-                    'metadata' => (object) ($options['metadata'] ?? []),
+                    'metadata' => MetadataValue::map(
+                        is_array($options['metadata'] ?? null) ? $options['metadata'] : [],
+                    ),
                 ];
             },
             $messages,

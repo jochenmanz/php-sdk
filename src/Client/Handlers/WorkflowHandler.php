@@ -198,7 +198,7 @@ class WorkflowHandler
         }
 
         // A float, so INF (wait as long as it takes) and huge timeouts do not overflow the integer clock
-        $deadline = hrtime(true) + $timeoutSeconds * 1e9;
+        $deadline = hrtime(true) + ($timeoutSeconds * 1e9);
         while (true) {
             $state = $this->getWorkflowState($instanceId);
             if ($reached($state)) {

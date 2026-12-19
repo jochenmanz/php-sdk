@@ -121,4 +121,16 @@ class StateTransactionBodyTest extends DaprTests
             ],
         ];
     }
+
+    public function testBodyMetadataIsAStringMap(): void
+    {
+        self::assertSame(
+            '{"key":"k","value":1,"metadata":{"ttlInSeconds":"60","contentType":"text\/plain","partial":"true"}}',
+            json_encode(new \Dapr\State\StateItem('k', 1, metadata: [
+                'ttlInSeconds' => 60,
+                'contentType' => 'text/plain',
+                'partial' => true,
+            ])),
+        );
+    }
 }

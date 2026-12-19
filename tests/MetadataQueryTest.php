@@ -15,7 +15,7 @@ class MetadataQueryTest extends TestCase
     public function testEachEntryBecomesAMetadataParameterInOrder(): void
     {
         $this->assertSame(
-            ['metadata.ttlInSeconds' => '30', 'metadata.0' => true],
+            ['metadata.ttlInSeconds' => '30', 'metadata.0' => 'true'],
             MetadataQuery::from(['ttlInSeconds' => '30', 0 => true]),
         );
     }

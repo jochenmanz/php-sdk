@@ -11,6 +11,7 @@ use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\MetadataValue;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -57,7 +58,7 @@ class BindingHandler
                 'body' => JsonHelper::encode([
                     'data' => $bindingRequest->data,
                     // The sidecar reads metadata as a string map: an empty one is `{}`, never `[]`
-                    'metadata' => (object) $bindingRequest->metadata,
+                    'metadata' => MetadataValue::map($bindingRequest->metadata),
                     'operation' => $bindingRequest->operation,
                 ]),
             ],

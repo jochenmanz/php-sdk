@@ -49,7 +49,7 @@ abstract class StateTransactionRequest
     {
         return [
             ...($etag === '' ? [] : ['etag' => $etag]),
-            ...($metadata === [] ? [] : ['metadata' => $metadata]),
+            ...($metadata === [] ? [] : ['metadata' => \Dapr\Helpers\MetadataValue::map($metadata)]),
             ...(
                 $consistency === null || $etag === ''
                     ? []

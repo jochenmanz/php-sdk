@@ -50,4 +50,29 @@ final class WithoutSuspendingTest extends TestCase
 
         self::assertSame(['section starts', 'section ends', 'sibling runs'], $events);
     }
+
+    public function testARaceInsideASectionIsSettledByItsFirstClosure(): void
+    {
+        $ran = [];
+
+        $failure = Scheduler::get()->withoutSuspending(static function () use (&$ran): ?Throwable {
+            try {
+                Concurrent::race(static function () use (&$ran): never {
+                    $ran[] = 'first';
+                    throw new RuntimeException('first fails');
+                }, static function () use (&$ran): string {
+                    $ran[] = 'second';
+
+                    return 'second';
+                });
+            } catch (RuntimeException $failure) {
+                return $failure;
+            }
+
+            return null;
+        });
+
+        self::assertSame('first fails', $failure?->getMessage());
+        self::assertSame(['first'], $ran, 'a later closure never runs once the first has settled the race');
+    }
 }

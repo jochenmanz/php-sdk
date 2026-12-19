@@ -19,8 +19,6 @@ final class SeamLogger extends AbstractLogger
     ) {}
 
     /**
-     * @param mixed               $level
-     * @param string|Stringable   $message
      * @param array<string,mixed> $context
      */
     #[\Override]

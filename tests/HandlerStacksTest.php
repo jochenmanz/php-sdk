@@ -53,7 +53,7 @@ final class HandlerStacksTest extends TestCase
     private function hasMiddleware(HandlerStack $stack, string $name): bool
     {
         try {
-            $stack->before($name, static fn(callable $next): callable => $next); // throws for an unknown name
+            $stack->before($name, static fn(callable $next): callable => $next);
         } catch (\InvalidArgumentException) {
             return false;
         }

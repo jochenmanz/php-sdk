@@ -133,7 +133,7 @@ final class Task
             $this->phase === TaskPhase::NotStarted => CancelStep::DropUnstarted,
             $this->suspendedOn instanceof Group => CancelStep::UnwindDescendants,
             $this->suspendedOn instanceof PromiseInterface => CancelStep::AbortCall,
-            default => CancelStep::Nothing, // running: Task::suspendOn() throws at its next wait
+            default => CancelStep::Nothing,
         };
     }
 

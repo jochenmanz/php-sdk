@@ -8,9 +8,7 @@ namespace Dapr\Client;
 class MetadataResponse
 {
     /**
-     * @param string $id
      * @param RegisteredActor[] $actors
-     * @param array $extended
      * @param RegisteredComponent[] $components
      */
     public function __construct(

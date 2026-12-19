@@ -119,11 +119,9 @@ final class VirtualSidecar implements PollableTransport, Ticker
         if ($custom !== null) {
             return new Response($custom[0], $custom[2] ?? [], $custom[1]);
         }
-        // the sidecar's health check answers 204
         if ($call['key'] === 'healthz') {
             return new Response(204);
         }
-        // the sidecar confirms an actor reminder or timer change with 204
         if (preg_match('#/v1\.0/actors/[^/]+/[^/]+/(reminders|timers)/[^/]+$#', $call['path']) === 1) {
             return new Response(204);
         }
@@ -153,7 +151,6 @@ final class VirtualSidecar implements PollableTransport, Ticker
         if ($call['key'] !== 'bulk') {
             return json_encode(['key' => $call['key']]);
         }
-        // a bulk read finds every requested key, with the value 1
         $keys = json_decode($call['body'], true)['keys'] ?? [];
 
         return json_encode(array_map(static fn(string $key): array => [

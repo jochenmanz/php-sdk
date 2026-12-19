@@ -16,9 +16,6 @@ final readonly class ProxyCache
         private string $directory,
     ) {}
 
-    /**
-     * The directory proxies go to when nobody configured one: a private folder per operating-system user.
-     */
     public static function defaultDirectory(): string
     {
         return ProxyCachePath::defaultDirectory();

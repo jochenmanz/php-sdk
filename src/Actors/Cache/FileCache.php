@@ -14,9 +14,6 @@ class FileCache extends MemoryCache implements CacheInterface
 {
     private readonly string $cache_file;
 
-    /**
-     * @inheritDoc
-     */
     public function __construct(
         private readonly ActorReference $reference,
         private string $stateName,
@@ -54,9 +51,6 @@ class FileCache extends MemoryCache implements CacheInterface
         }
     }
 
-    /**
-     * @inheritDoc
-     */
     private function unserializeCache(): void
     {
         if (!is_link($this->cache_file) && file_exists($this->cache_file)) {
@@ -112,7 +106,6 @@ class FileCache extends MemoryCache implements CacheInterface
         }
     }
 
-    /** Removes a cached file or link. A directory or anything else in its place is not the cache's own: it throws. */
     private static function removeEntry(string $entry): void
     {
         if (!is_file($entry) && !is_link($entry)) {
@@ -124,11 +117,6 @@ class FileCache extends MemoryCache implements CacheInterface
         }
     }
 
-    /**
-     * Verifies `$parent` is a readable directory and checks whether `$childName` exists inside it as an accessible
-     * directory `$childPath`. Throws when `$parent` cannot be read or `$childName` exists but is not an accessible
-     * directory (for example, a non-directory file or an ancestor that lost search permission).
-     */
     private static function directoryHasChild(string $parent, string $childName, string $childPath): bool
     {
         if (!is_dir($parent)) {
@@ -151,9 +139,6 @@ class FileCache extends MemoryCache implements CacheInterface
         return true;
     }
 
-    /**
-     * @inheritDoc
-     */
     #[\Override]
     public function flushCache(): void
     {
@@ -179,7 +164,6 @@ class FileCache extends MemoryCache implements CacheInterface
             return;
         }
 
-        // Same JSON representation Dapr stores; typed values are re-hydrated by ActorState
         FileWriter::write($this->cache_file, JsonHelper::encode($this->data));
     }
 }

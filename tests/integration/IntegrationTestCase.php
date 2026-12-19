@@ -95,7 +95,6 @@ abstract class IntegrationTestCase extends TestCase
 
     protected function doTests(): array
     {
-        // It runs every route above in turn, each of which may wait for a callback.
         $response = $this->httpClient->get('/do_tests', ['timeout' => 180.0]);
 
         return json_decode((string) $response->getBody(), true) ?? [];

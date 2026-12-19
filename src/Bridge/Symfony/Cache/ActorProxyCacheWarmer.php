@@ -20,7 +20,6 @@ final readonly class ActorProxyCacheWarmer implements CacheWarmerInterface
     #[\Override]
     public function isOptional(): bool
     {
-        // Proxies not generated now are written on first use
         return true;
     }
 

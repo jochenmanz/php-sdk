@@ -485,7 +485,6 @@ class TransactionalStateTest extends DaprTests
     public function testBeginCanBeRetriedAfterAFirstLoadThatFailedHalfwayThrough(): void
     {
         $this->setupInitialLoad([
-            // "count" hydrates, then "flag" cannot be assigned to a bool property.
             new Response(200, body: json_encode([
                 ['key' => 'count', 'data' => 5, 'etag' => '1'],
                 ['key' => 'flag', 'data' => ['not' => 'a bool'], 'etag' => '1'],
@@ -551,7 +550,6 @@ class TransactionalStateTest extends DaprTests
     public function testBeginCanBeRetriedWhenTheFailedLoadHadAssignedAPropertyWithoutDefault(): void
     {
         $this->setupInitialLoad([
-            // "n" is assigned, then "flag" cannot take its value.
             new Response(200, body: json_encode([
                 ['key' => 'n', 'data' => 5, 'etag' => '1'],
                 ['key' => 'flag', 'data' => ['not' => 'a bool'], 'etag' => '1'],

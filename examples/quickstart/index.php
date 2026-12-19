@@ -19,7 +19,6 @@ $client = DaprClient::create();
 
 $handler = new DaprAppBuilder()
     ->daprClient($client)
-    // Other apps call this through Dapr (`$client->invoke->invoke('quickstart', 'order', ...)`)
     ->invocation(
         'order',
         static function (InvocationEvent $call) use ($client): array {
@@ -31,7 +30,6 @@ $handler = new DaprAppBuilder()
         },
         httpMethods: ['POST'],
     )
-    // The sidecar delivers every event published to `orders`
     ->topic(new Subscription('pubsub', 'orders'), static function (TopicEvent $event) use ($client): DeliveryStatus {
         $id = $event->event->data['id'] ?? null;
         if (!is_string($id) || $id === '') {

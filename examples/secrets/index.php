@@ -10,10 +10,8 @@ use GuzzleHttp\Psr7\ServerRequest;
 define('SERVICE', getenv('SERVICE'));
 define('SERVICE_ROOT', __DIR__.'/services/'.SERVICE);
 
-// The client the services use to reach their own sidecar.
 $sidecar = DaprHttpClient::fromEnvironment();
 
-// Each service registers its own routes on $builder.
 $builder = new DaprAppBuilder();
 include SERVICE_ROOT.'/index.php';
 

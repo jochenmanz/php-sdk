@@ -124,7 +124,7 @@ final class ActorTurnsTest extends TestCase
                     $state,
                     &$cancelledInsideTheTurn,
                 ): mixed {
-                    $runtime->doMethod($actor, 'write', null); // a change before the turn suspends
+                    $runtime->doMethod($actor, 'write', null);
                     try {
                         return $state->get('s', 'slow');
                     } catch (TaskCancelled $cancelled) {

@@ -56,7 +56,7 @@ final class HostLoop
     {
         Scheduler::get()->setWaiter(function (\Closure $whenSettled): void {
             if (\Fiber::getCurrent() === null) {
-                return; // not on a React\Async fiber: the scheduler pumps by itself
+                return;
             }
             $deferred = new Deferred();
             $whenSettled(static fn() => Loop::futureTick(static fn() => $deferred->resolve(null)));

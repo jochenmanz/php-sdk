@@ -172,7 +172,6 @@ final class Application extends Container implements CachesRoutes
         $this->instance('events', new Dispatcher($this));
         $this->instance('router', new Router($this['events'], $this));
         $this->alias('router', Router::class);
-        // The bindings Foundation's RoutingServiceProvider adds for closure routes.
         $this->singleton(
             CallableDispatcherContract::class,
             static fn(Container $app): CallableDispatcher => new CallableDispatcher($app),

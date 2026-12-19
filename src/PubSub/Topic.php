@@ -31,7 +31,6 @@ class Topic
         if ($event instanceof CloudEvent) {
             $contentType = 'application/cloudevents+json';
 
-            // CloudEvent implements JsonSerializable — PubSubHandler will encode it
         }
 
         $this->pubSubHandler->publish($this->pubsub, $this->topic, $event, $metadata ?? [], $contentType);

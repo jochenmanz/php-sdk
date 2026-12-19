@@ -387,9 +387,6 @@ final class KeyLedger
         $this->releaseUnheldStep($collision->actor, $collision->stepId);
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for an `ActivationTicket`.
-     */
     public function unwindActivation(ActivationTicket $ticket): void
     {
         $slot = $this->slots[$ticket->key] ?? null;
@@ -404,9 +401,6 @@ final class KeyLedger
         }
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for a `TurnTicket`.
-     */
     public function unwindTurn(TurnTicket $ticket): void
     {
         $slot = $this->matchingOpenTurnSlot($ticket);
@@ -426,9 +420,6 @@ final class KeyLedger
         $this->slots[$ticket->key] = $left->withRetention(Retention::Poison);
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for a `NestedRollbackTicket`.
-     */
     public function unwindNestedRollback(NestedRollbackTicket $ticket): void
     {
         $slot = $this->matchingRollingBack($ticket);
@@ -446,9 +437,6 @@ final class KeyLedger
         $this->vacate($ticket->key, $slot->actor);
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for a `SettleTicket`.
-     */
     public function unwindSettle(SettleTicket $ticket): void
     {
         $slot = $this->matchingSettling($ticket);
@@ -460,9 +448,6 @@ final class KeyLedger
         $this->dirty[$ticket->key] = true;
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for a `ClearTicket`.
-     */
     public function unwindClear(ClearTicket $ticket): void
     {
         $slot = $this->slots[$ticket->key] ?? null;
@@ -474,9 +459,6 @@ final class KeyLedger
         $this->dirty[$ticket->key] = true;
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for an `EvictTicket`.
-     */
     public function unwindEvict(EvictTicket $ticket): void
     {
         $slot = $this->slots[$ticket->key] ?? null;
@@ -489,9 +471,6 @@ final class KeyLedger
         $this->dirty[$ticket->key] = true;
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for an `UnheldLiveCollision` hook reservation.
-     */
     public function unwindUnheldCollision(UnheldLiveCollision $collision): void
     {
         $this->releaseUnheldStep($collision->actor, $collision->stepId);

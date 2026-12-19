@@ -64,11 +64,11 @@ final class HostLoop
     {
         Scheduler::get()->setWaiter(function (\Closure $whenSettled): void {
             if (Coroutine::getCid() < 0) {
-                return; // not in a coroutine: the scheduler pumps by itself
+                return;
             }
             $channel = new Channel(1);
             if (!$this->ensureTimer()) {
-                return; // no timer: the scheduler falls back to pumping by itself
+                return;
             }
             $whenSettled(function () use ($channel): void {
                 $this->ready[] = $channel;

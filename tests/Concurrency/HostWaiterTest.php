@@ -372,8 +372,6 @@ final class HostWaiterTest extends TestCase
         $groupA->start();
         $groupB->start();
 
-        // An unrelated group C without a waiter drives pump() through both ticks:
-        // Group A's throwing wake must neither skip Group A's second listener, strand Group B, nor cancel Group C.
         $scheduler->setWaiter(null);
         $groupCResult = Concurrent::all(static fn(): string => $state->get('s', 'c')->key);
 
@@ -430,7 +428,6 @@ final class HostWaiterTest extends TestCase
         Scheduler::get()->setWaiter(static function (\Closure $whenSettled) use (&$waiterCalled): void {
             $waiterCalled = true;
 
-            // caller outside the host loop: return without suspending
         });
 
         $keys = Concurrent::all(

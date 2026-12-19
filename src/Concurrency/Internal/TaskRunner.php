@@ -36,7 +36,7 @@ final class TaskRunner
         }
         foreach ($group->tasks() as $task) {
             if (!$task->isReady()) {
-                continue; // a failing sibling already cancelled it
+                continue;
             }
             $this->advance($task);
         }

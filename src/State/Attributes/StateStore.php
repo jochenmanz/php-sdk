@@ -10,10 +10,6 @@ use Dapr\Consistency\Consistency;
 #[Attribute(Attribute::TARGET_CLASS)]
 class StateStore
 {
-    /**
-     * @param string $name The state store name
-     * @param string $consistency The consistency level (Consistency backed enum value)
-     */
     public function __construct(
         public string $name,
         public string $consistency = '',

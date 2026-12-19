@@ -114,7 +114,6 @@ class DaprAppHandler implements RequestHandlerInterface
                 }
                 $response = $this->dispatch($request);
             } catch (TaskCancelled $cancelled) {
-                // The caller's own decision, not a failure of the callback: it passes through unchanged
                 throw $cancelled;
             } catch (Throwable $exception) {
                 $response = $this->errorResponse($exception);

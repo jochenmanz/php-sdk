@@ -282,7 +282,6 @@ class ActorRuntime
         }
 
         if ($decision instanceof SettleTicket) {
-            // The turn's own error takes precedence over a failed clear
             $this->runSettle($decision);
         }
     }
@@ -324,7 +323,6 @@ class ActorRuntime
         }
 
         if ($settleTicket !== null) {
-            // The nested turn's own error, rethrown by the caller, takes precedence over a failed clear
             $this->runSettle($settleTicket);
         }
     }
@@ -377,7 +375,6 @@ class ActorRuntime
         }
 
         $clearError = $clearTicket !== null ? $this->runClear($clearTicket) : null;
-        // A failed commit takes precedence over a failed clear
         $error = $commitError ?? $clearError;
         if ($error !== null) {
             throw $error;
@@ -410,7 +407,6 @@ class ActorRuntime
                 $this->clearCache($ticket->reference);
             } catch (\Throwable $clearError) {
                 $this->ledger->finishClear($ticket, ok: false);
-                // A cancellation is the caller's own decision: no primary failure takes precedence over it
                 if ($clearError instanceof TaskCancelled) {
                     throw $clearError;
                 }
@@ -437,7 +433,6 @@ class ActorRuntime
                     $this->clearCache($ticket->reference);
                 } catch (\Throwable $clearError) {
                     $cleared = false;
-                    // A cancellation while clearing ends the eviction as the caller decided, not with the hook's error
                     if ($clearError instanceof TaskCancelled) {
                         $hookError = $clearError;
                     }
@@ -475,7 +470,6 @@ class ActorRuntime
                 $state->rollBack();
             } catch (\Throwable $error) {
                 $ok = false;
-                // Every state is still rolled back; the cancellation then ends the caller's step as it unwinds
                 if ($error instanceof TaskCancelled) {
                     $cancelled ??= $error;
                 }
@@ -497,7 +491,6 @@ class ActorRuntime
         \Throwable $exception,
         ?\Throwable $clearing,
     ): NotFound|TaskCancelled {
-        // A cancellation is the caller's own decision, not a failure of the activation: it passes through unchanged
         $failure =
             $exception instanceof NotFound || $exception instanceof TaskCancelled
                 ? $exception
@@ -527,10 +520,8 @@ class ActorRuntime
         try {
             return $this->lookUpClass($reference);
         } catch (NotFound|TaskCancelled $passThrough) {
-            // A cancellation is the caller's own decision, not a failed lookup
             throw $passThrough;
         } catch (\Throwable $exception) {
-            // A host's own `ActorConfig` may fail to look the type up: the actor is not found, as before 011.
             throw $this->notLocated($exception);
         }
     }
@@ -542,7 +533,6 @@ class ActorRuntime
      */
     private function lookUpClass(ActorReference $reference): string
     {
-        // `ActorConfig` loaded every registered class when it was built, so these checks do not autoload.
         $class = $this->actorConfig->getActorClass($reference->getActorType());
         if ($class === null || !class_exists($class)) {
             throw new NotFound("No actor registered for type '{$reference->getActorType()}'");

@@ -174,7 +174,6 @@ class DaprExtension extends Extension
     private function subscription(array $sub): Definition
     {
         $bulk = $sub['bulk'];
-        // An absent or disabled `bulk` block leaves the subscription without bulk delivery.
         $bulkSubscribe = $bulk['enabled']
             ? new Definition(BulkSubscribe::class, [
                 '$enabled' => true,

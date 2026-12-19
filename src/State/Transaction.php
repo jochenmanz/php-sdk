@@ -72,9 +72,6 @@ class Transaction
         return $this->transaction === [];
     }
 
-    /**
-     * Whether the last pending operation on the key deletes it. A later upsert of the same key replaces the delete.
-     */
     public function hasPendingDelete(string $key): bool
     {
         return ($this->transaction[$key]['operation'] ?? null) === 'delete';

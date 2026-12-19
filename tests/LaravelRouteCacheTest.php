@@ -35,10 +35,8 @@ class LaravelRouteCacheTest extends TestCase
 
         $registered = $this->send(self::requests());
         $this->artisan('route:cache');
-        // Both only read the cache the command wrote, so they run side by side.
         $list = $this->start([PHP_BINARY, 'artisan', 'route:list', '--name=dapr', '--json']);
         $send = $this->start([PHP_BINARY, 'serve.php'], json_encode(self::requests()));
-        // The readme points at this command to find the routes.
         $listed = json_decode($this->finish($list), true, flags: JSON_THROW_ON_ERROR);
         self::assertContains('dapr.callback.0', array_column($listed, 'name'));
         $cached = json_decode($this->finish($send), true, flags: JSON_THROW_ON_ERROR);
@@ -58,13 +56,11 @@ class LaravelRouteCacheTest extends TestCase
         self::assertSame(['Foo'], json_decode($responses['config']['body'], true)['entities']);
         self::assertSame('app page about', $responses['page']['body']);
         self::assertSame(419, $responses['form']['status']);
-        // The handler ran once per process, with the decoded job name.
         self::assertSame("a/b\na/b\n", file_get_contents(self::$log));
 
         $this->artisan('route:clear');
         self::assertFileDoesNotExist($cacheFile);
 
-        // The readme tells the app to publish the config with this tag.
         $this->artisan('vendor:publish', '--tag=dapr-config', '--force');
         self::assertStringContainsString("'reentrancy'", (string) file_get_contents(self::$app . '/config/dapr.php'));
     }
@@ -180,7 +176,6 @@ class LaravelRouteCacheTest extends TestCase
                     ->withExceptions(static function (Illuminate\\Foundation\\Configuration\\Exceptions \$exceptions): void {})
                     ->create();
                 PHP,
-            // Where an app lists its providers since Laravel 11.
             'bootstrap/providers.php' => <<<'PHP'
                 <?php
                 return [Dapr\Bridge\Laravel\DaprServiceProvider::class];

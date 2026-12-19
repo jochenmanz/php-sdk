@@ -227,7 +227,6 @@ class DaprHttpClientTest extends TestCase
     {
         yield 'service invocation' => ['PUT', '/v1.0/invoke/orders/method/charge'];
         yield 'binding operation' => ['PUT', '/v1.0/bindings/orders'];
-        // A path that only reaches an excluded prefix after normalisation is still that call
         yield 'invocation behind a dot segment' => ['PUT', '/v1.0/state/../invoke/orders/method/charge'];
         yield 'invocation behind an encoded dot segment' => ['PUT', '/v1.0/state/%2E%2E/invoke/orders/method/charge'];
         yield 'invocation behind a doubled slash' => ['PUT', '/v1.0//invoke/orders/method/charge'];
@@ -289,7 +288,6 @@ class DaprHttpClientTest extends TestCase
             $configuration->unsubscribe('team/config', 'sub-1');
             self::fail('expected the lost answer');
         } catch (\Dapr\Exceptions\SidecarUnavailable $e) {
-            // The outcome is unknown: the original failure, not the "does not exist" of a repeat
             self::assertStringContainsString($failureDetails, $e->getMessage());
             self::assertSame(
                 [
@@ -322,7 +320,6 @@ class DaprHttpClientTest extends TestCase
         );
 
         try {
-            // The encoded slash keeps the store name one path segment
             $configuration->subscribe('team/config', static function (): void {}, ['key1']);
             self::fail('expected the 503');
         } catch (\Dapr\Exceptions\DaprException $e) {
@@ -417,7 +414,6 @@ class DaprHttpClientTest extends TestCase
             $client->post('/v1.0/publish/p/t');
             self::fail('expected the timeout');
         } catch (\GuzzleHttp\Exception\NetworkTimeoutException) {
-            // The publish may have reached the broker: the caller decides whether to send it again
             self::assertSame(1, $mock->count(), 'the second response was not requested');
         }
     }
@@ -436,7 +432,6 @@ class DaprHttpClientTest extends TestCase
             $client->get('/v1.0/state/s/k');
             self::fail('expected the timeout');
         } catch (\GuzzleHttp\Exception\ResponseTimeoutException) {
-            // The sidecar answered, so the call was served
             self::assertSame(1, $mock->count(), 'the second response was not requested');
         }
     }

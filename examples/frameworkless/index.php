@@ -73,7 +73,6 @@ $onOrder = static function (TopicEvent $event): DeliveryStatus {
     return DeliveryStatus::SUCCESS;
 };
 
-// The app's own routes: everything the Dapr handler does not own lands here.
 $app = new class implements RequestHandlerInterface {
     public function handle(ServerRequestInterface $request): ResponseInterface
     {

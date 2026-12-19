@@ -44,7 +44,6 @@ class DaprCachePool implements CacheItemPoolInterface
     public function getItem(string $key): CacheItemInterface
     {
         $this->assertValidKey($key);
-        // A deferred entry is what the pool holds for the key until commit() sends it
         $queued = $this->deferred[$key][0] ?? null;
         if ($queued !== null) {
             return DaprCacheItem::fromPayload($key, $queued->toPayload());
@@ -134,7 +133,6 @@ class DaprCachePool implements CacheItemPoolInterface
             return false;
         }
         $this->assertValidKey($item->getKey());
-        // A value the pool cannot store is refused now, not at every later commit()
         if ($this->envelope->encode($item) === null) {
             return false;
         }

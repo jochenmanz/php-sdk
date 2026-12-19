@@ -28,7 +28,6 @@ final class DelayClock implements Ticker
         $deadline = self::now() + max(0.0, $seconds);
         $promise = new Promise(
             function () use ($id, $deadline): void {
-                // Waited on outside the scheduler: sleep out the rest of the delay
                 $remaining = $deadline - self::now();
                 if ($remaining > 0) {
                     usleep(max(0, (int) ceil($remaining * 1e6)));

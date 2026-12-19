@@ -107,7 +107,6 @@ class DaprCacheWireTest extends TestCase
     public function testLegacyReadIsAMissWhenSerializationKeyIsSet(): void
     {
         // Security over migration: a codec-less entry cannot be authenticated, so it is never a hit once a key is set.
-        // The caller recomputes and saves it, which writes the versioned, signed envelope.
         $mock = new MockHandler([new Response(200, body: '{"value":{"legacy":true},"expiration":null}')]);
         $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
             'handler' => HandlerStack::create($mock),
@@ -130,7 +129,6 @@ class DaprCacheWireTest extends TestCase
 
     public function testUnsignedCodecLessEntryIsMissWhenSerializationKeyIsSet(): void
     {
-        // A planted entry with no codec and no signature must not be returned as a hit once a signing key is set.
         $mock = new MockHandler([
             new Response(200, body: '{"value":{"role":"admin"},"expiration":null}'),
         ]);
@@ -142,7 +140,6 @@ class DaprCacheWireTest extends TestCase
 
     public function testCodecLessEntryCarryingAWrongSignatureIsMissWhenSerializationKeyIsSet(): void
     {
-        // The signature is present but the entry has no codec, so no versioned envelope is verified.
         $mock = new MockHandler([
             new Response(
                 200,

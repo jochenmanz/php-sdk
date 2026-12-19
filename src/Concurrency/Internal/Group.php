@@ -87,7 +87,6 @@ final class Group
         return true;
     }
 
-    /** True once every task has ended, cleanup after a cancellation included. */
     public function isSettled(): bool
     {
         return $this->remaining === 0;

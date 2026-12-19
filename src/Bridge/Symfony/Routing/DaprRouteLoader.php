@@ -146,9 +146,6 @@ final class DaprRouteLoader extends Loader
         );
     }
 
-    /**
-     * Quotes a literal that is not valid UTF-8 for a requirement of a route that is not `utf8`.
-     */
     private static function escapeBytes(string $literal): string
     {
         return (string) preg_replace_callback(

@@ -60,7 +60,6 @@ final class ActorPendingDeleteTest extends DaprTests
 
         unset($state->state, $state->note);
 
-        // An absent key reads as its declared default, or null without one, exactly as a key the sidecar never held.
         self::assertSame('initial', $state->state);
         self::assertTrue(isset($state->state));
         self::assertNull($state->note);

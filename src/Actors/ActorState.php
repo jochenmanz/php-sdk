@@ -216,7 +216,6 @@ abstract class ActorState
         }
     }
 
-    /** What a key the sidecar does not hold reads as: the declared default, or null without one. */
     private static function absentValue(ReflectionProperty $property): mixed
     {
         return $property->hasDefaultValue() ? $property->getDefaultValue() : null;
@@ -230,7 +229,6 @@ abstract class ActorState
                 "{$key} on " . static::class . ' is not defined and thus will not be stored.',
             );
         }
-        // A property hook never suspends; see __get()
         Scheduler::get()->withoutSuspending(fn() => $this->cache->setKey($key, $value));
         $this->transaction->upsert($key, $value);
     }
@@ -262,7 +260,6 @@ abstract class ActorState
             return false;
         }
 
-        // A property hook never suspends; see __get()
         return Scheduler::get()->withoutSuspending(fn(): bool => $this->currentValue($key) !== null);
     }
 
@@ -275,7 +272,6 @@ abstract class ActorState
             );
         }
         $this->transaction->delete($key);
-        // A property hook never suspends; see __get()
         Scheduler::get()->withoutSuspending(fn() => $this->cache->evict($key));
     }
 }

@@ -152,7 +152,6 @@ function runHostSuite(string $casesFile, string $runtimeSummary, array $argv = [
             ];
         }
 
-        // the runner must fail when nothing ran: an empty table is not a pass
         if ($rows === []) {
             fwrite(STDERR, "no case ran (--only matched nothing?)\n");
             $failed = true;

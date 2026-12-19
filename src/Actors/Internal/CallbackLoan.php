@@ -21,7 +21,6 @@ use Dapr\Exceptions\Http\NotFound;
  */
 final class CallbackLoan
 {
-    /** Waiting or invoked, or the exact `ActorBusy`/`NotFound` with which the base runtime failed the loan before it ran. */
     private LoanPhase|ActorBusy|NotFound $phase = LoanPhase::Waiting;
 
     /** @param Closure(Actor): mixed $loan */
@@ -51,7 +50,6 @@ final class CallbackLoan
         }
     }
 
-    /** Whether `$busy` is the base runtime's refusal of this loan, which never ran. */
     public function wasRefusedWith(ActorBusy $busy): bool
     {
         return $this->phase === $busy;
@@ -68,7 +66,6 @@ final class CallbackLoan
         }
     }
 
-    /** Whether `$notFound` is the base runtime's lookup or activation failure of this loan, which never ran. */
     public function wasNotFoundWith(NotFound $notFound): bool
     {
         return $this->phase === $notFound;

@@ -90,7 +90,6 @@ final class ConfigurationReceiver implements RequestHandlerInterface
         try {
             ($this->onUpdate)($update);
         } catch (TaskCancelled $cancelled) {
-            // The caller's own decision, not a failure of the callback: it passes through unchanged
             throw $cancelled;
         } catch (Throwable $failure) {
             $this->logger->error('Configuration update of store {store} failed: {message}', [

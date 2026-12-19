@@ -38,9 +38,6 @@ class WorkflowState
         return $this->decoded('dapr.workflow.custom_status', 'mixed');
     }
 
-    /**
-     * Why the workflow failed, such as `TaskFailedException: card declined`; null unless it failed.
-     */
     public function getFailureMessage(): ?string
     {
         $type = $this->property('dapr.workflow.failure.error_type');

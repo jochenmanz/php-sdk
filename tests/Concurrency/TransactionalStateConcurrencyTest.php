@@ -90,7 +90,7 @@ final class TransactionalStateConcurrencyTest extends TestCase
     {
         $mock = new MockHandler([
             new Response(200, body: '[{"key":"visits","data":1,"etag":"1"}]'),
-            new Response(200, body: '[{"key":"visits","data":"42","etag":"2"}]'), // a string for an int property
+            new Response(200, body: '[{"key":"visits","data":"42","etag":"2"}]'),
             new Response(204),
         ]);
         $http = new Client(['handler' => HandlerStack::create($mock)]);

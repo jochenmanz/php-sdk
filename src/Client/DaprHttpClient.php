@@ -11,12 +11,8 @@ use GuzzleHttp\Client;
 use GuzzleHttp\HandlerStack;
 use Psr\Log\LoggerInterface;
 
-/**
- * Builds the Guzzle client the handlers share. Every client sends `DAPR_API_TOKEN` when it is set.
- */
 class DaprHttpClient
 {
-    /** Seconds to wait for the connection to the sidecar; the sidecar is local, so this only trips when it is down. */
     public const float DEFAULT_CONNECT_TIMEOUT = 5.0;
 
     /** Seconds a whole call may take by default. Streams (configuration subscriptions) are exempt. */

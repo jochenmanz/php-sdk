@@ -34,10 +34,6 @@ class StateManager
         $this->objMap = new \WeakMap();
     }
 
-    /**
-     * @param string $storeName The store name
-     * @param StateItem $item
-     */
     public function save(string $storeName, StateItem $item): void
     {
         if ($item->etag === null) {
@@ -57,16 +53,7 @@ class StateManager
     }
 
     /**
-     * Retrieve a StateItem wrapper from the store, including value and etag.
-     * The native mixed return type is retained for external implementor compatibility.
-     *
-     * @param string $storeName The store name
-     * @param string $key The key
-     * @param mixed $defaultValue The default value if not set
      * @param array<array-key, mixed> $metadata Metadata to pass on to the store
-     * @param Consistency|null $consistency Whether to use strong or eventual consistency
-     *
-     * @return StateItem The wrapper; read its value property for the stored value.
      */
     public function get(
         string $storeName,
@@ -80,7 +67,6 @@ class StateManager
     }
 
     /**
-     * @param string $storeName The store name
      * @param list<string> $keys The keys to delete
      * @param array<array-key, mixed> $metadata Metadata to pass on to the store
      */
@@ -96,10 +82,7 @@ class StateManager
     }
 
     /**
-     * @param object $item The item to store as keys
-     * @param string $prefix Prefix keys with this string
      * @param array<array-key, mixed>|null $metadata Metadata
-     * @param Consistency|null $consistency Consistency level
      *
      * @throws \Dapr\Exceptions\IllegalStateTransition for a TransactionalState that begin() has opened: commit() writes it
      */
@@ -146,12 +129,7 @@ class StateManager
     }
 
     /**
-     * @param object $into The object to load keys into
-     * @param string $prefix The prefix of the keys
-     * @param int $parallelism The amount of keys to load at one time
      * @param array<array-key, mixed> $metadata Metadata to pass to the store
-     *
-     * @return void The loaded object
      *
      * @throws \Dapr\Exceptions\IllegalStateTransition for a TransactionalState that begin() has opened
      */

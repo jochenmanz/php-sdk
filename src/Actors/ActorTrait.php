@@ -28,8 +28,6 @@ trait ActorTrait
     }
 
     /**
-     * @param Reminder $reminder The reminder to create
-     *
      * @throws DaprException
      */
     public function createReminder(Reminder $reminder): void
@@ -38,9 +36,6 @@ trait ActorTrait
     }
 
     /**
-     * @param string $name The name of the reminder
-     *
-     * @return Reminder|null The reminder
      * @throws DaprException
      */
     public function getReminder(string $name): ?Reminder
@@ -49,8 +44,6 @@ trait ActorTrait
     }
 
     /**
-     * @param string $name The name of the reminder to delete
-     *
      * @throws DaprException
      */
     public function deleteReminder(string $name): void
@@ -59,8 +52,6 @@ trait ActorTrait
     }
 
     /**
-     * @param Timer $timer The timer to create
-     *
      * @throws DaprException
      */
     public function createTimer(Timer $timer): void
@@ -69,8 +60,6 @@ trait ActorTrait
     }
 
     /**
-     * @param string $name The name of the timer
-     *
      * @throws DaprException
      */
     public function deleteTimer(string $name): void

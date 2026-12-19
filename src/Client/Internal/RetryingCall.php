@@ -93,7 +93,6 @@ final class RetryingCall
         $this->result->reject($reason);
     }
 
-    /** Starts the next attempt when the policy asks for one, unless the caller cancelled. True when this call goes on. */
     private function retry(?ResponseInterface $response, ?\Throwable $failure): bool
     {
         if ($this->phase === RetryPhase::Cancelled) {

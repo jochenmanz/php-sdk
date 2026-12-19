@@ -67,7 +67,6 @@ class ExampleEnvironmentTest extends DaprTests
         require __DIR__ . '/../examples/secrets/services/secrets/index.php';
         $app = $builder->build();
 
-        // the service logs through error_log(); keep that out of the test output
         $previousLog = ini_set('error_log', '/dev/null');
         try {
             $response = $app->handle(new ServerRequest('GET', '/list-secrets'));

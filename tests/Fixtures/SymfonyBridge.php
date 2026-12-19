@@ -207,7 +207,6 @@ final class SymfonyFrameworkKernel extends Kernel
 
     protected function configureRoutes(\Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator $routes): void
     {
-        // The application's catch-all comes first; the Dapr routes must still win for the paths they own.
         $routes->add('app_page', '/{page}')->controller(SymfonyAppPageController::class);
         $routes->import('.', 'dapr');
     }

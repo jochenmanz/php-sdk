@@ -111,7 +111,6 @@ final class ScheduleExplorer
                 $lastFiber = $choice->isAbandon() ? null : $choice->fiber;
             }
 
-            // Follow single-branch deterministic continuations in place without extra replays.
             while (true) {
                 $candidates = $this->candidates($session, $lastFiber, $preemptions, $preemptionBound, $allowAbandon);
                 if ($candidates === []) {
@@ -135,7 +134,6 @@ final class ScheduleExplorer
                     continue;
                 }
 
-                // Release this replay's live Fibers cleanly before recursing into child branches.
                 unset($session, $context);
                 gc_collect_cycles();
 

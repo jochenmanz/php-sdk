@@ -54,7 +54,7 @@ final class HostLoop
     {
         Scheduler::get()->setWaiter(function (\Closure $whenSettled): void {
             if (\Fiber::getCurrent() === null) {
-                return; // not on the Revolt loop: the scheduler pumps by itself
+                return;
             }
             $settled = false;
             $suspension = EventLoop::getSuspension();

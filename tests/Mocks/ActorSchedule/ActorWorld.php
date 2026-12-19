@@ -623,8 +623,6 @@ final class ActorWorld
                 $firstEndSeq = $this->operationEndSeq($first['opId'] ?? null, $first['seq']);
                 for ($j = $i + 1; $j < $count; ++$j) {
                     $second = $records[$j];
-                    // Overlapping operations (or repeated clears inside one operation) on the same generation/wave
-                    // must never perform more than one cache clearing.
                     if ($second['opStartSeq'] < $firstEndSeq) {
                         $violations[] = sprintf(
                             "Duplicate cache clearing for '%s': overlapping operations both cleared (%s#%d and %s#%d)",

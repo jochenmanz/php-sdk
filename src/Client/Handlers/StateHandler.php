@@ -118,7 +118,6 @@ class StateHandler
                     static fn(array $items): bool => (
                         array_is_list($items)
                         && ResponseJson::records($items, ['key'])
-                        // An ETag is text (or a number some stores report); an error is text
                         && array_all(
                             $items,
                             static fn(array $item): bool => (
@@ -373,7 +372,6 @@ class StateHandler
         $consistency =
             $delete->consistency
             ?? ($delete->etag !== '' ? Consistency::EventualFirstWrite : Consistency::EventualLastWrite);
-        // An ETag forces first-write, keeping the requested strength
         if ($delete->etag !== '' && !$consistency->isFirstWrite()) {
             $consistency = $consistency === Consistency::StrongLastWrite
                 ? Consistency::StrongFirstWrite

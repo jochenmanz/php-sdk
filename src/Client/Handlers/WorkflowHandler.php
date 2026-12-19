@@ -41,7 +41,6 @@ class WorkflowHandler
     ): PromiseInterface {
         $queryParams = [];
         if ($instanceId !== null) {
-            // Checked like an instance ID in a path, which every later call on the instance puts it in
             PathSegment::encode($instanceId, 'instanceId');
             $queryParams['instanceID'] = $instanceId;
         }

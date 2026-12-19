@@ -55,7 +55,6 @@ class ActorStateTest extends DaprTests
         $first->state = 'one';
         $second->other = 'two';
 
-        // The runtime hands over its states keyed by constructor parameter name.
         $this->resolve(\Dapr\Actors\ActorStateManager::class)->commit(['first' => $first, 'second' => $second]);
 
         $this->assertCount(1, $stack->history);
@@ -209,7 +208,6 @@ class ActorStateTest extends DaprTests
         $this->assertSame(1, $failingCache->resets);
         $this->assertSame(2, $failingCache->flushes);
         $this->assertFalse($failingCache->hasKey('state'));
-        // A same-actor participant whose own flush worked keeps its cache.
         $this->assertSame(0, $healthyCache->resets);
         $this->assertSame('two', $healthyCache->getKey('other'));
 

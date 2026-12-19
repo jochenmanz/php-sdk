@@ -10,12 +10,7 @@ namespace Dapr\Client;
 class BindingResponse
 {
     /**
-     *
-     * BindingResponse constructor.
-     *
-     * @param BindingRequest $request
      * @param T $data
-     * @param array $metadata
      */
     public function __construct(
         public BindingRequest $request,

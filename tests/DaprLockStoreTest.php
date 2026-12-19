@@ -455,7 +455,6 @@ class DaprLockStoreTest extends TestCase
         self::assertSame([$originalToken, $originalToken], $tokens);
         self::assertSame($successorAcquired ? 'successor' : null, $owner);
 
-        // All members have settled. Releasing again makes no further unlock request.
         $lock->release();
     }
 

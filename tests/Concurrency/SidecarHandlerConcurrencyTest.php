@@ -69,7 +69,6 @@ final class SidecarHandlerConcurrencyTest extends TestCase
     {
         $events = [];
         $polls = 0;
-        // the sidecar turns healthy on its third answer
         $sidecar = new VirtualSidecar(['quick' => 2], answers: static function (string $path) use (
             &$events,
             &$polls,

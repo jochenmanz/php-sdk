@@ -52,7 +52,6 @@ final class RouteTable
         }
 
         $this->entries[] = ['route' => $route, 'template' => $template, 'target' => $target];
-        // Stable sort: literal segments rank before placeholders, left to right.
         usort(
             $this->entries,
             static fn(array $a, array $b): int => $a['template']->specificity <=> $b['template']->specificity,

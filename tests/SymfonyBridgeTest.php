@@ -224,7 +224,6 @@ class SymfonyBridgeTest extends TestCase
         self::assertSame('app jobs', $this->send('GET', '/jobs/nightly/1')->getContent());
         self::assertSame('app job board', $this->send('POST', '/job-board/a/b')->getContent());
         self::assertSame('app actors', $this->send('GET', '/actors/Foo/x/y')->getContent());
-        // A templated route of the application's own keeps Symfony's default placeholder, so it cannot swallow `1/items`.
         self::assertSame('app hook items', $this->send('POST', '/hooks/1/items')->getContent());
     }
 

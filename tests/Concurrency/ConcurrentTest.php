@@ -248,7 +248,6 @@ final class ConcurrentTest extends TestCase
                         try {
                             return $state->get('s', 'deep');
                         } finally {
-                            // a second call while the group is already cancelled
                             $state->get('s', 'cleanup');
                             $log[] = 'descendant cleaned up';
                         }

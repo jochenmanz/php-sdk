@@ -64,7 +64,6 @@ class StateSpentEtagTest extends DaprTests
         $manager = new StateManager($this->getNewStateHandler($stack->client));
         $state = new TestState($manager, new \Psr\Log\NullLogger());
         $state->begin();
-        // Only the new, untagged property is written; with_initial's ETag is not sent in the transaction
         $state->without_initial = 'created';
         $state->commit();
 

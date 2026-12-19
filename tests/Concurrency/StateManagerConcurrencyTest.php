@@ -21,7 +21,6 @@ final class StateManagerConcurrencyTest extends TestCase
 {
     public function testAnOlderSaveDoesNotSpendTheEtagsOfAFresherLoad(): void
     {
-        // the save to /v1.0/state/store answers after 5 ticks, the bulk read after 1
         $sidecar = new VirtualSidecar(['store' => 5, 'bulk' => 1]);
         Scheduler::get()->attach($sidecar);
         $manager = new StateManager(new StateHandler($sidecar));

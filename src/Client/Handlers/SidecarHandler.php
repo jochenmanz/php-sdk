@@ -71,7 +71,6 @@ class SidecarHandler
         }
 
         $lastFailure = null;
-        // At least one probe; a pause only between two of them, none after the last
         $attempts = max(1, $maxRetries);
         for ($i = 0; $i < $attempts; $i++) {
             if ($i > 0) {

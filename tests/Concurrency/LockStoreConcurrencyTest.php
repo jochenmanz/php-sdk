@@ -128,10 +128,10 @@ final class LockStoreConcurrencyTest extends TestCase
         $acquisitionBetween = null;
 
         Concurrent::all(fn() => $this->store->delete($key), function () use ($key, $state): void {
-            $state->get('s', 'w2'); // the second release starts while the first is pending
+            $state->get('s', 'w2');
             $this->store->delete($key);
         }, function () use ($key, $state, &$acquisitionBetween): void {
-            $state->get('s', 'w3'); // the first reply has come in, the second has not
+            $state->get('s', 'w3');
             try {
                 $this->store->save($key);
                 $acquisitionBetween = 'acquired';

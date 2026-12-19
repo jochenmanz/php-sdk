@@ -45,7 +45,6 @@ final class TaskRegistry
         return array_values(array_filter($this->live, static fn(Task $task): bool => $task->isReady()));
     }
 
-    /** The task whose fiber is executing, or null outside any task (and inside a foreign fiber). */
     public function current(): ?Task
     {
         $fiber = Fiber::getCurrent();

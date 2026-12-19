@@ -55,7 +55,6 @@ return [
     ],
     'dapr.log.processor' => [create(PsrLogMessageProcessor::class)],
     'dapr.logger' => create(Logger::class)->constructor('DAPR', get('dapr.log.handler'), get('dapr.log.processor')),
-    // default logger to prevent breaking existing code
     LoggerInterface::class => create(Logger::class)->constructor(
         'APP',
         get('dapr.log.handler'),
@@ -103,7 +102,6 @@ return [
         remindersStoragePartitions: get('dapr.actors.reminders_storage_partitions'),
         cacheClass: get('dapr.actors.cache'),
     ),
-    // php-di builds actors, states and caches, so they can type-hint any service in the container
     ObjectFactory::class => autowire(PhpDiObjectFactory::class),
     ActorStateManager::class => autowire(),
     ActorRuntime::class => autowire(),

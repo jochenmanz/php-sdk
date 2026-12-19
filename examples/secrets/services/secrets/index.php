@@ -6,7 +6,6 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
-// The service's own routes: everything the Dapr handler does not own lands here.
 $builder->fallback(new class(new SecretsHandler(new \Dapr\Client\Transport\GuzzleTransport($sidecar))) implements RequestHandlerInterface {
 	public function __construct(private readonly SecretsHandler $handler) {}
 

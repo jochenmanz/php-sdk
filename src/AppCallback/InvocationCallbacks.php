@@ -67,7 +67,6 @@ final readonly class InvocationCallbacks
             // @mago-expect analysis:mixed-assignment — the method's result is whatever the app returns
             $result = $invocation->dispatch($this->resolver, $event);
         } catch (TaskCancelled $cancelled) {
-            // The caller's own decision, not a failure of the callback: it passes through unchanged
             throw $cancelled;
         } catch (Throwable $exception) {
             throw new CallbackFailed($exception);

@@ -15,6 +15,10 @@ match ($state->runtimeStatus) {
 
 ```
 
+The timeout bounds the polling: no pause between two status checks runs past it. A status request already in flight
+when it passes is still awaited, within the client's own request timeout, and returned when it shows the instance
+finished.
+
 For running instances use `raiseEvent()`, `suspendWorkflow()`, `resumeWorkflow()` or `terminateWorkflow()`. Use `purgeWorkflow()` after completion.
 
 `getWorkflowState()` reports `WorkflowStatus::STALLED` (nonterminal) when an instance requires a workflow version the

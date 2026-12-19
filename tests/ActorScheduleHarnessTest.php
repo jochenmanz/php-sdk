@@ -800,6 +800,103 @@ final class ActorScheduleHarnessTest extends TestCase
         $resetHarness->assertQuiescence($refB);
     }
 
+    /**
+     * A deactivation turn writes in `onDeactivation()`, its commit fails, and clearing the cache afterwards fails too:
+     * the commit's error is reported, not the clearing's.
+     */
+    public function testDeactivationWhoseCommitAndCacheClearBothFailReportsTheCommitError(): void
+    {
+        $harness = ActorScheduleHarness::create();
+        $ref = new ActorReference('commit-and-clear-fail', 'SeamActor');
+
+        /** @var SeamActor $actor */
+        $actor = $harness->turn($ref, static function (SeamActor $a): SeamActor {
+            $a->writeValue('seed');
+
+            return $a;
+        });
+        $harness->seams->before(Seams::ACTOR_ON_DEACTIVATION, static function () use ($actor): void {
+            $actor->writeValue('written-while-deactivating');
+        });
+        $harness->seams->failOnce(Seams::TRANSPORT_COMMIT, new RuntimeException('commit boom'));
+        $harness->seams->failOnce(Seams::CACHE_CLEAR_ACTOR, new RuntimeException('clear boom'));
+
+        $error = null;
+        try {
+            $harness->deactivate($actor);
+        } catch (RuntimeException $error) {
+        }
+
+        $this->assertSame('commit boom', $error?->getMessage());
+        $harness->assertQuiescence($ref);
+    }
+
+    /**
+     * A turn throws, rolling its state back fails, and clearing the cache afterwards fails too: the turn's own error is
+     * reported, not the clearing's.
+     */
+    public function testFailedTurnWhoseRollbackAndCacheClearBothFailReportsTheTurnError(): void
+    {
+        $harness = ActorScheduleHarness::create();
+        $ref = new ActorReference('turn-and-clear-fail', 'SeamActor');
+
+        $harness->turn($ref, static function (SeamActor $actor): void {
+            $actor->writeValue('seed');
+        });
+        $harness->seams->failOnce(Seams::CACHE_RESET, new RuntimeException('reset boom'));
+        $harness->seams->failOnce(Seams::CACHE_CLEAR_ACTOR, new RuntimeException('clear boom'));
+
+        $error = null;
+        try {
+            $harness->turn($ref, static function (SeamActor $actor): never {
+                $actor->writeValue('uncommitted');
+                throw new RuntimeException('turn boom');
+            });
+        } catch (RuntimeException $error) {
+        }
+
+        $this->assertSame('turn boom', $error?->getMessage());
+        $this->assertSame(['value' => 'seed'], $harness->world->sidecarState(ActorWorld::keyOf($ref)));
+        $harness->assertQuiescence($ref);
+    }
+
+    /**
+     * An outer turn returns after a nested turn's rollback failed, so it rolls back and clears the cache instead of
+     * committing. When that clearing fails, its error is reported instead of the refusal to commit.
+     */
+    public function testOuterTurnRolledBackAfterFailedNestedResetReportsAFailedCacheClear(): void
+    {
+        $harness = ActorScheduleHarness::create();
+        $ref = new ActorReference('poison-reset-clear-fail', 'SeamActor');
+
+        $harness->turn($ref, static function (SeamActor $actor): void {
+            $actor->writeValue('seed');
+        });
+        $harness->seams->failOnce(Seams::CACHE_RESET, new RuntimeException('cache reset boom'));
+        $harness->seams->failOnce(Seams::CACHE_CLEAR_ACTOR, new RuntimeException('clear boom'));
+
+        $error = null;
+        try {
+            $harness->turn($ref, static function (SeamActor $actor) use ($harness, $ref): string {
+                $actor->writeValue('outer-after-catch');
+                try {
+                    $harness->turn($ref, static function (SeamActor $nested): never {
+                        $nested->writeSecondary('nested-boom');
+                        throw new RuntimeException('nested failure');
+                    });
+                } catch (RuntimeException) {
+                }
+
+                return 'outer-survived';
+            });
+        } catch (RuntimeException $error) {
+        }
+
+        $this->assertSame('clear boom', $error?->getMessage());
+        $this->assertSame(['value' => 'seed'], $harness->world->sidecarState(ActorWorld::keyOf($ref)));
+        $harness->assertQuiescence($ref);
+    }
+
     public function testAbandonedFiberDuringCommitAndNestedRollbackUnwindsMarksDirtyAndNextTurnRecovers(): void
     {
         // Part A: abandoning a Fiber suspended in Seams::TRANSPORT_COMMIT during outermost commit unwinds

@@ -206,7 +206,7 @@ class ActorRuntime
     {
         $clearTicket = $this->ledger->failActivation($ticket, $states);
 
-        return $clearTicket !== null ? $this->runClearAfterFailedActivation($clearTicket) : null;
+        return $clearTicket !== null ? $this->runClear($clearTicket) : null;
     }
 
     /**
@@ -286,7 +286,8 @@ class ActorRuntime
         }
 
         if ($decision instanceof SettleTicket) {
-            $this->runSettle($decision, rethrowClearError: false);
+            // The turn's own error takes precedence over a failed clear
+            $this->runSettle($decision);
         }
     }
 
@@ -304,7 +305,11 @@ class ActorRuntime
         }
 
         if ($decision instanceof SettleTicket) {
-            $this->runSettle($decision, rethrowClearError: true);
+            $clearError = $this->runSettle($decision);
+            if ($clearError !== null) {
+                throw $clearError;
+            }
+
             if ($decision->op === SettleOp::RollBack) {
                 throw new IllegalStateTransition(
                     'Actor turn cannot commit because a nested turn unwound or failed rollback',
@@ -326,19 +331,21 @@ class ActorRuntime
         }
 
         if ($settleTicket !== null) {
-            $this->runSettle($settleTicket, rethrowClearError: false);
+            $this->runSettle($settleTicket);
         }
     }
 
     /**
      * Executes exclusive outermost state commit or rollback and any required cache clearing.
+     *
+     * A failed commit throws. A failed clear after a rollback is returned, for the caller to throw or drop.
      */
-    private function runSettle(SettleTicket $ticket, bool $rethrowClearError): void
+    private function runSettle(SettleTicket $ticket): ?\Throwable
     {
         if ($ticket->op === SettleOp::Commit) {
             $this->runCommitSettle($ticket);
 
-            return;
+            return null;
         }
 
         try {
@@ -348,9 +355,7 @@ class ActorRuntime
             $this->ledger->unwindSettle($ticket);
         }
 
-        if ($clearTicket !== null) {
-            $this->runClear($clearTicket, swallowError: !$rethrowClearError);
-        }
+        return $clearTicket !== null ? $this->runClear($clearTicket) : null;
     }
 
     private function runCommitSettle(SettleTicket $ticket): void
@@ -377,16 +382,11 @@ class ActorRuntime
             $this->ledger->unwindSettle($ticket);
         }
 
-        if ($commitError !== null) {
-            if ($clearTicket !== null) {
-                $this->runClear($clearTicket, swallowError: true);
-            }
-
-            throw $commitError;
-        }
-
-        if ($clearTicket !== null) {
-            $this->runClear($clearTicket, swallowError: false);
+        $clearError = $clearTicket !== null ? $this->runClear($clearTicket) : null;
+        // A failed commit takes precedence over a failed clear
+        $error = $commitError ?? $clearError;
+        if ($error !== null) {
+            throw $error;
         }
     }
 
@@ -406,33 +406,10 @@ class ActorRuntime
 
     /**
      * Clears the actor cache under an exclusive `ClearTicket`, marking the key dirty on failure or Fiber unwind.
+     *
+     * Returns the clearing error instead of throwing it: the caller decides whether a primary failure takes precedence.
      */
-    // @mago-expect lint:no-boolean-flag-parameter — caller decides whether a primary turn failure takes precedence over clear failure
-    private function runClear(ClearTicket $ticket, bool $swallowError): void
-    {
-        try {
-            try {
-                $this->clearCache($ticket->reference);
-            } catch (\Throwable $clearError) {
-                $this->ledger->finishClear($ticket, ok: false);
-                if (!$swallowError) {
-                    throw $clearError;
-                }
-
-                return;
-            }
-
-            $this->ledger->finishClear($ticket, ok: true);
-        } finally {
-            $this->ledger->unwindClear($ticket);
-        }
-    }
-
-    /**
-     * Clears the actor cache after a failed activation, returning any clearing error instead of replacing the
-     * activation's own failure.
-     */
-    private function runClearAfterFailedActivation(ClearTicket $ticket): ?\Throwable
+    private function runClear(ClearTicket $ticket): ?\Throwable
     {
         try {
             try {

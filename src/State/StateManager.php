@@ -110,6 +110,8 @@ class StateManager
      * @param string $prefix Prefix keys with this string
      * @param array<array-key, mixed>|null $metadata Metadata
      * @param Consistency|null $consistency Consistency level
+     *
+     * @throws \Dapr\Exceptions\IllegalStateTransition for a TransactionalState that begin() has opened: commit() writes it
      */
     public function saveObject(
         object $item,
@@ -117,6 +119,7 @@ class StateManager
         ?array $metadata = null,
         ?Consistency $consistency = null,
     ): void {
+        TransactionalState::assertOutsideTransaction($item, 'saveObject');
         $reflection = new \ReflectionClass($item);
         $store = self::getDescription($reflection);
         $unconditional = $consistency?->isFirstWrite() === false;

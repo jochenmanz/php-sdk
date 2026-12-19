@@ -387,6 +387,20 @@ class TransactionalStateTest extends DaprTests
         self::assertCount(1, $stack->history, 'only the load of begin()');
     }
 
+    public function testADirectSaveOfABegunTransactionIsRefused(): void
+    {
+        $stack = $this->setupInitialLoad([$this->bulkLoad(['with_initial' => 'one'])]);
+        $state = $this->resolve(TestState::class);
+        $state->begin(prefix: 'a_');
+
+        try {
+            new \Dapr\State\StateManager($this->getNewStateHandler($stack->client))->saveObject($state);
+            self::fail('a direct save would bypass the open transaction');
+        } catch (\Dapr\Exceptions\IllegalStateTransition) {
+        }
+        self::assertCount(1, $stack->history, 'only the load of begin()');
+    }
+
     public function testBeginAfterCommitReloadsAndCommitsOnlyNewWrites(): void
     {
         $stack = $this->setupInitialLoad([

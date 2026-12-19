@@ -79,25 +79,26 @@ class StateSpentEtagTest extends DaprTests
         self::assertSame('24', $byKey['with_initial']['etag'] ?? null);
     }
 
-    public function testCommitAfterSaveObjectDoesNotResendSpentEtags(): void
+    public function testSaveObjectIsRefusedWhileATransactionIsOpenAndTheCommitKeepsItsEtag(): void
     {
         $stack = $this->getHttpClientStack([
             new Response(200, body: json_encode([['key' => 'with_initial', 'data' => 'initial', 'etag' => '24']])),
-            new Response(204),
             new Response(204),
         ]);
         $manager = new StateManager($this->getNewStateHandler($stack->client));
         $state = new TestState($manager, new \Psr\Log\NullLogger());
         $state->begin();
-        $manager->saveObject($state);
-        $state->with_initial = 'changed';
 
         try {
-            $state->commit();
-            self::fail('The ETag was spent by saveObject() and must not be sent again by commit()');
-        } catch (StaleObjectEtags) {
-            self::assertCount(2, $stack->history, 'one load and one save: the commit never reached the sidecar');
+            $manager->saveObject($state);
+            self::fail('a direct save would bypass the open transaction and spend its ETag');
+        } catch (\Dapr\Exceptions\IllegalStateTransition) {
         }
+        $state->with_initial = 'changed';
+        $state->commit();
+
+        self::assertCount(2, $stack->history, 'one load and the commit');
+        self::assertStringContainsString('"etag":"24"', (string) $stack->history[1]['request']->getBody());
     }
 
     /** @return iterable<string, array{list<array<string, mixed>>}> */

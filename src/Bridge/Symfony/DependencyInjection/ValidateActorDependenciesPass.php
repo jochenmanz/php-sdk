@@ -55,7 +55,7 @@ final class ValidateActorDependenciesPass implements CompilerPassInterface
             if (
                 $type instanceof ReflectionNamedType
                 && !$type->isBuiltin()
-                && isset($services[$type->getName()])
+                && ($services[$type->getName()] ?? null) !== null
             ) {
                 continue;
             }

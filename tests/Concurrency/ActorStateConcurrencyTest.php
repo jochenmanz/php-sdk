@@ -206,7 +206,6 @@ final class ActorStateConcurrencyTest extends TestCase
     /**
      * @param array<string, int> $latency
      * @param list<string> $failing
-     * @param int $refuseCommits how many commits the sidecar answers with a 500 before it accepts them
      */
     private function state(array $latency, array $failing = [], int $refuseCommits = 0): SiblingState
     {

@@ -43,9 +43,6 @@ class DaprAppHandler implements RequestHandlerInterface
     private readonly JsonResponses $responses;
 
     /**
-     * @param AppCallbacks $callbacks topic, binding and job registrations
-     * @param HandlerResolver $handlerResolver resolves string handler identifiers on first dispatch
-     * @param RequestHandlerInterface|null $fallback serves every request this handler does not own
      * @param ReentrancyTokenContext|null $reentrancyTokenContext the context shared with the outbound actor handler;
      *                                                            cleared after every request, even a failed one
      */

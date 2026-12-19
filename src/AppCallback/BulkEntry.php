@@ -23,8 +23,6 @@ final readonly class BulkEntry
     ) {}
 
     /**
-     * @param mixed $entry one decoded element of the envelope's `entries`
-     *
      * @throws MalformedRequest when the entry has no `entryId`, so no status can be reported for it
      */
     public static function fromJson(mixed $entry): self

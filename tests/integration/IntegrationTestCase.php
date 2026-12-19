@@ -39,8 +39,6 @@ abstract class IntegrationTestCase extends TestCase
      * Waits until the sidecar answers, within one overall deadline. The stack is already up when the suite starts
      * (the workflow and CI steps sleep 10 to 15 seconds after `up`), and daprd needs a few seconds more to
      * initialize, so 30 seconds is generous. A stalled sidecar must fail here, not use up the CI job's time budget.
-     *
-     * @return bool whether the sidecar answered healthy before the deadline
      */
     protected function waitForSidecar(float $deadlineSeconds = 30.0, int $delayMs = 1000): bool
     {

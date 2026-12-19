@@ -119,9 +119,6 @@ final class Scheduler
         return $this->holds->hold($section);
     }
 
-    /**
-     * @return int how many tasks it advanced
-     */
     public function pump(): int
     {
         foreach ($this->tickers as $ticker => $_) {

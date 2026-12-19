@@ -39,8 +39,6 @@ final readonly class ProxyCache
     /**
      * @param \Closure(): string $source the class's source, without the opening `<?php`
      *
-     * @return string the file
-     *
      * @throws \RuntimeException when the file is missing and cannot be written
      */
     public function write(string $shortClass, \Closure $source): string

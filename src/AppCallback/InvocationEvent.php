@@ -7,10 +7,7 @@ namespace Dapr\AppCallback;
 final readonly class InvocationEvent
 {
     /**
-     * @param string $method the invoked method's name, as registered
-     * @param string $httpMethod the HTTP method the caller used
      * @param mixed $data the body decoded from JSON, or the body as a string when it is not JSON
-     * @param string $body the body exactly as the sidecar sent it
      * @param array<string, string> $headers the request headers (multiple values joined with `, `, never the sidecar's
      *                                       API token)
      * @param array<array-key, mixed> $query the query parameters

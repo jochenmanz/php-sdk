@@ -21,10 +21,6 @@ use Dapr\Client\Handlers\StateHandler;
 
 class StateTest extends DaprTests
 {
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testLoadObject()
     {
         $stack = $this->getHttpClientStack(
@@ -87,10 +83,6 @@ class StateTest extends DaprTests
         );
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testLoadState()
     {
         $stack = $this->getHttpClientStack(
@@ -122,10 +114,6 @@ class StateTest extends DaprTests
         $this->assertRequestBody('', $request);
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testSaveObject()
     {
         $state = $this->resolve(TestState::class);
@@ -191,10 +179,6 @@ class StateTest extends DaprTests
         );
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testSaveSate()
     {
         $stack = $this->getHttpClientStack(
@@ -231,10 +215,6 @@ class StateTest extends DaprTests
         );
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testNotAbleToLoadState()
     {
         $state = new class {
@@ -248,10 +228,6 @@ class StateTest extends DaprTests
         $stateManager->loadObject($state);
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testSetToNull()
     {
         $state = new #[StateStore('store', Consistency::StrongFirstWrite->value)] class {

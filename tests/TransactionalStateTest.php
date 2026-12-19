@@ -49,10 +49,6 @@ class TransactionalStateTest extends DaprTests
         );
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testBegin()
     {
         $stack = $this->setupInitialLoad();
@@ -103,12 +99,6 @@ class TransactionalStateTest extends DaprTests
         );
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     * @throws StateAlreadyCommitted
-     * @throws DaprException
-     */
     public function testEmptyCommit()
     {
         $stack = $this->setupInitialLoad();
@@ -118,10 +108,6 @@ class TransactionalStateTest extends DaprTests
         $this->assertInitialLoad($stack);
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testInvalidKey()
     {
         $stack = $this->setupInitialLoad([]);
@@ -152,10 +138,6 @@ class TransactionalStateTest extends DaprTests
         $this->assertInitialLoad($stack);
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testIsSet()
     {
         $stack = $this->setupInitialLoad([]);
@@ -171,12 +153,6 @@ class TransactionalStateTest extends DaprTests
         $this->assertTrue(isset($state->complex));
     }
 
-    /**
-     * @throws DaprException
-     * @throws DependencyException
-     * @throws NotFoundException
-     * @throws StateAlreadyCommitted
-     */
     public function testCommit()
     {
         $stack = $this->setupInitialLoad(

@@ -32,7 +32,6 @@ class ActorProxy
      * @template T of object
      *
      * @param class-string<T> $interface the interface the remote actor implements
-     * @param string $id the actor ID
      * @param ?string $actorType the actor type the sidecar knows the actor by, as registered with `actors([...])`.
      *                           Defaults to the interface's short name without an `I` prefix or `Interface` suffix
      *                           (`ICounter` and `CounterInterface` both call `Counter`), which is also the type the

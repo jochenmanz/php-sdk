@@ -20,8 +20,6 @@ class ActorStateManager
 
     /**
      * @return array<string, ActorState> states by constructor parameter name
-     *
-     * @throws ObjectCreationFailed
      */
     public function resolveStates(string $className, ActorReference $reference): array
     {
@@ -37,9 +35,6 @@ class ActorStateManager
         return $states;
     }
 
-    /**
-     * @throws ObjectCreationFailed
-     */
     public function getCacheForActor(ActorReference $reference, string $stateName): CacheInterface
     {
         $cache = $this->factory->make($this->actorConfig->getCacheClass(), [
@@ -54,8 +49,6 @@ class ActorStateManager
 
     /**
      * @param ActorState[] $states
-     *
-     * @throws SaveStateFailure
      */
     public function commit(array $states): void
     {

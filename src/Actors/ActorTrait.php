@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Actors;
 
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Exceptions\DaprException;
 
 trait ActorTrait
 {
@@ -27,41 +26,26 @@ trait ActorTrait
         return $this->reference;
     }
 
-    /**
-     * @throws DaprException
-     */
     public function createReminder(Reminder $reminder): void
     {
         $this->actorHandler->createActorReminder($this->getActorReference(), $reminder);
     }
 
-    /**
-     * @throws DaprException
-     */
     public function getReminder(string $name): ?Reminder
     {
         return $this->actorHandler->getActorReminder($this->getActorReference(), $name);
     }
 
-    /**
-     * @throws DaprException
-     */
     public function deleteReminder(string $name): void
     {
         $this->actorHandler->deleteActorReminder($this->getActorReference(), $name);
     }
 
-    /**
-     * @throws DaprException
-     */
     public function createTimer(Timer $timer): void
     {
         $this->actorHandler->createActorTimer($this->getActorReference(), $timer);
     }
 
-    /**
-     * @throws DaprException
-     */
     public function deleteTimer(string $name): void
     {
         $this->actorHandler->deleteActorTimer($this->getActorReference(), $name);

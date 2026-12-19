@@ -31,7 +31,6 @@ final class DeclaredProperties
      * Names of declared properties that hold something other than their declared default, that is, that were written
      * while the object was still plain memory. A typed property without a default counts once it is initialized.
      *
-     * @param ReflectionClass $reflection
      * @return list<string>
      */
     public static function written(object $state, ReflectionClass $reflection): array
@@ -55,7 +54,6 @@ final class DeclaredProperties
     }
 
     /**
-     * @param ReflectionClass $reflection
      * @return array<string, mixed>
      */
     public static function defaults(ReflectionClass $reflection): array
@@ -79,7 +77,6 @@ final class DeclaredProperties
      *
      * Unsetting a property that is already unset runs the magic `__unset`, so the caller must ignore it meanwhile.
      *
-     * @param ReflectionClass $reflection
      * @return array<string, mixed>
      */
     public static function take(object $state, ReflectionClass $reflection): array
@@ -99,7 +96,6 @@ final class DeclaredProperties
     }
 
     /**
-     * @param ReflectionClass $reflection
      * @return list<ReflectionProperty>
      */
     public static function of(ReflectionClass $reflection): array

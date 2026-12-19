@@ -10,11 +10,6 @@ use ReflectionClass;
 
 trait StateHelpers
 {
-    /**
-     * @param ReflectionClass $reflection
-     *
-     * @return StateStore
-     */
     private static function getDescription(ReflectionClass $reflection): StateStore
     {
         for ($class = $reflection; $class !== false; $class = $class->getParentClass()) {

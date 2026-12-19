@@ -137,7 +137,6 @@ class WorkflowHandler
      * @param float $timeoutSeconds how long to poll in total. No pause runs past it, but a status request already in
      *                              flight when it passes is awaited (the client's own timeout bounds it), and its answer
      *                              is returned when it shows the goal reached
-     * @param int $pollIntervalMs pause between two status checks
      *
      * @throws WaitTimedOut when the instance is still pending after `$timeoutSeconds`
      */
@@ -159,7 +158,6 @@ class WorkflowHandler
      * @param float $timeoutSeconds how long to poll in total. No pause runs past it, but a status request already in
      *                              flight when it passes is awaited (the client's own timeout bounds it), and its answer
      *                              is returned when it shows the goal reached
-     * @param int $pollIntervalMs pause between two status checks
      *
      * @throws WaitTimedOut when the instance is still running after `$timeoutSeconds`
      */

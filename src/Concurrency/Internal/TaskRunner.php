@@ -42,9 +42,6 @@ final class TaskRunner
         }
     }
 
-    /**
-     * @return int how many tasks it advanced
-     */
     public function advanceReady(): int
     {
         $advanced = 0;

@@ -145,11 +145,6 @@ class FileCache extends MemoryCache implements CacheInterface
         $this->serializeCache();
     }
 
-    /**
-     * @inheritDoc
-     *
-     * @return void
-     */
     private function serializeCache(): void
     {
         self::ensureDirectory(dirname($this->cache_file));

@@ -121,9 +121,6 @@ class LaravelRouteCacheTest extends TestCase
         return $process;
     }
 
-    /**
-     * @return string the process's output
-     */
     private function finish(Process $process): string
     {
         $process->wait();
@@ -132,11 +129,6 @@ class LaravelRouteCacheTest extends TestCase
         return $process->getOutput();
     }
 
-    /**
-     * @param string ...$arguments the command and its options
-     *
-     * @return string the command's output
-     */
     private function artisan(string ...$arguments): string
     {
         return $this->finish($this->start([PHP_BINARY, 'artisan', ...$arguments]));

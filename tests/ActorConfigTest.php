@@ -74,6 +74,13 @@ class ActorConfigTest extends DaprTests
         new ActorConfig(['OptionalArg' => OptionalArgumentActor::class]);
     }
 
+    public function testVariadicRemoteMethodIsRejectedAtRegistration(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('is variadic, but actor methods accept at most one argument');
+        new ActorConfig(['Variadic' => VariadicArgumentActor::class]);
+    }
+
     public function testSerialization(): void
     {
         $config = new ActorConfig(
@@ -220,4 +227,20 @@ final class ReservedMethodActor extends \Dapr\Actors\AbstractActor implements Re
     {
         return 'reserved';
     }
+}
+
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface VariadicArgumentApi
+{
+    public function tag(string ...$tags): void;
+}
+
+final class VariadicArgumentActor extends \Dapr\Actors\AbstractActor implements VariadicArgumentApi
+{
+    public function getType(): string
+    {
+        return 'variadic';
+    }
+
+    public function tag(string ...$tags): void {}
 }

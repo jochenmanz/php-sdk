@@ -38,6 +38,18 @@ interface IFullActor extends Actor
     public function reset(): void;
 }
 
+enum ActorTestStage: string
+{
+    case Ready = 'ready';
+}
+
+interface ActorTestTypedApi
+{
+    public function stage(): ActorTestStage;
+
+    public function tag(string ...$tags): void;
+}
+
 class ActorTest extends DaprTests
 {
     #[\PHPUnit\Framework\Attributes\TestWith(['', 'TestActor', 'read'])]
@@ -101,6 +113,20 @@ class ActorTest extends DaprTests
                 'TestActor',
             )),
         );
+    }
+
+    public function testActorProxyHydratesABackedEnumAndRefusesAVariadicCall(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '"ready"')]);
+        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(
+            ActorTestTypedApi::class,
+            'id-1',
+            'Typed',
+        );
+
+        self::assertSame(ActorTestStage::Ready, $proxy->stage());
+        $this->expectException(\BadMethodCallException::class);
+        $proxy->tag('a', 'b');
     }
 
     public function testActorProxyImplementsActorInterfaces(): void

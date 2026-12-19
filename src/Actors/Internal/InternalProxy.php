@@ -57,9 +57,9 @@ class InternalProxy
             throw new \BadMethodCallException("{$this->interface}::{$name}() does not exist");
         }
         $method = $interface->getMethod($name);
-        if ($method->getNumberOfParameters() > 1) {
+        if ($method->getNumberOfParameters() > 1 || $method->isVariadic()) {
             throw new \BadMethodCallException(
-                "{$this->interface}::{$name}() declares multiple parameters, but Dapr actor calls support only one argument",
+                "{$this->interface}::{$name}() declares multiple or variadic parameters, but Dapr actor calls support only one argument",
             );
         }
 
@@ -82,8 +82,9 @@ class InternalProxy
             if ($typeName === 'void') {
                 return null;
             }
-            if (!$returnType->isBuiltin() && is_array($result) && class_exists($typeName)) {
-                return Hydrator::hydrateFromArray($typeName, $result);
+            // A class, a backed enum or a date comes back in its JSON form: an object, a scalar or a string
+            if (!$returnType->isBuiltin() && $result !== null && class_exists($typeName)) {
+                return Hydrator::hydrate($typeName, $result);
             }
         }
 

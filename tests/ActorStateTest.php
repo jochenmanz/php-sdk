@@ -489,6 +489,39 @@ class ActorStateTest extends DaprTests
         $this->assertSame('R3/P0Y0M0DT0H0M5S', $reminder->jsonSerialize()['period']);
     }
 
+    public function testACancelledCacheFlushLeavesNoStateHoldingCommittedOperations(): void
+    {
+        $handler = $this->getNewActorHandler($this->getHttpClientStack([new Response(204)])->client);
+        $reference = new ActorReference('id', 'type');
+        $first = new class($handler, new \Psr\Log\NullLogger()) extends ActorState {
+            public ?string $a = null;
+        };
+        $first->init($reference, new class($reference, 'first') extends MemoryCache {
+            #[\Override]
+            public function flushCache(): void
+            {
+                throw new \Dapr\Exceptions\TaskCancelled();
+            }
+        });
+        $second = new class($handler, new \Psr\Log\NullLogger()) extends ActorState {
+            public ?string $b = null;
+        };
+        $second->init($reference, new MemoryCache($reference, 'second'));
+        $first->a = 'a';
+        $second->b = 'b';
+
+        try {
+            ActorState::saveBatch([$first, $second]);
+            $this->fail('the cancellation must be thrown');
+        } catch (\Dapr\Exceptions\TaskCancelled) {
+        }
+
+        $pending = static fn(ActorState $state): array => new \ReflectionProperty(ActorState::class, 'transaction')
+            ->getValue($state)
+            ->getTransaction();
+        $this->assertSame([], $pending($second), 'the sidecar applied it: it must never be sent again');
+    }
+
     public function testSaveActorStateNon204ThrowsInsteadOfReturningAFlag(): void
     {
         $stack = $this->getHttpClientStack([new Response(200)]);

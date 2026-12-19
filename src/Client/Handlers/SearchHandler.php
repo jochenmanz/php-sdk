@@ -149,9 +149,9 @@ class SearchHandler
                     'metadata' => (object) $metadata,
                 ],
             ),
-            static fn(
-                ResponseInterface $response,
-            ): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode($response)),
+            static fn(ResponseInterface $response): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode(
+                $response,
+            )),
         );
     }
 
@@ -237,9 +237,9 @@ class SearchHandler
                     'metadata' => (object) $metadata,
                 ],
             ),
-            static fn(
-                ResponseInterface $response,
-            ): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode($response)),
+            static fn(ResponseInterface $response): IndexWriteResult => IndexWriteResult::fromArray(AlphaResponse::decode(
+                $response,
+            )),
         );
     }
 

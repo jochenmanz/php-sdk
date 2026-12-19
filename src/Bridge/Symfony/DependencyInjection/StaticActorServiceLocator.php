@@ -23,11 +23,7 @@ final class StaticActorServiceLocator
             self::argument($runtime, '$factory', 2),
             Psr11ObjectFactory::class,
         );
-        $locator = self::exactDefinition(
-            $container,
-            self::argument($factory, '$container', 0),
-            ServiceLocator::class,
-        );
+        $locator = self::exactDefinition($container, self::argument($factory, '$container', 0), ServiceLocator::class);
 
         return self::arrayEntries(self::argument($locator, '$factories', 0));
     }

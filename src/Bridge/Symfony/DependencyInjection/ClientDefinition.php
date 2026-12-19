@@ -33,9 +33,7 @@ final class ClientDefinition
             ->setArgument('$retries', $client['retries'])
             ->setArgument(
                 '$logger',
-                $client['log_calls']
-                    ? new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE)
-                    : null,
+                $client['log_calls'] ? new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE) : null,
             );
     }
 }

@@ -147,9 +147,10 @@ class DaprServiceProvider extends ServiceProvider
 
         /** @var list<string> $middleware */
         $middleware = array_values($middleware);
-        new DaprRouteRegistrar($this->app->make(DaprAppHandler::class), $middleware)->register($this->app->make(
-            Router::class,
-        ));
+        new DaprRouteRegistrar(
+            $this->app->make(DaprAppHandler::class),
+            $middleware,
+        )->register($this->app->make(Router::class));
     }
 
     private function registerHttpClient(): void
@@ -179,9 +180,7 @@ class DaprServiceProvider extends ServiceProvider
             HandlerResolver::class,
             static fn(Container $app): HandlerResolver => new Psr11HandlerResolver($app),
         );
-        $this->app->singleton(HttpMiddlewareConfiguration::class, static fn(
-            Container $app,
-        ): HttpMiddlewareConfiguration => HttpMiddlewareConfiguration::defaults(
+        $this->app->singleton(HttpMiddlewareConfiguration::class, static fn(Container $app): HttpMiddlewareConfiguration => HttpMiddlewareConfiguration::defaults(
             $app->make(ActorToken::class),
             $app->make(Tracing::class),
             $app->make(TokenAuth::class),

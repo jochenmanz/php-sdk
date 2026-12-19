@@ -118,25 +118,10 @@ class InvokeHandler
         array $query = [],
         ?string $contentType = null,
     ): PromiseInterface {
-        $headers = $metadata;
-        if ($contentType !== null) {
-            $headers = array_filter(
-                $headers,
-                static fn(string $name): bool => strcasecmp($name, 'Content-Type') !== 0,
-                ARRAY_FILTER_USE_KEY,
-            );
-            $headers['Content-Type'] = $contentType;
-        }
-        $effectiveType = array_change_key_case($headers, CASE_LOWER)['content-type'] ?? null;
-        $effectiveType = is_array($effectiveType) ? implode(', ', $effectiveType) : $effectiveType;
+        $headers = self::headers($metadata, $contentType);
         // The status that comes back is the called app's own, so a 3xx is its answer, not an unserved call
         $options = ['headers' => $headers, 'forwarded' => true];
-        $body = match (true) {
-            $data === null => null,
-            $data instanceof StreamInterface => $data,
-            is_string($data) && $effectiveType !== null && !str_contains(strtolower($effectiveType), 'json') => $data,
-            default => JsonHelper::encode($data),
-        };
+        $body = self::body($data, $headers);
         if ($body !== null) {
             $options['body'] = $body;
         }
@@ -151,5 +136,45 @@ class InvokeHandler
             "/v1.0/invoke/{$appId}/method/{$methodName}",
             $options,
         );
+    }
+
+    /**
+     * The metadata as headers, with `$contentType`, when given, replacing any `Content-Type` the metadata names.
+     *
+     * @param array<string, string|non-empty-array<array-key, string>> $metadata
+     *
+     * @return array<string, string|non-empty-array<array-key, string>>
+     */
+    private static function headers(array $metadata, ?string $contentType): array
+    {
+        if ($contentType === null) {
+            return $metadata;
+        }
+        $headers = array_filter(
+            $metadata,
+            static fn(string $name): bool => strcasecmp($name, 'Content-Type') !== 0,
+            ARRAY_FILTER_USE_KEY,
+        );
+        $headers['Content-Type'] = $contentType;
+
+        return $headers;
+    }
+
+    /**
+     * The request body: a stream as is, a string as is unless its content type is JSON, anything else JSON-encoded.
+     *
+     * @param array<string, string|non-empty-array<array-key, string>> $headers
+     */
+    private static function body(mixed $data, array $headers): StreamInterface|string|null
+    {
+        $effectiveType = array_change_key_case($headers, CASE_LOWER)['content-type'] ?? null;
+        $effectiveType = is_array($effectiveType) ? implode(', ', $effectiveType) : $effectiveType;
+
+        return match (true) {
+            $data === null => null,
+            $data instanceof StreamInterface => $data,
+            is_string($data) && $effectiveType !== null && !str_contains(strtolower($effectiveType), 'json') => $data,
+            default => JsonHelper::encode($data),
+        };
     }
 }

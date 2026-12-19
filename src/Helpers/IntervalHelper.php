@@ -15,19 +15,6 @@ class IntervalHelper
 {
     public const string FROM_INTERVAL = '%hh%im%ss%fus';
     private const int DAY_IN_HOURS = 24;
-    private const float NANOSECOND_TO_SECOND = 1.0000E-9;
-    private const float MICROSECOND_TO_SECOND = 0.000_001;
-    private const float MILLISECOND_TO_SECOND = 0.001;
-    /** @var array<string, float> Seconds per Dapr time unit; units not listed here contribute nothing */
-    private const array SECONDS_PER_UNIT = [
-        'ns' => self::NANOSECOND_TO_SECOND,
-        'us' => self::MICROSECOND_TO_SECOND,
-        'µs' => self::MICROSECOND_TO_SECOND,
-        'ms' => self::MILLISECOND_TO_SECOND,
-        's' => 1.0,
-    ];
-    /** @var array<string, string> ISO-8601 designators for the units a duration keeps as-is */
-    private const array ISO_DESIGNATORS = ['m' => 'M', 'h' => 'H'];
 
     public static function normalizeInterval(?DateInterval $interval): string
     {
@@ -77,36 +64,47 @@ class IntervalHelper
         return $interval;
     }
 
+    /**
+     * Reads an interval as Dapr reports it: a Go duration (`1h30m`, `500ms`, `0h0m1s0us`, optionally after `@every `)
+     * or an ISO-8601 duration, which may carry a repetition (`R3/PT5S`; the repetition count is not part of the
+     * interval, see {@see repetitionsOf()}). Hours and minutes keep their units, so `72h` stays 72 hours.
+     *
+     * @throws \InvalidArgumentException When the text is neither form
+     */
     public static function fromDaprInterval(string $daprInterval): ?DateInterval
     {
-        $daprInterval = str_replace('@every ', '', $daprInterval);
-
+        $daprInterval = trim(str_replace('@every ', '', $daprInterval));
         if ($daprInterval === '') {
             return null;
         }
 
-        $units = preg_split('/[0-9]/', $daprInterval, 0, PREG_SPLIT_NO_EMPTY);
-        $values = preg_split('/[a-z]/', $daprInterval, 0, PREG_SPLIT_NO_EMPTY);
-        if ($units === false || $values === false) {
-            return null;
+        $repeated = [];
+        if (preg_match('#^R\d*/(.+)$#D', $daprInterval, $repeated) === 1) {
+            $daprInterval = $repeated[1];
+        }
+        if (str_starts_with($daprInterval, 'P') || str_starts_with($daprInterval, '-P')) {
+            return self::fromIso8601($daprInterval);
         }
 
-        $parts = array_combine($units, $values);
-        $interval = ['PT'];
-        $seconds = 0.0;
-        foreach ($parts as $time => $value) {
-            $numericValue = is_numeric($value) ? (float) $value : 0.0;
-            if (array_key_exists($time, self::SECONDS_PER_UNIT)) {
-                $seconds += $numericValue * self::SECONDS_PER_UNIT[$time];
-            }
-            if (array_key_exists($time, self::ISO_DESIGNATORS)) {
-                $interval[] = $value . self::ISO_DESIGNATORS[$time];
-            }
-        }
-        if ($seconds > 0) {
-            $interval[] = $seconds . 'S';
-        }
+        return self::fromIso8601(Internal\GoDuration::toIso8601($daprInterval));
+    }
 
-        return new DateInterval(implode('', $interval));
+    /**
+     * A reminder's period as Dapr reads it: a Go duration, or with a repetition count an ISO-8601 repeating interval
+     * (`R3/PT5S`), the only form that carries one.
+     */
+    public static function reminderPeriod(?DateInterval $period, int $repetitions): string
+    {
+        return $repetitions >= 0 && $period !== null
+            ? "R{$repetitions}/" . JsonHelper::formatInterval($period)
+            : self::normalizeInterval($period);
+    }
+
+    /** The repetition count of an ISO-8601 repeating interval (`R3/PT5S` is 3), or null when it has none. */
+    public static function repetitionsOf(string $daprInterval): ?int
+    {
+        $match = [];
+
+        return preg_match('#^R(\d+)/#', trim($daprInterval), $match) === 1 ? (int) $match[1] : null;
     }
 }

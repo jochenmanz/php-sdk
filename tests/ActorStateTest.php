@@ -444,6 +444,36 @@ class ActorStateTest extends DaprTests
         );
     }
 
+    /** @return iterable<string, array{string, mixed}> */
+    public static function reminderData(): iterable
+    {
+        yield 'a string' => ['"hello"', 'hello'];
+        yield 'a numeric string' => ['"123"', '123'];
+        yield 'a number' => ['123', 123];
+        yield 'an object' => ['{"a":1}', ['a' => 1]];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('reminderData')]
+    public function testGetActorReminderKeepsItsDataAsSent(string $json, mixed $expected): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: '{"dueTime":"0h0m1s0us","period":"R3/PT5S","data":' . $json . '}'),
+        ]);
+
+        $reminder = $this->getNewActorHandler($stack->client)->getActorReminder(new ActorReference('id', 'type'), 'r');
+
+        $this->assertSame($expected, $reminder?->data);
+        $this->assertSame(3, $reminder?->repetitions);
+        $this->assertSame(5, $reminder?->period?->s);
+    }
+
+    public function testARepeatingReminderSendsItsPeriodAsAnIsoRepeatingInterval(): void
+    {
+        $reminder = new \Dapr\Actors\Reminder('r', new \DateInterval('PT1S'), null, new \DateInterval('PT5S'), 3);
+
+        $this->assertSame('R3/P0Y0M0DT0H0M5S', $reminder->jsonSerialize()['period']);
+    }
+
     public function testSaveActorStateNon204ThrowsInsteadOfReturningAFlag(): void
     {
         $stack = $this->getHttpClientStack([new Response(200)]);

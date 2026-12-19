@@ -332,4 +332,10 @@ class MixedConstructorDto
     public function __construct(
         public readonly string $name,
     ) {}
+
+    public function testAWholeNumberHydratesToAFloatWhenAFloatIsAskedFor(): void
+    {
+        self::assertSame(10.0, \Dapr\Helpers\Hydrator::hydrate('float', 10));
+        self::assertSame(10, \Dapr\Helpers\Hydrator::hydrate('int', 10));
+    }
 }

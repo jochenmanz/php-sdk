@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Handlers\Internal\AlphaRequest;
+use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\AlphaQuery;
 use Dapr\Client\Internal\AlphaResponse;
 use Dapr\Client\Internal\PromiseHandler;
@@ -144,7 +145,7 @@ class SearchHandler
                 AlphaRequest::path('search', $storeName, 'indexes', $index, 'documents'),
                 [
                     'documents' => $documents,
-                    ...AlphaRequest::optionalObject('options', $options),
+                    ...RequestFields::object('options', $options),
                     'metadata' => (object) $metadata,
                 ],
             ),
@@ -187,7 +188,7 @@ class SearchHandler
                 AlphaRequest::path('search', $storeName, 'indexes', $index, 'documents', 'get'),
                 [
                     'ids' => $ids,
-                    ...AlphaRequest::optional('includeContent', $includeContent),
+                    ...RequestFields::optional('includeContent', $includeContent),
                     'metadata' => (object) $metadata,
                 ],
             ),
@@ -232,7 +233,7 @@ class SearchHandler
                 AlphaRequest::path('search', $storeName, 'indexes', $index, 'documents', 'delete'),
                 [
                     'ids' => $ids,
-                    ...AlphaRequest::optionalObject('options', $options),
+                    ...RequestFields::object('options', $options),
                     'metadata' => (object) $metadata,
                 ],
             ),

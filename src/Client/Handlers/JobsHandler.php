@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Job;
@@ -60,28 +61,15 @@ class JobsHandler
         ?bool $overwrite,
         JobFailurePolicy|array|null $failurePolicy,
     ): PromiseInterface {
-        $body = [];
-        if ($data !== null) {
-            $body['data'] = $data;
-        }
-        if ($schedule !== null) {
-            $body['schedule'] = $schedule;
-        }
-        if ($dueTime !== null) {
-            $body['dueTime'] = $dueTime;
-        }
-        if ($repeats !== null) {
-            $body['repeats'] = $repeats;
-        }
-        if ($ttl !== null) {
-            $body['ttl'] = $ttl;
-        }
-        if ($overwrite !== null) {
-            $body['overwrite'] = $overwrite;
-        }
-        if ($failurePolicy !== null) {
-            $body['failure_policy'] = $failurePolicy;
-        }
+        $body = [
+            ...RequestFields::optional('data', $data),
+            ...RequestFields::optional('schedule', $schedule),
+            ...RequestFields::optional('dueTime', $dueTime),
+            ...RequestFields::optional('repeats', $repeats),
+            ...RequestFields::optional('ttl', $ttl),
+            ...RequestFields::optional('overwrite', $overwrite),
+            ...RequestFields::optional('failure_policy', $failurePolicy),
+        ];
 
         return PromiseHandler::handle(
             $this->transport->request('POST', '/v1.0/jobs/' . PathSegment::encode($name, 'name'), [

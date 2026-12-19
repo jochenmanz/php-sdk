@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Handlers\Internal\AlphaRequest;
+use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\AlphaQuery;
 use Dapr\Client\Internal\AlphaResponse;
 use Dapr\Client\Internal\PromiseHandler;
@@ -163,7 +164,7 @@ class VectorHandler
                 AlphaRequest::path('vector', $storeName, 'collections', $collection, 'vectors'),
                 [
                     'records' => $records,
-                    ...AlphaRequest::optionalObject('options', $options),
+                    ...RequestFields::object('options', $options),
                     'metadata' => (object) $metadata,
                 ],
             ),
@@ -206,7 +207,7 @@ class VectorHandler
                 AlphaRequest::path('vector', $storeName, 'collections', $collection, 'vectors', 'get'),
                 [
                     'ids' => $ids,
-                    ...AlphaRequest::optional('includeValues', $includeValues),
+                    ...RequestFields::optional('includeValues', $includeValues),
                     'metadata' => (object) $metadata,
                 ],
             ),
@@ -251,7 +252,7 @@ class VectorHandler
                 AlphaRequest::path('vector', $storeName, 'collections', $collection, 'vectors', 'delete'),
                 [
                     'ids' => $ids,
-                    ...AlphaRequest::optionalObject('options', $options),
+                    ...RequestFields::object('options', $options),
                     'metadata' => (object) $metadata,
                 ],
             ),

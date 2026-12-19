@@ -14,6 +14,18 @@ interface ProxyClassPlainNames
     public function httpMethod(string $name): string;
 }
 
+/** The proxy's own public `createReminder()`, with the same signature: the proxy's helper stands for it. */
+interface ProxyClassSameSignature
+{
+    public function createReminder(\Dapr\Actors\Reminder $reminder): void;
+}
+
+/** The proxy's own public `init()`, with another signature. */
+interface ProxyClassOtherSignature
+{
+    public function init(): void;
+}
+
 /** A method named like the proxy's own protected `invokeRemote()`. */
 interface ProxyClassCollidingName
 {
@@ -57,6 +69,16 @@ final class ProxyClassTest extends TestCase
         $this->expectExceptionMessage('invokeRemote()');
 
         ProxyClass::for(ProxyClassCollidingName::class, $this->cacheDir);
+    }
+
+    public function testAPublicProxyMethodStandsForAnInterfaceMethodOnlyWithTheSameSignature(): void
+    {
+        $class = ProxyClass::for(ProxyClassSameSignature::class, $this->cacheDir);
+        self::assertTrue(is_subclass_of($class, ProxyClassSameSignature::class));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('init()');
+        ProxyClass::for(ProxyClassOtherSignature::class, $this->cacheDir);
     }
 
     public function testAProxyCacheThatCannotBeWrittenFailsWithADaprThrowable(): void

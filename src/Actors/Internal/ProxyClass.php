@@ -94,9 +94,9 @@ final class ProxyClass
         $methods = [];
         foreach ($interface->getMethods() as $method) {
             if ($base->hasMethod($method->getName()) && !$base->getMethod($method->getName())->isAbstract()) {
-                if (!$base->getMethod($method->getName())->isPublic()) {
+                if (!self::inheritable($base->getMethod($method->getName()), $method)) {
                     throw new \InvalidArgumentException(sprintf(
-                        "Cannot build an actor proxy for '%s': its method %s() has the name of a method the proxy uses itself. Rename the method.",
+                        "Cannot build an actor proxy for '%s': its method %s() has the name of a method the proxy has itself, with another signature. Rename the method.",
                         $interface->getName(),
                         $method->getName(),
                     ));
@@ -115,5 +115,25 @@ final class ProxyClass
             $interface->getName(),
             implode("\n", $methods),
         );
+    }
+
+    /**
+     * Whether the proxy's own method can stand for the interface's: it is public and has the same parameters and return
+     * type, so PHP accepts the class and a call does what the interface promises (an `ActorTrait` helper such as
+     * `createReminder()` acts on the proxied actor).
+     */
+    private static function inheritable(\ReflectionMethod $own, \ReflectionMethod $declared): bool
+    {
+        $signature = static fn(\ReflectionMethod $method): array => [
+            array_map(static fn(\ReflectionParameter $parameter): array => [
+                (string) $parameter->getType(),
+                $parameter->isOptional(),
+                $parameter->isVariadic(),
+                $parameter->isPassedByReference(),
+            ], $method->getParameters()),
+            (string) $method->getReturnType(),
+        ];
+
+        return $own->isPublic() && $signature($own) === $signature($declared);
     }
 }

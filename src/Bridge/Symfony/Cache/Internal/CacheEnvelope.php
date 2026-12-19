@@ -39,14 +39,15 @@ final readonly class CacheEnvelope
     public function encode(DaprCacheItem $item): ?array
     {
         $payload = $item->toPayload();
-        if (self::hasUnsupportedValue($payload['value'])) {
+        // Without a serialization key an entry is data only: no object, an enum case included
+        if (
+            self::hasUnsupportedValue($payload['value'])
+            || $this->serializationKey === null && ValueGraph::any($payload['value'], is_object(...))
+        ) {
             return null;
         }
         try {
             $serialized = serialize($payload['value']);
-            if ($this->serializationKey === null && self::namesAClass($serialized)) {
-                return null;
-            }
         } catch (\Throwable) {
             return null;
         }
@@ -130,15 +131,6 @@ final readonly class CacheEnvelope
         });
     }
 
-    /**
-     * The serialization names a class (an object `O`, a custom-serialized `C` or an enum case `E` record), so
-     * restoring it without a serialization key is not safe: `allowed_classes => false` still restores enum cases.
-     */
-    private static function namesAClass(string $serialized): bool
-    {
-        return preg_match('/[OCE]:\d+:"/', $serialized) === 1;
-    }
-
     private function signature(string $key, string $serialized, ?int $expiration): string
     {
         return hash_hmac(
@@ -163,7 +155,8 @@ final readonly class CacheEnvelope
             return null;
         }
         if ($this->serializationKey === null) {
-            return self::namesAClass($serialized) ? null : $serialized;
+            // Unsigned bytes are restored without classes, and any object they hold is refused afterwards
+            return $serialized;
         }
 
         return is_string($envelope['signature'] ?? null)
@@ -184,8 +177,13 @@ final readonly class CacheEnvelope
         try {
             // @mago-expect analysis:mixed-assignment — Serialized cache values are intentionally mixed.
             $value = unserialize($serialized, ['allowed_classes' => $this->serializationKey !== null]);
-            if (ValueGraph::any($value, static fn(mixed $node): bool => $node instanceof \__PHP_Incomplete_Class)) {
-                throw new \UnexpectedValueException('Incomplete class in cache value');
+            // Unsigned, every object is refused: `allowed_classes => false` still restores enum cases, and turns other
+            // objects into incomplete classes. Signed, only a class that is not available is.
+            $refused = $this->serializationKey === null
+                ? is_object(...)
+                : static fn(mixed $node): bool => $node instanceof \__PHP_Incomplete_Class;
+            if (ValueGraph::any($value, $refused)) {
+                throw new \UnexpectedValueException('Unsupported object in cache value');
             }
 
             return $value;

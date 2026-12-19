@@ -80,4 +80,11 @@ class IntervalHelperTest extends TestCase
         self::assertSame('0h1m1s0us', IntervalHelper::normalizeInterval(IntervalHelper::fromDaprInterval('1m0.9999999s')));
         self::assertSame('0h0m0s250000us', IntervalHelper::normalizeInterval(IntervalHelper::fromDaprInterval('250ms')));
     }
+
+    public function testNormalizeDoesNotDependOnTodaysDate(): void
+    {
+        self::assertSame('1080h0m0s0us', IntervalHelper::normalizeInterval(new DateInterval('P45D')));
+        self::assertSame('1000h0m0s0us', IntervalHelper::normalizeInterval(new DateInterval('PT1000H')));
+        self::assertSame('24h0m0s0us', IntervalHelper::normalizeInterval(new DateInterval('PT24H')));
+    }
 }

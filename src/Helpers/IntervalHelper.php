@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Helpers;
 
 use DateInterval;
-use DateTimeImmutable;
 use LogicException;
 
 /**
@@ -22,18 +21,25 @@ class IntervalHelper
             return '';
         }
 
-        $from = new DateTimeImmutable();
-        $to = $from->add($interval);
-        $diff = $to->diff($from, true);
-
-        if ($diff->m || $diff->y) {
+        // Read from the interval's own fields: adding it to today's date would make the result depend on the calendar
+        // (a 45-day interval spans a month boundary, a day spans a clock change)
+        if ($interval->m !== 0 || $interval->y !== 0) {
             throw new LogicException('Interval cannot use months or years with Dapr');
         }
 
-        $formatted = $diff->format(self::FROM_INTERVAL);
-        $hours = (int) $diff->format('%h') + ((int) $diff->format('%d') * self::DAY_IN_HOURS);
+        $microseconds = (int) round($interval->f * 1_000_000);
+        $seconds =
+            ((((($interval->d * self::DAY_IN_HOURS) + $interval->h) * 60) + $interval->i) * 60)
+            + $interval->s
+            + intdiv($microseconds, 1_000_000);
 
-        return str_replace($diff->format('%h') . 'h', $hours . 'h', $formatted);
+        return sprintf(
+            '%dh%dm%ds%dus',
+            intdiv($seconds, 3600),
+            intdiv($seconds % 3600, 60),
+            $seconds % 60,
+            $microseconds % 1_000_000,
+        );
     }
 
     /**

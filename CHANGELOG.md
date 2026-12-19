@@ -109,6 +109,9 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Changed
 
+- `StateManager::loadObject()` and `saveObject()` refuse a `TransactionalState` whose transaction is open (from
+  `begin()` until `commit()` ends) with `IllegalStateTransition`: such a load would stage writes, and such a save would
+  bypass the transaction.
 - Every handler reports a sidecar answer it cannot decode, or of the wrong shape, as `MalformedResponse`, never a bare
   `JsonException`. An output binding's answer that is not JSON is returned as is.
 - Request metadata is sent as a string map: a bool, int or float value is sent as its text (`"60"`, `"true"`), in

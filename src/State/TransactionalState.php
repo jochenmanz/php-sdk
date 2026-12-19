@@ -78,9 +78,9 @@ abstract class TransactionalState
     }
 
     /**
-     * Refuses StateManager::loadObject() and saveObject() once begin() has run: the properties then go through the
-     * transaction, so a direct load would stage the loaded values as writes, under the transaction's own prefix and
-     * with ETags read for another.
+     * Refuses StateManager::loadObject() and saveObject() while a transaction is open (from begin() until commit()
+     * ends): the properties then go through the transaction, so a direct load would stage the loaded values as
+     * writes, and a direct save would bypass the transaction and spend its ETags.
      *
      * @internal called by {@see StateManager}
      *
@@ -88,7 +88,19 @@ abstract class TransactionalState
      */
     public static function assertOutsideTransaction(object $object, string $trigger): void
     {
-        if ($object instanceof self && $object->phase !== TransactionPhase::New) {
+        if (
+            $object instanceof self
+            && in_array(
+                $object->phase,
+                [
+                    TransactionPhase::Open,
+                    TransactionPhase::Loading,
+                    TransactionPhase::Hydrating,
+                    TransactionPhase::Committing,
+                ],
+                true,
+            )
+        ) {
             throw IllegalStateTransition::of($object, $object->phase, $trigger);
         }
     }

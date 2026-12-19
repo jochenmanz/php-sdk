@@ -653,12 +653,16 @@ class ActorRuntime
             "Actor '{$class}' has no method '{$method}'",
         );
         $method = new ReflectionMethod($actor, $name);
+        $parameter = $method->getParameters()[0] ?? null;
 
+        // No argument invokes the method bare, unless its one parameter is required and takes null: then null is the
+        // argument (a nullable or mixed parameter has no other way to receive one)
         if ($arg === null) {
-            return $method->invoke($actor);
+            return $parameter !== null && !$parameter->isOptional() && $parameter->allowsNull()
+                ? $method->invokeArgs($actor, [$parameter->getName() => null])
+                : $method->invoke($actor);
         }
 
-        $parameter = $method->getParameters()[0] ?? null;
         if ($parameter === null) {
             return $method->invokeArgs($actor, [$arg]);
         }

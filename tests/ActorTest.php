@@ -38,6 +38,32 @@ interface IFullActor extends Actor
     public function reset(): void;
 }
 
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface ActorTestNullableApi
+{
+    public function set(?string $value): string;
+
+    public function bare(string $value = 'bare'): string;
+}
+
+class ActorTestNullableActor extends \Dapr\Actors\AbstractActor implements ActorTestNullableApi
+{
+    public function getType(): string
+    {
+        return 'NullableArg';
+    }
+
+    public function set(?string $value): string
+    {
+        return $value === null ? 'null received' : $value;
+    }
+
+    public function bare(string $value = 'bare'): string
+    {
+        return $value;
+    }
+}
+
 enum ActorTestStage: string
 {
     case Ready = 'ready';
@@ -467,6 +493,20 @@ class ActorTest extends DaprTests
         $this->assertSame(['new value'], $result);
         $runtime->resolveActor(new ActorReference($id, 'TestActor'), fn($actor) => $runtime->deactivateActor($actor));
         $assert();
+    }
+
+    public function testANullArgumentReachesARequiredNullableParameter(): void
+    {
+        $id = $this->actorId();
+        $this->registerActor('NullableArg', ActorTestNullableActor::class);
+        $runtime = $this->resolve(ActorRuntime::class);
+
+        $result = $runtime->resolveActor(
+            new ActorReference($id, 'NullableArg'),
+            static fn($actor) => [$runtime->doMethod($actor, 'set', null), $runtime->doMethod($actor, 'bare', null)],
+        );
+
+        $this->assertSame(['null received', 'bare'], $result);
     }
 
     public function testActivationHookRunsOncePerActorActivation(): void

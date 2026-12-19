@@ -64,23 +64,14 @@ final class SuspensionHolds
     }
 
     /**
-     * {@see \Dapr\Concurrency\Scheduler::race()} inside a withoutSuspending() section: the first closure to succeed wins, in order; when all fail,
-     * the first failure is thrown.
+     * {@see \Dapr\Concurrency\Scheduler::race()} inside a section. Run in turn, the first closure always settles
+     * first, so its result or its failure settles the race and the others never run, as losers that never started.
      *
-     * @param array<array-key, \Closure> $closures
+     * @param non-empty-array<array-key, \Closure> $closures
      */
     public static function raceInTurn(array $closures): mixed
     {
-        $failure = null;
-        foreach ($closures as $closure) {
-            try {
-                return $closure();
-            } catch (\Throwable $error) {
-                $failure ??= $error;
-            }
-        }
-
-        throw $failure ?? new \LogicException('race() needs at least one closure.');
+        return array_first($closures)();
     }
 
     private function add(?Fiber $fiber, int $delta): void

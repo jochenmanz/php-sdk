@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\AppCallback;
 
 use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\TaskCancelled;
 use Dapr\PubSub\CloudEvent;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
@@ -96,6 +97,9 @@ final readonly class TopicCallbacks
 
         try {
             $status = $topic->dispatch($this->resolver, $event);
+        } catch (TaskCancelled $cancelled) {
+            // The caller's own decision, not a failure of the callback: it passes through unchanged
+            throw $cancelled;
         } catch (Throwable $exception) {
             throw new CallbackFailed($exception);
         }
@@ -151,6 +155,9 @@ final readonly class TopicCallbacks
 
         try {
             $status = $topic->dispatch($this->resolver, $event);
+        } catch (TaskCancelled $cancelled) {
+            // The caller's own decision, not a failure of the callback: it passes through unchanged
+            throw $cancelled;
         } catch (Throwable $exception) {
             $this->logger->error('Topic handler failed for entry {entryId} of {pubsub}/{topic}: {message}', [
                 'entryId' => $entry->entryId,

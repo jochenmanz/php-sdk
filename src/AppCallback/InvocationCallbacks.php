@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback;
 
+use Dapr\Exceptions\TaskCancelled;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -61,6 +62,9 @@ final readonly class InvocationCallbacks
         try {
             // @mago-expect analysis:mixed-assignment — the method's result is whatever the app returns
             $result = $invocation->dispatch($this->resolver, $event);
+        } catch (TaskCancelled $cancelled) {
+            // The caller's own decision, not a failure of the callback: it passes through unchanged
+            throw $cancelled;
         } catch (Throwable $exception) {
             throw new CallbackFailed($exception);
         }

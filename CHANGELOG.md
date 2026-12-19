@@ -109,6 +109,8 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Changed
 
+- `PubSubHandler::publish()` (and `Topic::publish()`) sends a string as is when the content type is not JSON, such as
+  `text/plain` or `application/octet-stream`; it used to JSON-encode it into a quoted string.
 - The Symfony bundle and the Laravel provider register the sidecar's Guzzle client under its own id,
   `dapr.http_client` (`DaprServiceProvider::HTTP_CLIENT`), instead of `GuzzleHttp\Client` and
   `GuzzleHttp\ClientInterface`. That client adds `DAPR_API_TOKEN` to every request, so an app service that had a

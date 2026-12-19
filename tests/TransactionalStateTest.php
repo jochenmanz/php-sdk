@@ -373,6 +373,20 @@ class TransactionalStateTest extends DaprTests
         self::assertSame('pending', $request['value']);
     }
 
+    public function testADirectLoadIntoABegunTransactionIsRefused(): void
+    {
+        $stack = $this->setupInitialLoad([$this->bulkLoad(['with_initial' => 'one'])]);
+        $state = $this->resolve(TestState::class);
+        $state->begin(prefix: 'a_');
+
+        try {
+            new \Dapr\State\StateManager($this->getNewStateHandler($stack->client))->loadObject($state, 'b_');
+            self::fail('a load under another prefix would be staged as writes to a_');
+        } catch (\Dapr\Exceptions\IllegalStateTransition) {
+        }
+        self::assertCount(1, $stack->history, 'only the load of begin()');
+    }
+
     public function testBeginAfterCommitReloadsAndCommitsOnlyNewWrites(): void
     {
         $stack = $this->setupInitialLoad([

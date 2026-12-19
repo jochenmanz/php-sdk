@@ -161,9 +161,12 @@ class StateManager
      * @param array<array-key, mixed> $metadata Metadata to pass to the store
      *
      * @return void The loaded object
+     *
+     * @throws \Dapr\Exceptions\IllegalStateTransition for a TransactionalState that begin() has opened
      */
     public function loadObject(object $into, string $prefix = '', int $parallelism = 10, array $metadata = []): void
     {
+        TransactionalState::assertOutsideTransaction($into, 'loadObject');
         $this->applyObject($into, $this->readObject($into, $prefix, $parallelism, $metadata));
     }
 

@@ -61,4 +61,39 @@ final class GoDuration
             $fraction === '' ? '' : '.' . $fraction,
         );
     }
+
+    /**
+     * A day-and-time interval as Dapr's Go duration, `<hours>h<minutes>m<seconds>s<microseconds>us`. Read from the
+     * interval's own fields: adding it to today's date would make the result depend on the calendar (a 45-day interval
+     * spans a month boundary, a day spans a clock change).
+     *
+     * @throws \LogicException for months or years, which have no fixed length
+     * @throws \InvalidArgumentException for a negative interval: a Go duration takes a sign only in front, and Dapr has
+     *                                   no use for one
+     */
+    public static function fromInterval(\DateInterval $interval): string
+    {
+        if ($interval->m !== 0 || $interval->y !== 0) {
+            throw new \LogicException('Interval cannot use months or years with Dapr');
+        }
+        if (
+            $interval->invert === 1
+            || min($interval->d, $interval->h, $interval->i, $interval->s) < 0
+            || $interval->f < 0
+        ) {
+            throw new \InvalidArgumentException('A Dapr interval cannot be negative');
+        }
+
+        $microseconds = (int) round($interval->f * 1_000_000);
+        $seconds = ((((($interval->d * 24) + $interval->h) * 60) + $interval->i) * 60) + $interval->s;
+        $seconds += intdiv($microseconds, 1_000_000);
+
+        return sprintf(
+            '%dh%dm%ds%dus',
+            intdiv($seconds, 3600),
+            intdiv($seconds % 3600, 60),
+            $seconds % 60,
+            $microseconds % 1_000_000,
+        );
+    }
 }

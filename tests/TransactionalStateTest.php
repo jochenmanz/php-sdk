@@ -257,7 +257,7 @@ class TransactionalStateTest extends DaprTests
                         ],
                     ],
                     'metadata' => [
-                        'test' => true,
+                        'test' => 'true',
                     ],
                 ]
             ),

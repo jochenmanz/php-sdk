@@ -87,4 +87,11 @@ class IntervalHelperTest extends TestCase
         self::assertSame('1000h0m0s0us', IntervalHelper::normalizeInterval(new DateInterval('PT1000H')));
         self::assertSame('24h0m0s0us', IntervalHelper::normalizeInterval(new DateInterval('PT24H')));
     }
+
+    public function testANegativeIntervalIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        IntervalHelper::normalizeInterval(IntervalHelper::fromIso8601('-PT5S'));
+    }
 }

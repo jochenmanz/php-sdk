@@ -289,6 +289,15 @@ class WorkflowTest extends DaprTests
         $this->getNewWorkflowHandler($stack->client)->waitForWorkflowStart('wf-1', timeoutSeconds: NAN);
     }
 
+    public function testAWorkflowOutputThatIsNotJsonIsAMalformedResponse(): void
+    {
+        $stack = $this->getHttpClientStack([self::stateResponse('COMPLETED', ['dapr.workflow.output' => 'not json'])]);
+        $state = $this->getNewWorkflowHandler($stack->client)->getWorkflowState('wf-1');
+
+        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
+        $state->getOutput();
+    }
+
     public function testAFailedWorkflowReportsItsFailure(): void
     {
         $stack = $this->getHttpClientStack([self::stateResponse('FAILED', [

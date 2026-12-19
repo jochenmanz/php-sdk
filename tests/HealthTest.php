@@ -68,7 +68,7 @@ class HealthTest extends DaprTests
     public function testAwaitSidecarStartedThrowsOnTimeout(): void
     {
         $this->expectException(\Dapr\Exceptions\SidecarUnavailable::class);
-        $this->expectExceptionMessage('Sidecar did not become healthy after 2 retries');
+        $this->expectExceptionMessage('Sidecar did not become healthy after 2 attempts');
 
         $container = $this->getHttpClientStack([
             new Response(500),

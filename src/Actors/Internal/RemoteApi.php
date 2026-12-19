@@ -64,6 +64,11 @@ final class RemoteApi
     private static function assertAtMostOneParameter(ReflectionClass $interface, ReflectionMethod $method): void
     {
         $count = $method->getNumberOfParameters();
+        if ($method->isVariadic()) {
+            throw new InvalidArgumentException(
+                "{$interface->getName()}::{$method->getName()}() is variadic, but actor methods accept at most one argument",
+            );
+        }
         if ($count > 1) {
             throw new InvalidArgumentException(
                 "{$interface->getName()}::{$method->getName()}() declares {$count} parameters, but actor methods accept at most one argument",

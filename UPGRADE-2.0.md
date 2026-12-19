@@ -144,6 +144,8 @@ The callbacks answer slightly differently:
 - Actor callbacks answer exactly `200` on success. Deactivation answered `204` before. An unknown actor type, unknown
   method or unresolvable actor answers `404` instead of `500`.
 - An unhealthy `HealthCheck` answers `503` on `GET /healthz` instead of `500`.
+- A callback without the right `dapr-api-token` (with `APP_API_TOKEN` set) answers `401 Unauthorized` instead of
+  `404`. `TokenAuth` also finds the token in `$_SERVER` and `$_ENV`, or takes it as a constructor argument.
 - A topic handler returns a `DeliveryStatus` (`SUCCESS`, `RETRY`, `DROP`), or nothing for success. A CloudEvent with an
   empty `id`, `source` or `type` is dropped.
 - Literal route segments match percent-decoded, so `/t/a%3Ab` and `/t/a:b` are one route. Registering both throws
@@ -365,6 +367,17 @@ container keys. `HttpMiddlewareConfiguration::defaults()` gives you the default 
 | `Dapr\Middleware\IRequestMiddleware`, `IResponseMiddleware` | `RequestMiddleware`, `ResponseMiddleware` |
 | `Dapr\Actors\Internal\Caches\*` (`CacheInterface`, `FileCache`, `MemoryCache`) | `Dapr\Actors\Cache\*` |
 | `getState(..., asType: ...)` and the other `asType:` arguments | `get(..., as: ...)` |
+
+Methods moved to camelCase:
+
+| 1.x | 2.0 |
+| --- | --- |
+| `ActorRuntime::do_method()`, `deactivate_actor()`, `resolve_actor()` | `doMethod()`, `deactivateActor()`, `resolveActor()` |
+| `ActorConfig::get_actor_type_from_dapr_type()` | `getActorClass()` |
+| `ActorConfig::get_supported_actors()`, `get_idle_timeout()`, `get_scan_interval()`, `get_drain_timeout()`, `drain_enabled()` | `getSupportedActors()`, `getIdleTimeout()`, `getScanInterval()`, `getDrainTimeout()`, `drainEnabled()` |
+
+`ActorRuntime`'s protected 1.x helpers (`locate_actor()`, `get_states()` and the rest) are gone; the runtime is not
+meant to be extended.
 
 ## Checklist
 

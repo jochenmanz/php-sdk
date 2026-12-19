@@ -58,4 +58,24 @@ final class ProxyClassTest extends TestCase
 
         ProxyClass::for(ProxyClassCollidingName::class, $this->cacheDir);
     }
+
+    public function testAProxyCacheThatCannotBeWrittenFailsWithADaprThrowable(): void
+    {
+        // A file where the cache directory should be: the proxy cannot be written there
+        touch($this->cacheDir);
+        try {
+            ProxyClass::for(ProxyClassUnwrittenApi::class, $this->cacheDir);
+            self::fail('the proxy cannot be written');
+        } catch (\Dapr\Exceptions\DaprThrowable $failure) {
+            self::assertInstanceOf(\Dapr\Exceptions\CacheFailure::class, $failure);
+        } finally {
+            unlink($this->cacheDir);
+        }
+    }
+}
+
+/** Only used by the test above, so no earlier test has loaded its proxy. */
+interface ProxyClassUnwrittenApi
+{
+    public function ping(): void;
 }

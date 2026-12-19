@@ -199,6 +199,23 @@ final class AlphaDataHandlersTest extends TestCase
         self::assertArrayNotHasKey('query', json_decode((string) $history[1]['request']->getBody(), true));
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function malformedVectorRecords(): iterable
+    {
+        yield 'a payload that is no base64' => ['{"records":[{"id":"x","payload":"***"}]}'];
+        yield 'a value that is no number' => ['{"records":[{"id":"x","values":["one"]}]}'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('malformedVectorRecords')]
+    public function testAMalformedVectorRecordIsADaprThrowable(string $body): void
+    {
+        $history = [];
+        $handler = new VectorHandler($this->transport([new Response(200, [], $body)], $history));
+
+        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
+        $handler->getVectors('store', 'c', ['x']);
+    }
+
     public function testVectorCollectionLifecycleAndBinaryRecordRoundTrip(): void
     {
         $history = [];

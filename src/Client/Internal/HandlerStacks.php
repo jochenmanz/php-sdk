@@ -12,8 +12,6 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 
 /**
- * The Guzzle handler stacks of {@see \Dapr\Client\DaprHttpClient}.
- *
  * @internal
  */
 final class HandlerStacks
@@ -26,9 +24,6 @@ final class HandlerStacks
         return function_exists('curl_multi_exec') && function_exists('curl_exec');
     }
 
-    /**
-     * A stack over a cURL handle the SDK owns, which the scheduler polls while tasks wait.
-     */
     public static function polled(?LoggerInterface $logger, int $retries, float $selectTimeout): HandlerStack
     {
         $ticker = new CurlTicker($selectTimeout);

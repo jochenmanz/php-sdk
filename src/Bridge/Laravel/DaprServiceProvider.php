@@ -51,13 +51,8 @@ use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
 use Psr\Log\LoggerInterface;
 
-/**
- * Registers the Dapr services and, on boot, the routes that host the sidecar's callbacks (actors, subscriptions,
- * input bindings and jobs) through {@see DaprAppHandler}. See docs/hosting.md for the `config/dapr.php` reference.
- */
 class DaprServiceProvider extends ServiceProvider
 {
-    /** The container key of the Guzzle client that talks to the sidecar. */
     public const string HTTP_CLIENT = 'dapr.http_client';
 
     /**
@@ -121,10 +116,6 @@ class DaprServiceProvider extends ServiceProvider
         $this->registerCallbacks();
     }
 
-    /**
-     * Registers the routes while this provider boots, which is before the application's own route files load. An
-     * application that cached its routes already has them in the cache.
-     */
     private function registerRoutes(): void
     {
         $config = ProviderSettings::repository($this->app);
@@ -248,10 +239,6 @@ class DaprServiceProvider extends ServiceProvider
         );
     }
 
-    /**
-     * The topics, bindings and jobs of the config, with their handlers as container identifiers: a handler is built
-     * by the container when its first event arrives.
-     */
     private function registerCallbacks(): void
     {
         $this->app->singleton(AppCallbacks::class, static function (Container $app): AppCallbacks {

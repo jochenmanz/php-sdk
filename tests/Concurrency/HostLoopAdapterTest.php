@@ -145,7 +145,6 @@ final class HostLoopAdapterTest extends TestCase
 
         $first = new FakeSwooleChannel(function () use ($loop, &$woken): void {
             $woken[] = 'first';
-            // what a caller's cleanup does after all() returns; it clears the adapter's queue
             $loop->stop();
         });
         $second = new FakeSwooleChannel(function () use (&$woken): void {
@@ -173,7 +172,6 @@ final class HostLoopAdapterTest extends TestCase
     }
 }
 
-/** A stand-in for `Swoole\Coroutine\Channel` that needs no extension: it runs a callback instead of waking a coroutine. */
 final class FakeSwooleChannel
 {
     /**

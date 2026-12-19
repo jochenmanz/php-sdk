@@ -55,7 +55,6 @@ class DaprCachePoolTest extends TestCase
         $rejected = new DaprCacheItem('rejected')->set('queued');
         $this->pool->saveDeferred($accepted);
         $this->pool->saveDeferred($rejected);
-        // Changed after it was queued to a value the pool cannot store
         $rejected->set(new stdClass());
         self::assertFalse($this->pool->commit());
         $rejected->set('repaired');

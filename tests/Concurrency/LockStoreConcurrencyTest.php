@@ -15,10 +15,6 @@ use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\LockFactory;
 
-/**
- * Two tasks working on one lock key while the sidecar's answer is pending. The lock and unlock calls suspend, so the
- * store's check-then-act sequences interleave.
- */
 final class LockStoreConcurrencyTest extends TestCase
 {
     private VirtualSidecar $sidecar;
@@ -132,10 +128,10 @@ final class LockStoreConcurrencyTest extends TestCase
         $acquisitionBetween = null;
 
         Concurrent::all(fn() => $this->store->delete($key), function () use ($key, $state): void {
-            $state->get('s', 'w2'); // the second release starts while the first is pending
+            $state->get('s', 'w2');
             $this->store->delete($key);
         }, function () use ($key, $state, &$acquisitionBetween): void {
-            $state->get('s', 'w3'); // the first reply has come in, the second has not
+            $state->get('s', 'w3');
             try {
                 $this->store->save($key);
                 $acquisitionBetween = 'acquired';

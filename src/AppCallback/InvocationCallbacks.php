@@ -11,9 +11,6 @@ use Psr\Http\Message\ServerRequestInterface;
 use Throwable;
 
 /**
- * The methods this app serves for service invocation. The sidecar forwards `/v1.0/invoke/{app}/method/{name}` to
- * `/{name}` with the caller's HTTP method, headers, query and body.
- *
  * @internal
  */
 final readonly class InvocationCallbacks
@@ -28,8 +25,6 @@ final readonly class InvocationCallbacks
     ) {}
 
     /**
-     * Adds the route of every registered method to the table.
-     *
      * @throws InvalidArgumentException when a route is reserved, malformed or already taken
      */
     public function register(RouteTable $routes): void
@@ -69,7 +64,6 @@ final readonly class InvocationCallbacks
             // @mago-expect analysis:mixed-assignment — the method's result is whatever the app returns
             $result = $invocation->dispatch($this->resolver, $event);
         } catch (TaskCancelled $cancelled) {
-            // The caller's own decision, not a failure of the callback: it passes through unchanged
             throw $cancelled;
         } catch (Throwable $exception) {
             throw new CallbackFailed($exception);

@@ -7,7 +7,6 @@ namespace Dapr\Client\Vector;
 use Dapr\Client\Internal\AlphaResponse;
 use Dapr\Client\Search\ApiStatus;
 
-/** One batch slot: either a successful response or an item error, in request order. */
 final readonly class BatchQueryResult
 {
     private function __construct(

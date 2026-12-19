@@ -87,7 +87,6 @@ class IntervalHelper
             : self::normalizeInterval($period);
     }
 
-    /** The repetition count of an ISO-8601 repeating interval (`R3/PT5S` is 3), or null when it has none. */
     public static function repetitionsOf(string $daprInterval): ?int
     {
         $match = [];

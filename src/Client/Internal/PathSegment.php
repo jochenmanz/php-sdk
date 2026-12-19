@@ -16,8 +16,6 @@ namespace Dapr\Client\Internal;
 final class PathSegment
 {
     /**
-     * @param string $name Describes the identifier in the exception message.
-     *
      * @throws \InvalidArgumentException for an empty, `.` or `..` identifier
      */
     public static function encode(string $value, string $name = 'path segment'): string

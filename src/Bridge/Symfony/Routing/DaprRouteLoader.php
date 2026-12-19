@@ -11,10 +11,6 @@ use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * Turns the routes of {@see DaprAppHandler} into Symfony routes that all target {@see DaprCallbackController}.
- *
- * Import it from the application's routing configuration: `$routes->import('.', 'dapr');`.
- *
  * Symfony takes the first route that matches, so the routes get descending priorities that keep the handler's order,
  * literal paths before templated ones. Without them an application route such as `/{page}` could shadow
  * `/dapr/config`, or a binding's route.
@@ -35,7 +31,6 @@ use Symfony\Component\Routing\RouteCollection;
  */
 final class DaprRouteLoader extends Loader
 {
-    /** The path prefixes that `Dapr\AppCallback\RouteTable` reserves for the sidecar's own callbacks. */
     private const array SIDECAR_PREFIXES = ['/actors/', '/job/'];
 
     public function __construct(
@@ -147,9 +142,6 @@ final class DaprRouteLoader extends Loader
         );
     }
 
-    /**
-     * Quotes a literal that is not valid UTF-8 for a requirement of a route that is not `utf8`.
-     */
     private static function escapeBytes(string $literal): string
     {
         return (string) preg_replace_callback(

@@ -19,7 +19,7 @@ use InvalidArgumentException;
 final readonly class ActorSettingsReader
 {
     /**
-     * @param array<array-key, mixed> $config the whole `dapr` block
+     * @param array<array-key, mixed> $config
      */
     public function __construct(
         private array $config,
@@ -56,7 +56,6 @@ final readonly class ActorSettingsReader
                 throw new InvalidArgumentException("{$path}.class: class {$class} does not exist");
             }
 
-            // basename() reads the short class name after the last separator
             $type = ConfigValue::optionalString($entry, 'type', $path) ?? basename(str_replace('\\', '/', $class));
             if (array_key_exists($type, $actors)) {
                 throw new InvalidArgumentException(

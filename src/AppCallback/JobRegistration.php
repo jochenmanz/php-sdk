@@ -8,8 +8,6 @@ use Closure;
 use LogicException;
 
 /**
- * A registered job handler: for one job name, or for every job without its own handler when the name is `null`.
- *
  * @internal
  */
 final readonly class JobRegistration
@@ -20,8 +18,6 @@ final readonly class JobRegistration
     ) {}
 
     /**
-     * Resolves the handler on first use and runs it for one trigger.
-     *
      * @throws LogicException when the handler is neither a {@see JobHandler} nor a closure
      */
     public function dispatch(HandlerResolver $resolver, JobEvent $event): void

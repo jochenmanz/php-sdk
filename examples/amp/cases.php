@@ -2,13 +2,6 @@
 
 declare(strict_types=1);
 
-/**
- * One case per process: `php cases.php <case> <fixture base uri>`. Prints a single `RESULT {json}` line.
- * run.php starts the shared fixture and runs every case; `cases.php --list` names them.
- *
- * The host loop comes from `Dapr\Bridge\Amp\HostLoop`: it suspends a top-level `Concurrent::all()` on a Revolt
- * suspension and drives `Scheduler::get()->pump()` from a 5 ms Revolt timer.
- */
 
 namespace Dapr\Examples\Amp\Cases;
 
@@ -32,7 +25,6 @@ use const Dapr\Examples\Concurrency\LIMIT;
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 require dirname(__DIR__) . '/concurrency/common.php';
 
-/** A 10 ms Revolt timer that records beat gaps including the trailing interval to stop(). */
 final class Heartbeat
 {
     /** @var list<float> */

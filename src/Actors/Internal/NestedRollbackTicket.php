@@ -7,8 +7,6 @@ namespace Dapr\Actors\Internal;
 use Dapr\Actors\ActorState;
 
 /**
- * Exclusive ticket authorizing rollback of shared `$states` after a failed nested turn.
- *
  * @internal
  */
 final readonly class NestedRollbackTicket

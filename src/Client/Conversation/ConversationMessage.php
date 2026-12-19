@@ -6,13 +6,10 @@ namespace Dapr\Client\Conversation;
 
 use JsonSerializable;
 
-/**
- * One message of a conversation request: `ConversationMessage::user('What is Dapr?')`.
- */
 final readonly class ConversationMessage implements JsonSerializable
 {
     /**
-     * @param array<string, mixed> $message the Dapr message object, such as `['ofUser' => [...]]`
+     * @param array<string, mixed> $message
      */
     private function __construct(
         private array $message,
@@ -33,9 +30,6 @@ final readonly class ConversationMessage implements JsonSerializable
         return self::of('ofAssistant', $text, $name);
     }
 
-    /**
-     * The result of a tool the model asked to call, answering its `$toolCallId`.
-     */
     public static function tool(string $toolCallId, string $name, string $text): self
     {
         return new self(['ofTool' => ['toolId' => $toolCallId, 'name' => $name, 'content' => [['text' => $text]]]]);

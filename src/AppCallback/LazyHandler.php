@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Dapr\AppCallback;
 
 /**
- * A registered handler: a ready object or closure, or an identifier that is resolved once, on first use.
- *
  * @internal
  */
 final class LazyHandler

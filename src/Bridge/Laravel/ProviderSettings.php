@@ -11,8 +11,6 @@ use InvalidArgumentException;
 use LogicException;
 
 /**
- * Typed reads of the `dapr` config block for {@see DaprServiceProvider} and its factories. Each failure names the key.
- *
  * @internal
  */
 final class ProviderSettings
@@ -29,8 +27,6 @@ final class ProviderSettings
     }
 
     /**
-     * The `dapr` block of the config, which the settings readers validate.
-     *
      * @return array<array-key, mixed>
      */
     public static function dapr(Container $app): array

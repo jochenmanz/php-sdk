@@ -41,7 +41,7 @@ class WorkflowHandler
     ): PromiseInterface {
         $queryParams = [];
         if ($instanceId !== null) {
-            // Checked like an instance ID in a path, which every later call on the instance puts it in
+            // Later workflow calls use this ID as a path segment; validate it before starting.
             PathSegment::encode($instanceId, 'instanceId');
             $queryParams['instanceID'] = $instanceId;
         }
@@ -119,7 +119,7 @@ class WorkflowHandler
     }
 
     /**
-     * @param array<string, mixed> $data the sidecar's workflow state
+     * @param array<string, mixed> $data
      */
     private static function timestamp(array $data, string $field): \DateTimeImmutable
     {
@@ -135,12 +135,9 @@ class WorkflowHandler
     }
 
     /**
-     * Polls until the instance has started running (or already finished), and returns its state then.
-     *
      * @param float $timeoutSeconds how long to poll in total. No pause runs past it, but a status request already in
      *                              flight when it passes is awaited (the client's own timeout bounds it), and its answer
      *                              is returned when it shows the goal reached
-     * @param int $pollIntervalMs pause between two status checks
      *
      * @throws WaitTimedOut when the instance is still pending after `$timeoutSeconds`
      */
@@ -159,13 +156,9 @@ class WorkflowHandler
     }
 
     /**
-     * Polls until the instance has completed, failed, been terminated or canceled, and returns its final state: read
-     * the result with {@see WorkflowState::getOutput()} or the cause with {@see WorkflowState::getFailureMessage()}.
-     *
      * @param float $timeoutSeconds how long to poll in total. No pause runs past it, but a status request already in
      *                              flight when it passes is awaited (the client's own timeout bounds it), and its answer
      *                              is returned when it shows the goal reached
-     * @param int $pollIntervalMs pause between two status checks
      *
      * @throws WaitTimedOut when the instance is still running after `$timeoutSeconds`
      */

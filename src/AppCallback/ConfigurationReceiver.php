@@ -41,8 +41,6 @@ final class ConfigurationReceiver implements RequestHandlerInterface
 
     /**
      * @param callable(ConfigurationUpdate): mixed $onUpdate
-     * @param ?RequestHandlerInterface $fallback serves every other path, for example the receiver of another store
-     * @param ?LoggerInterface $logger records a failed `$onUpdate`
      */
     public function __construct(
         private readonly string $storeName,
@@ -90,7 +88,6 @@ final class ConfigurationReceiver implements RequestHandlerInterface
         try {
             ($this->onUpdate)($update);
         } catch (TaskCancelled $cancelled) {
-            // The caller's own decision, not a failure of the callback: it passes through unchanged
             throw $cancelled;
         } catch (Throwable $failure) {
             $this->logger->error('Configuration update of store {store} failed: {message}', [

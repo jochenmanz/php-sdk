@@ -7,16 +7,8 @@ use DI\NotFoundException;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/**
- * Class SecretTest
- */
 class SecretTest extends DaprTests
 {
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     * @throws DaprException
-     */
     public function testRetrieveSecret()
     {
         $container = $this->getHttpClientStack(
@@ -35,11 +27,6 @@ class SecretTest extends DaprTests
         $this->assertRequestBody('', $request);
     }
 
-    /**
-     * @throws DaprException
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testGetAllSecrets()
     {
         $container = $this->getHttpClientStack(
@@ -60,11 +47,6 @@ class SecretTest extends DaprTests
         $this->assertRequestBody('', $request);
     }
 
-    /**
-     * @throws DaprException
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testSecretNoExist()
     {
         $container = $this->getHttpClientStack(

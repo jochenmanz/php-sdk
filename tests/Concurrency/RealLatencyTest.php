@@ -22,10 +22,6 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\StreamInterface;
 
-/**
- * The scheduler against a real HTTP server with a fixed latency per call (a threaded Python server) and the SDK's
- * own cURL handle. Skipped without `python3`. Set `DAPR_PROBE_REPORT=1` to print the measured numbers.
- */
 final class RealLatencyTest extends TestCase
 {
     private static ?FixtureServer $server = null;
@@ -76,7 +72,7 @@ final class RealLatencyTest extends TestCase
     {
         $this->requireCurl();
         $timingOut = $this->state(timeout: 0.15);
-        $patient = $this->state(timeout: 5.0); // its own deadline is far away: only a cancellation can stop it early
+        $patient = $this->state(timeout: 5.0);
         $cancelled = 0;
         $sibling = static function () use ($patient, &$cancelled): mixed {
             try {

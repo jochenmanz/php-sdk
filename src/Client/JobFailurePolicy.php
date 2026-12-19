@@ -6,21 +6,16 @@ namespace Dapr\Client;
 
 use JsonSerializable;
 
-/**
- * What the scheduler does when the app fails to handle a triggered job: retry at a constant interval, or drop it.
- */
 final readonly class JobFailurePolicy implements JsonSerializable
 {
     /**
-     * @param array<string, mixed> $policy the `failure_policy` body Dapr expects
+     * @param array<string, mixed> $policy
      */
     private function __construct(
         private array $policy,
     ) {}
 
-    /**
-     * Retries every `$interval` (a Go duration such as `5s`), at most `$maxRetries` times (null retries forever).
-     */
+    /** Use protobuf duration syntax (such as 0.5s); null $maxRetries retries indefinitely. */
     public static function constant(string $interval, ?int $maxRetries = null): self
     {
         $constant = ['interval' => $interval];
@@ -31,9 +26,6 @@ final readonly class JobFailurePolicy implements JsonSerializable
         return new self(['constant' => $constant]);
     }
 
-    /**
-     * Gives up on the first failure.
-     */
     public static function drop(): self
     {
         return new self(['drop' => new \stdClass()]);

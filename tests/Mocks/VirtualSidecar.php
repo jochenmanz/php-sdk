@@ -11,24 +11,18 @@ use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Response;
 
-/**
- * A sidecar with a virtual clock: every scheduler pump advances it by one tick, and a call to state key `k` answers
- * after `latency[k]` ticks (default 1). Keys listed in `failing` answer with a 500. It is both the transport and the
- * scheduler's ticker, so a test controls completion order without sleeping.
- */
 final class VirtualSidecar implements PollableTransport, Ticker
 {
     public int $now = 0;
     public int $cancelled = 0;
-    /** How often a caller waited on a call blockingly, driving the transfer itself instead of letting the scheduler poll. */
     public int $blockingWaits = 0;
-    /** @var list<array<string, mixed>> the request headers, in the order they were sent */
+    /** @var list<array<string, mixed>> */
     public array $headers = [];
-    /** @var list<string> the request bodies, in the order they were sent */
+    /** @var list<string> */
     public array $bodies = [];
-    /** @var list<string> the request paths, in the order they were sent */
+    /** @var list<string> */
     public array $paths = [];
-    /** @var list<string> keys in the order they were requested */
+    /** @var list<string> */
     public array $requested = [];
     /** @var array<int, array{due: int, key: string, promise: Promise, body: string, path: string}> */
     private array $pending = [];
@@ -36,7 +30,7 @@ final class VirtualSidecar implements PollableTransport, Ticker
 
     /**
      * @param array<string, int> $latency ticks until the answer, by state key or by full request path
-     * @param list<string> $failing keys the sidecar rejects
+     * @param list<string> $failing
      * @param int $defaultLatency ticks for a key `latency` does not list
      * @param (\Closure(string, string): ?array{0: int, 1: string, 2?: array<string, string>})|null $answers gives the status, body
      *                                                                    and headers for a path and a
@@ -69,7 +63,6 @@ final class VirtualSidecar implements PollableTransport, Ticker
         $id = $this->nextId++;
         $promise = new Promise(
             function () use ($id): void {
-                // what Guzzle's wait function does: drive the transfer until it settles
                 ++$this->blockingWaits;
                 while (isset($this->pending[$id])) {
                     $this->tick();
@@ -125,11 +118,9 @@ final class VirtualSidecar implements PollableTransport, Ticker
         if ($custom !== null) {
             return new Response($custom[0], $custom[2] ?? [], $custom[1]);
         }
-        // the sidecar's health check answers 204
         if ($call['key'] === 'healthz') {
             return new Response(204);
         }
-        // the sidecar confirms an actor reminder or timer change with 204
         if (preg_match('#/v1\.0/actors/[^/]+/[^/]+/(reminders|timers)/[^/]+$#', $call['path']) === 1) {
             return new Response(204);
         }
@@ -159,7 +150,6 @@ final class VirtualSidecar implements PollableTransport, Ticker
         if ($call['key'] !== 'bulk') {
             return json_encode(['key' => $call['key']]);
         }
-        // a bulk read finds every requested key, with the value 1
         $keys = json_decode($call['body'], true)['keys'] ?? [];
 
         return json_encode(array_map(static fn(string $key): array => [

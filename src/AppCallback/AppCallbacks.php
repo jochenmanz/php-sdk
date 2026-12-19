@@ -8,11 +8,6 @@ use Closure;
 use Dapr\PubSub\Subscription;
 
 /**
- * Registry of the callbacks an app handles beyond actors: topics, input bindings, jobs and invoked methods.
- *
- * Registration is plain PHP: interface implementations, closures, or string identifiers that a
- * {@see HandlerResolver} turns into handlers on first dispatch. There is no container, scanning or framework type.
- *
  * {@see DaprAppHandler} reads the registry once, when it is constructed. Registrations made afterwards do not reach
  * handlers that already exist.
  */
@@ -37,7 +32,7 @@ final class AppCallbacks
      * identifier for the {@see HandlerResolver}. The sidecar forwards the call to `/{$method}`; `$method` may contain
      * `/` and template segments such as `orders/{id}`.
      *
-     * @param non-empty-list<string> $httpMethods the HTTP methods the method accepts
+     * @param non-empty-list<string> $httpMethods
      */
     public function invocation(
         string $method,
@@ -102,9 +97,6 @@ final class AppCallbacks
         return $this;
     }
 
-    /**
-     * Registers the handler of every job that has no handler of its own; see {@see self::job()}.
-     */
     public function anyJob(JobHandler|Closure|string $handler): static
     {
         // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both

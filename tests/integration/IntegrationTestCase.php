@@ -13,7 +13,6 @@ abstract class IntegrationTestCase extends TestCase
     protected Client $httpClient;
     protected string $baseUrl = 'http://localhost:9502';
 
-    /** Decided once per process, pass or fail: later tests neither wait for nor probe the sidecar again. */
     private static ?bool $sidecarReady = null;
 
     protected function setUp(): void
@@ -40,8 +39,6 @@ abstract class IntegrationTestCase extends TestCase
      * Waits until the sidecar answers, within one overall deadline. The stack is already up when the suite starts
      * (the workflow and CI steps sleep 10 to 15 seconds after `up`), and daprd needs a few seconds more to
      * initialize, so 30 seconds is generous. A stalled sidecar must fail here, not use up the CI job's time budget.
-     *
-     * @return bool whether the sidecar answered healthy before the deadline
      */
     protected function waitForSidecar(float $deadlineSeconds = 30.0, int $delayMs = 1000): bool
     {
@@ -96,15 +93,11 @@ abstract class IntegrationTestCase extends TestCase
 
     protected function doTests(): array
     {
-        // It runs every route above in turn, each of which may wait for a callback.
         $response = $this->httpClient->get('/do_tests', ['timeout' => 180.0]);
 
         return json_decode((string) $response->getBody(), true) ?? [];
     }
 
-    /**
-     * Asserts that /do_tests ran this route and that it passed.
-     */
     protected function assertRouteInDoTests(array $results, string $route): void
     {
         $this->assertArrayHasKey($route, $results['results'] ?? [], "/do_tests does not run {$route}");

@@ -24,7 +24,7 @@ final class Await
     /**
      * @template T
      *
-     * @param PromiseInterface<T, mixed> $promise a call made through `$transport`
+     * @param PromiseInterface<T, mixed> $promise
      *
      * @return T the fulfilled value; a rejection is thrown
      *
@@ -41,8 +41,6 @@ final class Await
     }
 
     /**
-     * Suspends the current task until the promise settles.
-     *
      * @template T
      *
      * @param PromiseInterface<T, mixed> $promise

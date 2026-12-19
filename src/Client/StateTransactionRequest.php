@@ -6,10 +6,6 @@ namespace Dapr\Client;
 
 use Dapr\Consistency\Consistency;
 
-/**
- * Class StateTransactionRequest
- * @package Dapr\Client
- */
 abstract class StateTransactionRequest
 {
     public static function upsert(

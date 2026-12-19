@@ -1,8 +1,5 @@
 <?php
 
-// Points the examples at the SDK in this checkout instead of the published package.
-// Each example gets a copy of the SDK in `.sdk`, so its mounted source and dependencies are self-contained,
-// registered as a path repository, and its composer.lock is refreshed from it.
 
 $examples = [
     'actor',
@@ -43,7 +40,6 @@ function deleteTree(string $dir): void
 
 $root = dirname(__DIR__);
 $sdkComposer = json_decode(file_get_contents("$root/composer.json"), true, flags: JSON_THROW_ON_ERROR);
-// Only what consumers install: the library source and its manifest, without the dev tooling.
 unset($sdkComposer['require-dev'], $sdkComposer['scripts'], $sdkComposer['autoload-dev']);
 
 foreach ($examples as $example) {

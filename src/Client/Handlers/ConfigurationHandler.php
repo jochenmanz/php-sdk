@@ -246,7 +246,6 @@ class ConfigurationHandler
         return PromiseHandler::handle(
             $this->transport->request('GET', $path),
             static function (ResponseInterface $response): bool {
-                // Like every other call: a status the sidecar did not mean as success is an error, not `false`
                 if (intdiv($response->getStatusCode(), 100) !== 2) {
                     throw DaprException::fromResponse($response);
                 }
@@ -300,7 +299,6 @@ class ConfigurationHandler
         }
 
         try {
-            // false when the sidecar answered without an error but did not confirm, such as `{"ok":false}`
             $confirmed = Await::on($this->unsubscribeRequest($storeName, $id), $this->transport);
         } catch (DaprException $failure) {
             return new ConfigurationStreamUnsupported($storeName, $id, false, $body, $failure, $status);

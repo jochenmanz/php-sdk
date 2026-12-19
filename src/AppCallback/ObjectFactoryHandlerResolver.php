@@ -6,9 +6,6 @@ namespace Dapr\AppCallback;
 
 use Dapr\Actors\ObjectFactory;
 
-/**
- * Default {@see HandlerResolver}: the identifier is a class name that the configured {@see ObjectFactory} builds.
- */
 final readonly class ObjectFactoryHandlerResolver implements HandlerResolver
 {
     public function __construct(

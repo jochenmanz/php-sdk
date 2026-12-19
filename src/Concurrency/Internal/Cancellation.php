@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Concurrency\Internal;
 
 /**
- * How far a task's cancellation has got.
- *
  * @internal
  */
 enum Cancellation

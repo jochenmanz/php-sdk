@@ -13,9 +13,6 @@ use Dapr\Actors\Attributes\Put;
 use Dapr\Helpers\Hydrator;
 
 /**
- * Forwards calls on an actor interface to the remote actor through the sidecar. {@see ProxyClass} declares the
- * interface-implementing subclass that {@see \Dapr\Actors\ActorProxy::get()} returns.
- *
  * @internal
  */
 #[AllowDynamicProperties]
@@ -37,17 +34,12 @@ class InternalProxy
         private readonly string $interface,
     ) {}
 
-    /**
-     * Forwards every call on the proxy to {@see invokeRemote()}, which validates the name against the interface.
-     */
     public function __call(string $name, array $arguments): mixed
     {
         return $this->invokeRemote($name, $arguments);
     }
 
     /**
-     * Invokes the interface method on the remote actor via the Dapr sidecar.
-     *
      * @param array<array-key, mixed> $arguments
      */
     protected function invokeRemote(string $name, array $arguments): mixed

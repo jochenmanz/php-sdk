@@ -42,8 +42,6 @@ final readonly class TopicCallbacks
     }
 
     /**
-     * Adds the delivery routes of every subscription that has a handler: its route and each routing rule's path.
-     *
      * @throws InvalidArgumentException when a route is reserved, malformed or already taken
      */
     public function register(RouteTable $routes): void
@@ -98,7 +96,6 @@ final readonly class TopicCallbacks
         try {
             $status = $topic->dispatch($this->resolver, $event);
         } catch (TaskCancelled $cancelled) {
-            // The caller's own decision, not a failure of the callback: it passes through unchanged
             throw $cancelled;
         } catch (Throwable $exception) {
             throw new CallbackFailed($exception);
@@ -156,7 +153,6 @@ final readonly class TopicCallbacks
         try {
             $status = $topic->dispatch($this->resolver, $event);
         } catch (TaskCancelled $cancelled) {
-            // The caller's own decision, not a failure of the callback: it passes through unchanged
             throw $cancelled;
         } catch (Throwable $exception) {
             $this->logger->error('Topic handler failed for entry {entryId} of {pubsub}/{topic}: {message}', [

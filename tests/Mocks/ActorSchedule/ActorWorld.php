@@ -16,29 +16,25 @@ enum TurnOutcome: string
     case Abandoned = 'abandoned';
 }
 
-/**
- * Deterministic in-memory ground truth for an actor schedule run: tracks sidecar state,
- * persisted cache generations, turns, commits, resets, clearings, hooks, and property checks.
- */
 final class ActorWorld
 {
     private int $sequence = 0;
 
     private int $nextTurnId = 0;
 
-    /** @var array<string, array<string, mixed>> key => [property => value] */
+    /** @var array<string, array<string, mixed>> */
     private array $sidecarState = [];
 
-    /** @var array<string, array<string, array{data: array<string, mixed>, generation: int}>> key => stateName => bucket */
+    /** @var array<string, array<string, array{data: array<string, mixed>, generation: int}>> */
     private array $persistedCache = [];
 
-    /** @var array<string, int> key => highest allocated generation */
+    /** @var array<string, int> */
     private array $generations = [];
 
-    /** @var array<string, int> key => generation currently being constructed */
+    /** @var array<string, int> */
     private array $constructingGeneration = [];
 
-    /** @var array<string, int> key => wave id for unheld clearings */
+    /** @var array<string, int> */
     private array $unheldWaves = [];
 
     /**
@@ -55,13 +51,13 @@ final class ActorWorld
      */
     private array $turns = [];
 
-    /** @var array<string, list<int>> fiber => stack of active turn ids */
+    /** @var array<string, list<int>> */
     private array $fiberTurnStack = [];
 
-    /** @var array<string, array<string, int>> fiber => key => generation */
+    /** @var array<string, array<string, int>> */
     private array $fiberTurnGeneration = [];
 
-    /** @var array<string, array<string, int>> fiber => key => generation being deactivated */
+    /** @var array<string, array<string, int>> */
     private array $fiberDeactivationGeneration = [];
 
     private int $nextDeactivationId = 0;
@@ -69,7 +65,7 @@ final class ActorWorld
     /** @var array<int, array{id: int, fiber: string, key: string, generation: int, startedAtSeq: int, endedAtSeq: ?int}> */
     private array $deactivations = [];
 
-    /** @var array<string, list<int>> fiber => stack of active deactivation ids */
+    /** @var array<string, list<int>> */
     private array $fiberDeactivationStack = [];
 
     /**
@@ -568,11 +564,6 @@ final class ActorWorld
         }
     }
 
-    /**
-     * Property P1 (No lost writes): every turn that returned success had each of its state writes
-     * included in a succeeded sidecar commit (unless superseded by a later committed write from another
-     * succeeded turn) and not silently wiped by a concurrent reset/commit.
-     */
     public function assertNoLostWrites(): void
     {
         $violations = [];
@@ -611,10 +602,6 @@ final class ActorWorld
         }
     }
 
-    /**
-     * Property P2 (Single cache clearing): each deactivated generation clears its cache at most once,
-     * and overlapping deactivations (held or unheld in the same wave) never clear the same key twice.
-     */
     public function assertSingleClearing(?string $key = null): void
     {
         $clears = $this->cacheClears($key);
@@ -636,8 +623,6 @@ final class ActorWorld
                 $firstEndSeq = $this->operationEndSeq($first['opId'] ?? null, $first['seq']);
                 for ($j = $i + 1; $j < $count; ++$j) {
                     $second = $records[$j];
-                    // Overlapping operations (or repeated clears inside one operation) on the same generation/wave
-                    // must never perform more than one cache clearing.
                     if ($second['opStartSeq'] < $firstEndSeq) {
                         $violations[] = sprintf(
                             "Duplicate cache clearing for '%s': overlapping operations both cleared (%s#%d and %s#%d)",
@@ -657,10 +642,6 @@ final class ActorWorld
         }
     }
 
-    /**
-     * Property P3 (Replacement integrity): no late clearing from an earlier generation or unheld
-     * deactivation removes cache entries written by a replacement activation.
-     */
     public function assertReplacementIntegrity(?string $key = null): void
     {
         $violations = $key === null
@@ -675,10 +656,6 @@ final class ActorWorld
         }
     }
 
-    /**
-     * Property P4 (Refusal purity): an ActorBusy refusal sent no sidecar request, ran no hook,
-     * and performed no cache mutation.
-     */
     public function assertRefusalPurity(): void
     {
         if ($this->refusalViolations !== []) {

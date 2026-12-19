@@ -8,8 +8,6 @@ use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
 
 /**
- * Generation- and turn-bound ticket authorizing one turn on an active actor generation.
- *
  * @internal
  */
 final readonly class TurnTicket

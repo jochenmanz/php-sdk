@@ -9,9 +9,6 @@ use Dapr\Exceptions\ObjectCreationFailed;
 use DI\FactoryInterface;
 use Psr\Container\ContainerExceptionInterface;
 
-/**
- * {@see ObjectFactory} backed by PHP-DI, which autowires actors, state objects and their service dependencies.
- */
 final readonly class PhpDiObjectFactory implements ObjectFactory
 {
     public function __construct(

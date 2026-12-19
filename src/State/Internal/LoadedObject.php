@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Dapr\State\Internal;
 
 /**
- * What a read of an object's keys found: the hydrated values and the ETags, by property name.
- *
  * @internal
  */
 final readonly class LoadedObject

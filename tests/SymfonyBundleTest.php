@@ -11,10 +11,6 @@ use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
-/**
- * Boots a real kernel with `DaprBundle`, so the bundle itself has to load the extension; a hand-registered extension
- * hid that it never was (defect d). The kernel compiles and dumps its container on boot.
- */
 // @mago-expect lint:too-many-methods — one test per configuration rule of the bundle
 interface SymfonyCounterClient
 {
@@ -196,9 +192,6 @@ class SymfonyBundleTest extends TestCase
         self::assertCount(1, glob($proxyDir . '/*.php') ?: [], 'the proxy is loaded from the warmed file');
     }
 
-    /**
-     * Defect (a): `type` was dropped, so the actor types became 0, 1, ….
-     */
     public function testActorTypeComesFromConfigAndDefaultsToTheShortClassName(): void
     {
         $actors = $this->boot([
@@ -213,9 +206,6 @@ class SymfonyBundleTest extends TestCase
         self::assertSame(['Foo', 'SymfonyPlainActor'], $actors->getSupportedActors());
     }
 
-    /**
-     * Defect (b): integer timeouts and the array `reentrant_config` did not match `ActorConfig`'s signature.
-     */
     public function testDurationsBecomeDateIntervals(): void
     {
         $config = $this->boot([
@@ -296,7 +286,6 @@ class SymfonyBundleTest extends TestCase
         ];
         yield 'a binding without a handler' => [['bindings' => [['name' => 'cron']]], 'handler'];
         yield 'a job without a name' => [['jobs' => [['handler' => 'app.job_handler']]], 'name'];
-        // Ports come from DAPR_* env through SidecarConfig, and nothing reads these options: they are not accepted.
         yield 'a grpc_port option' => [['grpc_port' => '50002'], 'grpc_port'];
         yield 'a log_level option' => [['log_level' => 'debug'], 'log_level'];
         yield 'a state option' => [['state' => ['default_store' => 'statestore']], 'state'];
@@ -321,9 +310,6 @@ class SymfonyBundleTest extends TestCase
         $this->kernel(['jobs' => [['name' => 'x', 'handler' => 'app.missing']]])->boot();
     }
 
-    /**
-     * Defect (c): `new Subscription(pubsubName: …, metadata: …)` used parameter names that do not exist.
-     */
     public function testConfiguredSubscriptionsBuildWithEveryOption(): void
     {
         $container = $this->boot([

@@ -16,10 +16,6 @@ use GuzzleHttp\Psr7\Utils;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/**
- * A sidecar that answers 200 with a body of the wrong shape must surface as an SDK exception, so one
- * `catch (DaprThrowable)` covers it; a bare \TypeError would escape.
- */
 class MalformedResponseTest extends DaprTests
 {
     /**

@@ -12,10 +12,6 @@ use Dapr\Exceptions\TaskCancelled;
 use Dapr\Mocks\VirtualSidecar;
 use PHPUnit\Framework\TestCase;
 
-/**
- * `Concurrent::all()` and `Concurrent::race()` through the real `StateHandler`, against a sidecar whose answers arrive
- * after a chosen number of scheduler ticks.
- */
 final class ConcurrentTest extends TestCase
 {
     /** @var list<VirtualSidecar> keeps the weakly held tickers alive for the length of the test */
@@ -252,7 +248,6 @@ final class ConcurrentTest extends TestCase
                         try {
                             return $state->get('s', 'deep');
                         } finally {
-                            // a second call while the group is already cancelled
                             $state->get('s', 'cleanup');
                             $log[] = 'descendant cleaned up';
                         }

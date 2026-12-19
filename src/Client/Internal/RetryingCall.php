@@ -24,7 +24,7 @@ final class RetryingCall
 
     private RetryPhase $phase = RetryPhase::Attempting;
     private int $retried = 0;
-    /** @var PromiseInterface<ResponseInterface, mixed> the attempt in flight, or backing off */
+    /** @var PromiseInterface<ResponseInterface, mixed> */
     private PromiseInterface $attempt;
     /** @var Promise<ResponseInterface, mixed> */
     private Promise $result;
@@ -93,7 +93,6 @@ final class RetryingCall
         $this->result->reject($reason);
     }
 
-    /** Starts the next attempt when the policy asks for one, unless the caller cancelled. True when this call goes on. */
     private function retry(?ResponseInterface $response, ?\Throwable $failure): bool
     {
         if ($this->phase === RetryPhase::Cancelled) {
@@ -114,7 +113,6 @@ final class RetryingCall
         return true;
     }
 
-    /** Milliseconds before the n-th retry: 100, 200, 400 ... up to 2000. */
     private static function backoff(int $retry): int
     {
         return min(self::FIRST_BACKOFF_MS * (2 ** ($retry - 1)), self::LONGEST_BACKOFF_MS);

@@ -8,8 +8,6 @@ use InvalidArgumentException;
 
 // @mago-expect lint:cyclomatic-complexity — one small parser and matcher; splitting it would scatter the template rules
 /**
- * A parsed route path such as `/actors/{actorType}/{actorId}`. Every placeholder fills one whole, non-empty segment.
- *
  * @internal
  */
 final readonly class RouteTemplate
@@ -41,8 +39,6 @@ final readonly class RouteTemplate
     }
 
     /**
-     * Splits a request path into raw segments.
-     *
      * @return list<string>|null null when the path is not absolute
      */
     public static function splitRequestPath(string $path): ?array

@@ -20,9 +20,6 @@ final readonly class BulkStateItem
         public ?string $error = null,
     ) {}
 
-    /**
-     * The value hydrated into `$as`, such as a class with `fromArray()`.
-     */
     public function getValue(string $as = 'mixed'): mixed
     {
         return Hydrator::hydrate($as, $this->value);

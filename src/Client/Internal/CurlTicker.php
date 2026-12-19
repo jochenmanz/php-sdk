@@ -35,8 +35,6 @@ final class CurlTicker implements Ticker
     }
 
     /**
-     * The handler to give Guzzle: sends through the multi handle and counts what is in flight.
-     *
      * @return callable(RequestInterface, array<array-key, mixed>): PromiseInterface<ResponseInterface, mixed>
      */
     public function handler(): callable

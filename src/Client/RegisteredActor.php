@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-/**
- * Class RegisteredActor
- * @package Dapr\Client
- */
 #[\AllowDynamicProperties]
 class RegisteredActor
 {

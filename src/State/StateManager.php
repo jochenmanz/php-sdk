@@ -21,10 +21,6 @@ use Dapr\State\Internal\TransactionOperations;
 
 // @mago-expect lint:cyclomatic-complexity — every persistence failure path is reported as an exception here
 // @mago-expect lint:too-many-methods — the object, bulk and transaction entry points share one ETag map
-/**
- * Class StateManager
- * @package Dapr\State
- */
 class StateManager
 {
     use StateHelpers;
@@ -38,12 +34,6 @@ class StateManager
         $this->objMap = new \WeakMap();
     }
 
-    /**
-     * Save state to a state store
-     *
-     * @param string $storeName The store name
-     * @param StateItem $item
-     */
     public function save(string $storeName, StateItem $item): void
     {
         if ($item->etag === null) {
@@ -63,16 +53,7 @@ class StateManager
     }
 
     /**
-     * Retrieve a StateItem wrapper from the store, including value and etag.
-     * The native mixed return type is retained for external implementor compatibility.
-     *
-     * @param string $storeName The store name
-     * @param string $key The key
-     * @param mixed $defaultValue The default value if not set
-     * @param array<array-key, mixed> $metadata Metadata to pass on to the store
-     * @param Consistency|null $consistency Whether to use strong or eventual consistency
-     *
-     * @return StateItem The wrapper; read its value property for the stored value.
+     * @param array<array-key, mixed> $metadata
      */
     public function get(
         string $storeName,
@@ -86,11 +67,8 @@ class StateManager
     }
 
     /**
-     * Delete state keys
-     *
-     * @param string $storeName The store name
-     * @param list<string> $keys The keys to delete
-     * @param array<array-key, mixed> $metadata Metadata to pass on to the store
+     * @param list<string> $keys
+     * @param array<array-key, mixed> $metadata
      */
     public function deleteKeys(string $storeName, array $keys, array $metadata = []): void
     {
@@ -104,12 +82,7 @@ class StateManager
     }
 
     /**
-     * Saves an object where each property is a key in the store.
-     *
-     * @param object $item The item to store as keys
-     * @param string $prefix Prefix keys with this string
-     * @param array<array-key, mixed>|null $metadata Metadata
-     * @param Consistency|null $consistency Consistency level
+     * @param array<array-key, mixed>|null $metadata
      *
      * @throws \Dapr\Exceptions\IllegalStateTransition for a TransactionalState that begin() has opened: commit() writes it
      */
@@ -156,14 +129,7 @@ class StateManager
     }
 
     /**
-     * Load keys into an object
-     *
-     * @param object $into The object to load keys into
-     * @param string $prefix The prefix of the keys
-     * @param int $parallelism The amount of keys to load at one time
-     * @param array<array-key, mixed> $metadata Metadata to pass to the store
-     *
-     * @return void The loaded object
+     * @param array<array-key, mixed> $metadata
      *
      * @throws \Dapr\Exceptions\IllegalStateTransition for a TransactionalState that begin() has opened
      */
@@ -210,8 +176,6 @@ class StateManager
     }
 
     /**
-     * The synchronous half of {@see loadObject()}: assigns what was read and remembers its ETags.
-     *
      * @internal part of {@see TransactionalState::begin()}
      */
     public function applyObject(object $into, LoadedObject $loaded): void
@@ -235,9 +199,6 @@ class StateManager
     }
 
     /**
-     * Executes a transaction built from the object's ETags, refusing to resend spent ETags and spending the snapshot
-     * only when the transaction actually carried an ETag.
-     *
      * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
      * @param array<array-key, mixed> $metadata
      *

@@ -8,14 +8,11 @@ use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 
 /**
- * The delays of {@see \Dapr\Concurrency\Concurrent::delay()}: each is a promise the scheduler settles once its deadline
- * has passed. Cancelling the promise drops the delay.
- *
  * @internal
  */
 final class DelayClock implements Ticker
 {
-    /** @var array<int, array{float, Promise<null, mixed>}> deadline and promise, by id */
+    /** @var array<int, array{float, Promise<null, mixed>}> */
     private array $pending = [];
     private int $nextId = 0;
 
@@ -28,9 +25,9 @@ final class DelayClock implements Ticker
         $deadline = self::now() + max(0.0, $seconds);
         $promise = new Promise(
             function () use ($id, $deadline): void {
-                // Waited on outside the scheduler: sleep out the rest of the delay
                 $remaining = $deadline - self::now();
                 if ($remaining > 0) {
+                    // Guzzle invokes this wait function for blocking waits, not scheduler polling.
                     usleep(max(0, (int) ceil($remaining * 1e6)));
                 }
                 $this->fire($id);

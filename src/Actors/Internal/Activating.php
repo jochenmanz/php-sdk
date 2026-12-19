@@ -8,8 +8,6 @@ use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
 
 /**
- * Exclusive slot while an actor key runs pre-activation clearing, construction, state resolution, and `onActivation()`.
- *
  * @internal
  */
 final readonly class Activating

@@ -9,9 +9,6 @@ use Dapr\Exceptions\TaskCancelled;
 use GuzzleHttp\Promise\PromiseInterface;
 
 /**
- * Owns the fibers of all tasks: starts them, resumes them, and cancels them. It never polls or waits; the
- * {@see \Dapr\Concurrency\Scheduler} decides when a task may advance.
- *
  * @internal
  */
 // @mago-expect lint:kan-defect — starting, resuming, ending and cancelling a task recurse into each other (a failure cancels
@@ -24,8 +21,6 @@ final class TaskRunner
     ) {}
 
     /**
-     * Creates the tasks of a group, each with the context of the fiber that calls this, then starts them in order.
-     *
      * @param array<array-key, \Closure> $closures
      */
     public function launch(Group $group, array $closures): void
@@ -38,17 +33,12 @@ final class TaskRunner
         }
         foreach ($group->tasks() as $task) {
             if (!$task->isReady()) {
-                continue; // a failing sibling already cancelled it
+                continue;
             }
             $this->advance($task);
         }
     }
 
-    /**
-     * Advances the tasks that can go on, skipping one that an earlier advance cancelled.
-     *
-     * @return int how many tasks it advanced
-     */
     public function advanceReady(): int
     {
         $advanced = 0;
@@ -74,7 +64,6 @@ final class TaskRunner
         }
     }
 
-    /** Advances the task and records how it ended, or that it waits again. */
     public function advance(Task $task): void
     {
         $failure = $task->drive();

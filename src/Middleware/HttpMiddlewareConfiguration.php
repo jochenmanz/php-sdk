@@ -10,9 +10,6 @@ use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use InvalidArgumentException;
 
-/**
- * Typed configuration for HTTP middleware stacks.
- */
 class HttpMiddlewareConfiguration
 {
     /**

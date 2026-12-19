@@ -30,21 +30,6 @@ use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
-/**
- * Builds a working {@see DaprAppHandler} without a container.
- *
- * Every collaborator has a default, and every default can be replaced:
- *
- *     $handler = new DaprAppBuilder()
- *         ->actors(['Counter' => CounterActor::class])
- *         ->fallback($myApp)
- *         ->build();
- *
- * Defaults: Guzzle's `HttpFactory` for PSR-17, a `NullLogger`, {@see ConstructorObjectFactory}, the stock middleware
- * stack (`Tracing`, `TokenAuth`, `ActorToken`, `ApplicationJson`) and an HTTP client for the sidecar from
- * {@see DaprHttpClient::fromEnvironment()}. The default object factory knows the outbound `ActorHandler` and the logger, so
- * actors and states that type-hint them need no extra wiring.
- */
 // @mago-expect lint:too-many-properties,too-many-methods,cyclomatic-complexity — one property and one setter per overridable default or callback kind
 class DaprAppBuilder
 {
@@ -126,10 +111,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Makes a shared service available to actors and states built by the default object factory, by class or
-     * interface name.
-     */
     public function service(string $type, object $service): static
     {
         $this->services[$type] = $service;
@@ -158,9 +139,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Replaces the HTTP client the default `ActorHandler` uses to reach the sidecar.
-     */
     public function httpClient(ClientInterface $client): static
     {
         $this->httpClient = $client;
@@ -168,9 +146,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Replaces the transport the actor handler reaches the sidecar through, for example with a fake in tests.
-     */
     public function transport(SidecarTransport $transport): static
     {
         $this->transport = $transport;
@@ -230,9 +205,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Registers an input binding; see {@see AppCallbacks::binding()}.
-     */
     public function binding(string $name, InputBindingHandler|Closure|string $handler, ?string $route = null): static
     {
         $this->registry()->binding($name, $handler, $route);
@@ -241,8 +213,6 @@ class DaprAppBuilder
     }
 
     /**
-     * Registers a method other apps call through service invocation; see {@see AppCallbacks::invocation()}.
-     *
      * @param non-empty-list<string> $httpMethods
      */
     public function invocation(
@@ -255,9 +225,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Registers the handler of one job; see {@see AppCallbacks::job()}.
-     */
     public function job(string $name, JobHandler|Closure|string $handler): static
     {
         $this->registry()->job($name, $handler);
@@ -265,9 +232,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Registers the handler of every job without a handler of its own; see {@see AppCallbacks::anyJob()}.
-     */
     public function anyJob(JobHandler|Closure|string $handler): static
     {
         $this->registry()->anyJob($handler);
@@ -290,9 +254,6 @@ class DaprAppBuilder
         return $this;
     }
 
-    /**
-     * Serves every request the Dapr handler does not own, such as the app's own routes.
-     */
     public function fallback(RequestHandlerInterface $fallback): static
     {
         $this->fallback = $fallback;

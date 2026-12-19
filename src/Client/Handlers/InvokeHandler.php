@@ -31,7 +31,7 @@ class InvokeHandler
      * @param AppId|string $appId the target app ID, or an {@see AppId} with a namespace
      * @param string $as the type to hydrate the JSON response into; `mixed` keeps decoded JSON, and an empty or
      *                   body the app labels as something other than JSON comes back as the raw string (an empty body as null)
-     * @param array<string, string|list<string>> $query query parameters for the called method
+     * @param array<string, string|list<string>> $query
      * @param array<string, string|non-empty-array<array-key, string>> $headers
      *
      * @throws DaprException when the sidecar or the called app answers with an error status
@@ -71,8 +71,8 @@ class InvokeHandler
      * outside `Concurrent::all()`: the group's other tasks wait until it has been sent.
      * `$contentType` overrides any Content-Type header in `$metadata`.
      *
-     * @param array<string, string|non-empty-array<array-key, string>> $metadata headers sent to the called app
-     * @param array<string, string|list<string>> $query query parameters for the called method
+     * @param array<string, string|non-empty-array<array-key, string>> $metadata HTTP headers sent to the called app
+     * @param array<string, string|list<string>> $query
      *
      * @throws DaprException when the sidecar or the called app answers with an error status
      */
@@ -140,8 +140,6 @@ class InvokeHandler
     }
 
     /**
-     * The metadata as headers, with `$contentType`, when given, replacing any `Content-Type` the metadata names.
-     *
      * @param array<string, string|non-empty-array<array-key, string>> $metadata
      *
      * @return array<string, string|non-empty-array<array-key, string>>
@@ -162,8 +160,6 @@ class InvokeHandler
     }
 
     /**
-     * The request body: a stream as is, a string as is unless its content type is JSON, anything else JSON-encoded.
-     *
      * @param array<string, string|non-empty-array<array-key, string>> $headers
      */
     private static function body(mixed $data, array $headers): StreamInterface|string|null

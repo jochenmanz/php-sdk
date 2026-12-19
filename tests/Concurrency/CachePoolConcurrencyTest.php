@@ -10,9 +10,6 @@ use Dapr\Concurrency\Scheduler;
 use Dapr\Mocks\VirtualSidecar;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Tasks sharing one cache pool while a commit waits for the sidecar.
- */
 final class CachePoolConcurrencyTest extends TestCase
 {
     private VirtualSidecar $sidecar;

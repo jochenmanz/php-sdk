@@ -30,8 +30,6 @@ final readonly class BindingCallbacks
     ) {}
 
     /**
-     * Adds the probe and the event route of every binding to the table.
-     *
      * @throws InvalidArgumentException when a route is reserved, malformed or already taken
      */
     public function register(RouteTable $routes): void
@@ -73,7 +71,6 @@ final readonly class BindingCallbacks
             // @mago-expect analysis:mixed-assignment — the binding's response is whatever the app returns
             $result = $binding->dispatch($this->resolver, $event);
         } catch (TaskCancelled $cancelled) {
-            // The caller's own decision, not a failure of the callback: it passes through unchanged
             throw $cancelled;
         } catch (Throwable $exception) {
             throw new CallbackFailed($exception);

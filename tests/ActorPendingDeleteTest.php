@@ -21,11 +21,6 @@ final class PendingDeleteState extends ActorState
     public ?DateTimeImmutable $at = null;
 }
 
-/**
- * An `unset()` queues a delete that the sidecar only applies at commit. Until then the sidecar still holds the old
- * value, so reads in the same turn must answer from the pending delete, and the cache flushed after the commit must not
- * carry the old value into the next activation.
- */
 final class ActorPendingDeleteTest extends DaprTests
 {
     private const string STATE_NAME = 'pending-delete-state';
@@ -65,7 +60,6 @@ final class ActorPendingDeleteTest extends DaprTests
 
         unset($state->state, $state->note);
 
-        // An absent key reads as its declared default, or null without one, exactly as a key the sidecar never held.
         self::assertSame('initial', $state->state);
         self::assertTrue(isset($state->state));
         self::assertNull($state->note);
@@ -195,18 +189,16 @@ final class ActorPendingDeleteTest extends DaprTests
     }
 }
 
-/** Holds one actor's state the way the sidecar does: reads see only committed transactions. */
 final class FakeActorSidecar
 {
     /** @var array<string, mixed> */
     public array $store = [];
 
-    /** @var list<string> Keys read through the state API, in order */
+    /** @var list<string> */
     public array $reads = [];
 
     public int $commits = 0;
 
-    /** Number of upcoming commits answered with a server error. */
     public int $rejectCommits = 0;
 
     public function client(): Client

@@ -68,8 +68,6 @@ class LaravelFoundationTest extends TestCase
     }
 
     /**
-     * The app's routes file: a `web` form and a catch-all page, registered after the providers booted.
-     *
      * @param \Illuminate\Routing\Router $router
      */
     #[\Override]
@@ -165,7 +163,6 @@ class LaravelFoundationTest extends TestCase
         }
     }
 
-    /** A POST the way the sidecar sends it: a raw body, a content type, and neither a session nor a CSRF token. */
     private function sidecarPost(string $uri, string $body, string $contentType): Illuminate\Testing\TestResponse
     {
         return $this->call('POST', $uri, [], [], [], ['CONTENT_TYPE' => $contentType], $body);

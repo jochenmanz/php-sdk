@@ -27,7 +27,7 @@ final class ValidateActorDependenciesPass implements CompilerPassInterface
             return;
         }
 
-        /** @var array<array-key, class-string> $actors configured by DaprExtension */
+        /** @var array<array-key, class-string> $actors */
         $actors = $container->getDefinition(ActorConfig::class)->getArgument(0);
         $config = new ActorConfig($actors);
         foreach ($actors as $class) {

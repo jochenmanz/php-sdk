@@ -66,9 +66,6 @@ final class TurnActor extends AbstractActor implements TurnActorApi
     }
 }
 
-/**
- * Tasks of one `Concurrent::all()` group that call the same actor while one of them waits on the sidecar.
- */
 final class ActorTurnsTest extends TestCase
 {
     private ?VirtualSidecar $sidecar = null;
@@ -127,7 +124,7 @@ final class ActorTurnsTest extends TestCase
                     $state,
                     &$cancelledInsideTheTurn,
                 ): mixed {
-                    $runtime->doMethod($actor, 'write', null); // a change before the turn suspends
+                    $runtime->doMethod($actor, 'write', null);
                     try {
                         return $state->get('s', 'slow');
                     } catch (TaskCancelled $cancelled) {

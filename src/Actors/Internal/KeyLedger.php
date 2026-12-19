@@ -13,8 +13,7 @@ use JsonException;
 use WeakMap;
 
 /**
- * Pure synchronous state machine owning per-key actor lifecycle slots, instance-to-key bindings, and dirty-cache
- * tracking. Performs no I/O, reflection, logging, or Fiber suspension.
+ * Transitions, including Fiber unwind, must remain synchronous and free of I/O, reflection and logging.
  *
  * @internal
  */
@@ -48,8 +47,6 @@ final class KeyLedger
     }
 
     /**
-     * Canonical ledger key for an actor reference.
-     *
      * @throws JsonException When the actor type or id is not valid UTF-8
      */
     public static function keyOf(ActorReference $reference): string
@@ -58,8 +55,6 @@ final class KeyLedger
     }
 
     /**
-     * Admits a regular turn on `$reference`, starting activation if vacant or joining an `Active` slot.
-     *
      * @throws JsonException When `$reference` cannot be encoded as a canonical key
      * @throws ActorBusy When the key is in an exclusive phase
      */
@@ -80,8 +75,6 @@ final class KeyLedger
     }
 
     /**
-     * Records that pre-activation cache clearing succeeded for a dirty key.
-     *
      * @throws IllegalStateTransition When the ticket is stale or pre-activation clearing was not required/already done
      */
     public function markPreActivationCleared(ActivationTicket $ticket): void
@@ -96,8 +89,6 @@ final class KeyLedger
     }
 
     /**
-     * Binds `$actor` to the activating slot if no live slot already holds it (D1).
-     *
      * @return ?string Existing holder's canonical key when `$actor` is already live elsewhere, or `null` on success
      *
      * @throws IllegalStateTransition When the ticket is stale or an actor was already bound to this activation
@@ -124,8 +115,6 @@ final class KeyLedger
     }
 
     /**
-     * Marks that state cache construction has started during activation so failure or unwind clears or dirties the key.
-     *
      * @throws IllegalStateTransition When the ticket is stale
      */
     public function markStatesResolved(ActivationTicket $ticket): void
@@ -135,8 +124,6 @@ final class KeyLedger
     }
 
     /**
-     * Completes activation and transitions the slot to `Active(turns: 1)`.
-     *
      * @param array<string, ActorState> $states
      *
      * @throws IllegalStateTransition When the ticket is stale, `$actor` is not bound, or required clearing did not run
@@ -174,8 +161,6 @@ final class KeyLedger
     }
 
     /**
-     * Fails an in-progress activation, either transitioning to `Clearing` or vacating the slot.
-     *
      * @param array<string, ActorState> $states
      *
      * @throws IllegalStateTransition When the ticket is stale
@@ -199,8 +184,6 @@ final class KeyLedger
     }
 
     /**
-     * Claims the single `onDeactivation()` hook execution for an active generation (D3).
-     *
      * @throws IllegalStateTransition When the ticket is stale or already closed
      */
     public function claimDeactivationHook(TurnTicket $ticket): bool
@@ -216,8 +199,6 @@ final class KeyLedger
     }
 
     /**
-     * Exits an open turn normally or with an exception.
-     *
      * @throws IllegalStateTransition When the ticket is stale or already closed
      */
     public function leaveTurn(
@@ -241,8 +222,6 @@ final class KeyLedger
     }
 
     /**
-     * Completes an exclusive nested rollback and either returns to `Active` or transitions to `Settling(RollBack)`.
-     *
      * @throws IllegalStateTransition When the ticket is stale
      */
     // @mago-expect lint:no-boolean-flag-parameter — spec-defined outcome flag for the finish transition
@@ -277,8 +256,6 @@ final class KeyLedger
     }
 
     /**
-     * Completes outermost settlement, returning to idle `Active`, transitioning to `Clearing`, or vacating the slot.
-     *
      * @throws IllegalStateTransition When the ticket is stale
      */
     public function finishSettle(SettleTicket $ticket, bool $ok, bool $cacheClean = true): ?ClearTicket
@@ -300,8 +277,6 @@ final class KeyLedger
     }
 
     /**
-     * Completes cache clearing for a retiring or failed activation and vacates the slot.
-     *
      * @throws IllegalStateTransition When the ticket is stale
      */
     public function finishClear(ClearTicket $ticket, bool $ok): void
@@ -316,8 +291,6 @@ final class KeyLedger
     }
 
     /**
-     * Starts deactivation for an `Actor` instance (`ActorRuntime::deactivateActor()`).
-     *
      * @throws JsonException When `$fallbackReference` cannot be encoded as a canonical key
      * @throws ActorBusy When the instance's owned slot or the vacant fallback key's `Evicting` slot is exclusive
      */
@@ -385,8 +358,6 @@ final class KeyLedger
     }
 
     /**
-     * Completes eviction of an unheld instance on a vacant key.
-     *
      * @throws IllegalStateTransition When the ticket is stale
      */
     public function finishEvict(EvictTicket $ticket, bool $ok): void
@@ -402,8 +373,6 @@ final class KeyLedger
     }
 
     /**
-     * Completes the `onDeactivation()` hook reservation for an unheld instance colliding with a live slot.
-     *
      * @throws IllegalStateTransition When the collision reservation was already closed
      */
     public function finishUnheldCollision(UnheldLiveCollision $collision): void
@@ -415,9 +384,6 @@ final class KeyLedger
         $this->releaseUnheldStep($collision->actor, $collision->stepId);
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for an `ActivationTicket`.
-     */
     public function unwindActivation(ActivationTicket $ticket): void
     {
         $slot = $this->slots[$ticket->key] ?? null;
@@ -432,9 +398,6 @@ final class KeyLedger
         }
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for a `TurnTicket`.
-     */
     public function unwindTurn(TurnTicket $ticket): void
     {
         $slot = $this->matchingOpenTurnSlot($ticket);
@@ -454,9 +417,6 @@ final class KeyLedger
         $this->slots[$ticket->key] = $left->withRetention(Retention::Poison);
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for a `NestedRollbackTicket`.
-     */
     public function unwindNestedRollback(NestedRollbackTicket $ticket): void
     {
         $slot = $this->matchingRollingBack($ticket);
@@ -474,9 +434,6 @@ final class KeyLedger
         $this->vacate($ticket->key, $slot->actor);
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for a `SettleTicket`.
-     */
     public function unwindSettle(SettleTicket $ticket): void
     {
         $slot = $this->matchingSettling($ticket);
@@ -488,9 +445,6 @@ final class KeyLedger
         $this->dirty[$ticket->key] = true;
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for a `ClearTicket`.
-     */
     public function unwindClear(ClearTicket $ticket): void
     {
         $slot = $this->slots[$ticket->key] ?? null;
@@ -502,9 +456,6 @@ final class KeyLedger
         $this->dirty[$ticket->key] = true;
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for an `EvictTicket`.
-     */
     public function unwindEvict(EvictTicket $ticket): void
     {
         $slot = $this->slots[$ticket->key] ?? null;
@@ -517,45 +468,36 @@ final class KeyLedger
         $this->dirty[$ticket->key] = true;
     }
 
-    /**
-     * Idempotent non-suspending Fiber-unwind transition for an `UnheldLiveCollision` hook reservation.
-     */
     public function unwindUnheldCollision(UnheldLiveCollision $collision): void
     {
         $this->releaseUnheldStep($collision->actor, $collision->stepId);
     }
 
-    /** Read-only snapshot of a key's current slot, or `null` when vacant. */
     public function slot(string $key): Activating|Active|RollingBackNested|Settling|Clearing|Evicting|null
     {
         return $this->slots[$key] ?? null;
     }
 
-    /** Read-only lookup of the canonical key currently holding `$actor`, or `null`. */
     public function ownerKeyOf(Actor $actor): ?string
     {
         return $this->byInstance[$actor] ?? null;
     }
 
-    /** Read-only lookup of the reference under which `$actor` is currently running an unheld deactivation, or `null`. */
     public function unheldReferenceOf(Actor $actor): ?ActorReference
     {
         return ($this->unheldDeactivating[$actor] ?? null)['reference'] ?? null;
     }
 
-    /** Whether `$key` is currently marked dirty for pre-activation cache clearing. */
     public function isDirty(string $key): bool
     {
         return array_key_exists($key, $this->dirty);
     }
 
-    /** Number of currently held actor instances in `$byInstance`. */
     public function heldInstanceCount(): int
     {
         return count($this->byInstance);
     }
 
-    /** Number of actor instances currently reserved in `$unheldDeactivating`. */
     public function unheldDeactivatingCount(): int
     {
         return count($this->unheldDeactivating);
@@ -583,7 +525,6 @@ final class KeyLedger
         unset($this->unheldDeactivating[$actor]);
     }
 
-    /** Number of currently non-vacant slots. */
     public function slotCount(): int
     {
         return count($this->slots);
@@ -598,10 +539,6 @@ final class KeyLedger
         return new ActivationTicket(key: $key, gen: $gen, reference: $reference, clearFirst: $clearFirst);
     }
 
-    /**
-     * Opens a turn on an `Active` slot. A deactivation turn raises retention to `Clear`; a regular turn (`Keep`) leaves
-     * it unchanged.
-     */
     private function enterTurn(string $key, Active $slot, Retention $raiseTo): TurnTicket
     {
         $turnId = $this->nextTurnId++;
@@ -617,7 +554,6 @@ final class KeyLedger
         );
     }
 
-    /** `$left` is the slot after the leaving turn closed, with enclosing turns still open. */
     private function leaveNestedTurn(
         string $key,
         Active $left,
@@ -724,7 +660,6 @@ final class KeyLedger
         return new ClearTicket(key: $key, gen: $slot->gen, reference: $slot->reference);
     }
 
-    /** Empties `$key`'s slot and unbinds the instance it held, if any. */
     private function vacate(string $key, ?Actor $actor): void
     {
         if ($actor !== null) {

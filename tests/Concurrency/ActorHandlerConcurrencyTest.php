@@ -46,7 +46,6 @@ final class StoredValueState extends ActorState
     public string $value = 'initial';
 }
 
-/** An actor with state of its own. */
 final class StatefulActor extends AbstractActor
 {
     public function __construct(
@@ -71,7 +70,6 @@ final class StatefulActor extends AbstractActor
     }
 }
 
-/** An actor whose activation calls another actor through the client. */
 final class ActivatingActor extends AbstractActor
 {
     public function __construct(
@@ -94,10 +92,6 @@ final class ActivatingActor extends AbstractActor
     }
 }
 
-/**
- * Actor turns whose bodies call other actors through the client: the calls suspend their task, carry the
- * reentrancy token, and a cancelled turn leaves its actor usable.
- */
 final class ActorHandlerConcurrencyTest extends TestCase
 {
     private VirtualSidecar $sidecar;
@@ -212,7 +206,7 @@ final class ActorHandlerConcurrencyTest extends TestCase
 
     public function testATurnCancelledDuringItsCommitLeavesStateThatALaterTurnCanReadAndCommit(): void
     {
-        /** @var array<string, string> $stored the sidecar's actor state */
+        /** @var array<string, string> $stored */
         $stored = [];
         $this->build(['bad' => 1, 'state' => 9], failing: ['bad'], answers: static function (
             string $path,

@@ -25,10 +25,6 @@ class PubSubHandler
         private SidecarTransport $transport,
     ) {}
 
-    /**
-     * Publishes one event. The data is sent as JSON, except a string with a content type other than JSON (such as
-     * `text/plain` or `application/octet-stream`), which is sent as is.
-     */
     public function publish(
         string $pubsubName,
         string $topicName,

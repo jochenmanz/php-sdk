@@ -7,10 +7,6 @@ namespace Dapr\Middleware\Defaults\Response;
 use Dapr\Middleware\ResponseMiddleware;
 use Psr\Http\Message\ResponseInterface;
 
-/**
- * Class ApplicationJson
- * @package Dapr\Middleware\Defaults\Response
- */
 class ApplicationJson implements ResponseMiddleware
 {
     #[\Override]

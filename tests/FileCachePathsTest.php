@@ -105,13 +105,10 @@ final class FileCachePathsTest extends TestCase
             $cache->clearActor($type, $id);
             self::assertDirectoryDoesNotExist($baseDir);
 
-            // Clearing an already-absent actor cache directory is a clean no-op.
             $cache->clearActor($type, $id);
             self::assertFalse(new FileCache($reference, 'state')->hasKey('value'));
             $cache->clearActor($type, $id);
 
-            // R2: An obstructed non-directory ancestor at the type path or actor path must throw RuntimeException
-            // rather than treating `file_exists($path) === false` as a successful cleanup.
             $typeDir = dirname($baseDir);
             if (is_dir($typeDir)) {
                 rmdir($typeDir);
@@ -137,9 +134,6 @@ final class FileCachePathsTest extends TestCase
                 'non-directory type ancestor must fail clearActor()',
             );
 
-            // R2 permission regression: when an existing actor cache directory sits beneath a type directory that the
-            // process cannot traverse (0400: readable listing, no search/+x) or cannot read (0000), clearActor() must
-            // throw RuntimeException rather than treating `file_exists($path) === false` as a clean no-op.
             $repopulated = new FileCache($reference, 'state');
             $repopulated->setKey('value', 'cached-again');
             $repopulated->flushCache();

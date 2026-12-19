@@ -10,9 +10,6 @@ use Dapr\State\StateItem;
 use Psr\Cache\CacheItemInterface;
 use Psr\Cache\CacheItemPoolInterface;
 
-/**
- * PSR-6 pool over a Dapr state store. {@see CacheEnvelope} encodes, signs and verifies the stored entries.
- */
 // @mago-expect lint:too-many-methods — PSR-6 CacheItemPoolInterface requires 11 public methods by spec
 // @mago-expect lint:cyclomatic-complexity — PSR-6 deferred entries are read back, superseded and committed per key
 class DaprCachePool implements CacheItemPoolInterface
@@ -44,13 +41,11 @@ class DaprCachePool implements CacheItemPoolInterface
     public function getItem(string $key): CacheItemInterface
     {
         $this->assertValidKey($key);
-        // A deferred entry is what the pool holds for the key until commit() sends it
         $queued = $this->deferred[$key][0] ?? null;
         if ($queued !== null) {
             return DaprCacheItem::fromPayload($key, $queued->toPayload());
         }
 
-        // StateHandler returns mixed because state stores can deserialize arbitrary values.
         // @mago-expect analysis:mixed-assignment — Validated by CacheEnvelope::decode().
         $payload = $this->state->get($this->storeName, $this->prefix . $key)->value;
         $data = $this->envelope->decode($key, $payload);
@@ -135,7 +130,6 @@ class DaprCachePool implements CacheItemPoolInterface
             return false;
         }
         $this->assertValidKey($item->getKey());
-        // A value the pool cannot store is refused now, not at every later commit()
         if ($this->envelope->encode($item) === null) {
             return false;
         }

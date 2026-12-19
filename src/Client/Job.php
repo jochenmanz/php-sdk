@@ -6,13 +6,10 @@ namespace Dapr\Client;
 
 use Dapr\Helpers\Hydrator;
 
-/**
- * A scheduled job as the sidecar reports it.
- */
 final readonly class Job
 {
     /**
-     * @param array<array-key, mixed>|null $failurePolicy the `failure_policy` the job was scheduled with
+     * @param array<array-key, mixed>|null $failurePolicy
      */
     // @mago-expect lint:excessive-parameter-list — the fields of the Dapr job
     public function __construct(
@@ -26,7 +23,7 @@ final readonly class Job
     ) {}
 
     /**
-     * @param array<array-key, mixed> $job the sidecar's JSON for one job
+     * @param array<array-key, mixed> $job
      */
     public static function fromArray(array $job): self
     {
@@ -47,9 +44,6 @@ final readonly class Job
         );
     }
 
-    /**
-     * The job's data hydrated into `$as`, such as a class with `fromArray()`.
-     */
     public function getData(string $as = 'mixed'): mixed
     {
         return Hydrator::hydrate($as, $this->data);

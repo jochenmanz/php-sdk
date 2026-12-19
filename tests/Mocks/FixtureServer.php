@@ -6,9 +6,6 @@ namespace Dapr\Mocks;
 
 use PHPUnit\Framework\Assert;
 
-/**
- * A fixture HTTP server started from a Python script on a free local port, for tests that need a real socket.
- */
 final class FixtureServer
 {
     /**
@@ -19,9 +16,6 @@ final class FixtureServer
         public readonly int $port,
     ) {}
 
-    /**
-     * Starts `python3 $script <port>` and waits until it accepts connections. Null when python3 is not installed.
-     */
     public static function start(string $script): ?self
     {
         if (trim((string) shell_exec('command -v python3')) === '') {

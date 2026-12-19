@@ -8,19 +8,8 @@ use Dapr\State\Attributes\StateStore;
 use LogicException;
 use ReflectionClass;
 
-/**
- * Trait StateHelpers
- * @package Dapr\State\Internal
- */
 trait StateHelpers
 {
-    /**
-     * Get the StateStore attribute for the current class.
-     *
-     * @param ReflectionClass $reflection
-     *
-     * @return StateStore
-     */
     private static function getDescription(ReflectionClass $reflection): StateStore
     {
         for ($class = $reflection; $class !== false; $class = $class->getParentClass()) {

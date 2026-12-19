@@ -49,24 +49,20 @@ use function DI\factory;
 use function DI\get;
 
 return [
-    // logging
     'dapr.log.level' => LogLevel::WARNING,
     'dapr.log.handler' => [
         create(ErrorLogHandler::class)->constructor(level: get('dapr.log.level')),
     ],
     'dapr.log.processor' => [create(PsrLogMessageProcessor::class)],
     'dapr.logger' => create(Logger::class)->constructor('DAPR', get('dapr.log.handler'), get('dapr.log.processor')),
-    // default logger to prevent breaking existing code
     LoggerInterface::class => create(Logger::class)->constructor(
         'APP',
         get('dapr.log.handler'),
         get('dapr.log.processor'),
     ),
-    // HTTP client
     Client::class => fn(ContainerInterface $container): Client => DaprHttpClient::sidecar($container->get('dapr.port')),
     \GuzzleHttp\ClientInterface::class => get(Client::class),
     \Dapr\Client\Transport\SidecarTransport::class => fn(ContainerInterface $container): \Dapr\Client\Transport\SidecarTransport => new \Dapr\Client\Transport\GuzzleTransport($container->get(Client::class)),
-    // handlers
     StateHandler::class => autowire(),
     ActorHandler::class => autowire()->constructorParameter(
         'reentrancyTokenContext',
@@ -96,7 +92,6 @@ return [
         default: get('dapr.pubsub.default'),
         subscriptions: get('dapr.subscriptions'),
     ),
-    // SDK wiring
     ActorConfig::class => create(ActorConfig::class)->constructor(
         actors: get('dapr.actors'),
         idleTimeout: get('dapr.actors.idle_timeout'),
@@ -107,7 +102,6 @@ return [
         remindersStoragePartitions: get('dapr.actors.reminders_storage_partitions'),
         cacheClass: get('dapr.actors.cache'),
     ),
-    // php-di builds actors, states and caches, so they can type-hint any service in the container
     ObjectFactory::class => autowire(PhpDiObjectFactory::class),
     ActorStateManager::class => autowire(),
     ActorRuntime::class => autowire(),
@@ -118,7 +112,6 @@ return [
     TokenAuth::class => autowire(),
     ActorToken::class => autowire(),
     Tracing::class => autowire(),
-    // default application settings
     'dapr.pubsub.default' => 'pubsub',
     'dapr.subscriptions' => [],
     'dapr.actors' => [],

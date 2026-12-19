@@ -205,9 +205,6 @@ final class AddHeader implements ResponseMiddleware
     }
 }
 
-/**
- * Drives DaprAppHandler with PSR-7 requests shaped like the calls the Dapr 1.19 sidecar makes.
- */
 class DaprAppHandlerTest extends DaprTests
 {
     private ?MockedHttpClientContainer $sidecar = null;

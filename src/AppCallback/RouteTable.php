@@ -26,12 +26,10 @@ final class RouteTable
     /** @var list<array{route: CallbackRoute, template: RouteTemplate, target: Closure(ServerRequestInterface, array<string, string>): ResponseInterface}> */
     private array $entries = [];
 
-    /** @var array<string, true> "METHOD pattern" keys */
+    /** @var array<string, true> */
     private array $taken = [];
 
     /**
-     * Adds a route the handler owns.
-     *
      * @param Closure(ServerRequestInterface, array<string, string>): ResponseInterface $target
      *
      * @throws InvalidArgumentException when the template is malformed or the method and path are already taken
@@ -54,7 +52,6 @@ final class RouteTable
         }
 
         $this->entries[] = ['route' => $route, 'template' => $template, 'target' => $target];
-        // Stable sort: literal segments rank before placeholders, left to right.
         usort(
             $this->entries,
             static fn(array $a, array $b): int => $a['template']->specificity <=> $b['template']->specificity,
@@ -62,8 +59,6 @@ final class RouteTable
     }
 
     /**
-     * Adds a route an app registered. It must not shadow a path the handler reserves for Dapr's own callbacks.
-     *
      * @param Closure(ServerRequestInterface, array<string, string>): ResponseInterface $target
      *
      * @throws InvalidArgumentException when the path is reserved, malformed or already taken

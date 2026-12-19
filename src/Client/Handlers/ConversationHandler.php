@@ -25,19 +25,11 @@ class ConversationHandler
     ) {}
 
     /**
-     * Sends messages to a conversation (LLM) component:
-     *
-     *     $reply = $client->conversation->converse('openai', [
-     *         ConversationMessage::system('Answer in one sentence.'),
-     *         ConversationMessage::user('What is Dapr?'),
-     *     ]);
-     *     echo $reply->text();
-     *
      * @param list<ConversationMessage>|list<array<array-key, mixed>> $inputs messages, sent as one input; or the raw
      *                                                                         `inputs` objects of the Dapr API (not
      *                                                                         both: mixing them throws)
-     * @param ?array<array-key, mixed> $tools tool definitions, as the Dapr API takes them
-     * @param array<array-key, mixed> $parameters provider-specific parameters
+     * @param ?array<array-key, mixed> $tools
+     * @param array<array-key, mixed> $parameters
      * @param array<array-key, mixed> $metadata
      */
     public function converse(

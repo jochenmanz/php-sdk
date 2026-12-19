@@ -40,8 +40,6 @@ final readonly class Context
     }
 
     /**
-     * Runs the closure with this context, then puts back what the current fiber had before.
-     *
      * @template T
      *
      * @param \Closure(): T $work
@@ -60,8 +58,6 @@ final readonly class Context
     }
 
     /**
-     * Makes this context the current fiber's.
-     *
      * @internal
      */
     public function apply(): void

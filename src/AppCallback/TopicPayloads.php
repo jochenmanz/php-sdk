@@ -9,8 +9,6 @@ use Dapr\PubSub\Subscription;
 use InvalidArgumentException;
 
 /**
- * Builds the pieces of a {@see TopicEvent} from what the sidecar sends.
- *
  * @internal
  */
 final class TopicPayloads

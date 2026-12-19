@@ -50,7 +50,7 @@ while (true) {
         $id = (int) $socket;
         $chunk = fread($socket, 8192);
         if ($chunk === '' || $chunk === false) {
-            if (feof($socket)) { // the caller cancelled or gave up
+            if (feof($socket)) {
                 fclose($socket);
                 unset($clients[$id]);
             }

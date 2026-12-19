@@ -30,9 +30,6 @@ class DaprException extends RuntimeException implements DaprThrowable
         parent::__construct($message, $code, $previous);
     }
 
-    /**
-     * Builds the exception for an error response, reading Dapr's `{"errorCode": ..., "message": ...}` body.
-     */
     public static function fromResponse(ResponseInterface $response, ?Throwable $previous = null): self
     {
         $body = (string) $response->getBody();
@@ -67,23 +64,16 @@ class DaprException extends RuntimeException implements DaprThrowable
         );
     }
 
-    /**
-     * The `errorCode` the sidecar sent, such as `ERR_STATE_STORE_NOT_FOUND`; null when it sent none.
-     */
     public function getDaprErrorCode(): ?string
     {
         return $this->daprErrorCode;
     }
 
-    /**
-     * The HTTP status the sidecar answered with; null when there was no response.
-     */
     public function getStatusCode(): ?int
     {
         return $this->statusCode;
     }
 
-    /** The sidecar's raw error body, including building-block details; null when there was no response. */
     public function getResponseBody(): ?string
     {
         return $this->responseBody;

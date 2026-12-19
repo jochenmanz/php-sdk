@@ -2,13 +2,6 @@
 
 declare(strict_types=1);
 
-/**
- * Shared child-process runner for the Swoole, Amp and ReactPHP host checks.
- *
- * Starts examples/concurrency/fixture.php on a free port, lists cases via `<casesFile> --list`, runs each case in
- * its own PHP process, requires both a valid passing RESULT line and exit code 0, fails when zero cases ran, and
- * tears down the owned fixture and any active case child on normal exit, exceptions, and handled termination signals.
- */
 
 namespace Dapr\Examples\Concurrency;
 
@@ -159,7 +152,6 @@ function runHostSuite(string $casesFile, string $runtimeSummary, array $argv = [
             ];
         }
 
-        // the runner must fail when nothing ran: an empty table is not a pass
         if ($rows === []) {
             fwrite(STDERR, "no case ran (--only matched nothing?)\n");
             $failed = true;

@@ -55,8 +55,6 @@ class Hydrator
     }
 
     /**
-     * Sets every public instance property that `$data` names and the constructor did not already set.
-     *
      * @template T of object
      *
      * @param \ReflectionClass<T> $reflection
@@ -201,8 +199,6 @@ class Hydrator
     }
 
     /**
-     * Hydrates PHP's serialized `{date, timezone}` form, or recurses into a bare `date` value.
-     *
      * @param class-string<\DateTimeInterface> $className
      * @param array<array-key, mixed> $data
      */

@@ -9,9 +9,6 @@ use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/**
- * A save that sends a spent ETag must be refused, whatever consistency it was given or defaulted to.
- */
 class StateSpentEtagTest extends DaprTests
 {
     public function testSecondSaveWithDefaultConsistencyDoesNotResendSpentEtags(): void
@@ -67,7 +64,6 @@ class StateSpentEtagTest extends DaprTests
         $manager = new StateManager($this->getNewStateHandler($stack->client));
         $state = new TestState($manager, new \Psr\Log\NullLogger());
         $state->begin();
-        // Only the new, untagged property is written; with_initial's ETag is not sent in the transaction
         $state->without_initial = 'created';
         $state->commit();
 

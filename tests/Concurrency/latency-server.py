@@ -32,7 +32,6 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body.encode())
 
     def do_POST(self):
-        # Echoes the length and SHA-1 of the request body it received, so a test can compare them with what it sent
         length = int(self.headers.get("Content-Length", "0"))
         received = self.rfile.read(length)
         body = '{"length":%d,"sha1":"%s"}' % (len(received), hashlib.sha1(received).hexdigest())

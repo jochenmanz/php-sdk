@@ -11,16 +11,12 @@ use Fiber;
 use GuzzleHttp\Promise\PromiseInterface;
 
 /**
- * One closure of a group, running in its own fiber. The task guards its own transitions; the scheduler decides when
- * they happen.
- *
  * @internal
  */
 final class Task
 {
     private TaskPhase $phase = TaskPhase::NotStarted;
     private Cancellation $cancellation = Cancellation::None;
-    /** Set exactly while the phase is {@see TaskPhase::Suspended}. */
     private PromiseInterface|Group|null $suspendedOn = null;
 
     public function __construct(
@@ -29,9 +25,6 @@ final class Task
         public readonly int|string $key,
     ) {}
 
-    /**
-     * A task for the closure, in a fiber that starts by applying the context of the fiber that created the group.
-     */
     public static function spawn(\Closure $closure, Context $context, Group $group, int|string $key): self
     {
         $fiber = new Fiber(static function () use ($context, $closure): mixed {
@@ -53,7 +46,6 @@ final class Task
         return $this->phase === TaskPhase::Finished;
     }
 
-    /** True when the scheduler can advance the task: it has not started, or what it waits on has settled. */
     public function isReady(): bool
     {
         return match ($this->phase) {
@@ -91,8 +83,6 @@ final class Task
     }
 
     /**
-     * Running to Suspended, called from inside the fiber right before it suspends.
-     *
      * @throws TaskCancelled when cancellation was asked for while the task ran
      */
     public function suspendOn(PromiseInterface|Group $on): void
@@ -109,9 +99,6 @@ final class Task
     }
 
     /**
-     * Starts or resumes the fiber, or throws {@see TaskCancelled} into it when cancellation is due, until it suspends
-     * or ends.
-     *
      * @return \Throwable|null what the fiber threw, if it did
      */
     public function drive(): ?\Throwable
@@ -131,7 +118,6 @@ final class Task
         return null;
     }
 
-    /** Marks the task cancelled, once, and says what the runner has to do about it. */
     public function requestCancellation(): CancelStep
     {
         if ($this->isFinished() || $this->cancellation !== Cancellation::None) {
@@ -143,7 +129,7 @@ final class Task
             $this->phase === TaskPhase::NotStarted => CancelStep::DropUnstarted,
             $this->suspendedOn instanceof Group => CancelStep::UnwindDescendants,
             $this->suspendedOn instanceof PromiseInterface => CancelStep::AbortCall,
-            default => CancelStep::Nothing, // running: Task::suspendOn() throws at its next wait
+            default => CancelStep::Nothing,
         };
     }
 

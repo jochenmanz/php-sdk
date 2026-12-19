@@ -6,7 +6,6 @@ COPY --from=mlocati/php-extension-installer /usr/bin/install-php-extensions /usr
 RUN apt-get update && apt-get install -y git unzip && rm -rf /var/lib/apt/lists/*
 RUN install-php-extensions curl mbstring
 
-# Install Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
 COPY composer.json composer.lock ./

@@ -148,7 +148,6 @@ class GuzzleTransportTest extends TestCase
 
     public function testEverySdkExceptionClassIsADaprThrowable(): void
     {
-        // Internal plumbing that never reaches a caller as itself
         $internal = [\Dapr\AppCallback\CallbackFailed::class];
         $source = realpath(__DIR__ . '/../src');
         self::assertIsString($source);

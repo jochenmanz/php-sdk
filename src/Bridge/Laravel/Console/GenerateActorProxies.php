@@ -8,10 +8,6 @@ use Dapr\Actors\Internal\ProxyClass;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Config\Repository;
 
-/**
- * `php artisan dapr:proxies`: writes the actor proxy classes of `dapr.actor_proxies` to the proxy cache directory, so
- * requests only `require` them. `php artisan optimize` runs it.
- */
 final class GenerateActorProxies extends Command
 {
     /** @var string */
@@ -43,10 +39,6 @@ final class GenerateActorProxies extends Command
         return self::SUCCESS;
     }
 
-    /**
-     * Where the Laravel bridge keeps the generated proxies: `dapr.actor_proxy_cache_dir`, by default
-     * `storage/framework/cache/dapr-proxies`.
-     */
     public static function directory(Repository $config): string
     {
         /** @var mixed $directory */

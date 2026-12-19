@@ -7,8 +7,6 @@ namespace Dapr\AppCallback;
 use Dapr\Exceptions\Http\MalformedRequest;
 
 /**
- * One entry of a bulk delivery envelope.
- *
  * @internal
  */
 final readonly class BulkEntry
@@ -25,8 +23,6 @@ final readonly class BulkEntry
     ) {}
 
     /**
-     * @param mixed $entry one decoded element of the envelope's `entries`
-     *
      * @throws MalformedRequest when the entry has no `entryId`, so no status can be reported for it
      */
     public static function fromJson(mixed $entry): self

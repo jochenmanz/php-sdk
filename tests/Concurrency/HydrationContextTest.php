@@ -15,7 +15,6 @@ use Dapr\Mocks\VirtualSidecar;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/** A caller-supplied type: records which task's reentrancy token was current while it was built. */
 final class TokenProbe
 {
     public static ?ReentrancyTokenContext $tokens = null;

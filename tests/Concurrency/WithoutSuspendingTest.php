@@ -6,10 +6,6 @@ use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Scheduler;
 use PHPUnit\Framework\TestCase;
 
-/**
- * A withoutSuspending() section, which an actor property hook runs in: SDK waits inside it block, it never lets a
- * sibling task run in its middle, and it holds only the fiber that opened it.
- */
 final class WithoutSuspendingTest extends TestCase
 {
     #[\Override]
@@ -21,7 +17,6 @@ final class WithoutSuspendingTest extends TestCase
     public function testASectionHoldsOnlyItsOwnFiber(): void
     {
         $scheduler = Scheduler::get();
-        // A host loop's request that suspends its own fiber inside a section, as an asynchronous cache may
         $request = new Fiber(static fn() => $scheduler->withoutSuspending(static fn() => Fiber::suspend()));
         $request->start();
 

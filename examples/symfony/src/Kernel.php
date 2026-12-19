@@ -33,7 +33,6 @@ class Kernel extends BaseKernel
     protected function configureRoutes(RoutingConfigurator $routes): void
     {
         $routes->import(__DIR__ . '/Controller/', 'attribute');
-        // The sidecar's callbacks: actor config and methods, health, discovery, bindings and jobs.
         $routes->import('.', 'dapr');
     }
 }

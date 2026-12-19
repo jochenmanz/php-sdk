@@ -10,9 +10,6 @@ use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/**
- * Actor type, id and names are user data. A reserved character in one must stay inside its own path segment.
- */
 class ActorHandlerPathTest extends DaprTests
 {
     private const string BASE = '/v1.0/actors/my%20type/a%2Fb%3Fc%23d%25';

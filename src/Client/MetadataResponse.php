@@ -4,18 +4,11 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-/**
- * Class MetadataResponse
- * @package Dapr\Client
- */
 #[\AllowDynamicProperties]
 class MetadataResponse
 {
     /**
-     * MetadataResponse constructor.
-     * @param string $id
      * @param RegisteredActor[] $actors
-     * @param array $extended
      * @param RegisteredComponent[] $components
      */
     public function __construct(

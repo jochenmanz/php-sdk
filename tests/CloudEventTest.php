@@ -6,10 +6,6 @@ use Dapr\PubSub\CloudEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Decoding of the CloudEvents the Dapr 1.19 sidecar delivers to a subscriber, and encoding: `time` is a valid RFC 3339
- * timestamp that decoding reads back as the same instant.
- */
 class CloudEventTest extends TestCase
 {
     private const RFC3339 = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/';

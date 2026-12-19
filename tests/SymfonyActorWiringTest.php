@@ -63,7 +63,6 @@ final class SymfonyMailingState extends ActorState
     }
 }
 
-/** Sets a timer as soon as it is activated, through the helper `AbstractActor` brings. */
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface SymfonyTimerActorApi
 {
@@ -90,7 +89,6 @@ final class SymfonyTimerActor extends AbstractActor implements SymfonyTimerActor
     }
 }
 
-/** Stands in for the sidecar: records each outbound call and accepts it. */
 final class SymfonyRecordingTransport implements SidecarTransport
 {
     /** @var list<array{string, string}> */

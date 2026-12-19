@@ -14,17 +14,17 @@ use JetBrains\PhpStorm\ArrayShape;
 // @mago-expect lint:cyclomatic-complexity,kan-defect — configuration fields map independently to optional Dapr JSON keys; the registration checks are one ordered list
 class ActorConfig implements \JsonSerializable
 {
-    /** @var array<string, array<string, class-string<ActorState>>> className → [paramName → stateClass] */
+    /** @var array<string, array<string, class-string<ActorState>>> */
     private array $stateTypesCache = [];
     /** @var array<string, array<string, string>> */
     private array $remoteMethods = [];
-    /** @var array<array-key, string> daprType → className */
+    /** @var array<array-key, string> */
     private array $actors;
     /** @var class-string */
     private string $cacheClass;
 
     /**
-     * @param array<array-key, mixed> $actors daprType → className
+     * @param array<array-key, mixed> $actors
      */
     // @mago-expect lint:excessive-parameter-list — actor configuration VO
     public function __construct(
@@ -41,8 +41,6 @@ class ActorConfig implements \JsonSerializable
     }
 
     /**
-     * Rejects a registered class that the runtime could never create as an actor.
-     *
      * @throws InvalidArgumentException
      * @psalm-assert class-string<Actor> $class
      */
@@ -67,8 +65,6 @@ class ActorConfig implements \JsonSerializable
     }
 
     /**
-     * Checks the configuration, and keeps the cache class once it is known to exist.
-     *
      * @param array<array-key, mixed> $actors
      * @return array<array-key, string>
      */

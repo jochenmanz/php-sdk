@@ -6,14 +6,10 @@ namespace Dapr\PubSub;
 
 use InvalidArgumentException;
 
-/**
- * Typed configuration for pub/sub defaults and subscriptions.
- */
 class PubSubConfiguration
 {
     /**
-     * @param string $default Default pubsub component name.
-     * @param array<array-key, mixed> $subscriptions Explicit subscription declarations.
+     * @param array<array-key, mixed> $subscriptions
      *
      * @throws InvalidArgumentException If validation fails
      */

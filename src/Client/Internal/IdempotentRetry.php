@@ -11,16 +11,12 @@ use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * The opt-in retry policy of the default HTTP client.
- *
  * @internal
  */
 final class IdempotentRetry
 {
-    /** Eligible HTTP methods; calls into application code are excluded separately. */
     private const array IDEMPOTENT = ['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS'];
 
-    /** Path prefixes routed to application code whose side effects the HTTP method does not describe. */
     private const string EFFECTFUL_PATH = '#^/v1\.0/(?:invoke|actors|bindings)/#';
 
     /**

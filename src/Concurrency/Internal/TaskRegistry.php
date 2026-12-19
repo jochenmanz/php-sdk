@@ -7,13 +7,11 @@ namespace Dapr\Concurrency\Internal;
 use Fiber;
 
 /**
- * The tasks that have not finished, and which fiber belongs to which task.
- *
  * @internal
  */
 final class TaskRegistry
 {
-    /** @var array<int, Task> by object id */
+    /** @var array<int, Task> */
     private array $live = [];
     /** @var \WeakMap<Fiber, Task> */
     private \WeakMap $byFiber;
@@ -40,8 +38,6 @@ final class TaskRegistry
     }
 
     /**
-     * The tasks that can go on: not started, or whose promise or nested group has settled.
-     *
      * @return list<Task>
      */
     public function ready(): array
@@ -49,7 +45,6 @@ final class TaskRegistry
         return array_values(array_filter($this->live, static fn(Task $task): bool => $task->isReady()));
     }
 
-    /** The task whose fiber is executing, or null outside any task (and inside a foreign fiber). */
     public function current(): ?Task
     {
         $fiber = Fiber::getCurrent();

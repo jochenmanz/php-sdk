@@ -59,7 +59,6 @@ interface ISimpleActor
 class SimpleObject
 {
     public string $foo = '';
-    /** @var array */
     public array $bar = [];
 
     public static function fromArray(array $data): self
@@ -96,9 +95,6 @@ class SimpleActor extends AbstractActor implements ISimpleActor
         record('reminder', ['actorId' => $this->id, 'name' => $name, 'data' => $data->data]);
     }
 
-    /**
-     * The method the sidecar calls when a timer fires, with the timer's `data`.
-     */
     public function recordTimer(?array $data = null): void
     {
         record('timer', ['actorId' => $this->id, 'data' => $data]);
@@ -176,8 +172,6 @@ function record_path(string $source): string
 }
 
 /**
- * Polls until a recorded callback of this source satisfies `$matches`; null when none does within the timeout.
- *
  * @param callable(array): bool $matches
  */
 function await_record(string $source, callable $matches, float $timeoutSeconds = 15.0): ?array
@@ -285,7 +279,6 @@ $routes = [
         ));
         $tests[] = assert_test('createTimer', true, 'Failed to create timer');
 
-        // One deadline for both callbacks, which are due within a second of each other.
         $deadline = microtime(true) + 20.0;
         $reminder = await_record(
             'reminder',
@@ -556,10 +549,8 @@ $routes = [
         return report($tests);
     },
     'GET /test/configuration' => static function () use ($configurationHandler): array {
-        // Dapr answers 204 without a body when none of the requested keys exist
         $key = 'missing-' . uniqid('', true);
         $sync = $configurationHandler->get('configstore', [$key]);
-        // the same call inside a group suspends its task instead of blocking
         $grouped = \Dapr\Concurrency\Concurrent::all(static fn(): array => $configurationHandler->get('configstore', [$key]))[0];
 
         return report([
@@ -623,11 +614,9 @@ $handler = new DaprAppBuilder()
     ->job('integration-test-job', static function (JobEvent $job): void {
         record('job', ['name' => $job->name, 'data' => $job->data, 'body' => $job->body]);
     })
-    // The app's own routes (`/test/*`, `/do_tests`, service-invocation targets): the Dapr handler hands everything it
-    // does not own to this.
     ->fallback(new readonly class($routes) implements RequestHandlerInterface {
         /**
-         * @param array<string, Closure(ServerRequestInterface): array> $routes keyed by "METHOD /path"
+         * @param array<string, Closure(ServerRequestInterface): array> $routes
          */
         public function __construct(
             private array $routes,

@@ -58,9 +58,6 @@ class SubscribeConfigurationStream
         }
     }
 
-    /**
-     * The ID the sidecar gave this subscription; null until the first event arrived.
-     */
     public function getSubscriptionId(): ?string
     {
         return $this->subscriptionId;

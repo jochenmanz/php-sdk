@@ -6,9 +6,6 @@ use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/**
- * Names that become path segments outside the actor API must be rejected before any request, as ActorHandler does.
- */
 class NonActorPathSegmentTest extends DaprTests
 {
     /** @return iterable<string, array{string}> */
@@ -26,7 +23,6 @@ class NonActorPathSegmentTest extends DaprTests
         yield 'dot segment after a slash' => ['x/../y'];
     }
 
-    /** Runs $call and asserts it throws InvalidArgumentException without sending a request. */
     private function assertRejectedBeforeAnyRequest(callable $call, array &$history): void
     {
         try {

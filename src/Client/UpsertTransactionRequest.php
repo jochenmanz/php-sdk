@@ -6,10 +6,6 @@ namespace Dapr\Client;
 
 use Dapr\Consistency\Consistency;
 
-/**
- * Class UpsertTransactionRequest
- * @package Dapr\Client
- */
 class UpsertTransactionRequest extends StateTransactionRequest
 {
     public string $operationType = 'upsert';

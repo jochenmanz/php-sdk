@@ -7,7 +7,6 @@ namespace Dapr\Client\Handlers;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
-use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Helpers\MetadataValue;
@@ -20,9 +19,6 @@ class BindingHandler
         private SidecarTransport $transport,
     ) {}
 
-    /**
-     * @throws DaprException
-     */
     public function send(
         \Dapr\Client\BindingRequest $bindingRequest,
         string $dataType = 'array',

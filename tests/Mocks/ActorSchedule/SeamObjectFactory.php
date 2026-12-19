@@ -13,14 +13,11 @@ use Dapr\Client\Handlers\ActorHandler;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 
-/**
- * {@see ObjectFactory} seam double with controlled suspension points and generation-tracked actor/cache construction.
- */
 final class SeamObjectFactory implements ObjectFactory
 {
     private readonly ConstructorObjectFactory $fallback;
 
-    /** @var array<string, array{key: string, type: string, generation: int}> fiber => pending activation metadata */
+    /** @var array<string, array{key: string, type: string, generation: int}> */
     private array $pendingActivationByFiber = [];
 
     /** @var ?Closure(string, array<string, mixed>, ActorWorld, Seams): ?object */
@@ -36,8 +33,6 @@ final class SeamObjectFactory implements ObjectFactory
     }
 
     /**
-     * Optional override to customize instance creation (e.g. testing instance reuse or cloning).
-     *
      * @param ?Closure(string, array<string, mixed>, ActorWorld, Seams): ?object $maker
      */
     public function withCustomMaker(?Closure $maker): self

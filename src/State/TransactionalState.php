@@ -22,7 +22,7 @@ abstract class TransactionalState
     private TransactionPhase $phase = TransactionPhase::New;
     private Transaction $transaction;
     private \ReflectionClass $reflectionClass;
-    /** @var array<string, mixed> The values of the declared properties, which the magic accessors read and write */
+    /** @var array<string, mixed> */
     private array $values = [];
     private string $prefix = '';
 

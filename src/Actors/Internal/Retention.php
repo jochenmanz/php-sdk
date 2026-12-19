@@ -12,13 +12,12 @@ namespace Dapr\Actors\Internal;
  */
 enum Retention: int
 {
-    /** Retain activation in `Active(turns: 0)` after outermost commit succeeds. */
     case Keep = 0;
 
-    /** Vacate slot after outermost settlement (commit of a surviving outer turn's post-rollback writes, or rollback when the outermost turn failed) without requesting cache eviction. */
+    // Vacate after settlement without evicting the cache, including after a surviving turn commits.
     case Drop = 1;
 
-    /** Clear actor cache (`Clearing`) after outermost commit or rollback. */
+    // Evict the cache after settlement.
     case Clear = 2;
 
     /** A sibling turn unwound or exited during nested rollback; never commit, roll back, clear/dirty, and fail. */

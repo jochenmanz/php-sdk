@@ -51,8 +51,6 @@ class ReentrancyTokenContext implements ContextCarrier
     }
 
     /**
-     * Get the current reentrancy token.
-     *
      * @return array<string> Empty array if no token is set
      */
     public function getToken(): array
@@ -62,9 +60,7 @@ class ReentrancyTokenContext implements ContextCarrier
     }
 
     /**
-     * Set the reentrancy token.
-     *
-     * @param array<string> $token Token from Dapr-Reentrancy-Id header
+     * @param array<string> $token
      */
     public function setToken(#[\SensitiveParameter] array $token): void
     {
@@ -76,9 +72,6 @@ class ReentrancyTokenContext implements ContextCarrier
         $this->fiberTokens[$fiber] = $token;
     }
 
-    /**
-     * Clear the reentrancy token.
-     */
     public function clearToken(): void
     {
         $fiber = \Fiber::getCurrent();
@@ -89,9 +82,6 @@ class ReentrancyTokenContext implements ContextCarrier
         unset($this->fiberTokens[$fiber]);
     }
 
-    /**
-     * Check if a token is currently set.
-     */
     public function hasToken(): bool
     {
         return count($this->getToken()) > 0;

@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-/**
- * Class BindingRequest
- * @package Dapr\Client
- */
 class BindingRequest
 {
     public function __construct(

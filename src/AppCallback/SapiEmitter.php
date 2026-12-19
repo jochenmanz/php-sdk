@@ -13,11 +13,6 @@ use function ob_get_level;
 use function sprintf;
 use function ucwords;
 
-/**
- * Emits a PSR-7 response to the PHP SAPI (web server).
- *
- * Opt-in host utility: it touches the SAPI only when {@see self::emit()} is called.
- */
 class SapiEmitter
 {
     /**

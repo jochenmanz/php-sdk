@@ -19,19 +19,15 @@ use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 
-/**
- * `StateHandler::delete()` sends its keys in parallel. The batch must act as one unit: when its task is cancelled, or
- * one member fails, no other member is left running.
- */
 final class StateDeleteBatchTest extends TestCase implements Ticker
 {
-    /** @var array<string, Promise> the DELETE requests the server has received and not answered, by key */
+    /** @var array<string, Promise> */
     private array $open = [];
     /** @var list<string> */
     private array $cancelled = [];
-    /** @var list<string> keys the server answers 409 on the next tick */
+    /** @var list<string> */
     private array $conflicting = [];
-    /** @var list<string> every key the server received a DELETE for */
+    /** @var list<string> */
     private array $received = [];
 
     #[\Override]

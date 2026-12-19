@@ -57,7 +57,6 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(\Dapr\Client\Transport\GuzzleTransport::class)->args([service('dapr.http_client')]);
     $services->alias(\Dapr\Client\Transport\SidecarTransport::class, \Dapr\Client\Transport\GuzzleTransport::class);
 
-    // Handlers
     $services->set(StateHandler::class);
     $services->set(ActorHandler::class)->arg('$reentrancyTokenContext', service(ReentrancyTokenContext::class));
     $services->set(PubSubHandler::class);
@@ -76,10 +75,8 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(\Dapr\Client\Handlers\SearchHandler::class);
     $services->set(\Dapr\Client\Handlers\VectorHandler::class);
 
-    // Facade
     $services->set(DaprClient::class);
 
-    // Actors
     $services
         ->set(ActorConfig::class)
         ->arg('$actors', [])
@@ -91,18 +88,15 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$remindersStoragePartitions', null)
         ->arg('$cacheClass', MemoryCache::class);
 
-    // DaprExtension gives the factory a service locator holding the dependencies of the configured actors
     $services->alias(ObjectFactory::class, Psr11ObjectFactory::class);
     $services->set(Psr11ObjectFactory::class);
     $services->set(ActorStateManager::class);
     $services->set(ActorRuntime::class);
     $services->set(ActorProxy::class);
 
-    // Cache
     $services->alias(CacheInterface::class, MemoryCache::class);
     $services->set(MemoryCache::class);
 
-    // Middleware
     $services->set(ApplicationJson::class);
     $services->set(ActorToken::class);
     $services->set(TokenAuth::class);
@@ -115,11 +109,8 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$tokenAuth', service(TokenAuth::class))
         ->arg('$applicationJson', service(ApplicationJson::class));
 
-    // Pub/Sub
     $services->set(PubSubConfiguration::class)->arg('$default', 'pubsub')->arg('$subscriptions', []);
 
-    // App callbacks. DaprExtension fills AppCallbacks with the configured topics, bindings and jobs, and gives the
-    // resolver a locator of their handler services.
     $services->set(AppCallbacks::class);
     $services->set(Psr11HandlerResolver::class)->arg('$container', []);
     $services->set(HealthCheck::class);
@@ -131,15 +122,12 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$fallback', null)
         ->arg('$reentrancyTokenContext', service(ReentrancyTokenContext::class));
 
-    // Routing: `$routes->import('.', 'dapr')` in the application's route configuration
     $services->set(HttpFoundationPsr7Converter::class);
     $services->set(DaprCallbackController::class)->public()->tag('controller.service_arguments');
     $services->set(DaprRouteLoader::class)->tag('routing.loader');
 
-    // State
     $services->set(StateManager::class);
 
-    // Other
     $services->set(HttpFactory::class);
     $services->set(ReentrancyTokenContext::class);
 };

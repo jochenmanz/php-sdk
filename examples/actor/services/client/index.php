@@ -10,7 +10,6 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\NullLogger;
 
-// The client's own routes: everything the Dapr handler does not own lands here.
 $builder->fallback(new class(new ActorProxy(new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport($sidecar)), new NullLogger())) implements RequestHandlerInterface {
     public function __construct(private readonly ActorProxy $actorProxy) {}
 

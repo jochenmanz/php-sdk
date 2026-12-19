@@ -6,10 +6,6 @@ namespace Dapr\Client;
 
 use Dapr\Consistency\Consistency;
 
-/**
- * Class DeleteTransactionRequest
- * @package Dapr\Client
- */
 class DeleteTransactionRequest extends StateTransactionRequest
 {
     public string $operationType = 'delete';

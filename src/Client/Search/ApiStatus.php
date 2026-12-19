@@ -6,7 +6,6 @@ namespace Dapr\Client\Search;
 
 use Dapr\Client\Internal\AlphaResponse;
 
-/** An item-specific google.rpc.Status; details retain provider and Dapr diagnostic fields. */
 final readonly class ApiStatus
 {
     /** @param list<array<array-key, mixed>> $details */

@@ -25,11 +25,10 @@ use Illuminate\Routing\Router;
  */
 final readonly class DaprRouteRegistrar
 {
-    /** The path prefixes that `Dapr\AppCallback\RouteTable` reserves for the sidecar's own callbacks. */
     private const array SIDECAR_PREFIXES = ['/actors/', '/job/'];
 
     /**
-     * @param list<string> $middleware applied to every route; `dapr.routes.middleware`
+     * @param list<string> $middleware
      */
     public function __construct(
         private DaprAppHandler $handler,

@@ -9,8 +9,6 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 
 /**
- * Live slot for an activated actor. Idle when `$turns === 0`; shared by reentrant/nested turns when `$turns > 0`.
- *
  * @internal
  */
 final readonly class Active
@@ -31,13 +29,11 @@ final readonly class Active
         public array $openTurns = [],
     ) {}
 
-    /** Copy with `$turnId` admitted as one more open turn. */
     public function withTurnOpened(int $turnId): self
     {
         return clone($this, ['turns' => $this->turns + 1, 'openTurns' => $this->openTurns + [$turnId => true]]);
     }
 
-    /** Copy with the open turn `$turnId` closed. */
     public function withoutTurn(int $turnId): self
     {
         $openTurns = $this->openTurns;
@@ -56,7 +52,6 @@ final readonly class Active
         return clone($this, ['hookCalled' => true]);
     }
 
-    /** The exclusive nested-rollback slot for this generation, keeping its remaining turns. */
     public function rollingBack(int $stepId, Retention $retention): RollingBackNested
     {
         return new RollingBackNested(

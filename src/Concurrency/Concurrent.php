@@ -7,16 +7,6 @@ namespace Dapr\Concurrency;
 use Dapr\Exceptions\TaskCancelled;
 
 /**
- * Runs sidecar calls concurrently on one thread. Every blocking client method (`$client->state->get()`) suspends the
- * task that called it instead of blocking, so the others make progress:
- *
- * ```php
- * [$user, $cart] = Concurrent::all(
- *     fn() => $client->state->get('store', 'user'),
- *     fn() => $client->state->get('store', 'cart'),
- * );
- * ```
- *
  * Outside a group the same methods simply wait, so existing blocking code is unchanged. A few calls always wait, which
  * holds up the group while they run (streamed responses and PSR-7 request bodies); `docs/client.md` lists them.
  */
@@ -101,9 +91,6 @@ final class Concurrent
         }
     }
 
-    /**
-     * Captures the SDK state of the current fiber for {@see Context::run()}.
-     */
     public static function capture(): Context
     {
         return Context::current();

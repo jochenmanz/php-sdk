@@ -5,9 +5,6 @@ declare(strict_types=1);
 namespace Dapr\State\Internal;
 
 /**
- * Where a `TransactionalState` is in its life: constructed, reading its keys inside `begin()`, hydrating them, collecting writes, sending them
- * in `commit()`, or committed.
- *
  * @internal
  */
 enum TransactionPhase

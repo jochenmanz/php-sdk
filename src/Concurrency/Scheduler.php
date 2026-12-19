@@ -61,8 +61,6 @@ final class Scheduler
     }
 
     /**
-     * Polls the ticker on every pump for as long as it lives.
-     *
      * @internal
      */
     public function attach(Ticker $ticker): void
@@ -71,8 +69,6 @@ final class Scheduler
     }
 
     /**
-     * A promise that settles after the delay, once the scheduler polls past the deadline.
-     *
      * @return PromiseInterface<null, mixed>
      *
      * @internal use {@see Concurrent::delay()}
@@ -82,15 +78,12 @@ final class Scheduler
         return $this->delays->after($seconds);
     }
 
-    /** The number of tasks that have not ended: 0 when nothing is running or waiting for cleanup. */
     public function liveTasks(): int
     {
         return $this->registry->count();
     }
 
     /**
-     * The task whose fiber is executing, or null for code outside any task (and inside a foreign fiber).
-     *
      * @internal
      */
     public function current(): ?Task
@@ -126,12 +119,6 @@ final class Scheduler
         return $this->holds->hold($section);
     }
 
-    /**
-     * One scheduling round: polls the clients, runs the promise callbacks and advances every task that can go on.
-     * Cheap to call; a host calls it from a short periodic timer.
-     *
-     * @return int how many tasks it advanced
-     */
     public function pump(): int
     {
         foreach ($this->tickers as $ticker => $_) {
@@ -195,8 +182,6 @@ final class Scheduler
     }
 
     /**
-     * Launches the group's tasks and waits until it has settled, from inside a task (nested) or at top level.
-     *
      * @param array<array-key, \Closure> $closures
      */
     private function run(Group $group, array $closures): Group
@@ -232,7 +217,6 @@ final class Scheduler
         $this->waiter->set($waiter);
     }
 
-    /** The calls started through the clients this scheduler polls, and the pending delays, that have not settled; a host timer may stop at 0. */
     public function inFlight(): int
     {
         $total = 0;

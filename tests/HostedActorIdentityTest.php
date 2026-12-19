@@ -37,10 +37,8 @@ final class HostedAliasState extends ActorState
     public ?string $value = null;
 }
 
-/** Clears an actor's entries only after the Fiber that asked was resumed, as a cache on a remote store may. */
 final class HostedSuspendingFileCache extends FileCache
 {
-    /** How many times an actor's entries were cleared. */
     public static int $clears = 0;
 
     #[\Override]
@@ -54,7 +52,6 @@ final class HostedSuspendingFileCache extends FileCache
     }
 }
 
-/** A host's own configuration, whose lookup fails once `$failure` is set, as one backed by a remote store may. */
 final class HostedFailingConfig extends ActorConfig
 {
     public ?RuntimeException $failure = null;
@@ -70,13 +67,11 @@ final class HostedFailingConfig extends ActorConfig
     }
 }
 
-/** A file cache whose next `clearActor()` fails, and whose next `reset()` waits until its Fiber is resumed. */
 final class HostedFaultyFileCache extends FileCache
 {
     public static bool $failNextClear = false;
     public static bool $suspendNextReset = false;
 
-    /** How many times clearing an actor's entries was attempted, failed or not. */
     public static int $clearAttempts = 0;
 
     #[\Override]
@@ -101,10 +96,9 @@ final class HostedFaultyFileCache extends FileCache
     }
 }
 
-/** A logger that runs a scripted action at its next record of a level, as one that ships records to a store may. */
 final class HostedScriptedLogger extends \Psr\Log\AbstractLogger
 {
-    /** @var array<string, Closure> Runs once, at the next record of its level */
+    /** @var array<string, Closure> */
     public array $next = [];
 
     /** @var list<array{level: string, message: string, context: array<mixed>}> */
@@ -122,7 +116,6 @@ final class HostedScriptedLogger extends \Psr\Log\AbstractLogger
     }
 }
 
-/** One class registered under several Dapr types, among them, in some tests, the type it declares. */
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface HostedAliasActorApi
 {
@@ -138,16 +131,12 @@ final class HostedAliasActor extends AbstractActor implements HostedAliasActorAp
     public static int $activations = 0;
     public static int $deactivations = 0;
 
-    /** Runs inside `onActivation()` with the instance, as a call to the sidecar or to another actor would. */
     public static ?Closure $whileActivating = null;
 
-    /** Runs inside `onDeactivation()`, as an actor call that reenters the runtime would. */
     public static ?Closure $whileDeactivating = null;
 
-    /** Runs between the two timers of `timers()`, as a reentrant call to another actor would. */
     public static ?Closure $betweenTimers = null;
 
-    /** Runs inside `getType()`, as an actor that looks its type up may. */
     public static ?Closure $whileNaming = null;
 
     public function __construct(
@@ -196,7 +185,6 @@ final class HostedAliasActor extends AbstractActor implements HostedAliasActorAp
         $this->state->value = $value;
     }
 
-    /** Creates the timer `before`, runs the reentrant call, if any, then creates the timer `after`. */
     public function timers(): void
     {
         $this->createTimer(new Timer('before', new DateInterval('PT1S'), new DateInterval('PT1M'), 'put'));
@@ -209,7 +197,6 @@ final class HostedAliasActor extends AbstractActor implements HostedAliasActorAp
     }
 }
 
-/** Normalizes the id it is given, as an actor with a numeric id may: `getId()` answers 7 for the inbound id `007`. */
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface HostedNumericActorApi
 {
@@ -246,7 +233,7 @@ final class HostedNumericActor extends AbstractActor implements HostedNumericAct
         return (int) $this->id;
     }
 
-    /** @var list<string> The id each activation addressed, as its helpers see it in `onActivation()` */
+    /** @var list<string> */
     public static array $activatedIds = [];
 
     #[\Override]
@@ -255,7 +242,7 @@ final class HostedNumericActor extends AbstractActor implements HostedNumericAct
         self::$activatedIds[] = $this->getActorReference()->getActorId();
     }
 
-    /** @var list<string> The id each deactivation addressed, as its helpers see it in `onDeactivation()` */
+    /** @var list<string> */
     public static array $deactivatedIds = [];
 
     #[\Override]
@@ -269,13 +256,11 @@ final class HostedNumericActor extends AbstractActor implements HostedNumericAct
         $this->state->value = $value;
     }
 
-    /** Which instance answered, so a test can tell a retained activation from a recreated one. */
     public function instance(): int
     {
         return $this->instance;
     }
 
-    /** Runs inside a turn, as a reentrant call back into the app would. */
     public static ?Closure $inTurn = null;
 
     public function reenter(): void
@@ -286,16 +271,13 @@ final class HostedNumericActor extends AbstractActor implements HostedNumericAct
     }
 }
 
-/** A runtime a host subclassed to observe deactivations: the deactivate callback still goes through its override. */
 final class HostedRecordingRuntime extends ActorRuntime
 {
-    /** @var list<array{string, ?string}> The id each instance reports and the type the override was given */
+    /** @var list<array{string, ?string}> */
     public array $deactivations = [];
 
-    /** Runs before the override calls the base implementation, as an override that waits on a Fiber would. */
     public ?Closure $beforeDeactivating = null;
 
-    /** Runs once, with the reference, before the next `resolveActor()` calls the base, as an override that works would. */
     public ?Closure $beforeResolving = null;
 
     #[\Override]
@@ -321,10 +303,6 @@ final class HostedRecordingRuntime extends ActorRuntime
     }
 }
 
-/**
- * Hands out one instance per class, as a container that shares its actor service would, or, when cloning, a clone of
- * the first instance it built, as a container that keeps a prototype would.
- */
 final class HostedReusingFactory implements ObjectFactory
 {
     /** @var array<string, object> */
@@ -350,7 +328,6 @@ final class HostedReusingFactory implements ObjectFactory
     }
 }
 
-/** Gives the first and third actor activations the same instance, with a distinct second instance. */
 final class HostedCollisionFactory implements ObjectFactory
 {
     private ?object $original = null;
@@ -372,10 +349,6 @@ final class HostedCollisionFactory implements ObjectFactory
     }
 }
 
-/**
- * Uses `ActorTrait` but declares its own `init()`, keeping the trait's method under another name. Its setup is its own
- * or its factory's business: the hosted runtime calls neither method.
- */
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface HostedOverriddenInitActorApi
 {
@@ -426,7 +399,6 @@ final class HostedOverriddenInitActor implements Actor, HostedOverriddenInitActo
     }
 }
 
-/** Builds actors like a container whose factory hands them its own `ActorHandler` and a reference of its choosing. */
 final readonly class HostedBindingFactory implements ObjectFactory
 {
     public function __construct(
@@ -446,7 +418,6 @@ final readonly class HostedBindingFactory implements ObjectFactory
     }
 }
 
-/** Implements `Actor` itself, with the SDK's helpers from `ActorTrait`, as the actor guide allows. */
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface HostedTraitActorApi
 {
@@ -491,7 +462,6 @@ final class HostedTraitActor implements Actor, HostedTraitActorApi
     }
 }
 
-/** A custom `Actor` without `ActorTrait` whose own `init()` has nothing to do with the SDK's helpers. */
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface HostedOwnInitActorApi
 {
@@ -556,10 +526,6 @@ final class HostedOwnInitActor implements Actor, HostedOwnInitActorApi
     }
 }
 
-/**
- * The identity the sidecar addresses an actor by (its registered type, not the type the class declares) carries
- * through activation, the SDK's timer and reminder helpers, state and the cache cleared on deactivation.
- */
 final class HostedActorIdentityTest extends DaprTests
 {
     /** @var list<string> */
@@ -567,7 +533,6 @@ final class HostedActorIdentityTest extends DaprTests
 
     private string $id;
 
-    /** Two ids that one actor class normalizes to the same `getId()`: `00{n}` and `{n}`. */
     private string $paddedId;
     private string $plainId;
 
@@ -659,9 +624,6 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     /**
-     * The class declares `HostedDeclared` and is also registered under it. Deactivating the `AliasA` instance without
-     * naming a type must not reach the `HostedDeclared` activation with the same id, nor must naming that type.
-     *
      * @return iterable<string, array{?string}>
      */
     public static function typeArguments(): iterable
@@ -701,7 +663,6 @@ final class HostedActorIdentityTest extends DaprTests
         $runtime = $this->runtime($stack);
         $reference = new ActorReference($this->id, 'AliasA');
         $live = $this->put($runtime, $reference, 'a');
-        // Same class, alias and id, built by another runtime: this one does not hold it.
         $stranger = $this->runtime($this->getHttpClientStack([]))->resolveActor($reference, fn($actor) => $actor);
 
         $runtime->deactivateActor($stranger, 'AliasA');
@@ -779,10 +740,6 @@ final class HostedActorIdentityTest extends DaprTests
         yield 'inside a turn on the same actor' => [true];
     }
 
-    /**
-     * A host that subclasses `ActorRuntime` sees the callback in its `deactivateActor()` override, and the base
-     * implementation still acts on the id the sidecar addressed (`00{n}`), not the one the actor reports (`{n}`).
-     */
     #[\PHPUnit\Framework\Attributes\DataProvider('deactivateCallbacks')]
     public function testTheDeactivateCallbackGoesThroughAnOverriddenDeactivateActorAndKeepsTheAddressedId(bool $nested): void
     {
@@ -815,11 +772,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertNotSame($padded, $this->instance($handler, $this->paddedId), 'the addressed id starts afresh');
     }
 
-    /**
-     * A prototype factory hands distinct cloned instances to `00{n}` and `{n}`, both normalizing `getId()` to `{n}`.
-     * `KeyLedger::$byInstance` binds each clone to its exact inbound reference, so the deactivate callback going
-     * through an overridden `deactivateActor()` deactivates only the addressed id (`00{n}`).
-     */
     public function testAnOverriddenDeactivateActorDeactivatesTheAddressedIdOfAClonedInstance(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
@@ -841,11 +793,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame([], $this->cacheFiles('Numbered', $this->paddedId), 'the addressed id left no cache');
     }
 
-    /**
-     * D4: Deactivating an unheld instance on a vacant key holds `Evicting`, so an activation started inside its
-     * `onDeactivation()` is refused with `ActorBusy`. Once the eviction completes and clears the stale cache, a retry
-     * activates cleanly and keeps its cache.
-     */
     public function testAnActivationThatAnUnownedInstanceStartsWhileDeactivatingIsRefusedUntilEvictionEnds(): void
     {
         $runtime = $this->runtime($this->getHttpClientStack([new Response(204)]));
@@ -870,11 +817,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame($fresh, $runtime->resolveActor($reference, fn($actor) => $actor), 'and stays active');
     }
 
-    /**
-     * D4 & D1: After an instance was deactivated, a second deactivation on the now-unheld instance holds the vacant
-     * key in `Evicting` and refuses re-activation with `ActorBusy`. Once eviction finishes, sequential reuse of the
-     * same instance succeeds.
-     */
     public function testAnActivationOfTheSameInstanceThatItsOwnUnheldDeactivationStartsIsRefusedThenSequentiallyReused(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
@@ -901,12 +843,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(2, HostedAliasActor::$activations, 're-activated cleanly after eviction ended');
     }
 
-    /**
-     * R3: While an unheld instance's `onDeactivation()` hook is suspended (either on a vacant `AliasA` key in `Evicting`
-     * or colliding with a live `AliasA` activation in `UnheldLiveCollision`), the instance is reserved in `KeyLedger`
-     * so a reusing factory cannot bind it to a second key (`AliasB`). Once the unheld deactivation finishes, sequential
-     * reuse of that instance under `AliasB` succeeds.
-     */
     public function testUnheldDeactivationReservesInstanceAgainstConcurrentReuseUnderAnotherKey(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
@@ -921,11 +857,9 @@ final class HostedActorIdentityTest extends DaprTests
         $refA = new ActorReference($this->id, 'AliasA');
         $refB = new ActorReference($this->id, 'AliasB');
 
-        // Activate and deactivate under AliasA so $actor is now unheld, while the reusing factory still holds it.
         $actor = $this->put($runtime, $refA, 'a');
         $runtime->deactivateActor($actor);
 
-        // 1. Vacant AliasA key (Evicting): onDeactivation() tries to activate AliasB with the same instance -> 404 NotFound
         $dupDuringEvict = null;
         HostedAliasActor::$whileDeactivating = static function () use ($runtime, $refB, &$dupDuringEvict): void {
             HostedAliasActor::$whileDeactivating = null;
@@ -939,8 +873,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $dupDuringEvict);
         self::assertStringContainsString('already held by live activation', $dupDuringEvict->getMessage());
 
-        // Also verify that deactivating the same unheld instance under AliasB while it is deactivating under AliasA
-        // is refused with ActorBusy naming AliasA.
         $crossKeyBusy = null;
         HostedAliasActor::$whileDeactivating = function () use ($runtime, $actor, &$crossKeyBusy): void {
             HostedAliasActor::$whileDeactivating = null;
@@ -950,9 +882,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $crossKeyBusy);
         self::assertSame('AliasA', $crossKeyBusy->reference->getActorType());
 
-        // 2. Live AliasA key (UnheldLiveCollision): activate a distinct live instance on AliasA, then run unheld
-        // deactivation of $actor against AliasA while the factory attempts to bind $actor to AliasB -> 404 NotFound
-        // The factory gives the first activation back for AliasB, but a distinct replacement for the second AliasA.
         [$collisionRuntime] = $this->recordingHost(
             $this->getHttpClientStack([new Response(204), new Response(204)]),
             [
@@ -982,15 +911,12 @@ final class HostedActorIdentityTest extends DaprTests
             &$sameKeyBusyAfterVacate,
         ): void {
             HostedAliasActor::$whileDeactivating = null;
-            // Destroying the suspended turn runs the runtime's unwind while the collision hook is active.
             $replacementTurn = null;
 
-            // A second unheld deactivation of $unheldForCollision on the now-vacant AliasA is refused with ActorBusy
             $sameKeyBusyAfterVacate = $this->refusal(
                 static fn() => $collisionRuntime->deactivateActor($unheldForCollision, 'AliasA'),
             );
 
-            // And activating AliasB with $unheldForCollision is still rejected with 404 NotFound
             try {
                 $collisionRuntime->resolveActor($refB, static fn(Actor $a): Actor => $a);
             } catch (\Dapr\Exceptions\Http\NotFound $dupDuringCollision) {
@@ -1002,15 +928,9 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame('AliasA', $sameKeyBusyAfterVacate->reference->getActorType());
         self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $dupDuringCollision);
 
-        // After the unheld collision hook completed, sequential reuse of $unheldForCollision on AliasB succeeds!
         self::assertSame($unheldForCollision, $collisionRuntime->resolveActor($refB, static fn(Actor $a): Actor => $a));
     }
 
-    /**
-     * A prototype factory hands distinct cloned instances to `00{n}` and `{n}`, and the host's `deactivateActor()`
-     * override waits on a Fiber before calling the base implementation. Each deactivate callback still deactivates the
-     * exact id it addressed, even though both instances normalize `getId()` to `{n}`.
-     */
     public function testOverlappingDeactivateCallbacksOnClonedInstancesEachDeactivateTheIdTheyAddressed(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
@@ -1053,11 +973,6 @@ final class HostedActorIdentityTest extends DaprTests
         );
     }
 
-    /**
-     * A prototype factory hands distinct cloned instances to `00{n}` and `{n}`. While the deactivate callback of
-     * `00{n}` runs, the host's `deactivateActor()` override makes a reentrant call that deactivates `{n}`'s instance
-     * from a turn on `{n}`. That call deactivates `{n}`, and the outer callback still deactivates `00{n}` once it has.
-     */
     public function testADeactivationInATurnThatTheDeactivateCallbackNestsDeactivatesTheActivationOfThatTurn(): void
     {
         $stack = $this->getHttpClientStack([]);
@@ -1108,11 +1023,6 @@ final class HostedActorIdentityTest extends DaprTests
         );
     }
 
-    /**
-     * `deactivateActor()` finds `AliasA` idle, and its `onDeactivation()` waits on a Fiber. Meanwhile a turn on that
-     * activation begins in another Fiber, writes and waits. The deactivation neither drops the activation nor clears
-     * its cache under the running turn: both happen once that turn committed, and the hook does not run again.
-     */
     public function testAnActivationThatATurnEntersWhileItsDeactivationWaitsIsDeactivatedAfterThatTurnCommits(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
@@ -1156,12 +1066,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertNotSame($actor, $runtime->resolveActor($reference, fn($actor) => $actor), 'activated afresh');
     }
 
-    /**
-     * 011-R15. `deactivateActor()` finds `AliasA` idle and its hook waits. Turn B begins and writes, the hook returns and
-     * requests the deactivation, and B's outermost commit waits on the sidecar. Turn C on `AliasA` arrives then. Its
-     * write would be wiped when B's commit resets the shared states and the activation is dropped, so C is refused
-     * before it runs. Its retry after B ended sends its write on a fresh activation.
-     */
     public function testATurnThatArrivesWhileADeactivatedActivationCommitsIsRefusedAndItsRetrySendsItsWrite(): void
     {
         $stack = $this->getHttpClientStack([
@@ -1217,11 +1121,6 @@ final class HostedActorIdentityTest extends DaprTests
         );
     }
 
-    /**
-     * 011-R15. Any outermost commit resets the shared states once the sidecar accepted it, so a turn that arrives while
-     * it waits is refused, whether the commit succeeds or fails. Afterwards the key admits turns again: after a
-     * success on the same activation, after a failure on a fresh one.
-     */
     #[\PHPUnit\Framework\Attributes\TestWith([204, false])]
     #[\PHPUnit\Framework\Attributes\TestWith([500, true])]
     public function testATurnThatArrivesWhileAnOutermostTurnCommitsIsRefusedUntilTheCommitEnded(
@@ -1313,7 +1212,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(['value' => 'b'], $this->cachedState('AliasA'));
     }
 
-    /** 011-R15 through the callback: the refused turn answers a retryable `503`, and its retry answers `200`. */
     public function testTheCallbackOfATurnThatArrivesWhileAnOutermostTurnCommitsAnswers503(): void
     {
         $stack = $this->getHttpClientStack([
@@ -1342,12 +1240,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(1, HostedAliasActor::$activations, 'the retry ran on the same activation');
     }
 
-    /**
-     * D3: A direct deactivation enters a deactivation turn, claims `onDeactivation()`, and suspends. A second
-     * deactivation arriving via the callback enters as a nested turn, skips the already-claimed hook, and returns
-     * without clearing. When the first deactivation finishes its hook, it owns the single cache clearing while
-     * concurrent turns and deactivations are refused with `ActorBusy`, and a replacement keeps its cache.
-     */
     public function testOnlyOneOfTwoOverlappingDeactivationsClearsTheCacheOfTheActivation(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
@@ -1387,11 +1279,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame($replacement, $runtime->resolveActor($reference, fn($actor) => $actor), 'and stays active');
     }
 
-    /**
-     * 011-R17. A turn writes `b`, deactivates `AliasA` and commits, then clearing the cache fails. The commit stands: the
-     * failure is reported, but the states are not rolled back and the activation is not discarded a second time. A
-     * replacement activated once the failure was reported keeps its activation and its cache.
-     */
     public function testAnEvictionThatFailsAfterTheCommitLeavesTheReplacementAlone(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204), new Response(204)]);
@@ -1431,12 +1318,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(['value' => 'r'], $this->cachedState('AliasA'), 'the replacement keeps its cache');
     }
 
-    /**
-     * D2: Direct `deactivateActor()` on a held instance enters a turn (`turns: 0 -> 1`) and suspends in
-     * `onDeactivation()`. A turn that runs meanwhile nests (`turns: 1 -> 2 -> 1`) and writes `b` without committing.
-     * When the deactivation resumes and leaves last (`turns: 1 -> 0`), it commits `b` to the sidecar and clears the
-     * cache once the commit finishes.
-     */
     public function testADeactivationThatEndsWhileTheOutermostTurnCommitsHappensAfterTheCommit(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), self::waitingSidecar(new Response(204))]);
@@ -1471,11 +1352,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertNotSame($actor, $runtime->resolveActor($reference, fn($actor) => $actor), 'activated afresh');
     }
 
-    /**
-     * D4: Deactivating an unheld instance on a vacant key holds `Evicting` across both `onDeactivation()` and
-     * `clearActor()`, refusing concurrent unheld deactivations with `ActorBusy`. The cache is cleared once, and a
-     * replacement activated once eviction ends keeps its cache.
-     */
     public function testOnlyOneOfTwoDeactivationsOfAnUnheldInstanceClearsTheCache(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
@@ -1508,7 +1384,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame($replacement, $runtime->resolveActor($reference, fn($actor) => $actor));
     }
 
-    /** 011-R19. Clearing the cache after the deactivate callback committed fails: the callback fails, it is not busy. */
     public function testAnEvictionThatFailsAfterTheDeactivateCallbackCommittedAnswers500(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
@@ -1524,11 +1399,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(1, HostedAliasActor::$deactivations);
     }
 
-    /**
-     * 011-R18. A deactivation dropped `AliasA` and waits while its cache is cleared. A direct deactivation of the same
-     * instance meanwhile still finds the activation it retires, under the alias: it is refused, the hook does not run
-     * again, and the cache of the type the class declares is not touched.
-     */
     public function testADirectDeactivationOfAnInstanceWhoseCacheIsBeingClearedIsRefused(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
@@ -1553,11 +1423,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame([], $this->cacheFiles('AliasA'));
     }
 
-    /**
-     * 011-R19. Only a callback refused before its actor ran answers `503`. `AliasA` creates a timer, then calls
-     * `AliasB`, which commits in another Fiber, and does not handle that refusal. The timer exists, so repeating the
-     * call is not safe: the callback fails like any failing turn.
-     */
     public function testABusyCallThatAnActorMakesAndDoesNotHandleFailsItsCallback(): void
     {
         $stack = $this->getHttpClientStack([self::waitingSidecar(new Response(204)), new Response(204)]);
@@ -1578,7 +1443,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertContains("/v1.0/actors/AliasA/{$this->id}/timers/before", $this->paths($stack));
     }
 
-    /** 011-R19. A busy call that `onActivation()` makes fails the activation, which answers `404` as before. */
     public function testABusyCallThatOnActivationMakesFailsTheActivation(): void
     {
         $stack = $this->getHttpClientStack([self::waitingSidecar(new Response(204))]);
@@ -1599,11 +1463,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertStringContainsString('ERR_ACTOR_NOT_FOUND', (string) $response->getBody());
     }
 
-    /**
-     * 011-R21. `onActivation()` of `AliasA` waits on a Fiber, as a timer it creates through a remote sidecar would. A
-     * turn on the same key that arrives meanwhile is refused instead of activating a second instance, and its retry
-     * runs on the activation that finished.
-     */
     public function testATurnThatArrivesWhileItsActorActivatesIsRefused(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
@@ -1636,12 +1495,6 @@ final class HostedActorIdentityTest extends DaprTests
         yield 'deactivate callback' => [true];
     }
 
-    /**
-     * D3: While a first deactivation is suspended in `onDeactivation()`, an overlapping deactivation (direct or via the
-     * callback) enters as a nested turn, skips the already-claimed hook, and returns immediately without clearing. When
-     * the first deactivation enters `Clearing`, another deactivation is refused with `ActorBusy`. The hook runs once,
-     * the cache clears once, and a replacement keeps its cache.
-     */
     #[\PHPUnit\Framework\Attributes\DataProvider('overlappingDeactivations')]
     public function testADeactivationWhoseHookReturnsAfterAnotherClearedTheActivationLeavesTheKeyAlone(bool $callback): void
     {
@@ -1685,11 +1538,6 @@ final class HostedActorIdentityTest extends DaprTests
         yield 'while the first clears the cache' => [true];
     }
 
-    /**
-     * D4: An unheld deactivation on a vacant key holds `Evicting` across both `onDeactivation()` and `clearActor()`.
-     * A second unheld deactivation arriving during either phase is refused with `ActorBusy`, the cache is cleared once,
-     * and a replacement activated afterwards keeps its cache.
-     */
     #[\PHPUnit\Framework\Attributes\DataProvider('clearingMoments')]
     public function testADeactivationOfAnUnheldInstanceLeavesTheKeyAloneOnceAnotherClearedIt(bool $duringClearing): void
     {
@@ -1730,12 +1578,6 @@ final class HostedActorIdentityTest extends DaprTests
         yield 'the activation fails' => [true];
     }
 
-    /**
-     * D4 deferred clearing: `AliasA` begins activating and suspends in `onActivation()`. Meanwhile, two unheld
-     * deactivations of `AliasA` run their hooks and record `deferredClear` on the `Activating` slot without touching
-     * the cache. A successful activation keeps its cache and logs a warning; a failed one clears the cache once before
-     * the key admits turns again and still reports its own `NotFound`.
-     */
     #[\PHPUnit\Framework\Attributes\DataProvider('activationOutcomes')]
     public function testADeactivationThatEndsWhileTheKeyActivatesLeavesTheCacheToThatActivation(bool $fails): void
     {
@@ -1806,12 +1648,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertCount(0, $stack->history);
     }
 
-    /**
-     * D1: One fresh `Actor` instance per live activation. While `AliasA` holds an instance (idle or `Clearing`),
-     * activating `AliasB` with a factory that returns the same PHP object fails with `NotFound`, logs a `CRITICAL`
-     * diagnostic naming `AliasA`, and leaves `AliasA` and its cache intact. Once `AliasA` finishes clearing, sequential
-     * reuse of that instance by `AliasB` succeeds.
-     */
     public function testAnUnnamedDeactivationOfAnInstanceThatSeveralActivationsHoldIsRefused(): void
     {
         $logger = new HostedScriptedLogger();
@@ -1883,12 +1719,6 @@ final class HostedActorIdentityTest extends DaprTests
         yield 'through a four-argument runtime, without helpers' => [false];
     }
 
-    /**
-     * 011-R21 (fresh round 1). `onActivation()` of `AliasA` deactivates its own instance. No turn runs on it yet, but the
-     * runtime knows the key it activates the instance under, which refuses the deactivation. The activation fails as
-     * not found and nothing runs under `HostedDeclared`, the type the class declares: its hook and its cache stay
-     * untouched. A later call activates the key normally.
-     */
     #[\PHPUnit\Framework\Attributes\DataProvider('activationHosts')]
     public function testADeactivationOfItselfThatOnActivationRequestsIsRefusedUnderItsKey(bool $callback): void
     {
@@ -1925,11 +1755,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
     }
 
-    /**
-     * D1: When `AliasB` holds an instance and a reusing factory hands that same instance to `AliasA`, `bindInstance()`
-     * rejects the duplicate before `onActivation()` runs, fails `AliasA` with `NotFound`, logs a `CRITICAL` diagnostic
-     * naming `AliasB`, and leaves `AliasB` active with its cache intact.
-     */
     public function testADeactivationThatOnActivationRequestsOnAReusedInstanceAddressesTheKeyBeingActivated(): void
     {
         $logger = new HostedScriptedLogger();
@@ -1964,12 +1789,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame($actor, $runtime->resolveActor($b, fn($actor) => $actor), 'AliasB stays active');
     }
 
-    /**
-     * While `onActivation()` of `AliasA` waits on a Fiber, `deactivateActor()` on its instance is refused as
-     * `ActorBusy` under `AliasA` (never falling back to `HostedDeclared`), and another key whose factory returns that
-     * same instance fails with `NotFound` naming `AliasA` (D1). No hook runs, `HostedDeclared` keeps its cache, and
-     * `AliasA`'s activation completes cleanly.
-     */
     public function testADeactivationOfAnInstanceWhileItIsActivatedIsRefused(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
@@ -2009,11 +1828,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame($instance, $activation->getReturn(), 'the activation completed');
     }
 
-    /**
-     * 011-R19 (fresh round 1). A host's `resolveActor()` override does its own work, then resolves `AliasB`, which
-     * commits in another Fiber, before it passes the callback's call to the base. That `ActorBusy` is not the refusal of
-     * the callback's call, and the work happened, so the callback fails with `500`, not a retryable `503`.
-     */
     public function testABusyActorThatAResolveActorOverrideResolvesFailsTheCallback(): void
     {
         $stack = $this->getHttpClientStack([self::waitingSidecar(new Response(204))]);
@@ -2038,7 +1852,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertStringContainsString('ERR_CALLBACK_FAILED', (string) $response->getBody());
     }
 
-    /** 011-R19. A runtime subclass that passes the call on still answers `503` when the base refuses the call itself. */
     public function testTheCallbackThroughARuntimeSubclassAnswers503WhenItsOwnCallIsRefused(): void
     {
         $stack = $this->getHttpClientStack([self::waitingSidecar(new Response(204)), new Response(204)]);
@@ -2056,10 +1869,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(200, $this->call($handler, 'PUT', $path, '"b"')->getStatusCode(), 'the retry succeeds');
     }
 
-    /**
-     * D7: A `NotFound` raised inside an actor turn (such as resolving an unregistered peer actor type and not catching
-     * `NotFound`) fails the callback with `500 ERR_CALLBACK_FAILED` rather than `404`.
-     */
     public function testANotFoundThatAnActorTurnRaisesFailsItsCallback(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
@@ -2074,10 +1883,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertContains("/v1.0/actors/AliasA/{$this->id}/timers/before", $this->paths($stack));
     }
 
-    /**
-     * D7: A `NotFound` raised by a `resolveActor()` subclass override when resolving an unregistered dependency before
-     * calling `parent::resolveActor()` fails the callback with `500 ERR_CALLBACK_FAILED`.
-     */
     public function testANotFoundThatAResolveActorOverrideRaisesFailsTheCallback(): void
     {
         $stack = $this->getHttpClientStack([]);
@@ -2096,10 +1901,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertStringContainsString('ERR_CALLBACK_FAILED', (string) $response->getBody());
     }
 
-    /**
-     * D7: A runtime subclass that delegates to `parent::resolveActor()` still answers `404 ERR_ACTOR_NOT_FOUND` when
-     * the callback's own call is not found (unregistered type or failed activation).
-     */
     public function testTheCallbackThroughARuntimeSubclassAnswers404WhenItsOwnCallIsNotFound(): void
     {
         $stack = $this->getHttpClientStack([]);
@@ -2118,10 +1919,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertStringContainsString('ERR_ACTOR_NOT_FOUND', (string) $failedActivation->getBody());
     }
 
-    /**
-     * D8: A throwing PSR-3 logger during duplicate-instance rejection (D1) leaves the existing holder and its cache
-     * intact and still fails the duplicate activation with `404 ERR_ACTOR_NOT_FOUND`.
-     */
     public function testAThrowingLoggerDuringDuplicateInstanceRejectionLeavesTheExistingHolderIntact(): void
     {
         $logger = new HostedScriptedLogger();
@@ -2150,11 +1947,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(['value' => 'a2'], $this->cachedState('AliasA'));
     }
 
-    /**
-     * D8: Duplicate-instance rejection vacates the activating slot before calling `diagnose(CRITICAL)`, so if the
-     * logger suspends on a Fiber, the rejected key is already vacant (not `ActorBusy`) and can activate a fresh
-     * instance immediately.
-     */
     public function testDuplicateInstanceCriticalLogSuspendsAfterVacatingSlotSoTargetKeyIsNotBusy(): void
     {
         $logger = new HostedScriptedLogger();
@@ -2208,7 +2000,6 @@ final class HostedActorIdentityTest extends DaprTests
         $duplicate->start();
         self::assertTrue($duplicate->isSuspended(), 'suspended inside duplicate-instance CRITICAL log');
 
-        // While the CRITICAL log is suspended, AliasB is already vacated (not ActorBusy) and activates a fresh actor.
         $actorB = $this->put($runtime, $b, 'fresh-b');
         self::assertNotSame($actorA, $actorB);
         self::assertSame(['value' => 'fresh-b'], $this->cachedState('AliasB'));
@@ -2227,11 +2018,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(['value' => 'fresh-b'], $this->cachedState('AliasB'));
     }
 
-    /**
-     * D11: When a key is dirty and the next activation's pre-activation `clearActor()` throws, the callback fails with
-     * `404 ERR_ACTOR_NOT_FOUND`, the key remains dirty, and a subsequent turn still clears before `resolveStates()`
-     * and activates cleanly once `clearActor()` succeeds.
-     */
     public function testPreActivationClearFailureOnDirtyKeyAnswers404AndKeepsKeyDirtyUntilClearSucceeds(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
@@ -2242,14 +2028,12 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(1, HostedAliasActor::$activations);
         self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
 
-        // Fail post-deactivation clearActor() so the key vacates as dirty with stale cache on disk.
         HostedFaultyFileCache::$failNextClear = true;
         $failedDeact = $this->call($handler, 'DELETE', "/actors/AliasA/{$this->id}");
         self::assertSame(500, $failedDeact->getStatusCode(), (string) $failedDeact->getBody());
         self::assertSame(1, HostedFaultyFileCache::$clearAttempts);
         self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
 
-        // Next activation's pre-activation clearActor() fails -> 404 ERR_ACTOR_NOT_FOUND, key remains dirty.
         HostedFaultyFileCache::$failNextClear = true;
         $failedAct = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"b"');
         self::assertSame(404, $failedAct->getStatusCode(), (string) $failedAct->getBody());
@@ -2257,7 +2041,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(2, HostedFaultyFileCache::$clearAttempts);
         self::assertSame(1, HostedAliasActor::$activations, 'failed pre-activation clear did not activate the actor');
 
-        // Retry once clearActor() succeeds -> clears stale cache before resolveStates() and activates cleanly.
         $recovered = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"b"');
         self::assertSame(200, $recovered->getStatusCode(), (string) $recovered->getBody());
         self::assertSame(3, HostedFaultyFileCache::$clearAttempts, 'retry still ran pre-activation clearActor()');
@@ -2265,13 +2048,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(['value' => 'b'], $this->cachedState('AliasA'));
     }
 
-    /**
-     * R2 & D11: Using the real `FileCache` adapter, a filesystem failure inside `FileCache::clearActor()` during
-     * deactivation fails the callback with `500` and marks the key dirty, a subsequent activation whose pre-activation
-     * `FileCache::clearActor()` also hits the filesystem failure answers `404` and keeps the key dirty without reading
-     * the stale `.actor` file, and once the filesystem obstruction is removed, the next activation clears the stale
-     * `.actor` file and activates cleanly.
-     */
     public function testRealFileCacheClearFailureMarksKeyDirtyAndFailsPreActivationUntilFilesystemRecovers(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
@@ -2283,20 +2059,17 @@ final class HostedActorIdentityTest extends DaprTests
             self::assertSame(200, $first->getStatusCode(), (string) $first->getBody());
             self::assertSame(['value' => 'stale-on-disk'], $this->cachedState('AliasA'));
 
-            // Obstruct real FileCache::clearActor() so post-commit clear throws RuntimeException.
             mkdir($obstruction);
             $failedDeact = $this->call($handler, 'DELETE', "/actors/AliasA/{$this->id}");
             self::assertSame(500, $failedDeact->getStatusCode(), (string) $failedDeact->getBody());
             self::assertSame(['value' => 'stale-on-disk'], $this->cachedState('AliasA'));
 
-            // Pre-activation FileCache::clearActor() on the dirty key also hits the obstruction -> 404 ERR_ACTOR_NOT_FOUND.
             $failedAct = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"fresh"');
             self::assertSame(404, $failedAct->getStatusCode(), (string) $failedAct->getBody());
             self::assertStringContainsString('ERR_ACTOR_NOT_FOUND', (string) $failedAct->getBody());
             self::assertSame(1, HostedAliasActor::$activations, 'failed pre-activation clear must not activate');
             self::assertSame(['value' => 'stale-on-disk'], $this->cachedState('AliasA'));
 
-            // Remove the filesystem obstruction: retry clears stale .actor file first and activates generation 2.
             rmdir($obstruction);
             $recovered = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"fresh"');
             self::assertSame(200, $recovered->getStatusCode(), (string) $recovered->getBody());
@@ -2309,11 +2082,6 @@ final class HostedActorIdentityTest extends DaprTests
         }
     }
 
-    /**
-     * UTF-8 validation in `deactivateActor()` happens inside `KeyLedger::beginDeactivateInstance()` after the
-     * `$byInstance` lookup: an unheld instance with invalid UTF-8 maps to `NotFound`, while an instance bound to a
-     * valid activation while `getType()` suspends still deactivates its bound owner cleanly.
-     */
     public function testDeactivateActorWithInvalidUtf8TypeMapsUnheldToNotFoundButDeactivatesNewlyBoundOwner(): void
     {
         $runtime = $this->runtime($this->getHttpClientStack([]), reuseInstances: true);
@@ -2322,7 +2090,6 @@ final class HostedActorIdentityTest extends DaprTests
         $runtime->deactivateActor($actor);
         self::assertSame(1, HostedAliasActor::$deactivations);
 
-        // Unheld instance with invalid UTF-8 fallback type -> NotFound
         $unheldError = null;
         try {
             $runtime->deactivateActor($actor, "\xFF");
@@ -2331,7 +2098,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $unheldError);
         self::assertSame(1, HostedAliasActor::$deactivations);
 
-        // Bound while getType() suspends -> beginDeactivateInstance() finds $actor in $byInstance before keyOf()
         HostedAliasActor::$whileNaming = static function (): void {
             HostedAliasActor::$whileNaming = null;
             Fiber::suspend();
@@ -2353,10 +2119,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame([], $this->cacheFiles('AliasA'));
     }
 
-    /**
-     * D8: A throwing PSR-3 logger during an unheld-instance live collision (`keptWhileDeactivating`) still completes
-     * `deactivateActor()` without throwing and keeps the live activation and its cache intact.
-     */
     public function testAThrowingLoggerDuringUnheldLiveCollisionCompletesDeactivationAndKeepsTheLiveActivation(): void
     {
         $logger = new HostedScriptedLogger();
@@ -2374,10 +2136,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame($live, $runtime->resolveActor($reference, fn($actor) => $actor), 'and stays active');
     }
 
-    /**
-     * 011-R25. A host's `ActorConfig` whose lookup fails makes the actor not found, as before 011, both before the first
-     * activation and when an activation is reused (011-R12 validates the registration first). The turn does not run.
-     */
     public function testAConfigurationLookupThatFailsIsNotFound(): void
     {
         $logger = new NullLogger();
@@ -2418,12 +2176,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertFalse($ran);
     }
 
-    /**
-     * D1: While `AliasA` retires (`Clearing`), `KeyLedger::$byInstance` still binds its instance to `AliasA`, so
-     * `deactivateActor($actor, 'HostedDeclared')` is refused as `ActorBusy` under `AliasA` instead of falling back to
-     * `HostedDeclared`, and activating `AliasB` with a reusing factory fails with `NotFound`. Once `AliasA` finishes
-     * clearing, `AliasB` can reuse the instance sequentially and be deactivated normally.
-     */
     public function testADeactivationNamingATypeThatNoneOfTheInstancesActivationsHasIsRefused(): void
     {
         $runtime = $this->runtime(
@@ -2480,13 +2232,6 @@ final class HostedActorIdentityTest extends DaprTests
         yield 'an activation that retires' => ['retiring'];
     }
 
-    /**
-     * 011-R26 (fresh round 2). The runtime does not hold the instance when `deactivateActor($instance)` begins, so it asks
-     * the instance for its type, and `getType()` waits on a Fiber. Meanwhile the factory hands that same instance to an
-     * activation of `AliasA`. Once the type is known, the deactivation addresses that owner, as it would have at the
-     * start, and not `HostedDeclared`: a reserved or retiring owner refuses it as busy, and an idle one is deactivated.
-     * `HostedDeclared` keeps its cache, and no hook runs under it.
-     */
     #[\PHPUnit\Framework\Attributes\DataProvider('ownersTakenMeanwhile')]
     public function testADeactivationAddressesTheActivationThatTookTheInstanceWhileItsTypeWasAskedFor(string $owner): void
     {
@@ -2558,12 +2303,6 @@ final class HostedActorIdentityTest extends DaprTests
         yield 'clearing the cache fails, and logging that throws' => [true];
     }
 
-    /**
-     * D4 & D8: An activation of `AliasA` suspends in `onActivation()`, and an unheld deactivation runs meanwhile and
-     * sets `deferredClear` on the `Activating` slot. The activation fails, and the logger throws when it records the
-     * failure or when it records that clearing the cache failed. The cache is cleared once regardless of the logger,
-     * and the call reports the activation's own `NotFound` with its root error.
-     */
     #[\PHPUnit\Framework\Attributes\DataProvider('failedClearings')]
     public function testAFailedActivationClearsTheCacheLeftToItAndReportsItsFailureWhenTheLoggerThrows(bool $clearingFails): void
     {
@@ -2602,12 +2341,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(['value' => 'r'], $this->cachedState('AliasA'));
     }
 
-    /**
-     * D4: `AliasA` activates and suspends in `onActivation()`, while an unheld deactivation sets `deferredClear` and
-     * suspends in `onDeactivation()`. When `onActivation()` fails, it clears the stale cache once and suspends in the
-     * logger; when the unheld deactivation finishes meanwhile, it does not clear again, and the failed activation still
-     * reports its own `NotFound`.
-     */
     public function testADeactivationThatEndsWhileAFailedActivationIsLoggedClearsTheCacheOnce(): void
     {
         $logger = new HostedScriptedLogger();
@@ -2642,9 +2375,6 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     /**
-     * Starts an activation of `AliasA` that waits in `onActivation()` (and fails once resumed), then starts an unheld
-     * deactivation while `AliasA` is `Activating` so `deferredClear` is recorded and the unheld hook suspends.
-     *
      * @return array{Fiber, Fiber} The deactivation and the activation, both waiting
      */
     private function failingActivationWithUnheldDeactivation(ActorRuntime $runtime, ActorReference $reference): array
@@ -2670,11 +2400,6 @@ final class HostedActorIdentityTest extends DaprTests
         return [$deactivation, $activation];
     }
 
-    /**
-     * 011-R19 (fresh round 2). The activation of `AliasA` fails, and the logger, while it records that, calls `AliasB`,
-     * whose commit waits in another Fiber, and gets an `ActorBusy`. That refusal is not the callback's own: the
-     * callback reports the failed activation as not found, never as a retryable `503`.
-     */
     public function testABusyCallThatTheLoggerMakesWhileAnActivationFailsIsNotTheCallbacksRefusal(): void
     {
         $logger = new HostedScriptedLogger();
@@ -2715,12 +2440,6 @@ final class HostedActorIdentityTest extends DaprTests
         yield 'a vacant key, for an instance the runtime does not hold' => [true];
     }
 
-    /**
-     * D3, D4, D5 & D6/D11: A first deactivation suspends in `onDeactivation()`. A second deactivation either nests
-     * without re-running the hook (live activation, D3) or is refused with `ActorBusy` (vacant key under `Evicting`,
-     * D4). When the first deactivation's cache clearing fails, it propagates the error and marks the key dirty (D5).
-     * The next activation clears the stale cache before reading (D6/D11) and keeps its own cache.
-     */
     #[\PHPUnit\Framework\Attributes\DataProvider('clearedKeys')]
     public function testAClearingThatFailsWhileAnotherDeactivationWaitsReportsEachFailureToItsOwnCaller(bool $vacant): void
     {
@@ -2766,7 +2485,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame(['value' => 'r'], $this->cachedState('AliasA'), 'the replacement keeps its cache');
     }
 
-    /** Runs `$call` and returns the `ActorBusy` it threw, or null when it was admitted. */
     private function refusal(Closure $call): ?\Dapr\Exceptions\Http\ActorBusy
     {
         try {
@@ -2778,7 +2496,6 @@ final class HostedActorIdentityTest extends DaprTests
         return null;
     }
 
-    /** A sidecar transport that suspends the Fiber of the request until it is resumed, then answers `$response`. */
     private static function waitingSidecar(Response $response): Closure
     {
         return static function () use ($response): Response {
@@ -2789,8 +2506,6 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     /**
-     * Starts turn C in its own Fiber. Admitted, it writes `$value` and waits, as a turn that calls another actor would.
-     *
      * @return Fiber Returns the refusal, or null when the turn ended successfully
      */
     private function startTurnC(ActorRuntime $runtime, ActorReference $reference, string $value): Fiber
@@ -2812,7 +2527,6 @@ final class HostedActorIdentityTest extends DaprTests
         return $turn;
     }
 
-    /** Lets turn C finish, if it still waits, and asserts it was refused before it ran rather than reporting success. */
     private function assertTurnCWasRefused(
         Fiber $turnC,
         ActorReference $reference,
@@ -2837,10 +2551,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame($reference, $turnC->getReturn()->reference);
     }
 
-    /**
-     * A prototype factory hands distinct cloned instances to `AliasA` and `AliasB`. A turn on `AliasA` that resumes in
-     * its Fiber while a turn on `AliasB` waits in another addresses `AliasA` directly through its own reference.
-     */
     public function testATurnResumedInItsFiberAddressesItsOwnAliasWhileAnotherTurnWaits(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
@@ -2918,11 +2628,6 @@ final class HostedActorIdentityTest extends DaprTests
         yield 'inside a turn on the other alias' => [true];
     }
 
-    /**
-     * A prototype factory hands distinct cloned instances to `AliasA` and `AliasB`. Deactivating the idle `AliasA`
-     * after, or inside, a turn on `AliasB` runs `onDeactivation()` with helpers that address `AliasA`; the enclosing
-     * `AliasB` turn keeps its own.
-     */
     #[\PHPUnit\Framework\Attributes\DataProvider('idleDeactivationSites')]
     public function testDeactivatingTheIdleAliasOfAClonedInstanceScopesItsHelpersToThatAlias(bool $insideTurn): void
     {
@@ -2961,12 +2666,6 @@ final class HostedActorIdentityTest extends DaprTests
         );
     }
 
-    /**
-     * D1: When a singleton factory returns an instance already held by live `AliasA`, activating `AliasB` fails with
-     * `404 ERR_ACTOR_NOT_FOUND`, logs a `CRITICAL` diagnostic naming `AliasA`, and leaves `AliasA` intact. Once
-     * `AliasA` is deactivated and cleared, sequential reuse of that instance by `AliasB` succeeds and addresses
-     * `AliasB`.
-     */
     public function testConcurrentInstanceReuseFailsWith404AndSequentialReuseAfterDeactivationSucceeds(): void
     {
         HostedAliasActor::$timerOnActivation = true;
@@ -3027,11 +2726,6 @@ final class HostedActorIdentityTest extends DaprTests
         );
     }
 
-    /**
-     * A factory that clones the instance it built first hands the `AliasB` activation a clone of the `AliasA` instance,
-     * made after the runtime set up the original's helpers. A nested turn on the clone does not redirect the helpers of
-     * the original, whose `AliasA` turn encloses it, and the clone addresses `AliasB`.
-     */
     public function testTheHelpersOfAnInstanceAndOfItsCloneEachAddressTheirOwnTurn(): void
     {
         $stack = $this->getHttpClientStack(array_fill(0, 4, new Response(204)));
@@ -3077,7 +2771,6 @@ final class HostedActorIdentityTest extends DaprTests
         );
     }
 
-    /** `ActorTrait` keeps no state of the runtime's, so a class that uses it may declare any property name. */
     public function testAnActorThatUsesActorTraitMayDeclareAPropertyNamedLikeTheRuntimeScope(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
@@ -3097,11 +2790,6 @@ final class HostedActorIdentityTest extends DaprTests
         yield 'with helpers left uninitialized' => [false];
     }
 
-    /**
-     * A prototype factory hands distinct cloned instances to `AliasA` and `HostedDeclared`, the type the class
-     * declares, and both are live. `deactivateActor($actor)` in a turn on `AliasA` deactivates `AliasA`, also after a
-     * nested turn on `HostedDeclared` returned, and leaves `HostedDeclared` active with its cache.
-     */
     #[\PHPUnit\Framework\Attributes\DataProvider('helperSetups')]
     public function testDeactivatingAClonedInstanceInATurnDeactivatesTheActivationOfThatTurn(bool $helpers): void
     {
@@ -3190,7 +2878,6 @@ final class HostedActorIdentityTest extends DaprTests
         self::assertSame([], $stack->history, 'nothing reached the sidecar');
     }
 
-    /** Only the activation key is mapped to not found: an exception the turn throws passes through as it is. */
     public function testAJsonExceptionATurnThrowsIsNotMappedToNotFound(): void
     {
         $runtime = $this->runtime($this->getHttpClientStack([]));
@@ -3218,7 +2905,6 @@ final class HostedActorIdentityTest extends DaprTests
         return array_map(static fn(array $entry): string => $entry['request']->getUri()->getPath(), $stack->history);
     }
 
-    /** Without a handler of its own, the runtime still points a handler the factory bound at the alias and id called. */
     public function testAFourArgumentRuntimeKeepsTheHandlerTheFactoryBoundAndAddressesTheRegisteredAliasAndId(): void
     {
         HostedAliasActor::$timerOnActivation = true;
@@ -3314,13 +3000,7 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     /**
-     * A runtime built with the four constructor arguments, so it has no `ActorHandler` of its own.
-     *
      * @param array<string, class-string>|null $actors
-     * @param ActorHandler|null $boundHandler Bound to `HostedAliasActor` helpers by the object factory, as by a container
-     * @param bool $reuseInstances Whether the object factory hands one actor instance to every activation
-     * @param bool $cloneInstances Whether the object factory hands every activation after the first a clone of the
-     *                             first instance
      * @param class-string<\Dapr\Actors\Cache\CacheInterface> $cacheClass
      */
     private function runtime(
@@ -3351,13 +3031,7 @@ final class HostedActorIdentityTest extends DaprTests
     }
 
     /**
-     * Wires a {@see HostedRecordingRuntime} into the app handler, as a container that binds `ActorRuntime` to a subclass
-     * does.
-     *
      * @param array<string, class-string> $actors
-     * @param bool $reuseInstances Whether the object factory hands one actor instance to every activation
-     * @param bool $cloneInstances Whether the object factory hands every activation after the first a clone of the
-     *                             first instance
      *
      * @return array{HostedRecordingRuntime, DaprAppHandler}
      */
@@ -3406,7 +3080,6 @@ final class HostedActorIdentityTest extends DaprTests
         ];
     }
 
-    /** Writes `$value` in one turn and returns the instance that ran it. */
     private function put(ActorRuntime $runtime, ActorReference $reference, string $value): Actor
     {
         return $runtime->resolveActor($reference, static function (Actor $actor) use ($runtime, $value): Actor {
@@ -3430,7 +3103,6 @@ final class HostedActorIdentityTest extends DaprTests
         return $handler->handle(new ServerRequest($method, $path, ['Content-Type' => 'application/json'], $body));
     }
 
-    /** Where `FileCache` keeps the entries of one actor. Only directories registered in `setUp()` are removed. */
     private function cacheDirectory(string $actorType, string $id): string
     {
         return sys_get_temp_dir() . '/actor-cache/' . hash('sha256', $actorType) . '/' . hash('sha256', $id);
@@ -3445,7 +3117,6 @@ final class HostedActorIdentityTest extends DaprTests
         return glob($directory . '/*.actor') ?: [];
     }
 
-    /** Writes the value of `HostedAliasState` to the file cache of `$reference`, as a flush of its state would. */
     private function writeCache(ActorReference $reference, string $value): void
     {
         $cache = new FileCache($reference, HostedAliasState::class);

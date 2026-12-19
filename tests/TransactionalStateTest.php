@@ -13,7 +13,6 @@ use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/** A state whose first property has no declared default, which PHP leaves uninitialized until something assigns it. */
 #[\Dapr\State\Attributes\StateStore('store')]
 final class NoDefaultTestState extends \Dapr\State\TransactionalState
 {
@@ -50,10 +49,6 @@ class TransactionalStateTest extends DaprTests
         );
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testBegin()
     {
         $stack = $this->setupInitialLoad();
@@ -104,12 +99,6 @@ class TransactionalStateTest extends DaprTests
         );
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     * @throws StateAlreadyCommitted
-     * @throws DaprException
-     */
     public function testEmptyCommit()
     {
         $stack = $this->setupInitialLoad();
@@ -119,10 +108,6 @@ class TransactionalStateTest extends DaprTests
         $this->assertInitialLoad($stack);
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testInvalidKey()
     {
         $stack = $this->setupInitialLoad([]);
@@ -153,10 +138,6 @@ class TransactionalStateTest extends DaprTests
         $this->assertInitialLoad($stack);
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testIsSet()
     {
         $stack = $this->setupInitialLoad([]);
@@ -172,12 +153,6 @@ class TransactionalStateTest extends DaprTests
         $this->assertTrue(isset($state->complex));
     }
 
-    /**
-     * @throws DaprException
-     * @throws DependencyException
-     * @throws NotFoundException
-     * @throws StateAlreadyCommitted
-     */
     public function testCommit()
     {
         $stack = $this->setupInitialLoad(
@@ -486,7 +461,6 @@ class TransactionalStateTest extends DaprTests
     public function testBeginCanBeRetriedAfterAFirstLoadThatFailedHalfwayThrough(): void
     {
         $this->setupInitialLoad([
-            // "count" hydrates, then "flag" cannot be assigned to a bool property.
             new Response(200, body: json_encode([
                 ['key' => 'count', 'data' => 5, 'etag' => '1'],
                 ['key' => 'flag', 'data' => ['not' => 'a bool'], 'etag' => '1'],
@@ -552,7 +526,6 @@ class TransactionalStateTest extends DaprTests
     public function testBeginCanBeRetriedWhenTheFailedLoadHadAssignedAPropertyWithoutDefault(): void
     {
         $this->setupInitialLoad([
-            // "n" is assigned, then "flag" cannot take its value.
             new Response(200, body: json_encode([
                 ['key' => 'n', 'data' => 5, 'etag' => '1'],
                 ['key' => 'flag', 'data' => ['not' => 'a bool'], 'etag' => '1'],

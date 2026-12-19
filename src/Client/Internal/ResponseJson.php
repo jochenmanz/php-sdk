@@ -19,8 +19,6 @@ final class ResponseJson
     private function __construct() {}
 
     /**
-     * The decoded body, any JSON value.
-     *
      * @throws MalformedResponse when the body is not JSON
      */
     public static function value(ResponseInterface $response, string $expected): mixed
@@ -29,8 +27,6 @@ final class ResponseJson
     }
 
     /**
-     * `$body`, already read from `$response`, decoded as any JSON value.
-     *
      * @throws MalformedResponse when the body is not JSON
      */
     public static function parse(ResponseInterface $response, string $body, string $expected): mixed
@@ -43,8 +39,6 @@ final class ResponseJson
     }
 
     /**
-     * The decoded body, which must be a JSON object or list, and checked by `$valid` when given.
-     *
      * @param ?\Closure(array<array-key, mixed>): bool $valid
      *
      * @return array<array-key, mixed>
@@ -68,8 +62,6 @@ final class ResponseJson
     }
 
     /**
-     * Whether `$value[$key]`, when present, is a list of arrays each holding the string fields `$strings`.
-     *
      * @param array<array-key, mixed> $value
      * @param list<string> $strings
      */
@@ -82,8 +74,6 @@ final class ResponseJson
     }
 
     /**
-     * Whether every entry of `$list` is an array holding the string fields `$strings`.
-     *
      * @param array<array-key, mixed> $list
      * @param list<string> $strings
      */

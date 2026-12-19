@@ -7,15 +7,8 @@ use DI\NotFoundException;
 
 require_once __DIR__ . '/DaprTests.php';
 
-/**
- * Class PublishTest
- */
 class PublishTest extends DaprTests
 {
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testSimplePublish()
     {
         $container = $this->getHttpClientStack([
@@ -74,10 +67,6 @@ class PublishTest extends DaprTests
         $this->assertStringStartsWith('[', $body);
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function testCloudEventPublish()
     {
         $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204)]);
@@ -106,9 +95,6 @@ class PublishTest extends DaprTests
         );
     }
 
-    /**
-     * @throws Exception
-     */
     public function testParsingCloudEvent()
     {
         $eventjson = <<<JSON

@@ -19,14 +19,10 @@ use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 
-/**
- * A call cancelled while it backs off before a retry must not send that retry. The handler is a scripted wire: the
- * first attempt answers `503`, a retry waits out its `delay` option (3 ticks) before it is "sent".
- */
 final class RetryCancellationTest extends TestCase implements Ticker
 {
     private int $now = 0;
-    /** @var list<int> the attempts that reached the server */
+    /** @var list<int> */
     private array $sent = [];
     private int $attempts = 0;
     /** @var array<int, array{due: int, promise: Promise, attempt: int}> */

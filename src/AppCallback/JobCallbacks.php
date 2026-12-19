@@ -91,7 +91,6 @@ final readonly class JobCallbacks
         try {
             $job->dispatch($this->resolver, $event);
         } catch (TaskCancelled $cancelled) {
-            // The caller's own decision, not a failure of the callback: it passes through unchanged
             throw $cancelled;
         } catch (Throwable $exception) {
             throw new CallbackFailed($exception);

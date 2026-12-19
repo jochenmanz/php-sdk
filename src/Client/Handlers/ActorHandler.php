@@ -41,10 +41,7 @@ class ActorHandler
     }
 
     /**
-     * Calls a method of the actor and returns its decoded answer, hydrated into `$as`.
-     *
      * @param string $httpMethod `GET`, `POST`, `PUT` or `DELETE`
-     * @param mixed $parameter the single argument, sent as the JSON body of a `POST` or `PUT`
      *
      * @throws \InvalidArgumentException for any other HTTP method, and for a `$parameter` with `GET` or `DELETE`,
      *                                   which carry no body: it would be dropped, so it is refused instead
@@ -120,7 +117,6 @@ class ActorHandler
         return null;
     }
 
-    /** Encodes each segment after rejecting empty and reserved dot segments. */
     private function actorPath(ActorReference $actor, string ...$segments): string
     {
         $parts = [$actor->getActorType(), $actor->getActorId(), ...$segments];

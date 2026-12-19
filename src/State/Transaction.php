@@ -19,8 +19,6 @@ class Transaction
     private int $counter = 0;
 
     /**
-     * Combines transactions into one that keeps their operations in order.
-     *
      * @throws InvalidArgumentException when a key is touched by more than one transaction
      */
     public static function merge(self ...$transactions): self
@@ -74,9 +72,6 @@ class Transaction
         return $this->transaction === [];
     }
 
-    /**
-     * Whether the last pending operation on the key deletes it. A later upsert of the same key replaces the delete.
-     */
     public function hasPendingDelete(string $key): bool
     {
         return ($this->transaction[$key]['operation'] ?? null) === 'delete';

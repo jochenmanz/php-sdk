@@ -10,18 +10,12 @@ use ReflectionNamedType;
 use ReflectionParameter;
 
 /**
- * Default, dependency-free {@see ObjectFactory}: calls the constructor directly.
- *
- * Each constructor parameter is filled from, in order: the explicit `$parameters`, a registered service whose
- * class or interface name matches the parameter type, then the parameter's default value. It does not
- * autowire recursively, so a frameworkless app registers the services its actors and states need:
- *
- *     new ConstructorObjectFactory([ActorHandler::class => $handler, LoggerInterface::class => $logger]);
+ * Dependencies are not autowired recursively; register the services actors and states need.
  */
 class ConstructorObjectFactory implements ObjectFactory
 {
     /**
-     * @param array<string, object> $services shared instances by class or interface name
+     * @param array<string, object> $services
      */
     public function __construct(
         private readonly array $services = [],

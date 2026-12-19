@@ -30,10 +30,6 @@ use Dapr\Mocks\VirtualSidecar;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Every converted handler suspends its task: two calls of one group wait together, and a failing sibling cancels the
- * call. The sidecar is a polled fake whose answer takes a number of scheduler ticks.
- */
 final class HandlerSuspensionTest extends TestCase
 {
     /**

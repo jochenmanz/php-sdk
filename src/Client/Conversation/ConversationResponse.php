@@ -4,15 +4,11 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Conversation;
 
-/**
- * What a conversation component answered. {@see text()} is the first choice's text; the choices of every output
- * and the raw response are kept for tool calls, usage and provider-specific fields.
- */
 final readonly class ConversationResponse
 {
     /**
-     * @param list<ConversationChoice> $choices the choices of every output, in order
-     * @param array<array-key, mixed> $raw the decoded response, including `usage` and `model`
+     * @param list<ConversationChoice> $choices
+     * @param array<array-key, mixed> $raw
      */
     public function __construct(
         public array $choices,
@@ -41,17 +37,12 @@ final readonly class ConversationResponse
         );
     }
 
-    /**
-     * The first choice's text; null when the model answered with tool calls only.
-     */
     public function text(): ?string
     {
         return ($this->choices[0] ?? null)?->content;
     }
 
     /**
-     * Every tool call the model asked for, across the choices.
-     *
      * @return list<array<array-key, mixed>>
      */
     public function toolCalls(): array

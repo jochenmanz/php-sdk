@@ -10,8 +10,6 @@ use Dapr\Consistency\Consistency;
 use Dapr\State\Transaction;
 
 /**
- * The sidecar's operations for what a transaction collected.
- *
  * @internal
  */
 final class TransactionOperations

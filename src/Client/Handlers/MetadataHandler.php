@@ -20,8 +20,6 @@ class MetadataHandler
     ) {}
 
     /**
-     * The sidecar's metadata: app ID, registered components, actors and subscriptions.
-     *
      * @throws \Dapr\Exceptions\DaprException when the sidecar cannot report it
      */
     public function get(): MetadataResponse
@@ -38,8 +36,6 @@ class MetadataHandler
     }
 
     /**
-     * Sets a custom attribute on the sidecar's metadata.
-     *
      * @throws \Dapr\Exceptions\DaprException when the sidecar refuses it
      */
     public function set(string $key, string $value): void

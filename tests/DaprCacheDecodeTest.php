@@ -9,9 +9,6 @@ use Dapr\State\StateItem;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/**
- * What the cache pool accepts from the state store and what it refuses to store: every stored entry is untrusted input.
- */
 enum CacheDecodeStage: string
 {
     case Ready = 'ready';

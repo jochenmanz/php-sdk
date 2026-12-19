@@ -10,8 +10,6 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 
 /**
- * Builds the handler's responses, including the JSON error body shared by every callback.
- *
  * @internal
  */
 final readonly class JsonResponses

@@ -6,7 +6,6 @@ use Dapr\Actors\Internal\ProxyMethod;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/** Every signature shape a proxied actor interface may declare. */
 interface ProxyMethodShapes
 {
     public static function make(): self;

@@ -76,9 +76,6 @@ final class LifecycleActor extends AbstractActor implements LifecycleActorApi
     }
 }
 
-/**
- * The activation lifecycle of an actor in the runtime, against the real file cache.
- */
 class ActorLifecycleTest extends DaprTests
 {
     /** @var list<string> */
@@ -113,7 +110,6 @@ class ActorLifecycleTest extends DaprTests
         $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
         self::assertNotSame([], $this->cacheFiles($reference), 'the first turn flushed its state to the cache');
 
-        // The deactivate callback runs as a turn, like ActorCallbacks::deactivate().
         $runtime->resolveActor($reference, fn($actor) => $runtime->deactivateActor($actor));
 
         self::assertSame([], $this->cacheFiles($reference));
@@ -181,8 +177,6 @@ class ActorLifecycleTest extends DaprTests
             $runtime->doMethod($outer, 'put', 'after');
         });
 
-        // The failed nested turn rolled back the whole activation, "before" included. What the outer turn writes
-        // after that is its own to keep, and it must reach the sidecar instead of being dropped with the turn.
         $this->assertRequestBody(
             '[{"operation":"upsert","request":{"key":"value","value":"after"}}]',
             $this->getLastRequest($stack),
@@ -199,7 +193,6 @@ class ActorLifecycleTest extends DaprTests
                 $runtime->resolveActor($reference, fn($inner) => $runtime->doMethod($inner, 'fail', null));
             } catch (RuntimeException) {
             }
-            // Another nested call must reach the instance the enclosing turn uses, not a second one with the same cache.
             $runtime->resolveActor($reference, fn($again) => self::assertSame($outer, $again));
             $activationsInsideTheTurn = LifecycleActor::$activations;
         });
@@ -312,7 +305,6 @@ class ActorLifecycleTest extends DaprTests
 
     public function testRejectedCommitDiscardsTheActivationAndClearsTheCacheOfARequestedDeactivation(): void
     {
-        // The first turn flushes a cache file; the sidecar rejects the commit of the second.
         [$runtime, $reference] = $this->runtimeWith([new Response(204), new Response(500)]);
         $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
         self::assertNotSame([], $this->cacheFiles($reference));
@@ -335,13 +327,11 @@ class ActorLifecycleTest extends DaprTests
 
     public function testDeactivationThatArrivesInsideANestedTurnWaitsForTheOutermostTurn(): void
     {
-        // One commit for the first turn, one for the outer turn's write after the inner turn ended.
         [$runtime, $reference] = $this->runtimeWith([new Response(204), new Response(204)]);
         $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
 
         $runtime->resolveActor($reference, static function ($outer) use ($runtime, $reference): void {
             $runtime->resolveActor($reference, fn($inner) => $runtime->deactivateActor($inner));
-            // The inner turn ended, but the outer one still uses the activation.
             $runtime->doMethod($outer, 'put', 'after inner');
         });
 
@@ -359,7 +349,6 @@ class ActorLifecycleTest extends DaprTests
             #[\Override]
             public function getActorClass(string $daprType): ?string
             {
-                // A host's own lookup that waits on a call, cancelled by its group
                 throw new \Dapr\Exceptions\TaskCancelled();
             }
         };

@@ -10,9 +10,6 @@ use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
 
 /**
- * Points the Guzzle client definition at the sidecar. An explicit `http_port` is the app's own choice for a sidecar on
- * localhost; without one the sidecar is found as every Dapr SDK does (`DAPR_HTTP_ENDPOINT`, then `DAPR_HTTP_PORT`).
- *
  * @internal
  */
 final class ClientDefinition

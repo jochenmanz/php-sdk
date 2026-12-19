@@ -7,9 +7,6 @@ namespace Dapr\Helpers\Internal;
 use DateInterval;
 
 /**
- * Formats fixed `DateInterval` values into ISO-8601 duration strings with an optional leading `-` and up to six
- * fractional digits, matching {@see \Dapr\Helpers\IntervalHelper::fromIso8601()}.
- *
  * @internal
  */
 final class Iso8601Interval

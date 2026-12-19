@@ -29,17 +29,42 @@ final class HttpClientFactory
         // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
         $port = $config->get('dapr.http_port');
         $options = [
-            'timeout' => is_numeric($timeout) ? (float) $timeout : null,
-            'connectTimeout' => is_numeric($connect) ? (float) $connect : DaprHttpClient::DEFAULT_CONNECT_TIMEOUT,
+            'timeout' => $timeout === null ? null : self::seconds('dapr.client.timeout', $timeout),
+            'connectTimeout' => self::seconds('dapr.client.connect_timeout', $connect),
             'logger' => $config->get('dapr.client.log_calls', false) === true
                 ? $app->make(LoggerInterface::class)
                 : null,
-            'retries' => is_int($retries) ? $retries : 0,
+            'retries' => self::count('dapr.client.retries', $retries),
         ];
 
         // An explicit port is the app's own choice; otherwise the sidecar is found as every Dapr SDK does.
         return is_string($port) && $port !== '' || is_int($port)
             ? DaprHttpClient::sidecar($port, ...$options)
             : DaprHttpClient::fromEnvironment(...$options);
+    }
+
+    /**
+     * A typo in the config must not silently drop the bound it sets.
+     *
+     * @throws \InvalidArgumentException
+     */
+    private static function seconds(string $key, mixed $value): float
+    {
+        if (!is_numeric($value) || (float) $value < 0) {
+            throw new \InvalidArgumentException("{$key} must be a non-negative number of seconds");
+        }
+
+        return (float) $value;
+    }
+
+    /** @throws \InvalidArgumentException */
+    private static function count(string $key, mixed $value): int
+    {
+        $count = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        if (!is_int($count)) {
+            throw new \InvalidArgumentException("{$key} must be a non-negative integer");
+        }
+
+        return $count;
     }
 }

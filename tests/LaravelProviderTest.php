@@ -76,6 +76,29 @@ class LaravelProviderTest extends TestCase
         self::assertInstanceOf(\GuzzleHttp\Client::class, $app->make(DaprServiceProvider::HTTP_CLIENT));
     }
 
+    /** @return iterable<string, array{array<string, mixed>}> */
+    public static function invalidClientSettings(): iterable
+    {
+        yield 'a timeout that is no number' => [['timeout' => 'typo']];
+        yield 'a negative connect timeout' => [['connect_timeout' => -1]];
+        yield 'retries that are no integer' => [['retries' => 'two']];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidClientSettings')]
+    public function testAnInvalidClientSettingIsRefusedInsteadOfDropped(array $client): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        $this->app(['client' => $client])->make(DaprServiceProvider::HTTP_CLIENT);
+    }
+
+    public function testANullTimeoutMeansNoLimitAndRetriesMayComeFromTheEnvironmentAsText(): void
+    {
+        $http = $this->app(['client' => ['timeout' => null, 'retries' => '2']])->make(DaprServiceProvider::HTTP_CLIENT);
+
+        self::assertEmpty($http->getConfig('timeout'), 'no limit');
+    }
+
     public function testTheSidecarIsFoundByEndpointUnlessAPortIsConfigured(): void
     {
         $previous = getenv('DAPR_HTTP_ENDPOINT');

@@ -101,6 +101,8 @@ class StateHandler
         int $parallelism = 10,
         array $metadata = [],
     ): PromiseInterface {
+        self::assertKeys($keys);
+
         return PromiseHandler::handle(
             $this->transport->request('POST', self::storePath($storeName, '/bulk'), [
                 'body' => JsonHelper::encode([
@@ -139,6 +141,8 @@ class StateHandler
      */
     private function saveRequest(string $storeName, StateItem ...$items): PromiseInterface
     {
+        self::assertKeys(array_map(static fn(StateItem $item): string => $item->key, $items));
+
         return $this->writeRequest('POST', self::storePath($storeName), [
             'body' => JsonHelper::encode(array_values($items)),
         ]);
@@ -205,6 +209,10 @@ class StateHandler
      */
     private function transactionRequest(string $storeName, array $operations, array $metadata = []): PromiseInterface
     {
+        self::assertKeys(array_map(
+            static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): string => $operation->key,
+            array_values($operations),
+        ));
         $body = [
             'operations' => array_map(
                 static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): array => $operation->toArray(),
@@ -257,6 +265,20 @@ class StateHandler
                 return self::queryResponse($data);
             },
         );
+    }
+
+    /**
+     * Keys that travel in a request body follow the same rule as keys in a path: no empty, `.` or `..` key.
+     *
+     * @param array<array-key, string> $keys
+     *
+     * @throws \InvalidArgumentException
+     */
+    private static function assertKeys(array $keys): void
+    {
+        foreach ($keys as $key) {
+            PathSegment::encode($key, 'key');
+        }
     }
 
     private static function storePath(string $storeName, string $suffix = ''): string

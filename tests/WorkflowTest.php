@@ -244,6 +244,32 @@ class WorkflowTest extends DaprTests
         self::assertSame(\Dapr\Workflow\WorkflowStatus::RUNNING, $state->runtimeStatus);
     }
 
+    public function testAWaitNeverSleepsPastItsDeadline(): void
+    {
+        $stack = $this->getHttpClientStack([self::stateResponse('PENDING'), self::stateResponse('PENDING')]);
+        $started = hrtime(true);
+
+        try {
+            $this->getNewWorkflowHandler($stack->client)->waitForWorkflowStart(
+                'wf-1',
+                timeoutSeconds: 0.01,
+                pollIntervalMs: 2000,
+            );
+            self::fail('the instance never left PENDING');
+        } catch (\Dapr\Exceptions\WaitTimedOut) {
+        }
+
+        self::assertLessThan(1.0, (hrtime(true) - $started) / 1e9, 'the 2 s poll interval was cut to the deadline');
+    }
+
+    public function testAnExplicitInstanceIdMustBeAValidIdentifier(): void
+    {
+        $stack = $this->getHttpClientStack([]);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->getNewWorkflowHandler($stack->client)->scheduleNewWorkflow('wf', instanceId: '..');
+    }
+
     public function testAFailedWorkflowReportsItsFailure(): void
     {
         $stack = $this->getHttpClientStack([self::stateResponse('FAILED', [

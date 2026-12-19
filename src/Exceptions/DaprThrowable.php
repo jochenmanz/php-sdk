@@ -13,6 +13,8 @@ namespace Dapr\Exceptions;
  *   twice. A bug to fix, not to retry.
  * - {@see ObjectCreationFailed}: an actor, state or handler could not be built from its dependencies.
  * - {@see Http\HttpException}: an incoming sidecar callback was malformed, unknown or unauthorized.
+ * - {@see TaskCancelled}: the task was cancelled because a sibling in its `Concurrent::all()` or `race()` group
+ *   settled first. Let it pass: it is the group's own decision, not a failure.
  *
  * Arguments that break a method's documented contract still raise PHP's own `\InvalidArgumentException` or
  * `\TypeError`.

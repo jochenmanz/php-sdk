@@ -352,6 +352,27 @@ class ActorLifecycleTest extends DaprTests
      * @param list<Response> $responses
      * @return array{ActorRuntime, ActorReference}
      */
+    public function testACancelledActorTypeLookupIsNotReportedAsNotFound(): void
+    {
+        $logger = new NullLogger();
+        $config = new class(['Lifecycle' => LifecycleActor::class], cacheClass: FileCache::class) extends ActorConfig {
+            #[\Override]
+            public function getActorClass(string $daprType): ?string
+            {
+                // A host's own lookup that waits on a call, cancelled by its group
+                throw new \Dapr\Exceptions\TaskCancelled();
+            }
+        };
+        $factory = new ConstructorObjectFactory([
+            ActorHandler::class => $this->getNewActorHandler($this->getHttpClientStack([])->client),
+            \Psr\Log\LoggerInterface::class => $logger,
+        ]);
+        $runtime = new ActorRuntime($config, new ActorStateManager($config, $factory, $logger), $factory, $logger);
+
+        $this->expectException(\Dapr\Exceptions\TaskCancelled::class);
+        $runtime->resolveActor(new ActorReference('cancelled-lookup', 'Lifecycle'), static fn($actor) => $actor);
+    }
+
     private function runtimeWith(array $responses = [], ?\Dapr\Mocks\MockedHttpClientContainer $stack = null): array
     {
         $stack ??= $this->getHttpClientStack($responses);

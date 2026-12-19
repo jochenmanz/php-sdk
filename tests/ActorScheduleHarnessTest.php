@@ -955,6 +955,56 @@ final class ActorScheduleHarnessTest extends TestCase
         $harness->assertQuiescence($ref);
     }
 
+    /**
+     * A turn throws, and its task is cancelled while its state is rolled back: the cancellation ends the turn, not the
+     * turn's own error.
+     */
+    public function testCancellationWhileRollingBackAFailedTurnIsNotSwallowed(): void
+    {
+        $harness = ActorScheduleHarness::create();
+        $ref = new ActorReference('cancel-during-rollback', 'SeamActor');
+
+        $harness->turn($ref, static function (SeamActor $actor): void {
+            $actor->writeValue('seed');
+        });
+        $harness->seams->failOnce(Seams::CACHE_RESET, new \Dapr\Exceptions\TaskCancelled());
+
+        $error = null;
+        try {
+            $harness->turn($ref, static function (SeamActor $actor): never {
+                $actor->writeValue('uncommitted');
+                throw new RuntimeException('turn boom');
+            });
+        } catch (\Throwable $error) {
+        }
+
+        $this->assertInstanceOf(\Dapr\Exceptions\TaskCancelled::class, $error);
+        $harness->assertQuiescence($ref);
+    }
+
+    /**
+     * An unheld instance's onDeactivation() throws, and the task is cancelled while the cache is cleared afterwards:
+     * the cancellation ends the eviction, not the hook's error.
+     */
+    public function testCancellationWhileClearingAfterAFailedEvictionHookIsNotSwallowed(): void
+    {
+        $harness = ActorScheduleHarness::create();
+        $ref = new ActorReference('cancel-during-evict', 'SeamActor');
+        $harness->world->seedPersistedCache($ref, SeamActorState::class, ['value' => 'stale'], 0);
+        $unheld = $harness->createUnheldActor('cancel-during-evict');
+        $harness->seams->failOnce(Seams::ACTOR_ON_DEACTIVATION, new RuntimeException('hook boom'));
+        $harness->seams->failOnce(Seams::CACHE_CLEAR_ACTOR, new \Dapr\Exceptions\TaskCancelled());
+
+        $error = null;
+        try {
+            $harness->deactivate($unheld, 'SeamActor');
+        } catch (\Throwable $error) {
+        }
+
+        $this->assertInstanceOf(\Dapr\Exceptions\TaskCancelled::class, $error);
+        $harness->assertQuiescence($ref);
+    }
+
     public function testAbandonedFiberDuringCommitAndNestedRollbackUnwindsMarksDirtyAndNextTurnRecovers(): void
     {
         // Part A: abandoning a Fiber suspended in Seams::TRANSPORT_COMMIT during outermost commit unwinds

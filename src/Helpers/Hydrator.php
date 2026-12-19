@@ -10,6 +10,7 @@ use ReflectionProperty;
 use ReflectionType;
 
 // @mago-expect lint:cyclomatic-complexity — hydration centralizes reflection and scalar/date dispatch to preserve one conversion contract
+// @mago-expect lint:too-many-methods — one small method per supported hydration form keeps each branch readable
 // @mago-expect lint:kan-defect — branches implement distinct supported hydration forms; splitting would obscure the shared conversion contract
 /**
  * @internal used by the SDK's own handlers; not part of the public API
@@ -48,27 +49,38 @@ class Hydrator
             }
             return $object;
         }
+        self::assignPublicProperties($reflection, $object, $constructor, $data);
+
+        return $object;
+    }
+
+    /**
+     * Sets every public instance property that `$data` names and the constructor did not already set.
+     *
+     * @param \ReflectionClass<object> $reflection
+     * @param array<array-key, mixed> $data
+     */
+    private static function assignPublicProperties(
+        \ReflectionClass $reflection,
+        object $object,
+        ?\ReflectionMethod $constructor,
+        array $data,
+    ): void {
         $constructorProperties = array_map(
             static fn(ReflectionParameter $parameter): string => $parameter->getName(),
             $constructor?->getParameters() ?? [],
         );
         foreach ($reflection->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
-            if ($property->isStatic()) {
-                continue;
+            $name = $property->getName();
+            $assignable =
+                !$property->isStatic()
+                && !in_array($name, $constructorProperties, true)
+                && !($property->isReadOnly() && $property->isInitialized($object))
+                && array_key_exists($name, $data);
+            if ($assignable) {
+                $property->setValue($object, self::resolveFromProperty($property, $data[$name]));
             }
-            if (in_array($property->getName(), $constructorProperties, true)) {
-                continue;
-            }
-            if ($property->isReadOnly() && $property->isInitialized($object)) {
-                continue;
-            }
-            if (!array_key_exists($property->getName(), $data)) {
-                continue;
-            }
-            $property->setValue($object, self::resolveFromProperty($property, $data[$property->getName()]));
         }
-
-        return $object;
     }
 
     /**

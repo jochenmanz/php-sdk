@@ -42,12 +42,12 @@ final class Scheduler
     private TaskRunner $tasks;
     private DelayClock $delays;
 
-    /** How many {@see withoutSuspending()} sections are open. */
-    private int $holds = 0;
+    private Internal\SuspensionHolds $holds;
 
     private function __construct()
     {
         $this->tickers = new \WeakMap();
+        $this->holds = new Internal\SuspensionHolds();
         $this->registry = new TaskRegistry();
         $this->waiter = new HostWaiter();
         $this->tasks = new TaskRunner($this->registry, $this->waiter);
@@ -105,7 +105,7 @@ final class Scheduler
      */
     public function suspendable(): ?Task
     {
-        return $this->holds > 0 ? null : $this->registry->current();
+        return $this->holds->isHeld() ? null : $this->registry->current();
     }
 
     /**
@@ -123,12 +123,7 @@ final class Scheduler
      */
     public function withoutSuspending(\Closure $section): mixed
     {
-        ++$this->holds;
-        try {
-            return $section();
-        } finally {
-            --$this->holds;
-        }
+        return $this->holds->hold($section);
     }
 
     /**
@@ -169,6 +164,11 @@ final class Scheduler
         if ($closures === []) {
             return [];
         }
+        // Inside a withoutSuspending() section no task may run in a fiber of its own: waiting for one would pump the
+        // scheduler and resume the held fiber's siblings in the middle of the section. The closures run in turn instead.
+        if ($this->holds->isHeld()) {
+            return Internal\SuspensionHolds::allInTurn($closures);
+        }
         $group = $this->run(new Group(), $closures);
 
         return $group->phase() === GroupPhase::Failed ? throw $group->failure() : $group->results();
@@ -185,6 +185,9 @@ final class Scheduler
     {
         if ($closures === []) {
             throw new \InvalidArgumentException('race() needs at least one closure.');
+        }
+        if ($this->holds->isHeld()) {
+            return Internal\SuspensionHolds::raceInTurn($closures);
         }
         $group = $this->run(new Group(GroupCompletion::First), $closures);
 

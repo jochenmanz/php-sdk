@@ -416,6 +416,10 @@ class ActorRuntime
                 $this->clearCache($ticket->reference);
             } catch (\Throwable $clearError) {
                 $this->ledger->finishClear($ticket, ok: false);
+                // A cancellation is the caller's own decision: no primary failure takes precedence over it
+                if ($clearError instanceof TaskCancelled) {
+                    throw $clearError;
+                }
 
                 return $clearError;
             }
@@ -440,8 +444,12 @@ class ActorRuntime
                 $cleared = true;
                 try {
                     $this->clearCache($ticket->reference);
-                } catch (\Throwable) {
+                } catch (\Throwable $clearError) {
                     $cleared = false;
+                    // A cancellation while clearing ends the eviction as the caller decided, not with the hook's error
+                    if ($clearError instanceof TaskCancelled) {
+                        $hookError = $clearError;
+                    }
                 }
                 $this->ledger->finishEvict($ticket, ok: $cleared);
 
@@ -470,12 +478,20 @@ class ActorRuntime
     private function rollBackStates(array $states): bool
     {
         $ok = true;
+        $cancelled = null;
         foreach ($states as $state) {
             try {
                 $state->rollBack();
-            } catch (\Throwable) {
+            } catch (\Throwable $error) {
                 $ok = false;
+                // Every state is still rolled back; the cancellation then ends the caller's step as it unwinds
+                if ($error instanceof TaskCancelled) {
+                    $cancelled ??= $error;
+                }
             }
+        }
+        if ($cancelled !== null) {
+            throw $cancelled;
         }
 
         return $ok;

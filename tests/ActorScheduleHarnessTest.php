@@ -897,6 +897,64 @@ final class ActorScheduleHarnessTest extends TestCase
         $harness->assertQuiescence($ref);
     }
 
+    /**
+     * A turn throws, and its task is cancelled while the cache is cleared after the rollback: the cancellation ends
+     * the turn, not the turn's own error, and the key is left dirty for the next activation.
+     */
+    public function testCancellationWhileClearingAfterAFailedTurnIsNotSwallowed(): void
+    {
+        $harness = ActorScheduleHarness::create();
+        $ref = new ActorReference('cancel-during-clear', 'SeamActor');
+
+        $harness->turn($ref, static function (SeamActor $actor): void {
+            $actor->writeValue('seed');
+        });
+        $harness->seams->failOnce(Seams::CACHE_RESET, new RuntimeException('reset boom'));
+        $harness->seams->failOnce(Seams::CACHE_CLEAR_ACTOR, new \Dapr\Exceptions\TaskCancelled());
+
+        $error = null;
+        try {
+            $harness->turn($ref, static function (SeamActor $actor): never {
+                $actor->writeValue('uncommitted');
+                throw new RuntimeException('turn boom');
+            });
+        } catch (\Throwable $error) {
+        }
+
+        $this->assertInstanceOf(\Dapr\Exceptions\TaskCancelled::class, $error);
+        $harness->assertQuiescence($ref);
+    }
+
+    /**
+     * The task is cancelled while the cache is flushed after a commit the sidecar accepted: the cache is invalidated
+     * so it cannot serve stale state, the cancellation is thrown, and the commit is not sent again.
+     */
+    public function testCancellationWhileFlushingAfterACommitInvalidatesTheCacheAndIsThrown(): void
+    {
+        $harness = ActorScheduleHarness::create();
+        $ref = new ActorReference('cancel-during-flush', 'SeamActor');
+        $key = ActorWorld::keyOf($ref);
+
+        $harness->turn($ref, static function (SeamActor $actor): void {
+            $actor->writeValue('seed');
+        });
+        $commitsBefore = count($harness->world->commits($key));
+        $harness->seams->failOnce(Seams::CACHE_FLUSH, new \Dapr\Exceptions\TaskCancelled());
+
+        $error = null;
+        try {
+            $harness->turn($ref, static function (SeamActor $actor): void {
+                $actor->writeValue('committed');
+            });
+        } catch (\Throwable $error) {
+        }
+
+        $this->assertInstanceOf(\Dapr\Exceptions\TaskCancelled::class, $error);
+        $this->assertCount($commitsBefore + 1, $harness->world->commits($key), 'the commit is sent exactly once');
+        $this->assertSame(['value' => 'committed'], $harness->world->sidecarState($key));
+        $harness->assertQuiescence($ref);
+    }
+
     public function testAbandonedFiberDuringCommitAndNestedRollbackUnwindsMarksDirtyAndNextTurnRecovers(): void
     {
         // Part A: abandoning a Fiber suspended in Seams::TRANSPORT_COMMIT during outermost commit unwinds

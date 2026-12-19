@@ -50,4 +50,18 @@ class BindingHandlerTest extends DaprTests
         ksort($body);
         self::assertSame(['data' => null, 'metadata' => [], 'operation' => 'read'], $body);
     }
+
+    public function testInvokeBindingSendsEmptyMetadataAsAnObjectAndReadsA204AsNoData(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+
+        $response = $handler->send(new BindingRequest('mail', 'create', 'hello'));
+
+        $this->assertNull($response->data, 'a successful binding that answers nothing returns no data');
+        $this->assertSame(
+            '{"data":"hello","metadata":{},"operation":"create"}',
+            (string) $stack->history[0]['request']->getBody(),
+        );
+    }
 }

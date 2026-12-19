@@ -27,11 +27,13 @@ class BindingHandler
         string $dataType = 'array',
     ): \Dapr\Client\BindingResponse {
         $response = Await::on($this->sendRequest($bindingRequest), $this->transport);
+        $body = $response->getBody()->getContents();
 
-        // After the wait, in the calling task: the hydration is the caller's code and may read the task's context
+        // After the wait, in the calling task: the hydration is the caller's code and may read the task's context.
+        // A binding that answers nothing (204, or an empty 200) returns no data.
         return new \Dapr\Client\BindingResponse(
             $bindingRequest,
-            Hydrator::hydrate($dataType, JsonHelper::decode($response->getBody()->getContents())),
+            $body === '' ? null : Hydrator::hydrate($dataType, JsonHelper::decode($body)),
             $response->getHeaders(),
         );
     }
@@ -47,7 +49,8 @@ class BindingHandler
             [
                 'body' => JsonHelper::encode([
                     'data' => $bindingRequest->data,
-                    'metadata' => $bindingRequest->metadata,
+                    // The sidecar reads metadata as a string map: an empty one is `{}`, never `[]`
+                    'metadata' => (object) $bindingRequest->metadata,
                     'operation' => $bindingRequest->operation,
                 ]),
             ],

@@ -40,7 +40,11 @@ class Transaction
                     continue;
                 }
 
-                $merged->upsert($key, $operation['request']['value'] ?? null);
+                // upsert() always stores the value, null included: a missing one is a bug, not a null upsert
+                if (!array_key_exists('value', $operation['request'])) {
+                    throw new \LogicException("The upsert of state key '{$key}' carries no value");
+                }
+                $merged->upsert($key, $operation['request']['value']);
             }
         }
 

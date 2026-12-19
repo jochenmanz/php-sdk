@@ -9,14 +9,6 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
 
-/**
- * How the client handlers reach the sidecar's HTTP API. Handlers describe each call in Dapr's terms (method, path,
- * query, headers, body) and never touch an HTTP library; {@see GuzzleTransport} is the default implementation.
- *
- * Implement it to route calls elsewhere, for example a fake sidecar in tests:
- *
- *     $client = DaprClient::create(transport: new class implements SidecarTransport { ... });
- */
 interface SidecarTransport
 {
     /**

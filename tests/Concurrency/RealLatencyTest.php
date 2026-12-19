@@ -72,7 +72,7 @@ final class RealLatencyTest extends TestCase
     {
         $this->requireCurl();
         $timingOut = $this->state(timeout: 0.15);
-        $patient = $this->state(timeout: 5.0); // its own deadline is far away: only a cancellation can stop it early
+        $patient = $this->state(timeout: 5.0);
         $cancelled = 0;
         $sibling = static function () use ($patient, &$cancelled): mixed {
             try {

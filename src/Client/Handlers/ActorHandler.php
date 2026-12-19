@@ -42,7 +42,6 @@ class ActorHandler
 
     /**
      * @param string $httpMethod `GET`, `POST`, `PUT` or `DELETE`
-     * @param mixed $parameter the single argument, sent as the JSON body of a `POST` or `PUT`
      *
      * @throws \InvalidArgumentException for any other HTTP method, and for a `$parameter` with `GET` or `DELETE`,
      *                                   which carry no body: it would be dropped, so it is refused instead

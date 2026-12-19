@@ -63,7 +63,6 @@ final class VirtualSidecar implements PollableTransport, Ticker
         $id = $this->nextId++;
         $promise = new Promise(
             function () use ($id): void {
-                // what Guzzle's wait function does: drive the transfer until it settles
                 ++$this->blockingWaits;
                 while (isset($this->pending[$id])) {
                     $this->tick();

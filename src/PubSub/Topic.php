@@ -18,7 +18,6 @@ class Topic
     ) {}
 
     /**
-     * @param CloudEvent|mixed $event The event to publish
      * @param string $contentType The header to include in the publish request. Ignored when $event is a CloudEvent
      *
      * @throws DaprException when the sidecar rejects the event or cannot be reached
@@ -29,7 +28,6 @@ class Topic
 
         if ($event instanceof CloudEvent) {
             $contentType = 'application/cloudevents+json';
-
         }
 
         $this->pubSubHandler->publish($this->pubsub, $this->topic, $event, $metadata ?? [], $contentType);

@@ -17,7 +17,6 @@ final class WithoutSuspendingTest extends TestCase
     public function testASectionHoldsOnlyItsOwnFiber(): void
     {
         $scheduler = Scheduler::get();
-        // A host loop's request that suspends its own fiber inside a section, as an asynchronous cache may
         $request = new Fiber(static fn() => $scheduler->withoutSuspending(static fn() => Fiber::suspend()));
         $request->start();
 

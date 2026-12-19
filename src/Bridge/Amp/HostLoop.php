@@ -16,9 +16,6 @@ final class HostLoop
 {
     private ?string $timer = null;
 
-    /**
-     * @param float $period seconds between two scheduler pumps; keep it short
-     */
     public function __construct(
         private readonly float $period = 0.005,
     ) {}

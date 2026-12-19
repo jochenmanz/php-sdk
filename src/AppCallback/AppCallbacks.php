@@ -8,11 +8,6 @@ use Closure;
 use Dapr\PubSub\Subscription;
 
 /**
- * Registry of the callbacks an app handles beyond actors: topics, input bindings, jobs and invoked methods.
- *
- * Registration is plain PHP: interface implementations, closures, or string identifiers that a
- * {@see HandlerResolver} turns into handlers on first dispatch. There is no container, scanning or framework type.
- *
  * {@see DaprAppHandler} reads the registry once, when it is constructed. Registrations made afterwards do not reach
  * handlers that already exist.
  */

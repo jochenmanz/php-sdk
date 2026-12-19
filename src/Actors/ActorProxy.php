@@ -9,19 +9,8 @@ use Dapr\Client\Handlers\ActorHandler;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
-/**
- * Creates typed clients for remote actors: `get(ICounter::class, $id, 'Counter')` returns an object that implements
- * `ICounter`, so it can be passed wherever `ICounter` is type-hinted. Each interface method calls the actor through
- * the sidecar; reminders and timers ({@see ActorTrait}) are managed for that actor, and `getId()`/`getType()` answer
- * locally.
- */
 class ActorProxy
 {
-    /**
-     * @param ?string $proxyCacheDir where the generated proxy classes are written and loaded from (once per interface,
-     *                               then opcached); the system temp directory when null. The Symfony bundle and the
-     *                               Laravel provider pass their cache directory.
-     */
     public function __construct(
         private ActorHandler $actorHandler,
         private LoggerInterface $logger = new NullLogger(),

@@ -79,7 +79,6 @@ final class ProxyClassTest extends TestCase
 
     public function testAProxyCacheThatCannotBeWrittenFailsWithADaprThrowable(): void
     {
-        // A file where the cache directory should be: the proxy cannot be written there
         touch($this->cacheDir);
         try {
             ProxyClass::for(ProxyClassUnwrittenApi::class, $this->cacheDir);

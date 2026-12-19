@@ -29,7 +29,6 @@ class DaprHttpClient
      * `https://dapr.example.com:443`), otherwise `http://localhost:` plus `DAPR_HTTP_PORT` (default 3500).
      *
      * @param ?float $timeout seconds a whole call may take; null waits as long as the sidecar needs
-     * @param ?LoggerInterface $logger receives one debug line per sidecar call: method, path, status and duration
      * @param int $retries retries of an idempotent call that got no response or a `503`, with exponential backoff
      * @param float $selectTimeout seconds one scheduler poll may block; 0 never blocks (for a host loop's timer)
      */
@@ -49,7 +48,6 @@ class DaprHttpClient
      * @param string|int|null $httpPort Dapr's default, 3500, when null or empty: an unset `DAPR_HTTP_PORT` arrives as
      *                                  either
      * @param ?float $timeout seconds a whole call may take; null for no limit
-     * @param ?LoggerInterface $logger receives one debug line per sidecar call
      * @param int $retries retries of an idempotent call that got no response or a `503`, with exponential backoff
      */
     public static function sidecar(

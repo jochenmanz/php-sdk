@@ -9,11 +9,6 @@ use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Forwards every route of the `dapr` route loader to {@see DaprAppHandler}.
- *
- * The handler matches the path itself, so the route parameters Symfony extracted are not needed.
- */
 final readonly class DaprCallbackController
 {
     public function __construct(

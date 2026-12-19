@@ -41,8 +41,6 @@ final class ConfigurationReceiver implements RequestHandlerInterface
 
     /**
      * @param callable(ConfigurationUpdate): mixed $onUpdate
-     * @param ?RequestHandlerInterface $fallback serves every other path, for example the receiver of another store
-     * @param ?LoggerInterface $logger records a failed `$onUpdate`
      */
     public function __construct(
         private readonly string $storeName,

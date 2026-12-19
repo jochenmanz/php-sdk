@@ -3001,10 +3001,6 @@ final class HostedActorIdentityTest extends DaprTests
 
     /**
      * @param array<string, class-string>|null $actors
-     * @param ActorHandler|null $boundHandler Bound to `HostedAliasActor` helpers by the object factory, as by a container
-     * @param bool $reuseInstances Whether the object factory hands one actor instance to every activation
-     * @param bool $cloneInstances Whether the object factory hands every activation after the first a clone of the
-     *                             first instance
      * @param class-string<\Dapr\Actors\Cache\CacheInterface> $cacheClass
      */
     private function runtime(
@@ -3036,9 +3032,6 @@ final class HostedActorIdentityTest extends DaprTests
 
     /**
      * @param array<string, class-string> $actors
-     * @param bool $reuseInstances Whether the object factory hands one actor instance to every activation
-     * @param bool $cloneInstances Whether the object factory hands every activation after the first a clone of the
-     *                             first instance
      *
      * @return array{HostedRecordingRuntime, DaprAppHandler}
      */

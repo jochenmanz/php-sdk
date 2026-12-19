@@ -30,21 +30,6 @@ use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
-/**
- * Builds a working {@see DaprAppHandler} without a container.
- *
- * Every collaborator has a default, and every default can be replaced:
- *
- *     $handler = new DaprAppBuilder()
- *         ->actors(['Counter' => CounterActor::class])
- *         ->fallback($myApp)
- *         ->build();
- *
- * Defaults: Guzzle's `HttpFactory` for PSR-17, a `NullLogger`, {@see ConstructorObjectFactory}, the stock middleware
- * stack (`Tracing`, `TokenAuth`, `ActorToken`, `ApplicationJson`) and an HTTP client for the sidecar from
- * {@see DaprHttpClient::fromEnvironment()}. The default object factory knows the outbound `ActorHandler` and the logger, so
- * actors and states that type-hint them need no extra wiring.
- */
 // @mago-expect lint:too-many-properties,too-many-methods,cyclomatic-complexity — one property and one setter per overridable default or callback kind
 class DaprAppBuilder
 {

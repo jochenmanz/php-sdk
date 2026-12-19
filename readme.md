@@ -1,6 +1,8 @@
-# Dapr PHP SDK
+# Dapr SDK for PHP
 
 [![All Tests](https://github.com/jochenmanz/php-sdk/actions/workflows/php.yml/badge.svg)](https://github.com/jochenmanz/php-sdk/actions/workflows/php.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Discord](https://img.shields.io/discord/778680217417809931?label=Discord&style=flat&logo=discord)](https://bit.ly/dapr-discord)
 
 A PHP SDK for [Dapr](https://dapr.io/): a client for the Dapr building blocks listed under [What is supported](#what-is-supported),
 actors, workflow management, and a PSR-15 handler
@@ -9,6 +11,9 @@ for the sidecar's callbacks, with optional Symfony and Laravel integration. It r
 This library is licensed under the [Apache License 2.0](LICENSE). It continues
 [`dapr/php-sdk`](https://github.com/dapr/php-sdk) 1.x; to upgrade, follow [UPGRADE-2.0.md](UPGRADE-2.0.md). Changes
 are listed in the [changelog](CHANGELOG.md).
+
+- Community: [Dapr Discord](https://bit.ly/dapr-discord)
+- Other Dapr SDKs: [docs.dapr.io/developing-applications/sdks](https://docs.dapr.io/developing-applications/sdks/)
 
 For a released 2.0 build, install with Composer. To test this unreleased branch, run `composer install` in the checkout.
 

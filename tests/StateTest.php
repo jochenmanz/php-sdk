@@ -995,4 +995,28 @@ class StateTest extends DaprTests
         self::assertSame('strong', $conditionalQuery['consistency']);
         self::assertSame('first-write', $conditionalQuery['concurrency']);
     }
+
+    /** @return iterable<string, array{Closure(\Dapr\Client\Handlers\StateHandler): mixed}> */
+    public static function bodyKeyCalls(): iterable
+    {
+        yield 'save' => [static fn($handler): mixed => $handler->save('store', new StateItem('', 1))];
+        yield 'bulk get' => [static fn($handler): mixed => $handler->getBulk('store', ['a', '..'])];
+        yield 'transaction' => [static fn($handler): mixed => $handler->transaction('store', [
+            new \Dapr\Client\DeleteTransactionRequest('.'),
+        ])];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('bodyKeyCalls')]
+    public function testAnInvalidKeyInARequestBodyIsRejectedBeforeAnyRequest(Closure $call): void
+    {
+        $stack = $this->getHttpClientStack([]);
+
+        try {
+            $call($this->getNewStateHandler($stack->client));
+            self::fail('an empty, . or .. key must be rejected');
+        } catch (\InvalidArgumentException) {
+        }
+
+        self::assertCount(0, $stack->history);
+    }
 }

@@ -41,6 +41,8 @@ class WorkflowHandler
     ): PromiseInterface {
         $queryParams = [];
         if ($instanceId !== null) {
+            // Checked like an instance ID in a path, which every later call on the instance puts it in
+            PathSegment::encode($instanceId, 'instanceId');
             $queryParams['instanceID'] = $instanceId;
         }
 
@@ -202,7 +204,8 @@ class WorkflowHandler
                     "Workflow '{$instanceId}' did not {$goal} within {$timeoutSeconds}s; it is {$state->runtimeStatus->value}",
                 );
             }
-            Concurrent::delay($pollIntervalMs / 1000);
+            // Never past the deadline: the next poll is the last one when the budget runs out first
+            Concurrent::delay(min($pollIntervalMs / 1000, max(0, $deadline - hrtime(true)) / 1e9));
         }
     }
 

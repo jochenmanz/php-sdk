@@ -1,0 +1,24 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Client\Search;
+
+use Dapr\Client\Internal\AlphaResponse;
+
+final readonly class FailedItem
+{
+    public function __construct(
+        public string $id,
+        public ApiStatus $error,
+    ) {}
+
+    /** @param array<array-key, mixed> $value */
+    public static function fromArray(array $value): self
+    {
+        return new self(
+            AlphaResponse::string($value, 'id'),
+            ApiStatus::fromArray(AlphaResponse::object($value, 'error')),
+        );
+    }
+}

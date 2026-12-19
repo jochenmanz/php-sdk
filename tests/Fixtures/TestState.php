@@ -2,25 +2,18 @@
 
 namespace Fixtures;
 
-use Dapr\consistency\EventualLastWrite;
+use Dapr\Consistency\Consistency;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\TransactionalState;
-use DI\FactoryInterface;
-use Psr\Container\ContainerInterface;
 
-#[StateStore('store', EventualLastWrite::class)]
+#[StateStore('store', Consistency::EventualLastWrite->value)]
 class TestState extends TransactionalState
 {
     public string $with_initial = "initial";
     public ?string $without_initial = null;
     public ?TestObj $complex = null;
 
-    public function __construct(ContainerInterface $container, FactoryInterface $factory)
-    {
-        parent::__construct($container, $factory);
-    }
-
-    public function set_something()
+    public function setSomething()
     {
         $this->without_initial = 'something';
     }

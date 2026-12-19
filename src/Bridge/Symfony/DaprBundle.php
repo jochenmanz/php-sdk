@@ -1,0 +1,26 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Bridge\Symfony;
+
+use Dapr\Bridge\Symfony\DependencyInjection\ValidateActorDependenciesPass;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpKernel\Bundle\Bundle;
+
+/**
+ * Registers the Dapr services. It extends {@see Bundle} rather than `AbstractBundle`: `AbstractBundle` replaces the
+ * bundle's extension with one that calls the bundle's own `loadExtension()`, so a
+ * {@see DependencyInjection\DaprExtension} next to it would never run. `Bundle` finds that class by convention.
+ */
+class DaprBundle extends Bundle
+{
+    #[\Override]
+    public function build(ContainerBuilder $container): void
+    {
+        parent::build($container);
+        // Decoration and invalid locator references are resolved during optimization.
+        $container->addCompilerPass(new ValidateActorDependenciesPass(), PassConfig::TYPE_BEFORE_REMOVING);
+    }
+}

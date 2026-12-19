@@ -1,37 +1,35 @@
-# Secret Example
+# Secrets Example
 
-In this example we illustrate a production service that returns secrets. It consists of two services:
+A service that reads secrets from a Dapr secret store and a client that calls it:
 
-1. [secrets-service](services/secrets/index.php): this gets the secrets from the configured secrets store and returns it.
-2. [client-service](services/client/index.php): Invokes the secret service and returns the secret. This is exposed locally.
+1. [secrets-service](services/secrets/index.php) reads the configured secret store and reports whether each secret exists.
+2. [client-service](services/client/index.php) invokes the secrets service and returns the presence flags on loopback port 8080.
 
-For development (with docker-compose), secrets are stored in [secrets.json](components/secrets.json)
+The secrets come from a local file store, [secrets.json](components/secrets.json).
 
 ## Running the example
 
-### Docker Compose
+Requirements: Docker with Docker Compose, PHP 8.5 and Composer.
 
-> Requirements:
-> - Docker Compose
-> - Docker
-> - `make`
-> - `jq` (optional)
+The services run the prebuilt `serversideup/php:8.5-frankenphp` image with this directory mounted, so nothing is
+built. From the repository root, install the example's dependencies against this checkout of the SDK:
 
-1. Run `make` to build the images
-2. Run `make start` to start the containers in the background
-3. Run `curl -s localhost:8080/run | jq .` to call the client-service and return the secrets.
+```bash
+php scripts/update-examples.php
+```
 
-### Kubernetes
+Then start the services and call the client (`jq` is optional):
 
-> Requirements
-> - A configured kubernetes cluster
-> - Dapr installed on the cluster
-> - `make`
-> - A Docker Hub user
+```bash
+cd examples/secrets
+docker compose -f docker-compose.yml -f ../docker-compose.common.yml up -d --no-build
+curl -s http://localhost:8080/run | jq .
+```
 
-1. Update [the `.env` file](.env) with your Docker Hub username  
-2. Run `make push` to build and push the images
-3. Run `make deploy` to deploy to Kubernetes
-4. Wait for the pods to be running: `watch kubectl get pods`
-4. In another terminal run `kubectl port-forward deployment/client 8080:80`
-5. View the secrets using `curl -s localhost:8080/run | jq .` to call the client-service and return the secrets.
+`php test.php` runs the same call and checks the result.
+
+Stop and remove the containers:
+
+```bash
+docker compose -f docker-compose.yml -f ../docker-compose.common.yml down -v
+```

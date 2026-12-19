@@ -1,86 +1,64 @@
 <?php
 
-use Dapr\Actors\ActorAddress;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\Generators\ProxyFactory;
-use Dapr\Deserialization\IDeserializer;
-use Dapr\Serialization\ISerializer;
-use Fixtures\ITestActor;
+use Fixtures\ActorClass;
 
-/**
- * Class ActorReferenceTest
- */
 class ActorReferenceTest extends DaprTests
 {
-    private ProxyFactory $proxy_factory;
-
-    public function testInvalidInterface()
+    public function testGetFromActor(): void
     {
-        $this->expectException(ReflectionException::class);
-        $reference = new ActorReference('id', 'type');
-        $reference->bind('no_exist_interface', new ProxyFactory(ProxyFactory::GENERATED, $this->get_new_client()));
-    }
-
-    public function testExtractActorFromDynamicProxy()
-    {
-        $factory   = new ProxyFactory(ProxyFactory::DYNAMIC, $this->get_new_client());
-        $actor     = $factory->get_generator(ITestActor::class, 'TestActor')->get_proxy('id');
+        $actor = new ActorClass(
+            'my-id',
+            new \Fixtures\TestActorState(
+                $this->createStub(\Dapr\Client\Handlers\ActorHandler::class),
+                new \Psr\Log\NullLogger(),
+            ),
+        );
         $reference = ActorReference::get($actor);
         $this->assertEquals(
-            new ActorReference('id', 'TestActor'),
-            $reference
+            new ActorReference('my-id', 'TestActor'),
+            $reference,
         );
     }
 
-    public function testExtractActorFromGeneratedProxy()
+    public function testGetRequiresIActor(): void
     {
-        $factory   = new ProxyFactory(ProxyFactory::GENERATED, $this->get_new_client());
-        $actor     = $factory->get_generator(ITestActor::class, 'TestActor')->get_proxy('id');
-        $reference = ActorReference::get($actor);
-        $this->assertEquals(
-            new ActorReference('id', 'TestActor'),
-            $reference
-        );
+        $this->expectException(\LogicException::class);
+        ActorReference::get(new \stdClass());
     }
 
-    public function testBind()
+    public function testGetRequiresId(): void
     {
-        $reference     = new ActorReference('id', 'TestActor');
-        $actor         = $reference->bind(
-            ITestActor::class,
-            new ProxyFactory(ProxyFactory::GENERATED, $this->get_new_client())
-        );
-        $new_reference = ActorReference::get($actor);
-        $this->assertEquals($reference, $new_reference);
+        $actor = $this->createStub(\Dapr\Actors\Actor::class);
+        $actor->method('getId')->willReturn(null);
+        $this->expectException(\LogicException::class);
+        ActorReference::get($actor);
     }
 
-    public function testGetters()
+    public function testGetters(): void
     {
         $reference = new ActorReference('id', 'TestActor');
-        $this->assertSame('id', $reference->get_actor_id());
-        $this->assertSame('TestActor', $reference->get_actor_type());
+        $this->assertSame('id', $reference->getActorId());
+        $this->assertSame('TestActor', $reference->getActorType());
     }
 
-    public function testSerialization()
+    public function testSerialization(): void
     {
-        $reference  = new ActorReference('id', 'TestActor');
-        $serializer = $this->container->get(ISerializer::class);
+        $reference = new ActorReference('id', 'TestActor');
         $this->assertSame(
             json_encode(['ActorId' => 'id', 'ActorType' => 'TestActor']),
-            $serializer->as_json($reference)
+            json_encode($reference),
         );
     }
 
-    public function testDeserialization()
+    public function testDeserialization(): void
     {
-        $reference    = new ActorReference('id', 'TestActor');
-        $deserializer = $this->container->get(IDeserializer::class);
+        $reference = new ActorReference('id', 'TestActor');
         $this->assertEquals(
             $reference,
-            $deserializer->from_json(
-                ActorReference::class,
-                json_encode(['ActorId' => 'id', 'ActorType' => 'TestActor'])
-            )
+            ActorReference::fromArray(
+                json_decode(json_encode(['ActorId' => 'id', 'ActorType' => 'TestActor']), true),
+            ),
         );
     }
 }

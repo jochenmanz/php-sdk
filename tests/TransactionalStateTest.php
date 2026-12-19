@@ -1,19 +1,55 @@
 <?php
 
-use Dapr\exceptions\DaprException;
-use Dapr\exceptions\StateAlreadyCommitted;
+use Dapr\Client\Handlers\StateHandler;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\StateAlreadyCommitted;
+use Dapr\Exceptions\TransactionNotBegun;
 use DI\DependencyException;
 use DI\NotFoundException;
 use Fixtures\TestObj;
 use Fixtures\TestState;
+use Fixtures\TypedTestState;
 use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
-require_once __DIR__ . '/Fixtures/TestState.php';
-require_once __DIR__ . '/Fixtures/TestObj.php';
+
+/** A state whose first property has no declared default, which PHP leaves uninitialized until something assigns it. */
+#[\Dapr\State\Attributes\StateStore('store')]
+final class NoDefaultTestState extends \Dapr\State\TransactionalState
+{
+    public int $n;
+    public bool $flag = false;
+}
+
+#[\Dapr\State\Attributes\StateStore('store')]
+final class PrefixTestState extends \Dapr\State\TransactionalState
+{
+    public string $prefix = '';
+    public static string $shared = 'class default';
+}
 
 class TransactionalStateTest extends DaprTests
 {
+    public function testBeginIgnoresPersistedStaticProperties(): void
+    {
+        $stack = $this->setupInitialLoad([
+            new Response(200, body: json_encode([
+                ['key' => 'saved_shared', 'data' => 'persisted static value'],
+                ['key' => 'saved_prefix', 'data' => 'persisted instance value'],
+            ])),
+        ]);
+        $state = $this->resolve(PrefixTestState::class);
+
+        $state->begin(prefix: 'saved_');
+
+        self::assertSame('persisted instance value', $state->prefix);
+        self::assertSame('class default', PrefixTestState::$shared);
+        $this->assertRequestBody(
+            json_encode(['keys' => ['saved_prefix'], 'parallelism' => 10]),
+            $stack->history[0]['request'],
+        );
+    }
+
     /**
      * @throws DependencyException
      * @throws NotFoundException
@@ -21,7 +57,7 @@ class TransactionalStateTest extends DaprTests
     public function testBegin()
     {
         $stack = $this->setupInitialLoad();
-        $state = $this->container->make(TestState::class);
+        $state = $this->make(TestState::class);
         $state->begin();
         $this->assertSame('initial', $state->with_initial);
         $this->assertInitialLoad($stack);
@@ -29,7 +65,7 @@ class TransactionalStateTest extends DaprTests
 
     private function setupInitialLoad(array $initial = []): \Dapr\Mocks\MockedHttpClientContainer
     {
-        $stack = $this->get_http_client_stack(
+        $stack = $this->getHttpClientStack(
             empty($initial) ?
                 [
                     new Response(
@@ -44,8 +80,8 @@ class TransactionalStateTest extends DaprTests
                 ] :
                 $initial
         );
-        $client = $this->get_new_client_with_http($stack->client);
-        $this->container->set(\Dapr\Client\DaprClient::class, $client);
+        $stateHandler = $this->getNewStateHandler($stack->client);
+        $this->setOverride(StateHandler::class, $stateHandler);
         return $stack;
     }
 
@@ -77,7 +113,7 @@ class TransactionalStateTest extends DaprTests
     public function testEmptyCommit()
     {
         $stack = $this->setupInitialLoad();
-        $state = $this->container->get(TestState::class);
+        $state = $this->resolve(TestState::class);
         $state->begin();
         $state->commit();
         $this->assertInitialLoad($stack);
@@ -90,14 +126,31 @@ class TransactionalStateTest extends DaprTests
     public function testInvalidKey()
     {
         $stack = $this->setupInitialLoad([]);
-        $state = $this->container->get(TestState::class);
+        $state = $this->resolve(TestState::class);
         $state->begin();
         $this->assertInitialLoad($stack);
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('not_exist on Fixtures\TestState is not defined and thus will not be stored.');
+        $this->expectExceptionMessage('is not a property of Fixtures\TestState, so it would not be stored.');
 
         $state->not_exist = true;
+    }
+
+    public function testUnsettingAnUndeclaredKeyDoesNotSendATransaction(): void
+    {
+        $stack = $this->setupInitialLoad();
+        $state = $this->resolve(TestState::class);
+        $state->begin();
+
+        try {
+            $state->__unset('not_exist');
+            self::fail('Expected an undeclared key to be rejected');
+        } catch (InvalidArgumentException) {
+            $state->commit();
+        }
+
+        self::assertCount(1, $stack->history);
+        $this->assertInitialLoad($stack);
     }
 
     /**
@@ -107,7 +160,7 @@ class TransactionalStateTest extends DaprTests
     public function testIsSet()
     {
         $stack = $this->setupInitialLoad([]);
-        $state = $this->container->get(TestState::class);
+        $state = $this->resolve(TestState::class);
         $state->begin();
 
         $this->assertInitialLoad($stack);
@@ -133,7 +186,7 @@ class TransactionalStateTest extends DaprTests
                     200, body: json_encode(
                            [
                                ['key' => 'with_initial'],
-                               ['key' => 'without_initial', 'data' => 1, 'etag' => '1'],
+                               ['key' => 'without_initial', 'data' => '1', 'etag' => '1'],
                                ['key' => 'complex'],
                            ]
                        )
@@ -142,7 +195,7 @@ class TransactionalStateTest extends DaprTests
             ]
         );
 
-        $state = $this->container->get(TestState::class);
+        $state = $this->resolve(TestState::class);
         $state->begin();
 
         $request = $stack->history[0]['request'];
@@ -161,7 +214,7 @@ class TransactionalStateTest extends DaprTests
             $request
         );
 
-        $state->set_something();
+        $state->setSomething();
         unset($state->with_initial);
         $state->complex = new TestObj();
         $state->complex->foo = "bar";
@@ -183,7 +236,7 @@ class TransactionalStateTest extends DaprTests
                                 'etag' => '1',
                                 'options' => [
                                     'consistency' => 'eventual',
-                                    'concurrency' => 'last-write',
+                                    'concurrency' => 'first-write',
                                 ],
                             ],
                         ],
@@ -204,7 +257,7 @@ class TransactionalStateTest extends DaprTests
                         ],
                     ],
                     'metadata' => [
-                        'test' => true,
+                        'test' => 'true',
                     ],
                 ]
             ),
@@ -215,30 +268,325 @@ class TransactionalStateTest extends DaprTests
         $state->commit();
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
-    private function register_simple_load()
+    public function testStateIsFrozenWhileTheCommitIsInFlight(): void
     {
-        return;
-        $client = $this->get_client();
-        $client->register_post(
-            '/state/store/bulk',
-            200,
-            response_data: [
-                ['key' => 'with_initial'],
-                ['key' => 'without_initial'],
-                ['key' => 'complex'],
-            ],
-            expected_request: [
-                'keys' => [
-                    'with_initial',
-                    'without_initial',
-                    'complex',
-                ],
-                'parallelism' => 10,
-            ]
+        $state = null;
+        $attempts = [];
+        $inFlight = function () use (&$state, &$attempts): Response {
+            foreach (['write' => fn() => $state->without_initial = 'late', 'unset' => function () use ($state): void {
+                unset($state->with_initial);
+            }, 'commit' => fn() => $state->commit(), 'begin' => fn() => $state->begin()] as $name => $attempt) {
+                try {
+                    $attempt();
+                } catch (\Dapr\Exceptions\IllegalStateTransition $refused) {
+                    $attempts[$name] = $refused->getMessage();
+                }
+            }
+
+            return new Response(201);
+        };
+        $stack = $this->setupInitialLoad([
+            new Response(200, body: json_encode([['key' => 'with_initial'], ['key' => 'without_initial']])),
+            $inFlight,
+        ]);
+        $state = $this->resolve(TestState::class);
+        $state->begin();
+        $state->without_initial = 'first';
+
+        $state->commit();
+
+        self::assertSame(['write', 'unset', 'commit', 'begin'], array_keys($attempts));
+        self::assertCount(2, $stack->history);
+        self::assertSame('first', json_decode((string) $stack->history[1]['request']->getBody(), true)['operations'][0]['request']['value']);
+        $this->expectException(StateAlreadyCommitted::class);
+        $state->without_initial = 'after';
+    }
+
+    public function testFailedCommitReopensTheTransactionForARetry(): void
+    {
+        $stack = $this->setupInitialLoad([
+            new Response(200, body: json_encode([['key' => 'with_initial'], ['key' => 'without_initial']])),
+            new Response(500),
+            new Response(201),
+        ]);
+        $state = $this->resolve(TestState::class);
+        $state->begin();
+        $state->without_initial = 'first';
+
+        try {
+            $state->commit();
+            self::fail('The sidecar refused the transaction');
+        } catch (DaprException) {
+        }
+        $state->without_initial = 'second';
+        $state->commit();
+
+        self::assertCount(3, $stack->history);
+        self::assertSame(
+            'second',
+            json_decode((string) $stack->history[2]['request']->getBody(), true)['operations'][0]['request']['value'],
         );
+        $this->expectException(StateAlreadyCommitted::class);
+        $state->without_initial = 'after';
+    }
+
+    public function testBeginTwiceDiscardsPendingOperationsAndDeletesNothing(): void
+    {
+        $stack = $this->setupInitialLoad([
+            $this->bulkLoad(['with_initial' => 'stored']),
+            $this->bulkLoad(['with_initial' => 'stored']),
+        ]);
+        $state = $this->resolve(TestState::class);
+
+        $state->begin();
+        $state->without_initial = 'discarded';
+        $state->begin();
+        $state->commit();
+
+        self::assertCount(2, $stack->history, 'two loads and no transaction: nothing is pending, nothing is deleted');
+        self::assertSame('stored', $state->with_initial);
+        self::assertNull($state->without_initial);
+    }
+
+    public function testFailedReloadPreservesTheOpenTransaction(): void
+    {
+        $stack = $this->setupInitialLoad([
+            $this->bulkLoad(['original_with_initial' => 'stored']),
+            new Response(200, body: '[{"key":"other_with_initial","data":"fresh"},{"key":"other_without_initial","error":"unavailable"}]'),
+            new Response(204),
+        ]);
+        $state = $this->resolve(TestState::class);
+        $state->begin(prefix: 'original_');
+        $state->with_initial = 'pending';
+
+        try {
+            $state->begin(prefix: 'other_');
+            self::fail('The reload should reject the failed item.');
+        } catch (\Dapr\Exceptions\DaprException $error) {
+            self::assertStringContainsString('unavailable', $error->getMessage());
+        }
+
+        self::assertSame('pending', $state->with_initial);
+        $state->commit();
+        $request = json_decode((string) $stack->history[2]['request']->getBody(), true)['operations'][0]['request'];
+        self::assertSame('original_with_initial', $request['key']);
+        self::assertSame('pending', $request['value']);
+    }
+
+    public function testADirectLoadIntoABegunTransactionIsRefused(): void
+    {
+        $stack = $this->setupInitialLoad([$this->bulkLoad(['with_initial' => 'one'])]);
+        $state = $this->resolve(TestState::class);
+        $state->begin(prefix: 'a_');
+
+        try {
+            new \Dapr\State\StateManager($this->getNewStateHandler($stack->client))->loadObject($state, 'b_');
+            self::fail('a load under another prefix would be staged as writes to a_');
+        } catch (\Dapr\Exceptions\IllegalStateTransition) {
+        }
+        self::assertCount(1, $stack->history, 'only the load of begin()');
+    }
+
+    public function testADirectSaveOfABegunTransactionIsRefused(): void
+    {
+        $stack = $this->setupInitialLoad([$this->bulkLoad(['with_initial' => 'one'])]);
+        $state = $this->resolve(TestState::class);
+        $state->begin(prefix: 'a_');
+
+        try {
+            new \Dapr\State\StateManager($this->getNewStateHandler($stack->client))->saveObject($state);
+            self::fail('a direct save would bypass the open transaction');
+        } catch (\Dapr\Exceptions\IllegalStateTransition) {
+        }
+        self::assertCount(1, $stack->history, 'only the load of begin()');
+    }
+
+    public function testBeginAfterCommitReloadsAndCommitsOnlyNewWrites(): void
+    {
+        $stack = $this->setupInitialLoad([
+            $this->bulkLoad(['with_initial' => 'one']),
+            new Response(204),
+            $this->bulkLoad(['with_initial' => 'one']),
+            new Response(204),
+        ]);
+        $state = $this->resolve(TestState::class);
+
+        $state->begin();
+        $state->with_initial = 'two';
+        $state->commit();
+        $state->begin();
+        $state->without_initial = 'three';
+        $state->commit();
+
+        self::assertCount(4, $stack->history);
+        $operations = json_decode((string) $stack->history[3]['request']->getBody(), true)['operations'];
+        self::assertSame(
+            [['operation' => 'upsert', 'key' => 'without_initial', 'value' => 'three']],
+            array_map(
+                static fn(array $op): array => [
+                    'operation' => $op['operation'],
+                    'key' => $op['request']['key'],
+                    'value' => $op['request']['value'],
+                ],
+                $operations,
+            ),
+        );
+    }
+
+    public function testReloadedValuesAndDefaultsReadBackAfterRebegin(): void
+    {
+        $this->setupInitialLoad([
+            $this->bulkLoad(['with_initial' => 'first', 'without_initial' => 'was there']),
+            $this->bulkLoad(['with_initial' => 'second']),
+        ]);
+        $state = $this->resolve(TestState::class);
+
+        $state->begin();
+        self::assertSame('was there', $state->without_initial);
+        $state->begin();
+
+        self::assertSame('second', $state->with_initial);
+        self::assertNull($state->without_initial, 'a key that left the store reads its declared default again');
+    }
+
+    public function testWriteBeforeBeginIsRejectedAtBegin(): void
+    {
+        $stack = $this->setupInitialLoad([]);
+        $state = $this->resolve(TestState::class);
+        $state->without_initial = 'never persisted';
+
+        try {
+            $state->begin();
+            self::fail('begin() must refuse a state that was written before it');
+        } catch (TransactionNotBegun $exception) {
+            self::assertStringContainsString('without_initial', $exception->getMessage());
+        }
+        self::assertCount(0, $stack->history, 'nothing is loaded for a rejected begin()');
+    }
+
+    public function testUnsetKeyReadsAsMissingAndANullDefaultIsNotSet(): void
+    {
+        $this->setupInitialLoad([$this->bulkLoad(['with_initial' => 'stored'])]);
+        $state = $this->resolve(TestState::class);
+        $state->begin();
+
+        self::assertTrue(isset($state->with_initial));
+        self::assertFalse(isset($state->without_initial), 'a declared null default is not set');
+
+        $state->without_initial = 'written';
+        self::assertTrue(isset($state->without_initial));
+
+        unset($state->with_initial, $state->without_initial);
+
+        self::assertFalse(isset($state->with_initial));
+        self::assertFalse(isset($state->without_initial));
+        self::assertNull($state->without_initial);
+    }
+
+    public function testBeginCanBeRetriedAfterAFirstLoadThatFailedHalfwayThrough(): void
+    {
+        $this->setupInitialLoad([
+            // "count" hydrates, then "flag" cannot be assigned to a bool property.
+            new Response(200, body: json_encode([
+                ['key' => 'count', 'data' => 5, 'etag' => '1'],
+                ['key' => 'flag', 'data' => ['not' => 'a bool'], 'etag' => '1'],
+            ])),
+            new Response(200, body: json_encode([
+                ['key' => 'count', 'data' => 7, 'etag' => '2'],
+                ['key' => 'flag', 'data' => true, 'etag' => '2'],
+            ])),
+        ]);
+        $state = $this->make(TypedTestState::class);
+
+        $failure = null;
+        try {
+            $state->begin();
+        } catch (\Throwable $caught) {
+            $failure = $caught;
+        }
+        self::assertNotNull($failure, 'The store holds a value the property cannot take');
+        self::assertNotInstanceOf(TransactionNotBegun::class, $failure);
+        $state->begin();
+
+        self::assertSame(7, $state->count);
+        self::assertTrue($state->flag);
+    }
+
+    public function testWriteToAPropertyWithoutDefaultThatTheStoreDoesNotHoldIsRecorded(): void
+    {
+        $stack = $this->setupInitialLoad([
+            new Response(200, body: json_encode([['key' => 'n'], ['key' => 'flag']])),
+            new Response(204),
+        ]);
+        $state = $this->make(NoDefaultTestState::class);
+
+        $state->begin();
+        $state->n = 5;
+        $state->commit();
+
+        self::assertCount(2, $stack->history, 'the write reached the sidecar instead of vanishing with the object');
+        $operations = json_decode((string) $stack->history[1]['request']->getBody(), true)['operations'];
+        self::assertSame('n', $operations[0]['request']['key']);
+        self::assertSame(5, $operations[0]['request']['value']);
+    }
+
+    public function testPublicPrefixPropertyIsCommittedWithTheStoragePrefix(): void
+    {
+        $stack = $this->setupInitialLoad([
+            new Response(200, body: '[{"key":"storage_prefix","data":"stored"}]'),
+            new Response(204),
+        ]);
+        $state = $this->make(PrefixTestState::class);
+
+        $state->begin(prefix: 'storage_');
+        $state->prefix = 'updated';
+        $state->commit();
+
+        self::assertCount(2, $stack->history);
+        $operations = json_decode((string) $stack->history[1]['request']->getBody(), true)['operations'];
+        self::assertSame('upsert', $operations[0]['operation']);
+        self::assertSame('storage_prefix', $operations[0]['request']['key']);
+        self::assertSame('updated', $operations[0]['request']['value']);
+    }
+
+    public function testBeginCanBeRetriedWhenTheFailedLoadHadAssignedAPropertyWithoutDefault(): void
+    {
+        $this->setupInitialLoad([
+            // "n" is assigned, then "flag" cannot take its value.
+            new Response(200, body: json_encode([
+                ['key' => 'n', 'data' => 5, 'etag' => '1'],
+                ['key' => 'flag', 'data' => ['not' => 'a bool'], 'etag' => '1'],
+            ])),
+            new Response(200, body: json_encode([
+                ['key' => 'n', 'data' => 9, 'etag' => '2'],
+                ['key' => 'flag', 'data' => true, 'etag' => '2'],
+            ])),
+        ]);
+        $state = $this->make(NoDefaultTestState::class);
+
+        $failure = null;
+        try {
+            $state->begin();
+        } catch (\Throwable $caught) {
+            $failure = $caught;
+        }
+        self::assertNotNull($failure, 'The store holds a value the property cannot take');
+        self::assertNotInstanceOf(TransactionNotBegun::class, $failure);
+        $state->begin();
+
+        self::assertSame(9, $state->n);
+    }
+
+    /** @param array<string, string> $stored */
+    private function bulkLoad(array $stored): Response
+    {
+        $items = [];
+        foreach (['with_initial', 'without_initial', 'complex'] as $key) {
+            $items[] = array_key_exists($key, $stored)
+                ? ['key' => $key, 'data' => $stored[$key], 'etag' => '1']
+                : ['key' => $key];
+        }
+
+        return new Response(200, body: json_encode($items));
     }
 }

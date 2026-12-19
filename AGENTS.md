@@ -1,0 +1,221 @@
+# Dapr PHP SDK - Agent Guide
+
+## Project Overview
+
+This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-driven, microservices runtime. The SDK provides PHP developers with tools to interact with Dapr building blocks.
+
+## Architecture
+
+### Core Components
+
+- **`DaprAppHandler`** (`src/AppCallback/DaprAppHandler.php`): PSR-15 `RequestHandlerInterface` that serves every sidecar-to-app call: actor config/methods/timers/reminders/deactivate, health, pub/sub discovery and single/bulk delivery (including routing-rule paths), input bindings, jobs and invoked methods. The topic, binding and invocation callbacks (`TopicCallbacks`, `BindingCallbacks`, `InvocationCallbacks`) register their own routes. It has its own route table (`routes()`), no router or container dependency, and passes unmatched requests to an optional fallback handler.
+- **`DaprAppBuilder`** (`src/AppCallback/DaprAppBuilder.php`): Builds a working `DaprAppHandler` with defaults for every collaborator and registers actors, topics, bindings and jobs. `examples/frameworkless/index.php` is the plain-PHP host; `SapiEmitter` writes the response.
+- **`DaprClient`** (`src/Client/DaprClient.php`): Facade that holds one handler per building block (`state`, `actor`, `pubsub`, ...).
+- **`DaprHttpClient`** (`src/Client/DaprHttpClient.php`): Builds the Guzzle client behind `GuzzleTransport`, with the
+  default 60 s timeout, 5 s connect timeout, opt-in retries of idempotent calls and request logging.
+  `fromEnvironment()` is the canonical client (`DAPR_HTTP_ENDPOINT`, else `DAPR_HTTP_PORT` on localhost), `sidecar($port)`
+  the localhost one, and `create($config)` takes any Guzzle config; all add `DAPR_API_TOKEN` when set.
+
+### Contracts every handler follows
+
+- **Errors.** Every SDK exception implements `Dapr\Exceptions\DaprThrowable`. `GuzzleTransport` turns an error response
+  into `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and a request without a response
+  into `SidecarUnavailable`. Every public method awaits its private request through `Await::on()`, so no Guzzle exception reaches the caller.
+- **Transport.** Handlers depend only on `Client\Transport\SidecarTransport::request($method, $path, $options)` with
+  the SDK's own options (`body`, `query`, `headers`, `stream`); `GuzzleTransport` is the default and maps Guzzle's
+  failures to `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and `SidecarUnavailable`.
+  The internal, static `PromiseHandler::handle()` only maps results with typed generics; it is never a constructor
+  argument. Handlers never call the Guzzle client or catch its exceptions; they may import `GuzzleHttp\Promise` types
+  (`PromiseInterface`, `Utils`) and PSR-7 helpers such as `GuzzleHttp\Psr7\Query`.
+- **Configuration.** `Client\SidecarConfig::fromEnvironment()` is the only reader of `DAPR_*` variables, for HTTP
+  (`DaprHttpClient`).
+- **Typed promises.** Every private method that builds a promise for `Await::on()` declares `@return PromiseInterface<T>`, where `T` is what the blocking method returns; `mago analyze` checks it. Do
+  not add `@var` casts or `@mago-expect` for `wait()` results. `Await::on()` is generic over the promise, so the
+  blocking method needs no cast either.
+- **Concurrency.** A handler converted to the Fiber model has one public method per operation: it builds a promise in a
+  private method and returns `Await::on($promise, $this->transport)`, which suspends the calling task inside
+  `Concurrent::all()` when the transport is a `PollableTransport` that reports `isPolled()`, and waits (blocks)
+  otherwise. It has no `...Async` twin: every HTTP handler is converted. `Concurrency\Scheduler` (one per process) polls every
+  `Concurrency\Internal\Ticker` (`DaprHttpClient` registers its cURL handle where `ext-curl` exists and marks its client
+  `dapr_polled`; `GuzzleTransport::isPolled()` reads that). A caller-supplied Guzzle client is not polled, so its calls
+  block. `Client\Internal\RetryingCall` owns every attempt of a retried call, so cancelling it cancels the attempt in
+  flight or in backoff. `Bridge\{Amp,React,Swoole}\HostLoop` drives `Scheduler::pump()` and its waiter from the host's
+  own timer and fiber (the host library stays optional). `Task` and `Group` guard their own lifecycle
+  (`TaskPhase`, `Cancellation`, `GroupPhase`); `TaskRunner` owns the fibers. Per-fiber state that tasks must inherit
+  implements `ContextCarrier` and registers with `ContextRegistry` (`ReentrancyTokenContext` does). A wait inside a handler pauses with
+  `Concurrent::delay()`, never `usleep()`; a catch around a suspending call names `DaprException`, never `\Throwable` or
+  `DaprThrowable`, so `TaskCancelled` passes. A class that checks state, suspends on a call and then acts (the lock
+  store, the cache pool, `TransactionalState`, `ActorState`) must treat the suspension as an interleaving point. Caller
+  code (hydration into `$as`, callbacks) runs after the `Await::on()`, in the calling task, never inside a promise
+  callback; an entry point that hands a stream to or from the caller (`getStream()`, `encryptStream()`, a PSR-7 body)
+  waits blockingly instead; and a PHP property hook (`ActorState::__get()`) never suspends, because PHP keeps its
+  recursion guard while it is suspended: it runs inside `Scheduler::withoutSuspending()`, where every SDK wait blocks.
+- **Public API.** Classes in an `Internal` namespace and classes marked `@internal` (such as `Dapr\Helpers`) may
+  change; nothing public may take or return them. `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
+  public because `ActorHandler` uses them.
+- **Actor proxies.** `ActorProxy::get()` returns an instance of a class that `Actors\Internal\ProxyClass` generates
+  once per interface (methods by `ProxyMethod`) and `ProxyCache` writes to a PHP file and `require`s, so opcache keeps
+  it; never `eval()`. The file name carries a version of the interface files and `GENERATOR_VERSION` (bump it when the
+  generated source changes). Symfony warms the files in `ActorProxyCacheWarmer`, Laravel in `dapr:proxies`.
+
+### Building Blocks
+
+1. **State Management** (`src/State/`): StateManager, StateItem, TransactionalState
+2. **Actors** (`src/Actors/`): `Actor` interface, `AbstractActor` base class, ActorProxy, ActorRuntime, ActorConfig
+3. **Pub/Sub** (`src/PubSub/`): Topic, Subscription, CloudEvent
+4. **Bindings** (`src/Client/Handlers/BindingHandler.php`): Input/Output bindings
+5. **Secrets** (`src/Client/Handlers/SecretsHandler.php`): Secret store access
+6. **Workflow management**: HTTP lifecycle operations through `WorkflowHandler`.
+
+### Explicit lifecycles
+
+State that changes over an object's life is an enum or a small set of readonly variants, not a bool or a nullable
+field: `TransactionPhase` (`TransactionalState`), `ActorStatePhase`, `KeyLedger`, its slot variants (`Activating`,
+`Active`, `RollingBackNested`, `Settling`, `Clearing`, `Evicting`) and `Retention` (`ActorRuntime`),
+`TaskOutcome` and `TaskKind` (`Task`), `AttemptInFlight`/`RetryTimerInFlight` (`RetryingTask`), `ObjectEtags`
+(`StateManager`) and `LockKeyPhase` (`DaprLockStore`). The object that holds the state guards its transitions and throws
+`Dapr\Exceptions\IllegalStateTransition` for misuse by the caller; input from the sidecar (callbacks) is
+tolerated, never rejected.
+
+### Dependency Injection
+
+The core needs no container. `DaprAppBuilder` wires the handler directly, and actors, their states and the state cache are built through `Dapr\Actors\ObjectFactory` (default `ConstructorObjectFactory`; handler classes registered by string go through `HandlerResolver`). Containers plug in through adapters: `Dapr\Bridge\PhpDi\PhpDiObjectFactory`, `Dapr\Bridge\Psr11\Psr11ObjectFactory` (Symfony) and `Dapr\Bridge\Laravel\LaravelObjectFactory`.
+
+`php-di/php-di` is used only by `Dapr\Bridge\PhpDi` and by `examples/config.php`, which builds the outbound client and handlers for the tests and the publisher/workflow examples. It no longer wires any app-hosting class.
+
+### Client Handlers
+
+`DaprClient` composes one handler per building block in `src/Client/Handlers/`, each constructed with the shared
+`SidecarTransport`: `StateHandler`, `ActorHandler`, `PubSubHandler`, `BindingHandler`, `SecretsHandler`, `InvokeHandler`,
+`WorkflowHandler`, `ConfigurationHandler`, `LockHandler`, `MetadataHandler`, `SidecarHandler`, `JobsHandler`,
+`CryptoHandler`, `ConversationHandler`, `BinaryStoreHandler`, `SearchHandler` and `VectorHandler`. Each operation is one
+blocking-looking method (see Concurrency above); there are no `...Async` methods on the HTTP handlers. Request metadata becomes `metadata.<name>` query
+parameters through `Helpers\MetadataQuery::from()`.
+
+## Documentation
+
+`readme.md` is the landing page (support matrix, quick start, guide index). The guides are in `docs/`: `client.md`
+(including serialization), `concurrency.md` (Fiber concurrency and host event loops), `building-blocks.md`
+(including binary store, search, vector), `pubsub.md`, `hosting.md` (including Symfony Lock, Messenger and Cache),
+`actors.md`, `workflows.md`. Update the guide when a public method changes.
+
+## Code Style
+
+- **Namespace**: `Dapr\` maps to `src/`
+- **PSR-4 Autoloading**: Standard PHP autoloading
+- **PHP 8.5+**: Uses attributes (#[\Override]), named arguments, union types
+- **Visibility**: Constructor promotion; `private` unless a subclass or a public contract needs more
+- **Return Types**: Explicit return types on all methods
+- **Immutability**: Preference for immutable state where possible
+
+## Testing
+
+### Unit Tests
+
+Location: `tests/`
+
+Run unit tests:
+```bash
+composer test
+# or directly:
+./vendor/bin/phpunit -c phpunit.xml --testdox
+```
+
+Coverage needs Xdebug or PCOV (neither is a Composer requirement):
+```bash
+composer test:coverage
+```
+
+### Test Structure
+
+- `DaprTests.php`: Base test class that builds a php-di container from `examples/config.php` and offers HTTP mocking
+  helpers. Pure unit tests may extend `PHPUnit\Framework\TestCase` instead.
+- Tests use Guzzle MockHandler for HTTP request mocking
+- Each test file focuses on a specific component (StateTest, ActorTest, etc.)
+- Fixtures in `tests/Fixtures/` and mocks in `tests/Mocks/` (both are classmap-autoloaded: run
+  `composer dump-autoload` after adding a class there).
+
+### Writing Tests
+
+1. Extend `DaprTests` base class
+2. Use `getHttpClientStack([...responses])` to create a Guzzle client with mock responses and a request history
+3. Use `getNewStateHandler($stack->client)` and its siblings (`getNewActorHandler()`, `getNewPubSubHandler()`, ...)
+   to build a handler on that client
+4. Test assertions: `assertRequestMethod()`, `assertRequestUri()`, `assertRequestQueryString()`, `assertRequestBody()`
+
+### Integration Tests
+
+Requires Docker and PHP 8.5. Run with:
+```bash
+composer integration-tests
+```
+
+This starts Dapr, Redis and the test app, runs `tests/integration`, and cleans up.
+
+## Linting & Formatting
+
+Static analysis and formatting with Mago:
+```bash
+composer lint      # Run linter
+composer format    # Run formatter
+composer analyze   # Run static analysis
+# or directly:
+mago lint
+mago fmt
+mago analyze
+```
+
+Configuration: `mago.toml`
+
+## Key Dependencies
+
+Runtime (`require`): `guzzlehttp/guzzle`, `guzzlehttp/psr7`, `guzzlehttp/promises`,
+`psr/http-message`, `psr/log`.
+
+Optional, listed under `suggest` and installed through `require-dev` for tests:
+- `php-di/php-di`, `psr/container`: `src/Bridge/PhpDi`, `src/Bridge/Psr11`
+- `symfony/*`, `illuminate/*`: `src/Bridge/Symfony`, `src/Bridge/Laravel`
+
+Test and example only (`require-dev`): `php-di/php-di`, `monolog/monolog`, `phpunit/phpunit`.
+
+## Development Workflow
+
+1. Create feature branch from `main`
+2. Write tests first (TDD recommended)
+3. Implement changes in `src/`
+4. Run `composer test` to verify unit tests pass
+5. Run `composer lint` to verify static analysis passes
+6. Run `composer integration-tests` for integration tests (requires Docker)
+7. Submit PR with clear description
+
+## Common Patterns
+
+### Handler Registration
+```php
+$handler = (new \Dapr\AppCallback\DaprAppBuilder())
+    ->actors(['MyActor' => MyActor::class])
+    ->topic(new Subscription('pubsub', 'orders'), $onOrder)
+    ->fallback($myRoutes)
+    ->build();
+(new \Dapr\AppCallback\SapiEmitter())->emit($handler->handle(ServerRequest::fromGlobals()));
+```
+
+### Actor Definition
+1. Define an interface for callers
+2. Extend the `AbstractActor` base class (or implement the `Actor` interface with `ActorTrait`) and implement the
+   interface
+3. Register the type with `DaprAppBuilder::actors(['Type' => MyActor::class])` (or the bridge's `actors` config)
+4. Call it with `new ActorProxy($client->actor)->get(IMyActor::class, $id, 'Type')`
+
+### State Management
+```php
+$stateManager = new StateManager($client->state);
+$stateManager->save('store', new StateItem('key', $value, $consistency));
+$item = $stateManager->get('store', 'key');
+$value = $item->value;
+```
+
+## Version Requirements
+
+- PHP: ^8.5
+- Dapr Runtime: 1.19.0+ (for integration tests)

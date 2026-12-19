@@ -1,0 +1,16 @@
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: pubsub
+spec:
+  type: pubsub.redis
+  metadata:
+    - name: redisHost
+      value: redis:6379
+    - name: redisPassword
+      value: ""
+    # Keep retry/redelivery integration tests bounded without changing application defaults.
+    - name: processingTimeout
+      value: 1s
+    - name: redeliverInterval
+      value: 1s

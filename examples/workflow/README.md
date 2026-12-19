@@ -1,0 +1,1 @@
+Run `php examples/workflow/index.php` after installing the SDK dependencies and setting `DAPR_HTTP_ENDPOINT` to a sidecar serving an external `ApprovalWorkflow` worker. The worker must wait for an `approval` event and remain active until terminated when `waitForFinish` is true.

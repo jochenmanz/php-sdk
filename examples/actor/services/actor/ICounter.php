@@ -6,7 +6,7 @@ use Dapr\Actors\Attributes\Post;
 /**
  * Interface ICounter
  */
-#[\Dapr\Actors\Attributes\DaprType('Counter')]
+#[\Dapr\Actors\Attributes\ActorInterface]
 interface ICounter
 {
 	/**

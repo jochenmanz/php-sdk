@@ -2,58 +2,76 @@
 
 namespace Fixtures;
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\Attributes\DaprType;
 use Dapr\Deserialization\Attributes\ArrayOf;
 use Dapr\Deserialization\Attributes\AsClass;
 use JetBrains\PhpStorm\Pure;
 use SimpleObject;
 
-#[DaprType('TestActor')]
+#[\Dapr\Actors\Attributes\ActorInterface]
 interface ITestActor
 {
     #[ArrayOf('string')]
-    public function a_function(
+    public function aFunction(
         #[AsClass(SimpleObject::class)] $value
     ): array;
 
-    public function empty_func();
+    public function emptyFunc();
 }
 
 class TestActorState extends ActorState
 {
+    public function __construct(
+        \Dapr\Client\Handlers\ActorHandler $actorHandler,
+        \Psr\Log\LoggerInterface $logger,
+    ) {
+        parent::__construct($actorHandler, $logger);
+    }
+
     public string $value = "";
 }
 
-#[DaprType('TestActor')]
-class ActorClass extends Actor implements ITestActor
+class ActorClass extends AbstractActor implements ITestActor
 {
-    /**
-     * ActorClass constructor.
-     *
-     * @param string $id
-     * @param TestActorState $state
-     */
-    #[Pure] public function __construct(protected string $id, private TestActorState $state)
+    #[Pure] public function __construct(protected string $id, private readonly TestActorState $state)
     {
         parent::__construct($id);
     }
 
-    public function a_function($value): array
+    public function getType(): string
+    {
+        return 'TestActor';
+    }
+
+    public function aFunction($value): array
     {
         $this->state->value = $value;
 
         return [$value];
     }
 
-    function get_id(): string
+    #[\Override]
+    function getId(): string
     {
         return $this->id;
     }
 
-    public function empty_func()
+    public function emptyFunc()
     {
         return true;
+    }
+}
+
+class ActivationCountingActor extends ActorClass
+{
+    public static int $activationCount = 0;
+    public string $initialized;
+
+    #[\Override]
+    public function onActivation(): void
+    {
+        self::$activationCount++;
+        $this->initialized = 'ready';
     }
 }

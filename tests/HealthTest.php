@@ -4,6 +4,8 @@ use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 
+require_once __DIR__ . '/DaprTests.php';
+
 /**
  * Class HealthTest
  */
@@ -11,38 +13,110 @@ class HealthTest extends DaprTests
 {
     public function testIsHealthy()
     {
-        $container = $this->get_http_client_stack(
+        $container = $this->getHttpClientStack(
             [
                 new Response(204)
             ]
         );
-        $client = $this->get_new_client_with_http($container->client);
-        $this->assertTrue($client->isDaprHealthy());
+        $handler = $this->getNewSidecarHandler($container->client);
+        $this->assertTrue($handler->isHealthy());
         $request = $container->history[0]['request'];
         $this->assertRequestUri('/v1.0/healthz', $request);
     }
 
     public function testIsNotHealthy() {
-        $container = $this->get_http_client_stack(
+        $container = $this->getHttpClientStack(
             [
                 new Response(500)
             ]
         );
-        $client = $this->get_new_client_with_http($container->client);
-        $this->assertFalse($client->isDaprHealthy());
+        $handler = $this->getNewSidecarHandler($container->client);
+        $this->assertFalse($handler->isHealthy());
         $request = $container->history[0]['request'];
         $this->assertRequestUri('/v1.0/healthz', $request);
     }
 
     public function testTimeout() {
-        $container = $this->get_http_client_stack(
+        $container = $this->getHttpClientStack(
             [
                 new RequestException('timed out', new Request('GET', 'test'))
             ]
         );
-        $client = $this->get_new_client_with_http($container->client);
-        $this->assertFalse($client->isDaprHealthy());
+        $handler = $this->getNewSidecarHandler($container->client);
+        $this->assertFalse($handler->isHealthy());
         $request = $container->history[0]['request'];
         $this->assertRequestUri('/v1.0/healthz', $request);
+    }
+
+    public function testAwaitSidecarStartedReturnsWhenHealthy(): void
+    {
+        $container = $this->getHttpClientStack([
+            new Response(500),
+            new Response(204),
+        ]);
+        $handler = $this->getNewSidecarHandler($container->client);
+
+        $handler->awaitSidecarStarted(retryIntervalMs: 0, maxRetries: 3);
+
+        self::assertCount(2, $container->history);
+        foreach ($container->history as $call) {
+            self::assertSame('GET', $call['request']->getMethod());
+            self::assertSame('/v1.0/healthz', $call['request']->getUri()->getPath());
+        }
+    }
+
+    public function testAwaitSidecarStartedThrowsOnTimeout(): void
+    {
+        $this->expectException(\Dapr\Exceptions\SidecarUnavailable::class);
+        $this->expectExceptionMessage('Sidecar did not become healthy after 2 attempts');
+
+        $container = $this->getHttpClientStack([
+            new Response(500),
+            new Response(500),
+        ]);
+        $handler = $this->getNewSidecarHandler($container->client);
+
+        $handler->awaitSidecarStarted(retryIntervalMs: 0, maxRetries: 2);
+    }
+
+    public function testNegativeRetryIntervalIsRejectedWithoutRequests(): void
+    {
+        $container = $this->getHttpClientStack();
+        try {
+            $this->getNewSidecarHandler($container->client)->awaitSidecarStarted(retryIntervalMs: -1);
+            self::fail('Expected a ValueError');
+        } catch (\ValueError) {
+            self::assertCount(0, $container->history);
+        }
+    }
+
+    public function testShutdownHandlerPostsToSidecar(): void
+    {
+        $container = $this->getHttpClientStack([new Response(204)]);
+        ($this->getNewSidecarHandler($container->client)->createShutdownHandler())();
+        self::assertCount(1, $container->history);
+        self::assertSame('POST', $container->history[0]['request']->getMethod());
+        self::assertSame('/v1.0/shutdown', $container->history[0]['request']->getUri()->getPath());
+    }
+
+    public function testAFailedWaitDoesNotPauseAfterItsLastProbeAndProbesAtLeastOnce(): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(500), new \GuzzleHttp\Psr7\Response(500)]);
+        $handler = $this->getNewSidecarHandler($container->client);
+        $started = hrtime(true);
+
+        try {
+            $handler->awaitSidecarStarted(retryIntervalMs: 300, maxRetries: 1);
+            self::fail('the sidecar never became healthy');
+        } catch (\Dapr\Exceptions\SidecarUnavailable) {
+        }
+
+        self::assertLessThan(0.25, (hrtime(true) - $started) / 1e9, 'no pause after the only probe');
+        self::assertCount(1, $container->history);
+        try {
+            $handler->awaitSidecarStarted(retryIntervalMs: 0, maxRetries: 0);
+        } catch (\Dapr\Exceptions\SidecarUnavailable) {
+        }
+        self::assertCount(2, $container->history, 'maxRetries: 0 still probes once');
     }
 }

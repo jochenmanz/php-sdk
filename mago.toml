@@ -1,0 +1,19 @@
+#:schema vendor/carthage-software/mago/schema.json
+php-version = "8.5"
+
+[source]
+paths = ["src"]
+includes = [
+  "vendor",
+  "stubs",
+]
+excludes = ["src/Actors/.phpstorm.meta.php"]
+
+[linter]
+excludes = [
+  "src/Actors/.phpstorm.meta.php",
+]
+
+[linter.rules]
+literal-named-argument = { enabled = false }
+no-shorthand-ternary = { enabled = false }

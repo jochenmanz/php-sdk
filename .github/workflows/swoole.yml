@@ -1,0 +1,68 @@
+name: Swoole host check
+
+# Host CI check for Fiber concurrency on the production scheduler (epic #108, ticket #121).
+# examples/swoole/run.php starts a separate-process fixture server (0.3 s latency per call) and fails
+# when 5 concurrent calls take 0.8 s or more, any gating case fails, or zero cases ran.
+
+on:
+  push:
+    paths:
+      - 'composer.json'
+      - 'composer.lock'
+      - 'examples/concurrency/**'
+      - 'examples/swoole/**'
+      - 'src/Bridge/Swoole/**'
+      - 'src/Client/**'
+      - 'src/Concurrency/**'
+      - '.github/workflows/swoole.yml'
+  pull_request:
+    paths:
+      - 'composer.json'
+      - 'composer.lock'
+      - 'examples/concurrency/**'
+      - 'examples/swoole/**'
+      - 'src/Bridge/Swoole/**'
+      - 'src/Client/**'
+      - 'src/Concurrency/**'
+      - '.github/workflows/swoole.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  swoole:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.5'
+          # Swoole 6.3.0 declares PHP 8.2 to 8.5; setup-php builds it from PECL
+          extensions: swoole-6.3.0
+          coverage: none
+          tools: composer
+
+      - name: Show the Swoole build
+        run: |
+          php -v
+          php --ri swoole | head -30
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress
+
+      - name: Run the Swoole cases
+        run: |
+          set -o pipefail
+          php examples/swoole/run.php --json=swoole-results.json | tee swoole-results.txt
+
+      - name: Summarize
+        if: always()
+        run: |
+          {
+            echo '### Swoole host check'
+            echo '```'
+            cat swoole-results.txt 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

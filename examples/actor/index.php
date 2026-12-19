@@ -2,16 +2,19 @@
 
 require_once __DIR__.'/vendor/autoload.php';
 
+use Dapr\AppCallback\DaprAppBuilder;
+use Dapr\AppCallback\SapiEmitter;
+use Dapr\Client\DaprHttpClient;
+use GuzzleHttp\Psr7\ServerRequest;
+
 define('SERVICE', getenv('SERVICE'));
 define('SERVICE_ROOT', __DIR__.'/services/'.SERVICE);
 
-$app = \Dapr\App::create(
-    configure: fn(\DI\ContainerBuilder $builder) => $builder->addDefinitions(
-    __DIR__.'/global-config.php',
-    SERVICE_ROOT.'/config.php'
-)->enableCompilation(sys_get_temp_dir())->enableDefinitionCache()
-);
+// The client the services use to reach their own sidecar.
+$sidecar = DaprHttpClient::fromEnvironment();
 
+// Each service registers its actors and its own routes on $builder.
+$builder = new DaprAppBuilder();
 include SERVICE_ROOT.'/index.php';
 
-$app->start();
+(new SapiEmitter())->emit($builder->build()->handle(ServerRequest::fromGlobals()));

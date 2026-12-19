@@ -1,72 +1,47 @@
 <?php
 
-require_once __DIR__ . '/Mocks/DaprClient.php';
-require_once __DIR__ . '/Mocks/MockedHttpClientContainer.php';
+declare(strict_types=1);
+
 require_once __DIR__ . '/../vendor/autoload.php';
 
-use Dapr\Client\DaprClient as NewClient;
-use Dapr\DaprClient;
+use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Client\Handlers\ConfigurationHandler;
+use Dapr\Client\Handlers\LockHandler;
+use Dapr\Client\Handlers\MetadataHandler;
+use Dapr\Client\Handlers\StateHandler;
+use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Mocks\MockedHttpClientContainer;
-use Dapr\Mocks\TestClient;
 use DI\Container;
 use DI\ContainerBuilder;
 use DI\DependencyException;
 use DI\NotFoundException;
+use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
-use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
 
-use function DI\autowire;
-
-/**
- * Class DaprTests
- */
 abstract class DaprTests extends TestCase
 {
-    protected Container $container;
+    private ?Container $container = null;
 
-    /**
-     * @throws Exception
-     */
     public function setUp(): void
     {
-        $this->createBuilder();
     }
 
-    /**
-     * @param array $config
-     */
-    protected function createBuilder(array $config = [])
+    protected function createBuilder(array $config = []): void
     {
         $builder = new ContainerBuilder();
-        $builder->addDefinitions(__DIR__ . '/../src/config.php');
-        $builder->addDefinitions(
-            ['dapr.log.level' => LogLevel::EMERGENCY, DaprClient::class => autowire(TestClient::class)]
-        );
+        $builder->addDefinitions(__DIR__ . '/../examples/config.php');
+        $builder->addDefinitions(['dapr.log.level' => LogLevel::EMERGENCY]);
         $builder->addDefinitions($config);
         $this->container = $builder->build();
     }
 
-    /**
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
     public function tearDown(): void
     {
         parent::tearDown();
-    }
-
-    /**
-     * @return TestClient
-     * @throws DependencyException
-     * @throws NotFoundException
-     */
-    protected function get_client(): TestClient
-    {
-        return $this->container->get(DaprClient::class);
     }
 
     public function assertRequestMethod(string $expectedMethod, \GuzzleHttp\Psr7\Request $request): void
@@ -89,7 +64,7 @@ abstract class DaprTests extends TestCase
         foreach ($expectedHeaders as $name => $header) {
             $this->assertTrue($request->hasHeader($name), 'Request does not have ' . $name);
             $actual = $request->getHeader($name);
-            $this->assertTrue(in_array($header, $actual), "Request missing '$name: $header', found '$name: {$actual[0]}'");
+            $this->assertTrue(in_array($header, $actual, strict: true), "Request missing '{$name}: {$header}', found '{$name}: {$actual[0]}'");
         }
     }
 
@@ -98,54 +73,114 @@ abstract class DaprTests extends TestCase
         $this->assertSame($body, $request->getBody()->getContents());
     }
 
-    protected function get_new_client(): NewClient|MockObject
+    protected function deserialize(string $json): mixed
     {
-        $client = $this->createMock(NewClient::class);
-        $client->logger = new \Psr\Log\NullLogger();
-        $client->deserializer = $this->container->get(\Dapr\Deserialization\IDeserializer::class);
-        $client->serializer = $this->container->get(\Dapr\Serialization\ISerializer::class);
-
-        return $client;
+        return json_decode($json, true);
     }
 
-    protected function get_new_client_with_http(\GuzzleHttp\Client|MockObject $mock): NewClient
-    {
-        $reflection = new ReflectionClass(\Dapr\Client\DaprHttpClient::class);
-        $property = $reflection->getProperty('httpClient');
-        $property->setAccessible(true);
-
-        $client = \Dapr\Client\DaprClient::clientBuilder()->build();
-        $property->setValue($client, $mock);
-        return $client;
-    }
-
-    protected function get_http_client_stack(
+    protected function getHttpClientStack(
         array $responseQueue = [],
-        array|null &$history = null
+        array|null &$history = null,
     ): MockedHttpClientContainer {
         $container = new MockedHttpClientContainer();
         $container->mock = new MockHandler($responseQueue);
         $history = Middleware::history($container->history);
         $container->handlerStack = HandlerStack::create($container->mock);
         $container->handlerStack->push($history);
-        $container->client = new \GuzzleHttp\Client(['handler' => $container->handlerStack]);
+        $container->client = new Client(['handler' => $container->handlerStack]);
         $history = &$container->history;
+
         return $container;
     }
 
-    protected function get_last_request(MockedHttpClientContainer $stack): \GuzzleHttp\Psr7\Request {
+    protected function getLastRequest(MockedHttpClientContainer $stack): \GuzzleHttp\Psr7\Request
+    {
         static $map = null;
-        if($map === null) {
+        if ($map === null) {
             $map = new WeakMap();
         }
         $current = $map[$stack] ?? 0;
         $request = $stack->history[$current++]['request'];
         $map[$stack] = $current;
+
         return $request;
     }
 
-    protected function deserialize(string $json)
+    protected function getNewActorHandler(Client $httpClient): ActorHandler
     {
-        return json_decode($json, true);
+        return new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient), new ReentrancyTokenContext());
+    }
+
+    protected function getNewStateHandler(Client $httpClient): StateHandler
+    {
+        return new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+    }
+
+    protected function getNewPubSubHandler(Client $httpClient): \Dapr\Client\Handlers\PubSubHandler
+    {
+        return new \Dapr\Client\Handlers\PubSubHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+    }
+
+    protected function getNewSecretsHandler(Client $httpClient): \Dapr\Client\Handlers\SecretsHandler
+    {
+        return new \Dapr\Client\Handlers\SecretsHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+    }
+
+    protected function getNewWorkflowHandler(Client $httpClient): \Dapr\Client\Handlers\WorkflowHandler
+    {
+        return new \Dapr\Client\Handlers\WorkflowHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+    }
+
+    protected function getNewSidecarHandler(Client $httpClient): \Dapr\Client\Handlers\SidecarHandler
+    {
+        return new \Dapr\Client\Handlers\SidecarHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+    }
+
+    protected function getNewConfigurationHandler(Client $httpClient): ConfigurationHandler
+    {
+        return new ConfigurationHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+    }
+
+    protected function getNewLockHandler(Client $httpClient): LockHandler
+    {
+        return new LockHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+    }
+
+    protected function getNewMetadataHandler(Client $httpClient): MetadataHandler
+    {
+        return new MetadataHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+    }
+
+    /**
+     * @template T
+     * @param class-string<T> $id
+     * @return T
+     */
+    protected function resolve(string $id): mixed
+    {
+        return $this->container()->get($id);
+    }
+
+    /**
+     * @template T
+     * @param class-string<T> $id
+     * @return T
+     */
+    protected function make(string $id, array $parameters = []): mixed
+    {
+        return $this->container()->make($id, $parameters);
+    }
+
+    protected function setOverride(string $id, mixed $definition): void
+    {
+        $this->container()->set($id, $definition);
+    }
+
+    private function container(): Container
+    {
+        if ($this->container === null) {
+            $this->createBuilder();
+        }
+        return $this->container;
     }
 }

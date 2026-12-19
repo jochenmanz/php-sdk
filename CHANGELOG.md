@@ -1,0 +1,220 @@
+# Changelog
+
+All notable changes to this project are documented here. The project follows [Semantic Versioning](https://semver.org/).
+
+## 2.0.0 (unreleased)
+
+HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
+[UPGRADE-2.0.md](UPGRADE-2.0.md).
+
+### Added
+
+- **Client & transport**
+  - `DaprClient::create()` builds a complete client without a container, with a 60 s default timeout, 5 s connect
+    timeout, opt-in retries of idempotent calls (never service invocation, actor calls, output bindings, or
+    configuration register/unsubscribe), debug call logging, and a replaceable `SidecarTransport` (`GuzzleTransport` by
+    default) for easy test fakes.
+  - `SidecarConfig` reads `DAPR_HTTP_ENDPOINT`, `DAPR_HTTP_PORT` and
+    `DAPR_API_TOKEN`.
+  - Typed promises: every private request builder declares `@return PromiseInterface<T>`.
+  - Fiber concurrency: `Concurrent::all()` runs closures at the same time and returns their results under the
+    arguments' keys; `Concurrent::race()` returns the first success and cancels the losing tasks and their descendants
+    with `TaskCancelled` (a failure before any success is rethrown, like an `all()` failure; the `TaskCancelled`
+    message now reads "...because another task in its group settled first.", also for `all()`). The first failure of an
+    `all()` group cancels the siblings and their descendants with `TaskCancelled`. Blocking client
+    methods suspend the calling task instead of blocking. `Concurrent::capture()` and `Context::run()` carry the
+    actor reentrancy token into fibers the SDK did not create. `DaprHttpClient` owns and polls its cURL handle
+    (`selectTimeout`, 0.02 s). State is converted first, then every other HTTP handler: no `...Async` methods remain. `Concurrent::delay()` pauses a task without
+    holding up the others (it refuses a negative, infinite, NaN or unrepresentable duration with
+    `InvalidArgumentException`), and `waitForWorkflowStart()`, `waitForWorkflowCompletion()` and `awaitSidecarStarted()` use it.
+    `bulk` publishing throws a `DaprException` for a failure without a per-entry report; `unsubscribe()` throws for an
+    error status instead of returning false; a workflow state without a timestamp is refused; `isHealthy()` lets a
+    cancellation through and the shutdown handler logs instead of throwing. `DaprLockStore` refuses an acquire (with
+    `LockAcquiringException`, not `LockConflictedException`) or release of a key whose acquisition is pending, across
+    equivalent store instances, and a late release reply no longer removes a lease acquired meanwhile. `jobs->get()` throws a
+    `DaprException` for a job that does not exist, which Dapr 1.19 reports as HTTP 500 (`DAPR_SCHEDULER_GET_JOB`); it
+    returns null only for a success without a job. Caller-supplied hydration (`$as` classes with `fromArray()` or a
+    constructor) runs in the calling task, after the wait, so it sees that task's actor reentrancy token. A PSR-7 body
+    of `invoke()` / `invokeMethod()` is sent while the call blocks. `actor->saveActorState()` returns void and throws a `DaprException` when the
+    sidecar does not answer `204`; `actor->getActorState()` throws a `DaprException` with the status for an unexpected
+    one; `actor->invokeActorMethod()` refuses a parameter for GET and DELETE instead of dropping it. `actor->createActorReminder()`, `deleteActorReminder()`,
+    `createActorTimer()` and `deleteActorTimer()`, and the actor's `createReminder()`, `deleteReminder()`, `createTimer()` and
+    `deleteTimer()`, return void and throw a `DaprException` unless the sidecar answers `204`, instead of returning a bool.
+  - Concurrency hardening: an empty or ID-less bulk failure report is thrown, not read as success; an `ActorState` in
+    the middle of a commit refuses writes, rollbacks and saves with `IllegalStateTransition` and keeps its property
+    reads blocking; a cancellation during an actor's `onActivation()` reaches the caller as `TaskCancelled` instead of
+    `NotFound`; the streamed entry points (`binaryStore->getStream()`, `crypto->encryptStream()`, `decryptStream()`)
+    and a stream body of `binaryStore->set()` wait blockingly; `TaskCancelled::$orphanedSubscription` carries a
+    configuration subscription that a cancellation caught after its answer and that could not be unsubscribed;
+    `SidecarHandler::awaitSidecarStarted()` polls through the protected `probeHealth()` hook.
+  - Host loop adapters `Dapr\Bridge\Amp\HostLoop`, `Dapr\Bridge\React\HostLoop` and `Dapr\Bridge\Swoole\HostLoop` suspend a
+    top-level `Concurrent::all()` on the host's loop and pump the scheduler from its timer instead of blocking it. The
+    host libraries stay optional (`suggest`); `examples/{amp,react,swoole}` use the adapters.
+  - Unified error contract: every SDK exception implements `Dapr\Exceptions\DaprThrowable`; `DaprException` carries HTTP
+    status and `errorCode`; `SidecarUnavailable` reports unreachable sidecars.
+- **Building blocks**
+  - Jobs (`schedule`, `get`, `delete`, typed `Job` and `JobFailurePolicy`), cryptography (`encrypt`, `decrypt`,
+    `encryptStream`, `decryptStream`), conversation (`converse`, `ConversationMessage`, `ConversationResponse`),
+    distributed lock (`lock`, `unlock`, `UnlockStatus`), metadata (`get`, `set`), sidecar (`isHealthy`,
+    `awaitSidecarStarted`, `shutdown`, `createShutdownHandler`), state queries, `delete` of several keys (with conditional
+    `DeleteTransactionRequest`), `getBulk` (`BulkStateItem`), and bulk pub/sub publishing.
+  - Service invocation: `$client->invoke->invoke()` returns the decoded body; `invokeMethod()`
+    accepts `HttpMethod`, query parameters, content type and stream bodies; `DaprAppBuilder::invocation()` serves
+    invoked methods.
+  - Pub/sub routing rules (`Subscription::$rules`, `RoutingRule`).
+  - Configuration subscriptions matching Dapr 1.19 over HTTP: `configuration->register()` returning
+    `ConfigurationSubscription`, `unsubscribe()`, and `Dapr\AppCallback\ConfigurationReceiver`
+    delivering typed `ConfigurationUpdate`s. The SSE `subscribe()` and
+    `SubscribeConfigurationStream` are deprecated and throw `ConfigurationStreamUnsupported` on finite registrations
+    after unsubscribing.
+  - Dapr 1.19 alpha data APIs: `binaryStore`, `search` and `vector` HTTP handlers with streaming, partial-write failure
+    reporting and per-query vector batch results.
+- **App callbacks & framework bridges**
+  - `Dapr\AppCallback\DaprAppHandler` (PSR-15) and `DaprAppBuilder` serving actors, health, pub/sub discovery and
+    single/bulk delivery, input bindings, jobs and service invocation without a container, plus `examples/quickstart`.
+  - Symfony bundle (`DaprBundle`) with route loader, actor dependency validation, proxy cache warmer, Messenger
+    transport (`DaprPubSubTransport`), Lock store (`DaprLockStore` honoring fixed Dapr leases) and PSR-6 cache pool
+    (`DaprCachePool`).
+  - Laravel service provider (`DaprServiceProvider`) with route registrar, `DaprClient` singleton binding and
+    `dapr:proxies` command.
+  - Container adapters `Dapr\Bridge\PhpDi\PhpDiObjectFactory` and `Dapr\Bridge\Psr11\Psr11ObjectFactory`.
+- **Actors**
+  - `ActorProxy::get()` generates an opcache-friendly PHP proxy class file once per interface (no `eval`), defaulting
+    the actor type from the interface name (`ICounter` → `Counter`).
+- **Workflows**
+  - HTTP workflow lifecycle management (`$client->workflow`: `scheduleNewWorkflow`, `waitForWorkflowStart`,
+    `waitForWorkflowCompletion`, `getWorkflowState`, `raiseEvent`, `suspendWorkflow`, `resumeWorkflow`,
+    `terminateWorkflow`, `purgeWorkflow`).
+- **Documentation**
+  - Split documentation into focused guides under `docs/` with `readme.md` as the landing page.
+  - `docs/concurrency.md` collects Fiber concurrency in one guide: `Concurrent::all()`, `Concurrent::race()` and
+    `delay()`, cancellation with `TaskCancelled`, the calls that still block a group, `Concurrent::capture()` /
+    `Context::run()`, and driving the scheduler from a host event loop.
+
+### Fixed
+
+- Opt-in retries (`DaprClient::create(retries: n)`) now also repeat idempotent calls whose connection was dropped or
+  timed out before any response, as documented. Before, only refused connections were retried. Responses that timed
+  out while arriving, non-idempotent calls, and effectful calls (including service invocations selected via
+  `/v1.0/invoke/`, the `dapr-app-id` header, or Basic Auth username `dapr-app-id`) are never retried; other Basic Auth
+  credentials (such as proxy auth on a metadata `GET`) still retry.
+
+- A sidecar answer of the wrong shape (a JSON scalar where an object is documented, a non-boolean `success` of
+  `lock()`) throws `MalformedResponse` (a `DaprException` carrying the status and body) instead of a bare `\TypeError`.
+  This covers configuration reads, actor reminders, secrets, jobs, conversations, lock and the alpha search and vector
+  APIs. A cache file of the file-based actor cache that holds no JSON object is discarded like a corrupt one instead of
+  throwing a `\TypeError`. Every remaining bare `\RuntimeException` or `\TypeError` thrown for a runtime failure now
+  implements `DaprThrowable`, so one `catch (DaprThrowable)` covers it: `FileCache` and `FileWriter` throw
+  `CacheFailure` (still a `\RuntimeException`).
+
+### Changed
+
+- `StateManager::loadObject()` and `saveObject()` refuse a `TransactionalState` whose transaction is open (from
+  `begin()` until `commit()` ends) with `IllegalStateTransition`: such a load would stage writes, and such a save would
+  bypass the transaction.
+- Every handler reports a sidecar answer it cannot decode, or of the wrong shape, as `MalformedResponse`, never a bare
+  `JsonException`. An output binding's answer that is not JSON is returned as is.
+- Request metadata is sent as a string map: a bool, int or float value is sent as its text (`"60"`, `"true"`), in
+  bodies and in `metadata.*` query parameters alike.
+- `TokenAuth` takes the app API token as a constructor argument, and otherwise finds `APP_API_TOKEN` in `getenv()`,
+  `$_SERVER` or `$_ENV`.
+- `awaitSidecarStarted()` probes at least once and does not pause after its last probe.
+- A workflow wait accepts `INF` as its timeout and refuses `NAN`.
+- Actor intervals are normalized from the interval's own fields, so a 45-day interval works and a day across a clock
+  change stays 24 hours; a negative interval throws `InvalidArgumentException`.
+- `InvocationEvent` carries the route's `{placeholder}` values in `parameters`.
+- A sidecar answer whose body did not complete (it timed out after the headers arrived) is a `DaprException` with the
+  answer's status, not `SidecarUnavailable`: the sidecar was reached and may have acted.
+- `isset()` on an undeclared `ActorState` property is `false`, and `unset()` of one throws `InvalidArgumentException`.
+- `PubSubHandler::publish()` (and `Topic::publish()`) sends a string as is when the content type is not JSON, such as
+  `text/plain` or `application/octet-stream`; it used to JSON-encode it into a quoted string.
+- The Symfony bundle and the Laravel provider register the sidecar's Guzzle client under its own id,
+  `dapr.http_client` (`DaprServiceProvider::HTTP_CLIENT`), instead of `GuzzleHttp\Client` and
+  `GuzzleHttp\ClientInterface`. That client adds `DAPR_API_TOKEN` to every request, so an app service that had a
+  Guzzle client injected for another host could send the token there.
+- Internal structure only, no public-API change: the alpha vector, search and state handlers share
+  `Handlers\Internal\AlphaRequest` and `AllOrNone`, and they and the conversation and jobs handlers build optional
+  body fields through `Handlers\Internal\RequestFields`; the Laravel bridge moves provider helpers into
+  `HttpClientFactory` and `ProviderSettings`; the Symfony bridge extracts `ActorConfiguration`, and `DaprCachePool`
+  moves its entry encoding and verification into `Cache\Internal\CacheEnvelope` and `Cache\Internal\ValueGraph`. All
+  of these are `@internal`.
+- The Laravel provider refuses a `dapr.client.timeout` or `connect_timeout` that is not a non-negative number and
+  `retries` that are not a non-negative integer, instead of silently dropping the setting (a `null` timeout still
+  means no limit).
+- `DaprAppBuilder` passes its `logger()` to the default sidecar HTTP client, so per-call debug lines from the outbound
+  client reach the app's logger (previously only the handlers and runtime did). Nothing changes with the default
+  `NullLogger`.
+- Actor registration (`ActorConfig`, `DaprAppBuilder::actors()`) rejects classes the runtime could never serve with an
+  `InvalidArgumentException` naming the class: interfaces, classes that do not implement `Actor`, abstract classes, and
+  remote interfaces whose methods declare more than one parameter (matching the proxy's one-argument rule). Previously
+  these failed per request, or not at all.
+- A delete with an ETag is sent with `concurrency: first-write`, as an upsert with an ETag already was, so the
+  precondition is enforced even when last-write was requested. Applies to `StateHandler::delete()` and to
+  `DeleteTransactionRequest` in transactions.
+- `StateManager::saveObject()` and `TransactionalState::commit()` enforce spent-ETag checks in both write orders:
+  - `saveObject()` refuses to resend ETags already spent by an earlier `saveObject()` or `commit()`, throwing
+    `StaleObjectEtags` without sending a request unless an explicit last-write consistency is passed. Objects loaded
+    without any ETags are not marked spent, so repeated untagged saves on a last-write store still succeed.
+  - `TransactionalState::commit()` refuses to resend ETags already spent by `saveObject()` (throwing
+    `StaleObjectEtags` without sending a request), and marks the snapshot spent after a successful commit only when at
+    least one operation carried an ETag (committing only new, untagged properties leaves loaded ETags unspent).
+- Laravel config validation errors now throw `InvalidArgumentException` naming the key, matching the Symfony bridge,
+  instead of a `TypeError` from deep inside the provider.
+- Requires PHP 8.5, Guzzle 8 and targets Dapr 1.19. Runtime dependencies are limited to Guzzle and PSR interfaces;
+  containers and frameworks are optional.
+- `DaprClient` groups calls by building block using short method names (`$client->state->save/get/delete/getBulk/transaction/query`,
+  `$client->pubsub->publish`, `$client->secret->get/getBulk`, `$client->binding->send`, `$client->lock->lock/unlock`,
+  `$client->invoke->invoke`, `$client->configuration->get`, `$client->jobs->schedule/get/delete`,
+  `$client->metadata->get/set`, `$client->workflow->scheduleNewWorkflow/suspendWorkflow/raiseEvent`), with camelCase
+  methods and named arguments throughout.
+- Handlers take a `SidecarTransport` instead of a Guzzle client and a `PromiseHandler`.
+- Exceptions moved to `Dapr\Exceptions` (1.x: `Dapr\exceptions`).
+- Interfaces dropped the `I` prefix (`IActor` → `Actor`, base class `AbstractActor`; `IRequestMiddleware` /
+  `IResponseMiddleware` → `RequestMiddleware` / `ResponseMiddleware`; `IActorReference` and `IManageState` removed in
+  favor of `ActorReference` and `StateManager`).
+- Actor state caches are public under `Dapr\Actors\Cache\` (`CacheInterface`, `FileCache`, `MemoryCache`).
+- Hydration parameter renamed to `as` everywhere (replacing `asType`); values are JSON-encoded and hydrated from
+  declared types (`JsonSerializable` / `fromArray()`).
+- Consistency is now the `Dapr\Consistency\Consistency` enum.
+- No client call silently hides failures: a write the sidecar rejects with `409 Conflict` because an ETag no longer matches throws
+  `EtagConflict`, any other failure throws `DaprException`; `state->save()` takes `StateItem`s, `state->get()` returns
+  one, and `metadata->set()` returns `void` and throws; `metadata->get()` never returns `null`; `invoke->invoke()` decodes JSON responses and throws `MalformedResponse` on
+  malformed JSON; unserved 3xx sidecar responses throw `DaprException` (`invokeMethod()` still returns the called app's
+  own 3xx).
+- State saves and transaction upserts with a non-empty ETag enforce `first-write` concurrency; state, actor state and
+  transactional state reject writes that would be lost and throw on failed writes; `configuration->unsubscribe()`
+  returns `true` only for a confirmed `{"ok":true}`; actor client calls reject empty, `.` and `..` path segments.
+- Actor types are configured on registration and proxy calls instead of `#[DaprType]`; `ActorConfig` rejects numeric or
+  list-keyed actor maps; hosted actors only expose methods declared on interfaces marked
+  `#[\Dapr\Actors\Attributes\ActorInterface]` (returning `404 ERR_ACTOR_NOT_FOUND` otherwise).
+- Symfony and Laravel bridges resolve the sidecar via `SidecarConfig` (`DAPR_HTTP_ENDPOINT`, then `DAPR_HTTP_PORT`,
+  then `3500`) with `http_port` defaulting to `null` (Laravel apps with an older published `config/dapr.php` pinning
+  `http_port` should remove that line or set it to `null`).
+- A `Dapr-Api-Token` header passed to a single call (in any case) no longer replaces the configured `DAPR_API_TOKEN`;
+  the configured token is always the one sent. Every client handler (state, secrets, pub/sub, workflow, bindings,
+  configuration, lock, jobs, crypto, search, vector, ...) now rejects an empty, `.` or `..` store, key, topic or
+  instance identifier with `InvalidArgumentException` before any request, as actor calls already did, and
+  `invoke()` rejects an empty method name or one with a `.` or `..` segment. The retry policy judges the normalised path
+  and `dapr-app-id` invocation headers/Basic Auth credentials, so a dot segment, doubled slash, or header-targeted
+  service invocation cannot be retried.
+- Workflow payloads (inputs, outputs, event data) encode fixed `DateInterval`s as ISO 8601 duration strings (normalizing
+  all-negative components to a leading `-`) so the hydrator reads them back into typed `DateInterval` parameters, where
+  previously `json_encode()` serialized their raw internal properties. Relative date-string intervals
+  (`DateInterval::createFromDateString()`) and mixed-sign intervals throw `JsonException` instead of encoding a zero or
+  unhydratable string; non-`DateInterval` values encode as before.
+- `DaprCachePool` with a `serializationKey` treats an entry without the versioned, signed envelope (no `codec`, or a
+  signature that does not verify) as a cache miss instead of returning its raw value: an unsigned entry cannot be
+  authenticated, and anyone able to write to the state store could plant one. Entries written before the envelope
+  existed are therefore recomputed once and saved again signed. Without a key, codec-less legacy entries are still read.
+
+### Removed
+
+- `Dapr\App`, its router, php-di configuration keys and route parameter injection, including the
+  `Dapr\Attributes\FromBody` attribute.
+- Deprecated 1.x classes: `Dapr\DaprClient`, `Dapr\Client`, `DaprClientBuilder`, `SecretManager`, `PubSub\Publish`,
+  `PubSub\Subscriptions`, `StateManagerOld`, `TransactionalStateOld`.
+- Legacy actor proxy generators and the `#[DaprType]` attribute.
+- The configurable serialization/deserialization framework and `Dapr\Formats`.
+- Config keys that nothing read: `grpc_port` and `log_level` (Symfony `dapr` config and Laravel `config/dapr.php`), and
+  `state.default_store`. Ports come from `DAPR_*` environment variables through `SidecarConfig`. Remove these keys from
+  existing configuration: Symfony rejects them as unrecognized options, and Laravel no longer publishes them.

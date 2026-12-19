@@ -1,0 +1,16 @@
+apiVersion: dapr.io/v1alpha1
+kind: Resiliency
+metadata:
+  name: sdk-integration
+spec:
+  policies:
+    retries:
+      pubsubInbound:
+        policy: constant
+        duration: 100ms
+        maxRetries: 3
+  targets:
+    components:
+      pubsub:
+        inbound:
+          retry: pubsubInbound

@@ -1,9 +1,22 @@
 {
   "name": "dapr/php-sdk",
   "type": "library",
-  "description": "Dapr Implementation in PHP",
-  "license": "MIT",
+  "description": "PHP SDK for Dapr: client, actors, workflow management, app callbacks and Symfony/Laravel bridges",
+  "keywords": [
+    "dapr",
+    "microservices",
+    "actors",
+    "workflow",
+    "pubsub",
+    "sdk"
+  ],
+  "homepage": "https://github.com/jochenmanz/php-sdk",
+  "license": "Apache-2.0",
   "authors": [
+    {
+      "name": "jochenmanz",
+      "homepage": "https://github.com/jochenmanz"
+    },
     {
       "name": "Rob Landers",
       "email": "landers.robert@gmail.com"
@@ -13,50 +26,87 @@
       "email": "hendrik@ciidyr.com"
     }
   ],
+  "support": {
+    "issues": "https://github.com/jochenmanz/php-sdk/issues",
+    "source": "https://github.com/jochenmanz/php-sdk"
+  },
   "require": {
-    "ext-curl": "*",
+    "php": "^8.5",
     "ext-json": "*",
     "ext-mbstring": "*",
-    "guzzlehttp/guzzle": "^7.9.3",
-    "laminas/laminas-httphandlerrunner": "^2.12",
-    "monolog/monolog": "^3.9",
-    "nette/php-generator": "^4.1.8",
-    "nikic/fast-route": "^1.3",
-    "nyholm/psr7": "^1.8.2",
-    "nyholm/psr7-server": "^1.1",
-    "php": "^8.4",
-    "php-di/invoker": "^2.3.6",
-    "php-di/php-di": "^7.0.11",
-    "psr/log": "^1.1|^2.0|^3.0.2",
-    "psr/http-server-middleware": ">=1.0.2",
-    "jetbrains/phpstorm-attributes": "1.2"
+    "guzzlehttp/guzzle": "^8.0.1",
+    "guzzlehttp/promises": "^3.0",
+    "guzzlehttp/psr7": "^3.0",
+    "psr/http-factory": "^1.1",
+    "psr/http-message": "^2.0",
+    "psr/http-server-handler": "^1.0",
+    "psr/log": "^1.1|^2.0|^3.0.2"
+  },
+  "suggest": {
+    "amphp/amp": "Drives the scheduler from an Amp v3 (Revolt) host loop: Dapr\\Bridge\\Amp",
+    "ext-curl": "Lets Guzzle use its cURL handler instead of the slower stream wrapper",
+    "ext-swoole": "Drives the scheduler from a Swoole timer: Dapr\\Bridge\\Swoole",
+    "php-di/php-di": "Required for Dapr\\Bridge\\PhpDi",
+    "psr/container": "Required for Dapr\\Bridge\\Psr11 and Dapr\\Bridge\\PhpDi; any PSR-11 container already depends on it",
+    "illuminate/support": "Required for Dapr\\Bridge\\Laravel",
+    "illuminate/contracts": "Required for Dapr\\Bridge\\Laravel",
+    "illuminate/http": "Required to host the app callbacks in Laravel (Dapr\\Bridge\\Laravel\\Controller)",
+    "illuminate/routing": "Required to register the Dapr routes in a Laravel app (Dapr\\Bridge\\Laravel)",
+    "psr/cache": "Required for the Symfony cache pool (Dapr\\Bridge\\Symfony\\Cache)",
+    "react/async": "Required for Dapr\\Bridge\\React, with react/event-loop",
+    "react/event-loop": "Required for Dapr\\Bridge\\React, with react/async",
+    "symfony/config": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
+    "symfony/dependency-injection": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
+    "symfony/framework-bundle": "Loads the Dapr route loader and controller in a Symfony app (Dapr\\Bridge\\Symfony\\Routing)",
+    "symfony/http-foundation": "Required to host the app callbacks in Symfony or Laravel (Dapr\\Bridge\\HttpFoundation)",
+    "symfony/http-kernel": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
+    "symfony/lock": "Use Dapr distributed lock as a Symfony Lock store",
+    "symfony/messenger": "Use Dapr Pub/Sub as a Symfony Messenger transport",
+    "symfony/routing": "Required to import the Dapr routes into a Symfony app (Dapr\\Bridge\\Symfony\\Routing)"
   },
   "require-dev": {
-    "ext-xdebug": "*",
-    "phpunit/phpunit": "^12.2.7"
+    "amphp/amp": "^3.1",
+    "carthage-software/mago": "^1.44",
+    "jetbrains/phpstorm-attributes": "1.2",
+    "laravel/framework": "^13.0",
+    "monolog/monolog": "^3.9",
+    "orchestra/testbench": "^11.3",
+    "php-di/php-di": "^7.1",
+    "phpunit/phpunit": "^12.2.7",
+    "psr/cache": "^3.0",
+    "psr/container": "^1.1|^2.0",
+    "react/async": "^4.3",
+    "react/event-loop": "^1.6",
+    "symfony/config": "^8.1",
+    "symfony/dependency-injection": "^8.1",
+    "symfony/framework-bundle": "^8.1",
+    "symfony/http-foundation": "^8.1",
+    "symfony/http-kernel": "^8.1",
+    "symfony/lock": "^8.1",
+    "symfony/messenger": "^8.1",
+    "symfony/routing": "^8.1"
   },
   "autoload": {
     "psr-4": {
-      "Dapr\\": "src/lib",
-      "Dapr\\TestActors\\": "test/actors"
+      "Dapr\\": "src"
     }
   },
+  "autoload-dev": {
+    "classmap": [
+      "tests/Fixtures",
+      "tests/Mocks"
+    ]
+  },
   "scripts": {
-    "test": "./vendor/bin/phpunit --testdox tests --coverage-clover coverage.xml tests --coverage-filter src",
-    "start": [
-      "COMPOSE_DOCKER_CLI_BUILD=1 DOCKER_BUILDKIT=1 docker-compose build --pull",
-      "docker-compose up -d"
-    ],
-    "dapr-init": [
-      "dapr init --runtime-version 1.1.0"
-    ],
-    "clean": [
-      "docker-compose stop",
-      "docker-compose rm -fv"
-    ],
+    "test": "phpunit -c phpunit.xml",
+    "test:coverage": "phpunit -c phpunit.xml --coverage-clover coverage.xml",
+    "test:probes": "phpunit -c phpunit.xml --group probe",
     "integration-tests": [
-      "curl localhost:9502/do_tests"
+      "Composer\\Config::disableProcessTimeout",
+      "bash .github/scripts/integration.sh"
     ],
-    "lint": "./tools/psalm"
+    "lint": "mago lint",
+    "format": "mago fmt",
+    "analyze": "mago analyze"
   }
 }

@@ -1,0 +1,43 @@
+services:
+  symfony-app:
+    build:
+      context: ../..
+      dockerfile: examples/symfony/Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      DAPR_HTTP_PORT: "3500"
+      APP_ENV: prod
+      APP_DEBUG: "0"
+
+  symfony-daprd:
+    image: daprio/daprd:${DAPR_VERSION:-1.19.0}
+    command:
+      - ./daprd
+      - --app-id
+      - symfony-demo
+      - --app-port
+      - "8080"
+      - --dapr-http-port
+      - "3500"
+      - --placement-host-address
+      - placement:50006
+      - --scheduler-host-address
+      - scheduler:50006
+      - --resources-path
+      - /components
+    volumes:
+      - ./components:/components:ro
+    network_mode: service:symfony-app
+    depends_on:
+      - symfony-app
+      - placement
+      - scheduler
+
+  placement:
+    image: daprio/dapr:${DAPR_VERSION:-1.19.0}
+    command: ["./placement", "-port", "50006"]
+
+  scheduler:
+    image: daprio/scheduler:${DAPR_VERSION:-1.19.0}
+    command: ["./scheduler", "--etcd-data-dir=/tmp/etcd"]

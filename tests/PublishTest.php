@@ -1,7 +1,6 @@
 <?php
 
 use Dapr\PubSub\CloudEvent;
-use Dapr\PubSub\Publish;
 use Dapr\PubSub\Topic;
 use DI\DependencyException;
 use DI\NotFoundException;
@@ -19,13 +18,11 @@ class PublishTest extends DaprTests
      */
     public function testSimplePublish()
     {
-        $container = $this->get_http_client_stack(
-            [
-                new \GuzzleHttp\Psr7\Response(204)
-            ]
-        );
-        $client = $this->get_new_client_with_http($container->client);
-        $topic = new Topic('pubsub', 'topic', $client);
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(204),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+        $topic = new Topic('pubsub', 'topic', $handler, $this->resolve(\Psr\Log\LoggerInterface::class));
         $topic->publish(['my' => 'event'], ['test' => 'meta']);
 
         $request = $container->history[0]['request'];
@@ -38,21 +35,43 @@ class PublishTest extends DaprTests
 
     public function testBinaryPublish()
     {
-        $container = $this->get_http_client_stack(
-            [
-                new \GuzzleHttp\Psr7\Response(204),
-            ]
-        );
-        $client = $this->get_new_client_with_http($container->client);
-        $topic = new Topic('pubsub', 'test', $client);
-        $topic->publish('data', content_type: 'application/octet-stream');
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(204),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+        $topic = new Topic('pubsub', 'test', $handler, $this->resolve(\Psr\Log\LoggerInterface::class));
+        $topic->publish('data', contentType: 'application/octet-stream');
 
         $request = $container->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
         $this->assertRequestUri('/v1.0/publish/pubsub/test', $request);
         $this->assertRequestQueryString('', $request);
         $this->assertRequestHasHeaders(['Content-Type' => 'application/octet-stream'], $request);
-        $this->assertRequestBody('"data"', $request);
+        $this->assertRequestBody('data', $request);
+    }
+
+    public function testPlainTextIsSentAsIsAndAJsonStringStillEncoded(): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204), new \GuzzleHttp\Psr7\Response(204)]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $handler->publish('pubsub', 'test', 'hello', contentType: 'text/plain');
+        $handler->publish('pubsub', 'test', 'hello');
+
+        $this->assertSame('hello', (string) $container->history[0]['request']->getBody());
+        $this->assertSame('"hello"', (string) $container->history[1]['request']->getBody());
+    }
+
+    public function testPublishBulkSendsASparseListOfMessagesAsAList(): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204)]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $handler->publishBulk('pubsub', 'test', [1 => ['name' => 'one'], 5 => ['name' => 'five']]);
+
+        $body = (string) $container->history[0]['request']->getBody();
+        $this->assertTrue(array_is_list(json_decode($body, true, flags: JSON_THROW_ON_ERROR)));
+        $this->assertStringStartsWith('[', $body);
     }
 
     /**
@@ -61,8 +80,8 @@ class PublishTest extends DaprTests
      */
     public function testCloudEventPublish()
     {
-        $container = $this->get_http_client_stack([new \GuzzleHttp\Psr7\Response(204)]);
-        $client = $this->get_new_client_with_http($container->client);
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204)]);
+        $handler = $this->getNewPubSubHandler($container->client);
 
         $event = new CloudEvent();
         $event->data = ['my' => 'event'];
@@ -71,30 +90,10 @@ class PublishTest extends DaprTests
         $event->id = 'id';
         $event->data_content_type = 'application/json';
         $event->source = 'source';
-        $event->time = new DateTime('2020-12-12T20:47:00+00:00Z');
+        $event->time = new DateTimeImmutable('2020-12-12T20:47:00+00:00Z');
 
-        $topic = new Topic('pubsub', 'test', $client);
+        $topic = new Topic('pubsub', 'test', $handler, $this->resolve(\Psr\Log\LoggerInterface::class));
         $topic->publish($event);
-
-        $publisher = $this->container->make(Publish::class, ['pubsub' => 'pubsub']);
-        $this->get_client()->register_post(
-            '/publish/pubsub/topic',
-            200,
-            null,
-            [
-                'id' => 'id',
-                'source' => 'source',
-                'specversion' => '1.0',
-                'type' => 'type',
-                'datacontenttype' => 'application/json',
-                'subject' => 'subject',
-                'time' => '2020-12-12T20:47:00+00:00Z',
-                'data' => [
-                    'my' => 'event',
-                ],
-            ]
-        );
-        $publisher->topic('topic')->publish($event);
 
         $request = $container->history[0]['request'];
         $this->assertRequestMethod('POST', $request);
@@ -102,8 +101,8 @@ class PublishTest extends DaprTests
         $this->assertRequestQueryString('', $request);
         $this->assertRequestHasHeaders(['Content-Type' => 'application/cloudevents+json'], $request);
         $this->assertRequestBody(
-            '{"id":"id","source":"source","specversion":"1.0","type":"type","datacontenttype":"application\/json","subject":"subject","time":"2020-12-12T20:47:00+00:00Z","data":{"my":"event"}}',
-            $request
+            '{"id":"id","source":"source","specversion":"1.0","type":"type","datacontenttype":"application\/json","subject":"subject","time":"2020-12-12T20:47:00Z","data":{"my":"event"}}',
+            $request,
         );
     }
 
@@ -113,39 +112,291 @@ class PublishTest extends DaprTests
     public function testParsingCloudEvent()
     {
         $eventjson = <<<JSON
-{
-    "specversion" : "1.0",
-    "type" : "xml.message",
-    "source" : "https://example.com/message",
-    "subject" : "Test XML Message",
-    "id" : "id-1234-5678-9101",
-    "time" : "2020-09-23T06:23:21Z",
-    "datacontenttype" : "text/xml",
-    "data" : "<note><to>User1</to><from>user2</from><message>hi</message></note>"
-}
-JSON;
+            {
+                "specversion" : "1.0",
+                "type" : "xml.message",
+                "source" : "https://example.com/message",
+                "subject" : "Test XML Message",
+                "id" : "id-1234-5678-9101",
+                "time" : "2020-09-23T06:23:21Z",
+                "datacontenttype" : "text/xml",
+                "data" : "<note><to>User1</to><from>user2</from><message>hi</message></note>"
+            }
+            JSON;
         $event = CloudEvent::parse($eventjson);
         $this->assertTrue($event->validate());
         $this->assertSame('https://example.com/message', $event->source);
     }
 
+    public function testPublishBulkReturnsResponseOnSuccess(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(204),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $response = $handler->publishBulk('pubsub', 'topic', [
+            [
+                'entryId' => 'a',
+                'event' => ['id' => 1],
+                'contentType' => 'application/cloudevents+json',
+                'metadata' => ['source' => 'test'],
+            ],
+            ['entryId' => 'b', 'event' => ['id' => 2]],
+        ]);
+
+        $this->assertInstanceOf(\Dapr\Client\BulkPublishResponse::class, $response);
+        $this->assertFalse($response->hasFailedMessages());
+        $this->assertSame([], $response->failedMessages);
+
+        $request = $container->history[0]['request'];
+        $this->assertRequestMethod('POST', $request);
+        $this->assertRequestUri('/v1.0/publish/bulk/pubsub/topic', $request);
+        $this->assertRequestBody(
+            json_encode([
+                [
+                    'entryId' => 'a',
+                    'event' => ['id' => 1],
+                    'contentType' => 'application/cloudevents+json',
+                    'metadata' => ['source' => 'test'],
+                ],
+                [
+                    'entryId' => 'b',
+                    'event' => ['id' => 2],
+                    'contentType' => 'application/json',
+                    'metadata' => (object) [],
+                ],
+            ]),
+            $request,
+        );
+    }
+
+    public function testPublishBulkGeneratesUniqueEntryIds(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(204),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $payload = ['event' => 'order.created', 'id' => 1, 'metadata' => ['warehouse' => 'west']];
+        $handler->publishBulk('pubsub', 'topic', [$payload, ['id' => 2]]);
+
+        $entries = json_decode((string) $container->history[0]['request']->getBody(), true);
+        $this->assertSame($payload, $entries[0]['event']);
+        $this->assertSame([], $entries[0]['metadata']);
+        $this->assertSame(['id' => 2], $entries[1]['event']);
+        $this->assertNotSame('', $entries[0]['entryId']);
+        $this->assertNotSame($entries[0]['entryId'], $entries[1]['entryId']);
+    }
+
+    public function testPublishBulkWithMetadata(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(204),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $handler->publishBulk(
+            'pubsub',
+            'topic',
+            [
+                ['event' => ['id' => 1]],
+                ['event' => null],
+            ],
+            metadata: ['source' => 'test'],
+        );
+
+        $request = $container->history[0]['request'];
+        $this->assertRequestQueryString('metadata.source=test', $request);
+        $entries = json_decode((string) $request->getBody(), true);
+        $this->assertSame(['id' => 1], $entries[0]['event']);
+        $this->assertNull($entries[1]['event']);
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function httpErrorSettings(): iterable
+    {
+        yield 'Guzzle rejects errors' => [true];
+        yield 'transport rejects errors' => [false];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('httpErrorSettings')]
+    public function testPublishBulkReturnsFailedMessages(bool $httpErrors): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(500, body: json_encode([
+                'failedEntries' => [
+                    ['entryId' => 'msg-1', 'error' => 'Delivery failed'],
+                ],
+                'errorCode' => 'ERR_PUBSUB_PUBLISH_MESSAGE',
+            ])),
+        ]);
+        $handler = $this->getNewPubSubHandler(new \GuzzleHttp\Client([
+            'handler' => $container->client->getConfig('handler'),
+            'http_errors' => $httpErrors,
+        ]));
+
+        $response = $handler->publishBulk('pubsub', 'topic', [
+            ['entryId' => 'msg-1', 'event' => ['id' => 1]],
+            ['entryId' => 'msg-2', 'event' => ['id' => 2]],
+        ]);
+
+        $this->assertTrue($response->hasFailedMessages());
+        $this->assertCount(1, $response->failedMessages);
+        $this->assertInstanceOf(\Dapr\Client\BulkPublishFailedEntry::class, $response->failedMessages[0]);
+        $this->assertSame('msg-1', $response->failedMessages[0]->entryId);
+        $this->assertSame('Delivery failed', $response->failedMessages[0]->error);
+        $this->assertSame('msg-1', $response->failedMessages[0]->originalMessage['entryId']);
+        $this->assertSame(['id' => 1], $response->failedMessages[0]->originalMessage['event']);
+    }
+
+    public function testPublishBulkPartialFailureOnSuccessStatusKeepsOriginalMessages(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(200, body: json_encode([
+                'failedEntries' => [
+                    ['entryId' => 'msg-2', 'error' => 'Delivery failed'],
+                    ['entryId' => 'never-sent'],
+                ],
+            ])),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $response = $handler->publishBulk('pubsub', 'topic', [
+            ['entryId' => 'msg-1', 'event' => ['id' => 1]],
+            ['entryId' => 'msg-2', 'event' => ['id' => 2]],
+        ]);
+
+        $this->assertCount(2, $response->failedMessages);
+        $this->assertSame(['id' => 2], $response->failedMessages[0]->originalMessage['event']);
+        $this->assertSame('never-sent', $response->failedMessages[1]->entryId);
+        $this->assertSame('Unknown error', $response->failedMessages[1]->error);
+        $this->assertSame([], $response->failedMessages[1]->originalMessage);
+    }
+
+    public function testPublishBulkHttpErrorNamingUnknownEntryHasNoOriginalMessage(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(500, body: json_encode([
+                'failedEntries' => [['entryId' => 'never-sent', 'error' => 'boom']],
+            ])),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $response = $handler->publishBulk('pubsub', 'topic', [['entryId' => 'msg-1', 'event' => ['id' => 1]]]);
+
+        $this->assertCount(1, $response->failedMessages);
+        $this->assertSame('never-sent', $response->failedMessages[0]->entryId);
+        $this->assertSame([], $response->failedMessages[0]->originalMessage);
+    }
+
+    public function testPublishBulkNonJsonErrorThrowsLikeASinglePublish(): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(503, body: 'upstream unavailable')]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        try {
+            $handler->publishBulk('pubsub', 'topic', [['entryId' => 'msg-1', 'event' => ['id' => 1]]]);
+            $this->fail('A failure with no per-entry report must be thrown');
+        } catch (\Dapr\Exceptions\DaprException $failure) {
+            $this->assertSame(503, $failure->getStatusCode());
+            $this->assertSame('upstream unavailable', $failure->getMessage());
+        }
+    }
+
+    public function testMalformedFailureReportsThrowTheFailure(): void
+    {
+        $malformed = [
+            '{"failedEntries":"x"}',
+            '{"failedEntries":["x"]}',
+            '{"failedEntries":[{"entryId":[]}]}',
+            '{"failedEntries":[]}',
+            '{"failedEntries":[{"error":"boom"}]}',
+            '{"failedEntries":[{"entryId":"","error":"boom"}]}',
+            '{"failedEntries":[{"entryId":"msg-1","error":"boom"},{"error":"no id"}]}',
+        ];
+        foreach ($malformed as $body) {
+            $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(503, body: $body)]);
+
+            try {
+                $this->getNewPubSubHandler($container->client)->publishBulk('pubsub', 'topic', [
+                    ['entryId' => 'msg-1', 'event' => ['id' => 1]],
+                ]);
+                $this->fail("A malformed report must be thrown: {$body}");
+            } catch (\Dapr\Exceptions\DaprException $failure) {
+                $this->assertSame(503, $failure->getStatusCode());
+            }
+        }
+    }
+
+    public function testPublishBulkErrorWithoutAReportThrows(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(500, body: json_encode(['error' => 'Internal error'])),
+        ]);
+        $handler = $this->getNewPubSubHandler($container->client);
+
+        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $handler->publishBulk('pubsub', 'topic', [['entryId' => 'msg-1', 'event' => ['id' => 1]]]);
+    }
+
     public function testParsingBinaryEvent()
     {
         $eventjson = <<<JSON
-{
-    "specversion" : "1.0",
-    "type" : "xml.message",
-    "source" : "https://example.com/message",
-    "subject" : "Test binary Message",
-    "id" : "id-1234-5678-9101",
-    "time" : "2020-09-23T06:23:21Z",
-    "datacontenttype" : "application/octet-stream",
-    "data" : "ZGF0YQ==",
-    "data_base64": "ZGF0YQ=="
-}
-JSON;
+            {
+                "specversion" : "1.0",
+                "type" : "xml.message",
+                "source" : "https://example.com/message",
+                "subject" : "Test binary Message",
+                "id" : "id-1234-5678-9101",
+                "time" : "2020-09-23T06:23:21Z",
+                "datacontenttype" : "application/octet-stream",
+                "data" : "ZGF0YQ==",
+                "data_base64": "ZGF0YQ=="
+            }
+            JSON;
         $event = CloudEvent::parse($eventjson);
         $this->assertTrue($event->validate());
         $this->assertSame('data', $event->data);
+    }
+
+    public function testAFailedPublishThrows(): void
+    {
+        $container = $this->getHttpClientStack([
+            new \GuzzleHttp\Psr7\Response(404, body: '{"errorCode":"ERR_PUBSUB_NOT_FOUND","message":"pubsub nope not found"}'),
+        ]);
+        $topic = new Topic('nope', 'topic', $this->getNewPubSubHandler($container->client), new \Psr\Log\NullLogger());
+
+        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $this->expectExceptionMessage('ERR_PUBSUB_NOT_FOUND: pubsub nope not found');
+        $topic->publish(['my' => 'event']);
+    }
+
+    public function testPublishBulkSendsAnEnvelopesEmptyMetadataAsAnObject(): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204)]);
+
+        $this->getNewPubSubHandler($container->client)->publishBulk('pubsub', 'test', [
+            ['event' => ['x' => 1], 'entryId' => '1', 'metadata' => []],
+        ]);
+
+        $this->assertStringContainsString('"metadata":{}', (string) $container->history[0]['request']->getBody());
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function malformedBulkAnswers(): iterable
+    {
+        yield 'a string' => ['"ok"'];
+        yield 'failed entries that are no list' => ['{"failedEntries":"bad"}'];
+        yield 'a failed entry that is no object' => ['{"failedEntries":["x"]}'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('malformedBulkAnswers')]
+    public function testAMalformedBulkAnswerIsAMalformedResponse(string $body): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(200, body: $body)]);
+
+        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
+        $this->getNewPubSubHandler($container->client)->publishBulk('pubsub', 'test', [['x' => 1]]);
     }
 }

@@ -1,8 +1,17 @@
 {
     "name": "dapr/actor-example",
-    "license": "MIT",
+    "license": "Apache-2.0",
     "description": "A basic example demonstrating actors",
     "require": {
-        "dapr/php-sdk": "dev-update-pipelines"
-    }
+        "dapr/php-sdk": "*@dev"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": ".sdk",
+            "options": {
+                "symlink": false
+            }
+        }
+    ]
 }

@@ -1,23 +1,21 @@
 <?php
 
-use Dapr\Actors\Actor;
+use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\Attributes\DaprType;
 use Dapr\Actors\Reminder;
 use JetBrains\PhpStorm\Pure;
 
-#[DaprType('SimpleActor')]
 interface ISimpleActor
 {
     function increment($amount = 1);
 
-    function get_count(): int;
+    function getCount(): int;
 
-    function set_object(SimpleObject $object): void;
+    function setObject(SimpleObject $object): void;
 
-    function get_object(): SimpleObject;
+    function getObject(): SimpleObject;
 
-    function a_function(): bool;
+    function aFunction(): bool;
 }
 
 class SimpleObject
@@ -36,18 +34,16 @@ class SimpleActorState extends ActorState
     public SimpleObject $complex_object;
 }
 
-#[DaprType('SimpleActor')]
-class SimpleActor extends Actor
+class SimpleActor extends AbstractActor
 {
-    /**
-     * SimpleActor constructor.
-     *
-     * @param string $id
-     * @param SimpleActorState $state
-     */
-    #[Pure] public function __construct(protected string $id, private SimpleActorState $state)
+    #[Pure] public function __construct(protected string $id, private readonly SimpleActorState $state)
     {
         parent::__construct($id);
+    }
+
+    public function getType(): string
+    {
+        return 'SimpleActor';
     }
 
     public function remind(string $name, Reminder $data): void
@@ -59,32 +55,27 @@ class SimpleActor extends Actor
         }
     }
 
-    /**
-     * @param int $amount
-     *
-     * @return void
-     */
     public function increment(int $amount = 1)
     {
         $this->state->count += $amount;
     }
 
-    public function get_count(): int
+    public function getCount(): int
     {
         return $this->state->count ?? 0;
     }
 
-    function set_object(SimpleObject $object): void
+    function setObject(SimpleObject $object): void
     {
         $this->state->complex_object = $object;
     }
 
-    function get_object(): SimpleObject
+    function getObject(): SimpleObject
     {
         return $this->state->complex_object;
     }
 
-    function a_function(): bool
+    function aFunction(): bool
     {
         return true;
     }

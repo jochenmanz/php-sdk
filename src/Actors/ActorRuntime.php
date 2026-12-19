@@ -407,6 +407,7 @@ class ActorRuntime
                 $this->clearCache($ticket->reference);
             } catch (\Throwable $clearError) {
                 $this->ledger->finishClear($ticket, ok: false);
+                // Cancellation takes precedence over the failure that led to clearing.
                 if ($clearError instanceof TaskCancelled) {
                     throw $clearError;
                 }
@@ -433,6 +434,7 @@ class ActorRuntime
                     $this->clearCache($ticket->reference);
                 } catch (\Throwable $clearError) {
                     $cleared = false;
+                    // Cancellation takes precedence over the hook failure.
                     if ($clearError instanceof TaskCancelled) {
                         $hookError = $clearError;
                     }
@@ -475,6 +477,7 @@ class ActorRuntime
                 }
             }
         }
+        // Roll back every state before propagating cancellation.
         if ($cancelled !== null) {
             throw $cancelled;
         }
@@ -522,6 +525,7 @@ class ActorRuntime
         } catch (NotFound|TaskCancelled $passThrough) {
             throw $passThrough;
         } catch (\Throwable $exception) {
+            // A host override of ActorConfig may fail during lookup; report the actor as not found.
             throw $this->notLocated($exception);
         }
     }
@@ -534,6 +538,7 @@ class ActorRuntime
     private function lookUpClass(ActorReference $reference): string
     {
         $class = $this->actorConfig->getActorClass($reference->getActorType());
+        // ActorConfig validates registered classes when built; a host override can supply another class.
         if ($class === null || !class_exists($class)) {
             throw new NotFound("No actor registered for type '{$reference->getActorType()}'");
         }

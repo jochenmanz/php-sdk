@@ -120,6 +120,7 @@ final class ScheduleExplorer
                     continue;
                 }
 
+                // Unwind suspended Fibers from this replay before exploring child branches.
                 unset($session, $context);
                 gc_collect_cycles();
 

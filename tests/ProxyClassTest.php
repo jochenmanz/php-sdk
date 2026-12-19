@@ -91,6 +91,7 @@ final class ProxyClassTest extends TestCase
     }
 }
 
+// This interface must not be used earlier: a loaded proxy bypasses the unwritable-cache path.
 interface ProxyClassUnwrittenApi
 {
     public function ping(): void;

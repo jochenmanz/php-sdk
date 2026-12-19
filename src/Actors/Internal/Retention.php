@@ -14,8 +14,10 @@ enum Retention: int
 {
     case Keep = 0;
 
+    // Vacate after settlement without evicting the cache, including after a surviving turn commits.
     case Drop = 1;
 
+    // Evict the cache after settlement.
     case Clear = 2;
 
     /** A sibling turn unwound or exited during nested rollback; never commit, roll back, clear/dirty, and fail. */

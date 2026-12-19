@@ -15,6 +15,7 @@ final readonly class JobFailurePolicy implements JsonSerializable
         private array $policy,
     ) {}
 
+    /** Use protobuf duration syntax (such as 0.5s); null $maxRetries retries indefinitely. */
     public static function constant(string $interval, ?int $maxRetries = null): self
     {
         $constant = ['interval' => $interval];

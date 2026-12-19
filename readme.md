@@ -76,6 +76,14 @@ Every call throws a `Dapr\Exceptions\DaprException` on failure; run several call
 [Concurrency](docs/concurrency.md#what-still-blocks)). By default a call times out after 60 seconds and is not retried;
 `DaprClient::create(timeout: 10.0, retries: 3)` changes both.
 [`examples/quickstart`](examples/quickstart/index.php) is a complete app that also receives events and serves a method.
+From the repository root, with the Dapr CLI and default components installed (`dapr init`), run:
+
+```bash
+dapr run --app-id quickstart --app-port 8080 -- php -S 127.0.0.1:8080 examples/quickstart/index.php
+```
+
+In another terminal, try `curl -X POST localhost:8080/order -d '{"item":"book"}'` or
+`dapr invoke --app-id quickstart --method order --data '{"item":"pen"}'`.
 
 # Documentation
 

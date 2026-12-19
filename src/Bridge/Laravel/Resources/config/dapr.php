@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+// Published configuration reference: https://github.com/jochenmanz/php-sdk/blob/main/docs/hosting.md#laravel
 return [
     // Port of a sidecar on localhost. Leave null to find it as every Dapr SDK does: `DAPR_HTTP_ENDPOINT`, then
     // `DAPR_HTTP_PORT`, then 3500.

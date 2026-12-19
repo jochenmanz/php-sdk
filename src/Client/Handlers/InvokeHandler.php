@@ -71,7 +71,7 @@ class InvokeHandler
      * outside `Concurrent::all()`: the group's other tasks wait until it has been sent.
      * `$contentType` overrides any Content-Type header in `$metadata`.
      *
-     * @param array<string, string|non-empty-array<array-key, string>> $metadata
+     * @param array<string, string|non-empty-array<array-key, string>> $metadata HTTP headers sent to the called app
      * @param array<string, string|list<string>> $query
      *
      * @throws DaprException when the sidecar or the called app answers with an error status

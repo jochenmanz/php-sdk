@@ -13,6 +13,8 @@ use JsonException;
 use WeakMap;
 
 /**
+ * Transitions, including Fiber unwind, must remain synchronous and free of I/O, reflection and logging.
+ *
  * @internal
  */
 // @mago-expect lint:too-many-methods — complete transition table, unwind exits, and read-only inspection for one ledger

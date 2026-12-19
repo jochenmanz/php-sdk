@@ -72,4 +72,12 @@ class BindingHandlerTest extends DaprTests
 
         self::assertSame('file contents', $handler->send(new BindingRequest('files', 'get'))->data);
     }
+
+    public function testABindingTextAnswerLabelledAsJsonIsReturnedAsIs(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, ['Content-Type' => 'application/json'], 'plain text')]);
+        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+
+        self::assertSame('plain text', $handler->send(new BindingRequest('files', 'get'))->data);
+    }
 }

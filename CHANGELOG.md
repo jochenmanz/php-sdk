@@ -109,6 +109,16 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Changed
 
+- Every handler reports a sidecar answer it cannot decode, or of the wrong shape, as `MalformedResponse`, never a bare
+  `JsonException`. An output binding's answer that is not JSON is returned as is.
+- Request metadata is sent as a string map: a bool, int or float value is sent as its text (`"60"`, `"true"`), in
+  bodies and in `metadata.*` query parameters alike.
+- `TokenAuth` takes the app API token as a constructor argument, and otherwise finds `APP_API_TOKEN` in `getenv()`,
+  `$_SERVER` or `$_ENV`.
+- `awaitSidecarStarted()` probes at least once and does not pause after its last probe.
+- A workflow wait accepts `INF` as its timeout and refuses `NAN`.
+- Actor intervals are normalized from the interval's own fields, so a 45-day interval works and a day across a clock
+  change stays 24 hours; a negative interval throws `InvalidArgumentException`.
 - `InvocationEvent` carries the route's `{placeholder}` values in `parameters`.
 - A sidecar answer whose body did not complete (it timed out after the headers arrived) is a `DaprException` with the
   answer's status, not `SidecarUnavailable`: the sidecar was reached and may have acted.
@@ -165,7 +175,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 - Consistency is now the `Dapr\Consistency\Consistency` enum.
 - No client call silently hides failures: a write the sidecar rejects with `409 Conflict` because an ETag no longer matches throws
   `EtagConflict`, any other failure throws `DaprException`; `state->save()` takes `StateItem`s, `state->get()` returns
-  one, and `metadata->set()` returns `void` and throws; `metadata->get()` never returns `null`; `invoke->invoke()` decodes JSON responses and throws `JsonException` on
+  one, and `metadata->set()` returns `void` and throws; `metadata->get()` never returns `null`; `invoke->invoke()` decodes JSON responses and throws `MalformedResponse` on
   malformed JSON; unserved 3xx sidecar responses throw `DaprException` (`invokeMethod()` still returns the called app's
   own 3xx).
 - State saves and transaction upserts with a non-empty ETag enforce `first-write` concurrency; state, actor state and

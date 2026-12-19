@@ -35,7 +35,7 @@ class InvokeHandler
      * @param array<string, string|non-empty-array<array-key, string>> $headers
      *
      * @throws DaprException when the sidecar or the called app answers with an error status
-     * @throws \JsonException when a JSON (or unlabelled) response body is not valid JSON
+     * @throws \Dapr\Exceptions\MalformedResponse when a JSON (or unlabelled) response body is not valid JSON
      */
     // @mago-expect lint:excessive-parameter-list — target, body and the request options, all but two optional
     public function invoke(

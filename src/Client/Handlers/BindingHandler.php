@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PathSegment;
-use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
@@ -40,7 +39,7 @@ class BindingHandler
             match (true) {
                 $body === '' => null,
                 $contentType !== '' && !str_contains($contentType, 'json') => $body,
-                default => Hydrator::hydrate($dataType, ResponseJson::parse($response, $body, 'a JSON value')),
+                default => self::decoded($body, $dataType),
             },
             $response->getHeaders(),
         );
@@ -63,5 +62,21 @@ class BindingHandler
                 ]),
             ],
         );
+    }
+
+    /**
+     * A binding's answer is whatever its component returns, and the sidecar may label text as JSON: an answer that is
+     * not JSON is returned as is, like one with another content type.
+     */
+    private static function decoded(string $body, string $dataType): mixed
+    {
+        try {
+            // @mago-expect analysis:mixed-assignment — the binding's answer; hydrated next
+            $value = JsonHelper::decode($body);
+        } catch (\JsonException) {
+            return $body;
+        }
+
+        return Hydrator::hydrate($dataType, $value);
     }
 }

@@ -59,7 +59,7 @@ class ConversationHandlerTest extends TestCase
             contextId: 'chat-123',
             temperature: 0.7,
             parameters: ['maxTokens' => 40],
-            metadata: ['tenant' => 'acme'],
+            metadata: ['tenant' => 'acme', 'retries' => 2],
             tools: [['type' => 'function']],
             toolChoice: 'auto',
         );
@@ -73,7 +73,7 @@ class ConversationHandlerTest extends TestCase
         self::assertSame([
             'contextId' => 'chat-123',
             'inputs' => [['messages' => [['ofUser' => ['content' => [['text' => 'Hello']]]]]]],
-            'metadata' => ['tenant' => 'acme'],
+            'metadata' => ['tenant' => 'acme', 'retries' => '2'],
             'parameters' => ['maxTokens' => 40],
             'scrubPii' => false,
             'temperature' => 0.7,

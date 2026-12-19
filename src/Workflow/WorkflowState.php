@@ -68,7 +68,18 @@ class WorkflowState
             return null;
         }
 
-        return Hydrator::hydrate($as, JsonHelper::decode($raw));
+        try {
+            // @mago-expect analysis:mixed-assignment — a workflow's JSON payload; hydrated next
+            $value = JsonHelper::decode($raw);
+        } catch (\JsonException $failure) {
+            // Written by the workflow worker, possibly of another SDK: not JSON is a malformed answer, not a caller error
+            throw new \Dapr\Exceptions\MalformedResponse(
+                "The workflow's {$property} property is not JSON.",
+                previous: $failure,
+            );
+        }
+
+        return Hydrator::hydrate($as, $value);
     }
 
     /**

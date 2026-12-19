@@ -92,7 +92,7 @@ class SidecarHandler
         }
 
         throw new SidecarUnavailable(
-            "Sidecar did not become healthy after {$maxRetries} retries (interval: {$retryIntervalMs}ms)",
+            "Sidecar did not become healthy after {$attempts} attempts (interval: {$retryIntervalMs}ms)",
             previous: $lastFailure,
         );
     }

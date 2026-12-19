@@ -232,7 +232,7 @@ class StateHandler
         ];
         // An empty PHP array would encode as a JSON list, but Dapr expects an object
         if ($metadata !== []) {
-            $body['metadata'] = $metadata;
+            $body['metadata'] = \Dapr\Helpers\MetadataValue::map($metadata);
         }
         return $this->writeRequest('POST', self::storePath($storeName, '/transaction'), [
             'body' => JsonHelper::encode($body),

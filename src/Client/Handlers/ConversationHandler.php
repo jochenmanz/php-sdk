@@ -102,7 +102,7 @@ class ConversationHandler
             ...RequestFields::optional('contextId', $contextId),
             ...RequestFields::optional('temperature', $temperature),
             ...RequestFields::nonEmpty('parameters', $parameters),
-            ...RequestFields::nonEmpty('metadata', $metadata),
+            ...($metadata === [] ? [] : ['metadata' => \Dapr\Helpers\MetadataValue::map($metadata)]),
             ...RequestFields::optional('tools', $tools),
             ...RequestFields::optional('toolChoice', $toolChoice),
         ];

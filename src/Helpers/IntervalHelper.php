@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Helpers;
 
 use DateInterval;
-use LogicException;
 
 /**
  * @internal used by the SDK's own handlers; not part of the public API
@@ -21,25 +20,7 @@ class IntervalHelper
             return '';
         }
 
-        // Read from the interval's own fields: adding it to today's date would make the result depend on the calendar
-        // (a 45-day interval spans a month boundary, a day spans a clock change)
-        if ($interval->m !== 0 || $interval->y !== 0) {
-            throw new LogicException('Interval cannot use months or years with Dapr');
-        }
-
-        $microseconds = (int) round($interval->f * 1_000_000);
-        $seconds =
-            ((((($interval->d * self::DAY_IN_HOURS) + $interval->h) * 60) + $interval->i) * 60)
-            + $interval->s
-            + intdiv($microseconds, 1_000_000);
-
-        return sprintf(
-            '%dh%dm%ds%dus',
-            intdiv($seconds, 3600),
-            intdiv($seconds % 3600, 60),
-            $seconds % 60,
-            $microseconds % 1_000_000,
-        );
+        return Internal\GoDuration::fromInterval($interval);
     }
 
     /**

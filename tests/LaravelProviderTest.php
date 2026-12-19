@@ -56,12 +56,24 @@ class LaravelProviderTest extends TestCase
 
     public function testClientSettingsReachTheHttpClient(): void
     {
-        $http = $this->app(['client' => ['timeout' => 7, 'connect_timeout' => 1.5, 'retries' => 2]])
-            ->make(\GuzzleHttp\Client::class);
+        $http = $this->app(['client' => [
+            'timeout' => 7,
+            'connect_timeout' => 1.5,
+            'retries' => 2,
+        ]])->make(\Dapr\Bridge\Laravel\DaprServiceProvider::HTTP_CLIENT);
 
         self::assertSame(7.0, $http->getConfig('timeout'));
         self::assertSame(1.5, $http->getConfig('connect_timeout'));
         self::assertInstanceOf(\GuzzleHttp\HandlerStack::class, $http->getConfig('handler'));
+    }
+
+    public function testTheSidecarClientCarryingTheApiTokenIsNotTheAppsGuzzleClient(): void
+    {
+        $app = $this->app([]);
+
+        self::assertFalse($app->bound(\GuzzleHttp\Client::class));
+        self::assertFalse($app->bound(\GuzzleHttp\ClientInterface::class));
+        self::assertInstanceOf(\GuzzleHttp\Client::class, $app->make(DaprServiceProvider::HTTP_CLIENT));
     }
 
     public function testTheSidecarIsFoundByEndpointUnlessAPortIsConfigured(): void
@@ -69,8 +81,10 @@ class LaravelProviderTest extends TestCase
         $previous = getenv('DAPR_HTTP_ENDPOINT');
         putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
         try {
-            $found = $this->app([])->make(\GuzzleHttp\Client::class);
-            $explicit = $this->app(['http_port' => '3501'])->make(\GuzzleHttp\Client::class);
+            $found = $this->app([])->make(\Dapr\Bridge\Laravel\DaprServiceProvider::HTTP_CLIENT);
+            $explicit = $this->app([
+                'http_port' => '3501',
+            ])->make(\Dapr\Bridge\Laravel\DaprServiceProvider::HTTP_CLIENT);
 
             self::assertSame('https://dapr.example.com', (string) $found->getConfig('base_uri'));
             self::assertSame('http://localhost:3501', (string) $explicit->getConfig('base_uri'));

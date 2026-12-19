@@ -51,10 +51,10 @@ return static function (ContainerConfigurator $configurator): void {
 
     $services->defaults()->autowire()->autoconfigure()->private();
 
-    // HTTP client
-    $services->set(Client::class);
-    $services->alias(\GuzzleHttp\ClientInterface::class, Client::class);
-    $services->set(\Dapr\Client\Transport\GuzzleTransport::class)->args([service(Client::class)]);
+    // HTTP client. It carries the Dapr API token, so it has its own id: an app that autowires a Guzzle client for other
+    // services must never receive it.
+    $services->set('dapr.http_client', Client::class);
+    $services->set(\Dapr\Client\Transport\GuzzleTransport::class)->args([service('dapr.http_client')]);
     $services->alias(\Dapr\Client\Transport\SidecarTransport::class, \Dapr\Client\Transport\GuzzleTransport::class);
 
     // Handlers

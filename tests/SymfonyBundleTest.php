@@ -50,7 +50,7 @@ class SymfonyBundleTest extends TestCase
         unset($_SERVER['DAPR_HTTP_PORT'], $_ENV['DAPR_HTTP_PORT']);
         try {
             $kernel = new SymfonyBridgeKernel([], static function (ContainerBuilder $container): void {
-                $container->setAlias('test.http_client', \GuzzleHttp\Client::class)->setPublic(true);
+                $container->setAlias('test.http_client', 'dapr.http_client')->setPublic(true);
             });
             $this->kernels[] = $kernel;
             $kernel->boot();
@@ -70,13 +70,49 @@ class SymfonyBundleTest extends TestCase
         }
     }
 
+    public function testTheSidecarClientCarryingTheApiTokenIsNotTheAppsGuzzleClient(): void
+    {
+        $registered = [];
+        $kernel = new SymfonyBridgeKernel([], static function (ContainerBuilder $container) use (&$registered): void {
+            $container->addCompilerPass(new class($registered) implements
+                \Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface {
+                /** @param array<string, bool> $registered */
+                public function __construct(
+                    private array &$registered,
+                ) {}
+
+                public function process(ContainerBuilder $container): void
+                {
+                    foreach ([
+                        \GuzzleHttp\Client::class,
+                        \GuzzleHttp\ClientInterface::class,
+                        'dapr.http_client',
+                    ] as $id) {
+                        $this->registered[$id] = $container->has($id);
+                    }
+                }
+            });
+        });
+        $this->kernels[] = $kernel;
+        $kernel->boot();
+
+        self::assertSame(
+            [
+                \GuzzleHttp\Client::class => false,
+                \GuzzleHttp\ClientInterface::class => false,
+                'dapr.http_client' => true,
+            ],
+            $registered,
+        );
+    }
+
     public function testUnsetHttpPortHonoursTheSidecarEndpoint(): void
     {
         $previous = getenv('DAPR_HTTP_ENDPOINT');
         putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
         try {
             $kernel = new SymfonyBridgeKernel([], static function (ContainerBuilder $container): void {
-                $container->setAlias('test.http_client', \GuzzleHttp\Client::class)->setPublic(true);
+                $container->setAlias('test.http_client', 'dapr.http_client')->setPublic(true);
             });
             $this->kernels[] = $kernel;
             $kernel->boot();
@@ -128,7 +164,12 @@ class SymfonyBundleTest extends TestCase
 
     public function testClientSettingsReachTheHttpClient(): void
     {
-        $container = $this->boot(['client' => ['timeout' => 7, 'connect_timeout' => 1.5, 'retries' => 2, 'log_calls' => true]]);
+        $container = $this->boot(['client' => [
+            'timeout' => 7,
+            'connect_timeout' => 1.5,
+            'retries' => 2,
+            'log_calls' => true,
+        ]]);
         $http = $container->get('test.http_client');
 
         self::assertSame(7.0, $http->getConfig('timeout'));
@@ -142,8 +183,12 @@ class SymfonyBundleTest extends TestCase
         $kernel->boot();
         $proxyDir = $kernel->getCacheDir() . '/dapr/proxies';
 
-        self::assertSame([], new \Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer([SymfonyCounterClient::class], $proxyDir)
-            ->warmUp($kernel->getCacheDir()));
+        self::assertSame(
+            [],
+            new \Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer([SymfonyCounterClient::class], $proxyDir)->warmUp(
+                $kernel->getCacheDir(),
+            ),
+        );
         self::assertCount(1, glob($proxyDir . '/*.php') ?: []);
 
         $proxy = $kernel->getContainer()->get('test.actor_proxy')->get(SymfonyCounterClient::class, '1', 'Counter');
@@ -326,7 +371,7 @@ class SymfonyBundleTest extends TestCase
                 'actor_config' => ActorConfig::class,
                 'pubsub_configuration' => PubSubConfiguration::class,
                 'actor_proxy' => \Dapr\Actors\ActorProxy::class,
-                'http_client' => \GuzzleHttp\Client::class,
+                'http_client' => 'dapr.http_client',
             ] as $alias => $id) {
                 $container->setAlias("test.{$alias}", $id)->setPublic(true);
             }

@@ -109,6 +109,10 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Changed
 
+- The Symfony bundle and the Laravel provider register the sidecar's Guzzle client under its own id,
+  `dapr.http_client` (`DaprServiceProvider::HTTP_CLIENT`), instead of `GuzzleHttp\Client` and
+  `GuzzleHttp\ClientInterface`. That client adds `DAPR_API_TOKEN` to every request, so an app service that had a
+  Guzzle client injected for another host could send the token there.
 - Internal structure only, no public-API change: the alpha vector, search and state handlers share
   `Handlers\Internal\AlphaRequest` and `AllOrNone`, and they and the conversation and jobs handlers build optional
   body fields through `Handlers\Internal\RequestFields`; the Laravel bridge moves provider helpers into

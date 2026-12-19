@@ -44,8 +44,6 @@ use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
 use Dapr\State\StateManager;
-use GuzzleHttp\Client;
-use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Psr7\HttpFactory;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\CachesRoutes;
@@ -59,6 +57,9 @@ use Psr\Log\LoggerInterface;
  */
 class DaprServiceProvider extends ServiceProvider
 {
+    /** The container key of the Guzzle client that talks to the sidecar. */
+    public const string HTTP_CLIENT = 'dapr.http_client';
+
     /**
      * Services the container builds with no arguments of their own, so a plain self-binding is enough.
      *
@@ -155,12 +156,17 @@ class DaprServiceProvider extends ServiceProvider
 
     private function registerHttpClient(): void
     {
-        $this->app->singleton(Client::class, HttpClientFactory::create(...));
-        $this->app->alias(Client::class, ClientInterface::class);
-        $this->app->singleton(
-            SidecarTransport::class,
-            static fn(Container $app): SidecarTransport => new GuzzleTransport($app->make(Client::class)),
-        );
+        // The sidecar client carries the Dapr API token, so it has its own key: an app that resolves a Guzzle client for
+        // other services must never receive it.
+        $this->app->singleton(self::HTTP_CLIENT, HttpClientFactory::create(...));
+        $this->app->singleton(SidecarTransport::class, static function (Container $app): SidecarTransport {
+            $client = $app->make(self::HTTP_CLIENT);
+            if (!$client instanceof \GuzzleHttp\ClientInterface) {
+                throw new \UnexpectedValueException(self::HTTP_CLIENT . ' must resolve to a Guzzle client');
+            }
+
+            return new GuzzleTransport($client);
+        });
     }
 
     private function registerSingletons(): void

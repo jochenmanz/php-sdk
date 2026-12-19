@@ -18,7 +18,6 @@ use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
 use DateInterval;
-use GuzzleHttp\Client;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -70,7 +69,11 @@ class DaprExtension extends Extension
         $loader = new PhpFileLoader($container, new FileLocator(__DIR__ . '/../Resources/config'));
         $loader->load('services.php');
 
-        ClientDefinition::configure($container->getDefinition(Client::class), $config['http_port'], $config['client']);
+        ClientDefinition::configure(
+            $container->getDefinition('dapr.http_client'),
+            $config['http_port'],
+            $config['client'],
+        );
 
         $container->setParameter('dapr.http_port', $config['http_port']);
 

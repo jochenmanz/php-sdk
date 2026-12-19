@@ -43,10 +43,9 @@ final readonly class InvocationCallbacks
     }
 
     /**
-     * @throws CallbackFailed when the handler throws or resolves to something that cannot handle the call
-     */
-    /**
      * @param array<string, string> $parameters
+     *
+     * @throws CallbackFailed when the handler throws or resolves to something that cannot handle the call
      */
     private function deliver(
         ServerRequestInterface $request,

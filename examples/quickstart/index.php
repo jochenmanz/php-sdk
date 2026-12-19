@@ -41,7 +41,12 @@ $handler = new DaprAppBuilder()
     )
     // The sidecar delivers every event published to `orders`
     ->topic(new Subscription('pubsub', 'orders'), static function (TopicEvent $event) use ($client): DeliveryStatus {
-        $saved = $client->state->get('statestore', $event->event->data['id']);
+        $id = $event->event->data['id'] ?? null;
+        if (!is_string($id) || $id === '') {
+            // Retrying cannot fix an event without an order ID: drop it instead of having it redelivered forever
+            return DeliveryStatus::DROP;
+        }
+        $saved = $client->state->get('statestore', $id);
         error_log('received order ' . json_encode($saved->value));
 
         return DeliveryStatus::SUCCESS;

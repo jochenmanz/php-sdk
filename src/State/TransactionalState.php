@@ -158,23 +158,24 @@ abstract class TransactionalState
     public function commit(?array $metadata = null): void
     {
         $this->assertWritable('commit');
-        $store = self::getDescription($this->reflectionClass);
-        $operations = TransactionOperations::from(
-            $this->transaction,
-            $this->prefix,
-            $this->stateManager->getEtagsForObject($this),
-            $store->defaultConsistency(),
-        );
-        if ($operations !== []) {
-            // The snapshot is on its way: a write now would succeed here and be missing from it, so it is refused
-            // until the outcome is known. A failed commit leaves the transaction open for another attempt.
-            $this->phase = TransactionPhase::Committing;
-            try {
+        // From here the snapshot is on its way, and building it may run caller code that suspends (a value's
+        // jsonSerialize()): a write now would succeed here and be missing from it, so it is refused until the outcome
+        // is known. A failed commit leaves the transaction open for another attempt.
+        $this->phase = TransactionPhase::Committing;
+        try {
+            $store = self::getDescription($this->reflectionClass);
+            $operations = TransactionOperations::from(
+                $this->transaction,
+                $this->prefix,
+                $this->stateManager->getEtagsForObject($this),
+                $store->defaultConsistency(),
+            );
+            if ($operations !== []) {
                 $this->stateManager->executeObjectTransaction($this, $store->name, $operations, $metadata ?? []);
-            } catch (\Throwable $failure) {
-                $this->phase = TransactionPhase::Open;
-                throw $failure;
             }
+        } catch (\Throwable $failure) {
+            $this->phase = TransactionPhase::Open;
+            throw $failure;
         }
         $this->phase = TransactionPhase::Committed;
     }

@@ -7,6 +7,7 @@ use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Mocks\SuspendingJson;
 use Dapr\Mocks\VirtualSidecar;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\StateManager;
@@ -22,6 +23,7 @@ use Psr\Log\NullLogger;
 final class VisitsState extends TransactionalState
 {
     public int $visits = 0;
+    public mixed $payload = null;
 }
 
 /**
@@ -60,6 +62,19 @@ final class TransactionalStateConcurrencyTest extends TestCase
 
         self::assertInstanceOf(IllegalStateTransition::class, $refused);
         self::assertSame(1, $state->visits, 'the reload replaced the value, and no write got lost in between');
+    }
+
+    public function testAWriteWhileTheCommitIsBeingBuiltIsRefusedNotLost(): void
+    {
+        $state = $this->state();
+        $state->begin();
+        $state->payload = new SuspendingJson('first');
+
+        $refused = $this->writeDuring(static fn() => $state->commit(), $state);
+
+        self::assertInstanceOf(IllegalStateTransition::class, $refused);
+        $transaction = json_decode((string) end($this->sidecar->bodies), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['payload'], array_column(array_column($transaction['operations'], 'request'), 'key'));
     }
 
     public function testBeginStillLoadsAndCommitSendsWhatWasWrittenAfterwards(): void

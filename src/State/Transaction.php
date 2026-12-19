@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\State;
 
-use Dapr\Helpers\JsonHelper;
 use InvalidArgumentException;
 
 class Transaction
@@ -61,9 +60,6 @@ class Transaction
 
         return array_map(static function (array $a): array {
             unset($a['order']);
-            if (($a['request']['value'] ?? null) !== null) {
-                $a['request']['value'] = JsonHelper::decode(JsonHelper::encode($a['request']['value']));
-            }
 
             return $a;
         }, $transaction);

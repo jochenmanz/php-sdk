@@ -12,6 +12,7 @@ use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\TaskCancelled;
+use Dapr\Mocks\SuspendingJson;
 use Dapr\Mocks\VirtualSidecar;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -20,6 +21,7 @@ final class SiblingState extends ActorState
 {
     public string $typed = '';
     public ?string $name = null;
+    public mixed $payload = null;
 }
 
 /**
@@ -90,6 +92,32 @@ final class ActorStateConcurrencyTest extends TestCase
         $state->name = 'third';
         $state->saveState();
         self::assertSame('third', $this->committed(), 'the state is writable again once the commit ended');
+    }
+
+    public function testAWriteWhileTheCommitIsBeingBuiltIsRefusedAndNothingIsLost(): void
+    {
+        $state = $this->state([]);
+        $refused = null;
+
+        Concurrent::all(static function () use ($state): void {
+            $state->payload = new SuspendingJson('first');
+            $state->saveState();
+        }, static function () use ($state, &$refused): void {
+            try {
+                $state->name = 'second';
+            } catch (IllegalStateTransition $transition) {
+                $refused = $transition;
+            }
+        });
+
+        self::assertNotNull($refused, 'a write while a value of the commit serializes is refused, not dropped');
+        self::assertSame(
+            [[['operation' => 'upsert', 'request' => ['key' => 'payload', 'value' => 'first']]]],
+            $this->commits(),
+        );
+        $state->name = 'second';
+        $state->saveState();
+        self::assertSame('second', $this->committed(), 'the state is writable again once the commit ended');
     }
 
     public function testASaveOrRollbackWhileACommitIsInFlightIsRefused(): void

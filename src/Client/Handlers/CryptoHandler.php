@@ -105,14 +105,8 @@ class CryptoHandler
     }
 
     /**
-     * Encrypts a stream without loading it into memory: the body is sent as it
-     * is read and the ciphertext comes back as a stream to copy where it belongs.
-     *
      * The call waits for the response to start instead of suspending the task: the caller reads the stream outside the
      * scheduler, and a sibling task that ran meanwhile could wait for a server still busy writing this response.
-     *
-     *     $sealed = $client->crypto->encryptStream('vault', 'app-key', Utils::streamFor(fopen('big.bin', 'r')), 'RSA');
-     *     Utils::copyToStream($sealed, Utils::streamFor(fopen('big.bin.enc', 'w')));
      *
      * @throws \Dapr\Exceptions\DaprException when the sidecar refuses
      */

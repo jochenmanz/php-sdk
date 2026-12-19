@@ -11,7 +11,7 @@ use Fiber;
  */
 final class TaskRegistry
 {
-    /** @var array<int, Task> by object id */
+    /** @var array<int, Task> */
     private array $live = [];
     /** @var \WeakMap<Fiber, Task> */
     private \WeakMap $byFiber;

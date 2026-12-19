@@ -14,11 +14,11 @@ use JetBrains\PhpStorm\ArrayShape;
 // @mago-expect lint:cyclomatic-complexity,kan-defect — configuration fields map independently to optional Dapr JSON keys; the registration checks are one ordered list
 class ActorConfig implements \JsonSerializable
 {
-    /** @var array<string, array<string, class-string<ActorState>>> className → [paramName → stateClass] */
+    /** @var array<string, array<string, class-string<ActorState>>> */
     private array $stateTypesCache = [];
     /** @var array<string, array<string, string>> */
     private array $remoteMethods = [];
-    /** @var array<array-key, string> daprType → className */
+    /** @var array<array-key, string> */
     private array $actors;
     /** @var class-string */
     private string $cacheClass;

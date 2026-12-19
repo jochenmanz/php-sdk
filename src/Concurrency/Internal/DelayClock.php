@@ -12,7 +12,7 @@ use GuzzleHttp\Promise\PromiseInterface;
  */
 final class DelayClock implements Ticker
 {
-    /** @var array<int, array{float, Promise<null, mixed>}> deadline and promise, by id */
+    /** @var array<int, array{float, Promise<null, mixed>}> */
     private array $pending = [];
     private int $nextId = 0;
 

@@ -11,10 +11,6 @@ use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * Turns the routes of {@see DaprAppHandler} into Symfony routes that all target {@see DaprCallbackController}.
- *
- * Import it from the application's routing configuration: `$routes->import('.', 'dapr');`.
- *
  * Symfony takes the first route that matches, so the routes get descending priorities that keep the handler's order,
  * literal paths before templated ones. Without them an application route such as `/{page}` could shadow
  * `/dapr/config`, or a binding's route.

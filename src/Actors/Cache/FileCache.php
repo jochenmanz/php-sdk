@@ -109,13 +109,22 @@ class FileCache extends MemoryCache implements CacheInterface
             if ($file === '.' || $file === '..') {
                 continue;
             }
-            $entry = $path . DIRECTORY_SEPARATOR . $file;
-            if (!is_file($entry) && !is_link($entry) || !unlink($entry) && (file_exists($entry) || is_link($entry))) {
-                throw new CacheFailure('Unable to clear actor cache entry');
-            }
+            self::removeEntry($path . DIRECTORY_SEPARATOR . $file);
         }
         if (!rmdir($path) || is_dir($path)) {
             throw new CacheFailure('Unable to remove actor cache directory');
+        }
+    }
+
+    /** Removes a cached file or link. A directory or anything else in its place is not the cache's own: it throws. */
+    private static function removeEntry(string $entry): void
+    {
+        if (!is_file($entry) && !is_link($entry)) {
+            throw new CacheFailure('Unable to clear actor cache entry');
+        }
+        // A failed unlink is fine when the entry is gone anyway, as when another process removed it first
+        if (!unlink($entry) && (file_exists($entry) || is_link($entry))) {
+            throw new CacheFailure('Unable to clear actor cache entry');
         }
     }
 

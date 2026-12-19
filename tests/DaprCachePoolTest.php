@@ -52,9 +52,11 @@ class DaprCachePoolTest extends TestCase
     {
         $this->state->expects($this->exactly(2))->method('save');
         $accepted = new DaprCacheItem('accepted')->set('value');
-        $rejected = new DaprCacheItem('rejected')->set(new stdClass());
+        $rejected = new DaprCacheItem('rejected')->set('queued');
         $this->pool->saveDeferred($accepted);
         $this->pool->saveDeferred($rejected);
+        // Changed after it was queued to a value the pool cannot store
+        $rejected->set(new stdClass());
         self::assertFalse($this->pool->commit());
         $rejected->set('repaired');
         self::assertTrue($this->pool->commit());
@@ -175,6 +177,21 @@ class DaprCachePoolTest extends TestCase
         $item->set('later');
         $this->pool->saveDeferred($item);
         $this->pool->commit();
+    }
+
+    public function testSavesCheckTheKeyAndADeferredValueThatCannotBeStoredIsRefusedAtOnce(): void
+    {
+        $this->state->expects($this->never())->method('save');
+
+        self::assertFalse($this->pool->saveDeferred(new DaprCacheItem('object')->set(new stdClass())));
+        self::assertTrue($this->pool->commit(), 'nothing unstorable was queued');
+        try {
+            $this->pool->save(new DaprCacheItem('../bad')->set('v'));
+            self::fail('an invalid key must be refused');
+        } catch (\InvalidArgumentException) {
+        }
+        $this->expectException(\InvalidArgumentException::class);
+        $this->pool->saveDeferred(new DaprCacheItem('../bad')->set('v'));
     }
 
     public function testADeferredEntryIsReadBackBeforeItIsCommitted(): void

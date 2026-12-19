@@ -106,6 +106,7 @@ class DaprCachePool implements CacheItemPoolInterface
         if (!$item instanceof DaprCacheItem) {
             return false;
         }
+        $this->assertValidKey($item->getKey());
         // This save is newer than an entry still queued for the key: a later commit() must not send the older one
         unset($this->deferred[$item->getKey()]);
 
@@ -131,6 +132,11 @@ class DaprCachePool implements CacheItemPoolInterface
     public function saveDeferred(CacheItemInterface $item): bool
     {
         if (!$item instanceof DaprCacheItem) {
+            return false;
+        }
+        $this->assertValidKey($item->getKey());
+        // A value the pool cannot store is refused now, not at every later commit()
+        if ($this->envelope->encode($item) === null) {
             return false;
         }
 

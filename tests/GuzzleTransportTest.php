@@ -97,6 +97,21 @@ class GuzzleTransportTest extends TestCase
         }
     }
 
+    public function testAnAnswerWhoseBodyTimedOutIsNotSidecarUnavailable(): void
+    {
+        $request = new Request('POST', '/v1.0/state/store');
+        $failure = new \GuzzleHttp\Exception\ResponseTimeoutException('timed out reading the body', $request, new Response(200));
+
+        try {
+            $this->transport($failure)->request('POST', '/v1.0/state/store')->wait();
+            self::fail('expected a DaprException');
+        } catch (\Dapr\Exceptions\DaprException $e) {
+            self::assertNotInstanceOf(SidecarUnavailable::class, $e, 'the sidecar answered and may have acted');
+            self::assertSame(200, $e->getStatusCode());
+            self::assertSame($failure, $e->getPrevious());
+        }
+    }
+
     public function testOtherFailuresPassThrough(): void
     {
         $this->expectException(\RuntimeException::class);

@@ -161,7 +161,9 @@ dependencies from a service locator.
 Things to know:
 
 - **Firewall & token:** Keep Dapr callback routes outside your firewall and user auth, and set `APP_API_TOKEN` so the
-  handler verifies the sidecar's `dapr-api-token` header.
+  handler verifies the sidecar's `dapr-api-token` header. The handler reads it with `getenv()`, `$_SERVER` and
+  `$_ENV`; under php-fpm with `clear_env = yes`, pass it through `env[APP_API_TOKEN]` in the pool, or give it to
+  `new TokenAuth(token: ...)` yourself.
 - **Actor type:** `type` must match the name the sidecar uses; if an actor's `getType()` differs from the short class
   name, set `type` explicitly.
 - **Encoded slashes:** Symfony decodes `%2F` before matching. Placeholders under `/actors/` and `/job/` accept slashes

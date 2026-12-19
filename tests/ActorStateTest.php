@@ -268,6 +268,21 @@ class ActorStateTest extends DaprTests
         $state->not_declared = 'x';
     }
 
+    public function testIssetOfAnUndeclaredPropertyIsFalseAndUnsetRefusesIt(): void
+    {
+        $stack = $this->getHttpClientStack([]);
+        $state = $this->getStartedState('actor', 'id', $this->getNewActorHandler($stack->client));
+
+        $this->assertFalse(isset($state->not_declared));
+        $this->assertTrue(empty($state->not_declared));
+        try {
+            unset($state->not_declared);
+            $this->fail('unsetting an undeclared property must not queue a delete');
+        } catch (\InvalidArgumentException) {
+        }
+        $this->assertCount(0, $stack->history, 'nothing was fetched');
+    }
+
     public function testSaveStateBeforeInitIsAnIllegalTransition(): void
     {
         $handler = $this->getNewActorHandler($this->getHttpClientStack([])->client);

@@ -49,15 +49,16 @@ final class GoDuration
         }
         $minutes += ($hours - floor($hours)) * 60;
         $seconds += ($minutes - floor($minutes)) * 60;
-        $wholeSeconds = (int) floor($seconds);
-        $fraction = rtrim(rtrim(sprintf('%.6F', $seconds - $wholeSeconds), '0'), '.');
+        // Whole microseconds first, so a fraction that rounds up carries into the seconds instead of vanishing
+        $microseconds = (int) round($seconds * 1_000_000);
+        $fraction = rtrim(sprintf('%06d', $microseconds % 1_000_000), '0');
 
         return sprintf(
             'PT%dH%dM%d%sS',
             (int) floor($hours),
             (int) floor($minutes),
-            $wholeSeconds,
-            $fraction === '' || $fraction === '0' ? '' : substr($fraction, 1),
+            intdiv($microseconds, 1_000_000),
+            $fraction === '' ? '' : '.' . $fraction,
         );
     }
 }

@@ -73,4 +73,11 @@ class IntervalHelperTest extends TestCase
 
         IntervalHelper::fromDaprInterval('5 seconds');
     }
+
+    public function testFromDaprCarriesASubSecondFractionThatRoundsToAWholeSecond(): void
+    {
+        self::assertSame('0h0m1s0us', IntervalHelper::normalizeInterval(IntervalHelper::fromDaprInterval('999999999ns')));
+        self::assertSame('0h1m1s0us', IntervalHelper::normalizeInterval(IntervalHelper::fromDaprInterval('1m0.9999999s')));
+        self::assertSame('0h0m0s250000us', IntervalHelper::normalizeInterval(IntervalHelper::fromDaprInterval('250ms')));
+    }
 }

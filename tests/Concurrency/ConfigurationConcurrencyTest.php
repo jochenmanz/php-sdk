@@ -160,6 +160,39 @@ final class ConfigurationConcurrencyTest extends TestCase
         self::assertInstanceOf(DaprException::class, $thrown->getPrevious());
     }
 
+    public function testAnUnconfirmedCleanupAfterACancellationKeepsTheSubscriptionIdForRecovery(): void
+    {
+        $sidecar = new VirtualSidecar(
+            ['subscribe' => 2, 'bad' => 2, 'unsubscribe' => 1],
+            ['bad'],
+            answers: static fn(string $path): ?array => str_ends_with($path, '/unsubscribe') ? [200, '{"ok":false}'] : null,
+        );
+        Scheduler::get()->attach($sidecar);
+        $handler = new ConfigurationHandler($sidecar);
+        $thrown = null;
+
+        try {
+            Concurrent::all(static fn() => new StateHandler($sidecar)->get('s', 'bad'), static function () use (
+                $handler,
+                &$thrown,
+            ): void {
+                try {
+                    $handler->register('config', ['key']);
+                } catch (TaskCancelled $cancelled) {
+                    $thrown = $cancelled;
+
+                    throw $cancelled;
+                }
+            });
+            self::fail('the failure must be rethrown');
+        } catch (DaprException) {
+        }
+
+        self::assertInstanceOf(TaskCancelled::class, $thrown);
+        self::assertEquals(new ConfigurationSubscription('config', 'sub-1'), $thrown->orphanedSubscription);
+        self::assertInstanceOf(DaprException::class, $thrown->getPrevious());
+    }
+
     public function testACancellationWhileTheRegistrationIsPendingSendsNoUnsubscribe(): void
     {
         $sidecar = new VirtualSidecar(['subscribe' => 9, 'bad' => 1], ['bad']);

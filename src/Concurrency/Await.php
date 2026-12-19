@@ -24,7 +24,7 @@ final class Await
     /**
      * @template T
      *
-     * @param PromiseInterface<T, mixed> $promise a call made through `$transport`
+     * @param PromiseInterface<T, mixed> $promise
      *
      * @return T the fulfilled value; a rejection is thrown
      *

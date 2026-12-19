@@ -15,7 +15,7 @@ use Dapr\Exceptions\StaleObjectEtags;
 final readonly class ObjectEtags
 {
     /**
-     * @param array<string, int|string|null> $etags By property name
+     * @param array<string, int|string|null> $etags
      * @param string $prefix the key prefix they were loaded under: an ETag belongs to that key and no other
      */
     public function __construct(

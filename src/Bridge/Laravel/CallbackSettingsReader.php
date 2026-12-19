@@ -18,7 +18,7 @@ use InvalidArgumentException;
 final readonly class CallbackSettingsReader
 {
     /**
-     * @param array<array-key, mixed> $config the whole `dapr` block
+     * @param array<array-key, mixed> $config
      */
     public function __construct(
         private array $config,

@@ -37,7 +37,7 @@ final class AppCallbacks
      * identifier for the {@see HandlerResolver}. The sidecar forwards the call to `/{$method}`; `$method` may contain
      * `/` and template segments such as `orders/{id}`.
      *
-     * @param non-empty-list<string> $httpMethods the HTTP methods the method accepts
+     * @param non-empty-list<string> $httpMethods
      */
     public function invocation(
         string $method,

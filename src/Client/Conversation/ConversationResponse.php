@@ -7,8 +7,8 @@ namespace Dapr\Client\Conversation;
 final readonly class ConversationResponse
 {
     /**
-     * @param list<ConversationChoice> $choices the choices of every output, in order
-     * @param array<array-key, mixed> $raw the decoded response, including `usage` and `model`
+     * @param list<ConversationChoice> $choices
+     * @param array<array-key, mixed> $raw
      */
     public function __construct(
         public array $choices,

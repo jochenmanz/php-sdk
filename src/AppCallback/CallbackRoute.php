@@ -13,7 +13,7 @@ namespace Dapr\AppCallback;
 final readonly class CallbackRoute
 {
     /**
-     * @param list<string> $methods upper-case HTTP methods
+     * @param list<string> $methods
      */
     public function __construct(
         public array $methods,

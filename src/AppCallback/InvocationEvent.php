@@ -10,7 +10,7 @@ final readonly class InvocationEvent
      * @param mixed $data the body decoded from JSON, or the body as a string when it is not JSON
      * @param array<string, string> $headers the request headers (multiple values joined with `, `, never the sidecar's
      *                                       API token)
-     * @param array<array-key, mixed> $query the query parameters
+     * @param array<array-key, mixed> $query
      * @param array<string, string> $parameters the values of the route's `{placeholders}`, percent-decoded: `orders/{id}`
      *                                          called as `orders/17` gives `['id' => '17']`
      */

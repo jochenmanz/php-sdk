@@ -343,10 +343,10 @@ class LaravelRoutesTest extends TestCase
     }
 
     /**
-     * @param array<string, mixed> $routes the `routes` block of `config/dapr.php`
-     * @param null|Closure(Router): void $beforeBoot registers application services, such as a middleware alias
-     * @param null|Closure(Router): void $registerApp registers application routes after the provider booted
-     * @param list<array<string, mixed>> $subscriptions further `subscriptions` entries
+     * @param array<string, mixed> $routes
+     * @param null|Closure(Router): void $beforeBoot
+     * @param null|Closure(Router): void $registerApp
+     * @param list<array<string, mixed>> $subscriptions
      */
     private function boot(
         array $routes = [],

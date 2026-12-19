@@ -24,7 +24,7 @@ class ActorConfig implements \JsonSerializable
     private string $cacheClass;
 
     /**
-     * @param array<array-key, mixed> $actors daprType → className
+     * @param array<array-key, mixed> $actors
      */
     // @mago-expect lint:excessive-parameter-list — actor configuration VO
     public function __construct(

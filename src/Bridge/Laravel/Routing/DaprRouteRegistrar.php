@@ -28,7 +28,7 @@ final readonly class DaprRouteRegistrar
     private const array SIDECAR_PREFIXES = ['/actors/', '/job/'];
 
     /**
-     * @param list<string> $middleware applied to every route; `dapr.routes.middleware`
+     * @param list<string> $middleware
      */
     public function __construct(
         private DaprAppHandler $handler,

@@ -9,7 +9,7 @@ use JsonSerializable;
 final readonly class ConversationMessage implements JsonSerializable
 {
     /**
-     * @param array<string, mixed> $message the Dapr message object, such as `['ofUser' => [...]]`
+     * @param array<string, mixed> $message
      */
     private function __construct(
         private array $message,

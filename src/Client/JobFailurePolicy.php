@@ -9,7 +9,7 @@ use JsonSerializable;
 final readonly class JobFailurePolicy implements JsonSerializable
 {
     /**
-     * @param array<string, mixed> $policy the `failure_policy` body Dapr expects
+     * @param array<string, mixed> $policy
      */
     private function __construct(
         private array $policy,

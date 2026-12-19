@@ -60,7 +60,7 @@ class ReentrancyTokenContext implements ContextCarrier
     }
 
     /**
-     * @param array<string> $token Token from Dapr-Reentrancy-Id header
+     * @param array<string> $token
      */
     public function setToken(#[\SensitiveParameter] array $token): void
     {

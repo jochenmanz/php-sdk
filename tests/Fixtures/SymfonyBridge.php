@@ -97,8 +97,8 @@ final class SymfonyBridgeKernel extends Kernel
     private static int $instances = 0;
 
     /**
-     * @param array<string, mixed> $daprConfig the `dapr:` block
-     * @param null|Closure(ContainerBuilder): void $services extra services of the application
+     * @param array<string, mixed> $daprConfig
+     * @param null|Closure(ContainerBuilder): void $services
      */
     public function __construct(
         private readonly array $daprConfig,
@@ -170,7 +170,7 @@ final class SymfonyFrameworkKernel extends Kernel
     private static int $instances = 0;
 
     /**
-     * @param array<string, mixed> $daprConfig the `dapr:` block
+     * @param array<string, mixed> $daprConfig
      */
     public function __construct(
         private readonly array $daprConfig,

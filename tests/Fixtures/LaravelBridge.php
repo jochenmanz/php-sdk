@@ -163,7 +163,7 @@ final class Application extends Container implements CachesRoutes
     public bool $routesCached = false;
 
     /**
-     * @param array<string, mixed> $config the whole config repository, such as `['dapr' => [...]]`
+     * @param array<string, mixed> $config
      */
     public function __construct(array $config)
     {

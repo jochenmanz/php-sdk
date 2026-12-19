@@ -617,7 +617,7 @@ $handler = new DaprAppBuilder()
     })
     ->fallback(new readonly class($routes) implements RequestHandlerInterface {
         /**
-         * @param array<string, Closure(ServerRequestInterface): array> $routes keyed by "METHOD /path"
+         * @param array<string, Closure(ServerRequestInterface): array> $routes
          */
         public function __construct(
             private array $routes,

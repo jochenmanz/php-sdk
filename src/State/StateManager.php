@@ -53,7 +53,7 @@ class StateManager
     }
 
     /**
-     * @param array<array-key, mixed> $metadata Metadata to pass on to the store
+     * @param array<array-key, mixed> $metadata
      */
     public function get(
         string $storeName,
@@ -67,8 +67,8 @@ class StateManager
     }
 
     /**
-     * @param list<string> $keys The keys to delete
-     * @param array<array-key, mixed> $metadata Metadata to pass on to the store
+     * @param list<string> $keys
+     * @param array<array-key, mixed> $metadata
      */
     public function deleteKeys(string $storeName, array $keys, array $metadata = []): void
     {
@@ -82,7 +82,7 @@ class StateManager
     }
 
     /**
-     * @param array<array-key, mixed>|null $metadata Metadata
+     * @param array<array-key, mixed>|null $metadata
      *
      * @throws \Dapr\Exceptions\IllegalStateTransition for a TransactionalState that begin() has opened: commit() writes it
      */
@@ -129,7 +129,7 @@ class StateManager
     }
 
     /**
-     * @param array<array-key, mixed> $metadata Metadata to pass to the store
+     * @param array<array-key, mixed> $metadata
      *
      * @throws \Dapr\Exceptions\IllegalStateTransition for a TransactionalState that begin() has opened
      */

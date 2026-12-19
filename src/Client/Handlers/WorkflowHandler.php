@@ -118,7 +118,7 @@ class WorkflowHandler
     }
 
     /**
-     * @param array<string, mixed> $data the sidecar's workflow state
+     * @param array<string, mixed> $data
      */
     private static function timestamp(array $data, string $field): \DateTimeImmutable
     {

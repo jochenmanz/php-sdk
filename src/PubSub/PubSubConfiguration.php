@@ -9,7 +9,7 @@ use InvalidArgumentException;
 class PubSubConfiguration
 {
     /**
-     * @param array<array-key, mixed> $subscriptions Explicit subscription declarations.
+     * @param array<array-key, mixed> $subscriptions
      *
      * @throws InvalidArgumentException If validation fails
      */

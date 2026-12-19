@@ -21,7 +21,7 @@ use ReflectionParameter;
 class ConstructorObjectFactory implements ObjectFactory
 {
     /**
-     * @param array<string, object> $services shared instances by class or interface name
+     * @param array<string, object> $services
      */
     public function __construct(
         private readonly array $services = [],

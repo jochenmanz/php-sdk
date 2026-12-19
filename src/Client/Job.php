@@ -9,7 +9,7 @@ use Dapr\Helpers\Hydrator;
 final readonly class Job
 {
     /**
-     * @param array<array-key, mixed>|null $failurePolicy the `failure_policy` the job was scheduled with
+     * @param array<array-key, mixed>|null $failurePolicy
      */
     // @mago-expect lint:excessive-parameter-list — the fields of the Dapr job
     public function __construct(
@@ -23,7 +23,7 @@ final readonly class Job
     ) {}
 
     /**
-     * @param array<array-key, mixed> $job the sidecar's JSON for one job
+     * @param array<array-key, mixed> $job
      */
     public static function fromArray(array $job): self
     {

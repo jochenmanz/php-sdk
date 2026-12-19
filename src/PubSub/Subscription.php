@@ -14,7 +14,7 @@ class Subscription implements JsonSerializable
     /**
      * @param string|null $route delivery path; defaults to `/dapr/pubsub/{pubsubname}/{topic}` with both names
      *                           `rawurlencode`d
-     * @param array<string, string> $metadata component metadata, such as `rawPayload`
+     * @param array<string, string> $metadata
      * @param list<RoutingRule> $rules routes for the events that match a rule, tried in order; `$route` receives the
      *                                 rest. The subscription's handler serves every path.
      */

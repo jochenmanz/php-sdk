@@ -94,13 +94,19 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
   constructor. Changes made during a turn commit in one transaction when the outermost turn returns and roll back when
   it throws. Unset keys read as their declared default (or `null` without one) for the rest of the turn (so `isset()`
   still returns `true` when the declared default is non-null, such as `0`), and the delete commits with the other
-  changes unless reassigned.
+  changes unless reassigned. Only public instance properties are state: the runtime never loads or saves a private,
+  protected or static one.
+  Assign a whole value to save it. A change inside a value is not noticed: `$this->state->items[] = $item` changes
+  nothing (PHP raises "Indirect modification of overloaded property"), and changing a property of an object the state
+  holds is not saved. Read, change and assign instead: `$items = $this->state->items; $items[] = $item;
+  $this->state->items = $items;`.
 - **Timers and reminders:** `AbstractActor` (or implementing `Actor` with `ActorTrait`) provides `createTimer()`,
   `deleteTimer()`, `createReminder()`, `getReminder()`, and `deleteReminder()`, plus `onActivation()`,
   `onDeactivation()`, and `remind()` hooks. `createTimer()`, `deleteTimer()`, `createReminder()` and `deleteReminder()`
   return `void` and throw a `DaprException` unless the sidecar answers `204`; inside `Concurrent::all()` they suspend
   the calling task. Timers are ephemeral and invoke a method on a marked interface; reminders
-  are persisted by Dapr and invoke `remind()`. The runtime binds these helpers to the activation's type and ID before
+  are persisted by Dapr and invoke `remind()`. `Reminder::$dueTime` is always an interval: for a reminder that another SDK
+  registered for a point in time, it is the time left until then, zero once it has passed. The runtime binds these helpers to the activation's type and ID before
   `onActivation()` runs (unless the actor overrides `init()`).
 - **Actor configuration:** Pass `ActorConfig` to configure the constructor parameters `idleTimeout`, `scanInterval`,
   `drainTimeout`, `drainEnabled`, `remindersStoragePartitions`, `cacheClass` (`MemoryCache` by default, or `FileCache`
@@ -155,7 +161,7 @@ type-hint services plus runtime arguments, and scalar parameters need default va
   ERR_ACTOR_BUSY`) so the sidecar can retry cleanly.
 - **Error attribution:** `404 ERR_ACTOR_NOT_FOUND` and `503 ERR_ACTOR_BUSY` are returned only when the incoming callback
   itself could not be resolved or admitted before running. Uncaught exceptions escaping a running turn (including
-  `ActorBusy` or `NotFound` from calling another actor) return `500 ERR_CALLBACK_FAILED`. If a commit or post-commit
+  `ActorBusy`, `NotFound` or any other `HttpException` of the actor's own) return `500 ERR_CALLBACK_FAILED`. If a commit or post-commit
   cache clear fails, the key is marked dirty so the next activation clears stale cache before reading state.
 
 ## Calling an Actor

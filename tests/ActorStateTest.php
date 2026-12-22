@@ -281,6 +281,45 @@ class ActorStateTest extends DaprTests
         $this->assertCount(0, $stack->history, 'nothing was fetched');
     }
 
+    public function testOnlyPublicInstancePropertiesAreActorState(): void
+    {
+        $stack = $this->getHttpClientStack([]);
+        $state = new class($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger()) extends ActorState {
+            public static int $instances = 0;
+
+            public string $name = '';
+
+            protected string $secret = 'mine';
+
+            public function secret(): string
+            {
+                return $this->secret;
+            }
+        };
+        $state->init(new ActorReference('id', 'actor'), new MemoryCache(new ActorReference('id', 'actor'), 'test'));
+
+        self::assertNull($state->secret, 'like any undeclared property');
+        self::assertFalse(isset($state->secret));
+        foreach ([
+            static function () use ($state): void {
+                $state->secret = 'leaked';
+            },
+            static function () use ($state): void {
+                unset($state->secret);
+            },
+        ] as $write) {
+            try {
+                $write();
+                self::fail('a property that is not public is not state');
+            } catch (\InvalidArgumentException) {
+            }
+        }
+        $state->saveState();
+
+        self::assertSame('mine', $state->secret());
+        self::assertCount(0, $stack->history, 'nothing was fetched or saved');
+    }
+
     public function testSaveStateBeforeInitIsAnIllegalTransition(): void
     {
         $handler = $this->getNewActorHandler($this->getHttpClientStack([])->client);

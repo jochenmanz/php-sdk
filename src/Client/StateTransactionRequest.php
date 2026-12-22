@@ -35,7 +35,7 @@ abstract class StateTransactionRequest
 
     /**
      * The request fields after the value that Dapr only accepts when they mean something: an etag when set, metadata
-     * when any, and the consistency options only next to an etag.
+     * when any, and the consistency options only next to an etag, which forces first-write.
      *
      * @param array<array-key, mixed> $metadata
      *
@@ -43,11 +43,13 @@ abstract class StateTransactionRequest
      */
     protected static function optionalFields(string $etag, array $metadata, ?Consistency $consistency): array
     {
+        $consistency = ($consistency ?? Consistency::EventualFirstWrite)->withFirstWrite();
+
         return [
             ...($etag === '' ? [] : ['etag' => $etag]),
             ...($metadata === [] ? [] : ['metadata' => \Dapr\Helpers\MetadataValue::map($metadata)]),
             ...(
-                $consistency === null || $etag === ''
+                $etag === ''
                     ? []
                     : [
                         'options' => [

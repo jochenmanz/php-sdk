@@ -312,4 +312,42 @@ class CacheResourceSentinel
         $this->serialized = true;
         return ['resource' => $this->resource];
     }
+
+    /** @return iterable<string, array{string}> */
+    public static function invalidKeys(): iterable
+    {
+        yield 'spaces' => ['key with spaces'];
+        yield 'empty' => [''];
+        yield 'reserved character' => ['a:b'];
+        yield 'trailing newline' => ["key\n"];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidKeys')]
+    public function testAnInvalidKeyThrowsThePsr6Exception(string $key): void
+    {
+        $this->state->expects($this->never())->method('get');
+        $this->expectException(\Psr\Cache\InvalidArgumentException::class);
+        $this->pool->getItem($key);
+    }
+
+    public function testSavingAnExpiredItemRemovesItInsteadOfStoringItForever(): void
+    {
+        $this->state->expects($this->never())->method('save');
+        $deleted = [];
+        $this->state->expects($this->exactly(4))->method('delete')->willReturnCallback(
+            static function (string $store, string $key) use (&$deleted): void {
+                $deleted[] = $key;
+            },
+        );
+
+        self::assertTrue($this->pool->save(new DaprCacheItem('a')->set('v')->expiresAfter(-5)));
+        self::assertTrue($this->pool->save(new DaprCacheItem('b')->set('v')->expiresAfter(0)));
+        $past = new DateInterval('PT5S');
+        $past->invert = 1;
+        self::assertTrue($this->pool->save(new DaprCacheItem('c')->set('v')->expiresAfter($past)));
+        $this->pool->saveDeferred(new DaprCacheItem('d')->set('v')->expiresAt(new DateTimeImmutable('-1 minute')));
+        self::assertTrue($this->pool->commit());
+
+        self::assertSame(['cache:a', 'cache:b', 'cache:c', 'cache:d'], $deleted);
+    }
 }

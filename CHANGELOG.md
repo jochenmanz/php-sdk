@@ -107,6 +107,25 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   implements `DaprThrowable`, so one `catch (DaprThrowable)` covers it: `FileCache` and `FileWriter` throw
   `CacheFailure` (still a `\RuntimeException`).
 
+- The remaining handlers check their answers too: a workflow state with an unreadable time, sidecar metadata, a state
+  query, a bulk publish report or an actor reminder with a field of the wrong type throws `MalformedResponse`, not a
+  `\TypeError` or a date parser's exception.
+- A reminder that was registered for an RFC 3339 time, as other SDKs can do, is delivered to `remind()` and read by
+  `getReminder()`; its `dueTime` is the time left. Before, every delivery answered `500`. A reminder callback with an
+  unreadable `dueTime` or `period` answers `400`.
+- `ActorState` treats only public instance properties as state. Assigning a protected or private property from outside
+  the class saved it to the state store, and a state class with a public static property could not be activated.
+- An `HttpException` thrown inside an actor turn (`MalformedRequest`, `Unauthorized`) answers `500` like any other
+  failed turn, instead of the `400` or `401` of a bad callback.
+- A response middleware that throws gives `500 ERR_CALLBACK_FAILED`; the exception used to leave `DaprAppHandler`.
+- `DaprAppBuilder::invocation()` accepts its `httpMethods` in any case. Lower-case methods were registered but never
+  matched.
+- `DaprCachePool`: an invalid key throws an exception that implements PSR-6's `InvalidArgumentException`, and a key with
+  a trailing newline is invalid; `expiresAfter()` accepts zero and negative values instead of failing; saving an expired
+  item deletes its key, where it was stored with a TTL of 0, which Redis keeps forever.
+- `Topic::publish()` no longer passes the event to the logger.
+- `CloudEvent::validate()` returns false for an event without an `id`, `source` or `type` instead of raising an `\Error`.
+
 ### Changed
 
 - `StateManager::loadObject()` and `saveObject()` refuse a `TransactionalState` whose transaction is open (from
@@ -214,6 +233,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 - Deprecated 1.x classes: `Dapr\DaprClient`, `Dapr\Client`, `DaprClientBuilder`, `SecretManager`, `PubSub\Publish`,
   `PubSub\Subscriptions`, `StateManagerOld`, `TransactionalStateOld`.
 - Legacy actor proxy generators and the `#[DaprType]` attribute.
+- `Dapr\Client\DaprResponse`, which nothing returned.
 - The configurable serialization/deserialization framework and `Dapr\Formats`.
 - Config keys that nothing read: `grpc_port` and `log_level` (Symfony `dapr` config and Laravel `config/dapr.php`), and
   `state.default_store`. Ports come from `DAPR_*` environment variables through `SidecarConfig`. Remove these keys from

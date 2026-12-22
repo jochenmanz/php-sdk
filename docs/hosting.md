@@ -7,7 +7,8 @@ without a container, router or framework.
 
 Unexpected callback exceptions produce HTTP `500` with error code `ERR_CALLBACK_FAILED` and message `Callback failed`.
 The handler logs the original exception through the configured logger and replaces invalid UTF-8 in error responses
-with the Unicode replacement character.
+with the Unicode replacement character. A response middleware that throws gives the same `500`; the middleware after it
+still runs.
 
 `DaprAppBuilder` builds a working handler with defaults for everything. The plain-PHP host below is
 [`examples/frameworkless/index.php`](../examples/frameworkless/index.php). Run it from the repository root with
@@ -187,7 +188,8 @@ Enable optional Symfony component adapters under `dapr.transports` (or instantia
   pass a non-empty `$serializationKey` to HMAC-sign serialized payloads if you cache PHP objects (objects are rejected
   without a signing key). With a key, an entry that lacks the signed envelope is a cache miss. A deferred item reads back from
   `getItem()` until `commit()` sends it, and a later `save()` of the same key replaces it; deferred items not committed
-  are lost with the pool, so call `commit()`. `clear()` drops deferred items and returns
+  are lost with the pool, so call `commit()`. Saving an item that has already expired deletes its key, and an invalid key
+  throws `InvalidCacheKey` (a `Psr\Cache\InvalidArgumentException`). `clear()` drops deferred items and returns
   `false` because Dapr state stores do not support
   portable prefix enumeration.
 - **Distributed Locks (`transports.lock_store: true`, requires `symfony/lock`):** Pass

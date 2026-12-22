@@ -22,19 +22,11 @@ class DeleteTransactionRequest extends StateTransactionRequest
      */
     public function toArray(): array
     {
-        // An ETag forces first-write, as it does for upserts: last-write would ignore the If-Match precondition
-        $consistency = $this->etag === ''
-            ? $this->consistency
-            : match ($this->consistency) {
-                Consistency::StrongLastWrite, Consistency::StrongFirstWrite => Consistency::StrongFirstWrite,
-                default => Consistency::EventualFirstWrite,
-            };
-
         return [
             'operation' => $this->operationType,
             'request' => [
                 'key' => $this->key,
-                ...self::optionalFields($this->etag, $this->metadata, $consistency),
+                ...self::optionalFields($this->etag, $this->metadata, $this->consistency),
             ],
         ];
     }

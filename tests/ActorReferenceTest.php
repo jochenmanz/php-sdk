@@ -3,6 +3,8 @@
 use Dapr\Actors\ActorReference;
 use Fixtures\ActorClass;
 
+require_once __DIR__ . '/DaprTests.php';
+
 class ActorReferenceTest extends DaprTests
 {
     public function testGetFromActor(): void

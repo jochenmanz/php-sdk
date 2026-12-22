@@ -19,6 +19,8 @@ use Fixtures\TestState;
 use GuzzleHttp\Psr7\Response;
 use Dapr\Client\Handlers\StateHandler;
 
+require_once __DIR__ . '/DaprTests.php';
+
 class StateTest extends DaprTests
 {
     public function testLoadObject()

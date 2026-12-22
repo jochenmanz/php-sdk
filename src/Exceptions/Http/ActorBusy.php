@@ -18,7 +18,7 @@ class ActorBusy extends HttpException
         public readonly ActorReference $reference,
     ) {
         parent::__construct(
-            "Actor {$reference->getActorType()}/{$reference->getActorId()} is ending a turn; retry the call",
+            "Actor {$reference->getActorType()}/{$reference->getActorId()} cannot begin a turn right now; retry the call",
         );
     }
 }

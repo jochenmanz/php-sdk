@@ -147,6 +147,9 @@ $state->ok();
 $state->commit();
 ```
 
+Assign a whole value to stage it. As with [actor state](actors.md#state-timers-reminders-and-lifecycle), a change inside
+an array or object the state holds is not noticed.
+
 ## Secrets
 
 ```php

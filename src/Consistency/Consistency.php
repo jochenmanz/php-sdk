@@ -16,6 +16,18 @@ enum Consistency: string
         return $this === self::EventualFirstWrite || $this === self::StrongFirstWrite;
     }
 
+    /**
+     * The same consistency level with `first-write` concurrency. A write that carries an ETag needs it, whatever the
+     * caller asked for: the store ignores the ETag of a `last-write`.
+     */
+    public function withFirstWrite(): self
+    {
+        return match ($this) {
+            self::EventualFirstWrite, self::EventualLastWrite => self::EventualFirstWrite,
+            self::StrongFirstWrite, self::StrongLastWrite => self::StrongFirstWrite,
+        };
+    }
+
     public function consistency(): string
     {
         return match ($this) {

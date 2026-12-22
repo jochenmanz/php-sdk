@@ -11,9 +11,6 @@ use DateInterval;
  */
 class IntervalHelper
 {
-    public const string FROM_INTERVAL = '%hh%im%ss%fus';
-    private const int DAY_IN_HOURS = 24;
-
     public static function normalizeInterval(?DateInterval $interval): string
     {
         if ($interval === null) {
@@ -70,10 +67,34 @@ class IntervalHelper
             $daprInterval = $repeated[1];
         }
         if (str_starts_with($daprInterval, 'P') || str_starts_with($daprInterval, '-P')) {
-            return self::fromIso8601($daprInterval);
+            try {
+                return self::fromIso8601($daprInterval);
+            } catch (\DateMalformedIntervalStringException $malformed) {
+                throw new \InvalidArgumentException("'{$daprInterval}' is not a Dapr interval", previous: $malformed);
+            }
         }
 
         return self::fromIso8601(Internal\GoDuration::toIso8601($daprInterval));
+    }
+
+    /**
+     * The time left until a reminder's `dueTime`, which Dapr reports exactly as it was registered: an interval, or the
+     * RFC 3339 time that another SDK may have used. A time that has passed, or none, is due now.
+     *
+     * @throws \InvalidArgumentException When the text is neither
+     */
+    public static function untilDue(string $dueTime): DateInterval
+    {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}T/', $dueTime) !== 1) {
+            return self::fromDaprInterval($dueTime) ?? new DateInterval('PT0S');
+        }
+        try {
+            $seconds = new \DateTimeImmutable($dueTime)->getTimestamp() - time();
+        } catch (\DateMalformedStringException $malformed) {
+            throw new \InvalidArgumentException("'{$dueTime}' is not a Dapr due time", previous: $malformed);
+        }
+
+        return new DateInterval('PT' . max(0, $seconds) . 'S');
     }
 
     /**

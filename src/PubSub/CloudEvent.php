@@ -179,9 +179,10 @@ class CloudEvent implements \JsonSerializable
     {
         return (
             $this->spec_version === '1.0'
-            && $this->id !== ''
-            && $this->source !== ''
-            && $this->type !== ''
+            // Unassigned until the caller sets them
+            && ($this->id ?? '') !== ''
+            && ($this->source ?? '') !== ''
+            && ($this->type ?? '') !== ''
             && $this->data_content_type !== ''
             && $this->subject !== ''
         );

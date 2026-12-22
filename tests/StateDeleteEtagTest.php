@@ -6,6 +6,8 @@ use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Consistency\Consistency;
 use GuzzleHttp\Psr7\Response;
 
+require_once __DIR__ . '/DaprTests.php';
+
 class StateDeleteEtagTest extends DaprTests
 {
     public function testTransactionDeleteWithEtagSendsFirstWriteEvenWhenLastWriteIsRequested(): void

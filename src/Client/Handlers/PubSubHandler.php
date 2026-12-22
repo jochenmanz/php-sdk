@@ -145,7 +145,15 @@ class PubSubHandler
             'a JSON object with a list of failed entries',
             static fn(array $data): bool => (
                 (!array_is_list($data) || $data === [])
-                && ResponseJson::listOfRecords($data, 'failedEntries', [])
+                && ResponseJson::listOfRecords(
+                    $data,
+                    'failedEntries',
+                    [],
+                    [
+                        'entryId' => ['string'],
+                        'error' => ['string'],
+                    ],
+                )
             ),
         );
         /** @var array{failedEntries?: list<array{entryId?: string, error?: string}>} $data */

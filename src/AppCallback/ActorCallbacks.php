@@ -12,6 +12,7 @@ use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\CallbackLoan;
 use Dapr\Actors\Reminder;
 use Dapr\Exceptions\Http\ActorBusy;
+use Dapr\Exceptions\Http\HttpException;
 use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\Exceptions\Http\NotFound;
 use Dapr\Helpers\JsonHelper;
@@ -93,12 +94,16 @@ final readonly class ActorCallbacks
 
         // Dapr embeds the reminder data as a JSON value. Reminder::fromApi() expects the JSON text of that value
         // and decodes it, so encode it again to keep strings such as "hello" or "123" intact.
-        $reminder = Reminder::fromApi($name, [
-            'data' => JsonHelper::encode($body['data'] ?? []),
-            'dueTime' => $dueTime,
-            'period' => $period,
-            'repetitions' => $repetitions,
-        ]) ?? throw new MalformedRequest("Reminder '{$name}' has no body");
+        try {
+            $reminder = Reminder::fromApi($name, [
+                'data' => JsonHelper::encode($body['data'] ?? []),
+                'dueTime' => $dueTime,
+                'period' => $period,
+                'repetitions' => $repetitions,
+            ]) ?? throw new MalformedRequest("Reminder '{$name}' has no body");
+        } catch (\InvalidArgumentException $unreadable) {
+            throw new MalformedRequest("Reminder '{$name}' has an unreadable dueTime or period", previous: $unreadable);
+        }
 
         return $this->turn($parameters, function (Actor $actor) use ($name, $reminder): ResponseInterface {
             $actor->remind($name, $reminder);
@@ -172,6 +177,10 @@ final readonly class ActorCallbacks
             }
 
             return $this->responses->error(503, 'ERR_ACTOR_BUSY', $exception->getMessage());
+        } catch (HttpException $exception) {
+            // The request itself was fine: a `MalformedRequest` or `Unauthorized` from inside the turn is the actor's
+            // own failure, not the `400` or `401` of this callback.
+            throw new CallbackFailed($exception);
         }
 
         return $response instanceof ResponseInterface

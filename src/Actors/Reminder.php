@@ -19,6 +19,8 @@ class Reminder implements \JsonSerializable
     ) {}
 
     /**
+     * @throws \InvalidArgumentException when `dueTime` or `period` is not a form Dapr uses
+     *
      * @param array{dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int|null}|null $api
      */
     public static function fromApi(string $name, ?array $api): ?Reminder
@@ -37,6 +39,8 @@ class Reminder implements \JsonSerializable
     }
 
     /**
+     * @throws \InvalidArgumentException when `dueTime` or `period` is not a form Dapr uses
+     *
      * @param array{name?: string, dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int|null} $data
      */
     public static function fromArray(array $data): self
@@ -45,8 +49,7 @@ class Reminder implements \JsonSerializable
 
         return new self(
             name: $data['name'] ?? '',
-            // Dapr sends an empty dueTime when invoking an already-due reminder
-            dueTime: IntervalHelper::fromDaprInterval($data['dueTime'] ?? '') ?? new DateInterval('PT0S'),
+            dueTime: IntervalHelper::untilDue($data['dueTime'] ?? ''),
             data: is_string($data['data'] ?? null) ? json_decode($data['data'], true) ?? [] : $data['data'] ?? [],
             period: IntervalHelper::fromDaprInterval($period),
             // A repeating ISO period (`R3/PT5S`) carries the count when the reminder has none of its own

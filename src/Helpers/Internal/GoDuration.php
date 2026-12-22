@@ -13,7 +13,9 @@ final class GoDuration
     private const array SECONDS_PER_UNIT = [
         'ns' => 1.0E-9,
         'us' => 0.000_001,
+        // The micro sign and the Greek letter mu
         'µs' => 0.000_001,
+        'μs' => 0.000_001,
         'ms' => 0.001,
         's' => 1.0,
     ];
@@ -28,9 +30,12 @@ final class GoDuration
      */
     public static function toIso8601(string $duration): string
     {
+        // Go also reads a leading `+`, a bare `0` and a fraction without its leading or trailing digits
+        $unsigned = str_starts_with($duration, '+') ? substr($duration, 1) : $duration;
+        $unsigned = $unsigned === '0' ? '0s' : $unsigned;
         $parts = [];
-        preg_match_all('/(\d+(?:\.\d+)?)(ns|us|µs|ms|h|m|s)/u', $duration, $parts, PREG_SET_ORDER);
-        if ($parts === [] || implode('', array_column($parts, 0)) !== $duration) {
+        preg_match_all('/(\d+\.?\d*|\.\d+)(ns|us|µs|μs|ms|h|m|s)/u', $unsigned, $parts, PREG_SET_ORDER);
+        if ($parts === [] || implode('', array_column($parts, 0)) !== $unsigned) {
             throw new \InvalidArgumentException("'{$duration}' is not a Dapr interval");
         }
 

@@ -91,4 +91,18 @@ final class MalformedAnswerTest extends DaprTests
         $seconds = new DateTimeImmutable('@0')->add($reminder->dueTime)->getTimestamp();
         self::assertEqualsWithDelta(7200, $seconds, 30);
     }
+
+    public function testARefusedWorkflowStateKeepsABodyThatCanBeReadOnlyOnce(): void
+    {
+        $body = '{"instanceID":"i","runtimeStatus":"RUNNING"}';
+        $once = new \GuzzleHttp\Psr7\NoSeekStream(\GuzzleHttp\Psr7\Utils::streamFor($body));
+        $stack = $this->getHttpClientStack([new Response(200, body: $once)]);
+
+        try {
+            DaprClient::create(transport: new GuzzleTransport($stack->client))->workflow->getWorkflowState('i');
+            self::fail('a state without its times must be refused');
+        } catch (MalformedResponse $malformed) {
+            self::assertSame($body, $malformed->getResponseBody());
+        }
+    }
 }

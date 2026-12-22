@@ -110,9 +110,9 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 - The remaining handlers check their answers too: a workflow state with an unreadable time, sidecar metadata, a state
   query, a bulk publish report or an actor reminder with a field of the wrong type throws `MalformedResponse`, not a
   `\TypeError` or a date parser's exception.
-- A reminder that was registered for an RFC 3339 time, as other SDKs can do, is delivered to `remind()` and read by
-  `getReminder()`; its `dueTime` is the time left. Before, every delivery answered `500`. A reminder callback with an
-  unreadable `dueTime` or `period` answers `400`.
+- `getReminder()` reads a reminder that was registered for an RFC 3339 time, as other SDKs can do; its `dueTime` is the
+  time left. It used to throw. A reminder callback that carries such a time is delivered as well, and one with an
+  unreadable `dueTime` or `period` answers `400` instead of `500`. Go durations such as `0`, `+5s` and `.5s` are read too.
 - `ActorState` treats only public instance properties as state. Assigning a protected or private property from outside
   the class saved it to the state store, and a state class with a public static property could not be activated.
 - An `HttpException` thrown inside an actor turn (`MalformedRequest`, `Unauthorized`) answers `500` like any other

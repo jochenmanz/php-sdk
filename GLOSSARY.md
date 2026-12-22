@@ -135,7 +135,8 @@ _Avoid_: Version, revision
 **Spent ETag**:
 An **ETag** that a successful write has already used. The store does not hand back a new one, so the object must be
 loaded again before the next conditional write.
-_Avoid_: Stale ETag (that one lost a race to another writer)
+_Avoid_: Stale ETag (that one lost a race to another writer), although the exception for this case is named
+`StaleObjectEtags`
 
 **Consistency level**:
 How far a write must have spread before it counts: eventual or strong.

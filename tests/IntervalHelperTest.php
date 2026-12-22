@@ -58,6 +58,40 @@ class IntervalHelperTest extends TestCase
         self::assertSame('0h1m30s0us', IntervalHelper::normalizeInterval(IntervalHelper::fromDaprInterval('1.5m')));
     }
 
+    #[DataProvider('goDurationSpellings')]
+    public function testFromDaprReadsEverySpellingGoAccepts(string $duration, string $expected): void
+    {
+        self::assertSame($expected, IntervalHelper::normalizeInterval(IntervalHelper::fromDaprInterval($duration)));
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function goDurationSpellings(): iterable
+    {
+        yield 'a bare zero' => ['0', '0h0m0s0us'];
+        yield 'a leading plus' => ['+5s', '0h0m5s0us'];
+        yield 'no digit before the point' => ['.5s', '0h0m0s500000us'];
+        yield 'no digit after the point' => ['5.s', '0h0m5s0us'];
+        yield 'the Greek mu' => ["7\u{03BC}s", '0h0m0s7us'];
+    }
+
+    #[DataProvider('unreadableDurations')]
+    public function testFromDaprRejectsABrokenDuration(string $duration): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        IntervalHelper::fromDaprInterval($duration);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function unreadableDurations(): iterable
+    {
+        yield 'a number without a unit' => ['5'];
+        yield 'a sign alone' => ['+'];
+        yield 'two signs' => ['++5s'];
+        yield 'a point alone' => ['.s'];
+        yield 'an ISO duration that is cut off' => ['Pxx'];
+    }
+
     public function testFromDaprReadsARepeatingIsoInterval(): void
     {
         $interval = IntervalHelper::fromDaprInterval('R3/PT5S');

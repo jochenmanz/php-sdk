@@ -89,6 +89,20 @@ class WorkflowHandler
 
     private function parseWorkflowStateResponse(ResponseInterface $response): WorkflowState
     {
+        $expected = 'a JSON object with an instanceID and a runtimeStatus';
+        $body = $response->getBody()->getContents();
+        // @mago-expect analysis:mixed-assignment — decoded JSON; its shape is checked right below
+        $data = ResponseJson::parse($response, $body, $expected);
+        if (!ResponseJson::records(
+            [$data],
+            ['instanceID', 'runtimeStatus'],
+            [
+                'workflowName' => ['string'],
+                'properties' => ['array'],
+            ],
+        )) {
+            throw MalformedResponse::expected($expected, $response, $body);
+        }
         /** @var array{
          *     instanceID: string,
          *     workflowName?: string|null,
@@ -98,18 +112,6 @@ class WorkflowHandler
          *     properties?: array<array-key, mixed>|null,
          * } $data
          */
-        $data = ResponseJson::decode(
-            $response,
-            'a JSON object with an instanceID and a runtimeStatus',
-            static fn(array $data): bool => ResponseJson::records(
-                [$data],
-                ['instanceID', 'runtimeStatus'],
-                [
-                    'workflowName' => ['string'],
-                    'properties' => ['array'],
-                ],
-            ),
-        );
 
         // Dapr omits empty fields (e.g. workflowName while an instance is still PENDING)
         return new WorkflowState(
@@ -118,8 +120,8 @@ class WorkflowHandler
             runtimeStatus: WorkflowStatus::tryFrom($data['runtimeStatus']) ?? throw new DaprException(
                 "Unknown workflow runtime status '{$data['runtimeStatus']}'",
             ),
-            createdAt: self::timestamp($response, $data, 'createdAt'),
-            lastUpdatedAt: self::timestamp($response, $data, 'lastUpdatedAt'),
+            createdAt: self::timestamp($response, $body, $data, 'createdAt'),
+            lastUpdatedAt: self::timestamp($response, $body, $data, 'lastUpdatedAt'),
             properties: $data['properties'] ?? [],
         );
     }
@@ -129,8 +131,12 @@ class WorkflowHandler
      *
      * @throws MalformedResponse when the state has no such time, or one that cannot be read
      */
-    private static function timestamp(ResponseInterface $response, array $data, string $field): \DateTimeImmutable
-    {
+    private static function timestamp(
+        ResponseInterface $response,
+        string $body,
+        array $data,
+        string $field,
+    ): \DateTimeImmutable {
         // @mago-expect analysis:mixed-assignment — decoded JSON; checked below
         $value = $data[$field] ?? null;
         try {
@@ -148,7 +154,7 @@ class WorkflowHandler
             $status,
             $previous,
             statusCode: $status,
-            responseBody: (string) $response->getBody(),
+            responseBody: $body,
         );
     }
 

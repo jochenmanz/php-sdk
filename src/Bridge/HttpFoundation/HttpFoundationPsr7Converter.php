@@ -81,9 +81,9 @@ final readonly class HttpFoundationPsr7Converter
     }
 
     /**
-     * @param array<string, list<string|null>> $headers
+     * @param array<array-key, list<string|null>> $headers
      *
-     * @return array<string, list<string>>
+     * @return array<array-key, list<string>>
      */
     private static function headerLines(array $headers): array
     {

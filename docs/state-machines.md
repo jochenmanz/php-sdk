@@ -152,8 +152,8 @@ before the write, the next save ends in `EtagConflict` instead of `StaleObjectEt
 
 ### Lock lease
 
-`Bridge\Symfony\Lock\DaprLockStore` keeps a `LockLease` in the Symfony key: none, Acquired, or ReleaseUncertain
-(`LockLeasePhase`). `PendingAcquisitions` holds the keys whose acquisition is under way; it is separate because it must
+`Bridge\Symfony\Lock\DaprLockStore` keeps a `LockLease` in the Symfony key: none, AcquisitionUncertain,
+Acquired, or ReleaseUncertain (`LockLeasePhase`). `PendingAcquisitions` holds the keys whose acquisition is under way; it is separate because it must
 not be serialized with the key.
 
 Invariants: a lease that the Sidecar may have granted can be released; one key has at most one acquisition under way.
@@ -162,9 +162,12 @@ Invariants: a lease that the Sidecar may have granted can be released; one key h
 | --- | --- | --- | --- | --- |
 | none, expired | `save()` | | pending | a new token is sent |
 | pending | granted | | Acquired | |
-| pending | held by another owner | | none | `LockConflictedException` |
+| pending | held by another owner | | none, or the expired lease | `LockConflictedException` |
 | pending | `save()`, `delete()` | | pending | `LockAcquiringException`, `LockReleasingException` |
-| pending | no answer, or cancelled | | none | **see finding 4** |
+| pending | certainly not sent (`ConnectionFailed`) | | none, or the expired lease | |
+| pending | any other failure, or cancelled | | AcquisitionUncertain | the token is kept |
+| AcquisitionUncertain | `save()` | | pending | unlocks with the old token first; if that fails, stays uncertain and throws `LockAcquiringException` |
+| AcquisitionUncertain | `delete()` | | ReleaseUncertain | unlock is sent |
 | Acquired | `save()` | time left | Acquired | nothing is sent |
 | Acquired | `delete()` | | ReleaseUncertain | unlock is sent |
 | ReleaseUncertain | an answer other than an internal error | the lease is still the same one | none | |

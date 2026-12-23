@@ -282,6 +282,8 @@ events with a [topic handler](pubsub.md#subscribing).
 **Lock** (`lock_store: true`) registers `Dapr\Bridge\Symfony\Lock\DaprLockStore`; pass it to a `LockFactory`.
 
 - A lock ends after a fixed time, 300 seconds unless you set `leaseSeconds`. `refresh()` does not extend it.
+- When `acquire()` throws, Dapr may still have granted the lock, for example because the answer was lost. Call `release()`, or
+  `acquire()` again, which gives that lock back first. Otherwise it stays held until its time ends.
 - If Dapr does not confirm a release, the store rejects further use of the key until another `release()` succeeds.
 - To release a serialized `Key` in another process, build the store with the same `storeName`, `owner` and `storeIdentity`.
 - In a `CombinedStore`, configure its logger, because it hides failed releases, and give two members with the same component

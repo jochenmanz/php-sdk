@@ -15,6 +15,7 @@ use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
 use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
+use Dapr\Bridge\Symfony\Console\RunWorkflows;
 use Dapr\Bridge\Symfony\Controller\DaprCallbackController;
 use Dapr\Bridge\Symfony\Routing\DaprRouteLoader;
 use Dapr\Client\DaprClient;
@@ -40,8 +41,10 @@ use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\State\StateManager;
+use Dapr\Workflow\Runtime\Registry;
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\HttpFactory;
+use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
@@ -116,6 +119,10 @@ return static function (ContainerConfigurator $configurator): void {
 
     $services->set(AppCallbacks::class);
     $services->set(Psr11HandlerResolver::class)->arg('$container', []);
+    $services->set(Registry::class)->arg('$resolver', service(Psr11HandlerResolver::class));
+    if (class_exists(Command::class)) {
+        $services->set(RunWorkflows::class)->tag('console.command');
+    }
     $services->set(HealthCheck::class);
     $services
         ->set(DaprAppHandler::class)

@@ -22,6 +22,7 @@ use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
+use Dapr\Workflow\Runtime\Registry;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Psr7\HttpFactory;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -243,6 +244,16 @@ class DaprAppBuilder
     public function job(string $name, JobHandler|Closure|string $handler): static
     {
         $this->registry()->job($name, $handler);
+
+        return $this;
+    }
+
+    /**
+     * Runs the workflows and activities that a worker passes on; see {@see AppCallbacks::workflows()}.
+     */
+    public function workflows(Registry $registry): static
+    {
+        $this->registry()->workflows($registry);
 
         return $this;
     }

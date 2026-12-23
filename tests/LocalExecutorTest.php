@@ -1,0 +1,334 @@
+<?php
+
+declare(strict_types=1);
+
+use Dapr\Exceptions\TaskCancelled;
+use Dapr\Grpc\Internal\Codec;
+use Dapr\Workflow\Runtime\ActivityContext;
+use Dapr\Workflow\Runtime\LocalExecutor;
+use Dapr\Workflow\Runtime\NonDeterministicWorkflowException;
+use Dapr\Workflow\Runtime\NonRetriableException;
+use Dapr\Workflow\Runtime\Registry;
+use Dapr\Workflow\Runtime\RegistryException;
+use Dapr\Workflow\Runtime\RetryPolicy;
+use Dapr\Workflow\Runtime\TaskFailedException;
+use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\Runtime\WorkItemKind;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
+
+/**
+ * Work items as the sidecar encodes them, and the answers it gets.
+ */
+class LocalExecutorTest extends TestCase
+{
+    private const int START = 1_767_225_600; // 2026-01-01T00:00:00Z
+
+    public function testATurnSchedulesWhatTheWorkflowAsksFor(): void
+    {
+        $registry = new Registry()->workflow('Checkout', static function (WorkflowContext $context, array $order) {
+            $context->setCustomStatus('charging');
+            yield $context->whenAll([
+                $context->callActivity('Charge', $order),
+                $context->callChildWorkflow('Fulfil', instanceId: 'child-1', version: 'v2'),
+                $context->createTimer(1.5),
+                $context->waitForExternalEvent('approved', 60),
+            ]);
+        });
+
+        $answer = $this->turn($registry, [], [$this->event(-1, 0, 'workflowStarted', []), $this->started('{"id":"ü"}')]);
+
+        self::assertSame('checkout-1', $answer['instanceId']);
+        self::assertSame('token', $answer['completionToken']);
+        self::assertSame(['value' => '"charging"'], $answer['customStatus']);
+        [$charge, $child, $timer, $event] = $answer['actions'];
+        self::assertSame([1, 2, 3, 4], array_column($answer['actions'], 'id'));
+        self::assertSame('Charge', $charge['scheduleTask']['name']);
+        self::assertSame(['id' => 'ü'], json_decode($charge['scheduleTask']['input']['value'], true));
+        self::assertNotSame('', $charge['scheduleTask']['taskExecutionId']);
+        self::assertSame(['child-1', 'Fulfil', ['value' => 'v2']], [
+            $child['createChildWorkflow']['instanceId'],
+            $child['createChildWorkflow']['name'],
+            $child['createChildWorkflow']['version'],
+        ]);
+        self::assertArrayNotHasKey('retryParentInstanceInfo', $child['createChildWorkflow']);
+        self::assertSame(['seconds' => self::START + 1, 'nanos' => 500_000_000], $timer['createTimer']['fireAt']);
+        self::assertArrayHasKey('createTimer', $timer['createTimer']);
+        self::assertArrayNotHasKey('name', $timer['createTimer']);
+        self::assertSame(['name' => 'approved'], $event['createTimer']['externalEvent']);
+    }
+
+    public function testATurnReplaysItsHistoryAndCompletes(): void
+    {
+        $registry = new Registry()->workflow('Checkout', static function (WorkflowContext $context) {
+            $charged = yield $context->callActivity('Charge');
+            yield $context->createTimer(5);
+            $child = yield $context->callChildWorkflow('Fulfil', instanceId: 'child-1');
+            $event = yield $context->waitForExternalEvent('approved');
+
+            return [$charged, $child, $event, $context->getCurrentDateTime()->format('H:i:s.u')];
+        });
+
+        $answer = $this->turn($registry, [
+            $this->started(),
+            $this->event(1, 0, 'taskScheduled', ['name' => 'Charge']),
+            $this->event(-1, 1, 'taskCompleted', ['taskScheduledId' => 1, 'result' => ['value' => '"receipt"']]),
+            $this->event(2, 1, 'timerCreated', []),
+            $this->event(-1, 6, 'timerFired', ['timerId' => 2]),
+            $this->event(3, 6, 'childWorkflowInstanceCreated', ['instanceId' => 'child-1', 'name' => 'Fulfil']),
+            $this->event(-1, 7, 'childWorkflowInstanceCompleted', ['taskScheduledId' => 3, 'result' => ['value' => '{"ok":true}']]),
+        ], [
+            $this->event(-1, 9, 'eventRaised', ['name' => 'approved', 'input' => ['value' => '7']], nanos: 123_456_789),
+        ]);
+
+        self::assertCount(1, $answer['actions']);
+        self::assertSame(1, $answer['actions'][0]['completeWorkflow']['workflowStatus']);
+        self::assertSame(
+            ['receipt', ['ok' => true], 7, '00:00:09.123456'],
+            json_decode($answer['actions'][0]['completeWorkflow']['result']['value'], true),
+        );
+    }
+
+    public function testRetriesNameTheirTimerAndTheirFirstAttempt(): void
+    {
+        $retry = new RetryPolicy(3, 2);
+        $registry = new Registry()
+            ->workflow('Checkout', static fn(WorkflowContext $context) => yield $context->callActivity('Charge', retryPolicy: $retry))
+            ->workflow('Parent', static fn(WorkflowContext $context) => yield $context->callChildWorkflow('Fulfil', retryPolicy: $retry));
+
+        $timer = $this->turn($registry, [
+            $this->started(),
+            $this->event(1, 0, 'taskScheduled', ['name' => 'Charge', 'taskExecutionId' => 'tx-1']),
+        ], [$this->failed('taskFailed', 1, 10)])['actions'][0]['createTimer'];
+        self::assertSame(['Charge-retry', ['taskExecutionId' => 'tx-1']], [$timer['name'], $timer['activityRetry']]);
+        self::assertSame(self::START + 12, $timer['fireAt']['seconds'], 'two seconds after the failure');
+
+        $first = $this->turn($registry, [], [$this->started(name: 'Parent')])['actions'][0]['createChildWorkflow'];
+        $past = [
+            $this->started(name: 'Parent'),
+            $this->event(1, 0, 'childWorkflowInstanceCreated', ['instanceId' => $first['instanceId'], 'name' => 'Fulfil']),
+            $this->failed('childWorkflowInstanceFailed', 1, 10),
+        ];
+        $timer = $this->turn($registry, [], $past)['actions'][0]['createTimer'];
+        self::assertSame(['instanceId' => $first['instanceId']], $timer['childWorkflowRetry']);
+
+        $second = $this->turn($registry, [...$past, $this->event(2, 10, 'timerCreated', [])], [
+            $this->event(-1, 12, 'timerFired', ['timerId' => 2]),
+        ])['actions'][0]['createChildWorkflow'];
+        self::assertSame(['instanceID' => $first['instanceId']], $second['retryParentInstanceInfo']);
+        self::assertNotSame($first['instanceId'], $second['instanceId']);
+    }
+
+    public function testAFailureArrivesInTheWorkflowWithAllItsDetails(): void
+    {
+        $registry = new Registry()->workflow('Checkout', static function (WorkflowContext $context) {
+            try {
+                yield $context->callActivity('Charge');
+            } catch (TaskFailedException $failure) {
+                return [
+                    $failure->taskName,
+                    $failure->errorType,
+                    $failure->stackTrace,
+                    $failure->isNonRetriable,
+                    $failure->innerFailure?->errorType,
+                ];
+            }
+        });
+        $failed = $this->event(-1, 1, 'taskFailed', ['taskScheduledId' => 1, 'failureDetails' => [
+            'errorType' => 'CardDeclined',
+            'errorMessage' => 'no funds',
+            'stackTrace' => ['value' => '#0'],
+            'isNonRetriable' => true,
+            'innerFailure' => ['errorType' => 'BankError', 'errorMessage' => 'x'],
+        ]]);
+
+        $answer = $this->turn($registry, [
+            $this->started(),
+            $this->event(1, 0, 'taskScheduled', ['name' => 'Charge']),
+        ], [$failed]);
+
+        self::assertSame(
+            ['Charge', 'CardDeclined', '#0', true, 'BankError'],
+            json_decode($answer['actions'][0]['completeWorkflow']['result']['value'], true),
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $failure
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('brokenWorkflows')]
+    public function testAnExceptionFailsTheWorkflowAndDropsTheTurn(callable $workflow, array $failure): void
+    {
+        $answer = $this->turn(new Registry()->workflow('Checkout', $workflow), [
+            $this->started(),
+            $this->event(2, 0, 'timerCreated', []),
+        ], []);
+
+        self::assertCount(1, $answer['actions']);
+        self::assertArrayNotHasKey('customStatus', $answer);
+        $completion = $answer['actions'][0]['completeWorkflow'];
+        self::assertSame(3, $completion['workflowStatus']);
+        self::assertSame($failure, array_intersect_key($completion['failureDetails'], $failure));
+    }
+
+    /** @return iterable<string, array{callable, array<string, mixed>}> */
+    public static function brokenWorkflows(): iterable
+    {
+        yield 'an exception' => [
+            static fn() => throw new RuntimeException("bad \xFF text"),
+            ['errorType' => RuntimeException::class, 'errorMessage' => 'bad ? text', 'isNonRetriable' => false],
+        ];
+        yield 'an exception that asks for no retry' => [
+            static fn() => throw new NonRetriableException('bad input'),
+            ['errorType' => NonRetriableException::class, 'isNonRetriable' => true],
+        ];
+        yield 'code that no longer matches the history' => [
+            static function (WorkflowContext $context) {
+                $context->setCustomStatus('lost with the turn');
+                $context->callActivity('Reserve');
+                yield $context->callActivity('Charge'); // the history has a timer here
+            },
+            ['errorType' => NonDeterministicWorkflowException::class],
+        ];
+        yield 'a result that is no JSON' => [static fn() => NAN, ['errorType' => JsonException::class]];
+    }
+
+    public function testAnUnknownWorkflowOrActivityFailsByName(): void
+    {
+        $workflow = $this->turn(new Registry(), [], [$this->started()])['actions'][0]['completeWorkflow'];
+        self::assertSame(RegistryException::class, $workflow['failureDetails']['errorType']);
+        self::assertStringContainsString("'Checkout'", $workflow['failureDetails']['errorMessage']);
+
+        $activity = $this->activity(new Registry(), ['name' => 'Charge']);
+        self::assertStringContainsString("'Charge'", $activity['failureDetails']['errorMessage']);
+        self::assertArrayNotHasKey('result', $activity);
+    }
+
+    public function testAnActivityGetsItsContextAndItsResultGoesBack(): void
+    {
+        $registry = new Registry()
+            ->activity('Charge', static fn(ActivityContext $context, array $order): array => [
+                $order,
+                $context->getActivityName(),
+                $context->getInstanceId(),
+                $context->getTaskId(),
+                $context->getTaskExecutionId(),
+            ])
+            ->activity('Nothing', static function (): void {});
+
+        $answer = $this->activity($registry, [
+            'name' => 'Charge',
+            'input' => ['value' => '{"id":1}'],
+            'taskExecutionId' => 'tx-1',
+        ]);
+        self::assertSame(['checkout-1', 4, 'token'], [$answer['instanceId'], $answer['taskId'], $answer['completionToken']]);
+        self::assertSame('[{"id":1},"Charge","checkout-1",4,"tx-1"]', $answer['result']['value']);
+
+        self::assertArrayNotHasKey('result', $this->activity($registry, ['name' => 'Nothing']));
+    }
+
+    public function testACancelledActivityIsNotReported(): void
+    {
+        $this->expectException(TaskCancelled::class);
+
+        $this->activity(new Registry()->activity('Charge', static fn() => throw new TaskCancelled()), ['name' => 'Charge']);
+    }
+
+    public function testAHealthPingNeedsNoAnswer(): void
+    {
+        $ping = new Codec()->encode('WorkItem', ['healthPing' => []]);
+
+        self::assertNull(new LocalExecutor(new Registry(), new NullLogger())->execute($ping));
+    }
+
+    public function testHandlersMayBeClassesThatAreBuiltOnFirstUse(): void
+    {
+        $registry = new Registry()->activity('Charge', InvokableActivity::class)->activity('Broken', stdClass::class);
+
+        self::assertSame('"charged"', $this->activity($registry, ['name' => 'Charge'])['result']['value']);
+        self::assertStringContainsString(
+            '__invoke()',
+            $this->activity($registry, ['name' => 'Broken'])['failureDetails']['errorMessage'],
+        );
+    }
+
+    /**
+     * @param list<array<string, mixed>> $past
+     * @param list<array<string, mixed>> $new
+     *
+     * @return array<string, mixed>
+     */
+    private function turn(Registry $registry, array $past, array $new): array
+    {
+        return $this->execute($registry, WorkItemKind::Workflow, ['workflowRequest' => [
+            'instanceId' => 'checkout-1',
+            'executionId' => ['value' => 'exec-1'],
+            'pastEvents' => $past,
+            'newEvents' => $new,
+        ]]);
+    }
+
+    /**
+     * @param array<string, mixed> $request
+     *
+     * @return array<string, mixed>
+     */
+    private function activity(Registry $registry, array $request): array
+    {
+        return $this->execute($registry, WorkItemKind::Activity, ['activityRequest' => [
+            'taskId' => 4,
+            'workflowInstance' => ['instanceId' => 'checkout-1'],
+            ...$request,
+        ]]);
+    }
+
+    private function execute(Registry $registry, WorkItemKind $kind, array $item): array
+    {
+        $codec = new Codec();
+        $bytes = $codec->encode('WorkItem', ['completionToken' => 'token', ...$item]);
+        $result = new LocalExecutor($registry, new NullLogger())->execute($bytes);
+        self::assertSame($kind, $result?->kind);
+
+        return $codec->decode($kind->message(), $result->message);
+    }
+
+    /** @return array<string, mixed> */
+    private function started(?string $input = null, string $name = 'Checkout'): array
+    {
+        return $this->event(-1, 0, 'executionStarted', [
+            'name' => $name,
+            'input' => $input === null ? null : ['value' => $input],
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function failed(string $type, int $taskId, int $second): array
+    {
+        return $this->event(-1, $second, $type, [
+            'taskScheduledId' => $taskId,
+            'failureDetails' => ['errorType' => 'Boom', 'errorMessage' => 'failed'],
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $content
+     *
+     * @return array<string, mixed>
+     */
+    private function event(int $id, int $second, string $type, array $content, int $nanos = 0): array
+    {
+        return [
+            'eventId' => $id,
+            'timestamp' => ['seconds' => self::START + $second, 'nanos' => $nanos],
+            $type => $content,
+        ];
+    }
+}
+
+final class InvokableActivity
+{
+    public function __invoke(): string
+    {
+        return 'charged';
+    }
+}

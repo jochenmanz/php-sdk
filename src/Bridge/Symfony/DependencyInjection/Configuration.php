@@ -34,6 +34,11 @@ class Configuration implements ConfigurationInterface
         $children->append($this->bindings());
         $children->append($this->jobs());
         $children->append($this->invocations());
+        $children->append($this->handlersByName('workflows', 'Workflows by name: service IDs of invokable classes'));
+        $children->append($this->handlersByName(
+            'activities',
+            'Workflow activities by name: service IDs of invokable classes',
+        ));
         $children->append($this->pubsub());
         $children->append(ActorConfiguration::actorsConfig());
         $children->append($this->transports());
@@ -173,5 +178,16 @@ class Configuration implements ConfigurationInterface
             ->cannotBeEmpty();
 
         return $invocations;
+    }
+
+    private function handlersByName(string $name, string $info): ArrayNodeDefinition
+    {
+        $handlers = new ArrayNodeDefinition($name);
+        $handlers->info($info);
+        // Without this, `Send-Mail` would become `Send_Mail`
+        $handlers->normalizeKeys(false);
+        $handlers->useAttributeAsKey('name')->scalarPrototype()->cannotBeEmpty();
+
+        return $handlers;
     }
 }

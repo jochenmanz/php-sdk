@@ -16,6 +16,7 @@ use Dapr\AppCallback\AppCallbacks;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\HandlerResolver;
 use Dapr\Bridge\Laravel\Console\GenerateActorProxies;
+use Dapr\Bridge\Laravel\Console\RunWorkflows;
 use Dapr\Bridge\Laravel\Routing\DaprRouteRegistrar;
 use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\Client\DaprClient;
@@ -43,6 +44,7 @@ use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\State\StateManager;
+use Dapr\Workflow\Runtime\Registry;
 use GuzzleHttp\Psr7\HttpFactory;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\CachesRoutes;
@@ -99,7 +101,7 @@ class DaprServiceProvider extends ServiceProvider
 
         // @mago-expect analysis:redundant-logical-operation — the provider also runs on a bare container (illuminate/* without the framework)
         if ($this->app instanceof \Illuminate\Contracts\Foundation\Application && $this->app->runningInConsole()) {
-            $this->commands([GenerateActorProxies::class]);
+            $this->commands([GenerateActorProxies::class, RunWorkflows::class]);
             $this->optimizes(optimize: 'dapr:proxies');
         }
     }
@@ -236,9 +238,12 @@ class DaprServiceProvider extends ServiceProvider
 
     private function registerCallbacks(): void
     {
+        $this->app->singleton(Registry::class, static fn(Container $app): Registry => new CallbackSettingsReader(ProviderSettings::dapr(
+            $app,
+        ))->workflows($app->make(HandlerResolver::class)));
         $this->app->singleton(AppCallbacks::class, static fn(Container $app): AppCallbacks => new CallbackSettingsReader(ProviderSettings::dapr(
             $app,
-        ))->callbacks());
+        ))->callbacks($app->make(Registry::class)));
         $this->app->singleton(
             DaprAppHandler::class,
             static fn(Container $app): DaprAppHandler => new DaprAppHandler(

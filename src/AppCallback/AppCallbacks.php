@@ -7,6 +7,7 @@ namespace Dapr\AppCallback;
 use Closure;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
+use Dapr\Workflow\Runtime\Registry;
 use InvalidArgumentException;
 
 /**
@@ -29,6 +30,8 @@ final class AppCallbacks
 
     /** @var list<InvocationRegistration> */
     private array $invocations = [];
+
+    private ?Registry $workflows = null;
 
     /**
      * Registers a method other apps call through service invocation.
@@ -127,6 +130,24 @@ final class AppCallbacks
         $this->jobs[] = new JobRegistration(null, new LazyHandler($handler));
 
         return $this;
+    }
+
+    /**
+     * Registers the workflows and activities that a {@see \Dapr\Workflow\Runtime\WorkflowWorker} passes on to this app.
+     */
+    public function workflows(Registry $registry): static
+    {
+        $this->workflows = $registry;
+
+        return $this;
+    }
+
+    /**
+     * @internal
+     */
+    public function workflowRegistry(): ?Registry
+    {
+        return $this->workflows;
     }
 
     /**

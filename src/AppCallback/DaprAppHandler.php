@@ -16,6 +16,8 @@ use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\Middleware\RequestMiddleware;
 use Dapr\Middleware\ResponseMiddleware;
+use Dapr\Workflow\Runtime\HttpExecutor;
+use Dapr\Workflow\Runtime\LocalExecutor;
 use LogicException;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -85,6 +87,13 @@ class DaprAppHandler implements RequestHandlerInterface
             $actors->reminder(...),
         );
         $this->routes->add(new CallbackRoute(['POST'], '/job/{name}'), $jobs->trigger(...));
+
+        $registry = $callbacks->workflowRegistry();
+        if ($registry !== null) {
+            $registry->freeze();
+            $workflows = new WorkflowCallbacks(new LocalExecutor($registry, $logger), $responseFactory, $streamFactory);
+            $this->routes->add(new CallbackRoute(['POST'], HttpExecutor::PATH), $workflows->execute(...));
+        }
 
         $topics->register($this->routes);
         $bindings->register($this->routes);

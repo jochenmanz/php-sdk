@@ -1,0 +1,130 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Workflow\Runtime;
+
+use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
+use Dapr\Workflow\Runtime\Action\ContinueAsNew;
+use Dapr\Workflow\Runtime\Action\CreateActivityRetryTimer;
+use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
+use Dapr\Workflow\Runtime\Action\CreateChildWorkflowRetryTimer;
+use Dapr\Workflow\Runtime\Action\CreateEventTimeout;
+use Dapr\Workflow\Runtime\Action\CreateTimer;
+use Dapr\Workflow\Runtime\Action\FailOrchestration;
+use Dapr\Workflow\Runtime\Action\OrchestrationAction;
+use Dapr\Workflow\Runtime\Action\ScheduleTask;
+use Dapr\Workflow\Runtime\Action\TerminateOrchestration;
+
+/**
+ * Writes an `OrchestrationAction` as the `WorkflowAction` message that goes to the sidecar.
+ *
+ * @internal
+ */
+final class WorkflowActionMapper
+{
+    /** `OrchestrationStatus` in the proto. */
+    private const int COMPLETED = 1;
+    private const int CONTINUED_AS_NEW = 2;
+    private const int FAILED = 3;
+    private const int TERMINATED = 5;
+
+    private function __construct() {}
+
+    /**
+     * @param int $id the sequence ID of the action: its key in `OrchestrationResult::$actions`
+     *
+     * @return array<string, mixed>
+     *
+     * @throws \LogicException when the action is a variant this mapper does not know
+     */
+    public static function map(int $id, OrchestrationAction $action): array
+    {
+        return [
+            'id' => $id,
+            ...match (true) {
+                $action instanceof ScheduleTask => ['scheduleTask' => [
+                    'name' => $action->name,
+                    'input' => self::payload($action->input),
+                    'taskExecutionId' => $action->taskExecutionId,
+                ]],
+                $action instanceof CreateChildWorkflow => ['createChildWorkflow' => [
+                    'instanceId' => $action->instanceId,
+                    'name' => $action->name,
+                    'input' => self::payload($action->input),
+                    'version' => $action->version === null ? null : ['value' => $action->version],
+                    'retryParentInstanceInfo' => $action->retryParentInstanceId === null
+                        ? null
+                        : ['instanceID' => $action->retryParentInstanceId],
+                ]],
+                $action instanceof CreateTimer,
+                $action instanceof CreateEventTimeout,
+                $action instanceof CreateActivityRetryTimer,
+                $action instanceof CreateChildWorkflowRetryTimer,
+                    => ['createTimer' => self::timer($action)],
+                default => ['completeWorkflow' => self::completion($action)],
+            },
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function timer(CreateTimer|CreateEventTimeout|CreateActivityRetryTimer|CreateChildWorkflowRetryTimer $action): array
+    {
+        return [
+            // In milliseconds, the precision the executor computes deadlines with
+            'fireAt' => [
+                'seconds' => $action->fireAt->getTimestamp(),
+                'nanos' => (int) $action->fireAt->format('v') * 1_000_000,
+            ],
+            ...match (true) {
+                $action instanceof CreateTimer => ['createTimer' => []],
+                $action instanceof CreateEventTimeout => ['externalEvent' => ['name' => $action->eventName]],
+                $action instanceof CreateActivityRetryTimer => [
+                    'name' => $action->name,
+                    'activityRetry' => ['taskExecutionId' => $action->taskExecutionId],
+                ],
+                $action instanceof CreateChildWorkflowRetryTimer => [
+                    'name' => $action->name,
+                    'childWorkflowRetry' => ['instanceId' => $action->instanceId],
+                ],
+            },
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function completion(OrchestrationAction $action): array
+    {
+        return match (true) {
+            $action instanceof CompleteOrchestration => self::ended(self::COMPLETED, $action->result),
+            $action instanceof TerminateOrchestration => self::ended(self::TERMINATED, $action->output),
+            $action instanceof ContinueAsNew => self::ended(self::CONTINUED_AS_NEW, $action->newInput),
+            $action instanceof FailOrchestration => [
+                'workflowStatus' => self::FAILED,
+                'failureDetails' => FailureDetailsMapper::toMessage($action->failure),
+            ],
+            default => throw new \LogicException('No message for ' . $action::class),
+        };
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function ended(int $status, mixed $result): array
+    {
+        return ['workflowStatus' => $status, 'result' => self::payload($result)];
+    }
+
+    /**
+     * @return array{value: string}|null
+     */
+    private static function payload(mixed $value): ?array
+    {
+        $json = JsonPayload::encode($value);
+
+        return $json === null ? null : ['value' => $json];
+    }
+}

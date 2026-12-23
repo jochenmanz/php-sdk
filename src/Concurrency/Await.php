@@ -41,6 +41,24 @@ final class Await
     }
 
     /**
+     * Waits for a promise that the scheduler polls itself, such as a gRPC message.
+     *
+     * @template T
+     *
+     * @param PromiseInterface<T, mixed> $promise
+     *
+     * @return T
+     *
+     * @throws TaskCancelled in a task whose group was cancelled
+     */
+    public static function polled(PromiseInterface $promise): mixed
+    {
+        $task = Scheduler::get()->suspendable();
+
+        return $task === null ? $promise->wait() : self::suspendTask($task, $promise);
+    }
+
+    /**
      * @template T
      *
      * @param PromiseInterface<T, mixed> $promise

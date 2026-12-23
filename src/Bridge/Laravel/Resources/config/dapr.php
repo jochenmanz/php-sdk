@@ -45,4 +45,7 @@ return [
     'jobs' => [],
     // Methods other apps invoke: method (a path such as 'orders/{id}'), handler, http_methods.
     'invocations' => [],
+    // Workflows and their activities by name, as invokable classes; `php artisan dapr:workflows` serves them.
+    'workflows' => [],
+    'activities' => [],
 ];

@@ -19,7 +19,7 @@ use Psr\Http\Message\ServerRequestInterface;
  */
 final class RouteTable
 {
-    private const array RESERVED_PATHS = ['/dapr/config', '/dapr/subscribe', '/healthz'];
+    private const array RESERVED_PATHS = ['/dapr/config', '/dapr/subscribe', '/dapr/workflow/work-item', '/healthz'];
 
     private const array RESERVED_PREFIXES = ['/actors/', '/job/'];
 

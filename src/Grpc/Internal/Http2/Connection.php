@@ -1,0 +1,494 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Grpc\Internal\Http2;
+
+use Dapr\Concurrency\Internal\Ticker;
+use Dapr\Concurrency\Scheduler;
+use Dapr\Exceptions\ConnectionFailed;
+use Dapr\Exceptions\GrpcException;
+use Dapr\Exceptions\SidecarUnavailable;
+use Dapr\Grpc\GrpcStatus;
+use Dapr\Grpc\Internal\Endpoint;
+use Dapr\Grpc\Internal\MalformedMessage;
+use GuzzleHttp\Promise\PromiseInterface;
+use GuzzleHttp\Promise\Utils;
+use Throwable;
+
+/**
+ * An HTTP/2 connection for gRPC (RFC 9113) on a PHP stream socket. All calls to the sidecar share it, and the scheduler
+ * polls it, so a task that waits for a message lets the others run.
+ *
+ * It is not built on cURL, because libcurl does not report that a server ended a two-way call while our side is still
+ * open, unless the server also resets the stream: such a call would hang.
+ *
+ * @internal
+ */
+// @mago-expect lint:cyclomatic-complexity,kan-defect — one small branch per frame type of the protocol
+// @mago-expect lint:too-many-methods,too-many-properties — one method per frame type, and the state HTTP/2 defines
+final class Connection implements Ticker
+{
+    private const string PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+
+    /** The window HTTP/2 starts with, and the largest frame either side may send by default. */
+    private const int DEFAULT_WINDOW = 65_535;
+    private const int DEFAULT_FRAME = 16_384;
+
+    /** How much the sidecar may send ahead, per call and in all. */
+    private const int STREAM_WINDOW = 1 << 20;
+    private const int CONNECTION_WINDOW = 1 << 24;
+
+    /** Seconds one scheduler round may wait here when nothing else is in flight, and when something is. */
+    private const float IDLE_WAIT = 0.02;
+    private const float BUSY_WAIT = 0.001;
+
+    /** @var resource|null null once the connection is lost */
+    private $socket;
+
+    /** @var array<int, Stream> the calls that have not ended, by stream ID */
+    private array $streams = [];
+
+    private int $nextId = 1;
+
+    private bool $acceptsStreams = true;
+
+    private bool $greeted = false;
+
+    private string $incoming = '';
+
+    private string $outgoing = '';
+
+    private int $sendWindow = self::DEFAULT_WINDOW;
+
+    private int $streamSendWindow = self::DEFAULT_WINDOW;
+
+    private int $largestFrame = self::DEFAULT_FRAME;
+
+    /** Received bytes the server has not been allowed to replace yet. */
+    private int $uncredited = 0;
+
+    private readonly HeaderDecoder $headers;
+
+    /** A header block that continues in the next frame. */
+    private ?HeaderBlock $block = null;
+
+    /**
+     * @param resource $socket a connected socket
+     */
+    public function __construct(
+        $socket,
+        private readonly Endpoint $endpoint,
+    ) {
+        stream_set_blocking($socket, false);
+        $this->socket = $socket;
+        $this->headers = new HeaderDecoder();
+        $this->outgoing = self::PREFACE;
+        // No dynamic header table, no server push, and room to send ahead
+        $this->write(Frame::SETTINGS, 0, 0, pack('nNnNnN', 1, 0, 2, 0, 4, self::STREAM_WINDOW));
+        $this->write(Frame::WINDOW_UPDATE, 0, 0, pack('N', self::CONNECTION_WINDOW - self::DEFAULT_WINDOW));
+        Scheduler::get()->attach($this);
+    }
+
+    /**
+     * @throws ConnectionFailed when the sidecar cannot be reached
+     */
+    public static function open(Endpoint $endpoint, float $timeout): self
+    {
+        $context = stream_context_create([
+            'socket' => [
+                // Small frames go out at once instead of waiting for an acknowledgement
+                'tcp_nodelay' => true,
+                // The kernel notices a peer that is gone without a goodbye, also while PHP is busy
+                'so_keepalive' => true,
+                'tcp_keepidle' => 30,
+                'tcp_keepintvl' => 10,
+                'tcp_keepcnt' => 3,
+            ],
+            'ssl' => ['alpn_protocols' => 'h2', 'peer_name' => trim($endpoint->host, '[]')],
+        ]);
+        $address = ($endpoint->tls ? 'tls' : 'tcp') . "://{$endpoint->authority()}";
+        $reason = '';
+        set_error_handler(static function (int $_, string $message) use (&$reason): bool {
+            $reason = $message;
+
+            return true;
+        });
+        try {
+            $socket = stream_socket_client($address, timeout: $timeout, context: $context);
+        } finally {
+            restore_error_handler();
+        }
+
+        return $socket === false
+            ? throw new ConnectionFailed("The sidecar's gRPC port could not be reached: {$reason}")
+            : new self($socket, $endpoint);
+    }
+
+    /**
+     * @param array<string, string> $headers sent with the call, by lower-case name
+     * @param float|null $timeout seconds the whole call may take
+     *
+     * @throws ConnectionFailed when the connection takes no new calls; nothing was sent
+     */
+    public function call(string $path, array $headers, ?float $timeout = null): Stream
+    {
+        if ($this->socket === null || !$this->acceptsStreams) {
+            throw new ConnectionFailed('The gRPC connection to the sidecar is closed');
+        }
+        $stream = new Stream(
+            $this->nextId,
+            $this->streamSendWindow,
+            $timeout === null ? null : self::now() + $timeout,
+            $this->credit(...),
+            $this->push(...),
+            $this->reset(...),
+            $this->drive(...),
+        );
+        $this->nextId += 2;
+        $this->streams[$stream->id] = $stream;
+
+        $block = '';
+        $all = [
+            ':method' => 'POST',
+            ':scheme' => $this->endpoint->tls ? 'https' : 'http',
+            ':path' => $path,
+            ':authority' => $this->endpoint->authority(),
+            'content-type' => 'application/grpc',
+            'te' => 'trailers',
+            'user-agent' => 'DaprPHPSDK/v2.0',
+            ...($timeout === null ? [] : ['grpc-timeout' => (int) ceil($timeout * 1000) . 'm']),
+            ...$headers,
+        ];
+        foreach ($all as $name => $value) {
+            $block .= HeaderDecoder::encode($name, $value);
+        }
+        $this->write(Frame::HEADERS, Frame::END_HEADERS, $stream->id, $block);
+
+        return $stream;
+    }
+
+    #[\Override]
+    public function inFlight(): int
+    {
+        return count($this->streams);
+    }
+
+    #[\Override]
+    public function tick(): void
+    {
+        if ($this->streams !== []) {
+            $busy = Scheduler::get()->inFlight() > count($this->streams);
+            $this->poll($busy ? self::BUSY_WAIT : self::IDLE_WAIT);
+        }
+    }
+
+    public function close(): void
+    {
+        $this->lose(new SidecarUnavailable('The gRPC connection was closed'));
+    }
+
+    /**
+     * Blocks until the promise is settled: for a caller outside a task.
+     */
+    private function drive(PromiseInterface $promise): void
+    {
+        while ($promise->getState() === PromiseInterface::PENDING) {
+            $this->poll(0.25);
+            Utils::queue()->run();
+        }
+    }
+
+    private function poll(float $seconds): void
+    {
+        if ($this->socket === null) {
+            $this->lose(new SidecarUnavailable('The gRPC connection was lost'));
+
+            return;
+        }
+        $readable = [$this->socket];
+        $writable = $this->outgoing === '' ? [] : [$this->socket];
+        $except = [];
+        $wait = (int) ($seconds * 1_000_000);
+        // A signal interrupts the wait with a warning, which is no failure
+        $ready = self::quietly(static function () use (&$readable, &$writable, &$except, $wait): int|false {
+            return stream_select($readable, $writable, $except, 0, $wait);
+        });
+        if ($ready !== false && $ready > 0) {
+            if ($writable !== []) {
+                $this->flush();
+            }
+            if ($readable !== []) {
+                $this->read();
+            }
+        }
+        $this->expire();
+    }
+
+    private function read(): void
+    {
+        $closed = false;
+        do {
+            $socket = $this->socket;
+            $bytes = $socket === null ? '' : self::quietly(static fn(): string|false => fread($socket, 262_144));
+            $this->incoming .= (string) $bytes;
+            $closed = $bytes === false || $socket !== null && feof($socket);
+        } while ($bytes !== '' && $bytes !== false && !$closed);
+
+        try {
+            $this->parse();
+        } catch (MalformedMessage $malformed) {
+            $this->lose($malformed);
+
+            return;
+        }
+        if ($closed) {
+            $this->lose(new SidecarUnavailable('The sidecar closed the gRPC connection'));
+        }
+    }
+
+    /**
+     * @throws MalformedMessage
+     */
+    private function parse(): void
+    {
+        $offset = 0;
+        while (($frame = Frame::read($this->incoming, $offset)) !== null) {
+            if (!$this->greeted && $frame->type !== Frame::SETTINGS || strlen($frame->payload) > self::DEFAULT_FRAME) {
+                throw new MalformedMessage(
+                    "{$this->endpoint->authority()} does not speak gRPC. Is it the sidecar's gRPC port (DAPR_GRPC_PORT)?",
+                );
+            }
+            $this->greeted = true;
+            $this->handle($frame);
+        }
+        $this->incoming = substr($this->incoming, $offset);
+    }
+
+    /**
+     * @throws MalformedMessage
+     */
+    private function handle(Frame $frame): void
+    {
+        $stream = $this->streams[$frame->stream] ?? null;
+        match ($frame->type) {
+            Frame::DATA => $this->onData($frame, $stream),
+            Frame::HEADERS => $this->onHeaders(
+                new HeaderBlock($frame->stream, $frame->content(), $frame->flags),
+                $frame,
+            ),
+            Frame::CONTINUATION => $this->onHeaders($this->block?->with($frame->payload), $frame),
+            Frame::RST_STREAM => $this->finish(
+                $stream,
+                new GrpcException(
+                    GrpcStatus::UNAVAILABLE,
+                    "The sidecar reset the call (HTTP/2 error {$frame->number()})",
+                ),
+            ),
+            Frame::SETTINGS => $this->onSettings($frame),
+            Frame::PING => $frame->has(Frame::ACK) ? null : $this->write(Frame::PING, Frame::ACK, 0, $frame->payload),
+            Frame::GOAWAY => $this->onGoAway($frame),
+            Frame::WINDOW_UPDATE => $this->onWindowUpdate($frame, $stream),
+            default => null, // unknown frames are ignored, as HTTP/2 asks for
+        };
+    }
+
+    private function onData(Frame $frame, ?Stream $stream): void
+    {
+        $size = strlen($frame->payload);
+        // One call that nobody reads must not stop the others, so the connection's window opens at once
+        $this->uncredited += $size;
+        if ($this->uncredited > (self::CONNECTION_WINDOW / 4)) {
+            $this->write(Frame::WINDOW_UPDATE, 0, 0, pack('N', $this->uncredited));
+            $this->uncredited = 0;
+        }
+        $stream?->receive($frame->content(), $size);
+        if ($frame->has(Frame::END_STREAM)) {
+            $this->finish(
+                $stream,
+                new GrpcException(GrpcStatus::INTERNAL, 'The sidecar ended the call without a status'),
+            );
+        }
+    }
+
+    /**
+     * @throws MalformedMessage
+     */
+    private function onHeaders(?HeaderBlock $block, Frame $frame): void
+    {
+        if ($block === null) {
+            throw new MalformedMessage('A header block continues that never began');
+        }
+        if (!$frame->has(Frame::END_HEADERS)) {
+            $this->block = $block;
+
+            return;
+        }
+        $this->block = null;
+        // Decoded even for a call that is over, because the blocks build on each other
+        $headers = $this->headers->decode($block->bytes);
+        if (!$block->endsStream()) {
+            return;
+        }
+        $code = $headers['grpc-status'] ?? null;
+        $status = $code === null ? null : GrpcStatus::tryFrom((int) $code) ?? GrpcStatus::UNKNOWN;
+        $this->finish(
+            $this->streams[$block->stream] ?? null,
+            $status === GrpcStatus::OK
+                ? null
+                : new GrpcException(
+                    $status ?? GrpcStatus::UNKNOWN,
+                    $status === null
+                        ? 'The answer is no gRPC (HTTP status ' . ($headers[':status'] ?? 'unknown') . ')'
+                        : rawurldecode($headers['grpc-message'] ?? ''),
+                ),
+        );
+    }
+
+    private function onSettings(Frame $frame): void
+    {
+        if ($frame->has(Frame::ACK)) {
+            return;
+        }
+        foreach (str_split($frame->payload, 6) as $setting) {
+            if (strlen($setting) !== 6) {
+                continue;
+            }
+            /** @var array{id: int, value: int} $entry */
+            $entry = unpack('nid/Nvalue', $setting);
+            if ($entry['id'] === 4) {
+                foreach ($this->streams as $stream) {
+                    $stream->widen($entry['value'] - $this->streamSendWindow);
+                }
+                $this->streamSendWindow = $entry['value'];
+            }
+            if ($entry['id'] === 5) {
+                $this->largestFrame = $entry['value'];
+            }
+        }
+        $this->write(Frame::SETTINGS, Frame::ACK, 0, '');
+        $this->pushAll();
+    }
+
+    private function onGoAway(Frame $frame): void
+    {
+        $this->acceptsStreams = false;
+        $last = $frame->number() & 0x7FFF_FFFF;
+        $refused = array_filter($this->streams, static fn(Stream $stream): bool => $stream->id > $last);
+        foreach ($refused as $stream) {
+            $this->finish($stream, new ConnectionFailed('The sidecar is shutting down and did not take the call'));
+        }
+    }
+
+    private function onWindowUpdate(Frame $frame, ?Stream $stream): void
+    {
+        if ($frame->stream === 0) {
+            $this->sendWindow += $frame->number();
+        }
+        $stream?->widen($frame->number());
+        $this->pushAll();
+    }
+
+    private function finish(?Stream $stream, ?Throwable $failure): void
+    {
+        if ($stream !== null) {
+            unset($this->streams[$stream->id]);
+            $stream->end($failure);
+        }
+    }
+
+    private function expire(): void
+    {
+        $now = self::now();
+        foreach (array_filter($this->streams, static fn(Stream $stream): bool => $stream->isLate($now)) as $stream) {
+            $this->reset($stream);
+            $stream->end(new GrpcException(GrpcStatus::DEADLINE_EXCEEDED, 'The sidecar did not answer in time'));
+        }
+    }
+
+    private function pushAll(): void
+    {
+        foreach ($this->streams as $stream) {
+            $this->push($stream);
+        }
+    }
+
+    private function push(Stream $stream): void
+    {
+        while (($chunk = $stream->take(min($this->sendWindow, $this->largestFrame))) !== null) {
+            [$bytes, $last] = $chunk;
+            $this->sendWindow -= strlen($bytes);
+            $this->write(Frame::DATA, $last ? Frame::END_STREAM : 0, $stream->id, $bytes);
+        }
+    }
+
+    private function credit(Stream $stream, int $bytes): void
+    {
+        $this->write(Frame::WINDOW_UPDATE, 0, $stream->id, pack('N', $bytes));
+    }
+
+    private function reset(Stream $stream): void
+    {
+        unset($this->streams[$stream->id]);
+        $this->write(Frame::RST_STREAM, 0, $stream->id, pack('N', Frame::CANCEL));
+    }
+
+    private function write(int $type, int $flags, int $stream, string $payload): void
+    {
+        $this->outgoing .= Frame::encode($type, $flags, $stream, $payload);
+        $this->flush();
+    }
+
+    private function flush(): void
+    {
+        while ($this->socket !== null && $this->outgoing !== '') {
+            $socket = $this->socket;
+            $bytes = $this->outgoing;
+            $written = self::quietly(static fn(): int|false => fwrite($socket, $bytes));
+            if ($written === false) {
+                $this->lose(new SidecarUnavailable('The gRPC connection to the sidecar broke'));
+
+                return;
+            }
+            if ($written === 0) {
+                return; // the socket is full; the next poll goes on
+            }
+            $this->outgoing = substr($this->outgoing, $written);
+        }
+    }
+
+    private function lose(Throwable $reason): void
+    {
+        $this->acceptsStreams = false;
+        if ($this->socket !== null) {
+            fclose($this->socket);
+            $this->socket = null;
+        }
+        [$streams, $this->streams] = [$this->streams, []];
+        foreach ($streams as $stream) {
+            $stream->end($reason);
+        }
+    }
+
+    private static function now(): float
+    {
+        return hrtime(true) / 1e9;
+    }
+
+    /**
+     * @template T
+     *
+     * @param \Closure(): T $call
+     *
+     * @return T
+     */
+    private static function quietly(\Closure $call): mixed
+    {
+        set_error_handler(static fn(): bool => true);
+        try {
+            return $call();
+        } finally {
+            restore_error_handler();
+        }
+    }
+}

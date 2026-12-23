@@ -40,6 +40,9 @@ jobs:
   swoole:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # Swoole 6.3.0 declares PHP 8.2 to 8.5; setup-php builds it from PECL
+      SWOOLE: swoole-6.3.0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -49,7 +52,7 @@ jobs:
         uses: shivammathur/cache-extensions@30ef46a0d5ab15b755ddba67f8240920d7f0e4ca # 1.15.14
         with:
           php-version: '8.5'
-          extensions: swoole-6.3.0
+          extensions: ${{ env.SWOOLE }}
           key: swoole
 
       - name: Cache the Swoole build
@@ -61,8 +64,7 @@ jobs:
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
           php-version: '8.5'
-          # Swoole 6.3.0 declares PHP 8.2 to 8.5; setup-php builds it from PECL
-          extensions: swoole-6.3.0
+          extensions: ${{ env.SWOOLE }}
           coverage: none
           tools: composer
 

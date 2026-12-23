@@ -9,7 +9,7 @@ declare(strict_types=1);
 use Dapr\Concurrency\Concurrent;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
-use Dapr\Mocks\GrpcServer;
+use Dapr\Tests\Mocks\GrpcServer;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Internal\Worker\WorkItemLoop;
 use Dapr\Workflow\Registry;

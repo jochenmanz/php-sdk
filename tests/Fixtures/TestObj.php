@@ -1,6 +1,6 @@
 <?php
 
-namespace Fixtures;
+namespace Dapr\Tests\Fixtures;
 
 #[\AllowDynamicProperties]
 final class TestObj

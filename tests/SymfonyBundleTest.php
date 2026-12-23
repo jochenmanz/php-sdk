@@ -199,6 +199,33 @@ class SymfonyBundleTest extends TestCase
         self::assertCount(1, glob($proxyDir . '/*.php') ?: [], 'the proxy is loaded from the warmed file');
     }
 
+    public function testAWarmUpThatCannotUseTheDirectoryWarnsAndGeneratesNothing(): void
+    {
+        $directory = sys_get_temp_dir() . '/dapr-open-' . bin2hex(random_bytes(4));
+        mkdir($directory);
+        chmod($directory, 0o777);
+        $logger = new class extends \Psr\Log\AbstractLogger {
+            /** @var list<string> */
+            public array $warnings = [];
+
+            #[\Override]
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                $this->warnings[] = "{$level}: {$context['message']}";
+            }
+        };
+        try {
+            new \Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer([SymfonyCounterClient::class], $directory, $logger)->warmUp('');
+
+            self::assertCount(1, $logger->warnings);
+            self::assertStringStartsWith('warning: ', $logger->warnings[0]);
+            self::assertStringContainsString($directory, $logger->warnings[0]);
+            self::assertSame([], glob($directory . '/*') ?: []);
+        } finally {
+            rmdir($directory);
+        }
+    }
+
     public function testInDebugModeProxiesWorkAlthoughTheRuntimeMakesTheKernelCacheWorldWritable(): void
     {
         $kernel = $this->kernel(['actor_proxies' => [SymfonyCounterClient::class]]);

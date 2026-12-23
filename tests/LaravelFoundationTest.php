@@ -167,4 +167,24 @@ class LaravelFoundationTest extends TestCase
     {
         return $this->call('POST', $uri, [], [], [], ['CONTENT_TYPE' => $contentType], $body);
     }
+
+    public function testTheProxyCommandGeneratesTheListedProxiesOrWarnsThatItCannot(): void
+    {
+        $directory = sys_get_temp_dir() . '/dapr-command-' . bin2hex(random_bytes(4));
+        mkdir($directory);
+        $this->app['config']->set('dapr.actor_proxies', [\Fixtures\Laravel\CounterApi::class]);
+        $this->app['config']->set('dapr.actor_proxy_cache_dir', $directory);
+        try {
+            chmod($directory, 0o777);
+            $this->artisan('dapr:proxies')->expectsOutputToContain('No proxies generated')->assertSuccessful()->run();
+            self::assertSame([], glob($directory . '/*') ?: []);
+
+            chmod($directory, 0o755);
+            $this->artisan('dapr:proxies')->expectsOutputToContain('Generated ')->assertSuccessful()->run();
+            self::assertCount(1, glob($directory . '/*.php') ?: []);
+        } finally {
+            array_map(unlink(...), glob($directory . '/*') ?: []);
+            rmdir($directory);
+        }
+    }
 }

@@ -222,6 +222,19 @@ class SubscriberTest extends TestCase
         }
     }
 
+    public function testATopicRegisteredWithAHandlerObjectReplacesTheDeclarationToo(): void
+    {
+        $callbacks = new AppCallbacks()
+            ->subscriber(DeclaredTopicsHandler::class)
+            ->topic(new Subscription('bus', 'orders', '/object'), new DeclaredTopicsHandler())
+            ->topic(new Subscription('bus', 'orders', '/closure'), static fn(): null => null);
+
+        self::assertSame(
+            ['/dapr/pubsub/bus/100%25', '/object', '/closure'],
+            array_map(static fn($topic): string => $topic->subscription->route, $callbacks->topics()),
+        );
+    }
+
     public function testSymfonyComparesConfiguredTopicsAfterResolvingThem(): void
     {
         $_ENV['SUBSCRIBER_TEST_BUS'] = 'bus';

@@ -111,7 +111,7 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
   registered for a point in time, it is the time left until then, zero once it has passed. The runtime binds these helpers to the activation's type and ID before
   `onActivation()` runs (unless the actor overrides `init()`).
 - **Actor configuration:** Pass `ActorConfig` to configure the constructor parameters `idleTimeout`, `scanInterval`,
-  `drainTimeout`, `drainEnabled`, `remindersStoragePartitions`, `keepActive`, `cacheClass` (`MemoryCache` by default, or `FileCache`
+  `drainTimeout`, `drainEnabled`, `remindersStoragePartitions`, `keepActive`, `cacheClass` (`MemoryCache` by default, or, without reentrancy, `FileCache`
   with a private `sys_temp_dir`/`TMPDIR`), and `reentrantConfig` (`ReentrantConfig`). The Symfony `actors_config` and
   Laravel `dapr.actors_config` keys are snake_case: `idle_timeout`, `scan_interval`, `drain_timeout`, `drain_enabled`,
   `reminders_storage_partitions`, `keep_active`, `cache_class`, and `reentrancy` (`enabled`, `max_stack_depth`).
@@ -156,8 +156,10 @@ type-hint services plus runtime arguments, and scalar parameters need default va
   every outermost turn; keep it idempotent. `onDeactivation()` runs when the sidecar deactivates the actor.
 - **Reentrant calls in other processes:** Nested turns share state only inside one PHP process. When a reentrant call is
   served by another one, it commits first, and the outer turn does not see it: values it has read stay as they were, and
-  a value it derives from them overwrites the reentrant call's. So write state before you make a call that can come back
-  to the same actor, or read it only afterwards.
+  a value it derives from them overwrites the reentrant call's. An assignment does not help: it is only sent when the
+  outermost turn ends. Before a call that can come back to the same actor, either leave the shared state alone until the
+  call has returned, or commit your changes with `$this->state->saveState()`. Such an early commit stays when the turn
+  throws later.
 - **Keeping actors in memory:** `ActorConfig(keepActive: true)` keeps activated actors and their state until
   deactivation or a failed turn. Use it only when a single long-running process serves the app: several would each work on
   their own copy.

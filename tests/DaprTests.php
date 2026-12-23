@@ -34,7 +34,7 @@ abstract class DaprTests extends TestCase
     protected function createBuilder(array $config = []): void
     {
         $builder = new ContainerBuilder();
-        $builder->addDefinitions(__DIR__ . '/../examples/config.php');
+        $builder->addDefinitions(__DIR__ . '/config.php');
         $builder->addDefinitions(['dapr.log.level' => LogLevel::EMERGENCY]);
         $builder->addDefinitions($config);
         $this->container = $builder->build();

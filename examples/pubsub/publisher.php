@@ -1,27 +1,15 @@
 <?php
 
+declare(strict_types=1);
+
+use Dapr\Client\DaprClient;
+
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-$client = \Dapr\Client\DaprClient::create(timeout: 2.0, connectTimeout: 1.0);
-$client->sidecar->awaitStarted(retryIntervalMs: 1000, maxAttempts: 30);
+$client = DaprClient::create();
+$client->sidecar->awaitStarted();
 
-$pubsubName = 'orderpubsub';
-$topic = 'orders';
-
-echo "=== Dapr Pub/Sub Publisher Example ===\n\n";
-
-for ($i = 1; $i <= 10; $i++) {
-    $order = [
-        'orderId' => $i,
-        'product' => 'Product ' . $i,
-        'quantity' => $i * 10,
-        'timestamp' => date('c')
-    ];
-
-    $client->pubsub->publish($pubsubName, $topic, $order);
-    echo "Published data: " . json_encode($order) . "\n";
-
-    sleep(1);
+for ($id = 1; $id <= 5; $id++) {
+    $client->pubsub->publish(pubsubName: 'pubsub', topicName: 'orders', data: ['id' => $id, 'item' => 'book']);
+    echo "published order {$id}\n";
 }
-
-echo "\n=== Publisher completed ===\n";

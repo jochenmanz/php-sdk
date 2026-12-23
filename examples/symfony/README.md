@@ -1,46 +1,26 @@
-# Symfony Example
+# Symfony
 
-A Symfony 8 app that loads the SDK's `DaprBundle`, serves the sidecar's callbacks and includes a controller for sample client calls.
+A small shop: [Cart](src/Actor/Cart.php) is an actor with the items of one customer,
+[CartController](src/Controller/CartController.php) calls it and publishes an order, and
+[OrderHandler](src/Handler/OrderHandler.php) receives the order and empties the cart.
 
-- [Kernel.php](src/Kernel.php) registers the bundle and imports the Dapr routes with `$routes->import('.', 'dapr')`,
-  which serve the sidecar's actor, health, subscription, binding and job callbacks.
-- [config/packages/dapr.php](config/packages/dapr.php) registers `DemoActor`, actor reentrancy and an `orders` subscription.
-- [DaprDemoController](src/Controller/DaprDemoController.php) injects `DaprClient` and calls state, actors, pub/sub,
-  service invocation, secrets, bindings, configuration, locks, metadata and workflows under `/dapr/demo/...`.
+Only three files connect Symfony to Dapr: [bundles.php](config/bundles.php), [routes/dapr.php](config/routes/dapr.php) and
+[packages/dapr.yaml](config/packages/dapr.yaml).
 
-The [components](components) provide disposable in-memory state and pub/sub. The demo is reachable on loopback
-with Symfony debug disabled. Use sample data, since state disappears when the sidecar restarts and the demo routes
-allow callers on the local machine to change it.
-
-## Running the example
-
-Requirements: Docker with Docker Compose.
-
-The image is built from the repository root and installs the SDK from this checkout. Start it from this directory:
+Run it from this directory:
 
 ```bash
-docker compose up --build -d
+composer install
+PHP_CLI_SERVER_WORKERS=16 dapr run --app-id symfony --app-port 8080 -- php -S 127.0.0.1:8080 -t public public/index.php
 ```
 
-The container starts several PHP HTTP workers so one request can wait on Dapr while another worker handles the
-actor callback.
-
-Then call the demo routes, for example:
+In another terminal:
 
 ```bash
-curl -s localhost:8080/dapr/demo/state/save/greeting/hello
-curl -s localhost:8080/dapr/demo/state/get/greeting
-curl -s localhost:8080/dapr/demo/actor/increment/demo-1
-curl -s localhost:8080/dapr/demo/pubsub/publish/orders
-curl -s localhost:8080/dapr/demo/metadata
+curl -X POST localhost:8080/cart/ada/book
+curl -X POST localhost:8080/cart/ada/pen
+curl -X POST localhost:8080/order/ada
+curl localhost:8080/cart/ada # empty again, once the event has arrived
 ```
 
-`/dapr/demo/all` checks health, writes and deletes sample state, and reads sidecar metadata. The configuration,
-lock, secret, and binding routes require their corresponding components, and workflow execution requires a worker.
-The secret endpoints report only presence or count.
-
-Stop and remove the containers:
-
-```bash
-docker compose down
-```
+See [Symfony](../../docs/hosting.md#symfony) for all settings.

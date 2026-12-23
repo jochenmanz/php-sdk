@@ -107,12 +107,27 @@ class ExampleEnvironmentTest extends DaprTests
 
     public function testExampleEntrypointsRunOnTheLibraryHandler(): void
     {
-        foreach (['actor/index.php', 'secrets/index.php', 'pubsub/subscriber.php'] as $entrypoint) {
+        foreach ([
+            'actor/index.php' => 'DaprAppBuilder',
+            'secrets/index.php' => 'DaprAppBuilder',
+            'pubsub/subscriber.php' => 'handler.php',
+        ] as $entrypoint => $handler) {
             $source = file_get_contents(__DIR__ . '/../examples/' . $entrypoint);
-            self::assertStringContainsString('DaprAppBuilder', $source, $entrypoint);
+            self::assertStringContainsString($handler, $source, $entrypoint);
             self::assertStringContainsString('Dapr\AppCallback\SapiEmitter', $source, $entrypoint);
             self::assertStringNotContainsString('Examples', $source, $entrypoint);
         }
+    }
+
+    public function testThePubSubExampleHandlesOrders(): void
+    {
+        $handler = require __DIR__ . '/../examples/pubsub/handler.php';
+
+        self::assertInstanceOf(\Dapr\AppCallback\DaprAppHandler::class, $handler);
+        self::assertStringContainsString(
+            '"topic":"orders"',
+            (string) $handler->handle(new ServerRequest('GET', '/dapr/subscribe'))->getBody(),
+        );
     }
 
     public function testPubSubBuildAndRunPaths(): void

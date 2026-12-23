@@ -1,6 +1,7 @@
 # Pub/sub
 
-Publish with `$client->pubsub`; receive through `DaprAppHandler` callbacks (HTTP).
+Publish with `$client->pubsub`. Receive events as HTTP callbacks through `DaprAppHandler`, or over streams in a
+[worker without a web server](#receiving-events-without-a-web-server).
 
 ## Publishing
 
@@ -73,6 +74,49 @@ final class OrderHandler implements TopicHandler
 
 To change a declared topic for one app, configure the same topic for the same handler under `dapr.subscriptions`: that
 entry takes the attribute's place.
+
+### Receiving events without a web server
+
+A `TopicWorker` is a long-running process that opens a stream to the sidecar for every subscription, much like a queue
+worker. It takes the same app handler, so topic handlers, typed payloads, statuses, dead letters and middleware work as
+they do over HTTP:
+
+```php
+use Dapr\AppCallback\DaprAppBuilder;
+use Dapr\PubSub\TopicWorker;
+
+$handler = new DaprAppBuilder()->subscriber(OrderHandler::class)->build();
+TopicWorker::inProcess($handler)->run(); // until SIGTERM or SIGINT, or stop()
+```
+
+In Symfony and Laravel, run the subscriptions of your configuration with a command:
+
+```bash
+php bin/console dapr:topics               # Symfony
+php artisan dapr:topics --concurrency=4   # Laravel
+```
+
+It connects to the sidecar's gRPC port (`DAPR_GRPC_ENDPOINT`, or `DAPR_GRPC_PORT` on localhost) and needs no PHP
+extension.
+
+- **No app port:** start the sidecar of a worker without `--app-port`. With one, Dapr also delivers the same subscriptions
+  over HTTP, and the two compete for events.
+- **Parallelism:** `concurrency` limits the events handled at the same time per topic. In-process, another event proceeds
+  only while a handler waits for an SDK call. For handlers that block or compute, use
+  `TopicWorker::dispatchingTo('http://127.0.0.1:8080')` or `--dispatch=URL`: the worker then passes each event to the
+  app's web server.
+- **Long handlers:** in-process, a handler must not block for more than about ten seconds. Dapr checks the connection that
+  often and closes it when the busy process does not answer, and the event is then delivered again. Waiting for an SDK call
+  or in `Concurrent::delay()` does not block. Pass longer work on to the web server, with `ext-curl` in the worker.
+- **Stopping:** the worker finishes and confirms the events it is handling. Dapr does not count the others as failed, so the
+  broker delivers them again.
+- **Restarting:** the worker reads the subscriptions when it connects. Restart it whenever they change, also when it passes
+  events on to the web server. Otherwise it keeps using the old routes, and Dapr drops the events that the app does not find.
+- **Limits:** [routing rules](#routing-rules) work only over HTTP and are rejected. Bulk subscriptions receive one event at
+  a time. Dapr streams payloads only as text, XML, JSON or `application/octet-stream`: an event with another content type,
+  such as `application/vnd.shop+json` or `image/png`, arrives without its payload, so the worker logs an error and asks for
+  redelivery. Without any content type, the payload is missing as well. Metadata of the broker, such as a Kafka key, is not
+  streamed. Streaming subscriptions are an alpha API of Dapr.
 
 ### Typed payloads
 

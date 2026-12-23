@@ -28,6 +28,7 @@ composer require dapr/php-sdk:dev-main
 | Store and read data by key | `$client->state` | call |
 | Publish domain events | `$client->pubsub->publish()` | call |
 | Consume events | a `TopicHandler` with `#[Subscription]` | callback |
+| Consume events without a web server | the same handler, run by `TopicWorker::inProcess($handler)->run()` or `dapr:topics`; start its sidecar without `--app-port` | worker |
 | Invoke another app and await the response | `$client->invoke` | call |
 | Serve calls from other apps | `DaprAppBuilder::invocation()`, or `invocations` in Symfony/Laravel config | callback |
 | Schedule delayed or recurring work | `$client->jobs->schedule()` and `DaprAppBuilder::job()` | both |
@@ -40,8 +41,7 @@ composer require dapr/php-sdk:dev-main
 | Start, inspect, or steer a workflow | `$client->workflow` | call |
 | Call an LLM | `$client->conversation` | call |
 
-**Not supported by this SDK:** streaming subscriptions (events arrive as HTTP callbacks), and workflow
-schedules (start a workflow from a job instead). Report these limits rather than inventing APIs.
+**Not supported by this SDK:** workflow schedules (start a workflow from a job instead). Report these limits rather than inventing APIs.
 
 ## Call the sidecar
 

@@ -33,6 +33,10 @@ final class Schema
             'UnregisterActorRemindersByTypeRequest',
             'UnregisterActorRemindersByTypeResponse',
         ],
+        '/dapr.proto.runtime.v1.Dapr/SubscribeTopicEventsAlpha1' => [
+            'SubscribeTopicEventsRequestAlpha1',
+            'SubscribeTopicEventsResponseAlpha1',
+        ],
     ];
 
     public const array MESSAGES = [
@@ -403,6 +407,40 @@ final class Schema
         'ListJobsRequest' => [],
         'ListJobsResponse' => [
             1 => ['jobs', '@Job', 'list'],
+        ],
+        'SubscribeTopicEventsRequestAlpha1' => [
+            1 => ['initial_request', '@SubscribeTopicEventsRequestInitialAlpha1', 'optional', 0],
+            2 => ['event_processed', '@SubscribeTopicEventsRequestProcessedAlpha1', 'optional', 0],
+        ],
+        'SubscribeTopicEventsRequestInitialAlpha1' => [
+            1 => ['pubsub_name', 'string', ''],
+            2 => ['topic', 'string', ''],
+            3 => ['metadata', 'string', 'string'],
+            4 => ['dead_letter_topic', 'string', 'optional', 0],
+        ],
+        'SubscribeTopicEventsRequestProcessedAlpha1' => [
+            1 => ['id', 'string', ''],
+            2 => ['status', '@TopicEventResponse', 'optional'],
+        ],
+        'SubscribeTopicEventsResponseAlpha1' => [
+            1 => ['initial_response', '@SubscribeTopicEventsResponseInitialAlpha1', 'optional', 0],
+            2 => ['event_message', '@TopicEventRequest', 'optional', 0],
+        ],
+        'SubscribeTopicEventsResponseInitialAlpha1' => [],
+        'TopicEventRequest' => [
+            1 => ['id', 'string', ''],
+            2 => ['source', 'string', ''],
+            3 => ['type', 'string', ''],
+            4 => ['spec_version', 'string', ''],
+            5 => ['data_content_type', 'string', ''],
+            7 => ['data', 'bytes', ''],
+            6 => ['topic', 'string', ''],
+            8 => ['pubsub_name', 'string', ''],
+            9 => ['path', 'string', ''],
+            10 => ['extensions', '@Struct', 'optional'],
+        ],
+        'TopicEventResponse' => [
+            1 => ['status', 'int', ''],
         ],
         'UnregisterActorRemindersByTypeRequest' => [
             1 => ['actor_type', 'string', ''],

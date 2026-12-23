@@ -1,7 +1,8 @@
 # Dapr Pub/Sub Example
 
 Demonstrates publishing events with `$client->pubsub->publish()` ([publisher.php](publisher.php)) and receiving them
-through `DaprAppBuilder::topic()` ([subscriber.php](subscriber.php)).
+through `DaprAppBuilder::topic()` ([handler.php](handler.php)). The same handler runs behind a web server
+([subscriber.php](subscriber.php)) or in a worker without one ([worker.php](worker.php)).
 
 ## Prerequisites
 
@@ -40,6 +41,10 @@ for Docker Compose).
 1. Start the subscriber in one terminal:
    ```bash
    dapr run --app-id subscriber --app-port 5002 --dapr-http-port 3501 --resources-path ./components -- php -S 127.0.0.1:5002 subscriber.php
+   ```
+   Or receive the events in a worker instead, which needs neither a web server nor an app port:
+   ```bash
+   dapr run --app-id subscriber --dapr-http-port 3501 --resources-path ./components -- php worker.php
    ```
 2. Start the publisher in another terminal:
    ```bash

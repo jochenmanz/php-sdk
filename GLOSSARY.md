@@ -101,6 +101,11 @@ The acknowledgment for one delivered event: success, retry, or drop. Dropped eve
 topic if configured.
 _Avoid_: Ack, result
 
+**Topic worker**:
+The long-running process that receives **Deliveries** from the **Sidecar** over streams, so that the **App** needs no
+**App channel**. It uses the same **Topic subscriptions** and handlers as HTTP callbacks.
+_Avoid_: Consumer, listener
+
 **Raw payload**:
 Event data published without a CloudEvent envelope. The **Topic subscription** declares it; the SDK never guesses.
 

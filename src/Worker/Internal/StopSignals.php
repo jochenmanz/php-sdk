@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Workflow\Runtime;
+namespace Dapr\Worker\Internal;
 
 use Dapr\Concurrency\Concurrent;
 
 /**
- * Coordinates `SIGTERM` and `SIGINT` handling for all workflow workers in the process (when `ext-pcntl` is installed).
+ * Coordinates `SIGTERM` and `SIGINT` handling for all workers in the process (when `ext-pcntl` is installed).
  * PHP keeps one handler per signal, so the workers share this one. The previous handlers return with the last worker.
  *
  * @internal
@@ -20,10 +20,10 @@ final class StopSignals
      */
     private const int SAME_REQUEST = 500_000_000;
 
-    /** @var array<int, WorkItemLoop> workers that no signal has stopped yet, keyed by object ID */
+    /** @var array<int, StreamWorker> workers that no signal has stopped yet, keyed by object ID */
     private static array $running = [];
 
-    /** @var array<int, WorkItemLoop> workers finishing their work after a signal, keyed by object ID */
+    /** @var array<int, StreamWorker> workers finishing their work after a signal, keyed by object ID */
     private static array $draining = [];
 
     /** Monotonic timestamp (`hrtime()`) of the last stop request. */
@@ -35,7 +35,7 @@ final class StopSignals
 
     private function __construct() {}
 
-    public static function watch(WorkItemLoop $loop): void
+    public static function watch(StreamWorker $loop): void
     {
         self::dispatch();
         // Register before installing signal handlers so an immediate signal sees this loop.
@@ -46,7 +46,7 @@ final class StopSignals
         self::$handlers->install();
     }
 
-    public static function unwatch(WorkItemLoop $loop): void
+    public static function unwatch(StreamWorker $loop): void
     {
         $id = spl_object_id($loop);
         unset(self::$running[$id], self::$draining[$id]);

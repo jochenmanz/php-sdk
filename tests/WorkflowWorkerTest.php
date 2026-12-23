@@ -746,13 +746,14 @@ class WorkflowWorkerTest extends TestCase
     {
         $previous = [SIGTERM => pcntl_signal_get_handler(SIGTERM), SIGINT => pcntl_signal_get_handler(SIGINT)];
         $loop = $this->loop(new Registry(), []);
+        $worker = new ReflectionProperty($loop, 'worker')->getValue($loop);
         $ofTheApp = static function (): void {};
         try {
             pcntl_signal(SIGINT, SIG_IGN);
-            \Dapr\Workflow\Runtime\StopSignals::watch($loop);
+            \Dapr\Worker\Internal\StopSignals::watch($worker);
             self::assertSame(SIG_IGN, pcntl_signal_get_handler(SIGINT));
             pcntl_signal(SIGTERM, $ofTheApp);
-            \Dapr\Workflow\Runtime\StopSignals::unwatch($loop);
+            \Dapr\Worker\Internal\StopSignals::unwatch($worker);
             self::assertSame($ofTheApp, pcntl_signal_get_handler(SIGTERM));
         } finally {
             foreach ($previous as $signal => $handler) {

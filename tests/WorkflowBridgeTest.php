@@ -88,14 +88,17 @@ class WorkflowBridgeTest extends TestCase
         yield 'non-array value' => [['activities' => 'charge'], 'activities'];
     }
 
-    public function testTheSymfonyCommandChecksItsOptions(): void
+    #[\PHPUnit\Framework\Attributes\TestWith(['dapr:workflows'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['dapr:topics'])]
+    public function testTheSymfonyCommandsCheckTheirOptions(string $name): void
     {
         $kernel = $this->kernel(['activities' => ['charge-card' => 'app.charge']]);
         try {
             $kernel->boot();
             $console = new Console();
             $console->addCommand($kernel->getContainer()->get('test.command'));
-            $command = new CommandTester($console->find('dapr:workflows'));
+            $console->addCommand($kernel->getContainer()->get('test.topics'));
+            $command = new CommandTester($console->find($name));
 
             $this->expectException(InvalidArgumentException::class);
             $command->execute(['--concurrency' => 'many']);
@@ -139,6 +142,7 @@ class WorkflowBridgeTest extends TestCase
             $container->register('app.charge', BridgeChargeActivity::class);
             $container->setAlias('test.handler', DaprAppHandler::class)->setPublic(true);
             $container->setAlias('test.command', \Dapr\Bridge\Symfony\Console\RunWorkflows::class)->setPublic(true);
+            $container->setAlias('test.topics', \Dapr\Bridge\Symfony\Console\RunTopics::class)->setPublic(true);
         });
     }
 }

@@ -5,14 +5,12 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Runtime;
 
 use Closure;
-use Dapr\Client\Internal\HandlerStacks;
 use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
 use Dapr\Grpc\Internal\Codec;
-use Dapr\Helpers\Internal\Environment;
-use GuzzleHttp\Client;
+use Dapr\Worker\Internal\AppTransport;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 use SensitiveParameter;
@@ -29,11 +27,6 @@ final readonly class HttpExecutor implements WorkItemExecutor
 
     /** Response header with the {@see WorkItemKind} of the result. */
     public const string KIND_HEADER = 'dapr-work-item';
-
-    private const float CONNECT_TIMEOUT = 5.0;
-
-    /** The scheduler already waits on the sidecar gRPC socket, so this client polls non-blockingly. */
-    private const float SELECT_TIMEOUT = 0.0;
 
     private const float LONGEST_DELAY = 30.0;
 
@@ -55,23 +48,7 @@ final readonly class HttpExecutor implements WorkItemExecutor
         private LoggerInterface $logger,
         private float $firstDelay = 0.5,
     ) {
-        $polled = HandlerStacks::curlUsable();
-        $token = Environment::get('APP_API_TOKEN');
-        $this->app = new GuzzleTransport(new Client([
-            'base_uri' => rtrim($url, '/'),
-            'allow_redirects' => false,
-            'connect_timeout' => self::CONNECT_TIMEOUT,
-            'timeout' => $timeout,
-            'headers' => [
-                'Content-Type' => 'application/protobuf',
-                // The app expects this header on every callback even when work items use a separate secret.
-                ...($token === null ? [] : ['dapr-api-token' => $token]),
-            ],
-            'handler' => $polled
-                ? HandlerStacks::polled(null, 0, self::SELECT_TIMEOUT)
-                : HandlerStacks::unpolled(null, 0),
-            GuzzleTransport::POLLED_OPTION => $polled,
-        ]));
+        $this->app = AppTransport::to($url, $timeout, 'application/protobuf');
     }
 
     /**

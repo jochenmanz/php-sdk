@@ -55,7 +55,7 @@ final class GrpcListener implements Ticker
             $this->connections[] = new GrpcServer(static function (GrpcServer $server, int $stream): void {
                 $server->respond($stream, new Codec()->encode('CompleteTaskResponse', []));
                 $server->end($stream);
-            }, $this->pending);
+            }, accepted: $this->pending);
         }
         if ($isReady !== 0) {
             $this->pending = null;

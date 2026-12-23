@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Workflow\Runtime;
+namespace Dapr\Worker\Internal;
 
 use Closure;
 use Dapr\Concurrency\Await;
@@ -13,11 +13,11 @@ use Dapr\Grpc\Internal\Http2\Stream;
 use GuzzleHttp\Promise\PromiseInterface;
 
 /**
- * Distributes work items from a single session across worker concurrency slots.
+ * Distributes the messages of one gRPC stream across worker concurrency slots.
  *
  * @internal
  */
-final class WorkItemQueue
+final class MessageQueue
 {
     /** @var array<int, PromiseInterface<string|null, mixed>> pending reads from idle slots, keyed by object ID */
     private array $idle = [];
@@ -36,6 +36,40 @@ final class WorkItemQueue
     }
 
     /**
+     * Returns whether answers can still be sent over the stream itself, which works until it ends. During a graceful drain
+     * the sidecar accepts no new calls, but it still reads the streams it has.
+     */
+    public function canAnswer(): bool
+    {
+        return !$this->stream->isEnded();
+    }
+
+    /**
+     * Lets idle slots end when the sidecar starts to drain. For queues whose answers go over the stream itself, so that
+     * the work in progress can be finished.
+     *
+     * @throws DaprException when the connection is lost
+     */
+    public function releaseWhenDraining(): never
+    {
+        Await::polled($this->channel->closing());
+        $this->release();
+        while (true) {
+            Concurrent::delay(60.0);
+        }
+    }
+
+    /**
+     * Waits until the stream ends.
+     *
+     * @throws DaprException when the reason is a failure
+     */
+    public function awaitStreamEnd(): void
+    {
+        Await::polled($this->stream->ended());
+    }
+
+    /**
      * Waits until {@see isOpen()} turns false.
      *
      * @throws DaprException when the reason is a failure
@@ -49,7 +83,7 @@ final class WorkItemQueue
     }
 
     /**
-     * Awaits the next work item, returning `null` when the stream closes or work is no longer wanted.
+     * Awaits the next message, returning `null` when the stream closes or work is no longer wanted.
      *
      * @param Closure(): bool $isWanted
      *

@@ -46,10 +46,12 @@ final class GrpcServer implements Ticker
 
     /**
      * @param Closure(self, int, string, string): void|null $onMessage called with the stream, its path and a message
+     * @param Closure(self, int): void|null $onFinish called when the client half-closes a stream
      * @param resource|null $accepted a real connection to serve instead of `$client`
      */
     public function __construct(
         private readonly ?Closure $onMessage = null,
+        private readonly ?Closure $onFinish = null,
         mixed $accepted = null,
     ) {
         [$client, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0) ?: throw new \RuntimeException();
@@ -166,6 +168,7 @@ final class GrpcServer implements Ticker
         $this->partial[$stream] = $bytes;
         if ($frame->has(Frame::END_STREAM)) {
             $this->finished[$stream] = true;
+            ($this->onFinish)?->__invoke($this, $stream);
         }
     }
 }

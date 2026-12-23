@@ -112,6 +112,16 @@ class DaprAppHandler implements RequestHandlerInterface
         return $this->routes->routes();
     }
 
+    /**
+     * Whether anything serves the route: a registered handler or the fallback.
+     *
+     * @internal used by the workers
+     */
+    public function serves(string $method, string $path): bool
+    {
+        return $this->fallback !== null || $this->routes->match($method, $path) !== null;
+    }
+
     #[\Override]
     public function handle(ServerRequestInterface $request): ResponseInterface
     {

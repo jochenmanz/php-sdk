@@ -65,15 +65,20 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 1. **State Management** (`src/State/`): StateManager, StateItem, TransactionalState
 2. **Actors** (`src/Actors/`): `Actor` interface, `AbstractActor` base class, ActorProxy, ActorRuntime, ActorConfig
-3. **Pub/Sub** (`src/PubSub/`): Topic, Subscription, CloudEvent
+3. **Pub/Sub** (`src/PubSub/`): Topic, Subscription, CloudEvent. `TopicWorker` receives events over gRPC streams:
+   `Internal\TopicStreams` turns each one into the HTTP delivery that `DaprAppHandler` (or the app's web server) serves,
+   so there is one implementation of topic handling.
 4. **Bindings** (`src/Client/Handlers/BindingHandler.php`): Input/Output bindings
 5. **Secrets** (`src/Client/Handlers/SecretsHandler.php`): Secret store access
 6. **Workflows**: `WorkflowHandler` manages instances over HTTP. `src/Workflow/Runtime/` runs them: `WorkflowWorker` is the
-   public entry, `WorkItemLoop` owns the gRPC session and is the only place that reconnects, a `WorkItemExecutor` does the
+   public entry, `WorkItemLoop` is its gRPC session, a `WorkItemExecutor` does the
    work (`LocalExecutor` here, `HttpExecutor` in the app through `WorkflowCallbacks`), and `OrchestrationExecutor` replays
    a history. It must allocate sequence IDs in the same order on every replay.
 
 ### gRPC
+
+`src/Worker/Internal/StreamWorker` runs every worker: it alone reconnects, backs off and handles stop signals, and calls a
+`StreamSession` (`WorkItemLoop`, `TopicStreams`) for each connection.
 
 `src/Grpc/` serves only features that have no HTTP API (`docs/adr/0002-grpc-where-http-has-no-api.md`): never add a
 gRPC twin of an HTTP call. `Http2\Connection` is a custom client over a stream socket, polled by the scheduler as a

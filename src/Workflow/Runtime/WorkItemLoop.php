@@ -6,26 +6,22 @@ namespace Dapr\Workflow\Runtime;
 
 use Closure;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Internal\Ticker;
-use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\IllegalStateTransition;
-use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Channel;
-use Dapr\Grpc\Internal\InsufficientStreamCapacity;
+use Dapr\Worker\Internal\MessageQueue;
+use Dapr\Worker\Internal\StreamSession;
+use Dapr\Worker\Internal\StreamWorker;
 use Psr\Log\LoggerInterface;
 
 /**
  * Receives work items from the sidecar, dispatches them to an executor, and reports results over one gRPC connection.
- *
- * Sole owner of reconnection: if the connection or any RPC fails, the entire session terminates and a new one opens.
  * Unreported work items are redelivered by the sidecar, so activities are at-least-once.
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity,too-many-methods — manages session lifecycle alongside scheduler ticker hooks
-final class WorkItemLoop implements Ticker
+final class WorkItemLoop implements StreamSession
 {
     private const string HELLO = '/TaskHubSidecarService/Hello';
     private const string GET_WORK_ITEMS = '/TaskHubSidecarService/GetWorkItems';
@@ -35,17 +31,9 @@ final class WorkItemLoop implements Ticker
 
     private const float HELLO_TIMEOUT = 10.0;
 
-    private const int LONGEST_DELAY_MS = 30_000;
+    private readonly StreamWorker $worker;
 
-    /** Maximum consecutive session failures before exiting. */
-    private const int MAX_FAILURES = 5;
-
-    /** Minimum session uptime (ms) before resetting the consecutive failure streak. */
-    private const int STABLE_AFTER_MS = 60_000;
-
-    private WorkerPhase $phase = WorkerPhase::Idle;
-
-    private ?WorkItemQueue $queue = null;
+    private ?MessageQueue $queue = null;
 
     /**
      * @param Closure(): Channel $connect
@@ -53,13 +41,13 @@ final class WorkItemLoop implements Ticker
      * @param int $firstDelayMs initial reconnect backoff in ms (doubles on each failure)
      */
     public function __construct(
-        private readonly Closure $connect,
+        Closure $connect,
         private readonly WorkItemExecutor $executor,
         private readonly int $concurrency,
         private readonly LoggerInterface $logger,
-        private readonly int $firstDelayMs = 1_000,
+        int $firstDelayMs = 1_000,
     ) {
-        Scheduler::get()->attach($this);
+        $this->worker = new StreamWorker('workflow', $connect, $this, $logger, $firstDelayMs);
     }
 
     /**
@@ -70,142 +58,66 @@ final class WorkItemLoop implements Ticker
      */
     public function run(): void
     {
-        if ($this->phase === WorkerPhase::StopPending) {
-            $this->phase = WorkerPhase::Idle;
-
-            return;
-        }
-        if ($this->phase !== WorkerPhase::Idle) {
-            throw IllegalStateTransition::of($this, $this->phase, 'run');
-        }
-        $this->phase = WorkerPhase::Running;
-        StopSignals::watch($this);
-        try {
-            // Run inside a task so waits keep pumping the scheduler and observe stop requests.
-            Concurrent::all(function (): void {
-                try {
-                    $this->serve(new ReconnectBackoff(self::MAX_FAILURES, self::STABLE_AFTER_MS));
-                } finally {
-                    StopSignals::awaitRepeats();
-                }
-            });
-        } finally {
-            StopSignals::unwatch($this);
-            $this->phase = WorkerPhase::Idle;
-        }
+        $this->worker->run();
     }
 
     /**
-     * Requests a graceful drain after in-flight work completes. Safe to call from a signal handler; the next
-     * scheduler tick acts on it.
+     * Requests a graceful drain after in-flight work completes.
      */
     public function stop(): void
     {
-        $this->phase = match ($this->phase) {
-            WorkerPhase::Idle, WorkerPhase::StopPending => WorkerPhase::StopPending,
-            WorkerPhase::Running, WorkerPhase::Stopping => WorkerPhase::Stopping,
-        };
+        $this->worker->stop();
     }
 
     #[\Override]
-    public function tick(): void
+    public function release(): void
     {
-        StopSignals::dispatch();
-        if ($this->phase === WorkerPhase::Stopping) {
-            $this->queue?->release();
-            StopSignals::release();
-        }
+        $this->queue?->release();
     }
 
     #[\Override]
-    public function inFlight(): int
+    public function isPermanent(DaprException $failure): bool
     {
-        return 0;
-    }
-
-    private function serve(ReconnectBackoff $backoff): void
-    {
-        while ($this->isRunning()) {
-            $began = self::now();
-            try {
-                $this->session();
-                $backoff->succeeded();
-                $delay = $this->firstDelayMs;
-            } catch (DaprException $failure) {
-                $attempt = $backoff->failed(self::now() - $began);
-                if (self::isRefusal($failure) || $backoff->exhausted()) {
-                    throw $failure;
-                }
-                $this->logger->warning('The workflow connection to the sidecar failed ({attempt}): {message}', [
-                    'attempt' => $attempt,
-                    'message' => $failure->getMessage(),
-                    'exception' => $failure,
-                ]);
-                $delay = min($this->firstDelayMs * (2 ** ($attempt - 1)), self::LONGEST_DELAY_MS);
-            }
-            // Sleep in short slices so a stop request does not wait out the entire backoff.
-            for ($until = self::now() + $delay; $this->isRunning() && self::now() < $until;) {
-                Concurrent::delay(min(0.1, $delay / 1000));
-            }
-        }
-    }
-
-    /**
-     * @throws DaprException when the connection or a call on it fails
-     */
-    private function session(): void
-    {
-        $channel = ($this->connect)();
-        try {
-            // GetWorkItems stays open while completions use the same connection.
-            $channel->requireConcurrentStreams(2);
-            $channel->unary(self::HELLO, [], self::HELLO_TIMEOUT);
-            $this->serveOver($channel);
-        } finally {
-            $this->queue = null;
-            $channel->close();
-        }
+        return $failure instanceof DispatchFailure && $failure->permanent;
     }
 
     /**
      * Ends when either the connection or work-item stream closes: the sidecar stops accepting results for that
      * session, so in-flight work is cancelled and redelivered by the sidecar.
-     *
-     * @throws DaprException on connection or RPC failure (suppressed during graceful drain)
      */
-    private function serveOver(Channel $channel): void
+    #[\Override]
+    public function serve(Channel $channel, Closure $isRunning): void
     {
+        // GetWorkItems stays open while completions use the same connection.
+        $channel->requireConcurrentStreams(2);
+        $channel->unary(self::HELLO, [], self::HELLO_TIMEOUT);
+        $stream = $channel->serverStream(self::GET_WORK_ITEMS, ['capabilities' => [self::HEALTH_PING]]);
+        $queue = new MessageQueue($channel, $stream);
+        $this->queue = $queue;
+        $this->logger->info('The workflow worker is connected');
         try {
-            $queue = new WorkItemQueue($channel, $channel->serverStream(self::GET_WORK_ITEMS, ['capabilities' => [
-                self::HEALTH_PING,
-            ]]));
-            $this->queue = $queue;
-            $this->logger->info('The workflow worker is connected');
-            Concurrent::race($queue->awaitEnd(...), function () use ($channel, $queue): void {
-                Concurrent::all(...array_fill(0, $this->concurrency, fn() => $this->work($channel, $queue)));
+            Concurrent::race($queue->awaitEnd(...), function () use ($channel, $queue, $isRunning): void {
+                $slot = fn() => $this->work($channel, $queue, $isRunning);
+                Concurrent::all(...array_fill(0, $this->concurrency, $slot));
                 if (!$queue->isOpen()) {
                     $queue->awaitEnd();
                 }
             });
-        } catch (DaprException $failure) {
-            // A gracefully draining connection may reject or abort trailing calls.
-            if (!$channel->isDraining() || self::isRefusal($failure)) {
-                throw $failure;
-            }
-        }
-        if ($channel->isDraining()) {
-            $this->logger->info('Sidecar closed the workflow connection gracefully');
+        } finally {
+            $this->queue = null;
         }
     }
 
     /**
      * Isolates per-item execution failures so only transport errors terminate the session.
      *
+     * @param Closure(): bool $isRunning
+     *
      * @throws DaprException on connection failure
      */
-    private function work(Channel $channel, WorkItemQueue $queue): void
+    private function work(Channel $channel, MessageQueue $queue, Closure $isRunning): void
     {
-        $isWanted = fn(): bool => $this->isRunning() && $queue->isOpen();
+        $isWanted = static fn(): bool => $isRunning() && $queue->isOpen();
         while (($item = $queue->next($isWanted)) !== null) {
             try {
                 $result = $this->executor->execute($item, $isWanted);
@@ -245,37 +157,5 @@ final class WorkItemLoop implements Ticker
                 $channel->send($failed->kind->rpc(), $failed->message);
             }
         }
-    }
-
-    /**
-     * Read via method because {@see stop()} may transition `$phase` between statements.
-     */
-    private function isRunning(): bool
-    {
-        StopSignals::dispatch();
-        return $this->phase === WorkerPhase::Running;
-    }
-
-    /**
-     * Returns whether retrying cannot resolve the error.
-     */
-    private static function isRefusal(DaprException $failure): bool
-    {
-        return (
-            $failure instanceof InsufficientStreamCapacity
-            || $failure instanceof DispatchFailure
-            && $failure->permanent
-            || $failure instanceof GrpcException
-            && in_array(
-                $failure->status,
-                [GrpcStatus::UNAUTHENTICATED, GrpcStatus::PERMISSION_DENIED, GrpcStatus::UNIMPLEMENTED],
-                true,
-            )
-        );
-    }
-
-    private static function now(): int
-    {
-        return intdiv((int) hrtime(true), 1_000_000);
     }
 }

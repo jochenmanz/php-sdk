@@ -101,7 +101,7 @@ class LocalExecutorTest extends TestCase
             $this->event(1, 0, 'taskScheduled', ['name' => 'Charge', 'taskExecutionId' => 'tx-1']),
         ], [$this->failed('taskFailed', 1, 10)])['actions'][0]['createTimer'];
         self::assertSame(['Charge-retry', ['taskExecutionId' => 'tx-1']], [$timer['name'], $timer['activityRetry']]);
-        self::assertSame(self::START + 12, $timer['fireAt']['seconds'], 'two seconds after the failure');
+        self::assertSame(self::START + 12, $timer['fireAt']['seconds'], 'Two seconds after the failure');
 
         $first = $this->turn($registry, [], [$this->started(name: 'Parent')])['actions'][0]['createChildWorkflow'];
         $past = [
@@ -174,7 +174,7 @@ class LocalExecutorTest extends TestCase
     /** @return iterable<string, array{callable, array<string, mixed>}> */
     public static function brokenWorkflows(): iterable
     {
-        yield 'an exception' => [
+        yield 'thrown exception' => [
             static fn() => throw new RuntimeException("bad \xFF text"),
             ['errorType' => RuntimeException::class, 'errorMessage' => 'bad ? text', 'isNonRetriable' => false],
         ];
@@ -182,15 +182,15 @@ class LocalExecutorTest extends TestCase
             static fn() => throw new NonRetriableException('bad input'),
             ['errorType' => NonRetriableException::class, 'isNonRetriable' => true],
         ];
-        yield 'code that no longer matches the history' => [
+        yield 'non-deterministic history mismatch' => [
             static function (WorkflowContext $context) {
                 $context->setCustomStatus('lost with the turn');
                 $context->callActivity('Reserve');
-                yield $context->callActivity('Charge'); // the history has a timer here
+                yield $context->callActivity('Charge'); // History has a timer here.
             },
             ['errorType' => NonDeterministicWorkflowException::class],
         ];
-        yield 'a result that is no JSON' => [static fn() => NAN, ['errorType' => JsonException::class]];
+        yield 'non-JSON result' => [static fn() => NAN, ['errorType' => JsonException::class]];
     }
 
     public function testAnUnknownWorkflowOrActivityFailsByName(): void
@@ -250,7 +250,7 @@ class LocalExecutorTest extends TestCase
     }
 
     /**
-     * The sidecar compares the names without regard to case when it cancels the timer of a wait.
+     * The sidecar compares event names case-insensitively when canceling a wait timer.
      */
     public function testEventNamesMatchInAnyCase(): void
     {
@@ -264,7 +264,7 @@ class LocalExecutorTest extends TestCase
             'input' => ['value' => (string) $second],
         ]);
 
-        // The first two arrived before the waits, so these need no timers
+        // The first two events arrived before the waits, so they need no timers.
         $answer = $this->turn($registry, [], [$this->started(), $raised('APPROVED', 1), $raised('approved', 2)]);
         self::assertSame([], $answer['actions'] ?? []);
 
@@ -311,7 +311,7 @@ class LocalExecutorTest extends TestCase
     }
 
     /**
-     * Otherwise the second wait would have neither an event nor a timer, and wait forever.
+     * Otherwise the second wait would have neither an event nor a timer and would hang indefinitely.
      */
     public function testAnEventThatAnEarlierWaitWillTakeDoesNotSpareTheNextWaitItsTimer(): void
     {
@@ -371,7 +371,7 @@ class LocalExecutorTest extends TestCase
             $this->event(2, 0, 'taskScheduled', ['name' => 'Pack']),
         ], [$this->event(-1, 1, 'taskCompleted', ['taskScheduledId' => 1, 'result' => ['value' => '"large"']])]);
 
-        self::assertSame(0, gc_collect_cycles(), 'a worker would keep the results until PHP looks for cycles');
+        self::assertSame(0, gc_collect_cycles(), 'Worker would retain results until cycle collection runs');
     }
 
     public function testHandlersMayBeClassesThatAreBuiltOnFirstUse(): void

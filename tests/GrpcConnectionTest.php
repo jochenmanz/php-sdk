@@ -100,7 +100,7 @@ class GrpcConnectionTest extends TestCase
     {
         $waiting = null;
         $server = new GrpcServer(static function (GrpcServer $server, int $stream, string $path) use (&$waiting): void {
-            // The first call is answered after the second
+            // Respond to the first call only after the second arrives.
             foreach ($path === '/Service/Slow' ? [] : [$stream, $waiting] as $answered) {
                 $server->respond($answered, "to {$answered}");
                 $server->end($answered);
@@ -135,7 +135,7 @@ class GrpcConnectionTest extends TestCase
         $server->respond(1, ...array_fill(0, 65, str_repeat('x', 100)));
         $paused = $this->credited($server, 1);
         $server->message(1, str_repeat('y', 100));
-        self::assertSame($paused, $this->credited($server, 1), 'no more credit for a full inbox');
+        self::assertSame($paused, $this->credited($server, 1), 'Full inbox must not receive more flow-control credit');
 
         $server->respond(3, 'hello');
         self::assertSame('hello', $this->inTask(static fn(): ?string => Await::polled($read->next())));
@@ -145,7 +145,7 @@ class GrpcConnectionTest extends TestCase
                 Await::polled($unread->next());
             }
         });
-        self::assertSame(66 * 105, $this->credited($server, 1), 'reading makes room again');
+        self::assertSame(66 * 105, $this->credited($server, 1), 'Reading should restore flow-control credit');
     }
 
     public function testNoMoreIsSentThanTheServerAllows(): void
@@ -156,11 +156,11 @@ class GrpcConnectionTest extends TestCase
         $call->send($message);
         $call->finish();
         $this->settle();
-        self::assertArrayNotHasKey(1, $server->messages, 'the window HTTP/2 starts with holds 65535 bytes');
+        self::assertArrayNotHasKey(1, $server->messages, 'Initial HTTP/2 window holds 65,535 bytes');
 
         $server->write(Frame::WINDOW_UPDATE, 0, 0, pack('N', 1 << 20));
         $this->settle();
-        self::assertArrayNotHasKey(1, $server->messages, "the call's own window is still closed");
+        self::assertArrayNotHasKey(1, $server->messages, 'Stream flow-control window is still closed');
 
         // A larger initial window also widens the calls that are open
         $server->write(Frame::SETTINGS, 0, 0, pack('nN', 4, 1 << 20));
@@ -244,10 +244,10 @@ class GrpcConnectionTest extends TestCase
     /** @return iterable<string, array{string, GrpcStatus}> */
     public static function httpStatuses(): iterable
     {
-        yield 'a missing token' => ['401', GrpcStatus::UNAUTHENTICATED];
-        yield 'no such path' => ['404', GrpcStatus::UNIMPLEMENTED];
-        yield 'a sidecar that is away' => ['503', GrpcStatus::UNAVAILABLE];
-        yield 'anything else' => ['302', GrpcStatus::UNKNOWN];
+        yield '401 missing token' => ['401', GrpcStatus::UNAUTHENTICATED];
+        yield '404 unknown path' => ['404', GrpcStatus::UNIMPLEMENTED];
+        yield '503 unavailable' => ['503', GrpcStatus::UNAVAILABLE];
+        yield '302 other status' => ['302', GrpcStatus::UNKNOWN];
     }
 
     public function testAHostEventLoopIsNotHeldUp(): void
@@ -282,7 +282,7 @@ class GrpcConnectionTest extends TestCase
 
         try {
             $this->inTask(static fn(): string => new Channel($server->client)->send('/Service/Slow', '', 0.05));
-            self::fail('The call must time out');
+            self::fail('Expected call to time out');
         } catch (GrpcException $failure) {
             self::assertSame(GrpcStatus::DEADLINE_EXCEEDED, $failure->status);
         }
@@ -301,7 +301,7 @@ class GrpcConnectionTest extends TestCase
         foreach ([static fn() => Await::polled($refused->next()), static fn() => $server->client->call('/x', [])] as $call) {
             try {
                 $this->inTask($call);
-                self::fail('The call must be refused');
+                self::fail('Expected call to be rejected');
             } catch (ConnectionFailed) {
                 $this->addToAssertionCount(1);
             }
@@ -312,7 +312,7 @@ class GrpcConnectionTest extends TestCase
     {
         $server = new GrpcServer();
         $this->settle();
-        // More than the socket takes at once, so the rest waits to be sent when the server closes
+        // Queue more bytes than the socket buffer accepts so unsent data remains when the server closes.
         $call = $server->client->call('/Service/Large', []);
         $call->send(str_repeat('x', 60_000));
         $server->raw(Frame::encode(Frame::WINDOW_UPDATE, 0, 0, pack('N', 8 << 20)));
@@ -341,7 +341,11 @@ class GrpcConnectionTest extends TestCase
                 $call->next()->wait();
                 self::fail('The call must fail');
             } catch (SidecarUnavailable $lost) {
-                self::assertNotInstanceOf(ConnectionFailed::class, $lost, 'it may have been served');
+                self::assertNotInstanceOf(
+                    ConnectionFailed::class,
+                    $lost,
+                    'Lost connection may have been served and must not throw ConnectionFailed',
+                );
             }
         }
     }
@@ -364,27 +368,27 @@ class GrpcConnectionTest extends TestCase
     /** @return iterable<string, array{Closure(GrpcServer): void, string}> */
     public static function brokenAnswers(): iterable
     {
-        yield 'a web page' => [
+        yield 'HTTP 404 response' => [
             static fn(GrpcServer $server) => $server->write(Frame::HEADERS, 5, 1, GrpcServer::block([':status' => '404'])),
             'HTTP status 404',
         ];
-        yield 'an end without a status' => [
+        yield 'end of stream without gRPC status' => [
             static fn(GrpcServer $server) => $server->write(Frame::DATA, Frame::END_STREAM, 1, ''),
             'without a status',
         ];
-        yield 'a reset' => [
+        yield 'RST_STREAM' => [
             static fn(GrpcServer $server) => $server->write(Frame::RST_STREAM, 0, 1, pack('N', 2)),
             'HTTP/2 error 2',
         ];
-        yield 'a compressed message' => [
+        yield 'compressed gRPC message' => [
             static fn(GrpcServer $server) => $server->write(Frame::DATA, 0, 1, "\x01" . pack('N', 1) . 'x'),
             'compressed',
         ];
-        yield 'a header block that cannot be read' => [
+        yield 'invalid HPACK header block' => [
             static fn(GrpcServer $server) => $server->write(Frame::HEADERS, 5, 1, "\xFF\xFF\xFF\xFF\xFF\xFF"),
             'HPACK integer exceeds maximum length',
         ];
-        yield 'a page in the place of messages' => [
+        yield 'non-gRPC HTML response' => [
             static function (GrpcServer $server): void {
                 $server->write(Frame::HEADERS, Frame::END_HEADERS, 1, GrpcServer::block([':status' => '200', 'content-type' => 'text/html']));
                 $server->write(Frame::DATA, Frame::END_STREAM, 1, 'Sign in');
@@ -442,7 +446,7 @@ class GrpcConnectionTest extends TestCase
 
         $long = str_repeat('ü', 200);
         self::assertSame(['x' => $long], new HeaderDecoder()->decode(HeaderDecoder::encode('x', $long)));
-        // A table that is emptied no longer knows its entries
+        // Clearing the dynamic table evicts previously indexed entries.
         $this->expectException(MalformedMessage::class);
         $decoder->decode("\x20\xBE");
     }

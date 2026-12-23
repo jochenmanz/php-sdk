@@ -326,7 +326,7 @@ class PubSubCallbackTest extends TestCase
         self::assertSame('2026-11-10T09:15:30', $event->event->time?->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s'));
         self::assertSame('application/cloudevents+json', $event->metadata['Content-Type']);
         self::assertSame('00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01', $event->metadata['traceparent']);
-        self::assertArrayNotHasKey('dapr-api-token', $event->metadata, 'the sidecar token is not handed to app code');
+        self::assertArrayNotHasKey('dapr-api-token', $event->metadata, 'Sidecar API token must not reach app code');
     }
 
     public function testRawPayloadDeliveryArrivesAsDecodedData(): void
@@ -396,7 +396,7 @@ class PubSubCallbackTest extends TestCase
         self::assertStringNotContainsString('.php', (string) $failed->getBody());
         $errors = $this->logger->errors();
         self::assertCount(1, $errors);
-        self::assertSame($thrown, $errors[0][2]['exception'], 'the log carries the handler\'s own exception');
+        self::assertSame($thrown, $errors[0][2]['exception'], 'Log record should include the handler exception');
         self::assertSame('{"status":"DROP"}', (string) $next->getBody());
     }
 
@@ -479,7 +479,7 @@ class PubSubCallbackTest extends TestCase
             $b->handlerResolver($resolver)->topic(new Subscription('ps', 't', '/t'), 'app.orders');
         });
 
-        self::assertSame([], $resolver->resolved, 'nothing is resolved while building');
+        self::assertSame([], $resolver->resolved, 'Nothing should be resolved while building');
 
         $handler->handle($this->request('POST', '/t', self::cloudEvent()));
         $handler->handle($this->request('POST', '/t', self::cloudEvent()));
@@ -606,7 +606,7 @@ class PubSubCallbackTest extends TestCase
         self::assertSame('orderpubsub', $topic->events[0]->pubsubName);
         self::assertSame('orders', $topic->events[0]->topic);
         self::assertSame('high', $topic->events[0]->metadata['priority']);
-        self::assertCount(1, $this->logger->errors(), 'only the throwing entry is an error');
+        self::assertCount(1, $this->logger->errors(), 'Only the throwing entry should be logged as an error');
         self::assertInstanceOf(RuntimeException::class, $this->logger->errors()[0][2]['exception']);
     }
 
@@ -655,12 +655,12 @@ class PubSubCallbackTest extends TestCase
             $this->json($response),
         );
         [$text, $json, $octet, $empty] = array_map(static fn(TopicEvent $e) => $e->event, $topic->events);
-        self::assertSame('hello', $text->data, 'the handler gets the payload, not its base64 form');
+        self::assertSame('hello', $text->data, 'Handler should receive decoded payload, not base64');
         self::assertSame('text/plain', $text->data_content_type);
-        self::assertSame('{"orderId":7}', $json->data, 'a JSON payload stays a string, as in a single raw delivery');
+        self::assertSame('{"orderId":7}', $json->data, 'JSON payload stays a string, matching single raw delivery');
         self::assertSame('application/json', $json->data_content_type);
-        self::assertSame("\x00\xff\x10", $octet->data, 'binary bytes survive');
-        self::assertSame('application/octet-stream', $octet->data_content_type, 'the sidecar default when unset');
+        self::assertSame("\x00\xff\x10", $octet->data, 'Binary bytes should survive decoding');
+        self::assertSame('application/octet-stream', $octet->data_content_type, 'Sidecar default when unset');
         self::assertSame('', $empty->data);
         self::assertSame(['text', 'json', 'octet', 'empty'], array_map(static fn($e): string => $e->id, [$text, $json, $octet, $empty]));
         self::assertSame('dapr', $text->source);
@@ -690,7 +690,7 @@ class PubSubCallbackTest extends TestCase
             $this->json($response),
         );
         self::assertSame($notACloudEvent, $topic->events[0]->event->data);
-        self::assertSame($lookalike, $topic->events[1]->event->data, 'the payload is not unwrapped');
+        self::assertSame($lookalike, $topic->events[1]->event->data, 'Payload must not be unwrapped');
         self::assertSame('r2', $topic->events[1]->event->id);
         self::assertSame('dapr', $topic->events[1]->event->source);
     }
@@ -702,8 +702,8 @@ class PubSubCallbackTest extends TestCase
     {
         yield 'not base64' => ['not base64!!'];
         yield 'url-safe alphabet' => ['_-8='];
-        yield 'a json object' => [['orderId' => 7]];
-        yield 'a number' => [7];
+        yield 'json object' => [['orderId' => 7]];
+        yield 'number' => [7];
         yield 'null' => [null];
     }
 
@@ -800,9 +800,9 @@ class PubSubCallbackTest extends TestCase
 
         $handler->handle($this->request('POST', '/t', $body, ['X-Priority' => 'low', 'X-Tenant' => 'acme']));
 
-        self::assertSame('high', $topic->events[0]->metadata['X-Priority'], 'the entry wins over the header');
-        self::assertSame('acme', $topic->events[0]->metadata['X-Tenant'], 'other headers are kept');
-        self::assertSame('low', $topic->events[1]->metadata['X-Priority'], 'an entry without metadata sees the header');
+        self::assertSame('high', $topic->events[0]->metadata['X-Priority'], 'Entry metadata should override the header');
+        self::assertSame('acme', $topic->events[0]->metadata['X-Tenant'], 'Other headers should be preserved');
+        self::assertSame('low', $topic->events[1]->metadata['X-Priority'], 'Entry without metadata inherits the header');
     }
 
     public function testASingleRawDeliveryKeepsPayloadJsonThatLooksLikeACloudEvent(): void
@@ -870,10 +870,10 @@ class PubSubCallbackTest extends TestCase
     public static function unanswerableBulkBodies(): iterable
     {
         yield 'not json' => ['{not json'];
-        yield 'no entries' => ['{"id":"b","topic":"t"}'];
-        yield 'entries is an object' => ['{"entries":{"entryId":"e1"}}'];
-        yield 'entry without an id' => ['{"entries":[{"event":{}}]}'];
-        yield 'entry that is not an object' => ['{"entries":["e1"]}'];
+        yield 'missing entries' => ['{"id":"b","topic":"t"}'];
+        yield 'entries object' => ['{"entries":{"entryId":"e1"}}'];
+        yield 'entry missing id' => ['{"entries":[{"event":{}}]}'];
+        yield 'non-object entry' => ['{"entries":["e1"]}'];
     }
 
     #[DataProvider('unanswerableBulkBodies')]
@@ -905,7 +905,7 @@ class PubSubCallbackTest extends TestCase
         $response = $handler->handle($this->request('POST', '/t', $body));
 
         self::assertSame(400, $response->getStatusCode());
-        self::assertSame([], $topic->events, 'the 400 redelivers the batch, so e1 must not have run');
+        self::assertSame([], $topic->events, '400 redelivers the batch, so e1 must not have run');
     }
 
     public function testBulkDeliveryDoesNotLetOneRequestsFailureLeakIntoTheNext(): void

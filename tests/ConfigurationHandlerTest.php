@@ -71,7 +71,7 @@ class ConfigurationHandlerTest extends DaprTests
     {
         yield 'empty body' => ['', \Dapr\Exceptions\MalformedResponse::class];
         yield 'not JSON' => ['{', \Dapr\Exceptions\MalformedResponse::class];
-        yield 'a JSON scalar' => ['"text"', \Dapr\Exceptions\MalformedResponse::class];
+        yield 'JSON scalar' => ['"text"', \Dapr\Exceptions\MalformedResponse::class];
     }
 
     /** @param class-string<\Throwable> $failure */
@@ -94,7 +94,7 @@ class ConfigurationHandlerTest extends DaprTests
 
         try {
             $handler->get('my-config', ['key1']);
-            self::fail('expected the sidecar error');
+            self::fail('Expected sidecar error to throw');
         } catch (\Dapr\Exceptions\DaprException $e) {
             self::assertSame(500, $e->getStatusCode());
             self::assertSame('ERR_CONFIGURATION_GET', $e->getDaprErrorCode());
@@ -127,16 +127,16 @@ class ConfigurationHandlerTest extends DaprTests
 
         self::assertSame('sub-2', $subscription->id);
         self::assertSame('config', $subscription->storeName);
-        self::assertSame('', $stack->history[0]['request']->getUri()->getQuery(), 'no keys subscribes to every key');
+        self::assertSame('', $stack->history[0]['request']->getUri()->getQuery(), 'Omitting keys subscribes to all keys');
     }
 
     /** @return iterable<string, array{string}> */
     public static function registrationsWithoutAnId(): iterable
     {
-        yield 'no id' => ['{}'];
+        yield 'missing id' => ['{}'];
         yield 'empty id' => ['{"id":""}'];
         yield 'numeric id' => ['{"id":7}'];
-        yield 'a JSON list' => ['["sub-1"]'];
+        yield 'JSON list' => ['["sub-1"]'];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('registrationsWithoutAnId')]
@@ -147,7 +147,7 @@ class ConfigurationHandlerTest extends DaprTests
 
         try {
             $handler->register('config', ['a']);
-            self::fail('expected the missing ID to fail');
+            self::fail('Expected missing subscription ID to fail');
         } catch (DaprException $e) {
             self::assertSame(200, $e->getStatusCode());
             self::assertSame($body, $e->getResponseBody());
@@ -173,7 +173,7 @@ class ConfigurationHandlerTest extends DaprTests
 
         try {
             $handler->register('config', ['a']);
-            self::fail('expected the sidecar error');
+            self::fail('Expected sidecar error to throw');
         } catch (DaprException $e) {
             self::assertSame('ERR_APP_CHANNEL_NIL', $e->getDaprErrorCode());
             self::assertCount(1, $stack->history);
@@ -241,7 +241,7 @@ class ConfigurationHandlerTest extends DaprTests
             $handler->subscribe('config', static function () use (&$events): void {
                 $events++;
             }, ['a']);
-            self::fail('expected the migration failure');
+            self::fail('Expected ConfigurationStreamUnsupported to throw');
         } catch (ConfigurationStreamUnsupported $e) {
             self::assertSame('config', $e->storeName);
             self::assertSame('sub-1', $e->subscriptionId);
@@ -252,8 +252,8 @@ class ConfigurationHandlerTest extends DaprTests
         }
 
         self::assertSame(0, $events);
-        self::assertFalse($body->isReadable(), 'the registration response is released');
-        self::assertCount(2, $stack->history, 'one unsubscribe, no retry');
+        self::assertFalse($body->isReadable(), 'Registration response stream should be closed');
+        self::assertCount(2, $stack->history, 'Should unsubscribe once without retrying');
         $this->assertRequestUri('/v1.0/configuration/config/sub-1/unsubscribe', $stack->history[1]['request']);
     }
 
@@ -267,7 +267,7 @@ class ConfigurationHandlerTest extends DaprTests
 
         try {
             $handler->subscribe('config', static fn() => null);
-            self::fail('expected the migration failure');
+            self::fail('Expected ConfigurationStreamUnsupported to throw');
         } catch (ConfigurationStreamUnsupported $e) {
             self::assertSame('sub-1', $e->subscriptionId);
             self::assertFalse($e->cleanedUp);
@@ -278,7 +278,7 @@ class ConfigurationHandlerTest extends DaprTests
             self::assertStringContainsString('failed to unsubscribe', $e->getMessage());
         }
 
-        self::assertCount(2, $stack->history, 'the cleanup is attempted once');
+        self::assertCount(2, $stack->history, 'Cleanup should be attempted once');
     }
 
     public function testAnUnconfirmedLegacyCleanupIsNotReportedAsCleanedUp(): void
@@ -292,7 +292,7 @@ class ConfigurationHandlerTest extends DaprTests
 
         try {
             $handler->subscribe('config', static fn() => null);
-            self::fail('expected the migration failure');
+            self::fail('Expected ConfigurationStreamUnsupported to throw');
         } catch (ConfigurationStreamUnsupported $e) {
             self::assertSame('sub-1', $e->subscriptionId);
             self::assertFalse($e->cleanedUp);
@@ -303,7 +303,7 @@ class ConfigurationHandlerTest extends DaprTests
             self::assertStringContainsString('did not confirm', $e->getMessage());
         }
 
-        self::assertCount(2, $stack->history, 'the cleanup is attempted once');
+        self::assertCount(2, $stack->history, 'Cleanup should be attempted once');
     }
 
     /**
@@ -315,7 +315,7 @@ class ConfigurationHandlerTest extends DaprTests
         yield 'confirmed' => [[new Response(200, body: '{"ok":true}')], true, false];
         yield 'not confirmed (false)' => [[new Response(200, body: '{"ok":false}')], false, false];
         yield 'failed' => [[new Response(500, body: '{"message":"failed to unsubscribe"}')], false, true];
-        yield 'no ID to clean up' => [[], false, false];
+        yield 'missing subscription ID' => [[], false, false];
     }
 
     /**
@@ -337,7 +337,7 @@ class ConfigurationHandlerTest extends DaprTests
 
         try {
             $handler->subscribe('config', static fn() => null);
-            self::fail('expected the migration failure');
+            self::fail('Expected ConfigurationStreamUnsupported to throw');
         } catch (ConfigurationStreamUnsupported $e) {
             self::assertSame(202, $e->getStatusCode());
             self::assertSame(202, $e->getCode());
@@ -354,14 +354,14 @@ class ConfigurationHandlerTest extends DaprTests
 
         try {
             $handler->subscribe('config', static fn() => null);
-            self::fail('expected the migration failure');
+            self::fail('Expected ConfigurationStreamUnsupported to throw');
         } catch (ConfigurationStreamUnsupported $e) {
             self::assertNull($e->subscriptionId);
             self::assertFalse($e->cleanedUp);
             self::assertStringContainsString('register()', $e->getMessage());
         }
 
-        self::assertCount(1, $stack->history, 'no unsubscribe without an ID');
+        self::assertCount(1, $stack->history, 'Should not unsubscribe without a subscription ID');
     }
 
     public function testAStreamWithoutAContentTypeIsStillReadAsServerSentEvents(): void
@@ -496,9 +496,9 @@ class ConfigurationHandlerTest extends DaprTests
             $handler->subscribe('my-config', static function ($event, $stream): void {
                 $stream->stop();
             });
-            self::fail('expected the unsubscribe failure');
+            self::fail('Expected unsubscribe failure to throw');
         } catch (\Dapr\Exceptions\DaprException) {
-            self::assertFalse($body->isReadable(), 'the stream is closed');
+            self::assertFalse($body->isReadable(), 'Stream should be closed');
         }
     }
 }

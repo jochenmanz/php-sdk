@@ -54,7 +54,7 @@ class StateTransactionBodyTest extends DaprTests
                 'operation' => 'delete',
                 'request' => [
                     'key' => 'k',
-                    // first-write needs an ETag to compare: without one only the level is sent
+                    // first-write requires an ETag; without one, only the consistency level is sent.
                     'options' => ['consistency' => 'strong', 'concurrency' => 'last-write'],
                 ],
             ]],

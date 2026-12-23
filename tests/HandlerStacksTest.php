@@ -23,7 +23,7 @@ final class HandlerStacksTest extends TestCase
 
         $stack = HandlerStacks::unpolled(logger: new NullLogger(), retries: 2);
 
-        self::assertSame($before, $this->tickers(), 'no cURL handle was attached to the scheduler');
+        self::assertSame($before, $this->tickers(), 'No cURL handle should be attached to the scheduler');
         self::assertTrue($this->hasMiddleware($stack, 'dapr_log'));
         self::assertTrue($this->hasMiddleware($stack, 'dapr_retry'));
     }
@@ -47,7 +47,10 @@ final class HandlerStacksTest extends TestCase
             HandlerStacks::curlUsable(),
             new GuzzleTransport(DaprHttpClient::fromEnvironment())->isPolled(),
         );
-        self::assertFalse(new GuzzleTransport(new Client())->isPolled(), 'a client you built yourself is not polled');
+        self::assertFalse(
+            new GuzzleTransport(new Client())->isPolled(),
+            'Caller-supplied Guzzle client must not be polled',
+        );
     }
 
     private function hasMiddleware(HandlerStack $stack, string $name): bool

@@ -100,7 +100,7 @@ class LaravelObjectFactoryTest extends TestCase
         );
 
         self::assertSame(['new value'], $result);
-        self::assertCount(0, $http, 'The state commit request was not sent');
+        self::assertCount(0, $http, 'No state commit request should be sent');
     }
 
     private function registerActors(): Application

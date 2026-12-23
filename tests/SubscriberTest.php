@@ -139,9 +139,9 @@ class SubscriberTest extends TestCase
     /** @return iterable<string, array{string, string}> */
     public static function unusableHandlers(): iterable
     {
-        yield 'no attribute' => [UndeclaredTopicHandler::class, 'declares no topic'];
-        yield 'no topic handler' => [NoTopicHandler::class, 'TopicHandler'];
-        yield 'no class' => ['App\Missing', 'TopicHandler'];
+        yield 'missing attribute' => [UndeclaredTopicHandler::class, 'does not declare a topic'];
+        yield 'not a TopicHandler' => [NoTopicHandler::class, 'TopicHandler'];
+        yield 'missing class' => ['App\Missing', 'TopicHandler'];
     }
 
     public function testLaravelTakesHandlerClassesNextToConfiguredSubscriptions(): void
@@ -304,9 +304,9 @@ class SubscriberTest extends TestCase
     /** @return iterable<string, array{array<string, mixed>, string}> */
     public static function invalidInvocations(): iterable
     {
-        yield 'no method' => [['handler' => 'x'], 'method'];
-        yield 'no handler' => [['method' => 'x'], 'handler'];
-        yield 'no HTTP method' => [['method' => 'x', 'handler' => 'x', 'http_methods' => []], 'http_methods'];
+        yield 'missing method' => [['handler' => 'x'], 'method'];
+        yield 'missing handler' => [['method' => 'x'], 'handler'];
+        yield 'empty HTTP methods' => [['method' => 'x', 'handler' => 'x', 'http_methods' => []], 'http_methods'];
     }
 
     public function testAnInvocationWithABodyThatDoesNotFitAnswers400WithoutNamingClasses(): void
@@ -367,19 +367,19 @@ class SubscriberTest extends TestCase
     /** @return iterable<string, array{mixed}> */
     public static function misfits(): iterable
     {
-        yield 'no payload' => [null];
+        yield 'null payload' => [null];
         yield 'text' => ['not json'];
-        yield 'a missing field' => [['quantity' => 1]];
-        yield 'a field of another type' => [['id' => ['nested']]];
-        yield 'an unknown enum value' => [['id' => '1', 'status' => 'lost']];
-        yield 'a fraction where an integer belongs' => [['id' => '1', 'quantity' => 1.5]];
-        yield 'a fraction in text' => [['id' => '1', 'quantity' => '1.5']];
+        yield 'missing field' => [['quantity' => 1]];
+        yield 'wrong field type' => [['id' => ['nested']]];
+        yield 'unknown enum value' => [['id' => '1', 'status' => 'lost']];
+        yield 'float for integer field' => [['id' => '1', 'quantity' => 1.5]];
+        yield 'numeric string with fraction' => [['id' => '1', 'quantity' => '1.5']];
         yield 'invalid timezone string' => [['id' => '1', 'placedAt' => ['date' => '2026-01-01', 'timezone' => "x\0y"]]];
-        yield 'an unreadable interval' => [['id' => '1', 'within' => 'nope']];
-        yield 'an unknown timezone' => [
+        yield 'unparseable interval' => [['id' => '1', 'within' => 'nope']];
+        yield 'unknown timezone' => [
             ['id' => '1', 'placedAt' => ['date' => '2026-01-01', 'timezone' => 'Mars/Base']],
         ];
-        yield 'an unreadable date' => [['id' => '1', 'placedAt' => 'yesterdayish?']];
+        yield 'unparseable date' => [['id' => '1', 'placedAt' => 'yesterdayish?']];
     }
 
     #[DataProvider('unbuildableTypes')]
@@ -393,9 +393,9 @@ class SubscriberTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function unbuildableTypes(): iterable
     {
-        yield 'no class' => ['App\Missing'];
-        yield 'an interface' => [TopicHandler::class];
-        yield 'an abstract class' => [\Dapr\Actors\AbstractActor::class];
+        yield 'missing class' => ['App\Missing'];
+        yield 'interface' => [TopicHandler::class];
+        yield 'abstract class' => [\Dapr\Actors\AbstractActor::class];
     }
 
     public function testDatesAndEnumsAreTypesToo(): void

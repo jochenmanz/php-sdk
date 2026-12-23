@@ -34,7 +34,7 @@ final class CachePoolConcurrencyTest extends TestCase
         );
         $pool->commit();
 
-        self::assertCount(2, $this->sidecar->bodies, 'the newer entry was sent by the next commit');
+        self::assertCount(2, $this->sidecar->bodies, 'Newer entry should be sent by the next commit');
         self::assertStringContainsString($this->encoded('old'), $this->sidecar->bodies[0]);
         self::assertStringContainsString($this->encoded('new'), $this->sidecar->bodies[1]);
     }
@@ -49,7 +49,7 @@ final class CachePoolConcurrencyTest extends TestCase
 
         $sent = implode("\n", $this->sidecar->bodies);
         self::assertStringContainsString('cache:k1', $sent);
-        self::assertStringNotContainsString('cache:k2', $sent, 'the deleted entry stayed unsent');
+        self::assertStringNotContainsString('cache:k2', $sent, 'Deleted entry must not be sent');
     }
 
     private function encoded(string $value): string

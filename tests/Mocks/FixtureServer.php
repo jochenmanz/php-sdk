@@ -43,7 +43,7 @@ final class FixtureServer
         }
         proc_terminate($process);
         proc_close($process);
-        Assert::fail("the fixture server {$script} did not start");
+        Assert::fail("Fixture server {$script} failed to start");
     }
 
     public function stop(): void

@@ -636,7 +636,7 @@ final class ActorScheduleHarnessTest extends TestCase
 
         $doneA = $session->runToCompletion('outer-A');
         $this->assertTrue($doneA->threw(IllegalStateTransition::class));
-        $this->assertCount($commitsBefore, $harness->world->commits($key), 'poisoned outer turn must not commit');
+        $this->assertCount($commitsBefore, $harness->world->commits($key), 'Poisoned outer turn must not commit');
 
         $doneB = $session->runToCompletion('nested-B');
         $this->assertTrue($doneB->threw(RuntimeException::class));
@@ -687,7 +687,7 @@ final class ActorScheduleHarnessTest extends TestCase
 
         $doneA = $sessionA->runToCompletion('outer-A');
         $this->assertTrue($doneA->threw(IllegalStateTransition::class));
-        $this->assertCount($commitsBeforeA, $abandonHarness->world->commits($keyA), 'outer turn must never commit');
+        $this->assertCount($commitsBeforeA, $abandonHarness->world->commits($keyA), 'Outer turn must not commit');
         $this->assertSame(['value' => 'seed-a'], $abandonHarness->world->sidecarState($keyA));
         $this->assertCount(1, $abandonHarness->world->cacheClears($keyA));
         $this->assertSame([], $abandonHarness->world->persistedCache($keyA));
@@ -726,7 +726,7 @@ final class ActorScheduleHarnessTest extends TestCase
         $this->assertCount(
             $commitsBeforeB,
             $resetHarness->world->commits($keyB),
-            'poisoned outer turn must not commit',
+            'Poisoned outer turn must not commit',
         );
         $this->assertSame(['value' => 'seed-b'], $resetHarness->world->sidecarState($keyB));
         $this->assertCount(1, $resetHarness->world->cacheClears($keyB));
@@ -865,7 +865,7 @@ final class ActorScheduleHarnessTest extends TestCase
         }
 
         $this->assertInstanceOf(\Dapr\Exceptions\TaskCancelled::class, $error);
-        $this->assertCount($commitsBefore + 1, $harness->world->commits($key), 'the commit is sent exactly once');
+        $this->assertCount($commitsBefore + 1, $harness->world->commits($key), 'Commit must be sent exactly once');
         $this->assertSame(['value' => 'committed'], $harness->world->sidecarState($key));
         $harness->assertQuiescence($ref);
     }
@@ -961,7 +961,7 @@ final class ActorScheduleHarnessTest extends TestCase
         $this->assertLessThan(
             $stateConstructSeq,
             $clearSeq,
-            'pre-activation clearActor() must run before resolveStates()',
+            'Pre-activation clearActor() must run before resolveStates()',
         );
         $commitHarness->assertQuiescence($commitRef);
 
@@ -1083,7 +1083,7 @@ final class ActorScheduleHarnessTest extends TestCase
         $this->assertSame(
             1,
             $harness->world->latestGeneration($key),
-            'failed pre-activation clear must not construct actor',
+            'Failed pre-activation clear must not construct actor',
         );
         $failedHits = array_slice($harness->seams->hits(), $hitsBeforeFail);
         $this->assertContains(Seams::CACHE_CLEAR_ACTOR, array_column($failedHits, 'point'));
@@ -1125,7 +1125,7 @@ final class ActorScheduleHarnessTest extends TestCase
         $this->assertLessThan(
             $stateConstructSeq,
             $clearSeq,
-            'retry must still clear stale cache before resolveStates()',
+            'Retry must still clear stale cache before resolveStates()',
         );
         $harness->assertQuiescence($ref);
     }
@@ -1161,7 +1161,7 @@ final class ActorScheduleHarnessTest extends TestCase
         });
 
         $this->assertSame('committed-ok', $result);
-        $this->assertCount($commitsBefore + 1, $harness->world->commits($key), 'sidecar commit must not be resent');
+        $this->assertCount($commitsBefore + 1, $harness->world->commits($key), 'Sidecar commit must not be resent');
         $this->assertSame(['value' => 'committed-gen-1'], $harness->world->sidecarState($key));
         $this->assertSame(
             ['value' => 'stale-gen-1'],
@@ -1239,13 +1239,13 @@ final class ActorScheduleHarnessTest extends TestCase
         $this->assertCount(
             1,
             $harness->world->cacheClears($key),
-            'only the 1 failed pre-activation clear ran; no second clear was issued',
+            'Only the failed pre-activation clear should run',
         );
         $this->assertFalse($harness->world->cacheClears($key)[0]['succeeded']);
         $this->assertSame(
             ['value' => 'stale-gen-1'],
             $harness->world->persistedCache($key)[SeamActorState::class]['data'],
-            'stale cache still present on disk because pre-activation clear failed and no second clear ran',
+            'Stale cache should remain on disk after pre-activation clear fails',
         );
 
         $observed = $harness->turn($ref, static fn(SeamActor $actor): ?string => $actor->readValue());

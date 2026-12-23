@@ -32,7 +32,7 @@ class WorkflowWorkerTest extends TestCase
     private const string HELLO = '/TaskHubSidecarService/Hello';
     private const string GET_WORK_ITEMS = '/TaskHubSidecarService/GetWorkItems';
 
-    /** @var list<array<string, mixed>> the results the sidecar got */
+    /** @var list<array<string, mixed>> results reported to the sidecar */
     private array $reported = [];
 
     private ?WorkItemLoop $loop = null;
@@ -47,7 +47,7 @@ class WorkflowWorkerTest extends TestCase
         self::assertSame(['8', '10'], array_map(static fn(array $r): string => $r['result']['value'], $this->reported));
         self::assertSame([1, 2], array_column($this->reported, 'taskId'));
         $request = new Codec()->decode('GetWorkItemsRequest', $sidecar->messages[3][0]);
-        self::assertSame(['capabilities' => [3]], $request, 'health pings keep proxies from closing the stream');
+        self::assertSame(['capabilities' => [3]], $request, 'Health pings keep proxies from closing the stream');
     }
 
     public function testActivitiesProceedWhileOthersWait(): void
@@ -83,7 +83,7 @@ class WorkflowWorkerTest extends TestCase
     }
 
     /**
-     * The sidecar ignores the results of work whose stream has ended, so that work would run again.
+     * The sidecar ignores results for work whose stream has ended, causing that work to be redelivered.
      */
     public function testAStopKeepsTheStreamOpenUntilTheLastResultIsReported(): void
     {
@@ -115,7 +115,7 @@ class WorkflowWorkerTest extends TestCase
         $loop->stop();
         $loop->run();
 
-        $this->expectException(SidecarUnavailable::class); // the next run connects, and there is no sidecar
+        $this->expectException(SidecarUnavailable::class); // Next run attempts to connect with no sidecar available.
         $loop->run();
     }
 
@@ -153,7 +153,7 @@ class WorkflowWorkerTest extends TestCase
 
         try {
             $this->serve(new Registry(), [$sidecar]);
-            self::fail('The worker must give up');
+            self::fail('The worker must terminate');
         } catch (GrpcException $refused) {
             self::assertSame(GrpcStatus::UNAUTHENTICATED, $refused->status);
         }
@@ -208,7 +208,7 @@ class WorkflowWorkerTest extends TestCase
         self::assertIsResource($socket);
         $address = (string) stream_socket_get_name($socket, false);
         fclose($socket);
-        // The app has only just started, so the first attempts fail to connect and are retried
+        // The app has just started, so initial connection attempts fail and are retried.
         $app = proc_open(
             [PHP_BINARY, '-S', $address, __DIR__ . '/Fixtures/workflow-app.php'],
             [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
@@ -308,7 +308,7 @@ class WorkflowWorkerTest extends TestCase
             $message = new Codec()->decode($result->kind->message(), $result->message);
             self::assertSame($outcome, $message['failureDetails']['errorType'] ?? 'result');
         } catch (DaprException) {
-            self::assertNull($outcome, 'the item stays unanswered');
+            self::assertNull($outcome, 'Item should remain unanswered');
         }
         self::assertCount(0, $mock);
     }
@@ -321,9 +321,9 @@ class WorkflowWorkerTest extends TestCase
         $activity = self::activity('Charge', 1);
         $turn = new Codec()->encode('WorkItem', ['workflowRequest' => ['instanceId' => 'a']]);
 
-        yield 'a response that is not a workflow result' => [[new \GuzzleHttp\Psr7\Response(200), $done], $activity, true, 'result'];
-        yield 'an app that is stopping with its worker' => [[new \GuzzleHttp\Psr7\Response(503)], $activity, false, null];
-        yield 'a workflow turn that crashes the app' => [[$crash], $turn, false, null];
+        yield 'non-workflow response' => [[new \GuzzleHttp\Psr7\Response(200), $done], $activity, true, 'result'];
+        yield 'app stopping with worker' => [[new \GuzzleHttp\Psr7\Response(503)], $activity, false, null];
+        yield 'workflow turn crashing app' => [[$crash], $turn, false, null];
     }
 
     public function testAnActivityThatKeepsCrashingTheAppFails(): void
@@ -352,7 +352,7 @@ class WorkflowWorkerTest extends TestCase
             self::dispatcher($mock)->execute(self::activity('Charge', 1), static function () use (&$asked): bool {
                 return ++$asked === 1;
             });
-            self::fail('The item must stay unanswered');
+            self::fail('Item must remain unanswered');
         } catch (DaprException $failure) {
             self::assertSame(503, $failure->getStatusCode());
         }
@@ -376,7 +376,7 @@ class WorkflowWorkerTest extends TestCase
     }
 
     /**
-     * A proxy that is about to close the connection finishes the open calls, but takes no results any more.
+     * A proxy closing the connection lets in-flight calls finish but rejects new calls.
      */
     public function testAConnectionThatTakesNoNewCallsIsReplaced(): void
     {
@@ -397,9 +397,9 @@ class WorkflowWorkerTest extends TestCase
     }
 
     /**
-     * More often than the worker accepts failures, and with work whose result cannot be reported any more.
+     * Exceeds the worker's failure threshold, with work whose result can no longer be reported.
      *
-     * @param Closure(GrpcServer, int, string): void $close called with every call but the first
+     * @param Closure(GrpcServer, int, string): void $close called for every call except Hello
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('orderlyCloses')]
     public function testConnectionsThatCloseInGoodOrderAreNoFailures(Closure $close): void
@@ -410,7 +410,7 @@ class WorkflowWorkerTest extends TestCase
 
         $ran = $this->serveLongWork(array_map($draining, range(1, 6)));
 
-        self::assertNotContains('buffered', $ran, 'its result could not be reported');
+        self::assertNotContains('buffered', $ran, 'Buffered item result cannot be reported');
     }
 
     /** @return iterable<string, array{Closure(GrpcServer, int, string): void}> */
@@ -423,20 +423,20 @@ class WorkflowWorkerTest extends TestCase
             self::activity('Buffered', 2),
         );
 
-        yield 'the open calls may finish' => [static function (GrpcServer $server, int $stream) use ($items, $goAway): void {
+        yield 'open calls may finish' => [static function (GrpcServer $server, int $stream) use ($items, $goAway): void {
             $items($server, $stream);
             $server->raw($goAway($stream));
         }];
-        yield 'the calls end with it' => [static function (GrpcServer $server, int $stream) use ($items, $goAway): void {
+        yield 'open calls end with GOAWAY' => [static function (GrpcServer $server, int $stream) use ($items, $goAway): void {
             $items($server, $stream);
             $end = \Dapr\Grpc\Internal\Http2\Frame::encode(1, 5, $stream, GrpcServer::block(['grpc-status' => '0']));
             $server->raw($goAway($stream) . $end);
         }];
-        yield 'the socket closes at once' => [static function (GrpcServer $server, int $stream) use ($items, $goAway): void {
+        yield 'socket closes immediately' => [static function (GrpcServer $server, int $stream) use ($items, $goAway): void {
             $items($server, $stream);
             $server->close($goAway($stream));
         }];
-        yield 'a result is on its way' => [static function (GrpcServer $server, int $stream, string $path) use ($goAway): void {
+        yield 'result in flight' => [static function (GrpcServer $server, int $stream, string $path) use ($goAway): void {
             $path === self::GET_WORK_ITEMS
                 ? $server->respond($stream, self::activity('Last', 1))
                 : $server->raw($goAway($stream - 2));
@@ -459,7 +459,7 @@ class WorkflowWorkerTest extends TestCase
     }
 
     /**
-     * A proxy may end the stream alone and keep the connection. The sidecar takes no results then either.
+     * A proxy may end the stream while keeping the connection open; the sidecar rejects results in that case too.
      */
     #[\PHPUnit\Framework\Attributes\TestWith([0])]
     #[\PHPUnit\Framework\Attributes\TestWith([14])]
@@ -602,7 +602,7 @@ class WorkflowWorkerTest extends TestCase
         self::assertIsResource($process);
 
         self::assertSame($output, stream_get_contents($pipes[1]));
-        self::assertNotSame(137, proc_close($process), 'it had to be killed');
+        self::assertNotSame(137, proc_close($process), 'Process had to be killed with SIGKILL');
     }
 
     public function testTheNumberOfWorkItemsAtATimeMustBePositive(): void
@@ -650,7 +650,7 @@ class WorkflowWorkerTest extends TestCase
 
     /**
      * @param list<string> $items
-     * @param int $refuseFirst the status that the first reported result gets
+     * @param int $refuseFirst gRPC status code returned for the first reported result
      */
     private function sidecar(array $items, int $refuseFirst = 0, ?int $stopAfter = null): GrpcServer
     {

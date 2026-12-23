@@ -80,7 +80,7 @@ class JobsHandlerTest extends TestCase
 
         try {
             $handler->get('missing');
-            self::fail('a missing job must surface as an exception');
+            self::fail('Missing job must throw an exception');
         } catch (\Dapr\Exceptions\DaprException $failure) {
             self::assertSame(500, $failure->getStatusCode());
             self::assertSame('DAPR_SCHEDULER_GET_JOB', $failure->getDaprErrorCode());

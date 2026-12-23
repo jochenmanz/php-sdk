@@ -38,10 +38,10 @@ class ReplayStatePhaseTest extends TestCase
         $this->apply($state, ['type' => 'executionTerminated', 'output' => 'bye']);
 
         self::assertSame(OrchestrationPhase::Terminated, $state->phase);
-        self::assertFalse($state->isSuspended, 'a terminated orchestration is not also suspended');
+        self::assertFalse($state->isSuspended, 'Terminated orchestration must not also be suspended');
         self::assertTrue($state->isTerminated);
         self::assertSame('bye', $state->terminationOutput);
-        self::assertSame([], $state->receivedEvents, 'the buffered event never applies');
+        self::assertSame([], $state->receivedEvents, 'Buffered event must not apply');
     }
 
     public function testSuspendAfterTerminateKeepsTheOrchestrationTerminated(): void
@@ -71,7 +71,7 @@ class ReplayStatePhaseTest extends TestCase
         $this->apply($state, ['type' => 'eventRaised', 'eventName' => 'e', 'data' => 1]);
 
         $this->apply($state, ['type' => 'executionResumed']);
-        // Pinned: history that suspended twice needs two resumes. Replays decided it this way, so it must not change.
+        // Pinned behavior: double-suspend requires two resumes; replays depend on this ordering.
         self::assertSame(OrchestrationPhase::Suspended, $state->phase);
         self::assertArrayNotHasKey('e', $state->receivedEvents);
 

@@ -55,11 +55,11 @@ class ConfigurationReceiverTest extends TestCase
     /** @return iterable<string, array{string, string}> */
     public static function decoratedKeys(): iterable
     {
-        // Dapr puts the raw key in the path: a slash adds segments, a "?" starts the query, "#" and after are lost
-        yield 'a slash' => ['/configuration/configstore/team/flag', 'team/flag'];
-        yield 'a query' => ['/configuration/configstore/flag?q', 'flag?q#h'];
-        yield 'an encoded percent' => ['/configuration/configstore/a%25b', 'a%25b'];
-        yield 'a path unlike the key' => ['/configuration/configstore/other', 'flag'];
+        // Dapr appends the raw key to the path: "/" adds segments, "?" starts the query, and "#" onward is truncated.
+        yield 'slash in key' => ['/configuration/configstore/team/flag', 'team/flag'];
+        yield 'query and fragment in key' => ['/configuration/configstore/flag?q', 'flag?q#h'];
+        yield 'percent-encoded key' => ['/configuration/configstore/a%25b', 'a%25b'];
+        yield 'path differs from body key' => ['/configuration/configstore/other', 'flag'];
     }
 
     #[DataProvider('decoratedKeys')]
@@ -94,19 +94,19 @@ class ConfigurationReceiverTest extends TestCase
     {
         yield 'empty body' => [''];
         yield 'not JSON' => ['{'];
-        yield 'a JSON list' => ['[]'];
-        yield 'no id' => ['{"items":{"a":{"value":"v"}}}'];
-        yield 'an empty id' => ['{"id":"","items":{"a":{"value":"v"}}}'];
-        yield 'no items' => ['{"id":"sub-1"}'];
-        yield 'items as a list' => ['{"id":"sub-1","items":[{"value":"v"}]}'];
-        yield 'an item that is a list' => ['{"id":"sub-1","items":{"a":[]}}'];
-        yield 'an item that is a string' => ['{"id":"sub-1","items":{"a":"v"}}'];
-        yield 'a numeric value' => ['{"id":"sub-1","items":{"a":{"value":1,"version":"1"}}}'];
-        yield 'a numeric version' => ['{"id":"sub-1","items":{"a":{"value":"v","version":1}}}'];
-        yield 'metadata as a list' => ['{"id":"sub-1","items":{"a":{"value":"v","metadata":["x"]}}}'];
-        // Dapr omits an empty field; a present null is not an omitted field, so it is not read as the default
-        yield 'a null value' => ['{"id":"sub-1","items":{"a":{"value":null,"version":"1"}}}'];
-        yield 'a null version' => ['{"id":"sub-1","items":{"a":{"value":"v","version":null}}}'];
+        yield 'JSON list' => ['[]'];
+        yield 'missing id' => ['{"items":{"a":{"value":"v"}}}'];
+        yield 'empty id' => ['{"id":"","items":{"a":{"value":"v"}}}'];
+        yield 'missing items' => ['{"id":"sub-1"}'];
+        yield 'items as list' => ['{"id":"sub-1","items":[{"value":"v"}]}'];
+        yield 'item as list' => ['{"id":"sub-1","items":{"a":[]}}'];
+        yield 'item as string' => ['{"id":"sub-1","items":{"a":"v"}}'];
+        yield 'numeric value' => ['{"id":"sub-1","items":{"a":{"value":1,"version":"1"}}}'];
+        yield 'numeric version' => ['{"id":"sub-1","items":{"a":{"value":"v","version":1}}}'];
+        yield 'metadata as list' => ['{"id":"sub-1","items":{"a":{"value":"v","metadata":["x"]}}}'];
+        // Dapr omits empty fields; an explicit null is malformed, not a default.
+        yield 'null value' => ['{"id":"sub-1","items":{"a":{"value":null,"version":"1"}}}'];
+        yield 'null version' => ['{"id":"sub-1","items":{"a":{"value":"v","version":null}}}'];
         yield 'null metadata' => ['{"id":"sub-1","items":{"a":{"value":"v","version":"1","metadata":null}}}'];
     }
 
@@ -157,10 +157,10 @@ class ConfigurationReceiverTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function otherPaths(): iterable
     {
-        yield 'another store' => ['/configuration/other/a'];
-        yield 'a store whose name extends this one' => ['/configuration/configstore2/a'];
-        yield 'the store without a key segment' => ['/configuration/configstore'];
-        yield 'an app route' => ['/orders'];
+        yield 'other store' => ['/configuration/other/a'];
+        yield 'store name prefix mismatch' => ['/configuration/configstore2/a'];
+        yield 'missing key segment' => ['/configuration/configstore'];
+        yield 'unrelated app route' => ['/orders'];
     }
 
     #[DataProvider('otherPaths')]

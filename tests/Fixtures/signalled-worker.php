@@ -27,7 +27,7 @@ StopSignals::watch($loop);
 $signal();
 $signal();
 if ($argv[1] === 'hanging') {
-    // The next one must end the process although no PHP code runs any more
+    // The next signal must terminate the process even when no PHP code is executing.
     usleep(1_100_000);
     StopSignals::release();
     exec('(sleep 0.2; kill -TERM ' . posix_getpid() . ') >/dev/null 2>&1 &');

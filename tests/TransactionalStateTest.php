@@ -317,7 +317,7 @@ class TransactionalStateTest extends DaprTests
 
         try {
             $state->commit();
-            self::fail('The sidecar refused the transaction');
+            self::fail('The sidecar rejected the transaction');
         } catch (DaprException) {
         }
         $state->without_initial = 'second';
@@ -383,7 +383,7 @@ class TransactionalStateTest extends DaprTests
 
         try {
             new \Dapr\State\StateManager($this->getNewStateHandler($stack->client))->loadObject($state, 'b_');
-            self::fail('a load under another prefix would be staged as writes to a_');
+            self::fail('A load under another prefix would be staged as writes to a_');
         } catch (\Dapr\Exceptions\IllegalStateTransition) {
         }
         self::assertCount(1, $stack->history, 'only the load of begin()');
@@ -397,7 +397,7 @@ class TransactionalStateTest extends DaprTests
 
         try {
             new \Dapr\State\StateManager($this->getNewStateHandler($stack->client))->saveObject($state);
-            self::fail('a direct save would bypass the open transaction');
+            self::fail('A direct save would bypass the open transaction');
         } catch (\Dapr\Exceptions\IllegalStateTransition) {
         }
         self::assertCount(1, $stack->history, 'only the load of begin()');
@@ -448,7 +448,7 @@ class TransactionalStateTest extends DaprTests
         $state->begin();
 
         self::assertSame('second', $state->with_initial);
-        self::assertNull($state->without_initial, 'a key that left the store reads its declared default again');
+        self::assertNull($state->without_initial, 'Key absent from the store should read its declared default again');
     }
 
     public function testWriteBeforeBeginIsRejectedAtBegin(): void
@@ -459,11 +459,11 @@ class TransactionalStateTest extends DaprTests
 
         try {
             $state->begin();
-            self::fail('begin() must refuse a state that was written before it');
+            self::fail('begin() must reject state written before it was called');
         } catch (TransactionNotBegun $exception) {
             self::assertStringContainsString('without_initial', $exception->getMessage());
         }
-        self::assertCount(0, $stack->history, 'nothing is loaded for a rejected begin()');
+        self::assertCount(0, $stack->history, 'Nothing should be loaded for a rejected begin()');
     }
 
     public function testUnsetKeyReadsAsMissingAndANullDefaultIsNotSet(): void
@@ -473,7 +473,7 @@ class TransactionalStateTest extends DaprTests
         $state->begin();
 
         self::assertTrue(isset($state->with_initial));
-        self::assertFalse(isset($state->without_initial), 'a declared null default is not set');
+        self::assertFalse(isset($state->without_initial), 'A declared null default is not set');
 
         $state->without_initial = 'written';
         self::assertTrue(isset($state->without_initial));
@@ -525,7 +525,7 @@ class TransactionalStateTest extends DaprTests
         $state->n = 5;
         $state->commit();
 
-        self::assertCount(2, $stack->history, 'the write reached the sidecar instead of vanishing with the object');
+        self::assertCount(2, $stack->history, 'Write should reach the sidecar instead of being discarded');
         $operations = json_decode((string) $stack->history[1]['request']->getBody(), true)['operations'];
         self::assertSame('n', $operations[0]['request']['key']);
         self::assertSame(5, $operations[0]['request']['value']);

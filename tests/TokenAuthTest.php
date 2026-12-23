@@ -19,18 +19,18 @@ final class TokenAuthTest extends TestCase
     /** @return iterable<string, array{Closure(): TokenAuth}> */
     public static function tokenSources(): iterable
     {
-        yield 'passed to the constructor' => [static fn(): TokenAuth => new TokenAuth('secret')];
+        yield 'constructor argument' => [static fn(): TokenAuth => new TokenAuth('secret')];
         yield 'getenv()' => [static function (): TokenAuth {
             putenv('APP_API_TOKEN=secret');
 
             return new TokenAuth();
         }];
-        yield '$_SERVER only, as php-fpm with clear_env' => [static function (): TokenAuth {
+        yield '$_SERVER only (php-fpm with clear_env)' => [static function (): TokenAuth {
             $_SERVER['APP_API_TOKEN'] = 'secret';
 
             return new TokenAuth();
         }];
-        yield '$_ENV only, as a .env loader' => [static function (): TokenAuth {
+        yield '$_ENV only (.env loader)' => [static function (): TokenAuth {
             $_ENV['APP_API_TOKEN'] = 'secret';
 
             return new TokenAuth();

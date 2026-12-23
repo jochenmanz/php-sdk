@@ -45,7 +45,11 @@ final class ActorActivationTest extends TestCase
         $nextTurn = $ledger->admitTurn($reference);
         self::assertInstanceOf(TurnTicket::class, $nextTurn);
         $nextSettle = $ledger->leaveTurn($nextTurn, TurnExit::Returned);
-        self::assertInstanceOf(SettleTicket::class, $nextSettle, 'the turn that entered is still the outermost one');
+        self::assertInstanceOf(
+            SettleTicket::class,
+            $nextSettle,
+            'The newly admitted turn should still be the outermost turn',
+        );
         self::assertSame(SettleOp::Commit, $nextSettle->op);
         self::assertInstanceOf(Settling::class, $ledger->slot($key));
     }
@@ -57,10 +61,18 @@ final class ActorActivationTest extends TestCase
 
         $inner = $ledger->admitTurn($reference);
         self::assertInstanceOf(TurnTicket::class, $inner);
-        self::assertInstanceOf(SharedTurn::class, $ledger->leaveTurn($inner, TurnExit::Returned), 'a nested turn left');
+        self::assertInstanceOf(
+            SharedTurn::class,
+            $ledger->leaveTurn($inner, TurnExit::Returned),
+            'The nested turn should return SharedTurn',
+        );
 
         $settle = $ledger->leaveTurn($outer, TurnExit::Returned);
-        self::assertInstanceOf(SettleTicket::class, $settle, 'the outermost turn left');
+        self::assertInstanceOf(
+            SettleTicket::class,
+            $settle,
+            'The outermost turn should return SettleTicket',
+        );
 
         $this->assertLeaveIsRefused($ledger, $outer);
 
@@ -72,7 +84,7 @@ final class ActorActivationTest extends TestCase
         self::assertInstanceOf(
             SettleTicket::class,
             $ledger->leaveTurn($nextTurn, TurnExit::Returned),
-            'the next turn is the outermost one',
+            'The next turn should be the outermost turn',
         );
     }
 

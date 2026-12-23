@@ -108,7 +108,7 @@ class ActorLifecycleTest extends DaprTests
     {
         [$runtime, $reference] = $this->runtimeWith([new Response(204)]);
         $runtime->resolveActor($reference, fn($actor) => $runtime->doMethod($actor, 'put', 'kept'));
-        self::assertNotSame([], $this->cacheFiles($reference), 'the first turn flushed its state to the cache');
+        self::assertNotSame([], $this->cacheFiles($reference), 'First turn should flush its state to the cache');
 
         $runtime->resolveActor($reference, fn($actor) => $runtime->deactivateActor($actor));
 
@@ -199,7 +199,11 @@ class ActorLifecycleTest extends DaprTests
 
         self::assertSame(1, $activationsInsideTheTurn);
         $runtime->resolveActor($reference, fn($actor) => $actor);
-        self::assertSame(2, LifecycleActor::$activations, 'the failed activation was dropped once its turn ended');
+        self::assertSame(
+            2,
+            LifecycleActor::$activations,
+            'Failed activation should be dropped once its turn ends',
+        );
     }
 
     public function testLateFailureOfAnEnclosingTurnAfterAFailedNestedTurnDropsTheActivationOnce(): void
@@ -223,7 +227,7 @@ class ActorLifecycleTest extends DaprTests
 
         $runtime->resolveActor($reference, fn($actor) => $actor);
         $runtime->resolveActor($reference, fn($actor) => $actor);
-        self::assertSame(2, LifecycleActor::$activations, 'one fresh activation, then it stays active');
+        self::assertSame(2, LifecycleActor::$activations, 'Should reactivate once and then keep the activation');
     }
 
     public function testDeactivationRequestedBeforeAFailedNestedTurnStillHappensAtTheEndOfTheEnclosingTurn(): void
@@ -244,7 +248,7 @@ class ActorLifecycleTest extends DaprTests
             '[{"operation":"upsert","request":{"key":"value","value":"written after the failure"}}]',
             $this->getLastRequest($stack),
         );
-        self::assertSame([], $this->cacheFiles($reference), 'the requested deactivation cleared the cache after the commit');
+        self::assertSame([], $this->cacheFiles($reference), 'Deactivation should clear the cache after commit');
     }
 
     public function testThrowingOnDeactivationInsideATurnStillClearsTheCache(): void
@@ -282,7 +286,7 @@ class ActorLifecycleTest extends DaprTests
         self::assertSame([], $this->cacheFiles($reference));
         LifecycleActor::$throwOnDeactivation = false;
         $runtime->resolveActor($reference, fn($actor) => $actor);
-        self::assertSame(2, LifecycleActor::$activations, 'the next turn activates a fresh instance');
+        self::assertSame(2, LifecycleActor::$activations, 'Next turn should activate a fresh instance');
     }
 
     public function testNestedTurnCommitsOnceAtTheOutermostTurn(): void
@@ -296,7 +300,7 @@ class ActorLifecycleTest extends DaprTests
         });
 
         self::assertSame(1, LifecycleActor::$activations);
-        self::assertCount(1, $stack->history, 'the inner turn did not commit');
+        self::assertCount(1, $stack->history, 'Inner turn must not commit separately');
         $this->assertRequestBody(
             '[{"operation":"upsert","request":{"key":"value","value":"inner"}}]',
             $stack->history[0]['request'],
@@ -322,7 +326,7 @@ class ActorLifecycleTest extends DaprTests
         self::assertNotNull($thrown, 'The rejected commit must fail the turn');
         self::assertSame([], $this->cacheFiles($reference));
         $runtime->resolveActor($reference, fn($actor) => $actor);
-        self::assertSame(2, LifecycleActor::$activations, 'the failed activation was dropped');
+        self::assertSame(2, LifecycleActor::$activations, 'Failed activation should be dropped');
     }
 
     public function testDeactivationThatArrivesInsideANestedTurnWaitsForTheOutermostTurn(): void

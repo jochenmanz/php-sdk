@@ -46,7 +46,7 @@ final class TransactionalStateConcurrencyTest extends TestCase
         self::assertInstanceOf(IllegalStateTransition::class, $refused);
         self::assertSame(1, $state->visits, 'loaded value is preserved');
         $state->commit();
-        self::assertSame(['bulk'], $this->sidecar->requested, 'nothing was written, so commit sent nothing');
+        self::assertSame(['bulk'], $this->sidecar->requested, 'No writes occurred, so commit should send nothing');
     }
 
     public function testAWriteWhileAReloadIsPendingIsRefusedNotLost(): void
@@ -58,7 +58,7 @@ final class TransactionalStateConcurrencyTest extends TestCase
         $refused = $this->writeDuring(static fn() => $state->begin(), $state);
 
         self::assertInstanceOf(IllegalStateTransition::class, $refused);
-        self::assertSame(1, $state->visits, 'the reload replaced the value, and no write got lost in between');
+        self::assertSame(1, $state->visits, 'Reload should replace the value without losing concurrent writes');
     }
 
     public function testAWriteWhileTheCommitIsBeingBuiltIsRefusedNotLost(): void
@@ -100,13 +100,13 @@ final class TransactionalStateConcurrencyTest extends TestCase
 
         try {
             $state->begin();
-            self::fail('the string must not be accepted for an int property');
+            self::fail('String value must be rejected for an int property');
         } catch (\TypeError) {
         }
 
-        self::assertSame(5, $state->visits, 'the open transaction and its value survive the failed reload');
+        self::assertSame(5, $state->visits, 'Open transaction and value must survive the failed reload');
         $state->commit();
-        self::assertSame(0, $mock->count(), 'all three requests were made: the pending write was committed');
+        self::assertSame(0, $mock->count(), 'All three requests should execute and commit the pending write');
     }
 
     private function writeDuring(\Closure $read, VisitsState $state): ?\Throwable

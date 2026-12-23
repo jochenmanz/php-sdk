@@ -252,11 +252,11 @@ class WorkflowTest extends DaprTests
                 timeoutSeconds: 0.01,
                 pollIntervalMs: 2000,
             );
-            self::fail('the instance never left PENDING');
+            self::fail('The instance never left PENDING');
         } catch (\Dapr\Exceptions\WaitTimedOut) {
         }
 
-        self::assertLessThan(1.0, (hrtime(true) - $started) / 1e9, 'the 2 s poll interval was cut to the deadline');
+        self::assertLessThan(1.0, (hrtime(true) - $started) / 1e9, '2 s poll interval should be capped at the deadline');
     }
 
     public function testAnExplicitInstanceIdMustBeAValidIdentifier(): void

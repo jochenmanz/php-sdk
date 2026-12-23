@@ -49,7 +49,7 @@ class InvocationCallbackTest extends TestCase
         $created = $handler->handle(new ServerRequest('PUT', '/orders/7', [], 'raw'));
         self::assertSame(201, $created->getStatusCode());
         self::assertSame('raw', (string) $created->getBody());
-        self::assertSame('7', $created->getHeaderLine('X-Order'), 'the placeholder reaches the handler');
+        self::assertSame('7', $created->getHeaderLine('X-Order'), 'Route placeholder should reach the handler');
     }
 
     public function testAThrowingMethodAnswers500(): void

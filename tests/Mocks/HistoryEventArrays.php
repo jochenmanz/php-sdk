@@ -129,7 +129,7 @@ final class HistoryEventArrays
     }
 
     /**
-     * A text field that may be left out; an absent or empty value reads as the empty string.
+     * An optional text field; absent or empty values become an empty string.
      *
      * @param array<array-key, mixed> $event
      */
@@ -139,7 +139,7 @@ final class HistoryEventArrays
     }
 
     /**
-     * A date string that cannot be parsed counts as no time at all: replay then falls back to the turn timestamp.
+     * An unparseable date string is ignored so replay falls back to the turn timestamp.
      */
     private static function time(mixed $time): ?\DateTimeImmutable
     {

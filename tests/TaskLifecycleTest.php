@@ -87,7 +87,7 @@ class TaskLifecycleTest extends TestCase
         foreach ([static fn() => $task->fail('Boom', 'late'), static fn() => $task->complete('second')] as $attempt) {
             try {
                 $attempt();
-                self::fail('A completed task must stay as it is');
+                self::fail('A completed task must reject further transitions');
             } catch (IllegalStateTransition) {
             }
         }
@@ -104,7 +104,7 @@ class TaskLifecycleTest extends TestCase
         foreach ([static fn() => $chain->waitForTimer(99), static fn() => $chain->startNextAttempt(100)] as $move) {
             try {
                 $move();
-                self::fail('A resolved chain has nowhere to go');
+                self::fail('A resolved retry chain must reject further transitions');
             } catch (IllegalStateTransition) {
             }
         }
@@ -150,7 +150,7 @@ class TaskLifecycleTest extends TestCase
         self::assertNull($chain->timerTaskId());
         self::assertSame(2, $chain->attempt());
         self::assertSame(3, $chain->attemptTaskId());
-        self::assertSame(1, $chain->taskId, 'the chain keeps the identity of its first attempt');
+        self::assertSame(1, $chain->taskId, 'Retry chain keeps the sequence ID of its first attempt');
     }
 
     public function testTaskKindAsEnumAndAsStringBuildTheSameTask(): void
@@ -160,7 +160,7 @@ class TaskLifecycleTest extends TestCase
 
         self::assertSame(TaskKind::ChildWorkflow, $fromString->kind);
         self::assertSame($fromEnum->kind, $fromString->kind);
-        self::assertSame('childWorkflow', $fromString->type, 'orchestrator code reads the kind as this string');
+        self::assertSame('childWorkflow', $fromString->type, 'Orchestrator code reads the kind as this string');
     }
 
     public function testCompositeTaskStillAcceptsItsKindAsAString(): void
@@ -185,7 +185,7 @@ class TaskLifecycleTest extends TestCase
         $wait = new EventWaitTask('approved', timeoutTaskId: null);
 
         self::assertNull($wait->timeoutTaskId);
-        self::assertSame(-1, $wait->taskId, 'no sequence ID is taken, as before');
+        self::assertSame(-1, $wait->taskId, 'Untimed event wait must not consume a sequence ID');
         self::assertSame(TaskKind::Event, $wait->kind);
         self::assertSame('approved', $wait->name);
     }

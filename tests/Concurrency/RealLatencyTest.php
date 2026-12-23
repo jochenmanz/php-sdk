@@ -48,7 +48,7 @@ final class RealLatencyTest extends TestCase
     {
         self::assertSame(0, Scheduler::get()->liveTasks());
         self::assertSame(0, Scheduler::get()->inFlight());
-        self::assertSame(0, $this->openCurlHandles(), 'no curl handle outlives its call');
+        self::assertSame(0, $this->openCurlHandles(), 'No cURL handle should outlive its call');
     }
 
     public function testFiveCallsOfOneLatencyTakeAboutOneLatency(): void
@@ -65,7 +65,7 @@ final class RealLatencyTest extends TestCase
         $this->report('5 calls of 0.30 s', sprintf('%.3f s', $seconds));
 
         self::assertSame(array_fill(0, 5, 'd300'), $keys);
-        self::assertLessThan(0.45, $seconds, 'five 0.3 s calls must not run one after another (1.5 s)');
+        self::assertLessThan(0.45, $seconds, 'Five 0.3 s calls must not run serially (1.5 s)');
     }
 
     public function testRequestTimeoutInsideAGroupCancelsTheSiblings(): void
@@ -87,7 +87,7 @@ final class RealLatencyTest extends TestCase
         $started = hrtime(true);
         try {
             Concurrent::all(static fn(): mixed => $timingOut->get('s', 'd2000'), $sibling, $sibling);
-            self::fail('the timeout must fail the group');
+            self::fail('Expected timeout to fail the group');
         } catch (SidecarUnavailable) {
         }
         $seconds = (hrtime(true) - $started) / 1e9;
@@ -97,7 +97,7 @@ final class RealLatencyTest extends TestCase
             $cancelled,
         ));
 
-        self::assertSame(2, $cancelled, 'both siblings were cancelled, not timed out');
+        self::assertSame(2, $cancelled, 'Both siblings should be cancelled rather than timing out');
         self::assertLessThan(0.5, $seconds);
     }
 
@@ -112,7 +112,7 @@ final class RealLatencyTest extends TestCase
                 static fn(): mixed => $state->get('s', 'f80'),
                 static fn(): mixed => $state->get('s', 'd2000'),
             );
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException $failure) {
             self::assertSame(500, $failure->getStatusCode());
         }
@@ -147,7 +147,7 @@ final class RealLatencyTest extends TestCase
         ));
 
         self::assertSame('d80', $winner);
-        self::assertSame(2, $cancelled, 'both slow calls were cancelled, not left to time out');
+        self::assertSame(2, $cancelled, 'Both slow calls should be cancelled rather than timing out');
         self::assertLessThan(0.5, $seconds);
     }
 
@@ -158,14 +158,14 @@ final class RealLatencyTest extends TestCase
         $started = hrtime(true);
         try {
             Concurrent::all(static fn(): mixed => $state->get('s', 'u0'));
-            self::fail('a 503 that persists must surface');
+            self::fail('Expected persistent 503 to throw');
         } catch (DaprException $failure) {
             self::assertSame(503, $failure->getStatusCode());
         }
         $seconds = (hrtime(true) - $started) / 1e9;
         $this->report('503 with 2 retries (backoff 0.1 + 0.2 s)', sprintf('%.3f s', $seconds));
 
-        self::assertGreaterThan(0.28, $seconds, 'both backoffs elapsed');
+        self::assertGreaterThan(0.28, $seconds, 'Both backoff delays should elapse');
         self::assertLessThan(0.7, $seconds);
     }
 
@@ -212,8 +212,8 @@ final class RealLatencyTest extends TestCase
     }
 
     /**
-     * A caller's PSR-7 body is read by cURL while the scheduler polls, outside the task that owns it. Two tasks that
-     * send the one stream must therefore be sent one after another: interleaved reads corrupt both bodies.
+     * A caller's PSR-7 body is read by cURL while the scheduler polls, outside the task that owns it. Two tasks
+     * sending the same stream must therefore run serially, because interleaved reads would corrupt both bodies.
      *
      * @param Closure(InvokeHandler, StreamInterface): string $call
      */
@@ -253,7 +253,7 @@ final class RealLatencyTest extends TestCase
             return true;
         });
 
-        self::assertSame([true, true], $sent, 'one stream sent twice in a group: the sends do not interleave');
+        self::assertSame([true, true], $sent, 'Concurrent sends sharing a stream must not interleave');
     }
 
     #[Group('probe')]
@@ -292,7 +292,7 @@ final class RealLatencyTest extends TestCase
             $this->kibibytes('VmHWM') / 1024,
         ));
 
-        self::assertLessThan(512 * 1024, $after - $before, 'memory growth stayed bounded');
+        self::assertLessThan(512 * 1024, $after - $before, 'Memory growth should stay bounded');
     }
 
     /** These tests measure the SDK's polled cURL handle; without ext-curl its calls block by design. */

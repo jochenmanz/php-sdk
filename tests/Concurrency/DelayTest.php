@@ -38,9 +38,9 @@ final class DelayTest extends TestCase
             $finishedAt['sibling'] = $elapsed();
         });
 
-        self::assertLessThan(0.1, $finishedAt['sibling'], 'the sibling did not wait for the delay');
+        self::assertLessThan(0.1, $finishedAt['sibling'], 'Sibling should not wait for the delay');
         self::assertGreaterThanOrEqual(0.19, $finishedAt['delayed']);
-        self::assertLessThan(0.4, $elapsed(), 'the two ran together');
+        self::assertLessThan(0.4, $elapsed(), 'Delay and sibling should run concurrently');
         self::assertSame(0, Scheduler::get()->liveTasks());
     }
 
@@ -67,15 +67,15 @@ final class DelayTest extends TestCase
                 },
                 static fn() => new StateHandler($sidecar)->get('s', 'bad'),
             );
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
 
-        self::assertLessThan(0.5, (hrtime(true) - $started) / 1e9, 'a 30 s delay did not hold the group');
+        self::assertLessThan(0.5, (hrtime(true) - $started) / 1e9, '30 s delay should not hold the group open');
         self::assertTrue($cancelled);
         self::assertTrue($unwound);
         self::assertSame(0, Scheduler::get()->liveTasks());
-        self::assertSame(0, Scheduler::get()->inFlight(), 'the cancelled delay is gone');
+        self::assertSame(0, Scheduler::get()->inFlight(), 'Cancelled delay should be removed from the scheduler');
     }
 
     public function testAZeroDelayReturnsAtOnce(): void
@@ -95,10 +95,10 @@ final class DelayTest extends TestCase
     {
         yield 'infinite' => [INF];
         yield 'negative infinite' => [-INF];
-        yield 'not a number' => [NAN];
+        yield 'NaN' => [NAN];
         yield 'negative' => [-1.0];
-        yield 'beyond what a blocking sleep can convert' => [1e300];
-        yield 'just beyond the microsecond range' => [PHP_INT_MAX / 1e6 * 2];
+        yield 'overflowing sleep duration' => [1e300];
+        yield 'exceeds microsecond int range' => [PHP_INT_MAX / 1e6 * 2];
     }
 
     #[DataProvider('invalidDurations')]
@@ -116,12 +116,12 @@ final class DelayTest extends TestCase
 
         try {
             Concurrent::all(static fn() => Concurrent::delay($seconds));
-            self::fail('the duration must be refused');
+            self::fail('Invalid duration must be rejected');
         } catch (InvalidArgumentException) {
         }
 
         self::assertLessThan(0.5, (hrtime(true) - $started) / 1e9);
         self::assertSame(0, Scheduler::get()->liveTasks());
-        self::assertSame(0, Scheduler::get()->inFlight(), 'no delay was left pending');
+        self::assertSame(0, Scheduler::get()->inFlight(), 'No delay should remain pending');
     }
 }

@@ -64,13 +64,17 @@ final class ActorPendingDeleteTest extends DaprTests
         self::assertTrue(isset($state->state));
         self::assertNull($state->note);
         self::assertFalse(isset($state->note));
-        self::assertSame(['state', 'note'], $this->sidecar->reads, 'no read may fetch the value the delete replaces');
+        self::assertSame(
+            ['state', 'note'],
+            $this->sidecar->reads,
+            'A pending delete must prevent fetching the overwritten value',
+        );
 
         $state->saveState();
 
         self::assertSame([], $this->sidecar->store);
         $cache = $this->freshCache();
-        self::assertFalse($cache->hasKey('state'), 'the flushed cache must not keep the deleted value');
+        self::assertFalse($cache->hasKey('state'), 'Flushed cache must not retain the deleted value');
         self::assertFalse($cache->hasKey('note'));
 
         $next = $this->activate();
@@ -100,7 +104,7 @@ final class ActorPendingDeleteTest extends DaprTests
         $this->sidecar->store = ['removed' => 'old value'];
         $state = $this->activate();
 
-        self::assertFalse(isset($state->removed), 'an undeclared property is not set, as for any object');
+        self::assertFalse(isset($state->removed), 'An undeclared property must report unset');
         self::assertSame([], $this->sidecar->reads);
     }
 
@@ -115,7 +119,7 @@ final class ActorPendingDeleteTest extends DaprTests
 
         self::assertSame('remote', $state->state);
         $state->saveState();
-        self::assertSame(0, $this->sidecar->commits, 'a rolled back delete is never sent');
+        self::assertSame(0, $this->sidecar->commits, 'A rolled-back delete must not be sent');
         self::assertSame(['state' => 'remote'], $this->sidecar->store);
     }
 
@@ -139,7 +143,7 @@ final class ActorPendingDeleteTest extends DaprTests
         $next = $this->activate();
         self::assertSame('replacement', $next->state);
         self::assertEquals(new DateTimeImmutable('2026-11-19T10:00:00+00:00'), $next->at);
-        self::assertSame([], $this->sidecar->reads, 'the fresh activation reads the committed write from the cache');
+        self::assertSame([], $this->sidecar->reads, 'Fresh activation should read the committed value from cache');
     }
 
     public function testFailedCommitKeepsThePendingDeleteForTheRetry(): void
@@ -159,7 +163,7 @@ final class ActorPendingDeleteTest extends DaprTests
         } catch (DaprThrowable $failure) {
             $rejected = $failure;
         }
-        self::assertNotNull($rejected, 'the sidecar rejected the commit');
+        self::assertNotNull($rejected, 'Expected sidecar commit rejection to throw');
 
         self::assertSame(['state' => 'remote'], $this->sidecar->store);
         self::assertSame('initial', $state->state);
@@ -172,7 +176,7 @@ final class ActorPendingDeleteTest extends DaprTests
 
         self::assertSame([], $this->sidecar->store);
         self::assertSame([], $this->sidecar->reads);
-        self::assertFalse($this->freshCache()->hasKey('state'), 'an acknowledged delete evicts the persisted value');
+        self::assertFalse($this->freshCache()->hasKey('state'), 'An acknowledged delete must evict the cached value');
         self::assertSame('initial', $this->activate()->state);
     }
 

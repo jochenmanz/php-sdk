@@ -242,7 +242,7 @@ class ActorStateTest extends DaprTests
 
         try {
             $state->init(new ActorReference('id', 'actor'), new MemoryCache(new ActorReference('actor', 'id'), 'test'));
-            self::fail('init() must refuse a state that was written before it');
+            self::fail('init() must reject a state written before initialization');
         } catch (IllegalStateTransition $transition) {
             self::assertStringContainsString('other', $transition->getMessage());
         }
@@ -278,7 +278,7 @@ class ActorStateTest extends DaprTests
             $this->fail('unsetting an undeclared property must not queue a delete');
         } catch (\InvalidArgumentException) {
         }
-        $this->assertCount(0, $stack->history, 'nothing was fetched');
+        $this->assertCount(0, $stack->history, 'No read request should be sent');
     }
 
     public function testOnlyPublicInstancePropertiesAreActorState(): void
@@ -298,7 +298,7 @@ class ActorStateTest extends DaprTests
         };
         $state->init(new ActorReference('id', 'actor'), new MemoryCache(new ActorReference('id', 'actor'), 'test'));
 
-        self::assertNull($state->secret, 'like any undeclared property');
+        self::assertNull($state->secret, 'Non-public property should read as null like an undeclared property');
         self::assertFalse(isset($state->secret));
         foreach ([
             static function () use ($state): void {
@@ -310,14 +310,14 @@ class ActorStateTest extends DaprTests
         ] as $write) {
             try {
                 $write();
-                self::fail('a property that is not public is not state');
+                self::fail('Non-public property must be rejected');
             } catch (\InvalidArgumentException) {
             }
         }
         $state->saveState();
 
         self::assertSame('mine', $state->secret());
-        self::assertCount(0, $stack->history, 'nothing was fetched or saved');
+        self::assertCount(0, $stack->history, 'No state request should be sent');
     }
 
     public function testSaveStateBeforeInitIsAnIllegalTransition(): void
@@ -548,14 +548,14 @@ class ActorStateTest extends DaprTests
 
         try {
             ActorState::saveBatch([$first, $second]);
-            $this->fail('the cancellation must be thrown');
+            $this->fail('Cancellation must propagate');
         } catch (\Dapr\Exceptions\TaskCancelled) {
         }
 
         $pending = static fn(ActorState $state): array => new \ReflectionProperty(ActorState::class, 'transaction')
             ->getValue($state)
             ->getTransaction();
-        $this->assertSame([], $pending($second), 'the sidecar applied it: it must never be sent again');
+        $this->assertSame([], $pending($second), 'Committed operations must not be resent');
     }
 
     public function testSaveActorStateNon204ThrowsInsteadOfReturningAFlag(): void
@@ -591,13 +591,13 @@ class ActorStateTest extends DaprTests
         foreach (['GET', 'DELETE'] as $verb) {
             try {
                 $handler->invokeActorMethod($verb, $reference, 'method', ['lost' => true]);
-                $this->fail("{$verb} must refuse a parameter");
+                $this->fail("{$verb} must reject a parameter");
             } catch (\InvalidArgumentException) {
             }
         }
-        $this->assertCount(0, $stack->history, 'nothing was sent');
+        $this->assertCount(0, $stack->history, 'No request should be sent');
         $handler->invokeActorMethod('GET', $reference, 'method');
-        $this->assertCount(1, $stack->history, 'a call without a parameter still works');
+        $this->assertCount(1, $stack->history, 'GET without a parameter should still succeed');
     }
 
     public function testCreateActorReminderStatus204(): void

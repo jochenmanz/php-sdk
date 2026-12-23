@@ -139,13 +139,10 @@ final class RecordedHistory
             order: $this->nextOrder++,
         );
 
-        if ($data instanceof Completed || $data instanceof Failed) {
-            $this->settle($data, $at);
-            return;
-        }
-
         match (true) {
             $data instanceof TaskEvent => $this->scheduled[$data->taskId] = ['event' => $data, 'order' => $at->order],
+            $data instanceof Completed => $this->results[$data->taskId] = ['value' => $data->result, 'at' => $at],
+            $data instanceof Failed => $this->failures[$data->taskId] = ['failure' => $data->failure, 'at' => $at],
             $data instanceof EventRaised => $this->raisedEvents[EventRaised::key($data->name)][] = [
                 'value' => $data->data,
                 'at' => $at,
@@ -169,22 +166,6 @@ final class RecordedHistory
             || $data instanceof ExecutionResumed
             || $data instanceof ExecutionTerminated
         );
-    }
-
-    /**
-     * Keeps the first outcome of a task: earlier turns have gone by it. Dapr 1.19 stores no other one.
-     */
-    private function settle(Completed|Failed $outcome, TaskResolution $at): void
-    {
-        $id = $outcome->taskId;
-        if (array_key_exists($id, $this->results) || array_key_exists($id, $this->failures)) {
-            return;
-        }
-        if ($outcome instanceof Failed) {
-            $this->failures[$id] = ['failure' => $outcome->failure, 'at' => $at];
-            return;
-        }
-        $this->results[$id] = ['value' => $outcome->result, 'at' => $at];
     }
 
     private function suspend(): void

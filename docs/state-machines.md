@@ -373,8 +373,7 @@ read.
 | Active | resumed | Active | ignored |
 | Terminated | any | Terminated | recorded, but nothing reads it; a second termination replaces the output |
 
-Redelivery: Dapr 1.19 drops a second outcome of the same task before it is stored. If history has one anyway, the first
-stays, because earlier turns have gone by it.
+Redelivery: Dapr 1.19 drops a second outcome of the same task before it is stored.
 
 ### Workflow task
 
@@ -436,6 +435,8 @@ classes shows it.
 
 ### Latent
 
+- `RecordedHistory` keeps the last of several outcomes of one Task, and prefers a failure whatever its position. A second
+  one would change what earlier turns have decided. Dapr 1.19 and later never store a second one of the same kind.
 - A stop signal that arrives between the last look at it and the end of the last worker is forgotten. It asks for a stop
   of the workers, and these have ended.
 

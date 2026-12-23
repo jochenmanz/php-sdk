@@ -3,10 +3,6 @@
 declare(strict_types=1);
 
 use Dapr\Mocks\HistoryEventArrays;
-use Dapr\Workflow\FailureDetails;
-use Dapr\Workflow\Internal\History\Completed;
-use Dapr\Workflow\Internal\History\Failed;
-use Dapr\Workflow\Internal\History\HistoryEvent;
 use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\Internal\Replay\OrchestrationPhase;
 use Dapr\Workflow\Internal\Replay\RecordedHistory;
@@ -93,18 +89,6 @@ class RecordedHistoryTest extends TestCase
         // Arrival order would be 1 and 2. Changing that re-decides every race in a history that crossed a suspension.
         self::assertSame(2, $history->raisedEvents['e'][0]['at']->order);
         self::assertSame(3, $history->scheduled[1]['order']);
-    }
-
-    public function testTheFirstOutcomeOfATaskStays(): void
-    {
-        $history = new RecordedHistory();
-        $history->apply(new HistoryEvent(new Completed(1, 'first')), replay: true);
-        $history->apply(new HistoryEvent(new Completed(1, 'second')), replay: false);
-        $history->apply(new HistoryEvent(new Failed(1, new FailureDetails('Late', 'too late'))), replay: false);
-
-        self::assertSame('first', $history->results[1]['value']);
-        self::assertSame(0, $history->results[1]['at']->order, 'Another position would decide races differently');
-        self::assertSame([], $history->failures);
     }
 
     public function testSuspendedOrchestrationRunsToPublishItsStatusButEmitsNoActions(): void

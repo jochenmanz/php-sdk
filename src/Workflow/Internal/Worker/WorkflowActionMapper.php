@@ -61,6 +61,7 @@ final class WorkflowActionMapper
                     'name' => $action->name,
                     'input' => self::payload($action->input),
                     'taskExecutionId' => $action->taskExecutionId,
+                    'historyPropagationScope' => $action->propagation?->value,
                 ]],
                 $action instanceof CreateChildWorkflow => ['createChildWorkflow' => [
                     'instanceId' => $action->instanceId,
@@ -69,6 +70,7 @@ final class WorkflowActionMapper
                     'retryParentInstanceInfo' => $action->retryParentInstanceId === null
                         ? null
                         : ['instanceID' => $action->retryParentInstanceId],
+                    'historyPropagationScope' => $action->propagation?->value,
                 ]],
                 $action instanceof StartIndependentWorkflow => ['createDetachedWorkflow' => [
                     'instanceId' => $action->instanceId,

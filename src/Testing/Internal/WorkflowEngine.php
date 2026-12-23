@@ -90,6 +90,7 @@ final class WorkflowEngine
             'executionId' => ['value' => $workflow->executionId],
             'pastEvents' => $workflow->history,
             'newEvents' => [$turn, ...$events],
+            'propagatedHistory' => $workflow->propagatedHistory,
         ]);
 
         $known = WorkflowVersion::recordedIn($workflow->history)->patches;

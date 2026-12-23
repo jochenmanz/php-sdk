@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Internal\Replay;
 
 use Dapr\Workflow\ContinueAsNewException;
+use Dapr\Workflow\HistoryPropagation;
 use Dapr\Workflow\Internal\Action\ContinueAsNew;
 use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
 use Dapr\Workflow\Internal\Action\CreateTimer;
@@ -72,6 +73,7 @@ final class Replay
         mixed $input,
         ?RetryPolicy $retryPolicy,
         ?string $appId,
+        ?HistoryPropagation $propagation = null,
     ): ResolvableTask {
         $taskId = $this->schedule->allocate(
             TaskKind::Activity,
@@ -81,6 +83,7 @@ final class Replay
                 $input,
                 $this->ids->taskExecutionId($id),
                 $appId,
+                $propagation,
             ),
         );
 
@@ -94,6 +97,7 @@ final class Replay
                 $retryPolicy,
                 $this->clock->now(),
                 appId: $appId,
+                propagation: $propagation,
             );
     }
 
@@ -103,12 +107,14 @@ final class Replay
      * own sequence ID, unless an explicit instance ID is given: that ID is then reused by every
      * attempt, as durabletask-go does.
      */
+    // @mago-expect lint:excessive-parameter-list — the arguments of WorkflowContext::callChildWorkflow()
     public function scheduleChildWorkflow(
         string $name,
         mixed $input,
         ?string $instanceId,
         ?RetryPolicy $retryPolicy,
         ?string $appId,
+        ?HistoryPropagation $propagation = null,
     ): ResolvableTask {
         $taskId = $this->schedule->allocate(
             TaskKind::ChildWorkflow,
@@ -118,6 +124,7 @@ final class Replay
                 $name,
                 $input,
                 appId: $appId,
+                propagation: $propagation,
             ),
         );
 
@@ -132,6 +139,7 @@ final class Replay
                 $this->clock->now(),
                 $instanceId,
                 $appId,
+                $propagation,
             );
     }
 

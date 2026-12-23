@@ -67,7 +67,13 @@ final class WorkflowActions
      */
     private function callActivity(TestedWorkflow $workflow, int $id, array $fields, ?string $appId): void
     {
-        /** @var array{name: string, input?: array{value: string}, taskExecutionId: string} $fields */
+        /** @var array{
+         *     name: string,
+         *     input?: array{value: string},
+         *     taskExecutionId: string,
+         *     historyPropagationScope?: int,
+         * } $fields
+         */
         $workflow->history[] = ['eventId' => $id, 'taskScheduled' => $fields];
         $this->activityCalls[] = new ActivityCall(
             $fields['name'],
@@ -78,7 +84,8 @@ final class WorkflowActions
         $this->app->assertHasActivity($fields['name'], $appId);
         /** @var array{result?: array{value: string}, failureDetails?: array<string, mixed>} $answer */
         $answer = $this->app->runActivity($fields['name'], [
-            ...$fields,
+            ...array_diff_key($fields, ['historyPropagationScope' => true]),
+            'propagatedHistory' => $workflow->share($fields['historyPropagationScope'] ?? 0),
             'taskId' => $id,
             'workflowInstance' => ['instanceId' => $workflow->id],
         ]);
@@ -108,6 +115,7 @@ final class WorkflowActions
          *     name: string,
          *     input?: array{value: string},
          *     scheduledStartTimestamp?: array{seconds: int, nanos: int},
+         *     historyPropagationScope?: int,
          * } $fields
          */
         $isChild = $event === 'childWorkflowInstanceCreated';
@@ -130,7 +138,7 @@ final class WorkflowActions
 
             return;
         }
-        $this->workflows->start(
+        $started = $this->workflows->start(
             $fields['name'],
             $fields['input'] ?? null,
             $fields['instanceId'],
@@ -139,6 +147,7 @@ final class WorkflowActions
             $fields['scheduledStartTimestamp'] ?? null,
             $appId,
         );
+        $started->propagatedHistory = $workflow->share($fields['historyPropagationScope'] ?? 0);
     }
 
     /**

@@ -69,6 +69,17 @@ final class WorkflowContext
     }
 
     /**
+     * What the workflow that called this one has recorded, if it shared that with `propagateHistory`. It stays the same
+     * on every replay, so the workflow may decide by it.
+     *
+     * @return list<PropagatedHistory> the calling workflow last, after those that called it
+     */
+    public function getPropagatedHistory(): array
+    {
+        return $this->executor->propagatedHistory;
+    }
+
+    /**
      * Get the current deterministic datetime for the orchestrator.
      *
      * During initial execution, returns the current time.
@@ -145,6 +156,8 @@ final class WorkflowContext
      * @param mixed  $input Input to pass to the activity
      * @param ?RetryPolicy $retryPolicy Optional retry policy
      * @param ?string $appId App that runs the activity, if it is not this one
+     * @param ?HistoryPropagation $propagateHistory shares the history of this workflow, which the activity reads with
+     *        {@see ActivityContext::getPropagatedHistory()}
      * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the result. A `null` result stays `null`. Any
      *        other that does not fit throws an `InvalidArgumentException` into the orchestrator.
      *
@@ -152,16 +165,24 @@ final class WorkflowContext
      *
      * @throws \InvalidArgumentException When the app ID is empty or the type unknown
      */
+    // @mago-expect lint:excessive-parameter-list — all arguments after the name are optional and named
     public function callActivity(
         string $name,
         mixed $input = null,
         ?RetryPolicy $retryPolicy = null,
         ?string $appId = null,
         string $as = 'mixed',
+        ?HistoryPropagation $propagateHistory = null,
     ): Task {
         self::assertType($as);
 
-        return $this->replay->scheduleActivity($name, $input, $retryPolicy, self::checked('app', $appId))->as($as);
+        return $this->replay->scheduleActivity(
+            $name,
+            $input,
+            $retryPolicy,
+            self::checked('app', $appId),
+            $propagateHistory,
+        )->as($as);
     }
 
     /**
@@ -180,6 +201,8 @@ final class WorkflowContext
      *
      * @param ?RetryPolicy $retryPolicy Optional retry policy
      * @param ?string $appId App that runs the child workflow, if it is not this one
+     * @param ?HistoryPropagation $propagateHistory shares the history of this workflow, which the child workflow reads with
+     *        {@see self::getPropagatedHistory()}
      * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the result. A `null` result stays `null`. Any
      *        other that does not fit throws an `InvalidArgumentException` into the orchestrator.
      *
@@ -195,6 +218,7 @@ final class WorkflowContext
         ?RetryPolicy $retryPolicy = null,
         ?string $appId = null,
         string $as = 'mixed',
+        ?HistoryPropagation $propagateHistory = null,
     ): Task {
         self::assertType($as);
 
@@ -204,6 +228,7 @@ final class WorkflowContext
             $instanceId,
             $retryPolicy,
             self::checked('app', $appId),
+            $propagateHistory,
         )->as($as);
     }
 

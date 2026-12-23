@@ -16,6 +16,7 @@ use Dapr\Workflow\Internal\History\HistoryEvent;
 use Dapr\Workflow\Internal\Task\ResolvableTask;
 use Dapr\Workflow\Internal\Worker\WorkflowVersion;
 use Dapr\Workflow\NonDeterministicWorkflowException;
+use Dapr\Workflow\PropagatedHistory;
 use Dapr\Workflow\WorkflowContext;
 use Generator;
 use LogicException;
@@ -39,11 +40,13 @@ class OrchestrationExecutor
      * @param string $executionId `WorkflowRequest.executionId`, which changes on each continue-as-new
      *                            generation to keep generations' task execution IDs distinct.
      * @param ?string $version the named version that the orchestrator implements
+     * @param list<PropagatedHistory> $propagatedHistory what the caller of the workflow has shared
      */
     public function __construct(
         private readonly string $instanceId,
         private readonly string $executionId = '',
         private readonly ?string $version = null,
+        public readonly array $propagatedHistory = [],
     ) {
         $this->replay = $this->emptyReplay();
     }

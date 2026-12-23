@@ -3,17 +3,17 @@
 declare(strict_types=1);
 
 use Dapr\Mocks\ReplayHarness;
-use Dapr\Workflow\Runtime\NonDeterministicWorkflowException;
-use Dapr\Workflow\Runtime\NonRetriableException;
-use Dapr\Workflow\Runtime\OrchestrationExecutor;
-use Dapr\Workflow\Runtime\Registry;
-use Dapr\Workflow\Runtime\RetryPolicy;
-use Dapr\Workflow\Runtime\TaskFailedException;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\Internal\Action\CompleteOrchestration;
+use Dapr\Workflow\Internal\Action\CreateActivityRetryTimer;
+use Dapr\Workflow\Internal\Action\ScheduleTask;
+use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
+use Dapr\Workflow\NonDeterministicWorkflowException;
+use Dapr\Workflow\NonRetriableException;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\RetryPolicy;
+use Dapr\Workflow\TaskFailedException;
+use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\TestCase;
-use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
-use Dapr\Workflow\Runtime\Action\ScheduleTask;
-use Dapr\Workflow\Runtime\Action\CreateActivityRetryTimer;
 
 require_once __DIR__ . '/Mocks/ReplayHarness.php';
 

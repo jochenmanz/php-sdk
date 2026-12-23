@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace Dapr\AppCallback;
 
 use Closure;
+use Dapr\AppCallback\Internal\BindingRegistration;
+use Dapr\AppCallback\Internal\InvocationRegistration;
+use Dapr\AppCallback\Internal\JobRegistration;
+use Dapr\AppCallback\Internal\LazyHandler;
+use Dapr\AppCallback\Internal\TopicRegistration;
 use Dapr\Helpers\Internal\Environment;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
-use Dapr\Workflow\Runtime\Registry;
+use Dapr\Workflow\Registry;
 use InvalidArgumentException;
 
 /**
@@ -134,7 +139,7 @@ final class AppCallbacks
     }
 
     /**
-     * Registers workflows and activities dispatched by a {@see \Dapr\Workflow\Runtime\WorkflowWorker}.
+     * Registers workflows and activities dispatched by a {@see \Dapr\Workflow\WorkflowWorker}.
      *
      * @param string|null $secret shared signing secret (defaults to `APP_API_TOKEN`); if unset, all requests are rejected
      */

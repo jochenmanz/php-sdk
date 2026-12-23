@@ -16,13 +16,13 @@ use Dapr\Client\StateQueryResponse;
 use Dapr\Client\StateQueryResult;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Client\UpsertTransactionRequest;
-use Dapr\Concurrency\Await;
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Consistency\Consistency;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\EtagConflict;
-use Dapr\Helpers\Hydrator;
-use Dapr\Helpers\JsonHelper;
-use Dapr\Helpers\MetadataQuery;
+use Dapr\Helpers\Internal\Hydrator;
+use Dapr\Helpers\Internal\JsonHelper;
+use Dapr\Helpers\Internal\MetadataQuery;
 use Dapr\State\StateItem;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -220,7 +220,7 @@ class StateHandler
         ];
         // Cast to object so an empty metadata map encodes as `{}` rather than `[]`.
         if ($metadata !== []) {
-            $body['metadata'] = \Dapr\Helpers\MetadataValue::map($metadata);
+            $body['metadata'] = \Dapr\Helpers\Internal\MetadataValue::map($metadata);
         }
         return $this->writeRequest('POST', self::storePath($storeName, '/transaction'), [
             'body' => JsonHelper::encode($body),

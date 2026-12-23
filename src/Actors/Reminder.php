@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Helpers\IntervalHelper;
+use Dapr\Helpers\Internal\IntervalHelper;
 use DateInterval;
 use JetBrains\PhpStorm\ArrayShape;
 
-class Reminder implements \JsonSerializable
+final readonly class Reminder implements \JsonSerializable
 {
     public function __construct(
         public string $name,

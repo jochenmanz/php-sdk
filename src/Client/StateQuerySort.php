@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-readonly class StateQuerySort implements \JsonSerializable
+final readonly class StateQuerySort implements \JsonSerializable
 {
     public function __construct(
         public string $key,

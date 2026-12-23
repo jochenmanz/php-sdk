@@ -1,0 +1,314 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Workflow;
+
+use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
+use Dapr\Workflow\Internal\Replay\TimerRange;
+use Dapr\Workflow\Internal\Task\WhenAllTask;
+use Dapr\Workflow\Internal\Task\WhenAnyTask;
+
+/**
+ * Context provided to workflow orchestrators during execution.
+ *
+ * This context allows workflows to call activities, create timers,
+ * wait for external events, and manage workflow state.
+ *
+ * DETERMINISM CONTRACT:
+ * Orchestrator code MUST be deterministic across replays. The DurableTask runtime
+ * re-executes orchestrator functions from scratch on each invocation, replaying
+ * completed events inline. Non-deterministic code (time(), random_int(), getenv(),
+ * file operations, etc.) will produce different results on replay, breaking the
+ * workflow.
+ *
+ * Use the deterministic alternatives provided by this context:
+ * - Use getCurrentDateTime() instead of new \DateTimeImmutable('now') or time()
+ * - Use getRandomId() instead of random_int(), uniqid(), or rand()
+ * - Never call non-deterministic PHP functions directly in orchestrator code
+ *
+ * Sequence IDs and composites:
+ * - Sequence IDs are allocated only by `callActivity()`, `callChildWorkflow()`, `scheduleNewWorkflow()`, `createTimer()`,
+ *   timed `waitForExternalEvent()` calls, completions, and retry-chain transitions (each retry
+ *   allocates one ID for its timer and one for the next attempt). `whenAll()` and `whenAny()`
+ *   allocate none.
+ * - When a task is yielded, the executor resolves every task in the yielded tree in ascending
+ *   history position, never by array position, unordered iteration, wall-clock time, or randomness.
+ *   Events are claimed in depth-first child order.
+ * - All time inputs come from history. Whether an external event had already arrived when a timed
+ *   wait began is determined solely by history order (comparing the event against the wait's
+ *   sequence ID), so replays allocate identical IDs.
+ * - History is append-only: IDs allocated in earlier turns remain identical on every replay.
+ * - Predicates and orchestrator code must be pure functions of their inputs and history-derived
+ *   values.
+ */
+// @mago-expect lint:too-many-methods — workflow authoring APIs are exposed through this context
+final class WorkflowContext
+{
+    /**
+     * @internal created by the worker
+     */
+    public function __construct(
+        private readonly string $instanceId,
+        private readonly OrchestrationExecutor $executor,
+    ) {}
+
+    /**
+     * Get the workflow instance ID.
+     */
+    public function getInstanceId(): string
+    {
+        return $this->instanceId;
+    }
+
+    /**
+     * Get the current deterministic datetime for the orchestrator.
+     *
+     * During initial execution, returns the current time.
+     * During replay, returns the same time that was used during the original execution.
+     *
+     * Use this instead of new \DateTimeImmutable('now') or time() in orchestrators.
+     */
+    public function getCurrentDateTime(): \DateTimeImmutable
+    {
+        return $this->executor->getCurrentDateTime();
+    }
+
+    /**
+     * Generate a deterministic random ID.
+     *
+     * Version 2 (the default) produces a distinct ID per call. Version 1 derives the ID from the
+     * next task position, so calls without a task scheduled in between repeat it. The version must
+     * not change while an execution is in flight: pin it in the workflow input when you change it.
+     *
+     * Use this instead of uniqid(), random_int(), or rand() in orchestrators.
+     *
+     * @param string $purpose A label to differentiate random IDs (e.g., 'correlation')
+     */
+    public function getRandomId(string $purpose = '', int $version = 2): string
+    {
+        return $this->executor->getRandomId($purpose, $version);
+    }
+
+    /**
+     * Check if the orchestrator is currently replaying past events.
+     *
+     * During replay, all completed tasks are resolved inline and the generator
+     * advances past them. This flag is true while processing history events.
+     */
+    public function isReplaying(): bool
+    {
+        return $this->executor->isReplaying();
+    }
+
+    /**
+     * Whether this instance runs the changed code that you guard with the patch.
+     *
+     * Use it to change a workflow while instances are running:
+     *
+     *     if ($context->isPatched('fraud-check')) {
+     *         yield $context->callActivity('CheckFraud', $order);
+     *     }
+     *
+     * An instance takes the patch if it gets here for the first time with the new code, and then keeps it. An instance
+     * that had passed this point before stays on the old path. The answer for a patch stays the same until the instance
+     * continues as new, so use a new name for every change. Remove the guard once no instance without the patch is left.
+     *
+     * @throws \LogicException in a workflow with {@see Registry::versionedWorkflow() named versions}
+     */
+    public function isPatched(string $patch): bool
+    {
+        return $this->executor->isPatched($patch);
+    }
+
+    /**
+     * Call an activity by name and return its result.
+     *
+     * Yield the returned task to get the activity's result. A failed activity throws
+     * TaskFailedException into the orchestrator.
+     *
+     * With a retry policy, a failed attempt is retried on a durable timer until an attempt succeeds
+     * or the policy gives up, and the task then fails with the last attempt's TaskFailedException.
+     * Every attempt shares one task execution ID (ActivityContext::getTaskExecutionId()). Only a
+     * yielded task advances: a retrying task that is never awaited makes no further attempts.
+     *
+     * @param string $name Activity name
+     * @param mixed  $input Input to pass to the activity
+     * @param ?RetryPolicy $retryPolicy Optional retry policy
+     * @param ?string $appId App that runs the activity, if it is not this one
+     *
+     * @throws \InvalidArgumentException When the app ID is empty
+     */
+    public function callActivity(
+        string $name,
+        mixed $input = null,
+        ?RetryPolicy $retryPolicy = null,
+        ?string $appId = null,
+    ): Task {
+        return $this->executor->scheduleTask($name, $input, $retryPolicy, self::checked('app', $appId));
+    }
+
+    /**
+     * Call a child workflow and wait for its result.
+     *
+     * The child instance ID is generated deterministically when omitted. A failed child throws
+     * TaskFailedException into the orchestrator.
+     *
+     * With a retry policy, a failed child is retried as a new child instance on a durable timer
+     * until an attempt succeeds or the policy gives up, and the task then fails with the last
+     * attempt's TaskFailedException. Without an explicit instance ID every attempt gets its own
+     * generated ID. An explicit instance ID is reused by every attempt. Attempts 2 and later link
+     * back to the first attempt's instance ID. Only a yielded task advances.
+     *
+     * @param ?RetryPolicy $retryPolicy Optional retry policy
+     * @param ?string $appId App that runs the child workflow, if it is not this one
+     *
+     * @throws \InvalidArgumentException When the app ID is empty
+     */
+    public function callChildWorkflow(
+        string $name,
+        mixed $input = null,
+        ?string $instanceId = null,
+        ?RetryPolicy $retryPolicy = null,
+        ?string $appId = null,
+    ): Task {
+        return $this->executor->scheduleChildWorkflow(
+            $name,
+            $input,
+            $instanceId,
+            $retryPolicy,
+            self::checked('app', $appId),
+        );
+    }
+
+    /**
+     * Start another workflow without waiting for it, and return its instance ID.
+     *
+     * Unlike a child workflow, it is independent: its result or failure does not come back, and terminating this
+     * workflow does not end it. Nothing has to be yielded.
+     *
+     * Dapr may repeat a turn, so the workflow can start twice. If that matters, pass an `$instanceId` that is unique to the
+     * purpose, and make the workflow idempotent. Dapr drops the start of an instance that is running already, and restarts
+     * one that has finished.
+     *
+     * @param ?string $instanceId Instance ID; generated when omitted
+     * @param ?\DateTimeInterface $startAt Earliest start. Derive it from {@see getCurrentDateTime()}.
+     * @param ?string $appId App that runs the workflow, if it is not this one
+     *
+     * @throws \InvalidArgumentException When an ID is empty or the start time is out of range
+     */
+    public function scheduleNewWorkflow(
+        string $name,
+        mixed $input = null,
+        ?string $instanceId = null,
+        ?\DateTimeInterface $startAt = null,
+        ?string $appId = null,
+    ): string {
+        return $this->executor->startWorkflow(
+            $name,
+            $input,
+            self::checked('instance', $instanceId),
+            $startAt === null ? null : \DateTimeImmutable::createFromInterface($startAt),
+            self::checked('app', $appId),
+        );
+    }
+
+    /**
+     * Create a timer. Yield it to wait.
+     *
+     * @param int|float|\DateInterval|\DateTimeInterface $delay Delay in seconds (fractions allowed) or interval,
+     *                                                       measured from {@see getCurrentDateTime()}, or an explicit
+     *                                                       fire time. Never derive it from the wall clock: replays
+     *                                                       must compute the same value.
+     */
+    public function createTimer(int|float|\DateInterval|\DateTimeInterface $delay): Task
+    {
+        $now = $this->executor->getCurrentDateTime();
+        $fireAt = match (true) {
+            $delay instanceof \DateTimeInterface => \DateTimeImmutable::createFromInterface($delay),
+            $delay instanceof \DateInterval => $now->add($delay),
+            default => TimerRange::after($now, $delay),
+        };
+
+        return $this->executor->createTimerAt($fireAt);
+    }
+
+    /**
+     * Wait for every task. Yield the result to get an array mapping the input keys, in input order,
+     * to each task's result.
+     *
+     * Fails fast: when any task fails, the earliest failure in history order (not array order) is
+     * rethrown unchanged (`TaskFailedException`, or `ExternalEventTimeoutException` for a timed
+     * event wait). Still-pending tasks are left alone. `whenAll([])` resolves immediately to `[]`.
+     * Tasks may be of any kind, including nested composites.
+     *
+     * @param array<array-key, Task> $tasks
+     * @throws \InvalidArgumentException When an element is not a Task or the same Task appears twice
+     */
+    public function whenAll(array $tasks): Task
+    {
+        return new WhenAllTask($tasks);
+    }
+
+    /**
+     * Wait for the first task to settle. Yield the result to get the winning `Task` instance, which
+     * callers can compare with `===` and inspect via `getResult()`. A failed winner is not thrown
+     * here; `getResult()` rethrows it. The remaining tasks stay pending and can be awaited later.
+     *
+     * @param array<array-key, Task> $tasks
+     * @throws \InvalidArgumentException When the array is empty, an element is not a Task, or the same Task appears twice
+     */
+    public function whenAny(array $tasks): Task
+    {
+        return new WhenAnyTask($tasks);
+    }
+
+    /**
+     * Wait for an external event.
+     *
+     * @param string $eventName Event name to wait for
+     * @param int|null $timeoutSeconds Optional timeout in seconds. A timeout throws
+     *                                  ExternalEventTimeoutException into the orchestrator.
+     * @return Task Yield it to get the event data
+     * @throws ExternalEventTimeoutException When the timeout expires before the event is raised.
+     * @throws \InvalidArgumentException When the timeout is negative.
+     */
+    public function waitForExternalEvent(string $eventName, ?int $timeoutSeconds = null): Task
+    {
+        return $this->executor->waitForEvent($eventName, $timeoutSeconds);
+    }
+
+    /**
+     * Set the custom status for the workflow.
+     */
+    public function setCustomStatus(mixed $status): void
+    {
+        $this->executor->setCustomStatus($status);
+    }
+
+    /**
+     * Get the custom status for the workflow.
+     */
+    public function getCustomStatus(): mixed
+    {
+        return $this->executor->getCustomStatus();
+    }
+
+    /**
+     * Continue the workflow as a new instance (fan-out pattern).
+     *
+     * @param mixed $newInput Input for the new workflow instance
+     */
+    public function continueAsNew(mixed $newInput): never
+    {
+        $this->executor->continueAsNew($newInput);
+    }
+
+    /**
+     * @throws \InvalidArgumentException when the ID is empty
+     */
+    private static function checked(string $kind, ?string $id): ?string
+    {
+        return $id === '' ? throw new \InvalidArgumentException("The {$kind} ID must not be empty.") : $id;
+    }
+}

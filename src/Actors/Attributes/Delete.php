@@ -5,4 +5,4 @@ declare(strict_types=1);
 namespace Dapr\Actors\Attributes;
 
 #[\Attribute(\Attribute::TARGET_METHOD)]
-class Delete {}
+final readonly class Delete {}

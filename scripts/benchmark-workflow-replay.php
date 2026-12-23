@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-use Dapr\Workflow\Runtime\History\Completed;
-use Dapr\Workflow\Runtime\History\HistoryEvent;
-use Dapr\Workflow\Runtime\History\TaskScheduled;
-use Dapr\Workflow\Runtime\OrchestrationExecutor;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\Internal\History\Completed;
+use Dapr\Workflow\Internal\History\HistoryEvent;
+use Dapr\Workflow\Internal\History\TaskScheduled;
+use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
+use Dapr\Workflow\WorkflowContext;
 
 require __DIR__ . '/../vendor/autoload.php';
 

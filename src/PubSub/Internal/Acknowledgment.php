@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\PubSub\Internal;
 
 use Dapr\AppCallback\DeliveryStatus;
-use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Internal\JsonHelper;
 use Psr\Http\Message\ResponseInterface;
 
 /**

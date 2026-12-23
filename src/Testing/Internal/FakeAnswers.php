@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Testing\Internal;
 
 use Closure;
-use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\Testing\RecordedRequest;
 use GuzzleHttp\Psr7\Response;
 use InvalidArgumentException;

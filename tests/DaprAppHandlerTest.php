@@ -292,17 +292,21 @@ class DaprAppHandlerTest extends DaprTests
         self::assertSame('"a\/b%41"', (string) $response->getBody());
     }
 
-    public function testFactorySubclassOverridesTheRegisteredApiWithoutExtendingIt(): void
+    public function testFactoryMayReplaceTheRegisteredClassWithoutExtendingIt(): void
     {
         $handler = $this->handler(function (DaprAppBuilder $builder): void {
-            $builder->objectFactory(new class ([
+            $builder->objectFactory(new class (new \Dapr\Actors\ConstructorObjectFactory([
                 ActorHandler::class => $this->getNewActorHandler($this->sidecar->client),
                 LoggerInterface::class => $this->logger,
-            ]) extends \Dapr\Actors\ConstructorObjectFactory {
+            ])) implements \Dapr\Actors\ObjectFactory {
+                public function __construct(
+                    private readonly \Dapr\Actors\ObjectFactory $inner,
+                ) {}
+
                 #[\Override]
                 public function make(string $class, array $parameters = []): object
                 {
-                    return parent::make($class === CallbackActor::class ? DecoratedCallbackActor::class : $class, $parameters);
+                    return $this->inner->make($class === CallbackActor::class ? DecoratedCallbackActor::class : $class, $parameters);
                 }
             });
         });

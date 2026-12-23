@@ -6,15 +6,17 @@ namespace Dapr\Client;
 
 use Dapr\Consistency\Consistency;
 
-class DeleteTransactionRequest extends StateTransactionRequest
+final class DeleteTransactionRequest extends StateTransactionRequest
 {
-    public string $operationType = 'delete';
+    public string $operationType {
+        get => 'delete';
+    }
 
     public function __construct(
-        public string $key,
-        public string $etag = '',
-        public array $metadata = [],
-        public ?Consistency $consistency = null,
+        public readonly string $key,
+        public readonly string $etag = '',
+        public readonly array $metadata = [],
+        public readonly ?Consistency $consistency = null,
     ) {}
 
     /**

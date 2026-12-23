@@ -8,10 +8,10 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use Dapr\Workflow\Runtime\ActivityContext;
-use Dapr\Workflow\Runtime\Registry;
-use Dapr\Workflow\Runtime\RetryPolicy;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\ActivityContext;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\RetryPolicy;
+use Dapr\Workflow\WorkflowContext;
 
 return new Registry()
     ->activity('Double', static fn(ActivityContext $context, int $number): int => $number * 2)

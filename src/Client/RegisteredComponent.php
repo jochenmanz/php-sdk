@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-#[\AllowDynamicProperties]
-class RegisteredComponent
+final readonly class RegisteredComponent
 {
     public function __construct(
         public string $name,

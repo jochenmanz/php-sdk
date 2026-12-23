@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Workflow;
 
 use Dapr\Exceptions\MalformedResponse;
-use Dapr\Helpers\Hydrator;
-use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Internal\Hydrator;
+use Dapr\Helpers\Internal\JsonHelper;
 
 /**
  * One recorded step of a workflow instance, returned by

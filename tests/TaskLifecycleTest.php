@@ -3,13 +3,13 @@
 declare(strict_types=1);
 
 use Dapr\Exceptions\IllegalStateTransition;
-use Dapr\Workflow\Runtime\CompositeTask;
-use Dapr\Workflow\Runtime\EventWaitTask;
-use Dapr\Workflow\Runtime\RetryingTask;
-use Dapr\Workflow\Runtime\RetryPolicy;
-use Dapr\Workflow\Runtime\Task;
-use Dapr\Workflow\Runtime\TaskKind;
-use Dapr\Workflow\Runtime\TaskResolution;
+use Dapr\Workflow\Internal\Task\CompositeTask;
+use Dapr\Workflow\Internal\Task\EventWaitTask;
+use Dapr\Workflow\Internal\Task\RetryingTask;
+use Dapr\Workflow\Internal\Task\TaskResolution;
+use Dapr\Workflow\RetryPolicy;
+use Dapr\Workflow\Task;
+use Dapr\Workflow\TaskKind;
 use PHPUnit\Framework\TestCase;
 
 /**

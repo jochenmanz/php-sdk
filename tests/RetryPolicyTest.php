@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Tests;
 
-use Dapr\Workflow\Runtime\NonRetriableException;
-use Dapr\Workflow\Runtime\RetryPolicy;
+use Dapr\Workflow\NonRetriableException;
+use Dapr\Workflow\RetryPolicy;
 use PHPUnit\Framework\TestCase;
 
 final class RetryPolicyTest extends TestCase

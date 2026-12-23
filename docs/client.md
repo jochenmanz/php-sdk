@@ -17,7 +17,7 @@ where a framework's `.env` loader may put them.
 
 | Setting | Default | Argument of `create()` |
 | --- | --- | --- |
-| Whole-call timeout | 60 s (the deprecated configuration stream is exempt) | `timeout: 10.0`, or `null` for none |
+| Whole-call timeout | 60 s | `timeout: 10.0`, or `null` for none |
 | Connect timeout | 5 s | `connectTimeout: 2.0` |
 | Retries | none | `retries: 3`: retries GET, PUT, DELETE, HEAD and OPTIONS calls with seekable bodies that got no response (connection refused, dropped or timed out before any reply) or a `503`, with exponential backoff. A response that timed out while arriving is not retried: the sidecar already served the call. Service invocation, actor calls, output bindings, configuration registration and configuration unsubscribe are excluded. A delete with an ETag is retried only after a `503`: when its answer is lost it may have worked, and a repeat could report a conflict that never was. |
 | Logging | none | `logger: $psr3Logger`: one debug line per call with method, path (no query values), status and duration. Transport failures include the exception class. |
@@ -76,7 +76,6 @@ wrong shape, is a `MalformedResponse`.
 | `SidecarUnavailable` (a `DaprException`) | No response arrived: the connection dropped or timed out. Unless it is a `ConnectionFailed`, a write or publish may have succeeded. | Retry only if idempotent; do not compensate as if it definitely failed. |
 | `GrpcException` (a `DaprException`) | The sidecar rejected a gRPC call. Only operations without an HTTP API use gRPC, such as [workflow workers](workflows.md) and `jobs->list()`. `status` holds the gRPC status. | Inspect the message, and check `DAPR_API_TOKEN` for `UNAUTHENTICATED`. |
 | `SaveStateFailure`, `DeleteStateFailure`, `StaleObjectEtags` (all `DaprException`) | A state write was rejected, for example due to an ETag conflict. | Reload the state and retry. |
-| `ConfigurationStreamUnsupported` (a `DaprException`) | Deprecated `configuration->subscribe()` received Dapr 1.19's finite registration instead of an SSE stream. `cleanedUp` indicates whether the sidecar confirmed unsubscription; otherwise `subscriptionId` (when known) gives the ID to unsubscribe. | Switch to `register()` with a mounted `ConfigurationReceiver`. |
 | `EtagConflict` (a `DaprException`) | A state write was rejected because the stored ETag no longer matched the one sent. | Reload the item and retry, or abort. |
 | `MalformedResponse` (a `DaprException`) | The sidecar returned a 2xx response whose body does not match the documented schema (for example, a JSON string where an object is expected, a wrong field type, or an invalid timestamp). `getStatusCode()` and `getResponseBody()` expose the raw response. | Check SDK, sidecar, and component versions. |
 | `WaitTimedOut` | `waitForWorkflowStart()` or `waitForWorkflowCompletion()` ran past its timeout. The workflow may still reach the status later. | Wait again with a longer timeout, or query the status. |
@@ -113,9 +112,6 @@ requests:
   group they pause with `Concurrent::delay()`, so they do not hold up the other tasks and a cancellation ends them.
 - `crypto->encryptStream()`, `decryptStream()`, `binaryStore->getStream()` and a PSR-7 body of `invoke` work inside a
   group but block it, see [Concurrency](concurrency.md#what-still-blocks).
-- The deprecated `configuration->subscribe()` reads a stream with blocking I/O until it ends or the callback stops it.
-  Inside a group it holds up every task and a cancellation cannot interrupt it, so run it in a worker process. Use
-  `configuration->register()` instead.
 
 ## Concurrency
 
@@ -235,5 +231,7 @@ For anything else, implement `Dapr\Client\Transport\SidecarTransport` and pass i
 
 ## API stability
 
-The public API follows semantic versioning. Classes, methods and namespaces marked `@internal`, including every
-`Internal` namespace, may change in any release.
+The public API follows semantic versioning. Classes in an `Internal` namespace and members marked
+`@internal` may change in any release. Adding an optional parameter
+to a method does not count as a breaking change, although it breaks a subclass that overrides the method. Extend the open client
+handlers and `ActorProxy` only for test doubles, or use [`FakeSidecar`](#testing-code-that-uses-the-client) instead.

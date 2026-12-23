@@ -380,6 +380,13 @@ Methods moved to camelCase:
 `ActorRuntime`'s protected 1.x helpers (`locate_actor()`, `get_states()` and the rest) are gone; the runtime is not
 meant to be extended.
 
+**Closed classes.** Value objects such as `StateItem`, `Subscription`, `Reminder` and `CloudEvent` are `final`, and most of
+them are read-only: create a new object instead of changing one. Middleware, `Topic` and `DaprAppBuilder` are `final` as
+well. Wrap a class instead of extending it. You can still extend `ActorState`, `AbstractActor`, `HealthCheck` and the cache
+classes.
+
+**Internal classes** are in `Internal` namespaces. They may change in any release.
+
 ## Checklist
 
 - [ ] PHP 8.5, Dapr 1.19, `dapr/php-sdk` installed.

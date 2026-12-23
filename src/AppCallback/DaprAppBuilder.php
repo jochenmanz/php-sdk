@@ -11,6 +11,7 @@ use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\ObjectFactory;
+use Dapr\AppCallback\Internal\SharedTokenContext;
 use Dapr\Client\DaprClient;
 use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ActorHandler;
@@ -22,7 +23,7 @@ use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
-use Dapr\Workflow\Runtime\Registry;
+use Dapr\Workflow\Registry;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Psr7\HttpFactory;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -32,7 +33,7 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
 // @mago-expect lint:too-many-properties,too-many-methods,cyclomatic-complexity — one property and one setter per overridable default or callback kind
-class DaprAppBuilder
+final class DaprAppBuilder
 {
     private ?ActorConfig $actorConfig = null;
 

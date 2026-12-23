@@ -4,19 +4,19 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow;
 
-use Dapr\Helpers\Hydrator;
-use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Internal\Hydrator;
+use Dapr\Helpers\Internal\JsonHelper;
 
-class WorkflowState
+final readonly class WorkflowState
 {
     // @mago-expect lint:excessive-parameter-list
     public function __construct(
-        public readonly string $instanceId,
-        public readonly string $workflowName,
-        public readonly WorkflowStatus $runtimeStatus,
-        public readonly \DateTimeImmutable $createdAt,
-        public readonly \DateTimeImmutable $lastUpdatedAt,
-        public readonly array $properties = [],
+        public string $instanceId,
+        public string $workflowName,
+        public WorkflowStatus $runtimeStatus,
+        public \DateTimeImmutable $createdAt,
+        public \DateTimeImmutable $lastUpdatedAt,
+        public array $properties = [],
     ) {}
 
     public function getInput(string $as = 'mixed'): mixed

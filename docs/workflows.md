@@ -9,9 +9,9 @@ instances from any process via `$client->workflow`.
 A workflow is a generator that requests work from its context and yields to await the result:
 
 ```php
-use Dapr\Workflow\Runtime\ActivityContext;
-use Dapr\Workflow\Runtime\Registry;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\ActivityContext;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\WorkflowContext;
 
 $registry = new Registry()
     ->workflow('Checkout', static function (WorkflowContext $ctx, array $order): \Generator {
@@ -35,7 +35,7 @@ Inputs and results serialize as JSON, so arrays stay arrays and objects become a
 A worker is a long-running process alongside the sidecar:
 
 ```php
-use Dapr\Workflow\Runtime\WorkflowWorker;
+use Dapr\Workflow\WorkflowWorker;
 
 WorkflowWorker::inProcess($registry)->run(); // until stop(), or SIGTERM or SIGINT with ext-pcntl
 ```
@@ -240,7 +240,7 @@ worker and replays the workflow on every turn, so code that is not deterministic
 
 ```php
 use Dapr\Testing\WorkflowTester;
-use Dapr\Workflow\Runtime\ActivityContext;
+use Dapr\Workflow\ActivityContext;
 
 $tester = new WorkflowTester($registry)
     ->fakeActivity('Charge', static fn(ActivityContext $ctx, array $order): string => 'receipt-1');
@@ -262,7 +262,7 @@ self::assertSame(['id' => 7], $tester->activityCalls('Charge')[0]->input);
   workflows and workflows that were started independently.
 - `$tester->deploy($newRegistry)` replaces the code while workflows are running. Use it to test that a
   [changed workflow](#changing-a-workflow) still serves the instances that are under way.
-- In Symfony and Laravel, take the `Dapr\Workflow\Runtime\Registry` from the container.
+- In Symfony and Laravel, take the `Dapr\Workflow\Registry` from the container.
 
 The tester does not check sizes, access policies or whether another app has the workflow that you call.
 
@@ -335,7 +335,7 @@ To send an event to another running workflow, call `$client->workflow->raiseEven
 
 ## Failures
 
-A failed activity or child workflow throws `Dapr\Workflow\Runtime\TaskFailedException` into the workflow (extends
+A failed activity or child workflow throws `Dapr\Workflow\TaskFailedException` into the workflow (extends
 `\RuntimeException` and implements `DaprThrowable`). Its message is `"<errorType>: <errorMessage>"` and it exposes
 `taskName`, `taskKind` (`activity` or `childWorkflow`), `errorType`, `errorMessage`, `stackTrace`, `isNonRetriable` and
 `innerFailure` (`?FailureDetails`).
@@ -369,8 +369,8 @@ task.
 Pass a `RetryPolicy` to `callActivity()` or `callChildWorkflow()` to retry failures on durable timers:
 
 ```php
-use Dapr\Workflow\Runtime\RetryPolicy;
-use Dapr\Workflow\Runtime\TaskFailedException;
+use Dapr\Workflow\RetryPolicy;
+use Dapr\Workflow\TaskFailedException;
 
 $policy = new RetryPolicy(
     maxAttempts: 5,
@@ -399,7 +399,7 @@ $receipt = yield $ctx->callActivity('Charge', $order, retryPolicy: $policy);
 - Each retry consumes two sequence IDs (timer `<name>-retry` and next attempt) and advances only while the task is
   awaited (directly or inside `whenAll`/`whenAny`).
 
-Throw `Dapr\Workflow\Runtime\NonRetriableException` (or a subclass) inside an activity or child workflow to mark the
+Throw `Dapr\Workflow\NonRetriableException` (or a subclass) inside an activity or child workflow to mark the
 failure `isNonRetriable = true` and bypass any retry policy:
 
 ```php

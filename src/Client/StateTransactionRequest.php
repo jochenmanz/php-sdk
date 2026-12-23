@@ -45,7 +45,7 @@ abstract class StateTransactionRequest
     {
         $fields = $etag === '' ? [] : ['etag' => $etag];
         if ($metadata !== []) {
-            $fields['metadata'] = \Dapr\Helpers\MetadataValue::map($metadata);
+            $fields['metadata'] = \Dapr\Helpers\Internal\MetadataValue::map($metadata);
         }
         if ($etag !== '' || $consistency !== null) {
             $fields['options'] = [

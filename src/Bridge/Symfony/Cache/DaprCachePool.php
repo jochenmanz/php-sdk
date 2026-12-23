@@ -12,7 +12,7 @@ use Psr\Cache\CacheItemPoolInterface;
 
 // @mago-expect lint:too-many-methods — PSR-6 CacheItemPoolInterface requires 11 public methods by spec
 // @mago-expect lint:cyclomatic-complexity — PSR-6 deferred entries are read back, superseded and committed per key
-class DaprCachePool implements CacheItemPoolInterface
+final class DaprCachePool implements CacheItemPoolInterface
 {
     private const string KEY_PATTERN = '/^[A-Za-z0-9_.-]+$/D';
 

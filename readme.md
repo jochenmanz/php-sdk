@@ -97,7 +97,6 @@ build applications with this SDK and ships with the package.
 | Bindings, secrets, metadata, health, shutdown | Supported | |
 | Configuration: get, register, unsubscribe | Supported | HTTP registration with app callbacks (`ConfigurationReceiver`), which need an app channel |
 | Configuration: follow changes in a worker | Supported | `ConfigurationWorker`, over gRPC without a PHP extension |
-| Configuration: subscribe (SSE stream) | Not supported | Deprecated `subscribe()` throws `ConfigurationStreamUnsupported`, because Dapr 1.19 returns a finite registration instead of a stream |
 | Distributed lock | Supported | Dapr alpha API (`/v1.0-alpha1/lock`) |
 | Cryptography: encrypt, decrypt, streams | Supported | Dapr alpha API (`/v1.0-alpha1/crypto`) |
 | Jobs (schedule, get, list, delete, callbacks) | Supported | |

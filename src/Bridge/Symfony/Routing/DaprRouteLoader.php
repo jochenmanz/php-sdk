@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Symfony\Routing;
 
 use Dapr\AppCallback\DaprAppHandler;
-use Dapr\AppCallback\RouteTable;
+use Dapr\AppCallback\Internal\RouteTable;
 use Dapr\Bridge\Symfony\Controller\DaprCallbackController;
 use Symfony\Component\Config\Loader\Loader;
 use Symfony\Component\Routing\Route;

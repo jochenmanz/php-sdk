@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Grpc\Internal\Codec;
-use Dapr\Workflow\Runtime\ActivityContext;
-use Dapr\Workflow\Runtime\LocalExecutor;
-use Dapr\Workflow\Runtime\NonDeterministicWorkflowException;
-use Dapr\Workflow\Runtime\NonRetriableException;
-use Dapr\Workflow\Runtime\Registry;
-use Dapr\Workflow\Runtime\RegistryException;
-use Dapr\Workflow\Runtime\RetryPolicy;
-use Dapr\Workflow\Runtime\TaskFailedException;
-use Dapr\Workflow\Runtime\WorkflowContext;
-use Dapr\Workflow\Runtime\WorkItemKind;
+use Dapr\Workflow\ActivityContext;
+use Dapr\Workflow\Internal\Worker\LocalExecutor;
+use Dapr\Workflow\Internal\Worker\WorkItemKind;
+use Dapr\Workflow\NonDeterministicWorkflowException;
+use Dapr\Workflow\NonRetriableException;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\RegistryException;
+use Dapr\Workflow\RetryPolicy;
+use Dapr\Workflow\TaskFailedException;
+use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 

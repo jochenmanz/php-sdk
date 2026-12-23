@@ -19,6 +19,10 @@ use Dapr\Bridge\Laravel\Console\GenerateActorProxies;
 use Dapr\Bridge\Laravel\Console\RunActors;
 use Dapr\Bridge\Laravel\Console\RunTopics;
 use Dapr\Bridge\Laravel\Console\RunWorkflows;
+use Dapr\Bridge\Laravel\Internal\ActorSettingsReader;
+use Dapr\Bridge\Laravel\Internal\CallbackSettingsReader;
+use Dapr\Bridge\Laravel\Internal\HttpClientFactory;
+use Dapr\Bridge\Laravel\Internal\ProviderSettings;
 use Dapr\Bridge\Laravel\Routing\DaprRouteRegistrar;
 use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\Client\DaprClient;
@@ -47,7 +51,7 @@ use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\State\StateManager;
-use Dapr\Workflow\Runtime\Registry;
+use Dapr\Workflow\Registry;
 use GuzzleHttp\Psr7\HttpFactory;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\CachesRoutes;
@@ -55,7 +59,7 @@ use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
 use Psr\Log\LoggerInterface;
 
-class DaprServiceProvider extends ServiceProvider
+final class DaprServiceProvider extends ServiceProvider
 {
     public const string HTTP_CLIENT = 'dapr.http_client';
 

@@ -12,7 +12,7 @@ use Symfony\Component\Messenger\Transport\TransportInterface;
 /**
  * @implements TransportFactoryInterface<DaprPubSubTransport>
  */
-class DaprPubSubTransportFactory implements TransportFactoryInterface
+final class DaprPubSubTransportFactory implements TransportFactoryInterface
 {
     public function __construct(
         private PubSubHandler $pubsub,

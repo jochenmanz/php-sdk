@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Grpc\Internal;
 
 use Dapr\Client\SidecarConfig;
-use Dapr\Concurrency\Await;
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\GrpcStatus;

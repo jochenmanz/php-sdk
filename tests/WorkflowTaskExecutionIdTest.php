@@ -3,13 +3,12 @@
 declare(strict_types=1);
 
 use Dapr\Mocks\ReplayHarness;
-use Dapr\Workflow\Runtime\Action;
-use Dapr\Workflow\Runtime\ActivityContext;
-use Dapr\Workflow\Runtime\History;
-use Dapr\Workflow\Runtime\HistoryEventMapper;
-use Dapr\Workflow\Runtime\OrchestrationExecutor;
-use Dapr\Workflow\Runtime\Registry;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\ActivityContext;
+use Dapr\Workflow\Internal\History\HistoryEventMapper;
+use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\Internal\Action;
+use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/Mocks/ReplayHarness.php';

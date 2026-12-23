@@ -7,7 +7,7 @@ namespace Dapr\Client;
 /**
  * @template T
  */
-class BindingResponse
+final readonly class BindingResponse
 {
     /**
      * @param T $data

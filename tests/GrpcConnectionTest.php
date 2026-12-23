@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use Dapr\Concurrency\Await;
 use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\SidecarUnavailable;

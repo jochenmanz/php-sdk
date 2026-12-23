@@ -6,16 +6,18 @@ namespace Dapr\Client;
 
 use Dapr\Consistency\Consistency;
 
-class UpsertTransactionRequest extends StateTransactionRequest
+final class UpsertTransactionRequest extends StateTransactionRequest
 {
-    public string $operationType = 'upsert';
+    public string $operationType {
+        get => 'upsert';
+    }
 
     public function __construct(
-        public string $key,
-        public mixed $value,
-        public string $etag = '',
-        public array $metadata = [],
-        public ?Consistency $consistency = null,
+        public readonly string $key,
+        public readonly mixed $value,
+        public readonly string $etag = '',
+        public readonly array $metadata = [],
+        public readonly ?Consistency $consistency = null,
     ) {}
 
     /**

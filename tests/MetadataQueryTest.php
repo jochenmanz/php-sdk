@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Dapr\Helpers\MetadataQuery;
+use Dapr\Helpers\Internal\MetadataQuery;
 use PHPUnit\Framework\TestCase;
 
 class MetadataQueryTest extends TestCase

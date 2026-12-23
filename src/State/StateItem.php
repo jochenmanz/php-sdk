@@ -6,14 +6,20 @@ namespace Dapr\State;
 
 use Dapr\Consistency\Consistency;
 
-class StateItem implements \JsonSerializable
+final readonly class StateItem implements \JsonSerializable
 {
-    private bool $hasExplicitConsistency = false;
+    public Consistency $consistency;
 
+    private bool $hasExplicitConsistency;
+
+    /**
+     * @param ?Consistency $consistency the default of the store when omitted
+     * @param array<array-key, mixed> $metadata
+     */
     public function __construct(
         public string $key,
         public mixed $value,
-        public ?Consistency $consistency = null,
+        ?Consistency $consistency = null,
         public ?string $etag = null,
         public array $metadata = [],
     ) {
@@ -33,13 +39,8 @@ class StateItem implements \JsonSerializable
             $item['etag'] = $this->etag;
         }
 
-        if (
-            $hasEtag
-            || $this->consistency !== null
-            && ($this->hasExplicitConsistency || $this->consistency !== Consistency::StrongLastWrite)
-        ) {
-            $consistency = $this->consistency ?? Consistency::StrongLastWrite;
-            $consistency = $hasEtag ? $consistency->withFirstWrite() : $consistency;
+        if ($hasEtag || $this->hasExplicitConsistency) {
+            $consistency = $hasEtag ? $this->consistency->withFirstWrite() : $this->consistency;
             $item['options'] = [
                 'consistency' => $consistency->consistency(),
                 'concurrency' => $consistency->concurrency(),
@@ -47,7 +48,7 @@ class StateItem implements \JsonSerializable
         }
 
         if ($this->metadata !== []) {
-            $item['metadata'] = \Dapr\Helpers\MetadataValue::map($this->metadata);
+            $item['metadata'] = \Dapr\Helpers\Internal\MetadataValue::map($this->metadata);
         }
 
         return $item;

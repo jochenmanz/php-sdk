@@ -3,16 +3,16 @@
 declare(strict_types=1);
 
 use Dapr\Mocks\ReplayHarness;
-use Dapr\Workflow\Runtime\Action\ContinueAsNew;
-use Dapr\Workflow\Runtime\ExternalEventTimeoutException;
-use Dapr\Workflow\Runtime\NonDeterministicWorkflowException;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\ExternalEventTimeoutException;
+use Dapr\Workflow\Internal\Action\CompleteOrchestration;
+use Dapr\Workflow\Internal\Action\ContinueAsNew;
+use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
+use Dapr\Workflow\Internal\Action\CreateTimer;
+use Dapr\Workflow\Internal\Action\ScheduleTask;
+use Dapr\Workflow\NonDeterministicWorkflowException;
+use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\ExpectationFailedException;
 use PHPUnit\Framework\TestCase;
-use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
-use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
-use Dapr\Workflow\Runtime\Action\CreateTimer;
-use Dapr\Workflow\Runtime\Action\ScheduleTask;
 
 require_once __DIR__ . '/Mocks/ReplayHarness.php';
 

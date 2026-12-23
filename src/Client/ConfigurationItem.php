@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-readonly class ConfigurationItem
+final readonly class ConfigurationItem
 {
     public function __construct(
         public string $value,

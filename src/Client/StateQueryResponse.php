@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-readonly class StateQueryResponse
+final readonly class StateQueryResponse
 {
     public function __construct(
         public array $results = [],

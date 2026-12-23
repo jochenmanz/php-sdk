@@ -77,9 +77,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   - Pub/sub routing rules (`Subscription::$rules`, `RoutingRule`).
   - Configuration subscriptions matching Dapr 1.19 over HTTP: `configuration->register()` returning
     `ConfigurationSubscription`, `unsubscribe()`, and `Dapr\AppCallback\ConfigurationReceiver`
-    delivering typed `ConfigurationUpdate`s. The SSE `subscribe()` and
-    `SubscribeConfigurationStream` are deprecated and throw `ConfigurationStreamUnsupported` on finite registrations
-    after unsubscribing.
+    delivering typed `ConfigurationUpdate`s.
   - Dapr 1.19 alpha data APIs: `binaryStore`, `search` and `vector` HTTP handlers with streaming, partial-write failure
     reporting and per-query vector batch results.
 - **App callbacks & framework bridges**

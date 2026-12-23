@@ -264,12 +264,12 @@ no wall clock, RNG, or I/O. Use `$ctx->getCurrentDateTime()` and `$ctx->getRando
 activities. Activities are at-least-once; make them idempotent using `$ctx->getTaskExecutionId()`.
 
 ```php
-use Dapr\Workflow\Runtime\ActivityContext;
-use Dapr\Workflow\Runtime\Registry;
-use Dapr\Workflow\Runtime\RetryPolicy;
-use Dapr\Workflow\Runtime\TaskFailedException;
-use Dapr\Workflow\Runtime\WorkflowContext;
-use Dapr\Workflow\Runtime\WorkflowWorker;
+use Dapr\Workflow\ActivityContext;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\RetryPolicy;
+use Dapr\Workflow\TaskFailedException;
+use Dapr\Workflow\WorkflowContext;
+use Dapr\Workflow\WorkflowWorker;
 
 $registry = new Registry()
     ->workflow('Checkout', static function (WorkflowContext $ctx, array $order): \Generator {

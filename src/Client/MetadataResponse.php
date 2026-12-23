@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-#[\AllowDynamicProperties]
-class MetadataResponse
+final readonly class MetadataResponse
 {
     /**
      * @param RegisteredActor[] $actors

@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Dapr\AppCallback\CallbackRoute;
-use Dapr\AppCallback\RouteTable;
+use Dapr\AppCallback\Internal\RouteTable;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

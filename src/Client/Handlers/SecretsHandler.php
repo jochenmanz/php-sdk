@@ -8,9 +8,9 @@ use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
-use Dapr\Concurrency\Await;
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\MalformedResponse;
-use Dapr\Helpers\MetadataQuery;
+use Dapr\Helpers\Internal\MetadataQuery;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 

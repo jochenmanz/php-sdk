@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Dapr\AppCallback;
 
 use Closure;
+use Dapr\AppCallback\Internal\ConfigurationPayload;
+use Dapr\AppCallback\Internal\JsonResponses;
 use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\Exceptions\TaskCancelled;
 use GuzzleHttp\Psr7\HttpFactory;

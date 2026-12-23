@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Worker\Internal;
 
 use Dapr\Client\Transport\GuzzleTransport;
-use Dapr\Concurrency\Await;
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 use GuzzleHttp\Psr7\Response;
 use Psr\Http\Message\ResponseInterface;

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-readonly class StateQueryFilter implements \JsonSerializable
+final readonly class StateQueryFilter implements \JsonSerializable
 {
     public function __construct(
         public ?array $EQ = null,

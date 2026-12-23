@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Concurrency;
 
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\TaskCancelled;
 
 /**

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Mocks;
 
-use Dapr\Workflow\Runtime\OrchestrationExecutor;
-use Dapr\Workflow\Runtime\OrchestrationResult;
+use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
+use Dapr\Workflow\Internal\Replay\OrchestrationResult;
 
 /**
  * An executor whose history may be written as arrays; see {@see HistoryEventArrays}.

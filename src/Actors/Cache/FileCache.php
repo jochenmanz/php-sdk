@@ -6,8 +6,8 @@ namespace Dapr\Actors\Cache;
 
 use Dapr\Actors\ActorReference;
 use Dapr\Exceptions\CacheFailure;
-use Dapr\Helpers\JsonHelper;
-use Dapr\State\FileWriter;
+use Dapr\Helpers\Internal\FileWriter;
+use Dapr\Helpers\Internal\JsonHelper;
 
 // @mago-expect lint:cyclomatic-complexity,kan-defect,too-many-methods — cache operations include filesystem safety checks
 class FileCache extends MemoryCache implements CacheInterface

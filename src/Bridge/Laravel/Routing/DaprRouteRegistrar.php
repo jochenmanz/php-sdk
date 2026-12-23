@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Laravel\Routing;
 
 use Dapr\AppCallback\DaprAppHandler;
-use Dapr\AppCallback\RouteTable;
+use Dapr\AppCallback\Internal\RouteTable;
 use Dapr\Bridge\Laravel\Controller\DaprCallbackController;
 use Illuminate\Routing\Router;
 

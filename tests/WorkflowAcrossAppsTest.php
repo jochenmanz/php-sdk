@@ -4,21 +4,21 @@ declare(strict_types=1);
 
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Mocks\ReplayHarness;
-use Dapr\Workflow\Runtime\Action\ContinueAsNew;
-use Dapr\Workflow\Runtime\Action\CreateActivityRetryTimer;
-use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
-use Dapr\Workflow\Runtime\Action\CreateChildWorkflowRetryTimer;
-use Dapr\Workflow\Runtime\Action\OrchestrationAction;
-use Dapr\Workflow\Runtime\Action\PostponeContinueAsNew;
-use Dapr\Workflow\Runtime\Action\ScheduleTask;
-use Dapr\Workflow\Runtime\Action\StartIndependentWorkflow;
-use Dapr\Workflow\Runtime\History\TimerCreated;
-use Dapr\Workflow\Runtime\History\IndependentWorkflowStarted;
-use Dapr\Workflow\Runtime\HistoryEventMapper;
-use Dapr\Workflow\Runtime\NonDeterministicWorkflowException;
-use Dapr\Workflow\Runtime\RetryPolicy;
-use Dapr\Workflow\Runtime\WorkflowActionMapper;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\Internal\Action\ContinueAsNew;
+use Dapr\Workflow\Internal\Action\CreateActivityRetryTimer;
+use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
+use Dapr\Workflow\Internal\Action\CreateChildWorkflowRetryTimer;
+use Dapr\Workflow\Internal\Action\OrchestrationAction;
+use Dapr\Workflow\Internal\Action\PostponeContinueAsNew;
+use Dapr\Workflow\Internal\Action\ScheduleTask;
+use Dapr\Workflow\Internal\Action\StartIndependentWorkflow;
+use Dapr\Workflow\Internal\History\HistoryEventMapper;
+use Dapr\Workflow\Internal\History\IndependentWorkflowStarted;
+use Dapr\Workflow\Internal\History\TimerCreated;
+use Dapr\Workflow\Internal\Worker\WorkflowActionMapper;
+use Dapr\Workflow\NonDeterministicWorkflowException;
+use Dapr\Workflow\RetryPolicy;
+use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
@@ -158,14 +158,14 @@ class WorkflowAcrossAppsTest extends TestCase
 
     public function testAWorkflowThatFailsStillStartsTheOthers(): void
     {
-        $registry = new \Dapr\Workflow\Runtime\Registry()->workflow('W', static function (WorkflowContext $ctx): void {
+        $registry = new \Dapr\Workflow\Registry()->workflow('W', static function (WorkflowContext $ctx): void {
             $ctx->scheduleNewWorkflow('Refund');
             $ctx->callActivity('Dropped');
 
             throw new RuntimeException('no');
         });
         $codec = new Codec();
-        $result = new \Dapr\Workflow\Runtime\LocalExecutor($registry, new \Psr\Log\NullLogger())->execute($codec->encode(
+        $result = new \Dapr\Workflow\Internal\Worker\LocalExecutor($registry, new \Psr\Log\NullLogger())->execute($codec->encode(
             'WorkItem',
             ['workflowRequest' => ['instanceId' => 'w', 'newEvents' => [['executionStarted' => ['name' => 'W']]]]],
         ));

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Laravel\Console;
 
-use Dapr\Workflow\Runtime\Registry;
-use Dapr\Workflow\Runtime\WorkflowWorker;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\WorkflowWorker;
 use Illuminate\Console\Command;
 use Psr\Log\LoggerInterface;
 

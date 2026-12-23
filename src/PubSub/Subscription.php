@@ -6,7 +6,7 @@ namespace Dapr\PubSub;
 
 use Attribute;
 use Dapr\AppCallback\TopicHandler;
-use Dapr\Helpers\MetadataValue;
+use Dapr\Helpers\Internal\MetadataValue;
 use InvalidArgumentException;
 use JsonSerializable;
 use ReflectionClass;
@@ -16,7 +16,7 @@ use ReflectionClass;
  * {@see \Dapr\AppCallback\TopicHandler} class (repeatable): `#[Subscription('pubsub', 'orders')]`.
  */
 #[Attribute(Attribute::TARGET_CLASS | Attribute::IS_REPEATABLE)]
-class Subscription implements JsonSerializable
+final class Subscription implements JsonSerializable
 {
     /** @var array<string, string> */
     public array $metadata;

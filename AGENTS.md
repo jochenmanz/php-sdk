@@ -53,8 +53,10 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   inside a promise callback. Entry points that pass a stream to or from the caller (`getStream()`, `encryptStream()`,
   PSR-7 bodies) wait synchronously instead, and a PHP property hook (`ActorState::__get()`) never suspends because PHP
   holds its recursion guard while suspended—it runs inside `Scheduler::withoutSuspending()`, where every SDK wait blocks.
-- **Public API.** Classes in an `Internal` namespace and classes marked `@internal` (such as `Dapr\Helpers`) may
-  change; nothing public may take or return them. `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
+- **Public API.** Classes in an `Internal` namespace may change, and so may members marked `@internal`; nothing public
+  may take or return them. Everything else is public API: put a new class into `Internal` unless applications need it. Value
+  objects are `final`, and `readonly` unless callers change them after construction. A class stays open only as an extension point or because applications replace it in tests
+  (the client handlers, `ActorProxy`). `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
   public because `ActorHandler` uses them.
 - **Actor proxies.** `ActorProxy::get()` returns an instance of a class that `Actors\Internal\ProxyClass` generates
   once per interface (methods by `ProxyMethod`) and `ProxyCache` writes to a PHP file and `require`s, so opcache keeps
@@ -74,10 +76,10 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 5. **Secrets** (`src/Client/Handlers/SecretsHandler.php`): Secret store access
 6. **Configuration**: `ConfigurationHandler` over HTTP; `src/Configuration/ConfigurationWorker` learns over a gRPC stream
    which keys have changed, and reads their values from the store
-7. **Workflows**: `WorkflowHandler` manages instances over HTTP. `src/Workflow/Runtime/` runs them: `WorkflowWorker` is the
+7. **Workflows**: `WorkflowHandler` manages instances over HTTP. `src/Workflow/` runs them: `WorkflowWorker` is the
    public entry, `WorkItemLoop` is its gRPC session, a `WorkItemExecutor` does the
    work (`LocalExecutor` here, `HttpExecutor` in the app through `WorkflowCallbacks`), and `OrchestrationExecutor` replays
-   a history. The parts of one `Replay` are in `Runtime/Internal/`: `TaskSchedule` numbers the tasks, `TaskResolver` finds
+   a history. The parts of one `Replay` are in `Workflow/Internal/Replay/`: `TaskSchedule` numbers the tasks, `TaskResolver` finds
    their outcomes in the history, and `RetryChains` and `EventWaits` advance retries and event waits. Sequence IDs must be
    allocated in the same order on every replay. Every answer for a workflow turn, failures included, must repeat the
    recorded patches (`WorkflowVersion`), or Dapr stalls the instance.
@@ -116,7 +118,7 @@ The core needs no container. `DaprAppBuilder` wires the handler directly, and ac
 `WorkflowHandler`, `ConfigurationHandler`, `LockHandler`, `MetadataHandler`, `SidecarHandler`, `JobsHandler`,
 `CryptoHandler`, `ConversationHandler`, `BinaryStoreHandler`, `SearchHandler` and `VectorHandler`. Each operation is one
 blocking-looking method (see Concurrency above); there are no `...Async` methods on the HTTP handlers. Request metadata becomes `metadata.<name>` query
-parameters through `Helpers\MetadataQuery::from()`.
+parameters through `Helpers\Internal\MetadataQuery::from()`.
 
 ## Documentation
 

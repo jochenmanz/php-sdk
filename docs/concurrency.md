@@ -133,11 +133,10 @@ These calls hold up the whole group (or host loop) while they run, because they 
 | --- | --- |
 | `binaryStore->getStream()`, `crypto->encryptStream()`, `crypto->decryptStream()` | Streamed responses block until response headers arrive; Guzzle's stream handler runs the request outside the polled cURL handle, and you drain the stream afterward. These calls cannot be cancelled while in flight. |
 | `invoke->invoke()`, `invoke->invokeMethod()`, `binaryStore->set()` with a PSR-7 stream body | cURL reads the caller's stream while the scheduler polls, outside the calling task, so the call blocks until the request body is sent. |
-| `configuration->subscribe()` (deprecated) | Reads a stream with blocking I/O until it closes or the callback stops it. Run it in a dedicated worker process; prefer `configuration->register()`. |
 | A non-polled client | Clients from `DaprHttpClient::create()` or a custom `GuzzleHttp\Client` are not polled, so their calls block. Polled clients from `DaprHttpClient::fromEnvironment()` or `DaprHttpClient::sidecar()` stay polled when passed to `DaprClient::create(httpClient: ...)`. Without `ext-curl`, there is no multi handle and all calls block. |
 | Actor state property reads | `ActorState::__get()` blocks because PHP holds a property hook's recursion guard while its fiber is suspended. |
 
-`configuration->subscribe()` and the streamed calls are also described in [the client guide](client.md#asynchronous-calls).
+Streamed calls are also described in [the client guide](client.md#asynchronous-calls).
 
 ## Context
 

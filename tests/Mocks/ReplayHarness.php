@@ -4,19 +4,19 @@ declare(strict_types=1);
 
 namespace Dapr\Mocks;
 
-use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
-use Dapr\Workflow\Runtime\Action\CreateActivityRetryTimer;
-use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
-use Dapr\Workflow\Runtime\Action\CreateChildWorkflowRetryTimer;
-use Dapr\Workflow\Runtime\Action\CreateEventTimeout;
-use Dapr\Workflow\Runtime\Action\CreateTimer;
-use Dapr\Workflow\Runtime\Action\OrchestrationAction;
-use Dapr\Workflow\Runtime\Action\PostponeContinueAsNew;
-use Dapr\Workflow\Runtime\Action\ScheduleTask;
-use Dapr\Workflow\Runtime\Action\StartIndependentWorkflow;
-use Dapr\Workflow\Runtime\OrchestrationExecutor;
-use Dapr\Workflow\Runtime\OrchestrationResult;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\Internal\Action\CompleteOrchestration;
+use Dapr\Workflow\Internal\Action\CreateActivityRetryTimer;
+use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
+use Dapr\Workflow\Internal\Action\CreateChildWorkflowRetryTimer;
+use Dapr\Workflow\Internal\Action\CreateEventTimeout;
+use Dapr\Workflow\Internal\Action\CreateTimer;
+use Dapr\Workflow\Internal\Action\OrchestrationAction;
+use Dapr\Workflow\Internal\Action\PostponeContinueAsNew;
+use Dapr\Workflow\Internal\Action\ScheduleTask;
+use Dapr\Workflow\Internal\Action\StartIndependentWorkflow;
+use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
+use Dapr\Workflow\Internal\Replay\OrchestrationResult;
+use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\Assert;
 
 /**
@@ -323,7 +323,7 @@ final class ReplayHarness
         return array_filter(
             $actions,
             static fn(OrchestrationAction $action): bool => $action instanceof CompleteOrchestration
-                || $action instanceof \Dapr\Workflow\Runtime\Action\ContinueAsNew,
+                || $action instanceof \Dapr\Workflow\Internal\Action\ContinueAsNew,
         );
     }
 }

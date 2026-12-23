@@ -12,6 +12,10 @@ use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
+use Dapr\Bridge\Symfony\DependencyInjection\Internal\ActorDependencyReferences;
+use Dapr\Bridge\Symfony\DependencyInjection\Internal\ClientDefinition;
+use Dapr\Bridge\Symfony\DependencyInjection\Internal\DeclaredSubscriptionsPass;
+use Dapr\Bridge\Symfony\DependencyInjection\Internal\WorkflowDefinition;
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory;
 use Dapr\Client\Transport\GrpcTransport;
@@ -65,7 +69,7 @@ use Symfony\Component\DependencyInjection\Reference;
  *     transports: array{messenger: bool, lock_store: bool, cache: bool},
  * }
  */
-class DaprExtension extends Extension
+final class DaprExtension extends Extension
 {
     #[\Override]
     public function load(array $configs, ContainerBuilder $container): void
@@ -210,7 +214,7 @@ class DaprExtension extends Extension
             '$topic' => $sub['topic'],
             '$route' => $sub['route'],
             // The sidecar reads component metadata as strings, so `rawPayload: true` has to arrive as "true".
-            '$metadata' => array_map(\Dapr\Helpers\MetadataValue::toString(...), $sub['metadata']),
+            '$metadata' => array_map(\Dapr\Helpers\Internal\MetadataValue::toString(...), $sub['metadata']),
             '$deadLetterTopic' => $sub['dead_letter_topic'],
             '$bulkSubscribe' => $bulkSubscribe,
         ]);

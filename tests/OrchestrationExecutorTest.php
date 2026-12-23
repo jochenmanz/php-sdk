@@ -1,19 +1,19 @@
 <?php
 
 use Dapr\Mocks\ReplayHarness;
-use Dapr\Workflow\Runtime\ActivityContext;
-use Dapr\Workflow\Runtime\ExternalEventTimeoutException;
-use Dapr\Workflow\Runtime\OrchestrationExecutor;
-use Dapr\Workflow\Runtime\OrchestrationResult;
-use Dapr\Workflow\Runtime\Registry;
-use Dapr\Workflow\Runtime\Task;
-use Dapr\Workflow\Runtime\WorkflowContext;
-use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
-use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
-use Dapr\Workflow\Runtime\Action\CreateEventTimeout;
-use Dapr\Workflow\Runtime\Action\CreateTimer;
-use Dapr\Workflow\Runtime\Action\ScheduleTask;
-use Dapr\Workflow\Runtime\Action\TerminateOrchestration;
+use Dapr\Workflow\ActivityContext;
+use Dapr\Workflow\ExternalEventTimeoutException;
+use Dapr\Workflow\Internal\Action\CompleteOrchestration;
+use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
+use Dapr\Workflow\Internal\Action\CreateEventTimeout;
+use Dapr\Workflow\Internal\Action\CreateTimer;
+use Dapr\Workflow\Internal\Action\ScheduleTask;
+use Dapr\Workflow\Internal\Action\TerminateOrchestration;
+use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
+use Dapr\Workflow\Internal\Replay\OrchestrationResult;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\Task;
+use Dapr\Workflow\WorkflowContext;
 
 require_once __DIR__ . '/DaprTests.php';
 
@@ -260,7 +260,7 @@ class OrchestrationExecutorTest extends DaprTests
         );
 
         $this->assertSame([0], array_keys($result->actions));
-        $this->assertInstanceOf(\Dapr\Workflow\Runtime\Action\ContinueAsNew::class, $result->actions[0]);
+        $this->assertInstanceOf(\Dapr\Workflow\Internal\Action\ContinueAsNew::class, $result->actions[0]);
         $this->assertSame(['restart' => true], $result->actions[0]->newInput);
         $this->assertNull($result->customStatus);
     }
@@ -285,7 +285,7 @@ class OrchestrationExecutorTest extends DaprTests
         );
 
         $this->assertSame([0], array_keys($result->actions));
-        $this->assertInstanceOf(\Dapr\Workflow\Runtime\Action\ContinueAsNew::class, $result->actions[0]);
+        $this->assertInstanceOf(\Dapr\Workflow\Internal\Action\ContinueAsNew::class, $result->actions[0]);
     }
 
     public function testFailedTaskThrowsInGenerator()

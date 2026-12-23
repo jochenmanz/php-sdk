@@ -13,7 +13,7 @@ use function ob_get_level;
 use function sprintf;
 use function ucwords;
 
-class SapiEmitter
+final class SapiEmitter
 {
     /**
      * @throws RuntimeException If headers have already been sent.

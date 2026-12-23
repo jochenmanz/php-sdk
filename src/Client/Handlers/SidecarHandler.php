@@ -6,8 +6,8 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
-use Dapr\Concurrency\Await;
 use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
 use GuzzleHttp\Promise\PromiseInterface;

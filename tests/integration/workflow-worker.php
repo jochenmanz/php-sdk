@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Usage: php workflow-worker.php [URL of workflow-app.php]
  */
 
-use Dapr\Workflow\Runtime\WorkflowWorker;
+use Dapr\Workflow\WorkflowWorker;
 
 $registry = require __DIR__ . '/workflows.php';
 $app = $argv[1] ?? null;

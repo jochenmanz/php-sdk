@@ -1,0 +1,77 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Concurrency\Internal;
+
+use Dapr\Client\Transport\PollableTransport;
+use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Scheduler;
+use Dapr\Exceptions\TaskCancelled;
+use GuzzleHttp\Promise\PromiseInterface;
+
+/**
+ * Bridges promise-based client methods to Fiber concurrency: tasks inside {@see Concurrent::all()} or
+ * {@see Concurrent::race()} suspend when the transport is polled by the scheduler; all other callers block.
+ *
+ * @internal used by client handlers
+ */
+final class Await
+{
+    private function __construct() {}
+
+    /**
+     * @template T
+     *
+     * @param PromiseInterface<T, mixed> $promise
+     *
+     * @return T the fulfilled value (rejections are thrown)
+     *
+     * @throws TaskCancelled in a task whose group was cancelled
+     */
+    public static function on(PromiseInterface $promise, SidecarTransport $transport): mixed
+    {
+        $task = Scheduler::get()->suspendable();
+        if ($task === null || !$transport instanceof PollableTransport || !$transport->isPolled()) {
+            return $promise->wait();
+        }
+
+        return self::suspendTask($task, $promise);
+    }
+
+    /**
+     * Awaits a promise polled directly by the scheduler, such as a gRPC message.
+     *
+     * @template T
+     *
+     * @param PromiseInterface<T, mixed> $promise
+     *
+     * @return T
+     *
+     * @throws TaskCancelled in a task whose group was cancelled
+     */
+    public static function polled(PromiseInterface $promise): mixed
+    {
+        $task = Scheduler::get()->suspendable();
+
+        return $task === null ? $promise->wait() : self::suspendTask($task, $promise);
+    }
+
+    /**
+     * @template T
+     *
+     * @param PromiseInterface<T, mixed> $promise
+     *
+     * @return T
+     *
+     * @throws TaskCancelled in a task whose group was cancelled
+     */
+    public static function suspendTask(Task $task, PromiseInterface $promise): mixed
+    {
+        $task->suspendOn($promise);
+        \Fiber::suspend();
+
+        return $promise->wait();
+    }
+}

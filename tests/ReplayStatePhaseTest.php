@@ -3,10 +3,10 @@
 declare(strict_types=1);
 
 use Dapr\Mocks\HistoryEventArrays;
-use Dapr\Workflow\Runtime\OrchestrationExecutor;
-use Dapr\Workflow\Runtime\OrchestrationPhase;
-use Dapr\Workflow\Runtime\ReplayState;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
+use Dapr\Workflow\Internal\Replay\OrchestrationPhase;
+use Dapr\Workflow\Internal\Replay\ReplayState;
+use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\TestCase;
 
 /**

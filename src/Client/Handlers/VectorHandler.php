@@ -15,7 +15,7 @@ use Dapr\Client\Vector\BatchQueryResult;
 use Dapr\Client\Vector\CollectionInfo;
 use Dapr\Client\Vector\VectorQueryResult;
 use Dapr\Client\Vector\VectorRecord;
-use Dapr\Concurrency\Await;
+use Dapr\Concurrency\Internal\Await;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 

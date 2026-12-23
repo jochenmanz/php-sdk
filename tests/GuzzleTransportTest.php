@@ -45,14 +45,6 @@ class GuzzleTransportTest extends TestCase
         self::assertSame('[]', (string) $request->getBody());
     }
 
-    public function testAStreamIsNeverCutByTheClientTimeout(): void
-    {
-        $this->transport(new Response(200))->request('GET', '/v1.0/configuration/c/subscribe', ['stream' => true, 'unbounded' => true])->wait();
-
-        self::assertTrue($this->history[0]['options']['stream']);
-        self::assertSame(0, $this->history[0]['options']['timeout']);
-    }
-
     public function testAnErrorStatusBecomesADaprExceptionWithTheSidecarsErrorCode(): void
     {
         $transport = $this->transport(new Response(
@@ -219,7 +211,7 @@ class GuzzleTransportTest extends TestCase
 
     public function testEverySdkExceptionClassIsADaprThrowable(): void
     {
-        $internal = [\Dapr\AppCallback\CallbackFailed::class];
+        $internal = [\Dapr\AppCallback\Internal\CallbackFailed::class];
         $source = realpath(__DIR__ . '/../src');
         self::assertIsString($source);
         $missing = [];
@@ -252,7 +244,7 @@ class GuzzleTransportTest extends TestCase
             'Bridge/Laravel/DaprServiceProvider.php' => 'config values, like the sibling InvalidArgumentException errors',
             'Bridge/Symfony/Messenger/DaprPubSubTransportFactory.php' => 'transport options',
             'Client/Internal/TokenRequestOptions.php' => 'the caller\'s own Guzzle options',
-            'Helpers/Hydrator.php' => 'a class the caller named cannot be hydrated',
+            'Helpers/Internal/Hydrator.php' => 'a class the caller named cannot be hydrated',
         ];
         $source = realpath(__DIR__ . '/../src');
         self::assertIsString($source);

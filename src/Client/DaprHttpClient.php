@@ -11,7 +11,7 @@ use GuzzleHttp\Client;
 use GuzzleHttp\HandlerStack;
 use Psr\Log\LoggerInterface;
 
-class DaprHttpClient
+final class DaprHttpClient
 {
     public const float DEFAULT_CONNECT_TIMEOUT = 5.0;
 

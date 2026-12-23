@@ -57,10 +57,6 @@ final readonly class GuzzleTransport implements PollableTransport
         if ($options['stream'] ?? false) {
             $guzzle[RequestOptions::STREAM] = true;
         }
-        if ($options['unbounded'] ?? false) {
-            // Keep open-ended subscriptions alive indefinitely; the client's total timeout must not close them.
-            $guzzle[RequestOptions::TIMEOUT] = 0;
-        }
 
         $transmission = new Transmission();
         $guzzle[RequestOptions::ON_STATS] = $this->recorder($transmission);

@@ -10,9 +10,9 @@ use Dapr\Concurrency\Concurrent;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Mocks\GrpcServer;
-use Dapr\Workflow\Runtime\LocalExecutor;
-use Dapr\Workflow\Runtime\Registry;
-use Dapr\Workflow\Runtime\WorkItemLoop;
+use Dapr\Workflow\Internal\Worker\LocalExecutor;
+use Dapr\Workflow\Internal\Worker\WorkItemLoop;
+use Dapr\Workflow\Registry;
 use Psr\Log\NullLogger;
 
 require __DIR__ . '/../../vendor/autoload.php';

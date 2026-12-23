@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-use Dapr\Helpers\Hydrator;
+use Dapr\Helpers\Internal\Hydrator;
 
 final readonly class Job
 {

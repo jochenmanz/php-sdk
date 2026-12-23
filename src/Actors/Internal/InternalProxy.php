@@ -10,7 +10,7 @@ use Dapr\Actors\Attributes\Delete;
 use Dapr\Actors\Attributes\Get;
 use Dapr\Actors\Attributes\Post;
 use Dapr\Actors\Attributes\Put;
-use Dapr\Helpers\Hydrator;
+use Dapr\Helpers\Internal\Hydrator;
 
 /**
  * @internal

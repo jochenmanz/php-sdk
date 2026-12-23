@@ -86,6 +86,7 @@
     "laravel/framework": "^13.0",
     "monolog/monolog": "^3.9",
     "open-telemetry/api": "^1.6",
+    "open-telemetry/sdk": "^1.6",
     "orchestra/testbench": "^11.3",
     "php-di/php-di": "^7.1",
     "guzzlehttp/guzzle": "^8.8.1",
@@ -103,8 +104,7 @@
     "symfony/http-kernel": "^8.1",
     "symfony/lock": "^8.1",
     "symfony/messenger": "^8.1",
-    "symfony/routing": "^8.1",
-    "open-telemetry/sdk": "^1.6"
+    "symfony/routing": "^8.1"
   },
   "autoload": {
     "psr-4": {

@@ -44,11 +44,23 @@ class SecretsHandler
      */
     public function getBulk(string $storeName, array $metadata = []): array
     {
-        /** @var array<string, array<string, string>> checked right here */
-        return $this->read($storeName, 'bulk', $metadata, static fn(array $all): bool => array_all(
+        $isValid = static fn(array $all): bool => array_all(
             $all,
-            static fn(mixed $values): bool => is_array($values) && self::isSecret($values),
-        )) ?? [];
+            static fn(mixed $values): bool => $values === null || is_array($values) && self::isSecret($values),
+        );
+        /** @var array<string, array<string, string>|null> $all checked right here */
+        $all = $this->read($storeName, 'bulk', $metadata, $isValid) ?? [];
+
+        // Go encodes an empty map that was never filled as `null`.
+        return array_map(
+            /**
+             * @param array<string, string>|null $values
+             *
+             * @return array<string, string>
+             */
+            static fn(?array $values): array => $values ?? [],
+            $all,
+        );
     }
 
     /**

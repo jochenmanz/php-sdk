@@ -104,10 +104,7 @@ final class DaprAppBuilder
      * Offers an object to the constructors of handler, actor and actor state classes that name its type. The
      * {@see DaprClient}, its `ActorHandler` and the logger need no registration.
      *
-     * @template T of object
-     *
-     * @param class-string<T> $type
-     * @param T $service
+     * @param class-string $type
      */
     public function service(string $type, object $service): static
     {

@@ -56,7 +56,7 @@ final class DaprCachePool implements CacheItemPoolInterface
     /**
      * @param array<string> $keys
      *
-     * @return array<string, CacheItemInterface>
+     * @return array<array-key, CacheItemInterface> by key, which PHP turns into an integer if it is numeric
      */
     public function getItems(array $keys = []): array
     {

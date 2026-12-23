@@ -67,6 +67,14 @@ class SecretsHandlerTest extends DaprTests
         $this->assertRequestBody('', $request);
     }
 
+    public function testASecretWithoutValuesIsEmpty(): void
+    {
+        $answers = [new \GuzzleHttp\Psr7\Response(200, body: '{"a":null,"b":{"b":"1"}}')];
+        $handler = $this->getNewSecretsHandler($this->getHttpClientStack($answers)->client);
+
+        self::assertSame(['a' => [], 'b' => ['b' => '1']], $handler->getBulk('store'));
+    }
+
     public function testASecretThatIsNoStringIsRefused(): void
     {
         $answers = [new \GuzzleHttp\Psr7\Response(200, body: '{"key":{"nested":1}}')];

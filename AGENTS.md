@@ -108,13 +108,11 @@ only set a flag, because interrupting a socket write could corrupt the stream.
 
 ### Explicit lifecycles
 
-State that changes over an object's life is an enum or a small set of readonly variants, not a bool or a nullable
-field: `TransactionPhase` (`TransactionalState`), `ActorStatePhase`, the `Slot` variants of `KeyLedger` (`Activating`,
-`Active`, `RollingBackNested`, `Settling`, `Clearing`, `Evicting`) and `Retention` (`ActorRuntime`),
-`TaskPhase` and `Cancellation` (`Task`), `GroupPhase` (`Group`), `RetryPhase` (`RetryingCall`), `ObjectEtags`
-(`StateManager`) and `LockLeasePhase` (`LockLease`). The object that holds the state guards its transitions and throws
-`Dapr\Exceptions\IllegalStateTransition` for misuse by the caller; input from the sidecar (callbacks) is
-tolerated, never rejected.
+State that changes over an object's life is an enum or a small set of readonly variants, not a bool or a nullable field.
+The object that holds the state guards its transitions and throws `Dapr\Exceptions\IllegalStateTransition` for misuse by
+the caller; input from the sidecar (callbacks) is tolerated, never rejected. An outcome that is not known is a state of
+its own. `docs/state-machines.md` documents every machine with its states, invariants, transitions and what can happen in
+between, and lists known deviations: read it before you change one, and update it with the code.
 
 ### Dependency Injection
 

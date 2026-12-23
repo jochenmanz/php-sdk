@@ -18,8 +18,8 @@ final class BrokenGuardRuntime extends ActorRuntime
     {
         $ledger = new \ReflectionProperty(ActorRuntime::class, 'ledger')->getValue($this);
         $slot = $ledger->slot(KeyLedger::keyOf($reference));
-        if ($slot instanceof Settling && $slot->op === SettleOp::Commit) {
-            return $loan($slot->actor);
+        if ($slot instanceof Settling && $slot->ticket->op === SettleOp::Commit) {
+            return $loan($slot->actor());
         }
         return parent::resolveActor($reference, $loan);
     }

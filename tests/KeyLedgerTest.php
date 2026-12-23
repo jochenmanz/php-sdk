@@ -100,23 +100,21 @@ final class KeyLedgerTest extends TestCase
         $act = $ledger->admitTurn($ref);
         self::assertInstanceOf(ActivationTicket::class, $act);
         self::assertSame($key, $act->key);
-        self::assertSame(1, $act->gen);
         self::assertFalse($act->clearFirst);
         self::assertInstanceOf(Activating::class, $ledger->slot($key));
-        self::assertNull($ledger->ownerKeyOf($actor));
+        self::assertNull($ledger->holderOf($actor));
 
         self::assertNull($ledger->bindInstance($act, $actor));
-        self::assertSame($key, $ledger->ownerKeyOf($actor));
-        self::assertSame(1, $ledger->heldInstanceCount());
+        self::assertSame($key, $ledger->holderOf($actor)?->key);
+        self::assertSame(1, $this->holderCount($ledger));
 
         $ledger->markStatesResolved($act);
         $activating = $ledger->slot($key);
         self::assertInstanceOf(Activating::class, $activating);
         self::assertTrue($activating->statesResolved);
-        self::assertSame($actor, $activating->actor);
+        self::assertSame($actor, $activating->actor());
 
         $turn1 = $ledger->succeedActivation($act, $actor, $states);
-        self::assertSame(1, $turn1->gen);
         self::assertSame(1, $turn1->turnId);
         self::assertFalse($turn1->isDeactivationTurn);
         self::assertFalse($turn1->warnDeferredCollision);
@@ -125,7 +123,7 @@ final class KeyLedgerTest extends TestCase
 
         $active = $ledger->slot($key);
         self::assertInstanceOf(Active::class, $active);
-        self::assertSame(1, $active->turns);
+        self::assertCount(1, $active->openTurns);
         self::assertSame(Retention::Keep, $active->retention);
         self::assertFalse($active->hookCalled);
 
@@ -134,22 +132,22 @@ final class KeyLedgerTest extends TestCase
         self::assertSame(SettleOp::Commit, $settle->op);
         $settling = $ledger->slot($key);
         self::assertInstanceOf(Settling::class, $settling);
-        self::assertSame(Retention::Keep, $settling->retention);
+        self::assertSame(Retention::Keep, $settling->active->retention);
 
         self::assertNull($ledger->finishSettle($settle, true));
         $idle = $ledger->slot($key);
         self::assertInstanceOf(Active::class, $idle);
-        self::assertSame(0, $idle->turns);
+        self::assertCount(0, $idle->openTurns);
         self::assertSame(Retention::Keep, $idle->retention);
         self::assertFalse($idle->hookCalled);
-        self::assertSame($key, $ledger->ownerKeyOf($actor));
+        self::assertSame($key, $ledger->holderOf($actor)?->key);
 
         $turn2 = $ledger->admitTurn($ref);
         self::assertInstanceOf(TurnTicket::class, $turn2);
-        self::assertSame(1, $turn2->gen);
+        self::assertSame($actor, $turn2->actor);
         self::assertSame(2, $turn2->turnId);
         self::assertFalse($turn2->isDeactivationTurn);
-        self::assertSame(1, $ledger->slotCount());
+        self::assertSame(1, $this->slotCount($ledger));
     }
 
     public function testExclusivePhasesRefuseConcurrentAdmissionAndDeactivationWithActorBusy(): void
@@ -202,7 +200,7 @@ final class KeyLedgerTest extends TestCase
         self::assertInstanceOf(Evicting::class, $ledger->slot($key));
         $this->assertBusy(static fn() => $ledger->admitTurn($ref), $ref);
         $this->assertBusy(static fn() => $ledger->beginDeactivateInstance(new KeyLedgerTestActor('1'), $ref), $ref);
-        $ledger->finishEvict($evict, true);
+        $ledger->finishClear($evict, true);
         self::assertNull($ledger->slot($key));
     }
 
@@ -223,10 +221,10 @@ final class KeyLedgerTest extends TestCase
         $actB = $ledger->admitTurn($refB);
         self::assertInstanceOf(ActivationTicket::class, $actB);
         self::assertSame($keyA, $ledger->bindInstance($actB, $shared));
-        self::assertSame($keyA, $ledger->ownerKeyOf($shared));
+        self::assertSame($keyA, $ledger->holderOf($shared)?->key);
         self::assertNull($ledger->failActivation($actB));
         self::assertNull($ledger->slot($keyB));
-        self::assertSame($keyA, $ledger->ownerKeyOf($shared), 'Failing B must not release A');
+        self::assertSame($keyA, $ledger->holderOf($shared)?->key, 'Failing B must not release A');
 
         $turnA = $ledger->succeedActivation($actA, $shared, $states);
         $deactA = $ledger->beginDeactivateInstance($shared, $refA);
@@ -243,13 +241,13 @@ final class KeyLedgerTest extends TestCase
         self::assertNull($ledger->failActivation($actB2));
 
         $ledger->finishClear($clearA, true);
-        self::assertNull($ledger->ownerKeyOf($shared));
-        self::assertSame(0, $ledger->heldInstanceCount());
+        self::assertNull($ledger->holderOf($shared));
+        self::assertSame(0, $this->holderCount($ledger));
 
         $actB3 = $ledger->admitTurn($refB);
         self::assertInstanceOf(ActivationTicket::class, $actB3);
         self::assertNull($ledger->bindInstance($actB3, $shared));
-        self::assertSame($keyB, $ledger->ownerKeyOf($shared));
+        self::assertSame($keyB, $ledger->holderOf($shared)?->key);
 
         $turnB = $ledger->succeedActivation($actB3, $shared, $states);
         $settleB = $ledger->leaveTurn($turnB, TurnExit::Threw);
@@ -257,14 +255,14 @@ final class KeyLedgerTest extends TestCase
         self::assertSame(SettleOp::RollBack, $settleB->op);
         $settlingB = $ledger->slot($keyB);
         self::assertInstanceOf(Settling::class, $settlingB);
-        self::assertSame(Retention::Drop, $settlingB->retention);
+        self::assertSame(Retention::Drop, $settlingB->active->retention);
         self::assertNull($ledger->finishSettle($settleB, true));
-        self::assertNull($ledger->ownerKeyOf($shared));
+        self::assertNull($ledger->holderOf($shared));
 
         $actA2 = $ledger->admitTurn($refA);
         self::assertInstanceOf(ActivationTicket::class, $actA2);
         self::assertNull($ledger->bindInstance($actA2, $shared));
-        self::assertSame($keyA, $ledger->ownerKeyOf($shared));
+        self::assertSame($keyA, $ledger->holderOf($shared)?->key);
     }
 
     public function testNestedRollbackEnclosingExitPoisonsAndDefersSettlementToRollbackOwner(): void
@@ -283,7 +281,7 @@ final class KeyLedgerTest extends TestCase
         self::assertInstanceOf(NestedRollbackTicket::class, $rb);
         $slot = $ledger->slot($key);
         self::assertInstanceOf(RollingBackNested::class, $slot);
-        self::assertSame(1, $slot->turns);
+        self::assertCount(1, $slot->active->openTurns);
 
         self::assertFalse($ledger->claimDeactivationHook($outer));
 
@@ -292,21 +290,21 @@ final class KeyLedgerTest extends TestCase
         self::assertTrue($ledger->isDirty($key));
         $slotAfterOuter = $ledger->slot($key);
         self::assertInstanceOf(RollingBackNested::class, $slotAfterOuter);
-        self::assertSame(0, $slotAfterOuter->turns);
-        self::assertSame(Retention::Poison, $slotAfterOuter->retention);
+        self::assertCount(0, $slotAfterOuter->active->openTurns);
+        self::assertSame(Retention::Poison, $slotAfterOuter->active->retention);
 
         $settle = $ledger->finishNestedRollback($rb, true);
         self::assertInstanceOf(SettleTicket::class, $settle);
         self::assertSame(SettleOp::RollBack, $settle->op);
         $settling = $ledger->slot($key);
         self::assertInstanceOf(Settling::class, $settling);
-        self::assertSame(Retention::Poison, $settling->retention);
+        self::assertSame(Retention::Poison, $settling->active->retention);
 
         $clear = $ledger->finishSettle($settle, true);
         self::assertInstanceOf(ClearTicket::class, $clear);
         $ledger->finishClear($clear, true);
         self::assertNull($ledger->slot($key));
-        self::assertNull($ledger->ownerKeyOf($actor));
+        self::assertNull($ledger->holderOf($actor));
         self::assertFalse($ledger->isDirty($key));
     }
 
@@ -332,7 +330,7 @@ final class KeyLedgerTest extends TestCase
         $active = $ledger->slot($key);
         self::assertInstanceOf(Active::class, $active);
         self::assertSame(Retention::Poison, $active->retention);
-        self::assertSame(2, $active->turns);
+        self::assertCount(2, $active->openTurns);
 
         self::assertInstanceOf(PoisonedTurn::class, $ledger->leaveTurn($mid, TurnExit::Returned));
 
@@ -341,7 +339,7 @@ final class KeyLedgerTest extends TestCase
         self::assertSame(SettleOp::RollBack, $settle->op);
         $settling = $ledger->slot($key);
         self::assertInstanceOf(Settling::class, $settling);
-        self::assertSame(Retention::Poison, $settling->retention);
+        self::assertSame(Retention::Poison, $settling->active->retention);
 
         $clear = $ledger->finishSettle($settle, true);
         self::assertInstanceOf(ClearTicket::class, $clear);
@@ -380,7 +378,7 @@ final class KeyLedgerTest extends TestCase
         self::assertSame(SettleOp::Commit, $settle->op);
         $settling = $ledger->slot($key);
         self::assertInstanceOf(Settling::class, $settling);
-        self::assertSame(Retention::Clear, $settling->retention);
+        self::assertSame(Retention::Clear, $settling->active->retention);
 
         $clear = $ledger->finishSettle($settle, true);
         self::assertInstanceOf(ClearTicket::class, $clear);
@@ -402,7 +400,7 @@ final class KeyLedgerTest extends TestCase
         self::assertSame(SettleOp::RollBack, $s2->op);
         $settling2 = $ledger->slot($key);
         self::assertInstanceOf(Settling::class, $settling2);
-        self::assertSame(Retention::Clear, $settling2->retention);
+        self::assertSame(Retention::Clear, $settling2->active->retention);
         $c2 = $ledger->finishSettle($s2, true);
         self::assertInstanceOf(ClearTicket::class, $c2);
         $ledger->finishClear($c2, true);
@@ -430,8 +428,8 @@ final class KeyLedgerTest extends TestCase
         self::assertInstanceOf(UnheldLiveCollision::class, $collision);
         self::assertSame($unheld, $collision->actor);
         self::assertFalse($collision->deferredToActivation);
-        self::assertSame($ref, $ledger->unheldReferenceOf($unheld));
-        self::assertSame(1, $ledger->unheldDeactivatingCount());
+        self::assertSame($ref, $ledger->holderOf($unheld)?->reference);
+        self::assertSame(2, $this->holderCount($ledger));
         $this->assertBusy(
             static fn() => $ledger->beginDeactivateInstance($unheld, $ref),
             $ref,
@@ -462,8 +460,8 @@ final class KeyLedgerTest extends TestCase
         $clearCollision = $ledger->beginDeactivateInstance($unheld2, $ref);
         self::assertInstanceOf(UnheldLiveCollision::class, $clearCollision);
         self::assertFalse($clearCollision->deferredToActivation);
-        $ledger->unwindUnheldCollision($clearCollision);
-        self::assertNull($ledger->unheldReferenceOf($unheld2));
+        $ledger->unwind($clearCollision);
+        self::assertNull($ledger->holderOf($unheld2));
         $ledger->finishClear($clear, true);
         self::assertNull($ledger->slot($key));
 
@@ -478,14 +476,14 @@ final class KeyLedgerTest extends TestCase
         self::assertNull($ledger->failActivation($otherActWhileVacant));
 
         $ledger->finishUnheldCollision($collision);
-        self::assertNull($ledger->unheldReferenceOf($unheld));
-        self::assertSame(0, $ledger->unheldDeactivatingCount());
+        self::assertNull($ledger->holderOf($unheld));
+        self::assertSame(0, $this->holderCount($ledger));
         $this->assertIllegal(static fn() => $ledger->finishUnheldCollision($collision));
-        $ledger->unwindUnheldCollision($collision);
+        $ledger->unwind($collision);
 
         $evict1 = $ledger->beginDeactivateInstance($unheld, $ref);
         self::assertInstanceOf(EvictTicket::class, $evict1);
-        self::assertSame($ref, $ledger->unheldReferenceOf($unheld));
+        self::assertSame($ref, $ledger->holderOf($unheld)?->reference);
         $otherAct2 = $ledger->admitTurn($otherRef);
         self::assertInstanceOf(ActivationTicket::class, $otherAct2);
         self::assertSame(
@@ -494,13 +492,13 @@ final class KeyLedgerTest extends TestCase
             'R3: unheld instance in Evicting cannot be bound to another key',
         );
         self::assertNull($ledger->failActivation($otherAct2));
-        $ledger->finishEvict($evict1, false);
-        self::assertNull($ledger->unheldReferenceOf($unheld));
+        $ledger->finishClear($evict1, false);
+        self::assertNull($ledger->holderOf($unheld));
         self::assertTrue($ledger->isDirty($key));
 
         $evict2 = $ledger->beginDeactivateInstance($unheld, $ref);
         self::assertInstanceOf(EvictTicket::class, $evict2);
-        $ledger->finishEvict($evict2, true);
+        $ledger->finishClear($evict2, true);
         self::assertFalse($ledger->isDirty($key));
 
         $staleLedger = new KeyLedger();
@@ -519,14 +517,12 @@ final class KeyLedgerTest extends TestCase
 
         $activeEvict = $staleLedger->beginDeactivateInstance($unheld, $ref);
         self::assertInstanceOf(EvictTicket::class, $activeEvict);
-        self::assertNotSame($staleCollision1->stepId, $activeEvict->gen);
-        self::assertNotSame($staleCollision2->stepId, $activeEvict->gen);
 
         $this->assertIllegal(static fn() => $staleLedger->finishUnheldCollision($staleCollision2));
-        $staleLedger->unwindUnheldCollision($staleCollision2);
+        $staleLedger->unwind($staleCollision2);
         self::assertSame(
             $ref,
-            $staleLedger->unheldReferenceOf($unheld),
+            $staleLedger->holderOf($unheld)?->reference,
             'R3: stale collision ticket must not release an open eviction reservation',
         );
         $otherActDuringEvict = $staleLedger->admitTurn($otherRef);
@@ -537,8 +533,8 @@ final class KeyLedgerTest extends TestCase
             'R3: bindInstance must still reject actor while eviction reservation remains open',
         );
         self::assertNull($staleLedger->failActivation($otherActDuringEvict));
-        $staleLedger->finishEvict($activeEvict, true);
-        self::assertNull($staleLedger->unheldReferenceOf($unheld));
+        $staleLedger->finishClear($activeEvict, true);
+        self::assertNull($staleLedger->holderOf($unheld));
 
         $act = $ledger->admitTurn($ref);
         self::assertInstanceOf(ActivationTicket::class, $act);
@@ -598,7 +594,7 @@ final class KeyLedgerTest extends TestCase
         self::assertInstanceOf(Active::class, $active3);
         self::assertSame(Retention::Keep, $active3->retention);
         self::assertFalse($ledger->isDirty($key));
-        $ledger->unwindTurn($turn3);
+        $ledger->unwind($turn3);
     }
 
     public function testNestedFailureRaisesRetentionToDropAndOuterCommitRespectsT11ThroughT18(): void
@@ -617,7 +613,7 @@ final class KeyLedgerTest extends TestCase
         self::assertInstanceOf(NestedRollbackTicket::class, $rb);
         $rbSlot = $ledger->slot($key);
         self::assertInstanceOf(RollingBackNested::class, $rbSlot);
-        self::assertSame(Retention::Drop, $rbSlot->retention);
+        self::assertSame(Retention::Drop, $rbSlot->active->retention);
 
         self::assertNull($ledger->finishNestedRollback($rb, true));
         $activeAfterRb = $ledger->slot($key);
@@ -629,11 +625,11 @@ final class KeyLedgerTest extends TestCase
         self::assertSame(SettleOp::Commit, $settle->op);
         $settling = $ledger->slot($key);
         self::assertInstanceOf(Settling::class, $settling);
-        self::assertSame(Retention::Drop, $settling->retention);
+        self::assertSame(Retention::Drop, $settling->active->retention);
 
         self::assertNull($ledger->finishSettle($settle, true));
         self::assertNull($ledger->slot($key));
-        self::assertNull($ledger->ownerKeyOf($actor));
+        self::assertNull($ledger->holderOf($actor));
         self::assertFalse($ledger->isDirty($key));
 
         $outer2 = $this->activate($ledger, $ref, $actor, $states);
@@ -652,7 +648,7 @@ final class KeyLedgerTest extends TestCase
         self::assertSame(SettleOp::Commit, $settle2->op);
         $settling2 = $ledger->slot($key);
         self::assertInstanceOf(Settling::class, $settling2);
-        self::assertSame(Retention::Clear, $settling2->retention);
+        self::assertSame(Retention::Clear, $settling2->active->retention);
 
         $clear2 = $ledger->finishSettle($settle2, true);
         self::assertInstanceOf(ClearTicket::class, $clear2);
@@ -674,7 +670,7 @@ final class KeyLedgerTest extends TestCase
         self::assertInstanceOf(SettleTicket::class, $settleKeep);
         self::assertNull($ledger->finishSettle($settleKeep, false));
         self::assertNull($ledger->slot($key));
-        self::assertNull($ledger->ownerKeyOf($actor));
+        self::assertNull($ledger->holderOf($actor));
         self::assertTrue($ledger->isDirty($key));
 
         $turn = $this->activate($ledger, $ref, $actor, $states);
@@ -715,7 +711,7 @@ final class KeyLedgerTest extends TestCase
 
         $evict = $ledger->beginDeactivateInstance(new KeyLedgerTestActor('1'), $ref);
         self::assertInstanceOf(EvictTicket::class, $evict);
-        $ledger->finishEvict($evict, false);
+        $ledger->finishClear($evict, false);
         self::assertTrue($ledger->isDirty($key));
 
         $act3 = $ledger->admitTurn($ref);
@@ -726,9 +722,9 @@ final class KeyLedgerTest extends TestCase
         self::assertNull($ledger->bindInstance($act3, $actor));
         $clear3 = $ledger->failActivation($act3, $states);
         self::assertInstanceOf(ClearTicket::class, $clear3);
-        self::assertSame($key, $ledger->ownerKeyOf($actor));
+        self::assertSame($key, $ledger->holderOf($actor)?->key);
         $ledger->finishClear($clear3, true);
-        self::assertNull($ledger->ownerKeyOf($actor));
+        self::assertNull($ledger->holderOf($actor));
         self::assertFalse($ledger->isDirty($key));
     }
 
@@ -808,12 +804,12 @@ final class KeyLedgerTest extends TestCase
 
         $evict = $ledger->beginDeactivateInstance(new KeyLedgerTestActor('1'), $ref);
         self::assertInstanceOf(EvictTicket::class, $evict);
-        $ledger->finishEvict($evict, true);
-        $this->assertIllegal(static fn() => $ledger->finishEvict($evict, true));
+        $ledger->finishClear($evict, true);
+        $this->assertIllegal(static fn() => $ledger->finishClear($evict, true));
 
         $evictFail = $ledger->beginDeactivateInstance(new KeyLedgerTestActor('1'), $ref);
         self::assertInstanceOf(EvictTicket::class, $evictFail);
-        $ledger->finishEvict($evictFail, false);
+        $ledger->finishClear($evictFail, false);
 
         $dirtyAct = $ledger->admitTurn($ref);
         self::assertInstanceOf(ActivationTicket::class, $dirtyAct);
@@ -822,10 +818,10 @@ final class KeyLedgerTest extends TestCase
         $this->assertIllegal(static fn() => $ledger->succeedActivation($dirtyAct, $actor1, $states));
         $ledger->markPreActivationCleared($dirtyAct);
         $this->assertIllegal(static fn() => $ledger->markPreActivationCleared($dirtyAct));
-        $ledger->unwindActivation($dirtyAct);
+        $ledger->unwind($dirtyAct);
     }
 
-    public function testAllSixUnwindTransitionsCleanUpAndAreIdempotent(): void
+    public function testAllUnwindTransitionsCleanUpAndAreIdempotent(): void
     {
         $ref = new ActorReference('1', 'LedgerActor');
         $key = KeyLedger::keyOf($ref);
@@ -834,52 +830,52 @@ final class KeyLedgerTest extends TestCase
         $ledger = new KeyLedger();
         $actClean = $ledger->admitTurn($ref);
         self::assertInstanceOf(ActivationTicket::class, $actClean);
-        $ledger->unwindActivation($actClean);
+        $ledger->unwind($actClean);
         self::assertNull($ledger->slot($key));
         self::assertFalse($ledger->isDirty($key));
-        $ledger->unwindActivation($actClean);
+        $ledger->unwind($actClean);
 
         $actor = new KeyLedgerTestActor('1');
         $actBound = $ledger->admitTurn($ref);
         self::assertInstanceOf(ActivationTicket::class, $actBound);
         self::assertNull($ledger->bindInstance($actBound, $actor));
-        $ledger->unwindActivation($actBound);
+        $ledger->unwind($actBound);
         self::assertNull($ledger->slot($key));
-        self::assertNull($ledger->ownerKeyOf($actor));
+        self::assertNull($ledger->holderOf($actor));
         self::assertTrue($ledger->isDirty($key));
 
         $ledger = new KeyLedger();
         $soleTurn = $this->activate($ledger, $ref, $actor, $states);
-        $ledger->unwindTurn($soleTurn);
+        $ledger->unwind($soleTurn);
         self::assertNull($ledger->slot($key));
-        self::assertNull($ledger->ownerKeyOf($actor));
+        self::assertNull($ledger->holderOf($actor));
         self::assertTrue($ledger->isDirty($key));
-        $ledger->unwindTurn($soleTurn);
+        $ledger->unwind($soleTurn);
 
         $ledger = new KeyLedger();
         $outer = $this->activate($ledger, $ref, $actor, $states);
         $inner = $ledger->admitTurn($ref);
         self::assertInstanceOf(TurnTicket::class, $inner);
-        $ledger->unwindTurn($inner);
+        $ledger->unwind($inner);
         $slot = $ledger->slot($key);
         self::assertInstanceOf(Active::class, $slot);
-        self::assertSame(1, $slot->turns);
+        self::assertCount(1, $slot->openTurns);
         self::assertSame(Retention::Poison, $slot->retention);
         self::assertTrue($ledger->isDirty($key));
-        $ledger->unwindTurn($inner);
+        $ledger->unwind($inner);
         $slotAgain = $ledger->slot($key);
         self::assertInstanceOf(Active::class, $slotAgain);
-        self::assertSame(1, $slotAgain->turns);
+        self::assertCount(1, $slotAgain->openTurns);
 
         $ledger = new KeyLedger();
         $t1 = $this->activate($ledger, $ref, $actor, $states);
         $t2 = $ledger->admitTurn($ref);
         self::assertInstanceOf(TurnTicket::class, $t2);
         self::assertInstanceOf(SharedTurn::class, $ledger->leaveTurn($t2, TurnExit::Returned));
-        $ledger->unwindTurn($t2);
+        $ledger->unwind($t2);
         $activeAfter = $ledger->slot($key);
         self::assertInstanceOf(Active::class, $activeAfter);
-        self::assertSame(1, $activeAfter->turns);
+        self::assertCount(1, $activeAfter->openTurns);
         self::assertSame(Retention::Keep, $activeAfter->retention);
         self::assertFalse($ledger->isDirty($key));
 
@@ -887,13 +883,13 @@ final class KeyLedgerTest extends TestCase
         self::assertInstanceOf(TurnTicket::class, $t3);
         $rb1 = $ledger->leaveTurn($t3, TurnExit::Threw);
         self::assertInstanceOf(NestedRollbackTicket::class, $rb1);
-        $ledger->unwindNestedRollback($rb1);
+        $ledger->unwind($rb1);
         $afterRbUnwind = $ledger->slot($key);
         self::assertInstanceOf(Active::class, $afterRbUnwind);
-        self::assertSame(1, $afterRbUnwind->turns);
+        self::assertCount(1, $afterRbUnwind->openTurns);
         self::assertSame(Retention::Poison, $afterRbUnwind->retention);
         self::assertTrue($ledger->isDirty($key));
-        $ledger->unwindNestedRollback($rb1);
+        $ledger->unwind($rb1);
 
         $ledger = new KeyLedger();
         $outer2 = $this->activate($ledger, $ref, $actor, $states);
@@ -901,14 +897,14 @@ final class KeyLedgerTest extends TestCase
         self::assertInstanceOf(TurnTicket::class, $inner2);
         $rb2 = $ledger->leaveTurn($inner2, TurnExit::Threw);
         self::assertInstanceOf(NestedRollbackTicket::class, $rb2);
-        $ledger->unwindTurn($outer2);
+        $ledger->unwind($outer2);
         $rbSlot = $ledger->slot($key);
         self::assertInstanceOf(RollingBackNested::class, $rbSlot);
-        self::assertSame(0, $rbSlot->turns);
-        self::assertSame($key, $ledger->ownerKeyOf($actor));
-        $ledger->unwindNestedRollback($rb2);
+        self::assertCount(0, $rbSlot->active->openTurns);
+        self::assertSame($key, $ledger->holderOf($actor)?->key);
+        $ledger->unwind($rb2);
         self::assertNull($ledger->slot($key));
-        self::assertNull($ledger->ownerKeyOf($actor));
+        self::assertNull($ledger->holderOf($actor));
         self::assertTrue($ledger->isDirty($key));
 
         $ledger = new KeyLedger();
@@ -920,14 +916,14 @@ final class KeyLedgerTest extends TestCase
         self::assertInstanceOf(TurnTicket::class, $stTurn2);
         $settle2 = $ledger->leaveTurn($stTurn2, TurnExit::Returned);
         self::assertInstanceOf(SettleTicket::class, $settle2);
-        $ledger->unwindSettle($settle1);
+        $ledger->unwind($settle1);
         self::assertInstanceOf(Settling::class, $ledger->slot($key));
         self::assertFalse($ledger->isDirty($key));
-        $ledger->unwindSettle($settle2);
+        $ledger->unwind($settle2);
         self::assertNull($ledger->slot($key));
-        self::assertNull($ledger->ownerKeyOf($actor));
+        self::assertNull($ledger->holderOf($actor));
         self::assertTrue($ledger->isDirty($key));
-        $ledger->unwindSettle($settle2);
+        $ledger->unwind($settle2);
 
         $ledger = new KeyLedger();
         $cTurn = $this->activate($ledger, $ref, $actor, $states);
@@ -938,19 +934,19 @@ final class KeyLedgerTest extends TestCase
         self::assertInstanceOf(SettleTicket::class, $cSettle);
         $clearTicket = $ledger->finishSettle($cSettle, true);
         self::assertInstanceOf(ClearTicket::class, $clearTicket);
-        $ledger->unwindClear($clearTicket);
+        $ledger->unwind($clearTicket);
         self::assertNull($ledger->slot($key));
-        self::assertNull($ledger->ownerKeyOf($actor));
+        self::assertNull($ledger->holderOf($actor));
         self::assertTrue($ledger->isDirty($key));
-        $ledger->unwindClear($clearTicket);
+        $ledger->unwind($clearTicket);
 
         $ledger = new KeyLedger();
         $evictTicket = $ledger->beginDeactivateInstance(new KeyLedgerTestActor('1'), $ref);
         self::assertInstanceOf(EvictTicket::class, $evictTicket);
-        $ledger->unwindEvict($evictTicket);
+        $ledger->unwind($evictTicket);
         self::assertNull($ledger->slot($key));
         self::assertTrue($ledger->isDirty($key));
-        $ledger->unwindEvict($evictTicket);
+        $ledger->unwind($evictTicket);
     }
 
     public function testModelBasedStateGraphExplorationPreservesAllInvariants(): void
@@ -1028,27 +1024,27 @@ final class KeyLedgerTest extends TestCase
         self::assertNull($ledger->bindInstance($actA, $actor1));
         self::assertSame($keyA, $ledger->bindInstance($actB, $actor1), 'D1 rejects actor1 for B while A holds it');
         self::assertNull($ledger->bindInstance($actB, $actor2));
-        self::assertSame(2, $ledger->slotCount());
-        self::assertSame(2, $ledger->heldInstanceCount());
-        self::assertSame($keyA, $ledger->ownerKeyOf($actor1));
-        self::assertSame($keyB, $ledger->ownerKeyOf($actor2));
+        self::assertSame(2, $this->slotCount($ledger));
+        self::assertSame(2, $this->holderCount($ledger));
+        self::assertSame($keyA, $ledger->holderOf($actor1)?->key);
+        self::assertSame($keyB, $ledger->holderOf($actor2)?->key);
 
         $turnA = $ledger->succeedActivation($actA, $actor1, $states);
         $turnB = $ledger->succeedActivation($actB, $actor2, $states);
-        $ledger->unwindTurn($turnA);
+        $ledger->unwind($turnA);
 
         self::assertNull($ledger->slot($keyA));
         self::assertTrue($ledger->isDirty($keyA));
-        self::assertNull($ledger->ownerKeyOf($actor1));
+        self::assertNull($ledger->holderOf($actor1));
         self::assertInstanceOf(Active::class, $ledger->slot($keyB));
         self::assertFalse($ledger->isDirty($keyB));
-        self::assertSame($keyB, $ledger->ownerKeyOf($actor2));
-        self::assertSame(1, $ledger->heldInstanceCount());
+        self::assertSame($keyB, $ledger->holderOf($actor2)?->key);
+        self::assertSame(1, $this->holderCount($ledger));
 
         $settleB = $ledger->leaveTurn($turnB, TurnExit::Returned);
         self::assertInstanceOf(SettleTicket::class, $settleB);
         self::assertNull($ledger->finishSettle($settleB, true));
-        self::assertSame($keyB, $ledger->ownerKeyOf($actor2));
+        self::assertSame($keyB, $ledger->holderOf($actor2)?->key);
 
         $actA2 = $ledger->admitTurn($refA);
         self::assertInstanceOf(ActivationTicket::class, $actA2);
@@ -1057,7 +1053,7 @@ final class KeyLedgerTest extends TestCase
         self::assertNull($ledger->bindInstance($actA2, $actor1));
         $turnA2 = $ledger->succeedActivation($actA2, $actor1, $states);
         self::assertFalse($ledger->isDirty($keyA));
-        self::assertSame(2, $ledger->heldInstanceCount());
+        self::assertSame(2, $this->holderCount($ledger));
 
         $deactB = $ledger->beginDeactivateInstance($actor2, $refA);
         self::assertInstanceOf(TurnTicket::class, $deactB);
@@ -1069,11 +1065,11 @@ final class KeyLedgerTest extends TestCase
         $ledger->finishClear($clearB, true);
 
         self::assertNull($ledger->slot($keyB));
-        self::assertNull($ledger->ownerKeyOf($actor2));
+        self::assertNull($ledger->holderOf($actor2));
         self::assertInstanceOf(Active::class, $ledger->slot($keyA));
-        self::assertSame($keyA, $ledger->ownerKeyOf($actor1));
-        self::assertSame(1, $ledger->heldInstanceCount());
-        $ledger->unwindTurn($turnA2);
+        self::assertSame($keyA, $ledger->holderOf($actor1)?->key);
+        self::assertSame(1, $this->holderCount($ledger));
+        $ledger->unwind($turnA2);
     }
 
     /**
@@ -1090,6 +1086,17 @@ final class KeyLedgerTest extends TestCase
         $ledger->markStatesResolved($ticket);
 
         return $ledger->succeedActivation($ticket, $actor, $states);
+    }
+
+    private function slotCount(KeyLedger $ledger): int
+    {
+        return count(new ReflectionProperty($ledger, 'slots')->getValue($ledger));
+    }
+
+    /** The number of instances in use, those that are deactivated without an activation included. */
+    private function holderCount(KeyLedger $ledger): int
+    {
+        return count(new ReflectionProperty($ledger, 'holders')->getValue($ledger));
     }
 
     /** @return array<string, ActorState> */
@@ -1250,7 +1257,7 @@ final class KeyLedgerTest extends TestCase
                 if ($clear !== null) {
                     $env['clear'] = $clear;
                 } elseif (
-                    $slotBefore->clearFirst && !$slotBefore->preActivationCleared
+                    $slotBefore->ticket->clearFirst && !$slotBefore->preActivationCleared
                     || $slotBefore->deferredClear
                     || $slotBefore->statesResolved
                     || $passedStates !== []
@@ -1264,14 +1271,14 @@ final class KeyLedgerTest extends TestCase
                 $ticket = $env['activation'];
                 $slotBefore = $ledger->slot($ticket->key);
                 self::assertInstanceOf(Activating::class, $slotBefore);
-                $ledger->unwindActivation($ticket);
+                $ledger->unwind($ticket);
                 $env['stale'][] = $ticket;
                 $env['activation'] = null;
                 if (
-                    $slotBefore->clearFirst
+                    $slotBefore->ticket->clearFirst
                     || $slotBefore->statesResolved
                     || $slotBefore->deferredClear
-                    || $slotBefore->actor !== null
+                    || $slotBefore->actor() !== null
                 ) {
                     $env['expectDirty'] = true;
                 }
@@ -1302,7 +1309,7 @@ final class KeyLedgerTest extends TestCase
             case 'unwindTurn':
                 $turn = array_pop($env['openTurns']);
                 self::assertInstanceOf(TurnTicket::class, $turn);
-                $ledger->unwindTurn($turn);
+                $ledger->unwind($turn);
                 $env['stale'][] = $turn;
                 $env['expectDirty'] = true;
                 return;
@@ -1326,7 +1333,7 @@ final class KeyLedgerTest extends TestCase
             case 'unwindNestedRollback':
                 self::assertNotNull($env['rollback']);
                 $rb = $env['rollback'];
-                $ledger->unwindNestedRollback($rb);
+                $ledger->unwind($rb);
                 $env['stale'][] = $rb;
                 $env['rollback'] = null;
                 $env['expectDirty'] = true;
@@ -1351,7 +1358,7 @@ final class KeyLedgerTest extends TestCase
             case 'unwindSettle':
                 self::assertNotNull($env['settle']);
                 $settle = $env['settle'];
-                $ledger->unwindSettle($settle);
+                $ledger->unwind($settle);
                 $env['stale'][] = $settle;
                 $env['settle'] = null;
                 $env['expectDirty'] = true;
@@ -1371,7 +1378,7 @@ final class KeyLedgerTest extends TestCase
             case 'unwindClear':
                 self::assertNotNull($env['clear']);
                 $clear = $env['clear'];
-                $ledger->unwindClear($clear);
+                $ledger->unwind($clear);
                 $env['stale'][] = $clear;
                 $env['clear'] = null;
                 $env['expectDirty'] = true;
@@ -1382,7 +1389,7 @@ final class KeyLedgerTest extends TestCase
                 self::assertNotNull($env['evict']);
                 $evict = $env['evict'];
                 $ok = $action === 'finishEvictOk';
-                $ledger->finishEvict($evict, $ok);
+                $ledger->finishClear($evict, $ok);
                 $env['stale'][] = $evict;
                 $env['evict'] = null;
                 $env['expectDirty'] = !$ok;
@@ -1391,7 +1398,7 @@ final class KeyLedgerTest extends TestCase
             case 'unwindEvict':
                 self::assertNotNull($env['evict']);
                 $evict = $env['evict'];
-                $ledger->unwindEvict($evict);
+                $ledger->unwind($evict);
                 $env['stale'][] = $evict;
                 $env['evict'] = null;
                 $env['expectDirty'] = true;
@@ -1426,16 +1433,16 @@ final class KeyLedgerTest extends TestCase
         }
 
         if ($slot instanceof Activating) {
-            if ($slot->clearFirst && !$slot->preActivationCleared) {
+            if ($slot->ticket->clearFirst && !$slot->preActivationCleared) {
                 $actions[] = 'markPreActivationCleared';
             }
-            if ($slot->actor === null) {
+            if ($slot->actor() === null) {
                 $actions[] = 'bindInstance';
             }
             if (!$slot->statesResolved) {
                 $actions[] = 'markStatesResolved';
             }
-            if ($slot->actor !== null && (!$slot->clearFirst || $slot->preActivationCleared)) {
+            if ($slot->actor() !== null && (!$slot->ticket->clearFirst || $slot->preActivationCleared)) {
                 $actions[] = 'succeedActivation';
             }
             if (!$slot->deferredClear) {
@@ -1449,12 +1456,12 @@ final class KeyLedgerTest extends TestCase
         }
 
         if ($slot instanceof Active) {
-            if ($slot->turns < $maxTurns) {
+            if (count($slot->openTurns) < $maxTurns) {
                 $actions[] = 'admitTurn';
                 $actions[] = 'beginDeactivateInstanceHeld';
             }
             $actions[] = 'beginDeactivateInstanceUnheld';
-            if ($slot->turns > 0) {
+            if (!$slot->isIdle()) {
                 if (!$slot->hookCalled && $slot->retention->atLeast(Retention::Clear)) {
                     $actions[] = 'claimDeactivationHook';
                 }
@@ -1467,7 +1474,7 @@ final class KeyLedgerTest extends TestCase
         }
 
         if ($slot instanceof RollingBackNested) {
-            if ($slot->turns > 0) {
+            if ($slot->active->openTurns !== []) {
                 $actions[] = 'leaveTurnReturned';
                 $actions[] = 'leaveTurnThrew';
                 $actions[] = 'unwindTurn';
@@ -1508,30 +1515,29 @@ final class KeyLedgerTest extends TestCase
     {
         $slot = $ledger->slot($key);
 
-        self::assertSame($slot === null ? 0 : 1, $ledger->slotCount());
+        self::assertSame($slot === null ? 0 : 1, $this->slotCount($ledger));
 
-        $heldActor = match (true) {
-            $slot instanceof Activating, $slot instanceof Clearing => $slot->actor,
-            $slot instanceof Active, $slot instanceof RollingBackNested, $slot instanceof Settling => $slot->actor,
-            default => null,
-        };
+        $heldActor = $slot instanceof Evicting ? null : $slot?->actor();
+        $isHeld = $slot instanceof Evicting || $heldActor !== null;
+        self::assertSame($isHeld ? 1 : 0, $this->holderCount($ledger));
         if ($heldActor === null) {
-            self::assertSame(0, $ledger->heldInstanceCount());
-            self::assertNull($ledger->ownerKeyOf($env['actor1']));
-            self::assertNull($ledger->ownerKeyOf($env['actor2']));
+            self::assertNull($ledger->holderOf($env['actor1']));
+            self::assertSame(
+                $slot instanceof Evicting ? $env['evict'] : null,
+                $ledger->holderOf($env['actor2']),
+            );
         } else {
-            self::assertSame(1, $ledger->heldInstanceCount());
-            self::assertSame($key, $ledger->ownerKeyOf($heldActor));
+            self::assertSame($key, $ledger->holderOf($heldActor)?->key);
             $other = $heldActor === $env['actor1'] ? $env['actor2'] : $env['actor1'];
-            self::assertNull($ledger->ownerKeyOf($other));
+            self::assertNull($ledger->holderOf($other));
         }
 
         if ($slot instanceof Active || $slot instanceof RollingBackNested) {
-            self::assertSame(count($env['openTurns']), $slot->turns);
-            self::assertSame(count($env['openTurns']), count($slot->openTurns));
+            $active = $slot instanceof Active ? $slot : $slot->active;
+            self::assertSameSize($env['openTurns'], $active->openTurns);
             foreach ($env['openTurns'] as $turnId => $ticket) {
-                self::assertArrayHasKey($turnId, $slot->openTurns);
-                self::assertSame($slot->gen, $ticket->gen);
+                self::assertArrayHasKey($turnId, $active->openTurns);
+                self::assertTrue($slot->isHeldBy($ticket));
             }
         } else {
             self::assertSame([], $env['openTurns']);
@@ -1543,7 +1549,7 @@ final class KeyLedgerTest extends TestCase
             if ($heldActor !== null) {
                 $this->assertBusy(
                     static fn() => $ledger->beginDeactivateInstance($heldActor, new ActorReference('x', 'Other')),
-                    $slot->reference,
+                    $ref,
                 );
             }
             if ($slot instanceof Evicting) {
@@ -1559,7 +1565,7 @@ final class KeyLedgerTest extends TestCase
             self::assertSame($dirtyBefore, $ledger->isDirty($key));
         }
 
-        self::assertSame($slot instanceof Evicting ? 1 : 0, $ledger->unheldDeactivatingCount());
+        self::assertSame($isHeld ? 1 : 0, $this->holderCount($ledger));
 
         self::assertSame($env['expectDirty'], $ledger->isDirty($key));
     }
@@ -1584,34 +1590,34 @@ final class KeyLedgerTest extends TestCase
         $recent = array_slice($env['stale'], -3);
         $slotBefore = $ledger->slot($key);
         $dirtyBefore = $ledger->isDirty($key);
-        $heldBefore = $ledger->heldInstanceCount();
+        $heldBefore = $this->holderCount($ledger);
 
         foreach ($recent as $ticket) {
             if ($ticket instanceof ActivationTicket) {
                 $this->assertIllegal(static fn() => $ledger->succeedActivation($ticket, $env['actor1'], $states));
                 $this->assertIllegal(static fn() => $ledger->failActivation($ticket));
-                $ledger->unwindActivation($ticket);
+                $ledger->unwind($ticket);
             } elseif ($ticket instanceof TurnTicket) {
                 $this->assertIllegal(static fn() => $ledger->leaveTurn($ticket, TurnExit::Returned));
                 $this->assertIllegal(static fn() => $ledger->claimDeactivationHook($ticket));
-                $ledger->unwindTurn($ticket);
+                $ledger->unwind($ticket);
             } elseif ($ticket instanceof NestedRollbackTicket) {
                 $this->assertIllegal(static fn() => $ledger->finishNestedRollback($ticket, true));
-                $ledger->unwindNestedRollback($ticket);
+                $ledger->unwind($ticket);
             } elseif ($ticket instanceof SettleTicket) {
                 $this->assertIllegal(static fn() => $ledger->finishSettle($ticket, true));
-                $ledger->unwindSettle($ticket);
+                $ledger->unwind($ticket);
             } elseif ($ticket instanceof ClearTicket) {
                 $this->assertIllegal(static fn() => $ledger->finishClear($ticket, true));
-                $ledger->unwindClear($ticket);
+                $ledger->unwind($ticket);
             } else {
-                $this->assertIllegal(static fn() => $ledger->finishEvict($ticket, true));
-                $ledger->unwindEvict($ticket);
+                $this->assertIllegal(static fn() => $ledger->finishClear($ticket, true));
+                $ledger->unwind($ticket);
             }
 
             self::assertSame($slotBefore, $ledger->slot($key));
             self::assertSame($dirtyBefore, $ledger->isDirty($key));
-            self::assertSame($heldBefore, $ledger->heldInstanceCount());
+            self::assertSame($heldBefore, $this->holderCount($ledger));
         }
     }
 
@@ -1625,27 +1631,27 @@ final class KeyLedgerTest extends TestCase
         $key = KeyLedger::keyOf($ref);
 
         if ($env['activation'] !== null) {
-            $ledger->unwindActivation($env['activation']);
+            $ledger->unwind($env['activation']);
         }
         foreach ($env['openTurns'] as $turn) {
-            $ledger->unwindTurn($turn);
+            $ledger->unwind($turn);
         }
         if ($env['rollback'] !== null) {
-            $ledger->unwindNestedRollback($env['rollback']);
+            $ledger->unwind($env['rollback']);
         }
         if ($env['settle'] !== null) {
-            $ledger->unwindSettle($env['settle']);
+            $ledger->unwind($env['settle']);
         }
         if ($env['clear'] !== null) {
-            $ledger->unwindClear($env['clear']);
+            $ledger->unwind($env['clear']);
         }
         if ($env['evict'] !== null) {
-            $ledger->unwindEvict($env['evict']);
+            $ledger->unwind($env['evict']);
         }
 
         $slot = $ledger->slot($key);
         self::assertTrue(
-            $slot === null || $slot instanceof Active && $slot->turns === 0,
+            $slot === null || $slot instanceof Active && $slot->isIdle(),
             'Every reachable state must be able to reach Vacant or idle Active(turns: 0)',
         );
     }
@@ -1665,8 +1671,8 @@ final class KeyLedgerTest extends TestCase
             return sprintf(
                 'Activating:%s:cf=%d:act=%d:pac=%d:sr=%d:dc=%d',
                 $dirty,
-                (int) $slot->clearFirst,
-                (int) ($slot->actor !== null),
+                (int) $slot->ticket->clearFirst,
+                (int) ($slot->actor() !== null),
                 (int) $slot->preActivationCleared,
                 (int) $slot->statesResolved,
                 (int) $slot->deferredClear,
@@ -1677,7 +1683,7 @@ final class KeyLedgerTest extends TestCase
             return sprintf(
                 'Active:%s:t=%d:r=%d:h=%d:ot=%d',
                 $dirty,
-                $slot->turns,
+                count($slot->openTurns),
                 $slot->retention->value,
                 (int) $slot->hookCalled,
                 count($openTurns),
@@ -1688,19 +1694,19 @@ final class KeyLedgerTest extends TestCase
             return sprintf(
                 'RollingBackNested:%s:t=%d:r=%d:h=%d:ot=%d',
                 $dirty,
-                $slot->turns,
-                $slot->retention->value,
-                (int) $slot->hookCalled,
+                count($slot->active->openTurns),
+                $slot->active->retention->value,
+                (int) $slot->active->hookCalled,
                 count($openTurns),
             );
         }
 
         if ($slot instanceof Settling) {
-            return sprintf('Settling:%s:op=%s:r=%d', $dirty, $slot->op->name, $slot->retention->value);
+            return sprintf('Settling:%s:op=%s:r=%d', $dirty, $slot->ticket->op->name, $slot->active->retention->value);
         }
 
         if ($slot instanceof Clearing) {
-            return sprintf('Clearing:%s:act=%d', $dirty, (int) ($slot->actor !== null));
+            return sprintf('Clearing:%s:act=%d', $dirty, (int) ($slot->actor() !== null));
         }
 
         return "Evicting:{$dirty}";

@@ -67,6 +67,9 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 1. **State Management** (`src/State/`): StateManager, StateItem, TransactionalState
 2. **Actors** (`src/Actors/`): `Actor` interface, `AbstractActor` base class, ActorProxy, ActorRuntime, ActorConfig.
+   Behind `ActorRuntime`, `Internal\KeyLedger` decides who may use an actor and hands out a ticket for each phase; it
+   does no I/O. `Internal\Activation` creates actors, `Internal\Settlement` commits, rolls back and clears the cache.
+   Whoever holds a ticket finishes it, and unwinds it in a `finally` block.
    `ActorWorker` hosts actors over a gRPC stream: `Internal\ActorStream` turns each call into the HTTP callback
    (`Internal\StreamedCall`) that `DaprAppHandler` or the app's web server serves.
 3. **Pub/Sub** (`src/PubSub/`): Topic, Subscription, CloudEvent. `TopicWorker` receives events over gRPC streams:
@@ -98,7 +101,7 @@ only set a flag, because interrupting a socket write could corrupt the stream.
 ### Explicit lifecycles
 
 State that changes over an object's life is an enum or a small set of readonly variants, not a bool or a nullable
-field: `TransactionPhase` (`TransactionalState`), `ActorStatePhase`, `KeyLedger`, its slot variants (`Activating`,
+field: `TransactionPhase` (`TransactionalState`), `ActorStatePhase`, the `Slot` variants of `KeyLedger` (`Activating`,
 `Active`, `RollingBackNested`, `Settling`, `Clearing`, `Evicting`) and `Retention` (`ActorRuntime`),
 `TaskPhase` and `Cancellation` (`Task`), `GroupPhase` (`Group`), `RetryPhase` (`RetryingCall`), `ObjectEtags`
 (`StateManager`) and `LockLeasePhase` (`LockLease`). The object that holds the state guards its transitions and throws

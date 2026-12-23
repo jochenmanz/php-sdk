@@ -5,14 +5,12 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PathSegment;
-use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
+use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\MalformedResponse;
 use Dapr\Helpers\Internal\MetadataQuery;
-use GuzzleHttp\Promise\PromiseInterface;
-use Psr\Http\Message\ResponseInterface;
 
 class SecretsHandler
 {
@@ -20,41 +18,47 @@ class SecretsHandler
         private SidecarTransport $transport,
     ) {}
 
+    /**
+     * Reads one secret.
+     *
+     * @param array<array-key, mixed> $metadata
+     *
+     * @return array<array-key, mixed>|null the secret's values by name (most stores have one, under the key
+     *                                      itself), or `null` when the sidecar answers without a secret
+     *
+     * @throws DaprException when the sidecar cannot read the secret
+     */
     public function get(string $storeName, string $key, array $metadata = []): ?array
     {
-        return Await::on($this->getRequest($storeName, $key, $metadata), $this->transport);
+        return $this->read($storeName, $key, $metadata);
     }
 
     /**
-     * @return PromiseInterface<array<array-key, mixed>|null>
+     * Reads every secret the app may access.
+     *
+     * @param array<array-key, mixed> $metadata
+     *
+     * @return array<array-key, mixed> the values of each secret (as in {@see get()}) by key
+     *
+     * @throws DaprException when the sidecar cannot read the secrets
      */
-    private function getRequest(string $storeName, string $key, array $metadata = []): PromiseInterface
+    public function getBulk(string $storeName, array $metadata = []): array
+    {
+        return $this->read($storeName, 'bulk', $metadata) ?? [];
+    }
+
+    /**
+     * @param array<array-key, mixed> $metadata
+     *
+     * @return array<array-key, mixed>|null
+     */
+    private function read(string $storeName, string $key, array $metadata): ?array
     {
         $storeName = PathSegment::encode($storeName, 'storeName');
         $key = PathSegment::encode($key, 'key');
-        return PromiseHandler::handle($this->transport->request('GET', "/v1.0/secrets/{$storeName}/{$key}", [
+        $response = Await::response($this->transport, 'GET', "/v1.0/secrets/{$storeName}/{$key}", [
             'query' => MetadataQuery::from($metadata),
-        ]), self::decodeJson(...));
-    }
-
-    public function getBulk(string $storeName, array $metadata = []): array
-    {
-        return Await::on($this->getBulkRequest($storeName, $metadata), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<array<array-key, mixed>>
-     */
-    private function getBulkRequest(string $storeName, array $metadata = []): PromiseInterface
-    {
-        $storeName = PathSegment::encode($storeName, 'storeName');
-        return PromiseHandler::handle($this->transport->request('GET', "/v1.0/secrets/{$storeName}/bulk", [
-            'query' => MetadataQuery::from($metadata),
-        ]), static fn(ResponseInterface $response): array => self::decodeJson($response) ?? []);
-    }
-
-    private static function decodeJson(ResponseInterface $response): ?array
-    {
+        ]);
         $body = $response->getBody()->getContents();
         $trimmed = trim($body);
         if ($trimmed === '' || $trimmed === 'null') {

@@ -27,7 +27,7 @@ class ActorHandlerPathTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '"ok"')]);
 
-        $this->getNewActorHandler($stack->client)->invokeActorMethod('GET', $this->actor, 'do/it now');
+        $this->getNewActorHandler($stack->client)->invoke('GET', $this->actor, 'do/it now');
 
         $this->assertRequestUri(self::BASE . '/method/do%2Fit%20now', $stack->history[0]['request']);
     }
@@ -39,8 +39,8 @@ class ActorHandlerPathTest extends DaprTests
         $transaction = new Transaction();
         $transaction->upsert('k', 'v');
 
-        $handler->getActorState($this->actor, 'key/with?reserved');
-        $handler->saveActorState($this->actor, $transaction);
+        $handler->getState($this->actor, 'key/with?reserved');
+        $handler->saveState($this->actor, $transaction);
 
         $this->assertRequestUri(self::BASE . '/state/key%2Fwith%3Freserved', $stack->history[0]['request']);
         $this->assertSame('', $stack->history[0]['request']->getUri()->getQuery());
@@ -52,9 +52,9 @@ class ActorHandlerPathTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204), new Response(200, body: 'null'), new Response(204)]);
         $handler = $this->getNewActorHandler($stack->client);
 
-        $handler->createActorReminder($this->actor, new Reminder('r/1 ?', new DateInterval('PT1S'), null));
-        $handler->getActorReminder($this->actor, 'r/1 ?');
-        $handler->deleteActorReminder($this->actor, 'r/1 ?');
+        $handler->createReminder($this->actor, new Reminder('r/1 ?', new DateInterval('PT1S'), null));
+        $handler->getReminder($this->actor, 'r/1 ?');
+        $handler->deleteReminder($this->actor, 'r/1 ?');
 
         foreach ($stack->history as $call) {
             $this->assertRequestUri(self::BASE . '/reminders/r%2F1%20%3F', $call['request']);
@@ -66,11 +66,11 @@ class ActorHandlerPathTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
         $handler = $this->getNewActorHandler($stack->client);
 
-        $handler->createActorTimer(
+        $handler->createTimer(
             $this->actor,
             new Timer('t/1 ?', new DateInterval('PT1S'), new DateInterval('PT1S'), 'callback'),
         );
-        $handler->deleteActorTimer($this->actor, 't/1 ?');
+        $handler->deleteTimer($this->actor, 't/1 ?');
 
         foreach ($stack->history as $call) {
             $this->assertRequestUri(self::BASE . '/timers/t%2F1%20%3F', $call['request']);

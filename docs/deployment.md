@@ -165,7 +165,7 @@ metadata:
 - **Health.** `/healthz` returns `200` while PHP is responsive. Pass a custom `Dapr\Actors\HealthCheck` to
   `DaprAppBuilder::healthCheck()` if the app is ready only once its own dependencies are.
 - **Startup.** The app may start before its sidecar. A worker or job that calls Dapr immediately should wait with
-  `$client->sidecar->awaitSidecarStarted()`.
+  `$client->sidecar->awaitStarted()`.
 - **Kubernetes Jobs.** A pod does not terminate while its sidecar is running. Shut down the sidecar when the job finishes;
   see [Waiting for and stopping the sidecar](client.md#waiting-for-and-stopping-the-sidecar).
 

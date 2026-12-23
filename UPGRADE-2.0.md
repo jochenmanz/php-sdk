@@ -59,11 +59,15 @@ $client->state->save('statestore', new \Dapr\State\StateItem('key', 'value'));
 | `executeStateTransaction` | `$client->state->transaction` |
 | the `…Async` variants | the HTTP client has no `...Async` methods; use `Dapr\Concurrency\Concurrent::all()` |
 | `publishEvent` | `$client->pubsub->publish` |
-| `invokeMethod` | `$client->invoke->invokeMethod` (the PSR-7 response), or `$client->invoke->invoke` (the decoded body) |
-| `invokeBinding` | `$client->binding->send` |
+| `invokeMethod` | `$client->invoke->invokeMethod` (the PSR-7 response), or `$client->invoke->invoke` (the decoded body). The HTTP headers argument `metadata` is now `headers` |
+| `invokeBinding` | `$client->binding->send`; the argument `dataType` is now `as` |
+| `createInvokeBindingRequest` | `new \Dapr\Client\BindingRequest(bindingName: …, operation: …, data: …)`; pass `json_encode($data)`, also for strings, to send what 1.x sent |
 | `getSecret`, `getBulkSecret` | `$client->secret->get`, `getBulk` |
-| `invokeActorMethod`, `getActorState`, `saveActorState`, `createActorReminder`, `getActorReminder`, `deleteActorReminder`, `createActorTimer`, `deleteActorTimer` | `$client->actor->…` |
-| the actor reminder and timer methods (`createActorReminder`, `deleteActorReminder`, `createActorTimer`, `deleteActorTimer`, and the actor's `createReminder()`, `deleteReminder()`, `createTimer()`, `deleteTimer()`) | return `void` and throw a `DaprException` unless the sidecar answers `204`, where 1.x returned a bool; drop any `if (!$actor->createTimer(...))` check and catch `DaprException` instead |
+| `invokeActorMethod` | `$client->actor->invoke` |
+| `getActorState`, `saveActorState` | `$client->actor->getState`, `saveState` |
+| `createActorReminder`, `getActorReminder`, `deleteActorReminder` | `$client->actor->createReminder`, `getReminder`, `deleteReminder` |
+| `createActorTimer`, `deleteActorTimer` | `$client->actor->createTimer`, `deleteTimer` |
+| the results of `saveActorState` and of the methods that create and delete reminders and timers (on the client, and the actor's `createReminder()`, `deleteReminder()`, `createTimer()`, `deleteTimer()`) | return `void` and throw a `DaprException` unless the sidecar answers `204`, where 1.x returned a bool; drop any `if (!$actor->createTimer(...))` check and catch `DaprException` instead |
 | `isDaprHealthy()` | `$client->sidecar->isHealthy()` |
 | `getMetadata()` | `$client->metadata->get()` |
 | `shutdown(afterRequest: …)` | `$client->sidecar->shutdown()`, or `register_shutdown_function($client->sidecar->createShutdownHandler())` |
@@ -339,6 +343,10 @@ The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserializ
   `metadata` is an array that defaults to `[]` instead of `null`. `publish()` throws `DaprException` on failure instead
   of returning `false`.
 - Or publish directly with `$client->pubsub->publish(...)`. `publishBulk()` is new.
+- `$client->pubsub->publish()` sends a `CloudEvent` as `application/cloudevents+json` and ignores its `contentType`
+  argument for it, as `Topic` does. In 1.x, `publishEvent()` sent it as `application/json` unless told otherwise,
+  with the names of the PHP properties (`spec_version`, `data_content_type`), and Dapr wrapped that into a CloudEvent of
+  its own. A subscriber that read the inner object must read the delivered event instead.
 - Subscribing moved to `DaprAppBuilder::topic()` (see step 4). `Subscription::$pubsubname` is now `$pubsubName`, also as
   a named argument, and `$route` is optional.
 - A `CloudEvent` is complete when it is created and read-only afterwards. The constructor takes its attributes and throws

@@ -78,7 +78,7 @@ class LaravelProviderTest extends TestCase
         $fake->respondToRpc('TaskHubSidecarService/GetInstanceHistory', []);
         $app->instance(\Dapr\Client\Transport\RpcTransport::class, $fake);
         $client = $app->make(\Dapr\Client\DaprClient::class);
-        $client->actor->deleteActorReminders('Demo');
+        $client->actor->deleteReminders('Demo');
         $client->jobs->list();
         $client->workflow->getHistory('a');
 

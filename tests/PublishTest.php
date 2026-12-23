@@ -96,6 +96,35 @@ class PublishTest extends DaprTests
         );
     }
 
+    public function testCloudEventsArePublishedWithTheirOwnContentType(): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204), new \GuzzleHttp\Psr7\Response(204)]);
+        $handler = $this->getNewPubSubHandler($container->client);
+        $attributes = ['id' => 'e', 'source' => 's', 'specversion' => '1.0', 'type' => 't', 'data' => 1];
+        $event = CloudEvent::fromArray($attributes);
+
+        $handler->publish('pubsub', 'topic', $event, contentType: 'text/plain');
+        $handler->publishBulk('pubsub', 'topic', [
+            $event,
+            ['event' => $event],
+            ['event' => $event, 'contentType' => 'application/json'],
+            ['id' => 1],
+        ]);
+
+        [$single, $bulk] = array_column($container->history, 'request');
+        self::assertSame('application/cloudevents+json', $single->getHeaderLine('Content-Type'));
+        self::assertSame($attributes, json_decode((string) $single->getBody(), true));
+        $entries = json_decode((string) $bulk->getBody(), true);
+        self::assertSame(
+            ['application/cloudevents+json', 'application/cloudevents+json', 'application/json', 'application/json'],
+            array_column($entries, 'contentType'),
+        );
+        self::assertSame(
+            [$attributes, $attributes, $attributes, ['id' => 1]],
+            array_column($entries, 'event'),
+        );
+    }
+
     public function testParsingCloudEvent()
     {
         $eventjson = <<<JSON

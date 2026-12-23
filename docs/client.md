@@ -56,7 +56,7 @@ A job or worker starting alongside its sidecar can wait until the sidecar is rea
 not outlive the process:
 
 ```php
-$client->sidecar->awaitSidecarStarted(retryIntervalMs: 500, maxRetries: 20); // throws SidecarUnavailable
+$client->sidecar->awaitStarted(retryIntervalMs: 500, maxAttempts: 20); // throws SidecarUnavailable
 
 register_shutdown_function($client->sidecar->createShutdownHandler());
 ```
@@ -72,13 +72,13 @@ wrong shape, is a `MalformedResponse`.
 | Exception | Meaning | What to do |
 | --- | --- | --- |
 | `DaprException` | The sidecar returned an error status or an unfollowed redirect (3xx). `getStatusCode()` returns the HTTP status, `getDaprErrorCode()` returns the sidecar's `errorCode` (such as `ERR_STATE_STORE_NOT_FOUND`), and `getResponseBody()` returns the raw error body including any building-block details. | Check configuration, retry, or report. |
-| `ConnectionFailed` (a `SidecarUnavailable`) | No connection was established and no bytes were sent on any attempt. Determined from cURL's sent-byte counter, so non-cURL clients and streamed calls report a plain `SidecarUnavailable`. | Retry, or wait with `awaitSidecarStarted()`. |
+| `ConnectionFailed` (a `SidecarUnavailable`) | No connection was established and no bytes were sent on any attempt. Determined from cURL's sent-byte counter, so non-cURL clients and streamed calls report a plain `SidecarUnavailable`. | Retry, or wait with `sidecar->awaitStarted()`. |
 | `SidecarUnavailable` (a `DaprException`) | No response arrived: the connection dropped or timed out. Unless it is a `ConnectionFailed`, a write or publish may have succeeded. | Retry only if idempotent; do not compensate as if it definitely failed. |
 | `GrpcException` (a `DaprException`) | The sidecar rejected a gRPC call. Only operations without an HTTP API use gRPC, such as [workflow workers](workflows.md) and `jobs->list()`. `status` holds the gRPC status. | Inspect the message, and check `DAPR_API_TOKEN` for `UNAUTHENTICATED`. |
 | `SaveStateFailure`, `DeleteStateFailure`, `StaleObjectEtags` (all `DaprException`) | A state write was rejected, for example due to an ETag conflict. | Reload the state and retry. |
 | `EtagConflict` (a `DaprException`) | A state write was rejected because the stored ETag no longer matched the one sent. | Reload the item and retry, or abort. |
 | `MalformedResponse` (a `DaprException`) | The sidecar returned a 2xx response whose body does not match the documented schema (for example, a JSON string where an object is expected, a wrong field type, or an invalid timestamp). `getStatusCode()` and `getResponseBody()` expose the raw response. | Check SDK, sidecar, and component versions. |
-| `WaitTimedOut` | `waitForWorkflowStart()` or `waitForWorkflowCompletion()` ran past its timeout. The workflow may still reach the status later. | Wait again with a longer timeout, or query the status. |
+| `WaitTimedOut` | `workflow->waitForStart()` or `waitForCompletion()` ran past its timeout. The workflow may still reach the status later. | Wait again with a longer timeout, or query the status. |
 | `HttpException` and its subclasses `MalformedRequest`, `MalformedPayload` (from `dataAs()`), `NotFound`, `Unauthorized`, `ActorBusy` | Raised while serving an incoming sidecar callback or an actor call: the request was malformed, named something unknown, was unauthorized, or hit an actor that is being activated or is ending a turn (`ActorBusy`). | Fix the request or the app configuration. `ActorBusy` is worth retrying. |
 | `CacheFailure` | The file-based actor cache could not read, write or remove its files, or met a symlink. The actor's own state is intact. | Fix the permissions or disk, then retry. |
 | `KeyNotFound` | A requested actor state key holds no value. | Treat as absent. |
@@ -108,7 +108,7 @@ same time with [`Concurrent::all()`](concurrency.md).
 Three kinds of call are loops or streams rather than one request, and the scheduler cannot split them into pollable
 requests:
 
-- `workflow->waitForWorkflowStart()`, `waitForWorkflowCompletion()` and `sidecar->awaitSidecarStarted()` poll. Inside a
+- `workflow->waitForStart()`, `waitForCompletion()` and `sidecar->awaitStarted()` poll. Inside a
   group they pause with `Concurrent::delay()`, so they do not hold up the other tasks and a cancellation ends them.
 - `crypto->encryptStream()`, `decryptStream()`, `binaryStore->getStream()` and a PSR-7 body of `invoke` work inside a
   group but block it, see [Concurrency](concurrency.md#what-still-blocks).
@@ -132,7 +132,7 @@ driving the scheduler from a host event loop with `Scheduler::pump()` and `Sched
 ## Serialization and typed responses
 
 Values you send are encoded as JSON. Values you read come back as decoded JSON (`array`), unless you name a type:
-`get(..., as: Order::class)`, `getActorState(..., as: Order::class)`, the declared type of a state or
+`state->get(..., as: Order::class)`, `actor->getState(..., as: Order::class)`, the declared type of a state or
 actor-state property, or an actor interface's return type. The SDK then builds that type:
 
 ```php

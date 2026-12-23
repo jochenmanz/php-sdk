@@ -27,6 +27,10 @@ To publish to one topic repeatedly, `new \Dapr\PubSub\Topic('pubsub', 'orders', 
 binds the names once. To choose the attributes of the event yourself, publish a `CloudEvent` with it:
 `->publish(new \Dapr\PubSub\CloudEvent(id: 'order-1', source: 'shop', type: 'order.placed', data: ['id' => 1]))`.
 
+A `CloudEvent` object is sent as `application/cloudevents+json`, so Dapr delivers it as it is. Dapr wraps every other
+event into a CloudEvent of its own. In a bulk call, pass the object as a message or as the `event` of an envelope; a
+`contentType` in the envelope takes precedence.
+
 ## Subscribing
 
 ```php

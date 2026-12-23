@@ -309,9 +309,9 @@ In Symfony and Laravel, configure `workflows` and `activities` (name to invokabl
 Start and steer instances from anywhere:
 
 ```php
-$id = $client->workflow->scheduleNewWorkflow('Checkout', input: ['lines' => []]);
+$id = $client->workflow->schedule('Checkout', input: ['lines' => []]);
 $client->workflow->raiseEvent($id, 'approved', ['by' => 'ada']);
-$state = $client->workflow->waitForWorkflowCompletion($id, timeoutSeconds: 60); // $state->getOutput()
+$state = $client->workflow->waitForCompletion($id, timeoutSeconds: 60); // $state->getOutput()
 $history = $client->workflow->getHistory($id); // rerun($id, $event->id) repeats from a scheduled step
 ```
 

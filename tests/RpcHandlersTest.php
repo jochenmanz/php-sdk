@@ -246,7 +246,7 @@ class RpcHandlersTest extends TestCase
     {
         $method = 'dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType';
         $this->sidecar->respondToRpc($method, []);
-        $this->client->actor->deleteActorReminders('Counter');
+        $this->client->actor->deleteReminders('Counter');
         self::assertSame([['actor_type' => 'Counter']], array_column($this->sidecar->rpcs, 'request'));
 
         // Dapr finds the reminders by the prefix of the actor, and so returns those of `c1||b` as well.
@@ -255,12 +255,12 @@ class RpcHandlersTest extends TestCase
             ['name' => 'other', 'actorID' => 'c1||b'],
         ]]);
         $this->sidecar->respond('DELETE', '/v1.0/actors/Counter/c1/reminders/own', null);
-        $this->client->actor->deleteActorReminders('Counter', 'c1');
+        $this->client->actor->deleteReminders('Counter', 'c1');
         self::assertSame(['GET', 'DELETE'], array_column($this->sidecar->requests, 'method'));
         self::assertCount(1, $this->sidecar->rpcs);
 
         $this->expectException(InvalidArgumentException::class);
-        $this->client->actor->deleteActorReminders('Counter', '');
+        $this->client->actor->deleteReminders('Counter', '');
     }
 
     public function testTheFakeThrowsConfiguredFailuresAndNamesMissingResponses(): void

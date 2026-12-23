@@ -108,8 +108,8 @@ Starting, inspecting, and controlling instances uses HTTP and requires no worker
 
 ```php
 $client = \Dapr\Client\DaprClient::create();
-$id = $client->workflow->scheduleNewWorkflow('Checkout', input: ['item' => 'book']);
-$state = $client->workflow->waitForWorkflowCompletion($id, timeoutSeconds: 120); // throws WaitTimedOut
+$id = $client->workflow->schedule('Checkout', input: ['item' => 'book']);
+$state = $client->workflow->waitForCompletion($id, timeoutSeconds: 120); // throws WaitTimedOut
 
 match ($state->runtimeStatus) {
     \Dapr\Workflow\WorkflowStatus::Completed => $receipt = $state->getOutput(),
@@ -122,9 +122,9 @@ match ($state->runtimeStatus) {
 The timeout bounds polling: no delay between status checks exceeds it. A status request already in flight when the
 timeout expires is still awaited (within the client's request timeout) and returned if it shows the instance completed.
 
-For running instances use `raiseEvent()`, `suspendWorkflow()`, `resumeWorkflow()` or `terminateWorkflow()`. Use `purgeWorkflow()` after completion.
+For running instances use `raiseEvent()`, `suspend()`, `resume()` or `terminate()`. Use `purge()` after completion.
 
-`getWorkflowState()` reports `WorkflowStatus::Stalled` when Dapr has stopped an instance until its workers are replaced (see
+`$client->workflow->getState()` reports `WorkflowStatus::Stalled` when Dapr has stopped an instance until its workers are replaced (see
 [Changing a workflow](#changing-a-workflow)). It is not final. An unrecognized runtime status throws a `Dapr\Exceptions\DaprException` naming the status.
 
 ### History and rerun
@@ -161,7 +161,7 @@ keys, which Dapr reports as an error otherwise:
 
 ```php
 foreach ($client->workflow->listInstanceIds(prefix: 'order-') as $id) {
-    $state = $client->workflow->getWorkflowState($id);
+    $state = $client->workflow->getState($id);
 }
 ```
 

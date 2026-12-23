@@ -93,7 +93,7 @@ class ActorTraitTest extends DaprTests
         $stack = $this->getHttpClientStack([
             new Response(200, body: '{"reminders":[{"name":"own","actorID":"i"},{"name":"other","actorID":"i||b"},{"name":"old"}]}'),
         ]);
-        $reminders = $this->getNewActorHandler($stack->client)->listActorReminders(new ActorReference('i', 'T'));
+        $reminders = $this->getNewActorHandler($stack->client)->listReminders(new ActorReference('i', 'T'));
 
         self::assertSame(['own', 'old'], array_column($reminders, 'name'));
     }
@@ -103,7 +103,7 @@ class ActorTraitTest extends DaprTests
     public function testADueTimeInThePastIsZero(string $dueTime): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '{"dueTime":"' . $dueTime . '"}')]);
-        $timer = $this->getNewActorHandler($stack->client)->getActorTimer(new ActorReference('i', 'T'), 't');
+        $timer = $this->getNewActorHandler($stack->client)->getTimer(new ActorReference('i', 'T'), 't');
 
         self::assertEquals(new DateInterval('PT0S'), $timer?->dueTime);
     }
@@ -120,11 +120,11 @@ class ActorTraitTest extends DaprTests
         ]);
         $handler = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('i', 'T');
-        self::assertNull($handler->getActorTimer($reference, 'x'));
-        self::assertNull($handler->getActorReminder($reference, 'x'));
+        self::assertNull($handler->getTimer($reference, 'x'));
+        self::assertNull($handler->getReminder($reference, 'x'));
 
         $this->expectException(\Dapr\Exceptions\DaprException::class);
-        $handler->getActorTimer($reference, 'x');
+        $handler->getTimer($reference, 'x');
     }
 
     #[\PHPUnit\Framework\Attributes\TestWith(['"timers"'])]
@@ -136,7 +136,7 @@ class ActorTraitTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, body: $body)]);
 
         $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
-        $this->getNewActorHandler($stack->client)->listActorTimers(new ActorReference('i', 'T'));
+        $this->getNewActorHandler($stack->client)->listTimers(new ActorReference('i', 'T'));
     }
 
     public function testDeleteReminderDelegatesToHandler(): void

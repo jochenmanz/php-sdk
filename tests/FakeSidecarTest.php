@@ -109,6 +109,36 @@ class FakeSidecarTest extends TestCase
         self::assertSame('plain', $sidecar->published()[1]->data);
     }
 
+    public function testPublishedCloudEventsAreRecordedAsTheyAreSent(): void
+    {
+        $sidecar = new FakeSidecar();
+        $attributes = ['id' => 'e', 'source' => 's', 'specversion' => '1.0', 'type' => 't', 'data' => ['id' => 1]];
+        $event = \Dapr\PubSub\CloudEvent::fromArray($attributes);
+        $sidecar->client()->pubsub->publish('bus', 'orders', $event);
+        $sidecar->client()->pubsub->publishBulk('bus', 'orders', [$event]);
+
+        $expected = new PublishedEvent('bus', 'orders', $attributes, 'application/cloudevents+json');
+        self::assertEquals([$expected, $expected], $sidecar->published());
+    }
+
+    public function testARetriedBulkEntryKeepsItsMetadata(): void
+    {
+        $sidecar = new FakeSidecar();
+        $sidecar->respond('POST', '/v1.0/publish/bulk/bus/failing', new \GuzzleHttp\Psr7\Response(
+            500,
+            body: '{"failedEntries":[{"entryId":"a","error":"full"}]}',
+        ));
+        $pubsub = $sidecar->client()->pubsub;
+        $entry = ['entryId' => 'a', 'event' => ['id' => 1], 'metadata' => ['ttlInSeconds' => 5]];
+        [$failed] = $pubsub->publishBulk('bus', 'failing', [$entry])->failedMessages;
+        $pubsub->publishBulk('bus', 'orders', [$failed->originalMessage]);
+
+        self::assertEquals(
+            [new PublishedEvent('bus', 'orders', ['id' => 1], metadata: ['ttlInSeconds' => '5'])],
+            $sidecar->published('orders'),
+        );
+    }
+
     public function testInvokedMethodsAnswerWhatTheTestSet(): void
     {
         $sidecar = new FakeSidecar()

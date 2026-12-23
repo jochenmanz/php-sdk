@@ -20,7 +20,7 @@ final class MalformedAnswerTest extends DaprTests
     /** @return iterable<string, array{string, Closure(DaprClient): mixed}> */
     public static function answers(): iterable
     {
-        $workflow = static fn(DaprClient $client): mixed => $client->workflow->getWorkflowState('i');
+        $workflow = static fn(DaprClient $client): mixed => $client->workflow->getState('i');
         $times = '"createdAt":"2026-01-01T00:00:00Z","lastUpdatedAt":"2026-01-01T00:00:00Z"';
         yield 'workflow with unreadable timestamp' => [
             '{"instanceID":"i","runtimeStatus":"RUNNING","createdAt":"nonsense","lastUpdatedAt":"2026-01-01T00:00:00Z"}',
@@ -47,7 +47,7 @@ final class MalformedAnswerTest extends DaprTests
         yield 'bulk publish with numeric entry id' => ['{"failedEntries":[{"entryId":5}]}', $bulk];
         yield 'bulk publish with array error' => ['{"failedEntries":[{"entryId":"a","error":[]}]}', $bulk];
 
-        $reminder = static fn(DaprClient $client): mixed => $client->actor->getActorReminder(
+        $reminder = static fn(DaprClient $client): mixed => $client->actor->getReminder(
             new ActorReference('id', 'Actor'),
             'r',
         );
@@ -86,7 +86,7 @@ final class MalformedAnswerTest extends DaprTests
         $due = gmdate('Y-m-d\TH:i:s\Z', time() + 7200);
         $stack = $this->getHttpClientStack([new Response(200, body: '{"dueTime":"' . $due . '","period":""}')]);
 
-        $reminder = $this->getNewActorHandler($stack->client)->getActorReminder(new ActorReference('id', 'Actor'), 'r');
+        $reminder = $this->getNewActorHandler($stack->client)->getReminder(new ActorReference('id', 'Actor'), 'r');
 
         $seconds = new DateTimeImmutable('@0')->add($reminder->dueTime)->getTimestamp();
         self::assertEqualsWithDelta(7200, $seconds, 30);
@@ -99,7 +99,7 @@ final class MalformedAnswerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, body: $once)]);
 
         try {
-            DaprClient::create(transport: new GuzzleTransport($stack->client))->workflow->getWorkflowState('i');
+            DaprClient::create(transport: new GuzzleTransport($stack->client))->workflow->getState('i');
             self::fail('A workflow state missing timestamps must be rejected');
         } catch (MalformedResponse $malformed) {
             self::assertSame($body, $malformed->getResponseBody());

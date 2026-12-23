@@ -70,12 +70,13 @@ jobs:
     container: almalinux:9
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install PHP
         run: |
           dnf -y -q install epel-release https://rpms.remirepo.net/enterprise/remi-release-9.rpm
           dnf -y -q module enable php:remi-8.5
           dnf -y -q install composer git python3 unzip php-cli php-mbstring php-process php-xml
+      # After Git is there: without it, this downloads the archive for users, which has no tests.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check that libcurl is older than 7.80
         run: |
           php -r 'echo "libcurl ", $v = curl_version()["version"], PHP_EOL;

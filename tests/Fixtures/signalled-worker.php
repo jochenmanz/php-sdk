@@ -88,7 +88,9 @@ match ($argv[1]) {
         $second = null;
         $second = $worker(static function () use ($signal, &$second): void {
             $signal();
-            echo new ReflectionProperty(WorkItemLoop::class, 'phase')->getValue($second)->name;
+            echo new ReflectionProperty(\Dapr\Worker\Internal\StreamWorker::class, 'phase')->getValue(
+                new ReflectionProperty(WorkItemLoop::class, 'worker')->getValue($second),
+            )->name;
             $second?->stop();
         });
         $second->run();

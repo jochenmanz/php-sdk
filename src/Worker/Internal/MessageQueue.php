@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Workflow\Runtime;
+namespace Dapr\Worker\Internal;
 
 use Closure;
 use Dapr\Concurrency\Await;
@@ -13,11 +13,11 @@ use Dapr\Grpc\Internal\Http2\Stream;
 use GuzzleHttp\Promise\PromiseInterface;
 
 /**
- * Distributes work items from a single session across worker concurrency slots.
+ * Distributes the messages of one gRPC stream across worker concurrency slots.
  *
  * @internal
  */
-final class WorkItemQueue
+final class MessageQueue
 {
     /** @var array<int, PromiseInterface<string|null, mixed>> pending reads from idle slots, keyed by object ID */
     private array $idle = [];
@@ -49,7 +49,7 @@ final class WorkItemQueue
     }
 
     /**
-     * Awaits the next work item, returning `null` when the stream closes or work is no longer wanted.
+     * Awaits the next message, returning `null` when the stream closes or work is no longer wanted.
      *
      * @param Closure(): bool $isWanted
      *

@@ -33,8 +33,7 @@ final class OrderHandler implements TopicHandler
 - **Workflows in PHP.** Author durable workflows as generator functions and run them from a worker.
 - **Testable.** `FakeSidecar` stores state and records published events in memory, so unit tests run without Dapr.
 
-**Requirements and constraints:** PHP 8.5 and Dapr 1.19. Events arrive as HTTP callbacks, not streams. See
-[What is supported](#what-is-supported) for details.
+**Requirements and constraints:** PHP 8.5 and Dapr 1.19. See [What is supported](#what-is-supported) for details.
 
 # Installation
 
@@ -92,7 +91,8 @@ build applications with this SDK and ships with the package.
 | Service invocation (call and serve) | Supported | HTTP |
 | State: CRUD, bulk, ETags, consistency, transactions | Supported | |
 | State query | Supported | Dapr alpha API (`/v1.0-alpha1/state/.../query`) |
-| Pub/sub: publish, bulk publish, subscriptions (bulk, dead letter, routing rules) | Supported | Callback subscriptions |
+| Pub/sub: publish, bulk publish, subscriptions (bulk, dead letter, routing rules) | Supported | HTTP callbacks |
+| Pub/sub: streaming subscriptions | Supported | A worker without a web server; Dapr alpha API over gRPC, without a PHP extension |
 | Bindings, secrets, metadata, health, shutdown | Supported | |
 | Configuration: get, register, unsubscribe | Supported | HTTP registration with app callbacks (`ConfigurationReceiver`), which need an app channel |
 | Configuration: subscribe (SSE stream) | Not supported | Deprecated `subscribe()` throws `ConfigurationStreamUnsupported`, because Dapr 1.19 returns a finite registration instead of a stream |

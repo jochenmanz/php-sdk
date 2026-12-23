@@ -9,6 +9,7 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Helpers\Internal\Environment;
+use Dapr\Worker\Internal\WorkerOptions;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -95,15 +96,11 @@ final readonly class WorkflowWorker
         mixed $concurrency,
         LoggerInterface $logger,
     ): self {
-        $url = is_string($dispatch) && $dispatch !== '' ? $dispatch : null;
-        $limit = $concurrency === null ? null : filter_var($concurrency, FILTER_VALIDATE_INT);
-        if ($limit === false) {
-            throw new InvalidArgumentException('The concurrency must be a number');
-        }
+        $options = new WorkerOptions($dispatch, $concurrency);
 
-        return $url === null
-            ? self::inProcess($registry, $limit ?? 1, logger: $logger)
-            : self::dispatchingTo($url, $limit ?? 8, logger: $logger);
+        return $options->url === null
+            ? self::inProcess($registry, $options->concurrency ?? 1, logger: $logger)
+            : self::dispatchingTo($options->url, $options->concurrency ?? 8, logger: $logger);
     }
 
     /**

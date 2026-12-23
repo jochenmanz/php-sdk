@@ -19,6 +19,7 @@ use GuzzleHttp\Promise\PromiseInterface;
  *
  * @internal
  */
+// @mago-expect lint:too-many-methods — the call shapes of gRPC and the state of the connection
 final readonly class Channel
 {
     private const float CONNECT_TIMEOUT = 5.0;
@@ -101,6 +102,30 @@ final readonly class Channel
         $stream->finish();
 
         return $stream;
+    }
+
+    /**
+     * Opens a call in which both sides send any number of messages, encoded with {@see encode()}.
+     */
+    public function bidirectionalStream(string $path): Stream
+    {
+        return $this->connection->call($path, $this->headers);
+    }
+
+    /**
+     * @param array<string, mixed> $request
+     */
+    public static function encode(string $path, array $request): string
+    {
+        return new Codec()->encode(Schema::RPCS[$path][0], $request);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function decode(string $path, string $response): array
+    {
+        return new Codec()->decode(Schema::RPCS[$path][1], $response);
     }
 
     public function requireConcurrentStreams(int $minimum): void

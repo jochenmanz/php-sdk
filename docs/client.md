@@ -188,6 +188,9 @@ $client->sidecar->awaitStarted(retryIntervalMs: 500, maxAttempts: 20); // throws
 register_shutdown_function($client->sidecar->createShutdownHandler());
 ```
 
+`awaitStarted()` returns as soon as the sidecar accepts calls. An app that the sidecar calls may wait like this before it serves
+requests. `isHealthy()` also needs the app itself to be up, and actors to be ready.
+
 ## API stability
 
 The public API follows semantic versioning. Classes in an `Internal` namespace and members marked `@internal` may change in

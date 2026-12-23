@@ -32,7 +32,7 @@ final class WorkflowWorkerTest extends WorkflowWorkerTestCase
         self::assertSame(['8', '10'], array_map(static fn(array $r): string => $r['result']['value'], $this->reported));
         self::assertSame([1, 2], array_column($this->reported, 'taskId'));
         $request = new Codec()->decode('GetWorkItemsRequest', $sidecar->messages[3][0]);
-        self::assertSame(['capabilities' => [3]], $request, 'Health pings keep proxies from closing the stream');
+        self::assertSame(['capabilities' => [3, 2]], $request, 'health pings, and only new events for a known history');
     }
 
     public function testActivitiesProceedWhileOthersWait(): void

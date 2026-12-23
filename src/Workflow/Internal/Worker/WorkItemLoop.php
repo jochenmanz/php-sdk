@@ -29,6 +29,9 @@ final class WorkItemLoop implements StreamSession
     /** Enable health pings so intermediaries do not drop an idle work-item stream. */
     private const int HEALTH_PING = 3;
 
+    /** The sidecar may send only the events since the last turn of an instance. */
+    private const int STATEFUL_HISTORY = 2;
+
     private const float HELLO_TIMEOUT = 10.0;
 
     private readonly StreamWorker $worker;
@@ -91,13 +94,17 @@ final class WorkItemLoop implements StreamSession
         // GetWorkItems stays open while completions use the same connection.
         $channel->requireConcurrentStreams(2);
         $channel->unary(self::HELLO, [], self::HELLO_TIMEOUT);
-        $stream = $channel->serverStream(self::GET_WORK_ITEMS, ['capabilities' => [self::HEALTH_PING]]);
+        $remembers = $this->executor instanceof RemembersHistory;
+        $executor = $remembers ? $this->executor->connectedTo($channel) : $this->executor;
+        $stream = $channel->serverStream(self::GET_WORK_ITEMS, [
+            'capabilities' => $remembers ? [self::HEALTH_PING, self::STATEFUL_HISTORY] : [self::HEALTH_PING],
+        ]);
         $queue = new MessageQueue($channel, $stream);
         $this->queue = $queue;
         $this->logger->info('The workflow worker is connected');
         try {
-            Concurrent::race($queue->awaitEnd(...), function () use ($channel, $queue, $isRunning): void {
-                $slot = fn() => $this->work($channel, $queue, $isRunning);
+            Concurrent::race($queue->awaitEnd(...), function () use ($channel, $queue, $executor, $isRunning): void {
+                $slot = fn() => $this->work($channel, $queue, $executor, $isRunning);
                 Concurrent::all(...array_fill(0, $this->concurrency, $slot));
                 if (!$queue->isOpen()) {
                     $queue->awaitEnd();
@@ -115,12 +122,12 @@ final class WorkItemLoop implements StreamSession
      *
      * @throws DaprException on connection failure
      */
-    private function work(Channel $channel, MessageQueue $queue, Closure $isRunning): void
+    private function work(Channel $channel, MessageQueue $queue, WorkItemExecutor $executor, Closure $isRunning): void
     {
         $isWanted = static fn(): bool => $isRunning() && $queue->isOpen();
         while (($item = $queue->next($isWanted)) !== null) {
             try {
-                $result = $this->executor->execute($item, $isWanted);
+                $result = $executor->execute($item, $isWanted);
             } catch (DaprException $failure) {
                 if ($failure instanceof DispatchFailure) {
                     throw $failure;

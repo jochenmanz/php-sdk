@@ -6,6 +6,7 @@ namespace Dapr\Workflow\Internal\Worker;
 
 use Closure;
 use Dapr\Exceptions\TaskCancelled;
+use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Tracing\Internal\CurrentTrace;
 use Dapr\Workflow\ActivityContext;
@@ -22,7 +23,7 @@ use Throwable;
  *
  * @internal
  */
-final readonly class LocalExecutor implements WorkItemExecutor
+final readonly class LocalExecutor implements WorkItemExecutor, RemembersHistory
 {
     private Codec $codec;
 
@@ -33,10 +34,17 @@ final readonly class LocalExecutor implements WorkItemExecutor
     public function __construct(
         Registry $registry,
         private LoggerInterface $logger,
+        private ?HistoryCache $histories = null,
     ) {
         $this->codec = new Codec();
         $this->handlers = $registry->handlers();
         $this->turn = new WorkflowTurn($this->handlers, $logger);
+    }
+
+    #[\Override]
+    public function connectedTo(Channel $channel): self
+    {
+        return clone($this, ['histories' => new HistoryCache($channel)]);
     }
 
     #[\Override]
@@ -50,7 +58,11 @@ final readonly class LocalExecutor implements WorkItemExecutor
         if (array_key_exists('workflowRequest', $item)) {
             $request = $item['workflowRequest'];
 
-            return $this->turn->run($address, $request);
+            return $this->turn->run(
+                $address,
+                $request,
+                $this->histories?->complete($request, strlen($workItem)) ?? PastEvents::of($request['pastEvents']),
+            );
         }
         if (array_key_exists('activityRequest', $item)) {
             $request = $item['activityRequest'];

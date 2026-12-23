@@ -7,7 +7,7 @@ use Dapr\Workflow\Internal\Task\EventWaitTask;
 use Dapr\Workflow\Internal\Task\RetryingTask;
 use Dapr\Workflow\Internal\Task\TaskResolution;
 use Dapr\Workflow\RetryPolicy;
-use Dapr\Workflow\Task;
+use Dapr\Workflow\Internal\Task\ResolvableTask;
 use Dapr\Workflow\TaskKind;
 use PHPUnit\Framework\TestCase;
 
@@ -18,7 +18,7 @@ class TaskLifecycleTest extends TestCase
 {
     public function testPendingTaskHasNoResultYet(): void
     {
-        $task = new Task(1, TaskKind::Activity, 'Echo');
+        $task = new ResolvableTask(1, TaskKind::Activity, 'Echo');
 
         self::assertFalse($task->isCompleted());
         self::assertFalse($task->isFailed());
@@ -30,7 +30,7 @@ class TaskLifecycleTest extends TestCase
     public function testCompletedTaskKeepsItsValueAndResolution(): void
     {
         $at = new TaskResolution(time: null, replay: false, order: 4);
-        $task = new Task(1, TaskKind::Activity, 'Echo');
+        $task = new ResolvableTask(1, TaskKind::Activity, 'Echo');
 
         $task->complete(['answer' => 42], $at);
 
@@ -43,7 +43,7 @@ class TaskLifecycleTest extends TestCase
 
     public function testFailedTaskRethrowsItsExceptionAndDescribesTheFailure(): void
     {
-        $task = new Task(1, TaskKind::Activity, 'Echo');
+        $task = new ResolvableTask(1, TaskKind::Activity, 'Echo');
 
         $task->fail('Boom', 'it broke');
 
@@ -59,7 +59,7 @@ class TaskLifecycleTest extends TestCase
     public function testResolvedTaskRejectsASecondResolutionAndKeepsTheFirstOutcome(): void
     {
         $original = new LogicException('first failure');
-        $task = new Task(1, TaskKind::Activity, 'Echo');
+        $task = new ResolvableTask(1, TaskKind::Activity, 'Echo');
         $task->fail('Boom', 'first failure', $original);
 
         try {
@@ -80,7 +80,7 @@ class TaskLifecycleTest extends TestCase
 
     public function testCompletedTaskRejectsAFailureAndAnotherCompletion(): void
     {
-        $task = new Task(1, TaskKind::Activity, 'Echo');
+        $task = new ResolvableTask(1, TaskKind::Activity, 'Echo');
         $task->complete('first');
 
         foreach ([static fn() => $task->fail('Boom', 'late'), static fn() => $task->complete('second')] as $attempt) {
@@ -154,7 +154,7 @@ class TaskLifecycleTest extends TestCase
 
     public function testOrchestratorCodeCanReadTheKindAsAString(): void
     {
-        self::assertSame('childWorkflow', new Task(1, TaskKind::ChildWorkflow, 'Child')->type);
+        self::assertSame('childWorkflow', new ResolvableTask(1, TaskKind::ChildWorkflow, 'Child')->type);
     }
 
     public function testEventWaitWithoutTimeoutHasNoTimeoutTaskId(): void

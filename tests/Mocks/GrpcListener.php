@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Mocks;
 
 use Dapr\Concurrency\Internal\Ticker;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Grpc\Internal\Codec;
 
 /**

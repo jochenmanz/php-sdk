@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Concurrency;
 
 use Dapr\Concurrency\Internal\Await;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\TaskCancelled;
 
 /**
@@ -91,8 +92,11 @@ final class Concurrent
         }
     }
 
+    /**
+     * Captures the SDK's state of the current fiber, for work in a fiber that the SDK does not start.
+     */
     public static function capture(): Context
     {
-        return Context::current();
+        return new Context();
     }
 }

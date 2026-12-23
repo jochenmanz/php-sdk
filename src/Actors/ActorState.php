@@ -8,7 +8,7 @@ use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Actors\Internal\ActorStatePhase;
 use Dapr\Actors\Internal\CommitFlush;
 use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\KeyNotFound;
 use Dapr\Helpers\Internal\Hydrator;
@@ -29,7 +29,6 @@ abstract class ActorState
     private ReflectionClass $reflection;
     private ActorReference $reference;
     private CacheInterface $cache;
-    private bool $lastCommitCacheClean = true;
 
     public function __construct(
         private ActorHandler $actorHandler,
@@ -37,15 +36,7 @@ abstract class ActorState
     ) {}
 
     /**
-     * @internal
-     */
-    public function isLastCommitCacheClean(): bool
-    {
-        return $this->lastCommitCacheClean;
-    }
-
-    /**
-     * @internal called by {@see ActorStateManager}; application code never initializes state directly
+     * @internal called by {@see Internal\ActorStateManager}; application code never initializes state directly
      *
      * @throws IllegalStateTransition if already initialized, or if a property was assigned beforehand (such writes
      *                                bypass change tracking and would be discarded)
@@ -106,14 +97,16 @@ abstract class ActorState
      *
      * @param array<ActorState> $states
      *
+     * @return bool false when a cache could not be flushed after the commit and was cleared instead
+     *
      * @throws InvalidArgumentException when states belong to different actors or share a pending key
      * @throws \Dapr\Exceptions\DaprException when the sidecar rejects or fails to acknowledge the transaction
      */
-    public static function saveBatch(array $states): void
+    public static function saveBatch(array $states): bool
     {
         $first = reset($states);
         if ($first === false) {
-            return;
+            return true;
         }
 
         foreach ($states as $state) {
@@ -138,7 +131,8 @@ abstract class ActorState
                 'i' => $first->reference->getActorId(),
             ]);
             $first->actorHandler->saveState($first->reference, $transaction);
-            self::acknowledge($states);
+
+            return self::acknowledge($states);
         } finally {
             self::setPhase($states, ActorStatePhase::Ready);
         }
@@ -159,17 +153,22 @@ abstract class ActorState
      * flushing fails.
      *
      * @param array<ActorState> $states
+     *
+     * @return bool whether every cache was flushed
      */
-    private static function acknowledge(array $states): void
+    private static function acknowledge(array $states): bool
     {
         // Clear pending transactions on every state before any cache flush (which may suspend), so an exception
         // during flush cannot leave later states holding already-applied operations.
         foreach ($states as $state) {
             $state->transaction = new Transaction();
         }
+        $isClean = true;
         foreach ($states as $state) {
-            $state->lastCommitCacheClean = CommitFlush::run($state->cache, $state->logger);
+            $isClean = CommitFlush::run($state->cache, $state->logger) && $isClean;
         }
+
+        return $isClean;
     }
 
     public function rollBack(): void

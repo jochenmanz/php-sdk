@@ -6,7 +6,7 @@ use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Mocks\VirtualSidecar;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Lock\Exception\LockAcquiringException;

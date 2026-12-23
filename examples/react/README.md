@@ -2,13 +2,13 @@
 
 Host CI check for epic [#108](https://github.com/dapr/php-sdk/issues/108) (ticket
 [#121](https://github.com/dapr/php-sdk/issues/121)): runs the production `Dapr\Concurrency\Concurrent`,
-`Scheduler`, `Context` and `DaprClient` inside a [ReactPHP](https://reactphp.org) (`react/event-loop` + `react/async`)
+`HostDriver`, `Context` and `DaprClient` inside a [ReactPHP](https://reactphp.org) (`react/event-loop` + `react/async`)
 host and fails CI on concurrency, loop-starvation, cancellation or context-propagation regressions.
 
-## Driving `Scheduler::pump()` from ReactPHP
+## Driving `HostDriver::pump()` from ReactPHP
 
 The host loop is `Dapr\Bridge\React\HostLoop`, the adapter in `src/Bridge/React`: it suspends a top-level
-`Concurrent::all()` on `React\Async\await()` and drives `Scheduler::get()->pump()` from a 5 ms React periodic timer
+`Concurrent::all()` on `React\Async\await()` and drives `HostDriver::pump()` from a 5 ms React periodic timer
 (see [docs/concurrency.md](../../docs/concurrency.md#host-adapters)).
 
 ```php

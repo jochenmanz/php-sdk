@@ -10,7 +10,7 @@ use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Internal\CurlTicker;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
 use GuzzleHttp\Handler\CurlMultiHandler;

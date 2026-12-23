@@ -7,7 +7,6 @@ namespace Dapr\Actors\Internal;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Http\NotFound;

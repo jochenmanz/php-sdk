@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\AppCallback;
 
 use Dapr\Actors\ActorConfig;
-use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\HealthCheck;
+use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\AppCallback\Internal\ActorCallbacks;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\Internal\BindingCallbacks;
@@ -50,6 +50,8 @@ final class DaprAppHandler implements RequestHandlerInterface
      *
      * @param ReentrancyTokenContext|null $reentrancyTokenContext context shared with the outbound actor handler;
      *                                                            always cleared after each request
+     *
+     * @internal use {@see DaprAppBuilder}; framework bridges call this directly
      */
     // @mago-expect lint:excessive-parameter-list — the handler's collaborators, which DaprAppBuilder provides
     public function __construct(
@@ -97,7 +99,7 @@ final class DaprAppHandler implements RequestHandlerInterface
         $topics->register($this->routes);
         $bindings->register($this->routes);
         $invocations->register($this->routes);
-        $registry?->freeze();
+        $registry?->handlers()->freeze();
     }
 
     /**

@@ -2,13 +2,13 @@
 
 Host CI check for epic [#108](https://github.com/dapr/php-sdk/issues/108) (ticket
 [#121](https://github.com/dapr/php-sdk/issues/121)): runs the production `Dapr\Concurrency\Concurrent`,
-`Scheduler`, `Context` and `DaprClient` inside a [Swoole](https://swoole.com) coroutine host and fails CI on
+`HostDriver`, `Context` and `DaprClient` inside a [Swoole](https://swoole.com) coroutine host and fails CI on
 concurrency, loop-starvation, cancellation, context-propagation or curl-hook regressions.
 
-## Driving `Scheduler::pump()` from Swoole
+## Driving `HostDriver::pump()` from Swoole
 
 The host loop is `Dapr\Bridge\Swoole\HostLoop`, the adapter in `src/Bridge/Swoole`: it suspends a top-level
-`Concurrent::all()` on a `Swoole\Coroutine\Channel` and drives `Scheduler::get()->pump()` from a 5 ms
+`Concurrent::all()` on a `Swoole\Coroutine\Channel` and drives `HostDriver::pump()` from a 5 ms
 `Swoole\Timer::tick()` (see [docs/concurrency.md](../../docs/concurrency.md#host-adapters)).
 
 Swoole's curl hooks (`SWOOLE_HOOK_CURL` and, when built with native curl, `SWOOLE_HOOK_NATIVE_CURL`) break Guzzle 8 and

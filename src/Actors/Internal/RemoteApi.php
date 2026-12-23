@@ -13,7 +13,7 @@ use ReflectionMethod;
 
 /**
  * Builds an actor class's remote API from the `#[ActorInterface]` interfaces it implements (including inherited
- * methods), excluding static, magic, and `Actor` methods. Built once per registered class when `ActorConfig` boots.
+ * methods), excluding static, magic, and `Actor` methods.
  *
  * @internal
  */

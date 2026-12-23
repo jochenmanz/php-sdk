@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\React;
 
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\HostDriver;
 use React\EventLoop\Loop;
 use React\EventLoop\TimerInterface;
 use React\Promise\Deferred;
@@ -26,7 +26,7 @@ final class HostLoop
 
     public function install(): void
     {
-        Scheduler::get()->setWaiter(function (\Closure $whenSettled): void {
+        HostDriver::setWaiter(function (\Closure $whenSettled): void {
             if (\Fiber::getCurrent() === null) {
                 return;
             }
@@ -42,7 +42,7 @@ final class HostLoop
      */
     public function stop(): void
     {
-        Scheduler::get()->setWaiter(null);
+        HostDriver::setWaiter(null);
         $this->cancelTimer();
     }
 
@@ -58,9 +58,8 @@ final class HostLoop
         }
         $this->timer = Loop::addPeriodicTimer($this->period, function (): void {
             ++$this->ticks;
-            $scheduler = Scheduler::get();
-            $scheduler->pump();
-            if ($scheduler->liveTasks() === 0 && $scheduler->inFlight() === 0) {
+            HostDriver::pump();
+            if (HostDriver::isIdle()) {
                 $this->cancelTimer();
             }
         });

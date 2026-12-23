@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Swoole;
 
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\HostDriver;
 use Swoole\Coroutine;
 use Swoole\Coroutine\Channel;
 use Swoole\Timer;
@@ -33,7 +33,7 @@ final class HostLoop
 
     public function install(): void
     {
-        Scheduler::get()->setWaiter(function (\Closure $whenSettled): void {
+        HostDriver::setWaiter(function (\Closure $whenSettled): void {
             if (Coroutine::getCid() < 0) {
                 return;
             }
@@ -53,7 +53,7 @@ final class HostLoop
      */
     public function stop(): void
     {
-        Scheduler::get()->setWaiter(null);
+        HostDriver::setWaiter(null);
         if ($this->timer !== null) {
             Timer::clear($this->timer);
             $this->timer = null;
@@ -76,9 +76,8 @@ final class HostLoop
         }
         $timer = Timer::tick(max(1, (int) round($this->period * 1000)), function (): void {
             ++$this->ticks;
-            $scheduler = Scheduler::get();
-            $scheduler->pump();
-            if ($scheduler->liveTasks() === 0 && $scheduler->inFlight() === 0 && $this->timer !== null) {
+            HostDriver::pump();
+            if (HostDriver::isIdle() && $this->timer !== null) {
                 Timer::clear($this->timer);
                 $this->timer = null;
             }

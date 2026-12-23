@@ -344,7 +344,7 @@ class GrpcConnectionTest extends TestCase
 
             return (hrtime(true) - $began) / 1e9;
         };
-        $scheduler = \Dapr\Concurrency\Scheduler::get();
+        $scheduler = \Dapr\Concurrency\Internal\Scheduler::get();
         $scheduler->setWaiter(static function (): void {});
         try {
             $hosted = $round();
@@ -1046,7 +1046,7 @@ class GrpcConnectionTest extends TestCase
     private function settle(): void
     {
         for ($round = 0; $round < 5; $round++) {
-            \Dapr\Concurrency\Scheduler::get()->pump();
+            \Dapr\Concurrency\Internal\Scheduler::get()->pump();
         }
     }
 

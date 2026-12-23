@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\DependencyInjection\Internal;
 
-use Dapr\Actors\ActorRuntime;
+use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;

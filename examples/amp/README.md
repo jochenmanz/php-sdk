@@ -2,13 +2,13 @@
 
 Host CI check for epic [#108](https://github.com/dapr/php-sdk/issues/108) (ticket
 [#121](https://github.com/dapr/php-sdk/issues/121)): runs the production `Dapr\Concurrency\Concurrent`,
-`Scheduler`, `Context` and `DaprClient` inside an [Amp v3](https://amphp.org) (Revolt event loop) host and fails CI on
+`HostDriver`, `Context` and `DaprClient` inside an [Amp v3](https://amphp.org) (Revolt event loop) host and fails CI on
 concurrency, loop-starvation, cancellation or context-propagation regressions.
 
-## Driving `Scheduler::pump()` from Revolt
+## Driving `HostDriver::pump()` from Revolt
 
 The host loop is `Dapr\Bridge\Amp\HostLoop`, the adapter in `src/Bridge/Amp`: it suspends a top-level
-`Concurrent::all()` on a Revolt suspension and drives `Scheduler::get()->pump()` from a 5 ms `Revolt\EventLoop::repeat()`
+`Concurrent::all()` on a Revolt suspension and drives `HostDriver::pump()` from a 5 ms `Revolt\EventLoop::repeat()`
 (see [docs/concurrency.md](../../docs/concurrency.md#host-adapters)).
 
 ```php

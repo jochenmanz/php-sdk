@@ -7,7 +7,7 @@ use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\CryptoHandler;
 use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Mocks\FixtureServer;
 use GuzzleHttp\Psr7\Utils;
 use PHPUnit\Framework\Attributes\DataProvider;

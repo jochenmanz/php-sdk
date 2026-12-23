@@ -2,16 +2,25 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Actors;
+namespace Dapr\Actors\Internal;
 
+use Dapr\Actors\ActorConfig;
+use Dapr\Actors\ActorReference;
+use Dapr\Actors\ActorState;
 use Dapr\Actors\Cache\CacheInterface;
+use Dapr\Actors\ObjectFactory;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\ObjectCreationFailed;
 use Dapr\Exceptions\SaveStateFailure;
 use Dapr\Exceptions\TaskCancelled;
 use Psr\Log\LoggerInterface;
 
-final class ActorStateManager
+/**
+ * Creates the states of an actor with their caches, commits them and rolls them back.
+ *
+ * @internal
+ */
+final readonly class ActorStateManager
 {
     public function __construct(
         private ActorConfig $actorConfig,
@@ -36,7 +45,7 @@ final class ActorStateManager
         return $states;
     }
 
-    public function getCacheForActor(ActorReference $reference, string $stateName): CacheInterface
+    private function getCacheForActor(ActorReference $reference, string $stateName): CacheInterface
     {
         $cache = $this->factory->make($this->actorConfig->getCacheClass(), [
             'reference' => $reference,
@@ -50,8 +59,6 @@ final class ActorStateManager
 
     /**
      * Clears the cached states of the actor in memory and in storage.
-     *
-     * @internal
      */
     public function clearCache(ActorReference $reference): void
     {
@@ -60,11 +67,13 @@ final class ActorStateManager
 
     /**
      * @param ActorState[] $states
+     *
+     * @return bool whether every cache was flushed, see {@see ActorState::saveBatch()}
      */
-    public function commit(array $states): void
+    public function commit(array $states): bool
     {
         try {
-            ActorState::saveBatch($states);
+            return ActorState::saveBatch($states);
         } catch (DaprException $e) {
             throw new SaveStateFailure('Failed to commit actor state', previous: $e);
         }
@@ -72,8 +81,6 @@ final class ActorStateManager
 
     /**
      * Rolls back every state object, catching failures so the ledger transition still runs cleanly.
-     *
-     * @internal
      *
      * @param ActorState[] $states
      *

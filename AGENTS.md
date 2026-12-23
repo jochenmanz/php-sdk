@@ -38,14 +38,15 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   needed: several requests at once (`StateHandler::delete()`), or one that is inspected after a cancellation
   (`ConfigurationHandler::register()`). Both are generic, so results need no `@var` cast or `@mago-expect`.
 - **Concurrency.** `Await` suspends the calling task inside `Concurrent::all()` when the transport is a
-  `PollableTransport` that reports `isPolled()`, and waits (blocks) otherwise. `Concurrency\Scheduler` (one per process) polls every
-  `Concurrency\Internal\Ticker` (`DaprHttpClient` registers its cURL handle when `ext-curl` is available and marks its
+  `PollableTransport` that reports `isPolled()`, and waits (blocks) otherwise. `Concurrency\Internal\Scheduler` (one per
+  process) polls every `Ticker` (`DaprHttpClient` registers its cURL handle when `ext-curl` is available and marks its
   client `dapr_polled`; `GuzzleTransport::isPolled()` reads that option). A caller-supplied Guzzle client is not polled,
   so its calls block. `Client\Internal\RetryingCall` owns every attempt of a retried call, so cancelling it cancels any
-  in-flight attempt or backoff delay. `Bridge\{Amp,React,Swoole}\HostLoop` drives `Scheduler::pump()` and its waiter
-  from the host's own timer and fiber (the host library remains optional). `Task` and `Group` guard their own lifecycle
+  in-flight attempt or backoff delay. `Bridge\{Amp,React,Swoole}\HostLoop` drives it from the host's own timer and
+  fiber through `Concurrency\HostDriver`, the public part of the scheduler (the host library remains optional). `Task`
+  and `Group` guard their own lifecycle
   (`TaskPhase`, `Cancellation`, `GroupPhase`); `TaskRunner` owns the fibers. Per-fiber state that tasks must inherit
-  implements `ContextCarrier` and registers with `ContextRegistry` (`ReentrancyTokenContext` does). Wait inside a
+  is kept in a `FiberLocal` (as in `ReentrancyTokenContext`). Wait inside a
   handler with `Concurrent::delay()`, never `usleep()`; a `catch` around a suspending call should name `DaprException`,
   never `\Throwable` or `DaprThrowable`, so `TaskCancelled` propagates. A class that checks state, suspends on a call,
   and then acts (the lock store, the cache pool, `TransactionalState`, `ActorState`) must treat the suspension as an
@@ -54,7 +55,9 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   PSR-7 bodies) wait synchronously instead, and a PHP property hook (`ActorState::__get()`) never suspends because PHP
   holds its recursion guard while suspended—it runs inside `Scheduler::withoutSuspending()`, where every SDK wait blocks.
 - **Public API.** Classes in an `Internal` namespace may change, and so may members marked `@internal`; nothing public
-  may take or return them. Everything else is public API: put a new class into `Internal` unless applications need it. Value
+  may take or return them. Everything else is public API: put a new class into `Internal` unless applications need
+  it. When other parts of the SDK need more of a public class than applications do, move that into an internal class and hand
+  it out through one `@internal` method (`Registry::handlers()`, `StateManager::objects()`). Value
   objects are `final`, and `readonly` unless callers change them after construction. A class stays open only as an extension point or because applications replace it in tests
   (the client handlers, `ActorProxy`). `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
   public because `ActorHandler` uses them.
@@ -65,9 +68,10 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 ### Building Blocks
 
-1. **State Management** (`src/State/`): StateManager, StateItem, TransactionalState
-2. **Actors** (`src/Actors/`): `Actor` interface, `AbstractActor` base class, ActorProxy, ActorRuntime, ActorConfig.
-   Behind `ActorRuntime`, `Internal\KeyLedger` decides who may use an actor and hands out a ticket for each phase; it
+1. **State Management** (`src/State/`): StateManager, StateItem, TransactionalState. Both load and save
+   objects through `Internal\StateObjects`, which remembers their ETags
+2. **Actors** (`src/Actors/`): `Actor` interface, `AbstractActor` base class, ActorProxy, ActorConfig.
+   Behind `Internal\ActorRuntime`, `Internal\KeyLedger` decides who may use an actor and hands out a ticket for each phase; it
    does no I/O. `Internal\Activation` creates actors, `Internal\Settlement` commits, rolls back and clears the cache.
    Whoever holds a ticket finishes it, and unwinds it in a `finally` block.
    `ActorWorker` hosts actors over a gRPC stream: `Internal\ActorStream` turns each call into the HTTP callback

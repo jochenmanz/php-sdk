@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Concurrency\Internal;
 
-use Dapr\Concurrency\Context;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\TaskCancelled;
 use Fiber;
@@ -25,10 +24,13 @@ final class Task
         public readonly int|string $key,
     ) {}
 
-    public static function spawn(\Closure $closure, Context $context, Group $group, int|string $key): self
+    /**
+     * @param list<array{FiberLocal<mixed>, mixed}> $context the fiber-local values that the task inherits
+     */
+    public static function spawn(\Closure $closure, array $context, Group $group, int|string $key): self
     {
         $fiber = new Fiber(static function () use ($context, $closure): mixed {
-            $context->apply();
+            FiberLocal::restoreAll($context);
 
             return $closure();
         });

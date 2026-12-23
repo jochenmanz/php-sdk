@@ -17,8 +17,6 @@ class ActorConfig implements \JsonSerializable
 {
     /** @var array<string, array<string, class-string<ActorState>>> */
     private array $stateTypesCache = [];
-    /** @var array<string, array<string, string>> */
-    private array $remoteMethods = [];
     /** @var array<array-key, string> */
     private array $actors;
     /** @var class-string */
@@ -92,7 +90,7 @@ class ActorConfig implements \JsonSerializable
 
             $this->cacheStateTypes($class);
 
-            $this->remoteMethods[$class] ??= RemoteApi::forClass($class);
+            RemoteApi::forClass($class); // rejects remote interfaces that no call could serve
             $validatedActors[$daprType] = $class;
         }
 
@@ -161,17 +159,6 @@ class ActorConfig implements \JsonSerializable
     public function getStateTypes(string $className): array
     {
         return $this->stateTypesCache[$className] ?? [];
-    }
-
-    /**
-     * @internal
-     * @param class-string $class
-     */
-    final public function remoteMethod(string $class, string $method): ?string
-    {
-        $this->remoteMethods[$class] ??= RemoteApi::forClass($class);
-
-        return $this->remoteMethods[$class][strtolower($method)] ?? null;
     }
 
     public function getActorClass(string $daprType): ?string

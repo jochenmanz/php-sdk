@@ -8,7 +8,7 @@ namespace Dapr\Examples\Swoole\Cases;
 use Dapr\Bridge\Swoole\HostLoop;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\HostDriver;
 use GuzzleHttp\Exception\InvalidArgumentException as GuzzleInvalidArgumentException;
 use Swoole\Coroutine;
 use Swoole\Coroutine\WaitGroup;
@@ -489,7 +489,7 @@ try {
 } catch (\Throwable $e) {
     $result = ['ok' => false, 'error' => $e::class . ': ' . $e->getMessage()];
 } finally {
-    Scheduler::get()->setWaiter(null);
+    HostDriver::setWaiter(null);
     if (extension_loaded('swoole')) {
         Timer::clearAll();
     }

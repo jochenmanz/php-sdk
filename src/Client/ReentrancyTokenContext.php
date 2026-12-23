@@ -4,50 +4,24 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-use Dapr\Concurrency\Internal\ContextCarrier;
-use Dapr\Concurrency\Internal\ContextRegistry;
+use Dapr\Concurrency\Internal\FiberLocal;
 
 /**
  * Holds the reentrancy token of the actor call being served, so that the calls it makes carry it on.
  *
  * The incoming `ActorToken` middleware and the outbound `ActorHandler` must share one instance. The token is kept per
  * Fiber, and the tasks of `Concurrent::all()` inherit their creator's token.
- *
- * @implements ContextCarrier<array<string>>
  */
-final class ReentrancyTokenContext implements ContextCarrier
+final readonly class ReentrancyTokenContext
 {
-    /** @var \WeakMap<\Fiber, array<string>> */
-    private \WeakMap $fiberTokens;
-    /** @var array<string> */
-    private array $mainToken = [];
+    /** @var FiberLocal<array<string>> */
+    private FiberLocal $token;
 
     public function __construct()
     {
-        $this->fiberTokens = new \WeakMap();
-        ContextRegistry::register($this);
-    }
-
-    /**
-     * @internal part of the scheduler's context propagation
-     *
-     * @return array<string>
-     */
-    #[\Override]
-    public function snapshot(): array
-    {
-        return $this->getToken();
-    }
-
-    /**
-     * @internal part of the scheduler's context propagation
-     *
-     * @param array<string> $snapshot
-     */
-    #[\Override]
-    public function restore(mixed $snapshot): void
-    {
-        $snapshot === [] ? $this->clearToken() : $this->setToken($snapshot);
+        /** @var array<string> $none */
+        $none = [];
+        $this->token = new FiberLocal($none);
     }
 
     /**
@@ -55,8 +29,7 @@ final class ReentrancyTokenContext implements ContextCarrier
      */
     public function getToken(): array
     {
-        $fiber = \Fiber::getCurrent();
-        return $fiber === null ? $this->mainToken : $this->fiberTokens[$fiber] ?? [];
+        return $this->token->get();
     }
 
     /**
@@ -64,22 +37,12 @@ final class ReentrancyTokenContext implements ContextCarrier
      */
     public function setToken(#[\SensitiveParameter] array $token): void
     {
-        $fiber = \Fiber::getCurrent();
-        if ($fiber === null) {
-            $this->mainToken = $token;
-            return;
-        }
-        $this->fiberTokens[$fiber] = $token;
+        $this->token->set($token);
     }
 
     public function clearToken(): void
     {
-        $fiber = \Fiber::getCurrent();
-        if ($fiber === null) {
-            $this->mainToken = [];
-            return;
-        }
-        unset($this->fiberTokens[$fiber]);
+        $this->setToken([]);
     }
 
     public function hasToken(): bool

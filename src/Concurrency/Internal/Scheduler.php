@@ -2,17 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Concurrency;
+namespace Dapr\Concurrency\Internal;
 
-use Dapr\Concurrency\Internal\DelayClock;
-use Dapr\Concurrency\Internal\Group;
-use Dapr\Concurrency\Internal\GroupCompletion;
-use Dapr\Concurrency\Internal\GroupPhase;
-use Dapr\Concurrency\Internal\HostWaiter;
-use Dapr\Concurrency\Internal\Task;
-use Dapr\Concurrency\Internal\TaskRegistry;
-use Dapr\Concurrency\Internal\TaskRunner;
-use Dapr\Concurrency\Internal\Ticker;
+use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\HostDriver;
 use Fiber;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
@@ -23,11 +16,13 @@ use GuzzleHttp\Promise\Utils;
  *
  * PHP's cURL extension provides no readiness callback, so polling is required. A top-level `all()` or `race()`
  * polls in a loop until its group settles; host event loops (Revolt, ReactPHP, Swoole) call {@see pump()} from a
- * periodic timer instead.
+ * periodic timer instead, through {@see HostDriver}.
  *
  * Limits: non-polled transports (custom Guzzle clients or PHP builds without `ext-curl`) block all tasks; blocking
  * calls inside a host loop stall that loop; cancellation cannot interrupt waits inside foreign fibers (`async()`,
  * `new Fiber`); and the scheduler shares Guzzle's process-wide promise queue.
+ *
+ * @internal
  */
 // @mago-expect lint:too-many-methods — one public entry per `Concurrent` operation (`all`, `race`, `delay`) alongside host hooks
 final class Scheduler
@@ -40,13 +35,12 @@ final class Scheduler
     private HostWaiter $waiter;
     private TaskRunner $tasks;
     private DelayClock $delays;
-
-    private Internal\SuspensionHolds $holds;
+    private SuspensionHolds $holds;
 
     private function __construct()
     {
         $this->tickers = new \WeakMap();
-        $this->holds = new Internal\SuspensionHolds();
+        $this->holds = new SuspensionHolds();
         $this->registry = new TaskRegistry();
         $this->waiter = new HostWaiter();
         $this->tasks = new TaskRunner($this->registry, $this->waiter);
@@ -59,9 +53,6 @@ final class Scheduler
         return self::$instance ??= new self();
     }
 
-    /**
-     * @internal
-     */
     public function attach(Ticker $ticker): void
     {
         $this->tickers[$ticker] = true;
@@ -69,8 +60,6 @@ final class Scheduler
 
     /**
      * @return PromiseInterface<null, mixed>
-     *
-     * @internal use {@see Concurrent::delay()}
      */
     public function delay(float $seconds): PromiseInterface
     {
@@ -83,17 +72,7 @@ final class Scheduler
     }
 
     /**
-     * @internal
-     */
-    public function current(): ?Task
-    {
-        return $this->registry->current();
-    }
-
-    /**
      * Returns the current task if suspension is permitted, or `null` inside a {@see withoutSuspending()} section.
-     *
-     * @internal
      */
     public function suspendable(): ?Task
     {
@@ -110,8 +89,6 @@ final class Scheduler
      * @param \Closure(): T $section
      *
      * @return T
-     *
-     * @internal
      */
     public function withoutSuspending(\Closure $section): mixed
     {
@@ -141,8 +118,6 @@ final class Scheduler
      * @param array<array-key, \Closure> $closures
      *
      * @return array<array-key, mixed>
-     *
-     * @internal use {@see Concurrent::all()}
      */
     public function all(array $closures): array
     {
@@ -151,7 +126,7 @@ final class Scheduler
         }
         // Inside withoutSuspending(), avoid spawning fibers: pumping them would resume held siblings mid-section.
         if ($this->holds->isHeld()) {
-            return Internal\SuspensionHolds::allInTurn($closures);
+            return SuspensionHolds::allInTurn($closures);
         }
         $group = $this->run(new Group(), $closures);
 
@@ -162,8 +137,6 @@ final class Scheduler
      * @param array<array-key, \Closure> $closures
      *
      * @return mixed first successful result; a failure before any success is thrown once siblings settle
-     *
-     * @internal use {@see Concurrent::race()}
      */
     public function race(array $closures): mixed
     {
@@ -171,7 +144,7 @@ final class Scheduler
             throw new \InvalidArgumentException('race() needs at least one closure.');
         }
         if ($this->holds->isHeld()) {
-            return Internal\SuspensionHolds::raceInTurn($closures);
+            return SuspensionHolds::raceInTurn($closures);
         }
         $group = $this->run(new Group(GroupCompletion::First), $closures);
 
@@ -197,17 +170,7 @@ final class Scheduler
     }
 
     /**
-     * Installs how a top-level {@see Concurrent::all()} or {@see Concurrent::race()} waits for its group to settle, so a host event loop
-     * (Revolt, ReactPHP, Swoole) can suspend the caller and drive {@see pump()} from a periodic timer instead of
-     * blocking in a busy loop. Pass `null` to restore the default blocking loop.
-     *
-     * The waiter receives `$whenSettled`: calling `$whenSettled($wake)` arranges for `$wake` to run from {@see pump()}
-     * after the group has ended and Guzzle's promise queue has drained (or immediately if the group already ended).
-     * `$wake` must schedule the host resumption through its own event loop rather than resuming synchronously inside
-     * `pump()`. Every registered callback is invoked independently. If the waiter returns before the group settles —
-     * for instance when called outside the host loop — the scheduler falls back to its own pump loop.
-     *
-     * @param (?\Closure(\Closure(\Closure(): void): void): void) $waiter
+     * @param (?\Closure(\Closure(\Closure(): void): void): void) $waiter see {@see HostDriver::setWaiter()}
      */
     public function setWaiter(?\Closure $waiter): void
     {
@@ -217,8 +180,6 @@ final class Scheduler
     /**
      * Returns whether a host event loop is driving {@see pump()}. Tickers must not block on network I/O when hosted,
      * or they would stall the event loop.
-     *
-     * @internal
      */
     public function isHosted(): bool
     {

@@ -7,7 +7,6 @@ namespace Dapr\Concurrency\Internal;
 use Dapr\Client\Transport\PollableTransport;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
 use GuzzleHttp\Promise\PromiseInterface;

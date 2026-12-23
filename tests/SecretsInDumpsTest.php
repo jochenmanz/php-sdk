@@ -8,7 +8,9 @@ use Closure;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Client\DaprClient;
+use Dapr\Client\Internal\HeaderFields;
 use Dapr\Client\SidecarConfig;
+use Dapr\Client\Transport\CurlTransport;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\GrpcException;
 use Dapr\Grpc\GrpcStatus;
@@ -58,6 +60,9 @@ final class SecretsInDumpsTest extends TestCase
             serializationKey: self::SECRET,
         )];
         yield 'gRPC channel' => [static fn(): object => new Channel(new GrpcServer()->client, self::SECRET)];
+        yield 'transport' => [static fn(): object => new CurlTransport(SidecarConfig::fromEnvironment())];
+        yield 'call in flight' => [static fn(): object => new CurlTransport(SidecarConfig::fromEnvironment(1))->request('GET', '/x')];
+        yield 'header fields' => [static fn(): object => new HeaderFields(['Authorization' => self::SECRET], self::SECRET)];
         yield 'failed call' => [static function (): Throwable {
             putenv('DAPR_HTTP_PORT=1');
             try {

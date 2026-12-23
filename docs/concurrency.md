@@ -13,8 +13,7 @@ use Dapr\Concurrency\Concurrent;
 ```
 
 This works because each closure runs in a PHP Fiber. A client method that waits for the sidecar suspends its fiber, and the
-others continue. Outside of `Concurrent`, the same methods simply wait. You need `ext-curl`; without it the calls run one after
-the other.
+others continue. Outside of `Concurrent`, the same methods simply wait.
 
 Only calls through this SDK suspend. A database query or `sleep()` stops all closures, see
 [What still blocks](#what-still-blocks).
@@ -95,7 +94,7 @@ These calls stop all closures of the group, and an event loop, until they are do
 | Your own I/O: a database, `file_get_contents()`, `sleep()` | PHP waits for it without the SDK. |
 | `binaryStore->getStream()`, `crypto->encryptStream()`, `crypto->decryptStream()` | The answer is a stream that you read yourself. These calls cannot be cancelled. |
 | `invoke` and `binaryStore->set()` with a stream as body | Your stream is read while the request is sent. |
-| A client with a Guzzle client of your own, or one from `DaprHttpClient::create()` | The SDK cannot watch its connections. Clients from `DaprHttpClient::fromEnvironment()` and `sidecar()` do not block. |
+| A client with a `transport` of your own | The SDK watches its connections only if it is a `PollableTransport`. |
 | Reading a property of an actor's state for the first time | PHP cannot suspend inside a property hook. |
 
 ## With Amp, ReactPHP or Swoole
@@ -108,14 +107,6 @@ adapter for your loop:
 | Amp (Revolt) | `Dapr\Bridge\Amp\HostLoop` | `amphp/amp` |
 | ReactPHP | `Dapr\Bridge\React\HostLoop` | `react/event-loop`, `react/async` |
 | Swoole | `Dapr\Bridge\Swoole\HostLoop` | `ext-swoole` |
-
-Create the client with `selectTimeout: 0.0`, so that it never waits while the loop has other work:
-
-```php
-$client = \Dapr\Client\DaprClient::create(
-    httpClient: \Dapr\Client\DaprHttpClient::fromEnvironment(selectTimeout: 0.0),
-);
-```
 
 - Create one adapter per process. Call `install()` before the first call and `stop()` after the last one has returned; a timer
   that still runs keeps the loop alive.
@@ -167,7 +158,7 @@ try {
 use Dapr\Bridge\Swoole\HostLoop;
 use Dapr\Concurrency\Concurrent;
 
-// Swoole's cURL hooks break Guzzle 8 and must stay off
+// Swoole's cURL hooks replace functions that the SDK needs
 \Swoole\Coroutine::set([
     'hook_flags' => \SWOOLE_HOOK_ALL & ~(\SWOOLE_HOOK_CURL | (defined('SWOOLE_HOOK_NATIVE_CURL') ? \SWOOLE_HOOK_NATIVE_CURL : 0)),
 ]);

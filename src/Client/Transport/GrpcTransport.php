@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Transport;
 
-use Dapr\Client\DaprHttpClient;
 use Dapr\Client\SidecarConfig;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Schema;
@@ -28,8 +27,8 @@ final readonly class GrpcTransport implements RpcTransport
      */
     public function __construct(
         private SidecarConfig $config,
-        ?float $timeout = DaprHttpClient::DEFAULT_TIMEOUT,
-        float $connectTimeout = DaprHttpClient::DEFAULT_CONNECT_TIMEOUT,
+        ?float $timeout = CurlTransport::DEFAULT_TIMEOUT,
+        float $connectTimeout = CurlTransport::DEFAULT_CONNECT_TIMEOUT,
     ) {
         $this->timeout = $timeout === 0.0 ? null : $timeout;
         $this->connectTimeout = $connectTimeout === 0.0 ? self::LONGEST_CONNECT : $connectTimeout;

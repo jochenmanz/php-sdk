@@ -198,9 +198,7 @@ class ConfigurationWorkerTest extends TestCase
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         self::assertIsResource($socket);
         $silent = 'http://' . stream_socket_get_name($socket, false);
-        $configuration = new \Dapr\Client\Handlers\ConfigurationHandler(new \Dapr\Client\Transport\GuzzleTransport(
-            \Dapr\Client\DaprHttpClient::forSidecar(new \Dapr\Client\SidecarConfig($silent), timeout: 5.0),
-        ));
+        $configuration = new \Dapr\Client\Handlers\ConfigurationHandler(new \Dapr\Client\Transport\CurlTransport(new \Dapr\Client\SidecarConfig($silent), timeout: 5.0));
         $this->sidecars = [$this->sidecar([])];
         $began = hrtime(true);
         \Dapr\Concurrency\Concurrent::all(
@@ -223,10 +221,6 @@ class ConfigurationWorkerTest extends TestCase
         $this->serve($http->client()->configuration, 1, static fn(): null => null);
         self::assertStringNotContainsString('pgNotifyChannel', (string) json_encode($http->requests[0]));
         self::assertSame('changes', $this->requests[0]['metadata']['pgNotifyChannel']);
-
-        $client = \Dapr\Client\DaprHttpClient::forSidecar(new \Dapr\Client\SidecarConfig('http://configured:9999', 'tok'));
-        self::assertSame('http://configured:9999', (string) $client->getConfig('base_uri'));
-        self::assertSame('tok', $client->getConfig('headers')['dapr-api-token'] ?? null);
     }
 
     public function testARejectedSubscriptionEndsTheWorkerAfterSeveralAttempts(): void

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Worker\Internal;
 
-use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Client\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\ConnectionFailed;
@@ -33,7 +33,7 @@ final readonly class RemoteApp implements RequestHandlerInterface
     /** What a proxy answers while the app behind it is down. After a 504, the app may still be working. */
     private const array PROXY_ERRORS = [502, 503];
 
-    private GuzzleTransport $app;
+    private CurlTransport $app;
 
     /**
      * @param float $timeout seconds one attempt may take, and seconds until the last attempt
@@ -45,7 +45,7 @@ final readonly class RemoteApp implements RequestHandlerInterface
         private LoggerInterface $logger = new NullLogger(),
         private bool $mayRepeat = false,
     ) {
-        $this->app = AppTransport::to($url, $timeout, 'application/json');
+        $this->app = AppTransport::to($url, $timeout);
     }
 
     /**

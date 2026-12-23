@@ -149,7 +149,7 @@ final class FakeSidecar implements SidecarTransport, RpcTransport
             );
         if ($answer instanceof ResponseInterface) {
             $status = $answer->getStatusCode();
-            // Match GuzzleTransport: treat 3xx as a failure unless forwarded from an invoked app.
+            // Match CurlTransport: treat 3xx as a failure unless forwarded from an invoked app.
             if ($status < 300 || $status < 400 && ($options['forwarded'] ?? false)) {
                 return new FulfilledPromise($answer);
             }

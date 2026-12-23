@@ -103,7 +103,7 @@ function withHeartbeat(\Closure $body): array
 function timerDriven(string $base): array
 {
     return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
-        $client = makeClient($base, selectTimeout: 0.0);
+        $client = makeClient($base);
         $host = new HostLoop(period: 0.005);
         $host->install();
         try {
@@ -139,7 +139,7 @@ function timerDriven(string $base): array
 function concurrentAsyncGroups(string $base): array
 {
     return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
-        $client = makeClient($base, selectTimeout: 0.0);
+        $client = makeClient($base);
         $host = new HostLoop(period: 0.005);
         $host->install();
         try {
@@ -184,7 +184,7 @@ function concurrentAsyncGroups(string $base): array
 function mixAmpDelayAndSdk(string $base): array
 {
     return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
-        $client = makeClient($base, selectTimeout: 0.0);
+        $client = makeClient($base);
         $host = new HostLoop(period: 0.005);
         $host->install();
         try {
@@ -230,7 +230,7 @@ function mixAmpDelayAndSdk(string $base): array
 function cancelInHostLoop(string $base): array
 {
     return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
-        $client = makeClient($base, selectTimeout: 0.0);
+        $client = makeClient($base);
         $host = new HostLoop(period: 0.005);
         $host->install();
         try {
@@ -256,7 +256,7 @@ function tokensContext(string $base): array
 {
     return inLoop(static function () use ($base): array {
         $tokens = new ReentrancyTokenContext();
-        $client = makeClient($base, selectTimeout: 0.0, tokens: $tokens);
+        $client = makeClient($base, tokens: $tokens);
         $host = new HostLoop(period: 0.005);
         $host->install();
         try {
@@ -333,7 +333,7 @@ function tokensContext(string $base): array
 function blockingStallsLoop(string $base): array
 {
     return inLoop(static fn(): array => withHeartbeat(static function (Heartbeat $beat) use ($base): array {
-        $client = makeClient($base, selectTimeout: 0.02);
+        $client = makeClient($base);
         $start = microtime(true);
         try {
             // Outside Concurrent::all(), $client->state->get() blocks and stalls the Revolt loop.

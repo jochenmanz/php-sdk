@@ -6,20 +6,18 @@ namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Transport\GuzzleTransport;
+use Closure;
+use Dapr\Client\Transport\PollableTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Ticker;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\EtagConflict;
 use Dapr\Tests\Mocks\VirtualSidecar;
-use GuzzleHttp\Client;
-use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Message\RequestInterface;
 
 final class StateDeleteBatchTest extends TestCase implements Ticker
 {
@@ -36,7 +34,9 @@ final class StateDeleteBatchTest extends TestCase implements Ticker
     public function tick(): void
     {
         foreach ($this->conflicting as $key) {
-            $this->open[$key]->resolve(new Response(409, [], '{"errorCode":"ERR_STATE_CONFLICT","message":"etag"}'));
+            $this->open[$key]->reject(DaprException::fromResponse(
+                new Response(409, [], '{"errorCode":"ERR_STATE_CONFLICT","message":"etag"}'),
+            ));
             unset($this->open[$key]);
         }
         $this->conflicting = [];
@@ -115,8 +115,8 @@ final class StateDeleteBatchTest extends TestCase implements Ticker
 
     private function state(): StateHandler
     {
-        $handler = function (RequestInterface $request): PromiseInterface {
-            $key = rawurldecode(basename($request->getUri()->getPath()));
+        $delete = function (string $path): PromiseInterface {
+            $key = rawurldecode(basename($path));
             $this->received[] = $key;
             $promise = new Promise(null, function () use ($key): void {
                 $this->cancelled[] = $key;
@@ -127,9 +127,22 @@ final class StateDeleteBatchTest extends TestCase implements Ticker
             return $promise;
         };
 
-        return new StateHandler(new GuzzleTransport(new Client([
-            'handler' => HandlerStack::create($handler),
-            GuzzleTransport::POLLED_OPTION => true,
-        ])));
+        return new StateHandler(new class($delete) implements PollableTransport {
+            public function __construct(
+                private readonly Closure $delete,
+            ) {}
+
+            #[\Override]
+            public function isPolled(): bool
+            {
+                return true;
+            }
+
+            #[\Override]
+            public function request(string $method, string $path, array $options = []): PromiseInterface
+            {
+                return ($this->delete)($path);
+            }
+        });
     }
 }

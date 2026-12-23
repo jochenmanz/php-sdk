@@ -17,7 +17,7 @@ class BindingHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([
             new Response(200, ['X-Custom' => 'value'], json_encode(['result' => 'ok'])),
         ]);
-        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new BindingHandler($stack->client);
         $request = new BindingRequest('my-binding', 'create', '{"data":"hello"}', ['key' => 'val']);
         $response = $handler->send($request);
 
@@ -40,7 +40,7 @@ class BindingHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([
             new Response(200, [], json_encode([])),
         ]);
-        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new BindingHandler($stack->client);
         $request = new BindingRequest('simple-binding', 'read');
         $response = $handler->send($request);
 
@@ -57,7 +57,7 @@ class BindingHandlerTest extends DaprTests
     public function testInvokeBindingSendsEmptyMetadataAsAnObjectAndReadsA204AsNoData(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
-        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new BindingHandler($stack->client);
 
         $response = $handler->send(new BindingRequest('mail', 'create', 'hello'));
 
@@ -71,7 +71,7 @@ class BindingHandlerTest extends DaprTests
     public function testABindingThatAnswersTextReturnsItAsIs(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, ['Content-Type' => 'text/plain'], 'file contents')]);
-        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new BindingHandler($stack->client);
 
         self::assertSame('file contents', $handler->send(new BindingRequest('files', 'get'))->data);
     }
@@ -79,7 +79,7 @@ class BindingHandlerTest extends DaprTests
     public function testABindingTextAnswerLabelledAsJsonIsReturnedAsIs(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, ['Content-Type' => 'application/json'], 'plain text')]);
-        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new BindingHandler($stack->client);
 
         self::assertSame('plain text', $handler->send(new BindingRequest('files', 'get'))->data);
     }
@@ -90,7 +90,7 @@ class BindingHandlerTest extends DaprTests
             new Response(200, ['Content-Type' => 'text/plain'], '42'),
             new Response(200, ['Content-Type' => 'Application/JSON'], '42'),
         ]);
-        $handler = new \Dapr\Client\Handlers\BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new \Dapr\Client\Handlers\BindingHandler($stack->client);
         $read = static fn(): mixed => $handler->send(new \Dapr\Client\BindingRequest('b', 'get'))->data;
 
         $this->assertSame('42', $read());
@@ -100,7 +100,7 @@ class BindingHandlerTest extends DaprTests
     public function testATextAnswerIsNoArray(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, ['Content-Type' => 'text/plain'], 'file contents')]);
-        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new BindingHandler($stack->client);
 
         $this->expectException(\InvalidArgumentException::class);
         $handler->send(new BindingRequest('files', 'get'), as: 'array');

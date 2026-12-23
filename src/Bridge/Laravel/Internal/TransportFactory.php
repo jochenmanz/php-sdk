@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Laravel\Internal;
 
-use Dapr\Client\DaprHttpClient;
 use Dapr\Client\SidecarConfig;
+use Dapr\Client\Transport\CurlTransport;
 use Dapr\Client\Transport\GrpcTransport;
-use GuzzleHttp\Client;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Psr\Log\LoggerInterface;
@@ -15,28 +14,21 @@ use Psr\Log\LoggerInterface;
 /**
  * @internal
  */
-final class HttpClientFactory
+final class TransportFactory
 {
-    public static function create(Container $app): Client
+    public static function http(Container $app): CurlTransport
     {
         $config = ProviderSettings::repository($app);
         // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
-        $retries = $config->get('dapr.client.retries', 0);
-
-        // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
         $port = $config->get('dapr.http_port');
-        $options = [
-            ...self::timeouts($config),
-            'logger' => $config->get('dapr.client.log_calls', false) === true
-                ? $app->make(LoggerInterface::class)
-                : null,
-            'retries' => self::count('dapr.client.retries', $retries),
-        ];
 
-        // An explicit port is the app's own choice; otherwise the sidecar is found as every Dapr SDK does.
-        return is_string($port) && $port !== '' || is_int($port)
-            ? DaprHttpClient::sidecar($port, ...$options)
-            : DaprHttpClient::fromEnvironment(...$options);
+        return new CurlTransport(
+            // An explicit port is the app's own choice; otherwise the sidecar is found as every Dapr SDK does.
+            SidecarConfig::fromEnvironment(is_string($port) || is_int($port) ? $port : null),
+            ...self::timeouts($config),
+            logger: $config->get('dapr.client.log_calls', false) === true ? $app->make(LoggerInterface::class) : null,
+            retries: self::count('dapr.client.retries', $config->get('dapr.client.retries', 0)),
+        );
     }
 
     /**
@@ -58,9 +50,9 @@ final class HttpClientFactory
     private static function timeouts(Repository $config): array
     {
         // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
-        $timeout = $config->get('dapr.client.timeout', DaprHttpClient::DEFAULT_TIMEOUT);
+        $timeout = $config->get('dapr.client.timeout', CurlTransport::DEFAULT_TIMEOUT);
         // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
-        $connect = $config->get('dapr.client.connect_timeout', DaprHttpClient::DEFAULT_CONNECT_TIMEOUT);
+        $connect = $config->get('dapr.client.connect_timeout', CurlTransport::DEFAULT_CONNECT_TIMEOUT);
 
         return [
             'timeout' => $timeout === null ? null : self::seconds('dapr.client.timeout', $timeout),

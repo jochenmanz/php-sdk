@@ -15,6 +15,7 @@ use Dapr\AppCallback\SapiEmitter;
 use Dapr\AppCallback\TopicEvent;
 use Dapr\Client\DaprClient;
 use Dapr\Client\SidecarConfig;
+use Dapr\Client\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Concurrency\Internal\Ticker;
@@ -24,7 +25,6 @@ use Dapr\PubSub\Subscription;
 use Dapr\Workflow\ActivityContext;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\WorkflowWorker;
-use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 use Psr\Http\Message\ResponseInterface;
@@ -90,10 +90,10 @@ $state = DaprClient::create()->state;
 );
 check($first === 'hello' && $second === 'hello', 'the client reads a state');
 
-$http = new Client(['base_uri' => "http://$address"]);
-$subscriptions = json_decode((string) $http->get('/dapr/subscribe')->getBody(), true);
+$http = new CurlTransport(new SidecarConfig("http://$address"));
+$subscriptions = json_decode((string) $http->request('GET', '/dapr/subscribe')->wait()->getBody(), true);
 check(($subscriptions[0]['topic'] ?? null) === 'orders', 'the app announces its topic');
-$delivery = $http->post('/' . ltrim($subscriptions[0]['route'] ?? $subscriptions[0]['routes']['default'], '/'), [
+$delivery = $http->request('POST', '/' . ltrim($subscriptions[0]['route'] ?? $subscriptions[0]['routes']['default'], '/'), [
     'headers' => ['Content-Type' => 'application/cloudevents+json'],
     'body' => json_encode([
         'specversion' => '1.0',
@@ -103,7 +103,7 @@ $delivery = $http->post('/' . ltrim($subscriptions[0]['route'] ?? $subscriptions
         'datacontenttype' => 'application/json',
         'data' => ['id' => 7],
     ]),
-]);
+])->wait();
 check(json_decode((string) $delivery->getBody(), true) === ['status' => 'SUCCESS'], 'the app handles an event');
 
 // The worker, over a real connection

@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\Handlers\JobsHandler;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
+use Dapr\Tests\Mocks\MockTransport;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 
@@ -17,12 +15,10 @@ class JobsHandlerTest extends TestCase
 
     private function createHandler(array $responses): JobsHandler
     {
-        $mock = new MockHandler($responses);
-        $stack = HandlerStack::create($mock);
-        $stack->push(\GuzzleHttp\Middleware::history($this->history));
-        $client = new Client(['handler' => $stack]);
+        $client = new MockTransport($responses);
+        $this->history = &$client->history;
 
-        return new JobsHandler(new \Dapr\Client\Transport\GuzzleTransport($client));
+        return new JobsHandler($client);
     }
 
     public function testScheduleJob(): void
@@ -128,9 +124,9 @@ class JobsHandlerTest extends TestCase
     public function testScheduleJobSendsATypedFailurePolicy(): void
     {
         $history = [];
-        $stack = HandlerStack::create(new MockHandler([new Response(204), new Response(204)]));
-        $stack->push(\GuzzleHttp\Middleware::history($history));
-        $handler = new JobsHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => $stack])));
+        $client = new MockTransport([new Response(204), new Response(204)]);
+        $history = &$client->history;
+        $handler = new JobsHandler($client);
 
         $handler->schedule('retry', dueTime: '10s', failurePolicy: \Dapr\Client\JobFailurePolicy::constant('5s', 3));
         $handler->schedule('once', dueTime: '10s', failurePolicy: \Dapr\Client\JobFailurePolicy::drop());

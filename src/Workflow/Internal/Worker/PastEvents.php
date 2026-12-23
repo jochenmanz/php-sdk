@@ -18,11 +18,13 @@ final readonly class PastEvents
      * @param list<HistoryEvent> $events
      * @param list<array<string, mixed>> $versions the messages that say which code has run
      * @param int $bytes about how much memory the events take
+     * @param bool $isRerun whether the instance repeats another one, whose execution ID it then has
      */
     private function __construct(
         public array $events,
         private array $versions,
         public int $bytes,
+        public bool $isRerun = false,
     ) {}
 
     /** Memory of an event without its payload */
@@ -50,6 +52,7 @@ final readonly class PastEvents
             [...$this->events, ...array_map(HistoryEventMapper::map(...), $messages)],
             [...$this->versions, ...array_values($versions)],
             $this->bytes + self::size($messages),
+            $this->isRerun || array_any($messages, self::startsRerun(...)),
         );
     }
 
@@ -64,6 +67,19 @@ final readonly class PastEvents
         });
 
         return $size;
+    }
+
+    /**
+     * Dapr marks the step from which a rerun goes on.
+     *
+     * @param array<string, mixed> $message
+     */
+    private static function startsRerun(array $message): bool
+    {
+        return array_any(
+            $message,
+            static fn(mixed $event): bool => is_array($event) && array_key_exists('rerunParentInstanceInfo', $event),
+        );
     }
 
     public function version(): WorkflowVersion

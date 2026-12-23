@@ -37,7 +37,8 @@ final class HistoryCache
      * The whole history before this turn.
      *
      * The sidecar counts events per instance ID. It does not notice that the instance has started again elsewhere, and so has
-     * another history. The execution ID tells.
+     * another history. The execution ID tells, except for a rerun, which has the ID of the instance it repeats. So nothing is
+     * kept of a rerun.
      *
      * @param array{
      *     instanceId: string,
@@ -62,6 +63,9 @@ final class HistoryCache
             default => $this->read($id, $expected),
         };
         $this->forget($id);
+        if ($past->isRerun) {
+            return $past;
+        }
         $this->histories[$id] = ['run' => $run, 'past' => $past];
         $this->bytes += $past->bytes;
         while ($this->bytes > $this->limit && count($this->histories) > 1) {

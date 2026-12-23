@@ -112,6 +112,22 @@ class HistoryCacheTest extends WorkflowWorkerTestCase
         self::assertSame([120, 21], $this->outcomes());
     }
 
+    /**
+     * Two reruns of one instance have its execution ID, so nothing tells their histories apart.
+     */
+    public function testNothingIsKeptOfARerun(): void
+    {
+        $rerun = [['eventId' => 1, 'taskScheduled' => ['name' => 'A', 'rerunParentInstanceInfo' => ['instanceID' => 's']]]];
+        $this->stored = ['a' => [...self::started(), ...$rerun, ...self::completed(1, 1), ...self::scheduled(2)]];
+        $this->work([[
+            self::turn('a', [...self::started(), ...$rerun, ...self::completed(1, 100)], []),
+            self::turn('a', self::scheduled(2), self::completed(2, 20), known: 4),
+        ]]);
+
+        self::assertSame(['scheduleTask', 21], $this->outcomes());
+        self::assertSame(['a'], $this->read);
+    }
+
     public function testPatchesOfEarlierTurnsAreRepeatedInEveryAnswer(): void
     {
         $patched = [['workflowStarted' => ['version' => ['patches' => ['fraud-check']]]], self::started()[1]];

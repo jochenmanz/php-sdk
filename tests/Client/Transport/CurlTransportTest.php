@@ -350,6 +350,13 @@ final class CurlTransportTest extends TestCase
         $this->transport()->request($method, $path, $options);
     }
 
+    public function testAnEndpointThatIsNotHttpIsRefused(): void
+    {
+        $failure = $this->failure([], '/hostname', new CurlTransport(new SidecarConfig('file:///etc')));
+
+        self::assertStringContainsString('disabled', $failure->getMessage());
+    }
+
     public function testAnImpossibleTimeoutIsRefused(): void
     {
         $this->expectException(\InvalidArgumentException::class);

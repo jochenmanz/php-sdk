@@ -296,11 +296,13 @@ class HydratorTest extends TestCase
     #[\PHPUnit\Framework\Attributes\TestWith(['array', 'text'])]
     #[\PHPUnit\Framework\Attributes\TestWith([HydratesToAnotherClass::class, []])]
     #[\PHPUnit\Framework\Attributes\TestWith([IntervalOfTheApp::class, 'PT1H'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([DateOfTheApp::class, '2026-01-01'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([\DateTimeImmutable::class, 'nope'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([\DateTimeImmutable::class, ['id' => 1]])]
+    #[\PHPUnit\Framework\Attributes\TestWith([HydrationTypes::class, ['raw' => []]])]
     public function testAValueThatDoesNotFitTheTypeIsRejected(string $type, mixed $value): void
     {
-        $this->expectException($type === HydratesToAnotherClass::class
-            ? \TypeError::class
-            : InvalidArgumentException::class);
+        $this->expectException(InvalidArgumentException::class);
         Hydrator::hydrate($type, $value);
     }
 }
@@ -314,6 +316,8 @@ class HydratesToAnotherClass
 }
 
 class IntervalOfTheApp extends \DateInterval {}
+
+interface DateOfTheApp extends \DateTimeInterface {}
 
 class HydratableClass
 {

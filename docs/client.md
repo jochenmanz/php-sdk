@@ -95,8 +95,9 @@ $order = $client->state->get('statestore', 'order-1', as: Order::class)->value
     ?? throw new \RuntimeException('There is no such order.');
 ```
 
-The same rules fill a payload with `dataAs()` in a [callback handler](hosting.md#handlers), the
-properties of a state object, and the result of an actor method, from its declared return type.
+The same rules fill the properties of a state object and the result of an actor method, from its declared return type. In a
+[callback handler](hosting.md#handlers), `dataAs()` takes only classes, and throws a `MalformedPayload` when the payload is empty or
+does not fit.
 
 - **Classes** are filled through their constructor parameters and remaining public properties. A class with a static
   `fromArray()` method builds itself. Implement `JsonSerializable` to change what is sent.

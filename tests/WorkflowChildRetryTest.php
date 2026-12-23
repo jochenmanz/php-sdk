@@ -176,17 +176,6 @@ class WorkflowChildRetryTest extends TestCase
         $harness->assertReplayStable();
     }
 
-    public function testVersionIsCarriedOnEveryAttempt(): void
-    {
-        $harness = new ReplayHarness(self::singleCall(new RetryPolicy(3, 1), version: 'v2'));
-
-        $this->assertSame('v2', $harness->turn()->actions[1]->version);
-        $harness->turn([ReplayHarness::childFailed(1)]);
-        $this->assertSame('v2', $harness->turn([ReplayHarness::timerFired(2)])->actions[3]->version);
-
-        $harness->assertReplayStable();
-    }
-
     public function testWithoutAPolicyTheActionsAreTheSameAsTheFirstAttemptOfAPolicy(): void
     {
         $plain = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
@@ -478,12 +467,10 @@ class WorkflowChildRetryTest extends TestCase
     private static function singleCall(
         RetryPolicy $policy,
         ?string $instanceId = null,
-        ?string $version = null,
     ): Closure {
         return static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) use (
             $policy,
             $instanceId,
-            $version,
         ) {
             $clock = static fn(): string => $ctx->getCurrentDateTime()->format(DATE_RFC3339_EXTENDED);
             try {
@@ -491,7 +478,6 @@ class WorkflowChildRetryTest extends TestCase
                     'Fulfil',
                     ['order' => 7],
                     instanceId: $instanceId,
-                    version: $version,
                     retryPolicy: $policy,
                 );
                 $seen[] = ['result', $result, $clock()];

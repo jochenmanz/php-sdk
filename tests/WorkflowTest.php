@@ -8,10 +8,12 @@ require_once __DIR__ . '/DaprTests.php';
 
 class WorkflowTest extends DaprTests
 {
-    public function testGetWorkflowStateReadsStalledInstances(): void
+    #[\PHPUnit\Framework\Attributes\TestWith(['STALLED'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['UNKNOWN'])]
+    public function testGetWorkflowStateReadsStalledInstances(string $status): void
     {
         $stack = $this->getHttpClientStack([
-            new Response(200, body: '{"instanceID":"wf-9","runtimeStatus":"STALLED","createdAt":"2025-01-01T00:00:00Z","lastUpdatedAt":"2025-01-01T00:00:01Z"}'),
+            new Response(200, body: '{"instanceID":"wf-9","runtimeStatus":"' . $status . '","createdAt":"2025-01-01T00:00:00Z","lastUpdatedAt":"2025-01-01T00:00:01Z"}'),
         ]);
 
         $state = $this->getNewWorkflowHandler($stack->client)->getWorkflowState('wf-9');

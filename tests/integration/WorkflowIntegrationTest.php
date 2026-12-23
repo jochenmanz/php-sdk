@@ -115,6 +115,39 @@ class WorkflowIntegrationTest extends TestCase
         self::assertSame([10], $this->finish($id)->getOutput()['doubled']);
     }
 
+    public function testRunningInstancesSurviveAChangeOfTheirWorkflows(): void
+    {
+        $workflows = $this->client->workflow;
+        $first = $this->start([PHP_BINARY, __DIR__ . '/versioned-worker.php', 'first']);
+        $before = $workflows->scheduleNewWorkflow('Patched');
+        $old = $workflows->scheduleNewWorkflow('Versioned');
+        foreach ([$before, $old] as $id) {
+            $workflows->waitForWorkflowStart($id, timeoutSeconds: 20);
+        }
+        $this->waitUntil(fn(): bool => in_array(
+            'taskCompleted',
+            array_column($this->client->workflow->getHistory($before), 'type'),
+            true,
+        ));
+        $this->stop($first);
+
+        $second = $this->start([PHP_BINARY, __DIR__ . '/versioned-worker.php', 'second']);
+        $after = $workflows->scheduleNewWorkflow('Patched');
+        $new = $workflows->scheduleNewWorkflow('Versioned');
+        foreach ([$before, $after, $old, $new] as $id) {
+            $workflows->raiseEvent($id, 'go');
+        }
+
+        self::assertSame(['start', 'late', 'end'], $this->finish($before)->getOutput());
+        self::assertSame(['start', 'early', 'late', 'end'], $this->finish($after)->getOutput());
+        self::assertSame('v2', $this->finish($new)->getOutput());
+        $this->waitUntil(static fn(): bool => $workflows->getWorkflowState($old)->runtimeStatus === WorkflowStatus::STALLED);
+
+        $this->stop($second);
+        $this->start([PHP_BINARY, __DIR__ . '/versioned-worker.php', 'first']);
+        self::assertSame('v1', $this->finish($old)->getOutput());
+    }
+
     public function testADispatchingWorkerRunsTheWorkInTheApp(): void
     {
         $this->start([PHP_BINARY, '-S', self::APP, __DIR__ . '/workflow-app.php']);
@@ -123,6 +156,26 @@ class WorkflowIntegrationTest extends TestCase
         $state = $this->finish($this->client->workflow->scheduleNewWorkflow('Where'));
 
         self::assertSame('cli-server', $state->getOutput());
+    }
+
+    /**
+     * @param Closure(): bool $isDone
+     */
+    private function waitUntil(Closure $isDone): void
+    {
+        for ($try = 0; !$isDone(); $try++) {
+            self::assertLessThan(200, $try, 'Expected the change within 20 seconds');
+            usleep(100_000);
+        }
+    }
+
+    /**
+     * @param resource $process
+     */
+    private function stop($process): void
+    {
+        proc_terminate($process);
+        $this->waitUntil(static fn(): bool => !proc_get_status($process)['running']);
     }
 
     private function finish(string $id): WorkflowState

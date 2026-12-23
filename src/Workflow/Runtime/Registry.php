@@ -16,7 +16,7 @@ use Dapr\Exceptions\IllegalStateTransition;
  */
 final class Registry
 {
-    /** @var array<string, callable|string> */
+    /** @var array<string, non-empty-array<array-key, callable|string>> by name and version; `''` is the code without a version */
     private array $workflows = [];
 
     /** @var array<string, callable|string> */
@@ -36,11 +36,32 @@ final class Registry
      */
     public function workflow(string $name, callable|string $workflow): self
     {
+        return $this->versionedWorkflow($name, ['' => $workflow]);
+    }
+
+    /**
+     * Registers several versions of a workflow, so that running instances keep the code they started with.
+     *
+     * New instances get the last version of the list. The empty version `''` serves the instances that were started
+     * before the workflow had versions. An instance whose version is missing here waits, with the status `STALLED`,
+     * until this worker is replaced by one that has it.
+     *
+     * @param non-empty-array<array-key, callable|string> $versions handlers as in {@see workflow()}, by version, such as
+     *                                                              `['v1' => CheckoutV1::class, 'v2' => CheckoutV2::class]`
+     *
+     * @throws RegistryException when the name is taken or there is no version
+     * @throws IllegalStateTransition when the registry is in use already
+     */
+    public function versionedWorkflow(string $name, array $versions): self
+    {
         $this->assertOpen();
+        if ($versions === []) {
+            throw new RegistryException("Workflow '{$name}' needs at least one version.");
+        }
         if (array_key_exists($name, $this->workflows)) {
             throw new RegistryException("Workflow '{$name}' is already registered.");
         }
-        $this->workflows[$name] = $workflow;
+        $this->workflows[$name] = $versions;
 
         return $this;
     }
@@ -63,14 +84,36 @@ final class Registry
     }
 
     /**
+     * Returns the version that a new instance of the workflow gets, or null when the workflow has no versions.
+     *
      * @throws RegistryException when the workflow is not registered
      *
      * @internal
      */
-    public function getWorkflow(string $name): callable
+    public function currentVersion(string $name): ?string
     {
-        return $this->callable(
-            $this->workflows[$name] ?? throw new RegistryException("Workflow '{$name}' is not registered."),
+        $version = (string) array_key_last($this->versions($name));
+
+        return $version === '' ? null : $version;
+    }
+
+    /**
+     * @param ?string $version null for the code without a version
+     *
+     * @throws RegistryException when the workflow is not registered
+     * @throws VersionNotAvailable when only this version of it is missing
+     *
+     * @internal
+     */
+    public function getWorkflow(string $name, ?string $version = null): callable
+    {
+        return HandlerInstance::of(
+            $this->resolver,
+            $this->versions($name)[$version ?? ''] ?? throw new VersionNotAvailable(
+                $version === null
+                    ? "Workflow '{$name}' has only named versions, but the instance started without one."
+                    : "Version '{$version}' of workflow '{$name}' is not registered.",
+            ),
         );
     }
 
@@ -81,7 +124,8 @@ final class Registry
      */
     public function getActivity(string $name): callable
     {
-        return $this->callable(
+        return HandlerInstance::of(
+            $this->resolver,
             $this->activities[$name] ?? throw new RegistryException("Activity '{$name}' is not registered."),
         );
     }
@@ -96,6 +140,14 @@ final class Registry
         $this->frozen = true;
     }
 
+    /**
+     * @return non-empty-array<array-key, callable|string>
+     */
+    private function versions(string $name): array
+    {
+        return $this->workflows[$name] ?? throw new RegistryException("Workflow '{$name}' is not registered.");
+    }
+
     private function assertOpen(): void
     {
         if ($this->frozen) {
@@ -103,28 +155,5 @@ final class Registry
                 'Register workflows and activities before the worker or the app handler starts.',
             );
         }
-    }
-
-    private function callable(callable|string $handler): callable
-    {
-        if (!is_string($handler) || $this->resolver === null && is_callable($handler)) {
-            return $handler;
-        }
-        $built = $this->resolver?->resolve($handler) ?? self::create($handler);
-
-        // @mago-expect analysis:impossible-type-comparison,never-return — mago does not see that an object may be invokable
-        return is_callable($built)
-            ? $built
-            : throw new RegistryException($built::class . ' must have an __invoke() method.');
-    }
-
-    private static function create(string $class): object
-    {
-        if (!class_exists($class)) {
-            throw new RegistryException("'{$class}' is neither callable nor a class.");
-        }
-
-        // @mago-expect analysis:unknown-class-instantiation — verified with class_exists() above
-        return new $class();
     }
 }

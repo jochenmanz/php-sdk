@@ -16,8 +16,8 @@ use Dapr\Workflow\Runtime\Action\FailOrchestration;
  */
 final readonly class WorkItemResult
 {
-    /** Fields identifying the work item a response belongs to. */
-    private const array ADDRESS = ['instanceId', 'taskId', 'completionToken'];
+    /** Fields that survive when a response is replaced: they identify its work item and the code that ran. */
+    private const array ADDRESS = ['instanceId', 'taskId', 'completionToken', 'version'];
 
     public function __construct(
         public WorkItemKind $kind,
@@ -27,7 +27,7 @@ final readonly class WorkItemResult
     /**
      * Build a failure response for the work item.
      *
-     * @param array<string, mixed> $address fields identifying the work item
+     * @param array<string, mixed> $address fields identifying the work item, and the version for a workflow
      */
     public static function failed(WorkItemKind $kind, array $address, FailureDetails $failure): self
     {

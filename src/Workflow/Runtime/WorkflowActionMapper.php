@@ -13,6 +13,7 @@ use Dapr\Workflow\Runtime\Action\CreateEventTimeout;
 use Dapr\Workflow\Runtime\Action\CreateTimer;
 use Dapr\Workflow\Runtime\Action\FailOrchestration;
 use Dapr\Workflow\Runtime\Action\OrchestrationAction;
+use Dapr\Workflow\Runtime\Action\ReportMissingVersion;
 use Dapr\Workflow\Runtime\Action\ScheduleTask;
 use Dapr\Workflow\Runtime\Action\TerminateOrchestration;
 use Dapr\Workflow\Runtime\History\EventRaised;
@@ -54,7 +55,6 @@ final class WorkflowActionMapper
                     'instanceId' => $action->instanceId,
                     'name' => $action->name,
                     'input' => self::payload($action->input),
-                    'version' => $action->version === null ? null : ['value' => $action->version],
                     'retryParentInstanceInfo' => $action->retryParentInstanceId === null
                         ? null
                         : ['instanceID' => $action->retryParentInstanceId],
@@ -64,6 +64,7 @@ final class WorkflowActionMapper
                 $action instanceof CreateActivityRetryTimer,
                 $action instanceof CreateChildWorkflowRetryTimer,
                     => ['createTimer' => self::timer($action)],
+                $action instanceof ReportMissingVersion => ['workflowVersionNotAvailable' => []],
                 default => ['completeWorkflow' => self::completion($action)],
             },
         ];

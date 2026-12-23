@@ -17,7 +17,7 @@ final class WorkflowDefinition
     private function __construct() {}
 
     /**
-     * @param array<string, string> $workflows service IDs by name
+     * @param array<string, non-empty-array<array-key, string>> $workflows service IDs by name and version
      * @param array<string, string> $activities service IDs by name
      *
      * @return list<string> the service IDs, which the handler locator must know
@@ -25,13 +25,16 @@ final class WorkflowDefinition
     public static function configure(ContainerBuilder $container, array $workflows, array $activities): array
     {
         $registry = $container->getDefinition(Registry::class);
-        foreach ($workflows as $name => $handler) {
-            $registry->addMethodCall('workflow', [$name, $handler]);
+        foreach ($workflows as $name => $versions) {
+            $registry->addMethodCall('versionedWorkflow', [$name, $versions]);
         }
         foreach ($activities as $name => $handler) {
             $registry->addMethodCall('activity', [$name, $handler]);
         }
-        $handlers = [...array_values($workflows), ...array_values($activities)];
+        $handlers = [
+            ...array_merge(...array_map(array_values(...), array_values($workflows))),
+            ...array_values($activities),
+        ];
         // Only an app that has workflows gets the route a dispatching worker calls
         if ($handlers !== []) {
             $container->getDefinition(AppCallbacks::class)->addMethodCall('workflows', [new Reference(Registry::class)]);

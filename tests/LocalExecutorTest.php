@@ -30,7 +30,7 @@ class LocalExecutorTest extends TestCase
             $context->setCustomStatus('charging');
             yield $context->whenAll([
                 $context->callActivity('Charge', $order),
-                $context->callChildWorkflow('Fulfil', instanceId: 'child-1', version: 'v2'),
+                $context->callChildWorkflow('Fulfil', instanceId: 'child-1'),
                 $context->createTimer(1.5),
                 $context->waitForExternalEvent('approved', 60),
             ]);
@@ -46,10 +46,9 @@ class LocalExecutorTest extends TestCase
         self::assertSame('Charge', $charge['scheduleTask']['name']);
         self::assertSame(['id' => 'ü'], json_decode($charge['scheduleTask']['input']['value'], true));
         self::assertNotSame('', $charge['scheduleTask']['taskExecutionId']);
-        self::assertSame(['child-1', 'Fulfil', ['value' => 'v2']], [
+        self::assertSame(['child-1', 'Fulfil'], [
             $child['createChildWorkflow']['instanceId'],
             $child['createChildWorkflow']['name'],
-            $child['createChildWorkflow']['version'],
         ]);
         self::assertArrayNotHasKey('retryParentInstanceInfo', $child['createChildWorkflow']);
         self::assertSame(['seconds' => self::START + 1, 'nanos' => 500_000_000], $timer['createTimer']['fireAt']);

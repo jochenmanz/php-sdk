@@ -72,6 +72,12 @@ final class ReplayState
     public int $resumedThrough = -1;
     public ?NonDeterministicWorkflowException $mismatch = null;
 
+    /** @var list<string> Patches taken in earlier turns, in the order the workflow reached them */
+    public private(set) array $recordedPatches = [];
+
+    /** @var array<string, bool> Whether the workflow takes each patch it has asked for in this turn */
+    public array $patches = [];
+
     public int $nextTaskId = 1;
     public int $randomIdSequence = 0;
 
@@ -89,6 +95,9 @@ final class ReplayState
     {
         $data = $event->data;
 
+        if ($data instanceof WorkflowStarted) {
+            $this->recordedPatches = [...$this->recordedPatches, ...$data->patches];
+        }
         if ($data instanceof WorkflowStarted && $event->timestamp !== null) {
             $this->turnTime = $event->timestamp;
             return;

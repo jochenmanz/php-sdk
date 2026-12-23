@@ -33,17 +33,16 @@ final readonly class ActorCallbacks
         private ActorRuntime $runtime,
         private ActorConfig $config,
         private HealthCheck $health,
-        private JsonResponses $responses,
     ) {}
 
     public function config(): ResponseInterface
     {
-        return $this->responses->json($this->config);
+        return JsonResponses::json($this->config);
     }
 
     public function health(): ResponseInterface
     {
-        return $this->responses->empty($this->health->doHealthCheck() ? 200 : 503);
+        return JsonResponses::empty($this->health->doHealthCheck() ? 200 : 503);
     }
 
     /**
@@ -108,7 +107,7 @@ final readonly class ActorCallbacks
         return $this->turn($request, $parameters, function (Actor $actor) use ($name, $reminder): ResponseInterface {
             $actor->remind($name, $reminder);
 
-            return $this->responses->empty();
+            return JsonResponses::empty();
         });
     }
 
@@ -123,7 +122,7 @@ final readonly class ActorCallbacks
             function (Actor $actor) use ($parameters): ResponseInterface {
                 $this->runtime->deactivateActor($actor, $parameters['actorType']);
 
-                return $this->responses->empty();
+                return JsonResponses::empty();
             },
             deactivating: true,
         );
@@ -141,7 +140,7 @@ final readonly class ActorCallbacks
         return $this->turn(
             $request,
             $parameters,
-            fn(Actor $actor): ResponseInterface => $this->responses->json($this->runtime->doMethod(
+            fn(Actor $actor): ResponseInterface => JsonResponses::json($this->runtime->doMethod(
                 $actor,
                 $method,
                 $argument,
@@ -180,7 +179,7 @@ final readonly class ActorCallbacks
                 throw new CallbackFailed($exception);
             }
 
-            return $this->responses->error(404, 'ERR_ACTOR_NOT_FOUND', $exception->getMessage());
+            return JsonResponses::error(404, 'ERR_ACTOR_NOT_FOUND', $exception->getMessage());
         } catch (ActorBusy $exception) {
             // Only an admission refusal of this call (before the actor ran) is safe to retry. Any `ActorBusy` raised
             // inside the turn, hook, or runtime override fails the callback like any other exception.
@@ -188,7 +187,7 @@ final readonly class ActorCallbacks
                 throw $exception;
             }
 
-            return $this->responses->error(503, 'ERR_ACTOR_BUSY', $exception->getMessage());
+            return JsonResponses::error(503, 'ERR_ACTOR_BUSY', $exception->getMessage());
         } catch (HttpException $exception) {
             // Treat `MalformedRequest` or `Unauthorized` from inside the turn as an actor failure (500), not a
             // callback validation error (400/401).

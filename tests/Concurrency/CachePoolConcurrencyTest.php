@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Dapr\Bridge\Symfony\Cache\DaprCacheItem;
+use Dapr\Bridge\Symfony\Cache\Internal\DaprCacheItem;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Concurrency\Concurrent;

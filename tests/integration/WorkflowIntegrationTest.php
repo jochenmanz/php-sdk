@@ -99,7 +99,7 @@ class WorkflowIntegrationTest extends TestCase
         ));
 
         self::assertEqualsCanonicalizing(["{$prefix}-a", "{$prefix}-b"], $names());
-        self::assertSame(['name' => "{$prefix}-a"], $this->client->jobs->get("{$prefix}-a")?->getData());
+        self::assertSame(['name' => "{$prefix}-a"], $this->client->jobs->get("{$prefix}-a")?->data);
         $this->client->jobs->deleteByPrefix("{$prefix}-");
         self::assertSame([], $names());
     }
@@ -127,7 +127,7 @@ class WorkflowIntegrationTest extends TestCase
     public function testAWorkflowUsesAnotherApp(): void
     {
         $http = getenv('DAPR_TEST_OTHER_HTTP_PORT') ?: '3502';
-        $grpc = getenv('DAPR_TEST_OTHER_GRPC_PORT') ?: '50021';
+        $grpc = getenv('DAPR_TEST_OTHER_GRPC_PORT') ?: '3512';
         $other = DaprClient::create(httpClient: DaprHttpClient::sidecar($http, timeout: 20.0));
         $other->sidecar->awaitSidecarStarted(maxRetries: 30);
         $worker = [PHP_BINARY, __DIR__ . '/workflow-worker.php'];

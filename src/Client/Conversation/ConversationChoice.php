@@ -19,6 +19,8 @@ final readonly class ConversationChoice
 
     /**
      * @param array<array-key, mixed> $choice
+     *
+     * @internal reads the sidecar's answer
      */
     public static function fromArray(array $choice): self
     {

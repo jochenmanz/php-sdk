@@ -7,21 +7,21 @@ namespace Dapr\Bridge\Symfony\DependencyInjection;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ReentrantConfig;
-use Dapr\AppCallback\AppCallbacks;
+use Dapr\AppCallback\Internal\AppCallbacks;
+use Dapr\Bridge\Internal\ActorSettings;
+use Dapr\Bridge\Internal\CallbackSettings;
 use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
-use Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Bridge\Symfony\DependencyInjection\Internal\ActorDependencyReferences;
 use Dapr\Bridge\Symfony\DependencyInjection\Internal\ClientDefinition;
 use Dapr\Bridge\Symfony\DependencyInjection\Internal\DeclaredSubscriptionsPass;
-use Dapr\Bridge\Symfony\DependencyInjection\Internal\WorkflowDefinition;
+use Dapr\Bridge\Symfony\Internal\ActorProxyCacheWarmer;
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory;
 use Dapr\Client\Transport\GrpcTransport;
-use Dapr\PubSub\BulkSubscribe;
-use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
+use Dapr\Workflow\Registry;
 use DateInterval;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Config\FileLocator;
@@ -65,7 +65,6 @@ use Symfony\Component\DependencyInjection\Reference;
  *     workflows: array<string, non-empty-array<array-key, string>>,
  *     activities: array<string, string>,
  *     invocations: list<array{method: string, handler: string, http_methods: non-empty-list<string>}>,
- *     pubsub: array{default: string},
  *     transports: array{messenger: bool, lock_store: bool, cache: bool},
  * }
  */
@@ -139,48 +138,33 @@ final class DaprExtension extends Extension
     }
 
     /**
-     * Declares the subscriptions, bindings, jobs and invoked methods. Value objects are definitions, so the container dumps; handlers
-     * are service IDs that a locator resolves when the first event arrives, which keeps them private and lazy.
+     * Registers the callbacks when the container creates them. Handlers are service IDs that a locator resolves when
+     * the first event arrives, which keeps them private and lazy.
      *
      * @param DaprConfig $config
      */
     private function configureCallbacks(array $config, ContainerBuilder $container): void
     {
-        $callbacks = $container->getDefinition(AppCallbacks::class);
-        $handlers = [];
-
-        foreach ($config['subscriptions'] as $sub) {
-            $callbacks->addMethodCall('topic', [$this->subscription($sub), $sub['handler']]);
-            $handlers[] = $sub['handler'];
-        }
-
-        foreach ($config['bindings'] as $binding) {
-            $callbacks->addMethodCall('binding', [$binding['name'], $binding['handler'], $binding['route']]);
-            $handlers[] = $binding['handler'];
-        }
-
-        foreach ($config['jobs'] as $job) {
-            $call = $job['name'] === '*' ? ['anyJob', [$job['handler']]] : ['job', [$job['name'], $job['handler']]];
-            $callbacks->addMethodCall(...$call);
-            $handlers[] = $job['handler'];
-        }
-
-        foreach ($config['invocations'] as $invocation) {
-            $callbacks->addMethodCall('invocation', [
-                $invocation['method'],
-                $invocation['handler'],
-                $invocation['http_methods'],
-            ]);
-            $handlers[] = $invocation['handler'];
-        }
-
-        $container->getDefinition(PubSubConfiguration::class)->setArgument('$default', $config['pubsub']['default']);
+        $settings = new Definition(CallbackSettings::class, [[
+            // An app may have given its entries keys
+            'subscriptions' => array_values($config['subscriptions']),
+            'bindings' => array_values($config['bindings']),
+            'jobs' => array_values($config['jobs']),
+            'invocations' => array_values($config['invocations']),
+            'workflows' => $config['workflows'],
+            'activities' => $config['activities'],
+        ]]);
+        $container->getDefinition(AppCallbacks::class)->setFactory([$settings, 'callbacks']);
+        $container->getDefinition(Registry::class)->setFactory([$settings, 'workflows']);
 
         $handlers = [
-            ...$handlers,
-            ...WorkflowDefinition::configure($container, $config['workflows'], $config['activities']),
+            ...array_column($config['subscriptions'], 'handler'),
+            ...array_column($config['bindings'], 'handler'),
+            ...array_column($config['jobs'], 'handler'),
+            ...array_column($config['invocations'], 'handler'),
+            ...array_merge(...array_map(array_values(...), array_values($config['workflows']))),
+            ...array_values($config['activities']),
         ];
-
         $references = [];
         foreach (array_filter(array_unique($handlers)) as $id) {
             $references[$id] = new Reference($id);
@@ -197,31 +181,7 @@ final class DaprExtension extends Extension
     }
 
     /**
-     * @param SubscriptionConfig $sub
-     */
-    private function subscription(array $sub): Definition
-    {
-        $bulk = $sub['bulk'];
-        $bulkSubscribe = $bulk['enabled']
-            ? new Definition(BulkSubscribe::class, [
-                '$enabled' => true,
-                '$maxMessagesCount' => $bulk['max_messages_count'],
-                '$maxAwaitDurationMs' => $bulk['max_await_duration_ms'],
-            ]) : null;
-
-        return new Definition(Subscription::class, [
-            '$pubsubname' => $sub['pubsub_name'],
-            '$topic' => $sub['topic'],
-            '$route' => $sub['route'],
-            // The sidecar reads component metadata as strings, so `rawPayload: true` has to arrive as "true".
-            '$metadata' => array_map(\Dapr\Helpers\Internal\MetadataValue::toString(...), $sub['metadata']),
-            '$deadLetterTopic' => $sub['dead_letter_topic'],
-            '$bulkSubscribe' => $bulkSubscribe,
-        ]);
-    }
-
-    /**
-     * @param int|string|null $duration integer seconds or an ISO 8601 duration, already validated
+     * @param int|string|null $duration already validated
      */
     private function interval(int|string|null $duration): ?Definition
     {
@@ -229,7 +189,7 @@ final class DaprExtension extends Extension
             return null;
         }
 
-        return new Definition(DateInterval::class, [is_int($duration) ? "PT{$duration}S" : $duration]);
+        return new Definition(DateInterval::class, [$duration])->setFactory([ActorSettings::class, 'duration']);
     }
 
     /**

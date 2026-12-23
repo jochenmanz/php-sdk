@@ -5,36 +5,26 @@ declare(strict_types=1);
 namespace Dapr\Middleware\Defaults;
 
 use Dapr\Middleware\RequestMiddleware;
-use Dapr\Middleware\ResponseMiddleware;
-use Psr\Http\Message\RequestInterface;
-use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
-final class Tracing implements RequestMiddleware, ResponseMiddleware
+/**
+ * Keeps the W3C trace headers of a callback, which the app handler repeats on its response.
+ */
+final class Tracing implements RequestMiddleware
 {
     public const string TRACE_PARENT_KEY = '_dapr_trace_parent';
     public const string TRACE_STATE_KEY = '_dapr_trace_state';
 
     #[\Override]
-    public function request(RequestInterface $request): RequestInterface
+    public function request(ServerRequestInterface $request): ServerRequestInterface
     {
-        if ($request instanceof ServerRequestInterface && $request->hasHeader('traceparent')) {
-            /** @var list<string> $traceParents */
-            $traceParents = $request->getHeader('traceparent');
-            $request = $request->withAttribute(self::TRACE_PARENT_KEY, $traceParents[0]);
-
-            /** @var list<string> $traceStates */
-            $traceStates = $request->getHeader('tracestate');
-            $traceState = $request->hasHeader('tracestate') ? $traceStates[0] : null;
-            $request = $request->withAttribute(self::TRACE_STATE_KEY, $traceState);
+        if (!$request->hasHeader('traceparent')) {
+            return $request;
         }
 
-        return $request;
-    }
-
-    #[\Override]
-    public function response(ResponseInterface $response): ResponseInterface
-    {
-        return $response;
+        return $request->withAttribute(
+            self::TRACE_PARENT_KEY,
+            $request->getHeader('traceparent')[0] ?? '',
+        )->withAttribute(self::TRACE_STATE_KEY, $request->getHeader('tracestate')[0] ?? null);
     }
 }

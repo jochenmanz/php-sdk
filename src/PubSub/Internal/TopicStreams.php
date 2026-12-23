@@ -170,7 +170,7 @@ final class TopicStreams implements StreamSession
                 'exception' => $failure,
             ]);
 
-            return DeliveryStatus::RETRY;
+            return DeliveryStatus::Retry;
         }
     }
 }

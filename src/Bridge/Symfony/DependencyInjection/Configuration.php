@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\DependencyInjection;
 
-use Dapr\AppCallback\AppCallbacks;
+use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\Bridge\Symfony\DependencyInjection\Internal\ActorConfiguration;
 use Dapr\Bridge\Symfony\DependencyInjection\Internal\WorkflowConfiguration;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
@@ -38,7 +38,6 @@ final class Configuration implements ConfigurationInterface
         $children->append($this->invocations());
         $children->append(WorkflowConfiguration::workflows());
         $children->append(WorkflowConfiguration::activities());
-        $children->append($this->pubsub());
         $children->append(ActorConfiguration::actorsConfig());
         $children->append($this->transports());
 
@@ -69,15 +68,6 @@ final class Configuration implements ConfigurationInterface
             ->info('Log every HTTP request to the sidecar at debug level');
 
         return $client;
-    }
-
-    private function pubsub(): ArrayNodeDefinition
-    {
-        $pubsub = new ArrayNodeDefinition('pubsub');
-        $pubsub->addDefaultsIfNotSet();
-        $pubsub->children()->scalarNode('default')->defaultValue('pubsub');
-
-        return $pubsub;
     }
 
     private function transports(): ArrayNodeDefinition

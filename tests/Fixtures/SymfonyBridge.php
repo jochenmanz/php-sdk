@@ -57,7 +57,7 @@ final class SymfonyRecordingTopicHandler implements TopicHandler
     {
         $this->received[] = $event;
 
-        return DeliveryStatus::SUCCESS;
+        return DeliveryStatus::Success;
     }
 }
 

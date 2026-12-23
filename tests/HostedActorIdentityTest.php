@@ -17,14 +17,13 @@ use Dapr\Actors\HealthCheck;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
-use Dapr\AppCallback\AppCallbacks;
+use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
-use Dapr\AppCallback\ObjectFactoryHandlerResolver;
+use Dapr\AppCallback\Internal\ObjectFactoryHandlerResolver;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\Mocks\MockedHttpClientContainer;
-use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 use Psr\Log\LoggerInterface;
@@ -3068,7 +3067,6 @@ final class HostedActorIdentityTest extends DaprTests
             $logger,
             $actorHandler,
         );
-        $psr17 = new HttpFactory();
 
         return [
             $runtime,
@@ -3076,8 +3074,6 @@ final class HostedActorIdentityTest extends DaprTests
                 $runtime,
                 $config,
                 new HealthCheck(),
-                $psr17,
-                $psr17,
                 $logger,
                 new HttpMiddlewareConfiguration(),
                 new AppCallbacks(),

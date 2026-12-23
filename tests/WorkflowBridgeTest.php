@@ -162,9 +162,9 @@ class WorkflowBridgeTest extends TestCase
             $container->register('app.charge', BridgeChargeActivity::class);
             $container->setAlias('test.handler', DaprAppHandler::class)->setPublic(true);
             $container->setAlias('test.registry', Registry::class)->setPublic(true);
-            $container->setAlias('test.command', \Dapr\Bridge\Symfony\Console\RunWorkflows::class)->setPublic(true);
-            $container->setAlias('test.topics', \Dapr\Bridge\Symfony\Console\RunTopics::class)->setPublic(true);
-            $container->setAlias('test.actors', \Dapr\Bridge\Symfony\Console\RunActors::class)->setPublic(true);
+            $container->setAlias('test.command', \Dapr\Bridge\Symfony\Internal\Console\RunWorkflows::class)->setPublic(true);
+            $container->setAlias('test.topics', \Dapr\Bridge\Symfony\Internal\Console\RunTopics::class)->setPublic(true);
+            $container->setAlias('test.actors', \Dapr\Bridge\Symfony\Internal\Console\RunActors::class)->setPublic(true);
         });
     }
 }

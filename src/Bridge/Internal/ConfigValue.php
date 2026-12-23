@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Laravel\Internal;
+namespace Dapr\Bridge\Internal;
 
 use InvalidArgumentException;
 
 /**
+ * Reads single values of the framework settings; an invalid one fails with an exception that names the key.
+ *
  * @internal
  */
 final class ConfigValue
@@ -29,9 +31,12 @@ final class ConfigValue
     public static function optionalString(array $entry, string $key, string $path): ?string
     {
         return match (true) {
-            ($entry[$key] ?? null) === null => null,
-            is_string($entry[$key]) && $entry[$key] !== '' => $entry[$key],
-            default => throw new InvalidArgumentException("{$path}.{$key} must be a non-empty string"),
+            // An environment variable that is set but empty arrives as an empty string
+            ($entry[$key] ?? '') === '' => null,
+            is_string($entry[$key]) => $entry[$key],
+            // YAML reads a name such as `123` as an integer
+            is_int($entry[$key]) => (string) $entry[$key],
+            default => throw new InvalidArgumentException("{$path}.{$key} must be a string"),
         };
     }
 

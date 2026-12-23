@@ -10,25 +10,33 @@ use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use InvalidArgumentException;
 
-final class HttpMiddlewareConfiguration
+/**
+ * The middleware around every callback of the sidecar, in the order in which it runs. It replaces the whole default
+ * stack, token check included, so start from {@see defaults()} to add to it.
+ */
+final readonly class HttpMiddlewareConfiguration
 {
+    /** @var list<RequestMiddleware> */
+    public array $requestMiddleware;
+
+    /** @var list<ResponseMiddleware> */
+    public array $responseMiddleware;
+
     /**
-     * @param array<array-key, mixed> $requestMiddleware
-     * @param array<array-key, mixed> $responseMiddleware
+     * @param array<array-key, mixed> $requestMiddleware {@see RequestMiddleware} objects
+     * @param array<array-key, mixed> $responseMiddleware {@see ResponseMiddleware} objects
      *
-     * @throws InvalidArgumentException If validation fails
+     * @throws InvalidArgumentException when an entry does not implement the interface
      */
-    public function __construct(
-        public readonly array $requestMiddleware = [],
-        public readonly array $responseMiddleware = [],
-    ) {
-        $this->validate();
+    public function __construct(array $requestMiddleware = [], array $responseMiddleware = [])
+    {
+        $this->requestMiddleware = self::listOf(RequestMiddleware::class, 'Request', $requestMiddleware);
+        $this->responseMiddleware = self::listOf(ResponseMiddleware::class, 'Response', $responseMiddleware);
     }
 
     /**
-     * Returns the default middleware stack. `ActorToken` runs on both request and response, so the same instance
-     * (and `ReentrancyTokenContext`) must serve both sides; frameworks may pass their own instances to keep them
-     * replaceable.
+     * Returns the default middleware. `ActorToken` runs on both request and response, so the same instance (and
+     * `ReentrancyTokenContext`) serves both sides; frameworks may pass their own instances to keep them replaceable.
      */
     public static function defaults(
         ActorToken $reentrancy,
@@ -36,32 +44,29 @@ final class HttpMiddlewareConfiguration
         TokenAuth $tokenAuth = new TokenAuth(),
         ApplicationJson $applicationJson = new ApplicationJson(),
     ): self {
-        return new self(requestMiddleware: [$tracing, $tokenAuth, $reentrancy], responseMiddleware: [
-            $applicationJson,
-            $reentrancy,
-        ]);
+        return new self([$tracing, $tokenAuth, $reentrancy], [$applicationJson, $reentrancy]);
     }
 
-    private function validate(): void
+    /**
+     * @template T of object
+     *
+     * @param class-string<T> $interface
+     * @param array<array-key, mixed> $entries
+     *
+     * @return list<T>
+     */
+    private static function listOf(string $interface, string $side, array $entries): array
     {
-        // @mago-expect analysis:mixed-assignment — iteration intentionally accepts untrusted elements before interface validation.
-        foreach ($this->requestMiddleware as $index => $middleware) {
-            if (!$middleware instanceof RequestMiddleware) {
-                throw new InvalidArgumentException(
-                    "Request middleware at index {$index} must implement " . RequestMiddleware::class . ', got '
-                        . get_debug_type($middleware),
+        $middleware = [];
+        // @mago-expect analysis:mixed-assignment — PHP does not enforce the element type; it is checked below
+        foreach ($entries as $index => $entry) {
+            $middleware[] = $entry instanceof $interface
+                ? $entry
+                : throw new InvalidArgumentException(
+                    "{$side} middleware at index {$index} must implement {$interface}, got " . get_debug_type($entry),
                 );
-            }
         }
 
-        // @mago-expect analysis:mixed-assignment — iteration intentionally accepts untrusted elements before interface validation.
-        foreach ($this->responseMiddleware as $index => $middleware) {
-            if (!$middleware instanceof ResponseMiddleware) {
-                throw new InvalidArgumentException(
-                    "Response middleware at index {$index} must implement " . ResponseMiddleware::class . ', got '
-                        . get_debug_type($middleware),
-                );
-            }
-        }
+        return $middleware;
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers\Internal;
 
 use Dapr\Client\Job;
+use Dapr\Client\JobFailurePolicy;
 use Dapr\Grpc\Internal\AnyValue;
 
 /**
@@ -38,7 +39,9 @@ final class JobMessage
             $message['due_time'] ?? null,
             $message['repeats'] ?? null,
             $message['ttl'] ?? null,
-            array_key_exists('failure_policy', $message) ? self::failurePolicy($message['failure_policy']) : null,
+            array_key_exists('failure_policy', $message)
+                ? JobFailurePolicy::fromArray(self::failurePolicy($message['failure_policy']))
+                : null,
         );
     }
 

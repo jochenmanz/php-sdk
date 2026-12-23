@@ -36,7 +36,6 @@ final readonly class TopicCallbacks
     public function __construct(
         private array $topics,
         private HandlerResolver $resolver,
-        private JsonResponses $responses,
         private LoggerInterface $logger,
     ) {
         $this->discovery = array_map(
@@ -55,7 +54,7 @@ final readonly class TopicCallbacks
                 continue;
             }
 
-            foreach ($topic->subscription->paths() as $path) {
+            foreach ($topic->paths() as $path) {
                 $routes->addUserRoute(
                     new CallbackRoute(['POST'], $path),
                     fn(ServerRequestInterface $request): ResponseInterface => $this->deliver($request, $topic),
@@ -66,7 +65,7 @@ final readonly class TopicCallbacks
 
     public function discover(): ResponseInterface
     {
-        return $this->responses->json($this->discovery);
+        return JsonResponses::json($this->discovery);
     }
 
     /**
@@ -75,9 +74,9 @@ final readonly class TopicCallbacks
      */
     public function deliver(ServerRequestInterface $request, TopicRegistration $topic): ResponseInterface
     {
-        return $topic->subscription->bulkSubscribe?->enabled === true
-            ? $this->deliverBulk($request, $topic)
-            : $this->deliverSingle($request, $topic);
+        return $topic->subscription->bulkSubscribe === null
+            ? $this->deliverSingle($request, $topic)
+            : $this->deliverBulk($request, $topic);
     }
 
     private function deliverSingle(ServerRequestInterface $request, TopicRegistration $topic): ResponseInterface
@@ -87,11 +86,11 @@ final readonly class TopicCallbacks
         } catch (InvalidArgumentException|MalformedRequest $exception) {
             $this->logUndecodable($topic, $exception);
 
-            return $this->responses->json(['status' => DeliveryStatus::DROP->value]);
+            return JsonResponses::json(['status' => DeliveryStatus::Drop->value]);
         }
 
         $event = new TopicEvent(
-            $topic->subscription->pubsubname,
+            $topic->subscription->pubsubName,
             $topic->subscription->topic,
             $cloudEvent,
             RequestHeaders::metadata($request),
@@ -105,7 +104,7 @@ final readonly class TopicCallbacks
             throw new CallbackFailed($exception);
         }
 
-        return $this->responses->json(['status' => $status->value]);
+        return JsonResponses::json(['status' => $status->value]);
     }
 
     private function deliverBulk(ServerRequestInterface $request, TopicRegistration $topic): ResponseInterface
@@ -120,7 +119,7 @@ final readonly class TopicCallbacks
         $entries = array_map(BulkEntry::fromJson(...), $entries);
         $headers = RequestHeaders::metadata($request);
 
-        return $this->responses->json([
+        return JsonResponses::json([
             'statuses' => array_map(fn(BulkEntry $entry): array => $this->deliverEntry(
                 $topic,
                 $headers,
@@ -142,11 +141,11 @@ final readonly class TopicCallbacks
         } catch (InvalidArgumentException $exception) {
             $this->logUndecodable($topic, $exception, $entry->entryId);
 
-            return ['entryId' => $entry->entryId, 'status' => DeliveryStatus::DROP->value];
+            return ['entryId' => $entry->entryId, 'status' => DeliveryStatus::Drop->value];
         }
 
         $event = new TopicEvent(
-            $subscription->pubsubname,
+            $subscription->pubsubName,
             $subscription->topic,
             $cloudEvent,
             [...$headers, ...$entry->metadata],
@@ -160,12 +159,12 @@ final readonly class TopicCallbacks
         } catch (Throwable $exception) {
             $this->logger->error('Topic handler failed for entry {entryId} of {pubsub}/{topic}: {message}', [
                 'entryId' => $entry->entryId,
-                'pubsub' => $subscription->pubsubname,
+                'pubsub' => $subscription->pubsubName,
                 'topic' => $subscription->topic,
                 'message' => $exception->getMessage(),
                 'exception' => $exception,
             ]);
-            $status = DeliveryStatus::RETRY;
+            $status = DeliveryStatus::Retry;
         }
 
         return ['entryId' => $entry->entryId, 'status' => $status->value];
@@ -174,7 +173,7 @@ final readonly class TopicCallbacks
     private function logUndecodable(TopicRegistration $topic, Throwable $exception, ?string $entryId = null): void
     {
         $this->logger->error('Dropping an undecodable event on {pubsub}/{topic}: {message}', [
-            'pubsub' => $topic->subscription->pubsubname,
+            'pubsub' => $topic->subscription->pubsubName,
             'topic' => $topic->subscription->topic,
             'entryId' => $entryId,
             'message' => $exception->getMessage(),

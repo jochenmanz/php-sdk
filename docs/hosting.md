@@ -36,7 +36,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 $onOrder = static function (TopicEvent $event): DeliveryStatus {
     error_log("order {$event->event->id}: " . json_encode($event->event->data));
 
-    return DeliveryStatus::SUCCESS;
+    return DeliveryStatus::Success;
 };
 
 // Your own routes: everything the Dapr handler does not own lands here.
@@ -53,7 +53,7 @@ $app = new class implements RequestHandlerInterface {
 $handler = new DaprAppBuilder()
     ->actors(['Counter' => Counter::class])
     ->topic(new Subscription('pubsub', 'orders'), $onOrder)
-    ->topic(new Subscription('pubsub', 'orders-bulk', bulkSubscribe: new BulkSubscribe(true, 10, 500)), $onOrder)
+    ->topic(new Subscription('pubsub', 'orders-bulk', bulkSubscribe: new BulkSubscribe(10, 500)), $onOrder)
     ->binding('cron', static function (BindingEvent $event): void {
         error_log('cron fired');
     })
@@ -155,9 +155,8 @@ return static function (Symfony\Component\Routing\Loader\Configurator\RoutingCon
 };
 ```
 
-The `dapr` route loader registers one Symfony route per `DaprAppHandler::routes()` entry, served by
-`Dapr\Bridge\Symfony\Controller\DaprCallbackController`, with priorities that keep handler order so catch-all app
-routes such as `/{page}` cannot shadow `/healthz` or bindings. A subscription without a `handler` gets no route so your
+The `dapr` route loader registers one Symfony route per `DaprAppHandler::routes()` entry, with priorities that keep
+handler order so catch-all app routes such as `/{page}` cannot shadow `/healthz` or bindings. A subscription without a `handler` gets no route so your
 own controller can serve its `route`.
 
 A service whose class carries the [`#[Subscription]`](pubsub.md#subscribing) attribute is subscribed without an entry
@@ -282,9 +281,8 @@ return [
 ];
 ```
 
-On boot the provider registers one route per `DaprAppHandler::routes()` entry, served by invokable
-`Dapr\Bridge\Laravel\Controller\DaprCallbackController` (compatible with `php artisan route:cache`), named
-`dapr.callback.<n>` (inspect with `php artisan route:list --name=dapr`). The handler is a singleton and callback
+On boot the provider registers one route per `DaprAppHandler::routes()` entry (compatible with
+`php artisan route:cache`), named `dapr.callback.<n>` (inspect with `php artisan route:list --name=dapr`). The handler is a singleton and callback
 handler classes (or container bindings) resolve lazily on first event.
 
 Things to know:

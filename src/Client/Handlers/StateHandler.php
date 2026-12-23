@@ -173,7 +173,7 @@ class StateHandler
         $prepared = [];
         foreach ($requests as $request) {
             // Validate all ETags before sending any request so a bad batch never partially executes.
-            if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $request->etag) === 1) {
+            if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', (string) $request->etag) === 1) {
                 throw new \InvalidArgumentException("The ETag of key \"{$request->key}\" is not a valid header value.");
             }
             $prepared[] = [self::keyPath($storeName, $request->key), $request];
@@ -349,7 +349,7 @@ class StateHandler
         $results = array_map(
             static fn(array $item): StateQueryResult => new StateQueryResult(
                 key: $item['key'] ?? '',
-                data: $item['data'] ?? null,
+                value: $item['data'] ?? null,
                 etag: ($item['etag'] ?? null) === null ? null : (string) $item['etag'],
                 error: $item['error'] ?? null,
             ),
@@ -366,7 +366,7 @@ class StateHandler
     private function deleteRequest(string $path, DeleteTransactionRequest $delete): PromiseInterface
     {
         $consistency = $delete->consistency ?? Consistency::EventualLastWrite;
-        $consistency = $delete->etag === '' ? $consistency : $consistency->withFirstWrite();
+        $consistency = $delete->etag === null ? $consistency : $consistency->withFirstWrite();
         $options = [
             'query' => [
                 'consistency' => $consistency->consistency(),
@@ -374,7 +374,7 @@ class StateHandler
                 ...MetadataQuery::from($delete->metadata),
             ],
         ];
-        if ($delete->etag !== '') {
+        if ($delete->etag !== null) {
             $options['headers'] = ['If-Match' => $delete->etag];
         }
         return $this->writeRequest('DELETE', $path, $options);

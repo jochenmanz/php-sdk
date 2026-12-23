@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\DependencyInjection\Internal;
 
-use DateInterval;
-use Exception;
+use Dapr\Bridge\Internal\ActorSettings;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\NodeBuilder;
 use Symfony\Component\Config\Definition\Builder\ScalarNodeDefinition;
@@ -103,7 +102,7 @@ final class ActorConfiguration
      */
     private static function defaultActorType(array $configured): array
     {
-        $configured['type'] ??= basename(str_replace('\\', '/', (string) $configured['class']));
+        $configured['type'] ??= ActorSettings::defaultType((string) $configured['class']);
 
         return $configured;
     }
@@ -132,29 +131,10 @@ final class ActorConfiguration
             ->defaultNull()
             ->info('Integer seconds or an ISO 8601 duration such as PT30S; months and years are not allowed')
             ->validate()
-            ->ifTrue(static fn(mixed $value): bool => $value !== null && !self::isDuration($value))
+            ->ifTrue(static fn(mixed $value): bool => $value !== null && ActorSettings::duration($value) === null)
             ->thenInvalid('%s is not a positive number of seconds or an ISO 8601 duration without months or years.');
 
         // @mago-expect analysis:less-specific-nested-return-statement — the node's value type parameter is not inferred
         return $node;
-    }
-
-    private static function isDuration(mixed $value): bool
-    {
-        if (is_int($value)) {
-            return $value > 0;
-        }
-
-        if (!is_string($value)) {
-            return false;
-        }
-
-        try {
-            $interval = new DateInterval($value);
-        } catch (Exception) {
-            return false;
-        }
-
-        return !$interval->y && !$interval->m;
     }
 }

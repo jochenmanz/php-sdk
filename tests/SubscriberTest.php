@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Dapr\AppCallback\AppCallbacks;
+use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\BindingEvent;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DeliveryStatus;
@@ -170,9 +170,6 @@ class SubscriberTest extends TestCase
                 $container->register('app.declared', DeclaredTopicsHandler::class)->setAutoconfigured(true);
                 $container->register('app.manual', DeclaredTopicsHandler::class);
                 $container->setAlias('test.handler', \Dapr\AppCallback\DaprAppHandler::class)->setPublic(true);
-                $container
-                    ->setAlias('test.pubsub_configuration', \Dapr\PubSub\PubSubConfiguration::class)
-                    ->setPublic(true);
             },
         );
         try {
@@ -185,7 +182,6 @@ class SubscriberTest extends TestCase
                 (string) $handler->handle(new ServerRequest('GET', '/dapr/subscribe'))->getBody(),
                 true,
             ));
-            self::assertCount(3, $container->get('test.pubsub_configuration')->subscriptions);
 
             $event = ['specversion' => '1.0', 'id' => '1', 'source' => 's', 'type' => 't', 'data' => ['id' => 'o-1']];
             $handler->handle(new ServerRequest('POST', '/dapr/pubsub/bus/orders', body: json_encode($event)));
@@ -224,10 +220,10 @@ class SubscriberTest extends TestCase
 
     public function testATopicRegisteredWithAHandlerObjectReplacesTheDeclarationToo(): void
     {
-        $callbacks = new AppCallbacks()
-            ->subscriber(DeclaredTopicsHandler::class)
-            ->topic(new Subscription('bus', 'orders', '/object'), new DeclaredTopicsHandler())
-            ->topic(new Subscription('bus', 'orders', '/closure'), static fn(): null => null);
+        $callbacks = new AppCallbacks();
+        $callbacks->subscriber(DeclaredTopicsHandler::class);
+        $callbacks->topic(new Subscription('bus', 'orders', '/object'), new DeclaredTopicsHandler());
+        $callbacks->topic(new Subscription('bus', 'orders', '/closure'), static fn(): null => null);
 
         self::assertSame(
             ['/dapr/pubsub/bus/100%25', '/object', '/closure'],
@@ -245,14 +241,17 @@ class SubscriberTest extends TestCase
             ]],
             static function (ContainerBuilder $container): void {
                 $container->register('app.declared', DeclaredTopicsHandler::class)->setAutoconfigured(true);
-                $container->setAlias('test.config', \Dapr\PubSub\PubSubConfiguration::class)->setPublic(true);
+                $container->setAlias('test.callbacks', AppCallbacks::class)->setPublic(true);
             },
         );
         try {
             $kernel->boot();
-            $subscriptions = $kernel->getContainer()->get('test.config')->subscriptions;
+            $topics = $kernel->getContainer()->get('test.callbacks')->topics();
 
-            self::assertSame(['/a', '/b'], array_map(static fn(Subscription $s): string => $s->route, $subscriptions));
+            self::assertSame(
+                ['/a', '/b'],
+                array_map(static fn($topic): string => $topic->subscription->route, $topics),
+            );
         } finally {
             unset($_ENV['SUBSCRIBER_TEST_BUS']);
             $kernel->cleanUp();
@@ -343,8 +342,7 @@ class SubscriberTest extends TestCase
     {
         $data = ['id' => 'o-1', 'quantity' => 3, 'status' => 'paid', 'placedAt' => '2026-01-02T03:04:05Z'];
         $expected = new SubscriberOrder('o-1', 3, SubscriberOrderStatus::Paid, new DateTimeImmutable('2026-01-02T03:04:05Z'));
-        $cloudEvent = new CloudEvent();
-        $cloudEvent->data = $data;
+        $cloudEvent = new CloudEvent('1', 'shop', 'order', $data);
 
         self::assertEquals($expected, new TopicEvent('bus', 'orders', $cloudEvent)->dataAs(SubscriberOrder::class));
         self::assertEquals($expected, new JobEvent('job', $data, '')->dataAs(SubscriberOrder::class));

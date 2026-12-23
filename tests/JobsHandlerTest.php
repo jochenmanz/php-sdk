@@ -77,7 +77,7 @@ class JobsHandlerTest extends TestCase
     {
         $handler = $this->createHandler([new Response(200, [], "{\"name\":\"my-job\",\"data\":{$data}}")]);
 
-        self::assertSame($expected, $handler->get('my-job')?->getData());
+        self::assertSame($expected, $handler->get('my-job')?->data);
     }
 
     public function testGetThrowsForAMissingJobAsDapr119ReportsIt(): void
@@ -138,5 +138,14 @@ class JobsHandlerTest extends TestCase
             (string) $history[0]['request']->getBody(),
         );
         $this->assertSame('{"dueTime":"10s","failure_policy":{"drop":{}}}', (string) $history[1]['request']->getBody());
+    }
+
+    public function testAJobIsReadWithItsFailurePolicy(): void
+    {
+        $answer = '{"name":"a","failurePolicy":{"constant":{"interval":"5s","maxRetries":3}}}';
+
+        $policy = $this->createHandler([new Response(200, body: $answer)])->get('a')?->failurePolicy;
+
+        self::assertSame([true, '5s', 3], [$policy?->retries, $policy?->interval, $policy?->maxRetries]);
     }
 }

@@ -158,7 +158,7 @@ class ActorHandler
      */
     private function saveActorStateRequest(ActorReference $actor, Transaction $transaction): PromiseInterface
     {
-        $options = ['body' => JsonHelper::encode($transaction->getTransaction())];
+        $options = ['body' => JsonHelper::encode($transaction->operations())];
         return PromiseHandler::handle(
             $this->transport->request('POST', $this->actorPath($actor, 'state'), $options),
             self::confirmNoContent(...),

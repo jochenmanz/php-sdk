@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Symfony\Console;
+namespace Dapr\Bridge\Symfony\Internal\Console;
 
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Worker\Internal\WorkerOptions;
@@ -17,6 +17,9 @@ use Symfony\Component\Console\Output\OutputInterface;
  * Receives the events of the app's topic subscriptions over streams until stopped.
  */
 #[AsCommand('dapr:topics', 'Receive the events of this app\'s Dapr topic subscriptions, without a port of its own')]
+/**
+ * @internal
+ */
 final class RunTopics extends Command
 {
     public function __construct(

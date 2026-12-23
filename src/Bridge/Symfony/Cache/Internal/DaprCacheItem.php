@@ -2,13 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Symfony\Cache;
+namespace Dapr\Bridge\Symfony\Cache\Internal;
 
 use DateInterval;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Psr\Cache\CacheItemInterface;
 
+/**
+ * @internal
+ */
 final class DaprCacheItem implements CacheItemInterface
 {
     private mixed $value = null;

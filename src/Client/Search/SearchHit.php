@@ -15,7 +15,11 @@ final readonly class SearchHit
         public array $highlights = [],
     ) {}
 
-    /** @param array<array-key, mixed> $value */
+    /**
+     * @param array<array-key, mixed> $value
+     *
+     * @internal reads the sidecar's answer
+     */
     public static function fromArray(array $value): self
     {
         return new self(

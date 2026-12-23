@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Dapr\AppCallback\AppCallbacks;
+use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\BindingEvent;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
@@ -434,40 +434,14 @@ class BindingJobCallbackTest extends TestCase
 
     public function testRegistrationsAreReadWhenTheHandlerIsBuilt(): void
     {
-        $callbacks = new AppCallbacks();
-        $handler = new DaprAppBuilder()->logger($this->logger)->callbacks($callbacks)->build();
+        $builder = new DaprAppBuilder()->logger($this->logger);
+        $handler = $builder->build();
 
-        $callbacks->binding('late', new RecordingBindingHandler());
-        $callbacks->job('late', new RecordingJobHandler());
+        $builder->binding('late', new RecordingBindingHandler());
+        $builder->job('late', new RecordingJobHandler());
 
         self::assertSame(404, $handler->handle($this->request('OPTIONS', '/late'))->getStatusCode());
         self::assertSame(404, $handler->handle($this->request('POST', '/job/late'))->getStatusCode());
-    }
-
-    public function testReplacingTheRegistryAfterARegistrationIsRejected(): void
-    {
-        $builder = new DaprAppBuilder()->job('nightly', static fn() => null);
-
-        $this->expectException(\Dapr\Exceptions\IllegalStateTransition::class);
-        $this->expectExceptionMessage('callbacks() must be called before');
-        $builder->callbacks(new \Dapr\AppCallback\AppCallbacks());
-    }
-
-    public function testTheRegistryTakesBindingsAndJobsDirectly(): void
-    {
-        $binding = new RecordingBindingHandler();
-        $job = new RecordingJobHandler();
-        $callbacks = new AppCallbacks()
-            ->binding('cron', $binding, '/bindings/cron')
-            ->job('nightly', $job)
-            ->anyJob(static fn(JobEvent $event) => null);
-        $handler = new DaprAppBuilder()->logger($this->logger)->callbacks($callbacks)->build();
-
-        $handler->handle($this->request('POST', '/bindings/cron', '{}'));
-        $handler->handle($this->request('POST', '/job/nightly', '{}'));
-
-        self::assertCount(1, $binding->events);
-        self::assertCount(1, $job->events);
     }
 
 

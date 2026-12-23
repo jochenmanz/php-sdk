@@ -26,7 +26,7 @@ final class TransactionOperations
         ?Consistency $consistency,
     ): array {
         /** @var list<array{operation: 'upsert', request: array{key: string, value: mixed}}|array{operation: 'delete', request: array{key: string}}> $collected */
-        $collected = $transaction->getTransaction();
+        $collected = $transaction->operations();
         $operations = [];
         foreach ($collected as $operation) {
             $key = $operation['request']['key'];
@@ -58,7 +58,7 @@ final class TransactionOperations
     {
         return array_any(
             $operations,
-            static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): bool => $operation->etag !== '',
+            static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): bool => $operation->etag !== null,
         );
     }
 }

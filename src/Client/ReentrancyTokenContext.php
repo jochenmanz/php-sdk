@@ -7,9 +7,10 @@ namespace Dapr\Client;
 use Dapr\Concurrency\Internal\FiberLocal;
 
 /**
- * Request-scoped context for actor reentrancy tokens.
+ * Holds the reentrancy token of the actor call being served, so that the calls it makes carry it on.
  *
- * The token is kept per fiber, and the tasks of `Concurrent::all()` inherit their creator's token.
+ * The incoming `ActorToken` middleware and the outbound `ActorHandler` must share one instance. The token is kept per
+ * Fiber, and the tasks of `Concurrent::all()` inherit their creator's token.
  */
 final readonly class ReentrancyTokenContext
 {

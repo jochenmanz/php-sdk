@@ -12,18 +12,18 @@ use Dapr\Actors\HealthCheck;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\ObjectFactory;
-use Dapr\AppCallback\AppCallbacks;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\HandlerResolver;
-use Dapr\Bridge\Laravel\Console\GenerateActorProxies;
-use Dapr\Bridge\Laravel\Console\RunActors;
-use Dapr\Bridge\Laravel\Console\RunTopics;
-use Dapr\Bridge\Laravel\Console\RunWorkflows;
+use Dapr\AppCallback\Internal\AppCallbacks;
+use Dapr\Bridge\Internal\CallbackSettings;
 use Dapr\Bridge\Laravel\Internal\ActorSettingsReader;
-use Dapr\Bridge\Laravel\Internal\CallbackSettingsReader;
+use Dapr\Bridge\Laravel\Internal\Console\GenerateActorProxies;
+use Dapr\Bridge\Laravel\Internal\Console\RunActors;
+use Dapr\Bridge\Laravel\Internal\Console\RunTopics;
+use Dapr\Bridge\Laravel\Internal\Console\RunWorkflows;
+use Dapr\Bridge\Laravel\Internal\DaprRouteRegistrar;
 use Dapr\Bridge\Laravel\Internal\HttpClientFactory;
 use Dapr\Bridge\Laravel\Internal\ProviderSettings;
-use Dapr\Bridge\Laravel\Routing\DaprRouteRegistrar;
 use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
@@ -49,10 +49,8 @@ use Dapr\Middleware\Defaults\Response\ApplicationJson;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
-use Dapr\PubSub\PubSubConfiguration;
 use Dapr\State\StateManager;
 use Dapr\Workflow\Registry;
-use GuzzleHttp\Psr7\HttpFactory;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\CachesRoutes;
 use Illuminate\Routing\Router;
@@ -94,7 +92,6 @@ final class DaprServiceProvider extends ServiceProvider
         TokenAuth::class,
         ActorToken::class,
         Tracing::class,
-        HttpFactory::class,
         ReentrancyTokenContext::class,
     ];
 
@@ -120,7 +117,6 @@ final class DaprServiceProvider extends ServiceProvider
         $this->registerHttpClient();
         $this->registerSingletons();
         $this->registerActors();
-        $this->registerPubSub();
         $this->registerCallbacks();
     }
 
@@ -236,21 +232,12 @@ final class DaprServiceProvider extends ServiceProvider
         });
     }
 
-    private function registerPubSub(): void
-    {
-        $this->app->singleton(PubSubConfiguration::class, static fn(Container $app): PubSubConfiguration => $app->make(AppCallbacks::class)->pubSubConfiguration(ProviderSettings::string(
-            $app,
-            'dapr.pubsub.default',
-            'pubsub',
-        )));
-    }
-
     private function registerCallbacks(): void
     {
-        $this->app->singleton(Registry::class, static fn(Container $app): Registry => new CallbackSettingsReader(ProviderSettings::dapr(
+        $this->app->singleton(Registry::class, static fn(Container $app): Registry => new CallbackSettings(ProviderSettings::dapr(
             $app,
         ))->workflows($app->make(HandlerResolver::class)));
-        $this->app->singleton(AppCallbacks::class, static fn(Container $app): AppCallbacks => new CallbackSettingsReader(ProviderSettings::dapr(
+        $this->app->singleton(AppCallbacks::class, static fn(Container $app): AppCallbacks => new CallbackSettings(ProviderSettings::dapr(
             $app,
         ))->callbacks($app->make(Registry::class)));
         $this->app->singleton(
@@ -259,8 +246,6 @@ final class DaprServiceProvider extends ServiceProvider
                 $app->make(ActorRuntime::class),
                 $app->make(ActorConfig::class),
                 $app->make(HealthCheck::class),
-                $app->make(HttpFactory::class),
-                $app->make(HttpFactory::class),
                 $app->make(LoggerInterface::class),
                 $app->make(HttpMiddlewareConfiguration::class),
                 $app->make(AppCallbacks::class),

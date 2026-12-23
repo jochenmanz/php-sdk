@@ -8,4 +8,4 @@ namespace Dapr\Exceptions;
  * No connection to the sidecar could be established, so no bytes were sent and the sidecar did not act.
  * Any other {@see SidecarUnavailable} leaves the outcome unknown.
  */
-class ConnectionFailed extends SidecarUnavailable {}
+final class ConnectionFailed extends SidecarUnavailable {}

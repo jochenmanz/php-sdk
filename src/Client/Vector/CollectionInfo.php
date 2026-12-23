@@ -8,7 +8,11 @@ use Dapr\Client\Internal\AlphaResponse;
 
 final readonly class CollectionInfo
 {
-    /** @param array<string, string> $properties */
+    /**
+     * @param string $metric distance metric, such as `DISTANCE_METRIC_COSINE`
+     * @param string $recordCount a decimal string, because the 64-bit unsigned count may not fit a PHP integer
+     * @param array<string, string> $properties
+     */
     public function __construct(
         public string $collection,
         public int $dimensions,
@@ -17,7 +21,11 @@ final readonly class CollectionInfo
         public array $properties = [],
     ) {}
 
-    /** @param array<array-key, mixed> $value */
+    /**
+     * @param array<array-key, mixed> $value
+     *
+     * @internal reads the sidecar's answer
+     */
     public static function fromArray(array $value): self
     {
         return new self(

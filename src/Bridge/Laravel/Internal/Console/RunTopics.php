@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Laravel\Console;
+namespace Dapr\Bridge\Laravel\Internal\Console;
 
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Worker\Internal\WorkerOptions;
@@ -11,6 +11,8 @@ use Psr\Log\LoggerInterface;
 
 /**
  * Receives the events of the app's topic subscriptions over streams until stopped.
+ *
+ * @internal
  */
 final class RunTopics extends Command
 {

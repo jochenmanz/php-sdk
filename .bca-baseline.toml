@@ -97,7 +97,7 @@ metric = "cognitive"
 value = 21.0
 
 [[entry]]
-path = "src/Helpers/Hydrator.php"
+path = "src/Helpers/Internal/Hydrator.php"
 qualified = "Hydrator"
 metric = "wmc"
 value = 64.0
@@ -121,19 +121,19 @@ metric = "cyclomatic"
 value = 16.0
 
 [[entry]]
-path = "src/Workflow/Runtime/HttpExecutor.php"
-qualified = "HttpExecutor::execute"
-metric = "cognitive"
-value = 23.0
-
-[[entry]]
-path = "src/Workflow/Runtime/OrchestrationExecutor.php"
+path = "src/Workflow/Internal/Replay/OrchestrationExecutor.php"
 qualified = "OrchestrationExecutor"
 metric = "wmc"
 value = 67.0
 
 [[entry]]
-path = "src/Workflow/Runtime/ReplayState.php"
+path = "src/Workflow/Internal/Replay/ReplayState.php"
 qualified = "ReplayState::apply"
 metric = "cyclomatic"
 value = 18.0
+
+[[entry]]
+path = "src/Workflow/Internal/Worker/HttpExecutor.php"
+qualified = "HttpExecutor::execute"
+metric = "cognitive"
+value = 23.0

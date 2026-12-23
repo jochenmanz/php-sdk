@@ -135,7 +135,8 @@ changes meaning. `docs/adr/` records decisions that are hard to reverse.
 
 `readme.md` is the landing page. The guides are in `docs/`: `getting-started.md` (a first app, for readers who do not know
 Dapr), `client.md` (what all client calls share), `building-blocks.md`, `pubsub.md`, `hosting.md` (including Symfony and Laravel),
-`actors.md`, `workflows.md`, `concurrency.md`, `testing.md` and `deployment.md` (including all workers). Update the guide when a
+`actors.md`, `workflows.md`, `concurrency.md`, `testing.md`,
+`deployment.md` (including all workers) and `features.md` (everything that is supported, and what is not). Update the guide when a
 public method changes. A guide starts with what the reader can do, then shows the simplest example, then the details. Say each
 thing once and link to it, explain a term before you use it, and leave out internals and history.
 

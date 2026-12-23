@@ -677,7 +677,7 @@ $cart->init($sidecar->client()->actor, new \Dapr\Actors\ActorReference('1', 'Car
 A state object needs two arguments, `new CartState($sidecar->client()->actor, new \Psr\Log\NullLogger())`. See
 [Testing code that uses the client](docs/client.md#testing-code-that-uses-the-client).
 
-## 11. Classes you extended
+## 11. Other classes
 
 Value objects such as `StateItem`, `Subscription`, `Reminder`, `Timer`, `AppId` and `BindingRequest` are final and
 read-only: create a new object instead of changing one. The default middleware, `Topic` and most exceptions are final too, so wrap
@@ -685,6 +685,18 @@ them instead of extending them. You can still extend `AbstractActor`, `ActorStat
 `HealthCheck` and the cache classes.
 
 Classes in an `Internal` namespace are not part of the public API and may change in any release.
+
+These classes are gone as well:
+
+| 1.x | 2.0 |
+| --- | --- |
+| `Dapr\Client\DaprClientBuilder` | `DaprClient::create()` |
+| `Dapr\SecretManager` | `$client->secret` |
+| `Dapr\State\StateManagerOld`, `TransactionalStateOld` | `StateManager`, `TransactionalState` |
+| `get_consistency()`, `get_concurrency()` of the consistency classes | `consistency()`, `concurrency()` of the enum |
+| `Tracing::$trace_parent`, `$trace_state` | read the headers `traceparent` and `tracestate` of the request |
+| `ActorToken::$token` | the `ReentrancyTokenContext` that you pass to `ActorToken` |
+| the traits `Dapr\Client\Http…Trait` and `PromiseHandlingTrait`, `Dapr\State\FileWriter` | no replacement; they were internal |
 
 ## Before you deploy
 

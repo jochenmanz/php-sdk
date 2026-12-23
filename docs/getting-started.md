@@ -16,12 +16,13 @@ configured.
              callbacks: events, jobs, actor calls, ...
 ```
 
-Four words are enough to start:
+Five words are enough to start:
 
 - A **building block** is one thing Dapr can do, such as state, pub/sub or workflows.
 - A **component** is the backend behind a building block. It has a name, here `statestore` and `pubsub`, and a small YAML
   file says which product it is. Your code only knows the name, so Redis on your machine can be another product in production.
 - The **app ID** is the name of your app, which other apps use to call it.
+- A **topic** is a named channel for events. Whoever publishes to it does not know who receives them.
 - A **callback** is a request from the sidecar to your app, for example to deliver an event.
 
 ## Install the tools

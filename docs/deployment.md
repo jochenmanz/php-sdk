@@ -109,6 +109,15 @@ no port of its own and needs no gRPC extension.
 A worker does the work itself (`inProcess()`) or passes it to your web server (`dispatchingTo()`, or `--dispatch=URL`). The
 second kind needs little memory and can run next to the web server, for example as a second container in the same pod.
 
+On your machine, start the web server with its sidecar on fixed ports, and the worker in a second terminal:
+
+```bash
+dapr run --app-id shop --app-port 8080 --dapr-http-port 3500 --dapr-grpc-port 50001 -- \
+    php -S 127.0.0.1:8080 public/index.php
+
+DAPR_HTTP_PORT=3500 DAPR_GRPC_PORT=50001 php worker.php # or php bin/console dapr:workflows, php artisan dapr:workflows
+```
+
 ### How many sidecars
 
 One sidecar is enough for an app unless it combines an actor worker with HTTP callbacks:
@@ -127,13 +136,15 @@ Two sidecars need two app IDs. The one of the actor worker is then an app of its
 but by default Dapr stores state per app ID, so the two do not see each other's keys.
 
 The web server must not register the actor types of the worker. Otherwise Dapr places an actor on either sidecar, and after a
-move it seems to have lost its state. In plain PHP, build a handler without `actors()` for the web server. In Symfony
-and Laravel, let an environment variable decide whether the `actors` configuration is filled, and set it only for
-`dapr:actors`.
+move it seems to have lost its state. In plain PHP, build a handler without `actors()` for the web server. In Symfony, give the worker an environment of its own: move
+`actors` below `when@actors:` in `dapr.yaml`, and start the worker with `APP_ENV=actors`. In Laravel, let a variable decide:
+`'actors' => env('HOST_ACTORS') ? [['class' => App\Actors\Counter::class]] : []`.
 
 ## Kubernetes
 
-Annotate the pod, and Dapr adds the sidecar:
+Install Dapr in the cluster with `dapr init -k`, and apply your component files with `kubectl apply -f components/`
+([Dapr's guide](https://docs.dapr.io/operations/hosting/kubernetes/)). Then annotate the pods of your app, and Dapr adds the
+sidecar:
 
 ```yaml
 metadata:

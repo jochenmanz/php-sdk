@@ -24,7 +24,7 @@ Laravel, put it into the container in place of `Dapr\Client\DaprClient`.
 | --- | --- |
 | State: get, bulk get, save, delete, transaction | Kept in memory per state store. A stale ETag fails as it does in Dapr, so you can test `EtagConflict`. TTLs and queries are not simulated. |
 | Publish, bulk publish | Recorded; read them with `published()`. They are not delivered to your handlers. |
-| Everything else over HTTP | Returns what you set with `respond()` or `respondToInvoke()`. A call without an answer throws a `LogicException` that names the request. |
+| Everything else over HTTP, including the state of actors | Returns what you set with `respond()` or `respondToInvoke()`. A call without an answer throws a `LogicException` that names the request. |
 | Operations over gRPC, such as `jobs->list()` | Return the fields you set with `respondToRpc()`, checked against Dapr's message definition. |
 
 ```php
@@ -83,6 +83,17 @@ Create the actor with its state and call its methods. The state is plain memory 
 $counter = new Counter('customer-7', new CountState($sidecar->client()->actor, new \Psr\Log\NullLogger()));
 $counter->increment(5);
 self::assertSame(5, $counter->get());
+```
+
+An actor that creates timers or reminders needs a connection to the fake sidecar first:
+
+```php
+use Dapr\Actors\ActorReference;
+
+$sidecar->respond('POST', '/v1.0/actors/Cart/customer-7/reminders/expire', null);
+$cart->init($sidecar->client()->actor, new ActorReference('customer-7', 'Cart'));
+$cart->open();
+self::assertSame('24h0m0s0us', $sidecar->requests[0]->json()['dueTime']);
 ```
 
 For code that calls an actor, set the answer. A method without a parameter is a `GET`, one with a parameter a `POST`:

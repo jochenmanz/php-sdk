@@ -155,7 +155,7 @@ try {
     $result = \React\Async\await(\React\Async\async(static fn(): array => Concurrent::all(
         fn() => $client->state->get('statestore', 'user'),
         fn() => $client->state->get('statestore', 'cart'),
-    )()));
+    ))());
 } finally {
     $loop->stop();
 }

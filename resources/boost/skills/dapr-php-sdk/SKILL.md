@@ -168,7 +168,8 @@ $handler = new DaprAppBuilder()
     ->daprClient($client)
     ->subscriber(OrderHandler::class)
     ->invocation('orders', static function (InvocationEvent $call) use ($client): mixed {
-        $order = $call->dataAs(Order::class); // or $call->data; a body that does not match returns 400 automatically
+        // dataAs() answers 400 by itself when the body does not fit. $call->data is the decoded JSON, or a string if it is none.
+        $order = $call->dataAs(Order::class);
         $client->state->save('statestore', new StateItem($order->id, $order));
 
         return $order; // sent as JSON; null returns an empty 200
@@ -290,6 +291,7 @@ activities. Activities are at-least-once; make them idempotent using `$ctx->getT
 
 ```php
 use Dapr\Workflow\ActivityContext;
+use Dapr\Workflow\ExternalEventTimeoutException;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\RetryPolicy;
 use Dapr\Workflow\TaskFailedException;
@@ -306,16 +308,22 @@ $registry = new Registry()
 
             return 'refunded';
         }
-        $approval = yield $ctx->waitForExternalEvent('approved', timeoutSeconds: 3600);
+        try {
+            $approval = yield $ctx->waitForExternalEvent('approved', timeoutSeconds: 3600);
+        } catch (ExternalEventTimeoutException) {
+            return 'not approved';
+        }
 
         return ['receipt' => $receipt, 'approval' => $approval];
     })
     ->activity('Charge', static fn(ActivityContext $ctx, array $order): string => 'receipt-1')
-    ->activity('Pack', PackLine::class)     // an invokable class
-    ->activity('Refund', RefundOrder::class);
+    ->activity('Pack', PackLine::class)             // an invokable class without constructor parameters
+    ->activity('Refund', new RefundOrder($client)); // plain PHP: create a class with dependencies yourself
 
 WorkflowWorker::inProcess($registry)->run(); // a long-running process: dapr run --app-id shop -- php worker.php
 ```
+
+In Symfony and Laravel the container builds workflow and activity classes, with their dependencies.
 
 Blocking or CPU-bound activities stall `inProcess()`. Use `WorkflowWorker::dispatchingTo('http://127.0.0.1:8080')` and
 register the same workflows in the app with `DaprAppBuilder::workflows($registry)` so each work item runs as a request
@@ -331,10 +339,10 @@ Test workflows with `Dapr\Testing\WorkflowTester`: `new WorkflowTester($registry
 In Symfony and Laravel, configure `workflows` and `activities` (name to invokable class) and run `dapr:workflows`
 (with `--dispatch=URL` for dispatched execution).
 
-Start and steer instances from anywhere:
+Start and steer instances from any process whose sidecar has the app ID of the worker:
 
 ```php
-$id = $client->workflow->schedule('Checkout', input: ['id' => 'order-1', 'lines' => []]);
+$id = $client->workflow->schedule('Checkout', input: ['id' => 'order-1', 'lines' => []]); // also instanceId: 'order-1'
 $client->workflow->raiseEvent($id, 'approved', ['by' => 'ada']);
 $state = $client->workflow->waitForCompletion($id, timeoutSeconds: 60); // $state->getOutput()
 $history = $client->workflow->getHistory($id); // rerun($id, $event->id) repeats from a scheduled step
@@ -390,7 +398,14 @@ self::assertSame(DeliveryStatus::Success, new OrderHandler()->handle(new TopicEv
 $counter = new Counter('customer-7', new CounterState($client->actor, new NullLogger()));
 $counter->increment(5);
 self::assertSame(5, $counter->get());
+
+// If it creates reminders or timers, connect it first, and set the answer:
+$sidecar->respond('POST', '/v1.0/actors/Counter/customer-7/reminders/expire', null);
+$counter->init($client->actor, new \Dapr\Actors\ActorReference('customer-7', 'Counter'));
 ```
+
+`$sidecar->requests` lists every call: `->method`, `->path`, `->query`, `->headers`, and `->json()` for the body. Actor state is
+not simulated, so test an actor as an object, not through its callback route.
 
 To test routing, build the `DaprAppHandler` and call `handle(new ServerRequest('POST', '/dapr/pubsub/pubsub/orders', ...))`.
 
@@ -401,11 +416,30 @@ PHP_CLI_SERVER_WORKERS=16 dapr run --app-id orders --app-port 8080 --resources-p
     php -S 127.0.0.1:8080 public/index.php
 ```
 
+A worker next to the web app uses the same sidecar. Give the sidecar fixed ports (`--dapr-http-port 3500 --dapr-grpc-port 50001`)
+and start the worker with `DAPR_HTTP_PORT=3500 DAPR_GRPC_PORT=50001 php worker.php`.
+
 For Symfony end with `php -S 127.0.0.1:8080 -t public public/index.php`, for Laravel with
 `php artisan serve --port=8080 --no-reload`.
 
-`dapr init` installs Redis `statestore` and `pubsub` components in `~/.dapr/components`. For a lightweight local setup,
-use `state.in-memory` and `pubsub.in-memory`. Note that `pubsub.in-memory` blocks `publish()` while the subscriber
+`dapr init` installs Redis `statestore` and `pubsub` components in `~/.dapr/components`, which are used without
+`--resources-path`. Components without Redis for `./components`:
+
+```yaml
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata: { name: statestore }
+spec:
+  type: state.in-memory
+  version: v1
+  metadata: [{ name: actorStateStore, value: "true" }] # actors and workflows need this
+---
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata: { name: pubsub }
+spec: { type: pubsub.in-memory, version: v1, metadata: [] }
+```
+ Note that `pubsub.in-memory` blocks `publish()` while the subscriber
 handles the previous event, so do not benchmark with it.
 
 **Provision enough PHP workers.** A request waiting on the sidecar while the sidecar calls back into the same app

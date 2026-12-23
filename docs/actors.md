@@ -61,6 +61,12 @@ Register it under its type name:
 $handler = new \Dapr\AppCallback\DaprAppBuilder()
     ->actors(['Counter' => Counter::class])
     ->build();
+
+new \Dapr\AppCallback\SapiEmitter()->emit($handler->handle(\GuzzleHttp\Psr7\ServerRequest::fromGlobals()));
+```
+
+```bash
+PHP_CLI_SERVER_WORKERS=8 dapr run --app-id counter --app-port 8080 -- php -S 127.0.0.1:8080 public/index.php
 ```
 
 In Symfony and Laravel, list the class under `actors` in the [configuration](hosting.md#handlers).
@@ -152,6 +158,7 @@ class Cart extends AbstractActor implements ICart
 }
 ```
 
+- Without a `period`, both fire once.
 - Creating a timer or reminder with an existing name replaces it and starts its time again.
 - `getTimer()`, `listTimers()`, `deleteTimer()` and the same three for reminders read and remove them. Outside the actor they
   are on `$client->actor` and take an `ActorReference`.
@@ -232,7 +239,7 @@ php artisan dapr:actors --concurrency=100 # Laravel
 
 For how to run it in production, see [Workers](deployment.md#workers).
 
-- **No app port:** start its sidecar without `--app-port`, or Dapr refuses the stream with
+- **No app port:** start its sidecar without `--app-port`. With one, Dapr calls the app over HTTP and refuses the stream with the message
   `actor callback streaming requires a gRPC app channel`.
 - **`ext-curl`:** without it, one call blocks the whole process, and an actor cannot call another one of the same worker.
 - **Parallelism:** up to 64 calls run at the same time (`concurrency`). An actor that calls another one of the same worker takes

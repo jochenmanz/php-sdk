@@ -160,8 +160,8 @@ $stateManager->saveObject($state);
 
 Every public property is one key. Pass a prefix to keep several objects of a class: `loadObject($state, prefix: 'user-7:')`,
 and the same for `saveObject()`. `saveObject()` sends the ETags that `loadObject()` has read, and throws `SaveStateFailure` when
-another process saved the object in between. Load an object again before you save it a second time. Pass `Consistency::StrongLastWrite` or `Consistency::EventualLastWrite` to
-overwrite in any case.
+another process saved the object in between. Load an object again before you save it a second time, or you get a `StaleObjectEtags`. Pass `Consistency::StrongLastWrite` or `Consistency::EventualLastWrite` to
+`saveObject()` to overwrite in any case. The same value in the attribute does not switch these checks off.
 
 ### Transactional state
 

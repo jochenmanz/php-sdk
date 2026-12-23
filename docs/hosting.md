@@ -312,6 +312,7 @@ In plain PHP, make it the fallback of the app handler, which then checks the tok
 ```php
 use Dapr\AppCallback\ConfigurationReceiver;
 use Dapr\AppCallback\ConfigurationUpdate;
+use Dapr\AppCallback\DaprAppBuilder;
 
 $receiver = new ConfigurationReceiver('configstore', static function (ConfigurationUpdate $update) use ($flags): void {
     foreach ($update->items as $key => $item) {
@@ -320,15 +321,23 @@ $receiver = new ConfigurationReceiver('configstore', static function (Configurat
     foreach ($update->deletedKeys as $key) {
         $flags->remove($key);
     }
-}, fallback: $app, logger: $logger);
+}, fallback: $yourRoutes); // the receiver passes other requests on
 
-$handler = new DaprAppBuilder()->actors([...])->fallback($receiver)->build();
+$handler = new DaprAppBuilder()->subscriber(OrderHandler::class)->fallback($receiver)->build();
 ```
 
 In Symfony and Laravel, add a route of your own that checks the token and passes the request on:
 
 ```php
-// Symfony controller (converter is provided by DaprBundle; register $receiver as a service)
+// Symfony: src/Controller/ConfigurationController.php
+use Dapr\AppCallback\ConfigurationReceiver;
+use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
+use Dapr\Exceptions\Http\Unauthorized;
+use Dapr\Middleware\Defaults\TokenAuth;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+
 final class ConfigurationController
 {
     #[Route('/configuration/configstore/{key}', requirements: ['key' => '.*'], defaults: ['key' => ''], methods: ['POST'])]
@@ -344,6 +353,13 @@ final class ConfigurationController
         return $converter->toHttpFoundationResponse($receiver->handle($psrRequest));
     }
 }
+```
+
+```yaml
+# Symfony: config/services.yaml. App\Dapr\ApplyFlagUpdate is an invokable class of yours that takes the ConfigurationUpdate
+services:
+  Dapr\AppCallback\ConfigurationReceiver:
+    arguments: [configstore, !closure '@App\Dapr\ApplyFlagUpdate']
 ```
 
 In Laravel, register the route in `bootstrap/app.php` inside `withRouting(then: ...)`, outside the groups `web` and `api`, and
@@ -384,7 +400,7 @@ Route::post('/configuration/configstore/{key?}', ConfigurationController::class)
 
 // app/Providers/AppServiceProvider.php (inside register())
 $this->app->singleton(ConfigurationReceiver::class, static fn(Application $app): ConfigurationReceiver =>
-    new ConfigurationReceiver('configstore', $app->make(ApplyFlagUpdate::class), logger: $app->make(LoggerInterface::class)));
+    new ConfigurationReceiver('configstore', $app->make(\App\Dapr\ApplyFlagUpdate::class)(...)));
 ```
 
 - An update holds a single key. Several changes arrive in no particular order.

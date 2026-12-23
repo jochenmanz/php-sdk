@@ -17,8 +17,12 @@ use Throwable;
  */
 final class ErrorLogger extends AbstractLogger
 {
+    /**
+     * @param string|Stringable $message untyped, because psr/log 1 declares it so
+     * @param array<array-key, mixed> $context
+     */
     #[\Override]
-    public function log(mixed $level, string|Stringable $message, array $context = []): void
+    public function log(mixed $level, mixed $message, array $context = []): void
     {
         if ($level === LogLevel::DEBUG) {
             return;

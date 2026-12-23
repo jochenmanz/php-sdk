@@ -42,7 +42,8 @@ Start the worker with its sidecar. It needs no web server and no `--app-port`:
 dapr run --app-id shop --dapr-http-port 3500 -- php worker.php
 ```
 
-Any other process can start a workflow and follow it, for example a controller, or this script:
+Any process that uses a sidecar with the same app ID can start a workflow and follow it, for example a controller of your web
+app, or this script:
 
 ```php
 // start.php
@@ -142,8 +143,8 @@ php bin/console dapr:workflows                                                # 
 php artisan dapr:workflows --dispatch=http://127.0.0.1:8080 --concurrency=8   # Laravel
 ```
 
-In plain PHP, a class must have a constructor without required parameters. Otherwise pass an object or a closure, or give the
-registry a resolver that asks your container:
+In plain PHP, a class name works only if its constructor has no required parameters. Otherwise pass an object,
+`->activity('Charge', new Charge($payments))`, or give the registry a resolver that asks your container:
 
 ```php
 use Dapr\AppCallback\HandlerResolver;
@@ -165,7 +166,7 @@ For how to run a worker in production, see [Workers](deployment.md#workers).
 
 ## Managing instances
 
-Any process can do this, in any language. It needs no worker:
+Any process that uses a sidecar with the app ID of the worker can do this. It may even be written in another language:
 
 ```php
 use Dapr\Workflow\WorkflowStatus;
@@ -340,7 +341,7 @@ $shipment = yield $ctx->callChildWorkflow('Ship', $order, appId: 'warehouse');
 
 The other app needs a workflow worker that has the activity or workflow. Results, failures and
 [retry policies](#retry-policies) work as they do within one app. Both apps must be in the same namespace and use the same
-Dapr placement service and the same state store for workflows.
+Dapr placement service (the part of Dapr that knows where actors run) and the same state store for workflows.
 
 If the other app has no connected worker, Dapr cannot hand the call over and holds back the whole workflow, including its
 timers and everything else it does in that turn. It continues once the other app is available.

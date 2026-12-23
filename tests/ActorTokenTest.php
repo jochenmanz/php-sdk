@@ -78,7 +78,7 @@ class ActorTokenTest extends TestCase
         $stack->push(Middleware::history($history));
 
         $builder = new ContainerBuilder();
-        $builder->addDefinitions(__DIR__ . '/../examples/config.php');
+        $builder->addDefinitions(__DIR__ . '/config.php');
         $builder->addDefinitions([
             Client::class => new Client(['handler' => $stack]),
             ReentrancyTokenContext::class => $context,

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use Dapr\Client\DaprClient;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -74,8 +73,7 @@ class DocumentationTest extends TestCase
     }
 
     #[DataProvider('documents')]
-    #[TestWith(['UPGRADE-2.0.md'])]
-    #[TestWith(['GLOSSARY.md'])]
+    #[DataProvider('documentsWithLinksOnly')]
     public function testLinksLeadToAFileAndAHeading(string $document): void
     {
         preg_match_all('/\]\((?!https?:)([^)#]*)(?:#([^)]+))?\)/', self::text($document), $links, PREG_SET_ORDER);
@@ -117,6 +115,14 @@ class DocumentationTest extends TestCase
 
         self::assertSame(0, $status, implode("\n", $output));
         self::assertStringContainsString('OK (1 test', implode("\n", $output));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function documentsWithLinksOnly(): iterable
+    {
+        foreach (['GLOSSARY.md', 'UPGRADE-2.0.md', 'CONTRIBUTING.md', 'examples/README.md'] as $document) {
+            yield $document => [$document];
+        }
     }
 
     /** @return iterable<string, array{string}> */

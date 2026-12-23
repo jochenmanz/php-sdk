@@ -1,0 +1,4 @@
+dapr:
+  actors:
+    - { class: App\Actor\Cart }
+  actor_proxies: [App\Actor\CartInterface]

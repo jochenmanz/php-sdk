@@ -7,17 +7,17 @@ license: Apache-2.0
 # Building with the Dapr PHP SDK
 
 A Dapr app consists of two processes: your PHP application and a **sidecar** (`daprd`) running alongside it. Traffic
-flows both ways over HTTP:
+flows both ways:
 
 - **Client calls**: PHP calls the sidecar through `Dapr\Client\DaprClient`.
 - **Callbacks**: the sidecar calls PHP to deliver events, jobs, invocations, and actor calls.
   `Dapr\AppCallback\DaprAppHandler` serves them. The app needs a web server and the sidecar needs its port (`--app-port`).
 
 Requires PHP 8.5+ and Dapr 1.19+. This skill targets version 2.x; check `composer show dapr/php-sdk` first. Version 1.x
-has a different API (`Dapr\App`, php-di) and is incompatible. 2.0 is unreleased; install from its repository:
+has a different API (`Dapr\App`, php-di) and is incompatible. 2.0 is not released yet; install it from its repository:
 
 ```bash
-composer config repositories.dapr-php-sdk vcs https://github.com/jochenmanz/php-sdk
+composer config repositories.dapr-php-sdk git https://github.com/jochenmanz/php-sdk
 composer require dapr/php-sdk:dev-main
 ```
 
@@ -42,7 +42,8 @@ composer require dapr/php-sdk:dev-main
 | Start, inspect, or steer a workflow | `$client->workflow` | call |
 | Call an LLM | `$client->conversation` | call |
 
-**Not supported by this SDK:** workflow schedules (start a workflow from a job instead). Report these limits rather than inventing APIs.
+**Not supported:** schedules for workflows; start the workflow from a job instead. If something is missing here, look it up in
+the [guides](#read-more) and never invent an API.
 
 ## Call the sidecar
 
@@ -63,7 +64,7 @@ $password = $client->secret->get('vault', 'db')['password'] ?? null;
 ```
 
 `'statestore'`, `'pubsub'` and `'vault'` are **component names**: they must match `metadata.name` of a Dapr component
-YAML file. Look for the project's files before you choose names.
+YAML file. Look for the project's files before you choose names. `dapr init` creates `statestore` and `pubsub`.
 
 `as:` hydrates JSON into a class via constructor parameters and public properties, including nested classes, backed
 enums, and `DateTimeImmutable`. `array` properties remain decoded JSON. Scalar coercion follows PHP rules (`"2"` becomes
@@ -87,8 +88,8 @@ use Dapr\Concurrency\Concurrent;
 );
 ```
 
-Update a contested key using optimistic concurrency with ETags and retry on conflict.
-First-write also rejects an insert when a missing key was created concurrently.
+When several processes change one key, send the ETag you read and retry on a conflict. `StrongFirstWrite` also rejects the write
+when another process created the missing key in the meantime.
 
 ```php
 use Dapr\Concurrency\Concurrent;
@@ -144,7 +145,11 @@ final class OrderHandler implements TopicHandler
 `deadLetterTopic: 'orders-dead'` captures failed events, but alone allows **only one attempt**. Add a Dapr
 `Resiliency` policy to retry before dead-lettering (see `docs/pubsub.md`).
 
-**Plain PHP** serves everything from one front controller, `public/index.php`:
+Handler classes get their dependencies through the constructor. In Symfony and Laravel any service works. In plain PHP
+`DaprClient` and `Psr\Log\LoggerInterface` are always available; register others with `->service(Mailer::class, $mailer)`.
+
+**Plain PHP** serves everything from one front controller, `public/index.php`. Add a PSR-4 `autoload` entry for your classes to
+`composer.json` and run `composer dump-autoload`:
 
 ```php
 use Dapr\AppCallback\DaprAppBuilder;
@@ -161,7 +166,6 @@ require __DIR__ . '/../vendor/autoload.php';
 $client = DaprClient::create();
 $handler = new DaprAppBuilder()
     ->daprClient($client)
-    ->service(DaprClient::class, $client) // for constructors of handler and actor classes; register every one they need
     ->subscriber(OrderHandler::class)
     ->invocation('orders', static function (InvocationEvent $call) use ($client): mixed {
         $order = $call->dataAs(Order::class); // or $call->data; a body that does not match returns 400 automatically
@@ -181,18 +185,36 @@ new SapiEmitter()->emit($handler->handle(ServerRequest::fromGlobals()));
 ```
 
 `invocation()`, `job()`, and `binding()` accept a closure, object, or class name (`InvocationHandler`, `JobHandler`,
-`InputBindingHandler`). Pass your own routes as a PSR-15 handler to `->fallback()`, and pass a PSR-3 logger (such as
-Monolog) to `->logger()`—without one, callback exceptions appear only as HTTP `500`.
+`InputBindingHandler`, each with one method `handle()` that takes the event). Pass your own routes as a PSR-15 handler to
+`->fallback()`. Exceptions of handlers go to PHP's error log unless you pass a PSR-3 logger to `->logger()`.
 
-**Symfony:** register `Dapr\Bridge\Symfony\DaprBundle` in `config/bundles.php` and import its routes in
-`config/routes/dapr.php` with `$routes->import('.', 'dapr')`. Autoconfigured services with `#[Subscription]` are
-subscribed automatically. Configure actors, jobs, bindings, and invoked methods (`invocations`) in
-`config/packages/dapr.yaml`. Inject `Dapr\Client\DaprClient`.
+**Symfony:** add `Dapr\Bridge\Symfony\DaprBundle::class => ['all' => true]` to `config/bundles.php` and create
+`config/routes/dapr.php`:
+
+```php
+return static function (Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator $routes): void {
+    $routes->import('.', 'dapr');
+};
+```
+
+Services with `#[Subscription]` are subscribed automatically. Everything else goes into `config/packages/dapr.yaml`:
+
+```yaml
+dapr:
+  client: { timeout: 10, retries: 3 }
+  actors: [{ class: App\Actor\Counter }]         # the type is the short class name unless you add `type:`
+  invocations: [{ method: 'orders/{id}', handler: App\Handler\GetOrder, http_methods: [GET] }]
+  jobs: [{ name: nightly-report, handler: App\Handler\ReportHandler }]
+  bindings: [{ name: cron, handler: App\Handler\CronHandler }]
+  workflows: { Checkout: App\Workflow\Checkout }  # invokable classes
+  activities: { Charge: App\Workflow\Charge }
+```
 
 **Laravel:** add `Dapr\Bridge\Laravel\DaprServiceProvider::class` to `bootstrap/providers.php` and run
-`php artisan vendor:publish --tag=dapr-config`. List handler classes in `config/dapr.php`
-(`'subscriptions' => [App\Dapr\OrderHandler::class]`), along with actors, jobs, bindings, and invoked methods
-(`invocations`). Type-hint `Dapr\Client\DaprClient`.
+`php artisan vendor:publish --tag=dapr-config`. `config/dapr.php` has the same keys, and also needs every class with a
+`#[Subscription]`: `'subscriptions' => [App\Dapr\OrderHandler::class]`.
+
+In both, inject `Dapr\Client\DaprClient` and `Dapr\Actors\ActorProxy`.
 
 In both frameworks, exempt Dapr callback routes from user authentication and CSRF protection, and set `APP_API_TOKEN`.
 Serve inter-service methods via `invocations`, not ordinary routes, which bypass token verification.
@@ -251,11 +273,14 @@ $counter = new ActorProxy($client->actor)->get(ICounter::class, 'customer-7', 'C
 $counter->increment(5);
 ```
 
+Register the class: `->actors(['Counter' => Counter::class])`, or `actors` in the framework configuration.
+
 Assign whole values: `$this->state->items[] = $item` does not persist. Write
 `$this->state->items = [...$this->state->items, $item]`.
 
-By default, an actor is loaded per call and evicted afterward, so `onActivation()` runs before every call. Do not
-register timers there: re-registering resets the timer.
+To call an actor later, use `$this->createReminder(new \Dapr\Actors\Reminder('expire', dueTime: new \DateInterval('P1D')))`, which
+survives restarts and calls `remind(string $name, \Dapr\Actors\Reminder $data): void` of the actor. Do not create timers or
+reminders in `onActivation()`: it runs before every call and would restart them.
 
 ## Workflows
 
@@ -309,7 +334,7 @@ In Symfony and Laravel, configure `workflows` and `activities` (name to invokabl
 Start and steer instances from anywhere:
 
 ```php
-$id = $client->workflow->schedule('Checkout', input: ['lines' => []]);
+$id = $client->workflow->schedule('Checkout', input: ['id' => 'order-1', 'lines' => []]);
 $client->workflow->raiseEvent($id, 'approved', ['by' => 'ada']);
 $state = $client->workflow->waitForCompletion($id, timeoutSeconds: 60); // $state->getOutput()
 $history = $client->workflow->getHistory($id); // rerun($id, $event->id) repeats from a scheduled step
@@ -405,12 +430,14 @@ These files come with the package, under `vendor/dapr/php-sdk/`. Read the one yo
 
 | File | For |
 | --- | --- |
-| `docs/client.md` | client options, retries, exceptions, serialization, tests |
+| `docs/getting-started.md` | a complete first app in plain PHP with a test |
+| `docs/client.md` | client options, retries, exceptions, typed values |
 | `docs/building-blocks.md` | every client call by building block |
 | `docs/pubsub.md` | publishing, bulk, dead letters, raw payloads, routing rules |
 | `docs/hosting.md` | callbacks in plain PHP, all Symfony and Laravel options, Messenger, Lock and Cache adapters |
 | `docs/actors.md` | timers, reminders, lifecycle, reentrancy, proxies |
 | `docs/concurrency.md` | `Concurrent`, cancellation, Amp, ReactPHP and Swoole |
-| `docs/workflows.md` | workflows, activities, workers, retries, determinism, managing instances |
+| `docs/workflows.md` | workflows, activities, workers, retries, versions, managing instances |
+| `docs/testing.md` | `FakeSidecar`, `WorkflowTester`, tests of handlers and actors |
 | `docs/deployment.md` | web servers, `dapr.yaml`, Kubernetes, tokens, health |
 | `UPGRADE-2.0.md` | moving from 1.x |

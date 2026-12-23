@@ -28,7 +28,7 @@ class DaprClientTest extends TestCase
     public function testDefaultContainerProvidesNewBuildingBlocksOnFacade(): void
     {
         $builder = new ContainerBuilder();
-        $builder->addDefinitions(__DIR__ . '/../examples/config.php');
+        $builder->addDefinitions(__DIR__ . '/config.php');
         $client = $builder->build()->get(DaprClient::class);
 
         $this->assertInstanceOf(JobsHandler::class, $client->jobs);

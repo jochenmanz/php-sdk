@@ -16,7 +16,7 @@ use PHPUnit\Framework\TestCase;
  * installs the scheduler waiter and pumps {@see Scheduler::pump()} from its own loop's timer.
  *
  * The tests that need a host library skip when it is missing, so the suite runs without the host-specific Composer
- * packages. The examples under `examples/{amp,react,swoole}` exercise the same adapters against a local fixture server
+ * packages. The suites under `tests/HostLoops/{amp,react,swoole}` exercise the same adapters against a local fixture server
  * in CI.
  */
 final class HostLoopAdapterTest extends TestCase

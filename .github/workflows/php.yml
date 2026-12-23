@@ -114,51 +114,31 @@ jobs:
 
   examples:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        dapr-version:
-          - 1.19.0
-        example:
-          - actor
-          - secrets
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: '8.5'
+          extensions: curl, mbstring, pcntl
           coverage: none
           tools: composer
-      - name: Update examples
-        run: php scripts/update-examples.php
-      - name: Start services
+
+      - name: Install Dapr
         env:
-          DAPR_VERSION: ${{ matrix.dapr-version }}
+          DAPR_CLI_VERSION: 1.19.1
+          DAPR_CLI_SHA256: 6e9a339d261e430e5914909cc4443572573c197c174c3e14504c34116831de3b
         run: |
-          cd examples/${{ matrix.example }}
-          docker compose -f docker-compose.yml -f ../docker-compose.common.yml up -d --no-build
-      - name: Run tests
-        env:
-          DAPR_VERSION: ${{ matrix.dapr-version }}
-        run: |
-          cd examples/${{ matrix.example }}
-          for _ in $(seq 1 30); do
-            if timeout 30 php test.php; then exit 0; fi
-            sleep 2
-          done
-          exit 1
-      - name: Dump logs on failure
-        if: failure()
-        env:
-          DAPR_VERSION: ${{ matrix.dapr-version }}
-        run: |
-          cd examples/${{ matrix.example }}
-          docker compose -f docker-compose.yml -f ../docker-compose.common.yml logs
-      - name: Cleanup
-        if: always()
-        env:
-          DAPR_VERSION: ${{ matrix.dapr-version }}
-        run: |
-          cd examples/${{ matrix.example }}
-          docker compose -f docker-compose.yml -f ../docker-compose.common.yml down -v
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --retry 3 "https://github.com/dapr/cli/releases/download/v$DAPR_CLI_VERSION/dapr_linux_amd64.tar.gz"
+          echo "$DAPR_CLI_SHA256  dapr_linux_amd64.tar.gz" | sha256sum --check
+          mkdir dapr && tar -xzf dapr_linux_amd64.tar.gz -C dapr
+          echo "$PWD/dapr" >> "$GITHUB_PATH"
+          dapr/dapr init --runtime-version 1.19.0
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress
+
+      - name: Run the examples as their readmes describe
+        timeout-minutes: 8
+        run: examples/run.sh

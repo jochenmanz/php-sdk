@@ -46,6 +46,7 @@ class WorkflowVersionTest extends TestCase
         $this->turn($old);
         self::assertSame(['C'], $this->turn($old, [self::completed(1)]), 'It passes the point without the patch');
         $answer = $this->answer($new, [self::completed(2)]);
+        self::assertCount(1, $answer['actions']);
         self::assertSame(
             WorkflowActionMapper::COMPLETED,
             $answer['actions'][0]['completeWorkflow']['workflowStatus'],

@@ -357,10 +357,7 @@ final class Connection implements Ticker
             Frame::CONTINUATION => $this->onHeaders($this->block?->with($frame->payload), $frame),
             Frame::RST_STREAM => $this->finish(
                 $stream,
-                new GrpcException(
-                    GrpcStatus::UNAVAILABLE,
-                    "The sidecar reset the call (HTTP/2 error {$frame->number()})",
-                ),
+                new SidecarUnavailable("The gRPC call was reset without an answer (HTTP/2 error {$frame->number()})"),
             ),
             Frame::SETTINGS => $this->onSettings($frame),
             Frame::PING => $frame->has(Frame::ACK) ? null : $this->write(Frame::PING, Frame::ACK, 0, $frame->payload),
@@ -567,7 +564,7 @@ final class Connection implements Ticker
         $now = self::now();
         foreach (array_filter($this->streams, static fn(Stream $stream): bool => $stream->isLate($now)) as $stream) {
             $this->reset($stream);
-            $stream->end(new GrpcException(GrpcStatus::DEADLINE_EXCEEDED, 'The sidecar did not answer in time'));
+            $stream->end(new SidecarUnavailable('The sidecar did not answer the gRPC call in time'));
         }
     }
 

@@ -223,6 +223,10 @@ class RpcHandlersTest extends TestCase
             '@type' => 'type.googleapis.com/shop.Order',
             'value' => 'CAE=',
         ]];
+        yield 'message whose bytes are valid JSON' => ['type.googleapis.com/shop.Order', "\x0A\x0A1234567890", [
+            '@type' => 'type.googleapis.com/shop.Order',
+            'value' => 'CgoxMjM0NTY3ODkw',
+        ]];
         yield 'untyped JSON' => ['', '{"a":1}', ['a' => 1]];
         yield 'untyped bytes' => ['', "\xFF\x00", "\xFF\x00"];
     }
@@ -285,8 +289,8 @@ class RpcHandlersTest extends TestCase
     /**
      * A server that accepts the connection and then stays silent, as a stalled TLS handshake or an overloaded sidecar.
      */
-    #[TestWith(['127.0.0.1', 0.05, 5.0])]
-    #[TestWith(['https://127.0.0.1', 5.0, 0.05])]
+    #[TestWith(['127.0.0.1', 0.4, 5.0])]
+    #[TestWith(['https://127.0.0.1', 5.0, 0.4])]
     public function testASilentServerDelaysNeitherTheDeadlineNorSiblings(string $host, float $timeout, float $connect): void
     {
         $server = stream_socket_server('tcp://127.0.0.1:0');
@@ -310,9 +314,9 @@ class RpcHandlersTest extends TestCase
                 $siblingAt = $elapsed();
             },
         );
-        self::assertInstanceOf(\Dapr\Exceptions\DaprException::class, $failure);
-        self::assertLessThan(0.04, $siblingAt);
-        self::assertLessThan(0.15, $elapsed());
+        self::assertInstanceOf(\Dapr\Exceptions\SidecarUnavailable::class, $failure);
+        self::assertLessThan(0.3, $siblingAt);
+        self::assertLessThan(1.5, $elapsed());
 
         // Outside a group the deadline holds as well
         $began = hrtime(true);
@@ -320,14 +324,72 @@ class RpcHandlersTest extends TestCase
             $rpc->call('TaskHubSidecarService/Hello', []);
             self::fail('Expected the call to time out');
         } catch (\Dapr\Exceptions\DaprException) {
-            self::assertLessThan(0.15, $elapsed());
+            self::assertLessThan(1.5, $elapsed());
         }
+    }
+
+    #[TestWith([5.0, 5.0])]
+    #[TestWith([0.0, 0.0])]
+    public function testACallOpensAConnectionAndClosesIt(float $timeout, float $connect): void
+    {
+        $listener = new \Dapr\Mocks\GrpcListener();
+        $rpc = new GrpcTransport(new SidecarConfig(grpcEndpoint: "localhost:{$listener->port}"), $timeout, $connect);
+
+        self::assertSame([[]], \Dapr\Concurrency\Concurrent::all(static fn(): array => $rpc->call('TaskHubSidecarService/Hello', [])));
+        self::assertSame(['/TaskHubSidecarService/Hello'], array_column($listener->connections[0]->headers, ':path'));
+    }
+
+    #[TestWith(['h2', null])]
+    #[TestWith(['http/1.1', 'did not negotiate HTTP/2'])]
+    public function testACallUsesTlsForAnHttpsEndpoint(string $protocol, ?string $failure): void
+    {
+        $key = openssl_pkey_new(['private_key_bits' => 2048]);
+        $request = openssl_csr_new(['commonName' => 'localhost'], $key);
+        openssl_x509_export(openssl_csr_sign($request, null, $key, 1), $certificate);
+        openssl_pkey_export($key, $privateKey);
+        $file = (string) tempnam(sys_get_temp_dir(), 'cert');
+        file_put_contents($file, $certificate . $privateKey);
+        $before = getenv('SSL_CERT_FILE');
+        putenv("SSL_CERT_FILE={$file}");
+        try {
+            $listener = new \Dapr\Mocks\GrpcListener($file, $protocol);
+            $rpc = new GrpcTransport(new SidecarConfig(grpcEndpoint: "https://localhost:{$listener->port}"), 5.0);
+            if ($failure !== null) {
+                $this->expectException(ConnectionFailed::class);
+                $this->expectExceptionMessage($failure);
+            }
+            self::assertSame([[]], \Dapr\Concurrency\Concurrent::all(static fn(): array => $rpc->call('TaskHubSidecarService/Hello', [])));
+        } finally {
+            putenv($before === false ? 'SSL_CERT_FILE' : "SSL_CERT_FILE={$before}");
+            unlink($file);
+        }
+    }
+
+    #[TestWith(['127.0.0.1'])]
+    #[TestWith(['https://127.0.0.1'])]
+    public function testACallCanBeCancelledWhileItConnects(string $host): void
+    {
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($server);
+        $port = substr((string) strrchr((string) stream_socket_get_name($server, false), ':'), 1);
+        $rpc = new GrpcTransport(new SidecarConfig(grpcEndpoint: "{$host}:{$port}"));
+        $began = hrtime(true);
+
+        self::assertSame('first', \Dapr\Concurrency\Concurrent::race(
+            static fn(): array => $rpc->call('TaskHubSidecarService/Hello', []),
+            static function (): string {
+                \Dapr\Concurrency\Concurrent::delay(0.02);
+
+                return 'first';
+            },
+        ));
+        self::assertLessThan(1.0, (hrtime(true) - $began) / 1e9);
     }
 
     public function testCallsReachTheConfiguredGrpcPort(): void
     {
         $this->expectException(ConnectionFailed::class);
-        $this->expectExceptionMessage('gRPC port');
+        $this->expectExceptionMessageMatches('/gRPC port .*refused/');
         new GrpcTransport(new SidecarConfig(grpcEndpoint: '127.0.0.1:1'))->call('TaskHubSidecarService/Hello', []);
     }
 }

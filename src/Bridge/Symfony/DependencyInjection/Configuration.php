@@ -64,7 +64,10 @@ class Configuration implements ConfigurationInterface
             ->defaultValue(0)
             ->min(0)
             ->info('Retry count for idempotent calls on missing response or 503');
-        $children->booleanNode('log_calls')->defaultFalse()->info('Log every sidecar request at debug level');
+        $children
+            ->booleanNode('log_calls')
+            ->defaultFalse()
+            ->info('Log every HTTP request to the sidecar at debug level');
 
         return $client;
     }

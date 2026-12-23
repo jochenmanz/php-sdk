@@ -151,10 +151,13 @@ if ($failed !== null) {
 
 - `$event->id` identifies a scheduled activity, child workflow or timer. A completion or failure refers to it through
   `$event->scheduledId`. `getInput()` and `getResult()` return the recorded payloads and accept a class to hydrate.
-- Only finished instances can be rerun. The original instance stays unchanged.
+- Only finished instances can be rerun, and no child workflows: rerun their parent instead. The original instance stays
+  unchanged.
+- `rerunWithInput()` works for activities and child workflows, but not for timers, which have no input.
 
 `listInstanceIds()` iterates over the instances of the app, including finished ones that have not been purged. It fetches
-pages as needed, so stopping early saves requests:
+pages as needed, so stopping early saves requests. Child workflows are included. The state store must be able to list its
+keys, which Dapr reports as an error otherwise:
 
 ```php
 foreach ($client->workflow->listInstanceIds(prefix: 'order-') as $id) {

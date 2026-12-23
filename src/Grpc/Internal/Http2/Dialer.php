@@ -9,10 +9,13 @@ use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Grpc\Internal\Endpoint;
 
 /**
- * Opens the socket of a {@see Connection} without blocking sibling tasks. Only the DNS lookup blocks.
+ * Opens the socket of a {@see Connection} without blocking sibling tasks. Only DNS lookups block, because PHP has no other
+ * kind.
  *
  * @internal
  */
+// @mago-expect lint:cyclomatic-complexity — one small branch per way a connection can fail
+// @mago-expect lint:too-many-methods — one per step of the connection
 final readonly class Dialer
 {
     /** Seconds between two looks at a socket that is still connecting. */
@@ -66,42 +69,66 @@ final readonly class Dialer
     }
 
     /**
+     * Tries the first address of the host and then its IPv4 addresses, because an asynchronous attempt uses only one.
+     *
      * @return resource
      */
     private function connect(): mixed
     {
-        $socket = $this->open(STREAM_CLIENT_CONNECT | STREAM_CLIENT_ASYNC_CONNECT)[0];
-        try {
-            while ($socket !== false && !self::isSettled($socket)) {
-                $this->pause();
+        [$socket, $reason] = $this->attempt($this->endpoint->host);
+        if ($socket !== null || !$this->isName()) {
+            return $socket ?? throw self::unreachable($reason);
+        }
+        foreach (gethostbynamel($this->endpoint->host) ?: [] as $address) {
+            [$socket, $reason] = $this->attempt($address);
+            if ($socket !== null) {
+                return $socket;
             }
-        } catch (\Throwable $failure) {
-            $socket === false || fclose($socket);
-            throw $failure;
         }
-        if ($socket !== false && stream_socket_get_name($socket, true) !== false) {
-            return $socket;
-        }
-        // An asynchronous attempt tries one address and gives no reason. This one fails just as fast, tries the others
-        // that a host name may have, and says why.
-        [$socket, $reason] = $this->open(STREAM_CLIENT_CONNECT);
 
-        return $socket === false
-            ? throw new ConnectionFailed("The sidecar's gRPC port could not be reached: {$reason}")
-            : $socket;
+        throw self::unreachable($reason);
+    }
+
+    private function isName(): bool
+    {
+        return filter_var(trim($this->endpoint->host, '[]'), FILTER_VALIDATE_IP) === false;
+    }
+
+    private static function unreachable(string $reason): ConnectionFailed
+    {
+        return new ConnectionFailed("The sidecar's gRPC port could not be reached: {$reason}");
     }
 
     /**
-     * @return array{resource|false, string} the socket, and the reason when there is none
+     * @return array{resource|null, string} the connected socket, or null and the reason
      */
-    private function open(int $flags): array
+    private function attempt(string $host): array
     {
-        return self::explained(fn(): mixed => stream_socket_client(
-            "tcp://{$this->endpoint->authority()}",
+        [$socket, $reason] = self::explained(fn(): mixed => stream_socket_client(
+            "tcp://{$host}:{$this->endpoint->port}",
             timeout: $this->left(),
-            flags: $flags,
+            flags: STREAM_CLIENT_CONNECT | STREAM_CLIENT_ASYNC_CONNECT,
             context: $this->context,
         ));
+        if ($socket === false) {
+            return [null, $reason];
+        }
+        try {
+            while (!self::isSettled($socket)) {
+                $this->pause();
+            }
+        } catch (\Throwable $failure) {
+            fclose($socket);
+            throw $failure;
+        }
+        if (stream_socket_get_name($socket, true) !== false) {
+            return [$socket, ''];
+        }
+        // Only a write tells why the connection failed
+        $reason = self::explained(static fn(): int|false => fwrite($socket, "\0"))[1];
+        fclose($socket);
+
+        return [null, $reason];
     }
 
     /**

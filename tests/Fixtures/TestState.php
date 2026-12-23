@@ -6,7 +6,7 @@ use Dapr\Consistency\Consistency;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\TransactionalState;
 
-#[StateStore('store', Consistency::EventualLastWrite->value)]
+#[StateStore('store', Consistency::EventualLastWrite)]
 class TestState extends TransactionalState
 {
     public string $with_initial = "initial";

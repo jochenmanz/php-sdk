@@ -20,7 +20,7 @@ echo "   Started workflow with instance ID: {$instanceId}\n\n";
 
 echo "2. Getting workflow status...\n";
 $status = $handler->waitForWorkflowStart($instanceId);
-if ($status->runtimeStatus !== WorkflowStatus::RUNNING) {
+if ($status->runtimeStatus !== WorkflowStatus::Running) {
     throw new \RuntimeException("Expected a running workflow, got {$status->runtimeStatus->value}");
 }
 echo "   Workflow: {$status->workflowName}\n";
@@ -48,7 +48,7 @@ $handler->terminateWorkflow($instanceId);
 echo "   Workflow terminated\n\n";
 
 $status = $handler->waitForWorkflowCompletion($instanceId, timeoutSeconds: 60);
-if ($status->runtimeStatus !== WorkflowStatus::TERMINATED) {
+if ($status->runtimeStatus !== WorkflowStatus::Terminated) {
     throw new \RuntimeException("Expected a terminated workflow, got {$status->runtimeStatus->value}");
 }
 echo "   Status after termination: {$status->runtimeStatus->value}\n\n";
@@ -67,7 +67,7 @@ $handler->waitForWorkflowStart($secondId);
 $handler->raiseEvent($secondId, 'approval', ['approved' => true]);
 $handler->raiseEvent($secondId, 'finish');
 $status = $handler->waitForWorkflowCompletion($secondId, timeoutSeconds: 60);
-if ($status->runtimeStatus !== WorkflowStatus::COMPLETED) {
+if ($status->runtimeStatus !== WorkflowStatus::Completed) {
     throw new \RuntimeException("Expected a completed workflow, got {$status->runtimeStatus->value}");
 }
 echo "   Workflow {$secondId} completed\n\n";

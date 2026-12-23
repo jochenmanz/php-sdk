@@ -6,7 +6,6 @@ namespace Dapr\Workflow\Internal\Replay;
 
 use Closure;
 use Dapr\Workflow\Internal\Action\OrchestrationAction;
-use Dapr\Workflow\Internal\Action\PostponeContinueAsNew;
 use Dapr\Workflow\Internal\Action\StartIndependentWorkflow;
 use Dapr\Workflow\NonDeterministicWorkflowException;
 use Dapr\Workflow\TaskKind;
@@ -14,20 +13,23 @@ use Dapr\Workflow\TaskKind;
 /**
  * Numbers the tasks of a workflow, and queues an action for each one that history does not have yet.
  *
- * The numbers (sequence IDs) and everything derived from them have to be the same on every replay.
+ * The numbers (sequence IDs) have to be the same on every replay.
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — small rules that all numbers must follow together
-final readonly class TaskSchedule
+final class TaskSchedule
 {
-    /**
-     * @param string $executionId keeps the IDs of continue-as-new generations apart
-     */
+    /** The sequence ID that the next task gets. */
+    public private(set) int $nextTaskId = 1;
+
+    /** @var array<int, OrchestrationAction> by sequence ID */
+    public private(set) array $pendingActions = [];
+
+    /** The first task that differed from history. It stands, even if the workflow swallows the exception. */
+    public private(set) ?NonDeterministicWorkflowException $mismatch = null;
+
     public function __construct(
-        private ReplayState $state,
-        private string $instanceId,
-        private string $executionId,
+        private readonly RecordedHistory $history,
     ) {}
 
     /**
@@ -41,11 +43,11 @@ final readonly class TaskSchedule
      *
      * @throws NonDeterministicWorkflowException When history holds another kind of task at the ID
      */
-    public function allocate(TaskKind $kind, ?string $name, Closure $action): int
+    public function allocate(TaskKind $kind, string $name, Closure $action): int
     {
-        $taskId = $this->state->nextTaskId++;
+        $taskId = $this->nextTaskId++;
         if (!$this->isRecorded($taskId, $kind, $name)) {
-            $this->state->pendingActions[$taskId] = $action($taskId);
+            $this->pendingActions[$taskId] = $action($taskId);
         }
 
         return $taskId;
@@ -53,26 +55,27 @@ final readonly class TaskSchedule
 
     /**
      * Whether history already records this sequence ID, in which case no action is emitted for it. The
-     * recorded entry must match the expected kind and, when both are known, name; otherwise replay would
+     * recorded entry must match the expected kind and, when the sidecar recorded one, name; otherwise replay would
      * resolve the task from a different task's history event.
      *
      * @throws NonDeterministicWorkflowException
      */
-    private function isRecorded(int $taskId, TaskKind $kind, ?string $name = null): bool
+    private function isRecorded(int $taskId, TaskKind $kind, string $name): bool
     {
-        $recorded = $this->state->scheduled[$taskId] ?? null;
+        $recorded = $this->history->scheduled[$taskId]['event'] ?? null;
         if ($recorded === null) {
             return false;
         }
 
-        $nameChanged = $recorded['name'] !== null && $name !== null && $recorded['name'] !== $name;
-        if ($recorded['kind'] !== $kind || $nameChanged) {
-            throw $this->state->mismatch ??= new NonDeterministicWorkflowException(
+        $recordedKind = $recorded->kind();
+        $recordedName = $recorded->recordedName();
+        if ($recordedKind !== $kind || $recordedName !== null && $recordedName !== $name) {
+            throw $this->mismatch ??= new NonDeterministicWorkflowException(
                 $taskId,
-                $recorded['kind']->value,
-                $recorded['name'],
+                $recordedKind->value,
+                $recordedName,
                 $kind->value,
-                $kind === TaskKind::Timer && $recorded['kind'] !== $kind ? null : $name,
+                $kind === TaskKind::Timer && $recordedKind !== $kind ? null : $name,
             );
         }
 
@@ -80,22 +83,11 @@ final readonly class TaskSchedule
     }
 
     /**
-     * @throws NonDeterministicWorkflowException when history holds tasks that this run did not reach before it ended
+     * Queues the action that ends the workflow function.
      */
-    public function assertNothingLeftInHistory(): void
+    public function finish(OrchestrationAction $action): void
     {
-        foreach ($this->state->scheduled as $id => $entry) {
-            $isPostponed = $this->state->continuation !== null && $entry['name'] === PostponeContinueAsNew::NAME;
-            if ($id >= $this->state->nextTaskId && !$isPostponed) {
-                throw new NonDeterministicWorkflowException(
-                    $id,
-                    $entry['kind']->value,
-                    $entry['name'],
-                    'workflow exit',
-                    null,
-                );
-            }
-        }
+        $this->pendingActions[$this->nextTaskId++] = $action;
     }
 
     /**
@@ -104,7 +96,7 @@ final readonly class TaskSchedule
     public function pendingStarts(): array
     {
         return array_filter(
-            $this->state->pendingActions,
+            $this->pendingActions,
             static fn(OrchestrationAction $action): bool => $action instanceof StartIndependentWorkflow,
         );
     }
@@ -116,69 +108,9 @@ final readonly class TaskSchedule
     public function freeTaskId(): int
     {
         do {
-            $id = $this->state->nextTaskId++;
-        } while (
-            array_key_exists($id, $this->state->scheduled) || array_key_exists($id, $this->state->completedTaskResults)
-        );
+            $id = $this->nextTaskId++;
+        } while (array_key_exists($id, $this->history->scheduled) || array_key_exists($id, $this->history->results));
 
         return $id;
-    }
-
-    /**
-     * Derive the task execution ID for the activity call whose first attempt owns `$firstAttemptTaskId`.
-     *
-     * Because the ID identifies the logical call, every retry attempt passes the first attempt's sequence
-     * ID, never its own. A value recorded by the sidecar on that attempt's `taskScheduled` event takes
-     * precedence (matching durabletask-go). Otherwise the ID is derived deterministically from the instance
-     * ID, execution ID, and sequence ID so replays match and continue-as-new generations remain distinct.
-     */
-    public function taskExecutionId(int $firstAttemptTaskId): string
-    {
-        $recorded = $this->state->scheduled[$firstAttemptTaskId]['taskExecutionId'] ?? null;
-        if ($recorded !== null) {
-            return $recorded;
-        }
-
-        $bytes = substr(
-            hash(
-                'sha256',
-                implode("\0", ['task-execution-id', $this->instanceId, $this->executionId, $firstAttemptTaskId]),
-                binary: true,
-            ),
-            0,
-            16,
-        );
-        // UUIDv8 (RFC 9562): custom data with the version and variant bits set.
-        $bytes[6] = chr((ord($bytes[6]) & 0x0F) | 0x80);
-        $bytes[8] = chr((ord($bytes[8]) & 0x3F) | 0x80);
-
-        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
-    }
-
-    /**
-     * Derive the child workflow instance ID for `$taskId`: use `$explicit` when given, otherwise hash the
-     * parent's instance ID, execution ID, and sequence ID.
-     *
-     * Continue-as-new resets sequence IDs under the same instance ID, so including the execution ID prevents
-     * later generations from colliding with earlier children. Requests lacking an execution ID hash
-     * `instanceId-taskId` instead, which cannot distinguish generations. Already-recorded children keep the ID from
-     * history because this runs only for new actions.
-     */
-    public function childInstanceId(int $taskId, ?string $explicit): string
-    {
-        return $this->derivedInstanceId('child', $taskId, $explicit);
-    }
-
-    public function derivedInstanceId(string $prefix, int $taskId, ?string $explicit): string
-    {
-        if ($explicit !== null) {
-            return $explicit;
-        }
-
-        $seed = $this->executionId === ''
-            ? "{$this->instanceId}-{$taskId}"
-            : implode("\0", [$this->instanceId, $this->executionId, $taskId]);
-
-        return $prefix . '-' . substr(hash('sha256', $seed), 0, 32);
     }
 }

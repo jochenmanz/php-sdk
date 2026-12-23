@@ -126,7 +126,7 @@ class SimpleActor extends AbstractActor implements ISimpleActor
     }
 }
 
-#[StateStore('statestore', Consistency::StrongLastWrite->value)]
+#[StateStore('statestore', Consistency::StrongLastWrite)]
 class TState extends TransactionalState
 {
     public string $with_initial = 'initial';

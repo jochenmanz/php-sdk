@@ -6,25 +6,25 @@ namespace Dapr\Workflow;
 
 enum WorkflowStatus: string
 {
-    case RUNNING = 'RUNNING';
-    case COMPLETED = 'COMPLETED';
-    case CONTINUED_AS_NEW = 'CONTINUED_AS_NEW';
-    case FAILED = 'FAILED';
-    case CANCELED = 'CANCELED';
-    case TERMINATED = 'TERMINATED';
-    case PENDING = 'PENDING';
-    case SUSPENDED = 'SUSPENDED';
+    case Running = 'RUNNING';
+    case Completed = 'COMPLETED';
+    case ContinuedAsNew = 'CONTINUED_AS_NEW';
+    case Failed = 'FAILED';
+    case Canceled = 'CANCELED';
+    case Terminated = 'TERMINATED';
+    case Pending = 'PENDING';
+    case Suspended = 'SUSPENDED';
 
     /**
      * Dapr stopped the instance until its workers are replaced, usually because they lack its version or one of its
      * patches.
      */
-    case STALLED = 'STALLED';
+    case Stalled = 'STALLED';
 
     public function isTerminal(): bool
     {
         return match ($this) {
-            self::COMPLETED, self::FAILED, self::TERMINATED, self::CANCELED => true,
+            self::Completed, self::Failed, self::Terminated, self::Canceled => true,
             default => false,
         };
     }

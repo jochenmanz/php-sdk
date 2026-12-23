@@ -37,10 +37,10 @@ class WorkflowTesterTest extends TestCase
         }), new DateTimeImmutable('2026-01-01T00:00:00Z'));
         $order = $tester->start('W', ['id' => 'a'], 'order-a');
 
-        self::assertSame([WorkflowStatus::RUNNING, 'waiting', 'order-a'], [$order->status(), $order->customStatus(), $order->id]);
+        self::assertSame([WorkflowStatus::Running, 'waiting', 'order-a'], [$order->status(), $order->customStatus(), $order->id]);
         $order->raiseEvent('Approved', 'ada');
-        self::assertSame(WorkflowStatus::RUNNING, $tester->advance(3599.5)->instances()[0]->status());
-        self::assertSame(WorkflowStatus::COMPLETED, $tester->advance(new DateInterval('PT1S'))->instances()[0]->status());
+        self::assertSame(WorkflowStatus::Running, $tester->advance(3599.5)->instances()[0]->status());
+        self::assertSame(WorkflowStatus::Completed, $tester->advance(new DateInterval('PT1S'))->instances()[0]->status());
         self::assertEquals(
             new TestedReceipt('a-ada', new DateTimeImmutable('2026-01-01T01:00:00Z')),
             $order->output(TestedReceipt::class),
@@ -93,7 +93,7 @@ class WorkflowTesterTest extends TestCase
         })->workflow('Child', static fn(WorkflowContext $context) => yield $context->callActivity('Missing'));
         $workflow = new WorkflowTester($registry)->start('W');
 
-        self::assertSame(WorkflowStatus::FAILED, $workflow->status());
+        self::assertSame(WorkflowStatus::Failed, $workflow->status());
         self::assertSame(DomainException::class, $workflow->failure()?->errorType);
         self::assertStringContainsString("Activity 'Missing' is not registered", (string) $workflow->failure()?->errorMessage);
         $this->expectExceptionMessage('has no output: it is FAILED (child:');
@@ -127,7 +127,7 @@ class WorkflowTesterTest extends TestCase
     {
         $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => yield $context->waitForExternalEvent('go')));
         $workflow = $tester->start('W')->suspend()->raiseEvent('go', 1);
-        self::assertSame(WorkflowStatus::SUSPENDED, $workflow->status());
+        self::assertSame(WorkflowStatus::Suspended, $workflow->status());
 
         self::assertSame(1, $workflow->resume()->output());
         $this->expectExceptionMessage('has ended');
@@ -178,7 +178,7 @@ class WorkflowTesterTest extends TestCase
         $tester->start('W');
         [$later] = $tester->instances('Later');
 
-        self::assertSame(WorkflowStatus::PENDING, $later->status());
+        self::assertSame(WorkflowStatus::Pending, $later->status());
         $tester->advance(3600);
         self::assertSame('ran', $later->output());
     }
@@ -204,7 +204,7 @@ class WorkflowTesterTest extends TestCase
         $tester = new WorkflowTester($echo()->versionedWorkflow('W', ['v1' => $wait('one')]));
         $workflow = $tester->start('W');
         $tester->deploy($echo()->versionedWorkflow('W', ['v2' => $wait('two')]));
-        self::assertSame(WorkflowStatus::STALLED, $workflow->raiseEvent('go')->status());
+        self::assertSame(WorkflowStatus::Stalled, $workflow->raiseEvent('go')->status());
         $tester->deploy($echo()->versionedWorkflow('W', ['v1' => $wait('one'), 'v2' => $wait('two')]));
         self::assertSame('one', $workflow->output());
         self::assertSame('two', $tester->start('W')->raiseEvent('go')->output());
@@ -222,9 +222,9 @@ class WorkflowTesterTest extends TestCase
         $workflow = $tester->start('W');
         $tester->deploy($code(false));
 
-        self::assertSame(WorkflowStatus::STALLED, $workflow->raiseEvent('go')->status());
+        self::assertSame(WorkflowStatus::Stalled, $workflow->raiseEvent('go')->status());
         $tester->deploy($code(true));
-        self::assertSame(WorkflowStatus::COMPLETED, $workflow->status());
+        self::assertSame(WorkflowStatus::Completed, $workflow->status());
     }
 
     public function testCodeThatIsNotDeterministicFails(): void
@@ -388,7 +388,7 @@ class WorkflowTesterTest extends TestCase
         $tester->deploy($code(false));
         self::assertSame(2, $loop->raiseEvent('next', 'again')->raiseEvent('next', 'end')->output());
 
-        self::assertSame(WorkflowStatus::STALLED, $other->raiseEvent('next', 'end')->status());
+        self::assertSame(WorkflowStatus::Stalled, $other->raiseEvent('next', 'end')->status());
         $this->expectExceptionMessage('Deploy the version or the patch');
         $other->raiseEvent('next');
     }

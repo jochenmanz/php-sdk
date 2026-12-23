@@ -34,7 +34,7 @@ final class WorkflowWaitTest extends TestCase
             },
         );
 
-        self::assertSame(WorkflowStatus::COMPLETED, $results[0]->runtimeStatus);
+        self::assertSame(WorkflowStatus::Completed, $results[0]->runtimeStatus);
         self::assertSame(3, $this->polls);
         self::assertLessThan(0.05, $siblingDoneAt, 'Sibling should not wait for workflow polling');
     }
@@ -111,7 +111,7 @@ final class WorkflowWaitTest extends TestCase
 
         $state = $handler->waitForWorkflowCompletion('wf', 10.0, 1);
 
-        self::assertSame(WorkflowStatus::COMPLETED, $state->runtimeStatus);
+        self::assertSame(WorkflowStatus::Completed, $state->runtimeStatus);
         self::assertSame(['wf', 'wf'], $handler->reads);
     }
 

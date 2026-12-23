@@ -9,8 +9,7 @@ use DateInterval;
 /**
  * @internal used by the SDK's own handlers; not part of the public API
  */
-// @mago-expect lint:cyclomatic-complexity — one small branch per format that Dapr accepts
-class IntervalHelper
+final class IntervalHelper
 {
     public static function normalizeInterval(?DateInterval $interval): string
     {
@@ -19,33 +18,6 @@ class IntervalHelper
         }
 
         return GoDuration::fromInterval($interval);
-    }
-
-    /**
-     * Parses an ISO-8601 duration formatted by `JsonHelper`, supporting an optional leading `-` and up to six
-     * fractional digits on seconds (neither accepted by `DateInterval::__construct()`).
-     *
-     * @throws \Exception When the string is not a valid duration
-     */
-    public static function fromIso8601(string $duration): DateInterval
-    {
-        $negative = str_starts_with($duration, '-');
-        $duration = $negative ? substr($duration, 1) : $duration;
-        $fraction = 0.0;
-        $match = [];
-        if (preg_match('/(\d+)\.(\d{1,6})S$/D', $duration, $match) === 1) {
-            $fraction = (int) $match[2] / (10 ** strlen($match[2]));
-            $duration = substr($duration, 0, -strlen($match[0])) . $match[1] . 'S';
-        }
-
-        // Analyzer stubs declare `f` and `invert` read-only; set sign and fraction via __unserialize().
-        $interval = new DateInterval($duration);
-        $values = get_object_vars($interval);
-        $values['f'] = $fraction;
-        $values['invert'] = $negative ? 1 : 0;
-        $interval->__unserialize($values);
-
-        return $interval;
     }
 
     /**
@@ -68,13 +40,13 @@ class IntervalHelper
         }
         if (str_starts_with($daprInterval, 'P') || str_starts_with($daprInterval, '-P')) {
             try {
-                return self::fromIso8601($daprInterval);
+                return Iso8601Interval::parse($daprInterval);
             } catch (\DateMalformedIntervalStringException $malformed) {
                 throw new \InvalidArgumentException("'{$daprInterval}' is not a Dapr interval", previous: $malformed);
             }
         }
 
-        return self::fromIso8601(GoDuration::toIso8601($daprInterval));
+        return Iso8601Interval::parse(GoDuration::toIso8601($daprInterval));
     }
 
     /**
@@ -110,7 +82,7 @@ class IntervalHelper
     public static function reminderPeriod(?DateInterval $period, int $repetitions): string
     {
         return $repetitions >= 0 && $period !== null
-            ? "R{$repetitions}/" . JsonHelper::formatInterval($period)
+            ? "R{$repetitions}/" . Iso8601Interval::format($period)
             : self::normalizeInterval($period);
     }
 

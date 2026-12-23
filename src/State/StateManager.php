@@ -14,17 +14,15 @@ use Dapr\Exceptions\EtagConflict;
 use Dapr\Exceptions\SaveStateFailure;
 use Dapr\Helpers\Internal\Hydrator;
 use Dapr\State\Internal\DeclaredProperties;
+use Dapr\State\Internal\DeclaredStore;
 use Dapr\State\Internal\LoadedObject;
 use Dapr\State\Internal\ObjectEtags;
-use Dapr\State\Internal\StateHelpers;
 use Dapr\State\Internal\TransactionOperations;
 
 // @mago-expect lint:cyclomatic-complexity — all persistence failure paths are mapped to exceptions here
 // @mago-expect lint:too-many-methods — object, bulk, and transaction entry points share one ETag map
 class StateManager
 {
-    use StateHelpers;
-
     /** @var \WeakMap<object, ObjectEtags> */
     private \WeakMap $objMap;
 
@@ -94,25 +92,24 @@ class StateManager
     ): void {
         TransactionalState::assertOutsideTransaction($item, 'saveObject');
         $reflection = new \ReflectionClass($item);
-        $store = self::getDescription($reflection);
-        $unconditional = $consistency?->isFirstWrite() === false;
-        $consistency ??= $store->defaultConsistency();
+        $store = DeclaredStore::of($reflection);
         // ETags apply only to the keys they were loaded under.
         $loaded = $this->objMap[$item] ?? null;
         $loaded = $loaded?->prefix === $prefix ? $loaded : null;
-        // Prevent reusing spent ETags whenever this save sends them (explicitly or by default).
-        if (!$unconditional) {
-            $loaded?->assertFresh($item::class);
-        }
-        $keys = $unconditional ? [] : $loaded->etags ?? [];
+        // An explicit last-write save sends no ETags. Every other one must not reuse spent ones.
+        $sent = $consistency?->isFirstWrite() === false ? null : $loaded;
+        $sent?->assertFresh($item::class);
+        $consistency ??= $store->consistency;
+
         $items = [];
         foreach (DeclaredProperties::of($reflection) as $property) {
             $key = $property->getName();
+            $etag = $sent->etags[$key] ?? null;
             $items[] = new StateItem(
-                "{$prefix}{$key}",
+                $prefix . $key,
                 $property->getValue($item),
                 $consistency,
-                ($keys[$key] ?? null) !== null ? (string) $keys[$key] : null,
+                $etag === null ? null : (string) $etag,
                 $metadata ?? [],
             );
         }
@@ -121,10 +118,7 @@ class StateManager
         } catch (DaprException $e) {
             throw new SaveStateFailure("Failed to save object state to store '{$store->name}'", previous: $e);
         }
-        // A concurrent load may have replaced $loaded while suspended; mark only the snapshot we used as spent.
-        if ($loaded !== null && ($this->objMap[$item] ?? null) === $loaded) {
-            $this->objMap[$item] = $loaded->spend();
-        }
+        $this->spend($item, $loaded);
     }
 
     /**
@@ -149,7 +143,7 @@ class StateManager
     public function readObject(object $into, string $prefix, int $parallelism, array $metadata): LoadedObject
     {
         $reflection = new \ReflectionClass($into);
-        $store = self::getDescription($reflection);
+        $store = DeclaredStore::of($reflection);
         $properties = DeclaredProperties::of($reflection);
         $keys = array_map(static fn(string $key): string => $prefix . $key, array_column($properties, 'name'));
         $requestedKeys = array_fill_keys($keys, true);
@@ -208,9 +202,17 @@ class StateManager
         $loaded = TransactionOperations::carriesEtag($operations) ? $this->objMap[$obj] ?? null : null;
         $loaded?->assertFresh($obj::class);
         $this->state->transaction($storeName, $operations, $metadata);
-        // A concurrent load may have replaced $loaded while suspended; mark only the snapshot we used as spent.
-        if ($loaded !== null && ($this->objMap[$obj] ?? null) === $loaded) {
-            $this->objMap[$obj] = $loaded->spend();
+        $this->spend($obj, $loaded);
+    }
+
+    /**
+     * Marks the ETags that a write has replaced as spent. A concurrent load may have brought newer ones while the write
+     * was suspended; those stay.
+     */
+    private function spend(object $object, ?ObjectEtags $loaded): void
+    {
+        if ($loaded !== null && ($this->objMap[$object] ?? null) === $loaded) {
+            $this->objMap[$object] = $loaded->spend();
         }
     }
 

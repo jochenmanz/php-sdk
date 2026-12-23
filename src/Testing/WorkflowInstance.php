@@ -42,7 +42,7 @@ final readonly class WorkflowInstance
 
     public function status(): WorkflowStatus
     {
-        return $this->workflow->isStalled ? WorkflowStatus::STALLED : $this->workflow->status;
+        return $this->workflow->isStalled ? WorkflowStatus::Stalled : $this->workflow->status;
     }
 
     /**
@@ -52,7 +52,7 @@ final readonly class WorkflowInstance
      */
     public function output(string $as = 'mixed'): mixed
     {
-        if ($this->workflow->status !== WorkflowStatus::COMPLETED) {
+        if ($this->workflow->status !== WorkflowStatus::Completed) {
             $reason = $this->failure()?->errorMessage;
             throw new LogicException(
                 "Workflow '{$this->name}' has no output: it is {$this->status()->value}"
@@ -66,7 +66,7 @@ final readonly class WorkflowInstance
     /** Null unless the workflow failed. */
     public function failure(): ?FailureDetails
     {
-        return $this->workflow->status === WorkflowStatus::FAILED
+        return $this->workflow->status === WorkflowStatus::Failed
             ? FailureDetailsMapper::fromMessage($this->workflow->failure)
             : null;
     }

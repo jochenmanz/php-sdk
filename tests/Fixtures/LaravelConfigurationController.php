@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Fixtures\Laravel;
+namespace Dapr\Tests\Fixtures\Laravel;
 
 use Dapr\AppCallback\ConfigurationReceiver;
 use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;

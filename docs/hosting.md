@@ -452,7 +452,8 @@ the same trace as Dapr's. Spans that you create in a handler appear below the on
 ```
 
 - Without these variables nothing is recorded, and calls are as fast as without OpenTelemetry.
-- `url.path` of a span holds what is in the address of the call, such as state keys and actor IDs, but no values.
+- `url.path` of a span holds what is in the address of the call, such as state keys and actor IDs. Values, answers and error
+  messages are not recorded.
 - Health checks and the turns of a workflow have no span of the SDK. Dapr records the workflow itself.
 - OpenTelemetry sends the spans when a request ends, and in between from a long-running worker. The process waits meanwhile, so
   send them to a collector nearby.

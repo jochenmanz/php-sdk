@@ -17,8 +17,11 @@ use Dapr\PubSub\Subscription;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Tests\Mocks\GrpcListener;
 use Dapr\Tests\Mocks\VirtualSidecar;
+use Dapr\Workflow\Internal\Worker\HttpExecutor;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
+use Dapr\Workflow\Internal\Worker\WorkItemSignature;
 use Dapr\Workflow\Registry;
+use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -156,6 +159,23 @@ class RecordedSpansTest extends TestCase
         $paths = array_map(static fn(SpanDataInterface $span): mixed => $span->getAttributes()->get('url.path'), $this->spans());
         sort($paths);
         self::assertSame(['/v1.0/state/orders/fast', '/v1.0/state/orders/slow'], $paths);
+        foreach ($this->spans() as $span) {
+            self::assertSame(StatusCode::STATUS_UNSET, $span->getStatus()->getCode());
+        }
+    }
+
+    public function testASpanHoldsNothingThatAnotherAppHasAnswered(): void
+    {
+        $this->sidecar->respondToInvoke('billing', 'charge', new Response(400, [], '{"error":"card of ada declined"}'));
+        try {
+            $this->sidecar->client()->invoke->invoke('billing', 'charge');
+            self::fail('The call succeeded');
+        } catch (DaprException) { // @mago-expect lint:no-empty-catch-clause — the span is the subject
+        }
+
+        [$call] = $this->spans();
+        self::assertSame('400', $call->getAttributes()->get('error.type'));
+        self::assertStringNotContainsString('ada', serialize([$call->getStatus(), $call->getAttributes()->toArray(), $call->getEvents()]));
     }
 
     public function testACallbackThatFailsIsAnError(): void
@@ -184,6 +204,21 @@ class RecordedSpansTest extends TestCase
         new DaprAppBuilder()->build()->handle(new ServerRequest('GET', '/healthz'));
 
         self::assertSame([], $this->spans());
+    }
+
+    #[TestWith([['workflowRequest' => ['instanceId' => 'order-7', 'newEvents' => []]], []])]
+    #[TestWith([['activityRequest' => ['name' => 'charge']], ['activity charge']])]
+    public function testOnlyActivitiesOfAWorkflowThatTheAppRunsHaveASpan(array $item, array $names): void
+    {
+        $body = new Codec()->encode('WorkItem', $item);
+        $response = new DaprAppBuilder()
+            ->logger(new NullLogger())
+            ->workflows(new Registry()->activity('charge', static fn(): null => null), 'secret')
+            ->build()
+            ->handle(new ServerRequest('POST', HttpExecutor::PATH, [WorkItemSignature::HEADER => WorkItemSignature::of($body, 'secret')], $body));
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame($names, array_map(static fn(SpanDataInterface $span): string => $span->getName(), $this->spans()));
     }
 
     public function testAnActivityHasASpan(): void

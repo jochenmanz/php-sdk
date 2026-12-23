@@ -6,6 +6,8 @@ namespace Dapr\Tracing\Internal;
 
 use Closure;
 use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\TaskCancelled;
+use GuzzleHttp\Promise\CancellationException;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
@@ -97,14 +99,22 @@ final readonly class RecordedSpan
         }
     }
 
+    /**
+     * Leaves the message out: it may quote what another app or a store has answered, which belongs in no trace.
+     */
     public function fail(Throwable $failure): void
     {
+        if ($failure instanceof CancellationException || $failure instanceof TaskCancelled) {
+            $this->span->addEvent('cancelled'); // on purpose, such as the losers of a race
+
+            return;
+        }
         $status = $failure instanceof DaprException ? $failure->getStatusCode() : null;
         if ($status !== null) {
             $this->span->setAttribute('http.response.status_code', $status);
         }
         $this->span->setAttribute('error.type', $status === null ? $failure::class : (string) $status);
-        $this->span->setStatus(StatusCode::STATUS_ERROR, $failure->getMessage());
+        $this->span->setStatus(StatusCode::STATUS_ERROR);
     }
 
     public function end(): void

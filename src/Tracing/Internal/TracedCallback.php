@@ -6,6 +6,7 @@ namespace Dapr\Tracing\Internal;
 
 use Closure;
 use Dapr\AppCallback\Internal\RouteTable;
+use Dapr\Workflow\Internal\Worker\HttpExecutor;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
@@ -18,6 +19,9 @@ final class TracedCallback
 {
     /** From this HTTP status on, the app is to blame and not the request. */
     private const int FIRST_ERROR = 500;
+
+    /** Health checks come every few seconds. Workflows are replayed again and again; their activities have spans of their own. */
+    private const array NOT_RECORDED = ['/healthz', HttpExecutor::PATH];
 
     private function __construct() {}
 
@@ -33,8 +37,7 @@ final class TracedCallback
             $request->getHeader('traceparent')[0] ?? null,
             $request->getHeader('tracestate')[0] ?? null,
         );
-        if ($request->getUri()->getPath() === '/healthz') {
-            // Dapr asks every few seconds, which would bury the other spans.
+        if (in_array($request->getUri()->getPath(), self::NOT_RECORDED, true)) {
             return CurrentTrace::during($trace, static fn(): ResponseInterface => $answer($request));
         }
 

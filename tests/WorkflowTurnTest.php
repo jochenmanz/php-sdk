@@ -171,6 +171,23 @@ final class WorkflowTurnTest extends TestCase
         $h->turn([ReplayHarness::completed(1)]);
     }
 
+    public function testAMismatchCountsAlthoughTheWorkflowThrowsAnExceptionOfItsOwn(): void
+    {
+        $name = 'a';
+        $h = new ReplayHarness(static function (WorkflowContext $ctx) use (&$name) {
+            try {
+                yield $ctx->callActivity($name);
+            } catch (Throwable $failure) {
+                throw new DomainException('The order failed', previous: $failure);
+            }
+        });
+        $h->turn();
+        $name = 'b';
+        // Independent workflows start with every other failure
+        $this->expectException(NonDeterministicWorkflowException::class);
+        $h->turn([ReplayHarness::completed(1)]);
+    }
+
     public function testRemovedLastActivityCannotBeReplacedByCompletion(): void
     {
         $removed = false;

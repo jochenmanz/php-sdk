@@ -362,7 +362,8 @@ read.
 | Active | resumed | Active | ignored |
 | Terminated | any | Terminated | ignored |
 
-Redelivery: Dapr 1.19 drops a second outcome of the same Task before it is stored.
+Redelivery: Dapr 1.19 drops a second outcome of the same task before it is stored. If history has one anyway, the first
+stays, because earlier turns have gone by it.
 
 ### Workflow task
 
@@ -386,7 +387,7 @@ Invariants: outcomes apply in the order of history; sequence IDs are allocated i
 | --- | --- |
 | the instance was terminated | terminated, without running the function |
 | the instance is suspended | nothing but the custom status |
-| a Task differed from history, even if the function caught it | failed as non-deterministic; nothing is started; **see finding 2** |
+| a Task differed from history, even if the function caught it | failed as non-deterministic; nothing is started |
 | the function threw | failed; Independent workflows that it started before still start |
 | it ended before all recorded Tasks were reached | failed as non-deterministic |
 | it asked to continue as new, even if it caught the exception | continued as new, after its starts are saved |
@@ -415,7 +416,7 @@ classes shows it.
 | # | Machine | What happens | Impact | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Task, Group | A Task that is cancelled while it runs, and then makes a call or opens a Group, gets `TaskCancelled`, but the call or the Tasks go on without an owner. | A write that was reported as cancelled reaches the store later, during another Group; Tasks outlive their Group. In 5 % of random trees with a Group in a raw fiber, in none without. | open |
-| 2 | End of a workflow turn | The function catches the mismatch with history and throws an exception of its own. The answer reports that one, and starts its Independent workflows. | Workflows are started that nobody may have asked for; the failure hides that the code has changed. | open |
+| 2 | End of a workflow turn | The function catches the mismatch with history and throws an exception of its own. The answer reports that one, and starts its Independent workflows. | Workflows are started that nobody may have asked for; the failure hides that the code has changed. | fixed |
 | 3 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | open |
 | 4 | Transactional state | A read during a reload returns the declared default: neither the value before nor the one in the store. A read after `unset()` of a typed property ends in a `TypeError`. | Decisions based on a value that never existed. | open |
 | 5 | Configuration stream | The 2 s of the settling step start with the connection. When the Sidecar confirms later than that, the step is skipped. | A change of that moment is noticed up to 60 s late. | open |
@@ -423,8 +424,6 @@ classes shows it.
 
 ### Latent
 
-- `RecordedHistory` keeps the last of several outcomes of one Task, and prefers a failure whatever its position. A second
-  one would change what earlier turns have decided. Dapr 1.19 and later never store a second one.
 - A stop signal that arrives between the last look at it and the end of the last worker is forgotten. It asks for a stop
   of the workers, and these have ended.
 

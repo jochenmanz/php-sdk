@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Workflow;
 
 use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
+use Dapr\Workflow\Internal\Replay\Replay;
 use Dapr\Workflow\Internal\Replay\TimerRange;
 use Dapr\Workflow\Internal\Task\WhenAllTask;
 use Dapr\Workflow\Internal\Task\WhenAnyTask;
@@ -53,6 +54,11 @@ final class WorkflowContext
         private readonly OrchestrationExecutor $executor,
     ) {}
 
+    /** Read on every call, because the executor replaces it while it releases a function that waits. */
+    private Replay $replay {
+        get => $this->executor->replay;
+    }
+
     /**
      * Get the workflow instance ID.
      */
@@ -71,7 +77,7 @@ final class WorkflowContext
      */
     public function getCurrentDateTime(): \DateTimeImmutable
     {
-        return $this->executor->getCurrentDateTime();
+        return $this->replay->clock->now();
     }
 
     /**
@@ -87,7 +93,7 @@ final class WorkflowContext
      */
     public function getRandomId(string $purpose = '', int $version = 2): string
     {
-        return $this->executor->getRandomId($purpose, $version);
+        return $this->replay->randomId($purpose, $version);
     }
 
     /**
@@ -98,7 +104,7 @@ final class WorkflowContext
      */
     public function isReplaying(): bool
     {
-        return $this->executor->isReplaying();
+        return $this->replay->clock->isReplaying;
     }
 
     /**
@@ -118,7 +124,7 @@ final class WorkflowContext
      */
     public function isPatched(string $patch): bool
     {
-        return $this->executor->isPatched($patch);
+        return $this->replay->isPatched($patch);
     }
 
     /**
@@ -145,7 +151,7 @@ final class WorkflowContext
         ?RetryPolicy $retryPolicy = null,
         ?string $appId = null,
     ): Task {
-        return $this->executor->scheduleTask($name, $input, $retryPolicy, self::checked('app', $appId));
+        return $this->replay->scheduleActivity($name, $input, $retryPolicy, self::checked('app', $appId));
     }
 
     /**
@@ -172,7 +178,7 @@ final class WorkflowContext
         ?RetryPolicy $retryPolicy = null,
         ?string $appId = null,
     ): Task {
-        return $this->executor->scheduleChildWorkflow(
+        return $this->replay->scheduleChildWorkflow(
             $name,
             $input,
             $instanceId,
@@ -204,7 +210,7 @@ final class WorkflowContext
         ?\DateTimeInterface $startAt = null,
         ?string $appId = null,
     ): string {
-        return $this->executor->startWorkflow(
+        return $this->replay->startWorkflow(
             $name,
             $input,
             self::checked('instance', $instanceId),
@@ -223,14 +229,14 @@ final class WorkflowContext
      */
     public function createTimer(int|float|\DateInterval|\DateTimeInterface $delay): Task
     {
-        $now = $this->executor->getCurrentDateTime();
+        $now = $this->replay->clock->now();
         $fireAt = match (true) {
             $delay instanceof \DateTimeInterface => \DateTimeImmutable::createFromInterface($delay),
             $delay instanceof \DateInterval => $now->add($delay),
             default => TimerRange::after($now, $delay),
         };
 
-        return $this->executor->createTimerAt($fireAt);
+        return $this->replay->createTimer($fireAt);
     }
 
     /**
@@ -275,7 +281,7 @@ final class WorkflowContext
      */
     public function waitForExternalEvent(string $eventName, ?int $timeoutSeconds = null): Task
     {
-        return $this->executor->waitForEvent($eventName, $timeoutSeconds);
+        return $this->replay->events->waitForEvent($eventName, $timeoutSeconds);
     }
 
     /**
@@ -283,7 +289,7 @@ final class WorkflowContext
      */
     public function setCustomStatus(mixed $status): void
     {
-        $this->executor->setCustomStatus($status);
+        $this->replay->customStatus = $status;
     }
 
     /**
@@ -291,7 +297,7 @@ final class WorkflowContext
      */
     public function getCustomStatus(): mixed
     {
-        return $this->executor->getCustomStatus();
+        return $this->replay->customStatus;
     }
 
     /**
@@ -301,7 +307,7 @@ final class WorkflowContext
      */
     public function continueAsNew(mixed $newInput): never
     {
-        $this->executor->continueAsNew($newInput);
+        $this->replay->continueAsNew($newInput);
     }
 
     /**

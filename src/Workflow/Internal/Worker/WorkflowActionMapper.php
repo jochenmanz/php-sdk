@@ -29,10 +29,10 @@ use Dapr\Workflow\Internal\History\HistoryEvent;
 final class WorkflowActionMapper
 {
     /** `OrchestrationStatus` in the proto. */
-    private const int COMPLETED = 1;
-    private const int CONTINUED_AS_NEW = 2;
-    private const int FAILED = 3;
-    private const int TERMINATED = 5;
+    public const int COMPLETED = 1;
+    public const int CONTINUED_AS_NEW = 2;
+    public const int FAILED = 3;
+    public const int TERMINATED = 5;
 
     private function __construct() {}
 

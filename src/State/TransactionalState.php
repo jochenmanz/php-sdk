@@ -8,7 +8,7 @@ use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\StateAlreadyCommitted;
 use Dapr\Exceptions\TransactionNotBegun;
 use Dapr\State\Internal\DeclaredProperties;
-use Dapr\State\Internal\StateHelpers;
+use Dapr\State\Internal\DeclaredStore;
 use Dapr\State\Internal\TransactionOperations;
 use Dapr\State\Internal\TransactionPhase;
 use InvalidArgumentException;
@@ -17,8 +17,6 @@ use Psr\Log\LoggerInterface;
 // @mago-expect lint:too-many-methods — magic accessors, lifecycle guards, and commit share one phase state machine
 abstract class TransactionalState
 {
-    use StateHelpers;
-
     private TransactionPhase $phase = TransactionPhase::New;
     private Transaction $transaction;
     private \ReflectionClass $reflectionClass;
@@ -190,7 +188,7 @@ abstract class TransactionalState
         // commit settles so changes cannot be silently omitted. A failed commit reverts to Open for retry.
         $this->phase = TransactionPhase::Committing;
         try {
-            $store = self::getDescription($this->reflectionClass);
+            $store = DeclaredStore::of($this->reflectionClass);
             $operations = TransactionOperations::from(
                 $this->transaction,
                 $this->prefix,

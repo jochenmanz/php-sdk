@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Internal\Worker;
 
-use Dapr\Helpers\Internal\JsonHelper;
+use Dapr\Helpers\Internal\Iso8601Interval;
 
 /**
  * Serializes and deserializes workflow inputs, outputs, and event payloads across the sidecar JSON boundary.
@@ -64,7 +64,7 @@ final class JsonPayload
     private static function withDurations(mixed $value, array &$active, int $depth): mixed
     {
         if ($value instanceof \DateInterval) {
-            return JsonHelper::formatInterval($value);
+            return Iso8601Interval::format($value);
         }
         if (is_array($value)) {
             self::guardDepth($depth);

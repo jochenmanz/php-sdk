@@ -15,7 +15,7 @@ use ReflectionType;
 /**
  * @internal used by the SDK's own handlers; not part of the public API
  */
-class Hydrator
+final class Hydrator
 {
     /** @template T of object
      * @param class-string<T> $className
@@ -174,80 +174,55 @@ class Hydrator
 
     private static function resolveClassValue(string $className, mixed $data): mixed
     {
-        if ($data === null) {
-            return null;
-        }
-        if (is_a($className, \DateTimeInterface::class, true) && is_string($data)) {
-            return self::hydrateDate($className, $data);
-        }
-        if (is_a($className, \DateInterval::class, true) && is_string($data)) {
-            return IntervalHelper::fromIso8601($data);
-        }
-        if ($data instanceof $className) {
-            return $data;
-        }
-        if ((is_int($data) || is_string($data)) && is_subclass_of($className, \BackedEnum::class)) {
-            return self::hydrateBackedEnum($className, $data);
-        }
-        if (is_array($data)) {
-            if (
-                is_a($className, \DateTimeInterface::class, true)
-                && array_key_exists('date', $data)
-                && $data['date'] !== null
-            ) {
-                return self::hydrateDateArray($className, $data);
-            }
-            // @mago-expect analysis:possibly-invalid-argument — class_exists/interface_exists above validate the dynamic class name
-            return self::hydrateFromArray($className, $data);
-        }
+        return match (true) {
+            $data === null, $data instanceof $className => $data,
+            is_int($data), is_string($data) => self::hydrateScalar($className, $data),
+            is_array($data) => self::hydrateArray($className, $data),
+            default => throw self::mismatch($className, $data),
+        };
+    }
 
-        throw new \InvalidArgumentException(sprintf('Cannot hydrate %s from %s.', $className, get_debug_type($data)));
+    private static function hydrateScalar(string $className, int|string $data): object
+    {
+        return match (true) {
+            is_string($data) && is_a($className, \DateTimeInterface::class, true) => DateValue::parse(
+                $className,
+                $data,
+            ),
+            is_string($data) && is_a($className, \DateInterval::class, true) => Iso8601Interval::parse($data),
+            is_subclass_of($className, \BackedEnum::class) => self::hydrateBackedEnum($className, $data),
+            default => throw self::mismatch($className, $data),
+        };
     }
 
     /**
-     * @param class-string<\DateTimeInterface> $className
      * @param array<array-key, mixed> $data
      */
-    private static function hydrateDateArray(string $className, array $data): mixed
+    private static function hydrateArray(string $className, array $data): mixed
     {
-        if (is_string($data['date']) && is_string($data['timezone'] ?? null)) {
-            $date = new \DateTimeImmutable($data['date'], new \DateTimeZone($data['timezone']));
-            return self::hydrateDate($className, $date->format('x-m-d H:i:s.u e'));
+        if (is_a($className, \DateTimeInterface::class, true) && ($data['date'] ?? null) !== null) {
+            return self::resolveClassValue($className, DateValue::fromExport($data));
         }
-        return self::resolveClassValue($className, $data['date']);
+
+        // @mago-expect analysis:possibly-invalid-argument — the callers have checked that the class or interface exists
+        return self::hydrateFromArray($className, $data);
     }
 
     /** @param class-string<\BackedEnum> $className */
     private static function hydrateBackedEnum(string $className, int|string $value): \BackedEnum
     {
-        $enum = new \ReflectionEnum($className);
-        foreach ($enum->getCases() as $reflection) {
+        foreach (new \ReflectionEnum($className)->getCases() as $reflection) {
             $case = $reflection->getValue();
             if ($case instanceof \BackedEnum && $case->value === $value) {
                 return $case;
             }
         }
 
-        throw new \InvalidArgumentException(sprintf('Cannot hydrate %s from %s.', $className, get_debug_type($value)));
+        throw self::mismatch($className, $value);
     }
 
-    /** @param class-string<\DateTimeInterface> $className */
-    private static function hydrateDate(string $className, string $value): \DateTimeInterface
+    private static function mismatch(string $className, mixed $data): \InvalidArgumentException
     {
-        if (!class_exists($className)) {
-            return new \DateTimeImmutable($value);
-        }
-
-        $reflection = new \ReflectionClass($className);
-        if (!$reflection->isInstantiable()) {
-            throw new \InvalidArgumentException(sprintf('Class %s cannot be hydrated.', $className));
-        }
-
-        return (
-            $reflection->newInstanceArgs([$value]) ?? throw new \TypeError(sprintf(
-                'Could not create an instance of %s.',
-                $className,
-            ))
-        );
+        return new \InvalidArgumentException(sprintf('Cannot hydrate %s from %s.', $className, get_debug_type($data)));
     }
 }

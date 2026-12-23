@@ -6,14 +6,24 @@ namespace Dapr\Helpers\Internal;
 
 use Dapr\Exceptions\CacheFailure;
 
-class FileWriter
+/**
+ * Replaces a file at once, so that nobody reads a half-written one.
+ *
+ * @internal
+ */
+final class FileWriter
 {
+    private function __construct() {}
+
+    /**
+     * @throws CacheFailure when the file cannot be written
+     */
     public static function write(string $filename, string $contents): void
     {
-        if (!is_dir(dirname($filename))) {
-            mkdir(dirname($filename), recursive: true);
-        }
         $directory = dirname($filename);
+        if (!is_dir($directory)) {
+            mkdir($directory, recursive: true);
+        }
         $temporary = tempnam($directory, '.dapr-');
         if ($temporary === false) {
             throw new CacheFailure('Unable to create a temporary file for ' . $filename);

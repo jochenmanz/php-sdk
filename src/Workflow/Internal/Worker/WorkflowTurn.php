@@ -13,6 +13,7 @@ use Dapr\Workflow\Internal\History\HistoryEvent;
 use Dapr\Workflow\Internal\History\HistoryEventMapper;
 use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\Internal\Replay\OrchestrationResult;
+use Dapr\Workflow\Internal\Replay\RecordedHistory;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\RegistryException;
 use Psr\Log\LoggerInterface;
@@ -52,9 +53,7 @@ final readonly class WorkflowTurn
         $recorded = WorkflowVersion::recordedIn($request['pastEvents']);
         $executor = null;
         try {
-            $version = OrchestrationExecutor::hasStarted($past)
-                ? $recorded->name
-                : $this->registry->currentVersion($name);
+            $version = RecordedHistory::hasStarted($past) ? $recorded->name : $this->registry->currentVersion($name);
             $workflow = $this->registry->getWorkflow($name, $version);
             $executor = new OrchestrationExecutor(
                 $request['instanceId'],

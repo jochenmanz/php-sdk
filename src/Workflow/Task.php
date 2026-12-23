@@ -23,22 +23,18 @@ class Task
     /** Null while the task is pending. */
     private TaskSucceeded|TaskFailed|null $outcome = null;
 
-    public readonly TaskKind $kind;
-
     /** The kind as the string orchestrator code reads, always `$kind->value`. */
     public readonly string $type;
 
     /**
-     * @param TaskKind|string $type A kind, or the string of one
-     * @throws \ValueError When the string names no kind
+     * @internal created by the {@see WorkflowContext}
      */
     public function __construct(
         public readonly int $taskId,
-        TaskKind|string $type,
+        public readonly TaskKind $kind,
         public readonly string $name,
     ) {
-        $this->kind = $type instanceof TaskKind ? $type : TaskKind::from($type);
-        $this->type = $this->kind->value;
+        $this->type = $kind->value;
     }
 
     /**

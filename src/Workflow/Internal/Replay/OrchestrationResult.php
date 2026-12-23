@@ -11,11 +11,11 @@ use Dapr\Workflow\Internal\Action\OrchestrationAction;
  *
  * @internal
  */
-class OrchestrationResult
+final readonly class OrchestrationResult
 {
     public function __construct(
         /** @var array<int, OrchestrationAction> By sequence ID, which is also the ID the sidecar gets for the action */
-        public readonly array $actions = [],
-        public readonly mixed $customStatus = null,
+        public array $actions = [],
+        public mixed $customStatus = null,
     ) {}
 }

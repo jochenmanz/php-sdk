@@ -159,6 +159,49 @@ class WorkflowWorkerTest extends TestCase
         }
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    public function testWorkerRequiresRoomToReportResultsBeforeExecutingWork(bool $initial): void
+    {
+        $limit = static fn(GrpcServer $server) => $server->write(
+            \Dapr\Grpc\Internal\Http2\Frame::SETTINGS, 0, 0, pack('nN', 3, 1),
+        );
+        $sidecar = new GrpcServer(static function (GrpcServer $server, int $stream, string $path) use ($initial, $limit): void {
+            if ($path === self::HELLO) {
+                self::answer($server, $stream);
+                return;
+            }
+            $server->respond($stream, self::activity('Charge', 1));
+            if (!$initial) {
+                $limit($server);
+            }
+        });
+        if ($initial) {
+            $limit($sidecar);
+        }
+        $ran = false;
+        $registry = new Registry()->activity('Charge', static function () use (&$ran, $sidecar): void {
+            $ran = true;
+            $sidecar->close();
+        });
+
+        try {
+            $this->serve($registry, [$sidecar]);
+            self::fail('Incompatible connection accepted');
+        } catch (DaprException $failure) {
+            self::assertFalse($ran);
+            self::assertStringContainsString('concurrent HTTP/2 streams', $failure->getMessage());
+        }
+    }
+
+    public function testTwoStreamsCanCarryMoreThanOneWorkerSlot(): void
+    {
+        $sidecar = $this->sidecar([self::activity('Count', 1), self::activity('Count', 2)]);
+        $sidecar->write(\Dapr\Grpc\Internal\Http2\Frame::SETTINGS, 0, 0, pack('nN', 3, 2));
+        $this->serve(new Registry()->activity('Count', static fn() => 1), [$sidecar], stopAfter: 2, concurrency: 2);
+        self::assertSame([1, 2], array_column($this->reported, 'taskId'));
+    }
+
     public function testAResultTheSidecarCannotTakeFailsTheActivity(): void
     {
         $registry = new Registry()->activity('Large', static fn(): string => 'large');

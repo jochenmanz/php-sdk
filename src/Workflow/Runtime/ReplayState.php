@@ -57,11 +57,8 @@ final class ReplayState
     }
     public private(set) mixed $terminationOutput = null;
 
-    /** @var array<int, EventWaitTask> Timed waits that skipped a timer for a buffered event, keyed by history position. */
-    public array $reservations = [];
-
-    /** @var list<EventWaitTask> in the order the workflow created them */
-    public array $eventWaits = [];
+    /** @var array<string, array<int, EventWaitTask>> Pending waits in creation order, grouped by event name. */
+    public array $pendingWaits = [];
 
     /** @var array<int, OrchestrationAction> By sequence ID */
     public array $pendingActions = [];

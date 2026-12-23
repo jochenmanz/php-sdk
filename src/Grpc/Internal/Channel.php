@@ -25,12 +25,16 @@ final readonly class Channel
 
     private Codec $codec;
 
+    /** @var array<string, string> */
+    private array $headers;
+
     public function __construct(
         private Connection $connection,
         #[\SensitiveParameter]
-        private ?string $apiToken = null,
+        ?string $apiToken = null,
     ) {
         $this->codec = new Codec();
+        $this->headers = $apiToken === null ? [] : ['dapr-api-token' => $apiToken];
     }
 
     /**
@@ -69,7 +73,7 @@ final readonly class Channel
      */
     public function send(string $path, string $request, float $timeout = 60.0): string
     {
-        $stream = $this->connection->call($path, $this->headers(), $timeout);
+        $stream = $this->connection->call($path, $this->headers, $timeout);
         try {
             $stream->send($request);
             $stream->finish();
@@ -95,11 +99,16 @@ final readonly class Channel
      */
     public function serverStream(string $path, array $request): Stream
     {
-        $stream = $this->connection->call($path, $this->headers());
+        $stream = $this->connection->call($path, $this->headers);
         $stream->send($this->codec->encode(Schema::RPCS[$path][0], $request));
         $stream->finish();
 
         return $stream;
+    }
+
+    public function requireConcurrentStreams(int $minimum): void
+    {
+        $this->connection->requireConcurrentStreams($minimum);
     }
 
     public function acceptsCalls(): bool
@@ -125,13 +134,5 @@ final readonly class Channel
     public function close(): void
     {
         $this->connection->close();
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function headers(): array
-    {
-        return $this->apiToken === null ? [] : ['dapr-api-token' => $this->apiToken];
     }
 }

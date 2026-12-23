@@ -11,6 +11,7 @@ use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Endpoint;
+use Dapr\Grpc\Internal\InsufficientStreamCapacity;
 use Dapr\Grpc\Internal\MalformedMessage;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
@@ -58,6 +59,7 @@ final class Connection implements Ticker
     private array $waiting = [];
 
     private int $maxStreams = PHP_INT_MAX;
+    private int $requiredStreams = 0;
     private int $nextId = 1;
 
     private ConnectionPhase $phase = ConnectionPhase::Open;
@@ -193,6 +195,22 @@ final class Connection implements Ticker
         return $stream;
     }
 
+    /** Enforce the session's requirement now and on every subsequent peer settings change. */
+    public function requireConcurrentStreams(int $minimum): void
+    {
+        $this->requiredStreams = $minimum;
+        $this->checkCapacity();
+    }
+
+    private function checkCapacity(): void
+    {
+        if ($this->maxStreams < $this->requiredStreams) {
+            throw new InsufficientStreamCapacity(
+                "This session needs {$this->requiredStreams} concurrent HTTP/2 streams, the peer permits {$this->maxStreams}",
+            );
+        }
+    }
+
     private function admit(): void
     {
         while ($this->waiting !== [] && (count($this->streams) - count($this->waiting)) < $this->maxStreams) {
@@ -320,8 +338,8 @@ final class Connection implements Ticker
 
         try {
             $this->parse();
-        } catch (MalformedMessage $malformed) {
-            $this->lose($malformed);
+        } catch (MalformedMessage|InsufficientStreamCapacity $failure) {
+            $this->lose($failure);
 
             return;
         }
@@ -517,6 +535,7 @@ final class Connection implements Ticker
                 $this->largestFrame = $entry['value'];
             }
         }
+        $this->checkCapacity();
         $this->write(Frame::SETTINGS, Frame::ACK, 0, '');
         $this->pushAll();
     }

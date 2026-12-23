@@ -37,7 +37,7 @@ A worker is a long-running process alongside the sidecar:
 ```php
 use Dapr\Workflow\Runtime\WorkflowWorker;
 
-WorkflowWorker::inProcess($registry)->run(); // until SIGTERM or SIGINT, or stop()
+WorkflowWorker::inProcess($registry)->run(); // until stop(), or SIGTERM or SIGINT with ext-pcntl
 ```
 
 ```bash
@@ -46,7 +46,10 @@ dapr run --app-id shop -- php worker.php
 
 It connects to the sidecar via `DAPR_GRPC_ENDPOINT`, or `localhost:$DAPR_GRPC_PORT` (default `50001`), which `dapr run`
 sets automatically. This is the only part of the SDK that uses gRPC, because Dapr exposes workflow work-item streams
-exclusively over gRPC. No PHP extension or extra package is required. `DAPR_API_TOKEN` is sent when configured.
+exclusively over gRPC. The worker needs no gRPC extension or extra package. `DAPR_API_TOKEN` is sent when configured.
+
+The sidecar and any proxy must allow at least two concurrent HTTP/2 streams on one connection. One stays open for
+incoming work while the other reports results. The worker stops if the peer advertises a lower limit.
 
 The worker reconnects automatically after a dropped connection. After five consecutive failures, or if the sidecar
 rejects the token, `run()` throws; let a process manager such as systemd, Supervisor, or Kubernetes restart it. Like

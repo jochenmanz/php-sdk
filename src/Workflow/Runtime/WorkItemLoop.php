@@ -13,6 +13,7 @@ use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Channel;
+use Dapr\Grpc\Internal\InsufficientStreamCapacity;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -156,6 +157,8 @@ final class WorkItemLoop implements Ticker
     {
         $channel = ($this->connect)();
         try {
+            // GetWorkItems stays open while completions use the same connection.
+            $channel->requireConcurrentStreams(2);
             $channel->unary(self::HELLO, [], self::HELLO_TIMEOUT);
             $this->serveOver($channel);
         } finally {
@@ -259,7 +262,8 @@ final class WorkItemLoop implements Ticker
     private static function isRefusal(DaprException $failure): bool
     {
         return (
-            $failure instanceof DispatchFailure
+            $failure instanceof InsufficientStreamCapacity
+            || $failure instanceof DispatchFailure
             && $failure->permanent
             || $failure instanceof GrpcException
             && in_array(

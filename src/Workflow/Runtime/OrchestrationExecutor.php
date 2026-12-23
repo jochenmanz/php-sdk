@@ -519,19 +519,8 @@ class OrchestrationExecutor
                 'apply' => function () use ($wait, $event, $key): void {
                     array_shift($this->state->receivedEvents[$key]);
                     $wait->complete($event['value'], $event['at']);
-                    $order = $event['at']->order;
-                    $owner = $this->state->reservations[$order] ?? null;
-                    unset($this->state->reservations[$order]);
-                    // A composite may consume buffered events in a different order
-                    // from creation. Restore the displaced wait's original deadline.
-                    if ($owner !== null && !$owner->isCompleted() && $owner->deadline !== null) {
-                        $replacement = array_search($wait, $this->state->reservations, true);
-                        if ($replacement !== false) {
-                            $this->state->reservations[$replacement] = $owner;
-                            return;
-                        }
-                        $owner->arm($this->eventTimer($owner->name, $owner->deadline));
-                    }
+                    unset($this->state->pendingWaits[$key][spl_object_id($wait)]);
+                    $this->restoreTimeouts($key);
                 },
             ];
         }
@@ -543,16 +532,34 @@ class OrchestrationExecutor
             $exception = new ExternalEventTimeoutException($wait->name);
             $next = [
                 'order' => $timeout['at']->order,
-                'apply' => static fn() => $wait->fail(
-                    $exception::class,
-                    $exception->getMessage(),
-                    $exception,
-                    $timeout['at'],
-                ),
+                'apply' => function () use ($key, $wait, $exception, $timeout): void {
+                    unset($this->state->pendingWaits[$key][spl_object_id($wait)]);
+                    $wait->fail($exception::class, $exception->getMessage(), $exception, $timeout['at']);
+                },
             ];
         }
 
         return $next;
+    }
+
+    /**
+     * A composite claims events in child order. After a claim, check the remaining
+     * waits against the remaining FIFO in creation order, just as at registration.
+     * A timed-out wait leaves the FIFO intact and cannot displace another wait.
+     */
+    private function restoreTimeouts(string $key): void
+    {
+        $position = 0;
+        foreach ($this->state->pendingWaits[$key] as $pending) {
+            if (
+                $pending->deadline !== null
+                && $pending->timeoutTaskId === null
+                && !$this->hasEarlyEvent($key, $position)
+            ) {
+                $pending->arm($this->eventTimer($pending->name, $pending->deadline));
+            }
+            $position++;
+        }
     }
 
     /** Awaiting an older result cannot rewind the workflow clock or its replay flag. */
@@ -562,7 +569,10 @@ class OrchestrationExecutor
             return;
         }
         $this->state->resumedThrough = $at->order;
-        $this->state->currentDateTime = $at->time ?? $this->state->currentDateTime;
+        $current = $this->state->currentDateTime;
+        if ($at->time !== null && ($current === null || $at->time > $current)) {
+            $this->state->currentDateTime = $at->time;
+        }
         $this->state->isReplaying = $at->replay;
     }
 
@@ -784,21 +794,18 @@ class OrchestrationExecutor
         }
 
         $deadline = null;
-        $early = null;
+        $key = ReplayState::eventKey($eventName);
         $timer = null;
         if ($timeoutSeconds !== null) {
             $deadline = self::after($this->getCurrentDateTime(), $timeoutSeconds);
             self::validateDeadline($deadline);
-            $early = $this->earlyEvent($eventName);
-            if ($early === null) {
+            if (!$this->hasEarlyEvent($key, count($this->state->pendingWaits[$key] ?? []))) {
                 $timer = $this->eventTimer($eventName, $deadline);
             }
         }
         $wait = new EventWaitTask($eventName, $timer, $deadline);
-        if ($early !== null) {
-            $this->state->reservations[$early] = $wait;
-        }
-        return $this->state->eventWaits[] = $wait;
+        $this->state->pendingWaits[$key][spl_object_id($wait)] = $wait;
+        return $wait;
     }
 
     public static function after(\DateTimeImmutable $now, int|float $seconds): \DateTimeImmutable
@@ -835,7 +842,7 @@ class OrchestrationExecutor
     }
 
     /**
-     * Position of an unconsumed event already present in history when the orchestrator reaches the wait,
+     * Whether an unconsumed event is already present in history when the orchestrator reaches the wait,
      * eliminating the need for a timeout timer. Earlier pending waits for the same event each claim one
      * buffered event, whether timed or untimed.
      *
@@ -845,21 +852,16 @@ class OrchestrationExecutor
      * if it precedes whatever history recorded at that ID (the wait's own timer, or a later task if the wait
      * was early).
      */
-    private function earlyEvent(string $eventName): ?int
+    private function hasEarlyEvent(string $key, int $claimed): bool
     {
-        $key = ReplayState::eventKey($eventName);
-        $claimed = count(array_filter(
-            $this->state->eventWaits,
-            static fn(Task $wait): bool => ReplayState::eventKey($wait->name) === $key && !$wait->isCompleted(),
-        ));
         $candidate = $this->state->receivedEvents[$key][$claimed] ?? null;
         if ($candidate === null) {
-            return null;
+            return false;
         }
 
         $recorded = $this->state->scheduled[$this->state->nextTaskId] ?? null;
 
-        return $recorded === null || $candidate['at']->order < $recorded['order'] ? $candidate['at']->order : null;
+        return $recorded === null || $candidate['at']->order < $recorded['order'];
     }
 
     /**

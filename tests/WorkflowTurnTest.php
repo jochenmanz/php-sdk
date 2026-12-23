@@ -48,6 +48,21 @@ final class WorkflowTurnTest extends TestCase
         self::assertSame([false], $h->observed());
     }
 
+    public function testLaterHistoryWithAnEarlierTimestampKeepsTheLatestTimeAndAdvancesReplay(): void
+    {
+        $h = new ReplayHarness(static function (WorkflowContext $ctx, mixed $_, ArrayObject $seen) {
+            yield $ctx->callActivity('A');
+            yield $ctx->callActivity('B');
+            $seen[] = $ctx->isReplaying();
+            yield $ctx->createTimer(1);
+        });
+        $h->turn([], '2026-01-01T00:00:00Z');
+        $h->turn([ReplayHarness::completed(1)], '2026-01-01T00:02:00Z');
+        $turn = $h->turn([ReplayHarness::completed(2)], '2026-01-01T00:01:00Z');
+        self::assertSame('00:02:01', $turn->actions[3]->fireAt->format('H:i:s'));
+        self::assertSame([false], $h->observed());
+    }
+
     public function testReversedNestedWaitsKeepTheirOwnDeadlines(): void
     {
         $h = new ReplayHarness(static function (WorkflowContext $ctx) {
@@ -67,17 +82,62 @@ final class WorkflowTurnTest extends TestCase
         $h->assertReplayStable();
     }
 
-    public function testReversedWaitsWithEnoughBufferedEventsDoNotAllocateTimers(): void
+    #[\PHPUnit\Framework\Attributes\TestWith([null])]
+    #[\PHPUnit\Framework\Attributes\TestWith([30])]
+    public function testReversedWaitsWithEnoughBufferedEventsDoNotAllocateTimers(?int $timeout): void
     {
-        $h = new ReplayHarness(static function (WorkflowContext $ctx) {
+        $h = new ReplayHarness(static function (WorkflowContext $ctx) use ($timeout) {
             $a = $ctx->waitForExternalEvent('go', 10);
-            $b = $ctx->waitForExternalEvent('GO', 30);
+            $b = $ctx->waitForExternalEvent('GO', $timeout);
             yield $ctx->whenAll([$b, $a]);
             yield $ctx->callActivity('Next');
         });
         $turn = $h->turn([ReplayHarness::eventRaised('go'), ReplayHarness::eventRaised('go')]);
         self::assertSame([1], array_keys($turn->actions));
         self::assertSame('Next', $turn->actions[1]->name);
+        $h->assertReplayStable();
+    }
+
+    public function testCompletedWaitReleasesItsReservationWhenItTakesAnEarlierEvent(): void
+    {
+        $h = new ReplayHarness(static function (WorkflowContext $ctx) {
+            $first = $ctx->waitForExternalEvent('go');
+            yield $ctx->callActivity('Prepare');
+            $second = $ctx->waitForExternalEvent('go', 10);
+            yield $ctx->whenAll([$second, $first]);
+            yield $ctx->callActivity('Next');
+        });
+        $h->turn();
+        $turn = $h->turn([ReplayHarness::eventRaised('go'), ReplayHarness::eventRaised('go'), ReplayHarness::completed(1)]);
+        self::assertSame([2], array_keys($turn->actions));
+        self::assertSame('Next', $turn->actions[2]->name);
+        $h->assertReplayStable();
+    }
+
+    public function testATimeoutReleasesItsPlaceBeforeAnotherWaitJoins(): void
+    {
+        $h = new ReplayHarness(static function (WorkflowContext $ctx) {
+            $first = $ctx->waitForExternalEvent('go', 5);
+            yield $ctx->callActivity('Prepare');
+            $second = $ctx->waitForExternalEvent('go', 10);
+            try {
+                yield $first;
+            } catch (ExternalEventTimeoutException) {
+                $third = $ctx->waitForExternalEvent('go');
+                $fourth = $ctx->waitForExternalEvent('go');
+                yield $ctx->whenAll([$third, $fourth, $second]);
+            }
+        });
+        $h->turn();
+        $turn = $h->turn([
+            ReplayHarness::timerFired(1),
+            ReplayHarness::eventRaised('go'),
+            ReplayHarness::eventRaised('go'),
+            ReplayHarness::completed(2),
+        ]);
+        self::assertSame([3], array_keys($turn->actions));
+        self::assertSame('00:01:10', $turn->actions[3]->fireAt->format('H:i:s'));
+        $h->turn([ReplayHarness::eventRaised('go')]);
         $h->assertReplayStable();
     }
 

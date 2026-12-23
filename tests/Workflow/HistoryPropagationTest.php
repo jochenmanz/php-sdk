@@ -4,18 +4,23 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Workflow;
 
+use Dapr\Grpc\Internal\Codec;
 use Dapr\Testing\WorkflowTester;
 use Dapr\Tests\Mocks\ReplayHarness;
 use Dapr\Workflow\ActivityContext;
 use Dapr\Workflow\HistoryPropagation;
 use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
 use Dapr\Workflow\Internal\Action\ScheduleTask;
+use Dapr\Workflow\Internal\Worker\LocalExecutor;
+use Dapr\Workflow\Internal\Worker\WorkflowActionMapper;
 use Dapr\Workflow\PropagatedHistory;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\RetryPolicy;
 use Dapr\Workflow\WorkflowContext;
 use Generator;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use RuntimeException;
 
 /**
@@ -72,7 +77,12 @@ class HistoryPropagationTest extends TestCase
         self::assertTrue(new WorkflowTester($registry)->start('Order')->finish()->output());
     }
 
-    public function testAWorkflowThatContinuesAsNewKeepsWhatItReceived(): void
+    /**
+     * @param list<string> $expected
+     */
+    #[TestWith([HistoryPropagation::Lineage, ['Order', 'Loop']])]
+    #[TestWith([HistoryPropagation::OwnHistory, ['Loop']])]
+    public function testAWorkflowThatContinuesAsNewSeesItsPreviousRun(HistoryPropagation $scope, array $expected): void
     {
         $registry = self::registry()->workflow('Loop', static function (WorkflowContext $ctx, int $left): array {
             if ($left > 0) {
@@ -84,10 +94,47 @@ class HistoryPropagationTest extends TestCase
         $registry->workflow('Order', static fn(WorkflowContext $ctx) => yield $ctx->callChildWorkflow(
             'Loop',
             1,
-            propagateHistory: HistoryPropagation::Lineage,
+            propagateHistory: $scope,
         ));
 
-        self::assertSame(['Order', 'Loop'], new WorkflowTester($registry)->start('Order')->finish()->output());
+        self::assertSame($expected, new WorkflowTester($registry)->start('Order')->finish()->output());
+    }
+
+    public function testTheStepsOfTheCallerHaveTheirInputsTimesAndResults(): void
+    {
+        $now = new \DateTimeImmutable('2026-01-01T00:00:00Z');
+        [$order] = self::shared(static function (WorkflowContext $ctx): Generator {
+            yield $ctx->callChildWorkflow('Double', 21);
+            yield $ctx->callActivity('Read', propagateHistory: HistoryPropagation::OwnHistory);
+        }, $now);
+
+        self::assertSame(42, $order->completionOf('Double')?->getResult());
+        $call = array_find($order->events, static fn($event): bool => $event->type === 'childWorkflowInstanceCreated');
+        self::assertSame(21, $call?->getInput());
+        foreach ($order->events as $event) {
+            self::assertEquals($now, $event->timestamp, $event->type);
+        }
+        self::assertNotSame('', $order->appId);
+    }
+
+    public function testAWorkflowThatDoesNotReadABrokenHistoryRuns(): void
+    {
+        $codec = new Codec();
+        $run = static function (\Closure $workflow) use ($codec): int {
+            $result = new LocalExecutor(new Registry()->workflow('W', $workflow), new NullLogger())->execute($codec->encode(
+                'WorkItem',
+                ['workflowRequest' => [
+                    'instanceId' => 'w',
+                    'newEvents' => [['executionStarted' => ['name' => 'W']]],
+                    'propagatedHistory' => ['chunks' => [['appId' => 'shop', 'rawEvents' => ["\xff"]]]],
+                ]],
+            ));
+
+            return $codec->decode('WorkflowResponse', (string) $result?->message)['actions'][0]['completeWorkflow']['workflowStatus'];
+        };
+
+        self::assertSame(WorkflowActionMapper::COMPLETED, $run(static fn(): string => 'done'));
+        self::assertSame(WorkflowActionMapper::FAILED, $run(static fn(WorkflowContext $ctx) => $ctx->getPropagatedHistory()));
     }
 
     public function testOnlyTheLastCallCounts(): void
@@ -139,7 +186,7 @@ class HistoryPropagationTest extends TestCase
     /**
      * @return list<PropagatedHistory> what the activity `Read` has received when the workflow `Order` ran
      */
-    private static function shared(\Closure $order): array
+    private static function shared(\Closure $order, \DateTimeImmutable $now = new \DateTimeImmutable()): array
     {
         $seen = null;
         $registry = self::registry()
@@ -147,7 +194,7 @@ class HistoryPropagationTest extends TestCase
             ->activity('Read', static function (ActivityContext $ctx) use (&$seen): void {
                 $seen = $ctx->getPropagatedHistory();
             });
-        new WorkflowTester($registry)->start('Order', instanceId: 'order-1')->finish();
+        new WorkflowTester($registry, $now)->start('Order', instanceId: 'order-1')->finish();
         self::assertNotNull($seen);
 
         return $seen;
@@ -159,6 +206,7 @@ class HistoryPropagationTest extends TestCase
             ->activity('Validate', static fn(ActivityContext $ctx, mixed $input): array => $input === 'invalid'
                 ? throw new RuntimeException('invalid')
                 : ['valid' => true])
+            ->workflow('Double', static fn(WorkflowContext $ctx, int $number): int => $number * 2)
             ->workflow('Payment', static fn(WorkflowContext $ctx, string $scope) => yield $ctx->callActivity(
                 'Read',
                 propagateHistory: constant(HistoryPropagation::class . "::{$scope}"),

@@ -380,8 +380,8 @@ $registry->workflow('Checkout', static function (WorkflowContext $ctx, array $or
 });
 
 $registry->workflow('Ship', static function (WorkflowContext $ctx, array $order): \Generator {
-    $checkout = array_last($ctx->getPropagatedHistory()); // the caller; null when it shares nothing
-    if ($checkout?->completionOf('CheckFraud')?->getResult() !== 'passed') {
+    $caller = array_last($ctx->getPropagatedHistory()); // null when the caller shares nothing
+    if ($caller?->workflowName !== 'Checkout' || $caller->completionOf('CheckFraud')?->getResult() !== 'passed') {
         throw new \RuntimeException('This order was not checked.');
     }
 
@@ -393,7 +393,10 @@ $registry->workflow('Ship', static function (WorkflowContext $ctx, array $order)
   so the list holds one entry per workflow, the caller last.
 - An entry has `appId`, `instanceId`, `workflowName` and [`events`](#history-and-rerun). `completionOf()` finds the last call
   of an activity or child workflow, and returns `null` unless it succeeded.
-- `ActivityContext` has the same method. Retries and `continueAsNew()` keep the history.
+- `ActivityContext` has the same method. Every [retry](#retry-policies) gets the history too.
+- After `continueAsNew()`, the last entry is the workflow's own previous run. With `OwnHistory` the caller is no longer in the
+  list, and with `Lineage` the list grows by an entry per run. So read what you need in the first run, and pass it on in the
+  new input.
 - Dapr vouches for the history only when
   [history signing](https://docs.dapr.io/developing-applications/building-blocks/workflow/workflow-history-signing/) is on.
 - The shared history counts toward the [size limit](#limits).

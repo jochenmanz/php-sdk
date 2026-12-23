@@ -63,6 +63,16 @@ final class WorkflowActions
     }
 
     /**
+     * @param array<array-key, mixed> $fields
+     *
+     * @return array<string, mixed>
+     */
+    private function recorded(int $id, string $event, array $fields): array
+    {
+        return ['eventId' => $id, 'timestamp' => $this->clock->timestamp(), $event => $fields];
+    }
+
+    /**
      * @param array<string, mixed> $fields
      */
     private function callActivity(TestedWorkflow $workflow, int $id, array $fields, ?string $appId): void
@@ -74,7 +84,7 @@ final class WorkflowActions
          *     historyPropagationScope?: int,
          * } $fields
          */
-        $workflow->history[] = ['eventId' => $id, 'taskScheduled' => $fields];
+        $workflow->history[] = $this->recorded($id, 'taskScheduled', $fields);
         $this->activityCalls[] = new ActivityCall(
             $fields['name'],
             JsonPayload::decode($fields['input']['value'] ?? null),
@@ -98,7 +108,7 @@ final class WorkflowActions
     private function createTimer(TestedWorkflow $workflow, int $id, array $fields): void
     {
         /** @var array{fireAt: array{seconds: int, nanos: int}, ...} $fields */
-        $workflow->history[] = ['eventId' => $id, 'timerCreated' => $fields];
+        $workflow->history[] = $this->recorded($id, 'timerCreated', $fields);
         $this->clock->schedule(TestClock::fromTimestamp($fields['fireAt']), $workflow, [
             'eventId' => -1,
             'timerFired' => ['fireAt' => $fields['fireAt'], 'timerId' => $id],
@@ -119,13 +129,10 @@ final class WorkflowActions
          * } $fields
          */
         $isChild = $event === 'childWorkflowInstanceCreated';
-        $workflow->history[] = [
-            'eventId' => $id,
-            $event => [
-                'instanceId' => $fields['instanceId'],
-                ...($isChild ? ['name' => $fields['name']] : []),
-            ],
-        ];
+        $workflow->history[] = $this->recorded($id, $event, [
+            'instanceId' => $fields['instanceId'],
+            ...($isChild ? ['name' => $fields['name'], 'input' => $fields['input'] ?? null] : []),
+        ]);
         $this->app->assertHasWorkflow($fields['name'], $appId);
         if ($this->workflows->isActive($fields['instanceId'], $appId)) {
             // Dapr only logs that it dropped the start of an independent workflow

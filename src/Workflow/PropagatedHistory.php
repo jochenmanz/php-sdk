@@ -11,7 +11,7 @@ final readonly class PropagatedHistory
 {
     /**
      * @param string $appId app that runs the workflow
-     * @param list<HistoryEvent> $events oldest first, up to and including the call that shared them
+     * @param list<HistoryEvent> $events oldest first; the call that shared them is one of the last
      */
     public function __construct(
         public string $appId,

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Testing\Internal;
 
 use Dapr\Grpc\Internal\Codec;
-use Dapr\Workflow\HistoryPropagation;
+use Dapr\Workflow\Internal\Worker\WorkflowActionMapper;
 use Dapr\Workflow\WorkflowStatus;
 
 /**
@@ -16,6 +16,9 @@ use Dapr\Workflow\WorkflowStatus;
 // @mago-expect lint:too-many-properties — the parts of a stored instance
 final class TestedWorkflow
 {
+    /** The app ID that callees see; Dapr always sends one. */
+    private const string APP_UNDER_TEST = 'app-under-test';
+
     private const array EXTERNAL = ['eventRaised', 'executionSuspended', 'executionResumed', 'executionTerminated'];
 
     public WorkflowStatus $status = WorkflowStatus::Pending;
@@ -75,7 +78,7 @@ final class TestedWorkflow
     /**
      * The history that this workflow passes to an activity or workflow that it calls.
      *
-     * @param int $scope a {@see HistoryPropagation}, or 0 for nothing
+     * @param int $scope as in the protocol; 0 for nothing
      *
      * @return array{scope: int, chunks: list<array<string, mixed>>}|null
      */
@@ -85,14 +88,14 @@ final class TestedWorkflow
             return null;
         }
         $codec = new Codec();
-        $received = $scope === HistoryPropagation::Lineage->value ? $this->propagatedHistory['chunks'] ?? [] : [];
+        $received = $scope === WorkflowActionMapper::LINEAGE ? $this->propagatedHistory['chunks'] ?? [] : [];
 
         return [
             'scope' => $scope,
             'chunks' => [
                 ...$received,
                 [
-                    'appId' => $this->appId ?? '',
+                    'appId' => $this->appId ?? self::APP_UNDER_TEST,
                     'instanceId' => $this->id,
                     'workflowName' => $this->name,
                     'rawEvents' => array_map(static fn(array $event): string => $codec->encode(

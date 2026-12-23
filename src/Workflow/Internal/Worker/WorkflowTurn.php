@@ -61,7 +61,7 @@ final readonly class WorkflowTurn
                 $request['instanceId'],
                 $request['executionId']['value'] ?? '',
                 $version,
-                PropagatedHistories::fromMessage($request['propagatedHistory'] ?? null),
+                $request['propagatedHistory'] ?? null,
             );
             $result = $executor->execute(
                 $workflow,

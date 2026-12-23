@@ -72,11 +72,14 @@ final class WorkflowContext
      * What the workflow that called this one has recorded, if it shared that with `propagateHistory`. It stays the same
      * on every replay, so the workflow may decide by it.
      *
-     * @return list<PropagatedHistory> the calling workflow last, after those that called it
+     * After {@see continueAsNew()} the last entry is the previous run of this workflow itself. The caller is then
+     * still in the list only if it shared {@see HistoryPropagation::Lineage}.
+     *
+     * @return list<PropagatedHistory> the most recent workflow last
      */
     public function getPropagatedHistory(): array
     {
-        return $this->executor->propagatedHistory;
+        return $this->executor->propagatedHistory();
     }
 
     /**

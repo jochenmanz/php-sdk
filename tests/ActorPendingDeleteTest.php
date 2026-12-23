@@ -165,7 +165,7 @@ final class ActorPendingDeleteTest extends DaprTests
         self::assertSame('initial', $state->state);
         self::assertFalse(
             $this->freshCache()->hasKey('state'),
-            'another process must ask the sidecar: only a confirmed commit says what it holds',
+            'another process must query the sidecar because only a confirmed commit is authoritative',
         );
 
         $state->saveState();

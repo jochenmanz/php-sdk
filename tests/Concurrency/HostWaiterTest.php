@@ -18,7 +18,7 @@ use PHPUnit\Framework\TestCase;
 
 final class HostWaiterTest extends TestCase
 {
-    /** @var list<VirtualSidecar> keeps the weakly held tickers alive for the length of the test */
+    /** @var list<VirtualSidecar> retains weakly held tickers for the duration of the test */
     private array $sidecars = [];
 
     #[\Override]

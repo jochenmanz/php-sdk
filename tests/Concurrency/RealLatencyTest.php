@@ -292,7 +292,7 @@ final class RealLatencyTest extends TestCase
             $this->kibibytes('VmHWM') / 1024,
         ));
 
-        self::assertLessThan(512 * 1024, $after - $before, 'memory returns to where it started');
+        self::assertLessThan(512 * 1024, $after - $before, 'memory growth stayed bounded');
     }
 
     /** These tests measure the SDK's polled cURL handle; without ext-curl its calls block by design. */

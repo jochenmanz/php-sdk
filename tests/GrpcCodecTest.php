@@ -107,15 +107,15 @@ class GrpcCodecTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function malformed(): iterable
     {
-        yield 'a text that is cut off' => ["\x0A\x05abc"];
-        yield 'a number that is cut off' => ["\x18\x80"];
-        yield 'a number that never ends' => ["\x18" . str_repeat("\xFF", 11)];
-        yield 'a length that overflows' => ["\x0A" . str_repeat("\xFF", 9) . "\x01"];
-        yield 'a double that is cut off' => ["\x29abc"];
-        yield 'a child that ends inside a field' => ["\x4A\x02\x18\x80\x01"];
-        yield 'a map entry that is cut off' => ["\x6A\x03\x0A\x05a"];
-        yield 'an unknown wire type' => ["\x1B"];
-        yield 'an unknown field that is cut off' => ["\xA1\x06xx"];
+        yield 'truncated string' => ["\x0A\x05abc"];
+        yield 'truncated varint' => ["\x18\x80"];
+        yield 'unterminated varint' => ["\x18" . str_repeat("\xFF", 11)];
+        yield 'overflowing length' => ["\x0A" . str_repeat("\xFF", 9) . "\x01"];
+        yield 'truncated double' => ["\x29abc"];
+        yield 'nested message truncated inside a field' => ["\x4A\x02\x18\x80\x01"];
+        yield 'truncated map entry' => ["\x6A\x03\x0A\x05a"];
+        yield 'unknown wire type' => ["\x1B"];
+        yield 'truncated unknown field' => ["\xA1\x06xx"];
     }
 
     /**

@@ -1,7 +1,7 @@
-"""Fixture server of RealLatencyTest: one thread per connection, so calls never queue behind each other.
+"""Fixture server for RealLatencyTest: one thread per connection so requests do not queue behind each other.
 
-The last path segment is the state key: `d<ms>` answers after that many milliseconds, `f<ms>` answers a 500 and `u<ms>` a 503 after
-them. The first argument is the port.
+The last path segment is the state key: `d<ms>` returns 200 after `<ms>` ms, `f<ms>` returns 500, and `u<ms>` returns
+503. The first CLI argument is the port.
 """
 
 import hashlib

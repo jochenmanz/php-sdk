@@ -26,7 +26,7 @@ class CounterState extends ActorState
     public int $count = 0;
 }
 
-// @mago-expect lint:single-class-per-file — the actor sits next to the host so the example reads top to bottom
+// @mago-expect lint:single-class-per-file — keep the actor inline so the example reads top to bottom
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface CounterApi
 {

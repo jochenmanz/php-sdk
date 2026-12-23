@@ -20,7 +20,7 @@ use PHPUnit\Framework\TestCase;
  */
 final class HostLoopAdapterTest extends TestCase
 {
-    /** @var list<VirtualSidecar> keeps the weakly held tickers alive for the length of the test */
+    /** @var list<VirtualSidecar> retains weakly held tickers for the duration of the test */
     private array $sidecars = [];
 
     #[\Override]
@@ -54,7 +54,7 @@ final class HostLoopAdapterTest extends TestCase
         self::assertSame(0, $sidecar->blockingWaits, 'both calls suspended instead of blocking');
         self::assertGreaterThan(0, $observed['ticks'] ?? 0, 'the Revolt timer pumped the scheduler');
         self::assertFalse($observed['running'] ?? true, 'the timer stops once nothing is pending');
-        self::assertFalse($loop->running(), 'stop() leaves no timer behind');
+        self::assertFalse($loop->running(), 'stop() cancels the timer');
     }
 
     public function testReactHostLoopPumpsTheSchedulerFromAPeriodicTimer(): void
@@ -83,7 +83,7 @@ final class HostLoopAdapterTest extends TestCase
         self::assertSame(0, $sidecar->blockingWaits, 'both calls suspended instead of blocking');
         self::assertGreaterThan(0, $observed['ticks'] ?? 0, 'the React timer pumped the scheduler');
         self::assertFalse($observed['running'] ?? true, 'the timer stops once nothing is pending');
-        self::assertFalse($loop->running(), 'stop() leaves no timer behind');
+        self::assertFalse($loop->running(), 'stop() cancels the timer');
     }
 
     public function testSwooleHostLoopPumpsTheSchedulerFromATimerTick(): void
@@ -112,7 +112,7 @@ final class HostLoopAdapterTest extends TestCase
         self::assertSame(['a', 'b'], $result);
         self::assertGreaterThan(0, $observed['ticks'] ?? 0, 'the Swoole timer pumped the scheduler');
         self::assertFalse($observed['running'] ?? true, 'the timer stops once nothing is pending');
-        self::assertFalse($loop->running(), 'stop() leaves no timer behind');
+        self::assertFalse($loop->running(), 'stop() cancels the timer');
     }
 
     public function testInstallOutsideTheHostLoopFallsBackToTheBlockingPump(): void

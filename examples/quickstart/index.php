@@ -33,7 +33,7 @@ $handler = new DaprAppBuilder()
     ->topic(new Subscription('pubsub', 'orders'), static function (TopicEvent $event) use ($client): DeliveryStatus {
         $id = $event->event->data['id'] ?? null;
         if (!is_string($id) || $id === '') {
-            // Retrying cannot fix an event without an order ID: drop it instead of having it redelivered forever
+            // Retrying cannot fix an event without an order ID; drop it to avoid endless redelivery.
             return DeliveryStatus::DROP;
         }
         $saved = $client->state->get('statestore', $id);

@@ -59,7 +59,7 @@ class ConfigurationHandlerTest extends DaprTests
 
     public function testAnEmptyReadIsAnEmptyMap(): void
     {
-        // Dapr 1.19 answers 204 without a body when none of the requested keys exist
+        // Dapr 1.19 returns 204 with no body when none of the requested keys exist.
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewConfigurationHandler($stack->client);
 
@@ -103,7 +103,7 @@ class ConfigurationHandlerTest extends DaprTests
 
     public function testRegistrationReturnsTheSidecarsSubscription(): void
     {
-        // Dapr 1.19 answers a registration with a finite JSON body that holds only the ID
+        // Dapr 1.19 returns a finite JSON registration containing only the subscription ID.
         $stack = $this->getHttpClientStack([
             new Response(200, ['Content-Type' => 'application/json'], "{\"id\":\"sub-1\"}\n"),
         ]);

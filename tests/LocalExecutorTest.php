@@ -18,7 +18,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
 /**
- * Work items as the sidecar encodes them, and the answers it gets.
+ * Verifies work items as encoded by the sidecar and the corresponding worker responses.
  */
 class LocalExecutorTest extends TestCase
 {
@@ -178,7 +178,7 @@ class LocalExecutorTest extends TestCase
             static fn() => throw new RuntimeException("bad \xFF text"),
             ['errorType' => RuntimeException::class, 'errorMessage' => 'bad ? text', 'isNonRetriable' => false],
         ];
-        yield 'an exception that asks for no retry' => [
+        yield 'non-retriable exception' => [
             static fn() => throw new NonRetriableException('bad input'),
             ['errorType' => NonRetriableException::class, 'isNonRetriable' => true],
         ];

@@ -22,7 +22,7 @@ final class ConfigurationConcurrencyTest extends TestCase
 {
     public function testAFiniteRegistrationIsUnsubscribedByAPromiseChainNotANestedWait(): void
     {
-        // subscribe answers with a finite JSON registration, as Dapr 1.19 does; each call takes two ticks
+        // Dapr 1.19 responds to subscribe with a finite JSON registration; each call takes two ticks.
         $sidecar = new VirtualSidecar(defaultLatency: 2, answers: static fn(string $path): ?array => (
             str_ends_with($path, '/subscribe') ? [200, '{"id":"sub-1"}', ['Content-Type' => 'application/json']] : null
         ));

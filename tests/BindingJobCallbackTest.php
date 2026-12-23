@@ -441,7 +441,7 @@ class BindingJobCallbackTest extends TestCase
         $builder = new DaprAppBuilder()->job('nightly', static fn() => null);
 
         $this->expectException(\Dapr\Exceptions\IllegalStateTransition::class);
-        $this->expectExceptionMessage('callbacks() must come before');
+        $this->expectExceptionMessage('callbacks() must be called before');
         $builder->callbacks(new \Dapr\AppCallback\AppCallbacks());
     }
 

@@ -378,7 +378,7 @@ try {
     Scheduler::get()->setWaiter(null);
 }
 echo 'RESULT ', json_encode($result === [] ? ['ok' => false] : $result), "\n";
-// a case must not leave a timer behind: the Revolt loop would keep the process alive at shutdown
+// Cancel any leftover timers so the Revolt loop does not keep the process alive at shutdown.
 foreach (EventLoop::getIdentifiers() as $id) {
     EventLoop::cancel($id);
 }

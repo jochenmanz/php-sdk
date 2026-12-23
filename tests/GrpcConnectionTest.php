@@ -382,32 +382,32 @@ class GrpcConnectionTest extends TestCase
         ];
         yield 'a header block that cannot be read' => [
             static fn(GrpcServer $server) => $server->write(Frame::HEADERS, 5, 1, "\xFF\xFF\xFF\xFF\xFF\xFF"),
-            'too long',
+            'HPACK integer exceeds maximum length',
         ];
         yield 'a page in the place of messages' => [
             static function (GrpcServer $server): void {
                 $server->write(Frame::HEADERS, Frame::END_HEADERS, 1, GrpcServer::block([':status' => '200', 'content-type' => 'text/html']));
                 $server->write(Frame::DATA, Frame::END_STREAM, 1, 'Sign in');
             },
-            'UNKNOWN: The answer is no gRPC',
+            'UNKNOWN: Non-gRPC response',
         ];
-        yield 'a status that is no number' => [
+        yield 'non-numeric gRPC status' => [
             static fn(GrpcServer $server) => $server->write(Frame::HEADERS, 5, 1, GrpcServer::block([':status' => '200', 'grpc-status' => 'bad'])),
             'UNKNOWN',
         ];
-        yield 'a header block that goes on for another call' => [
+        yield 'continuation frame for a different stream' => [
             static function (GrpcServer $server): void {
                 $server->write(Frame::HEADERS, Frame::END_STREAM, 1, GrpcServer::block([':status' => '200']));
                 $server->write(Frame::CONTINUATION, Frame::END_HEADERS, 3, GrpcServer::block(['grpc-status' => '0']));
             },
-            'wrong order',
+            'Unexpected frame interleaved in header block',
         ];
-        yield 'a header block that is interrupted' => [
+        yield 'interrupted header block' => [
             static function (GrpcServer $server): void {
                 $server->write(Frame::HEADERS, 0, 1, GrpcServer::block([':status' => '200']));
                 $server->write(Frame::PING, 0, 0, '12345678');
             },
-            'wrong order',
+            'Unexpected frame interleaved in header block',
         ];
         yield 'padding without content' => [
             static fn(GrpcServer $server) => $server->write(Frame::DATA, 0x8, 1, "\x09x"),

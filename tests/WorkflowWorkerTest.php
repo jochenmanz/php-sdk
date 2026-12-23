@@ -248,7 +248,7 @@ class WorkflowWorkerTest extends TestCase
             $handler = new DaprAppBuilder()->workflows($registry, 'secret')->build();
             self::assertSame(401, $handler->handle($request)->getStatusCode());
         }
-        // Without a secret there is no way to tell, so nothing is accepted
+        // Without a secret, requests cannot be authenticated and are rejected.
         $open = new DaprAppBuilder()->workflows($registry)->build();
         self::assertSame(401, $open->handle(self::signed($item, ''))->getStatusCode());
         self::assertFalse($ran);

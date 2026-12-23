@@ -29,14 +29,11 @@ final class VirtualSidecar implements PollableTransport, Ticker
     private int $nextId = 0;
 
     /**
-     * @param array<string, int> $latency ticks until the answer, by state key or by full request path
+     * @param array<string, int> $latency ticks before responding, keyed by state key or full request path
      * @param list<string> $failing
-     * @param int $defaultLatency ticks for a key `latency` does not list
-     * @param (\Closure(string, string): ?array{0: int, 1: string, 2?: array<string, string>})|null $answers gives the status, body
-     *                                                                    and headers for a path and a
-     *                                                                    request body, or null for the default answer
-     * @param bool $polled false for a transport the scheduler does not poll, like a caller-supplied Guzzle client: its
-     *                     promises settle only when waited on
+     * @param int $defaultLatency ticks for keys not listed in `$latency`
+     * @param (\Closure(string, string): ?array{0: int, 1: string, 2?: array<string, string>})|null $answers returns `[status, body, headers]` for a path and request body, or `null` for the default response
+     * @param bool $polled false for an unpolled transport (such as a caller-supplied Guzzle client), whose promises settle only when waited on
      */
     public function __construct(
         private readonly array $latency = [],

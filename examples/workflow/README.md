@@ -1,7 +1,7 @@
-# Workflow example
+# Workflow Example
 
-[worker.php](worker.php) serves an approval workflow, and [index.php](index.php) starts an instance and steers it over HTTP:
-it pauses, resumes, approves, terminates and purges it.
+[worker.php](worker.php) hosts an approval workflow, and [index.php](index.php) starts an instance and controls it
+over HTTP: pausing, resuming, approving, terminating, and purging it.
 
 From the repository root, with the Dapr CLI installed (`dapr init`), start the worker with its sidecar:
 

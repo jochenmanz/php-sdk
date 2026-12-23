@@ -44,7 +44,7 @@ final class TransactionalStateConcurrencyTest extends TestCase
         $refused = $this->writeDuring(static fn() => $state->begin(), $state);
 
         self::assertInstanceOf(IllegalStateTransition::class, $refused);
-        self::assertSame(1, $state->visits, 'the loaded value stands');
+        self::assertSame(1, $state->visits, 'loaded value is preserved');
         $state->commit();
         self::assertSame(['bulk'], $this->sidecar->requested, 'nothing was written, so commit sent nothing');
     }

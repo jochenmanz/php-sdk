@@ -13,8 +13,8 @@ use Dapr\Grpc\Internal\Http2\Frame;
 use Dapr\Grpc\Internal\Http2\HeaderDecoder;
 
 /**
- * The server side of a gRPC connection in the same process, over a socket pair. The scheduler drives it, so the code
- * under test runs in a task. It keeps what it received, and a test writes what it answers frame by frame.
+ * In-process server side of a gRPC connection over a socket pair, driven by the scheduler so code under test runs
+ * in a task. Records received frames and lets tests reply frame by frame.
  */
 final class GrpcServer implements Ticker
 {
@@ -22,7 +22,7 @@ final class GrpcServer implements Ticker
 
     public readonly Connection $client;
 
-    /** @var list<Frame> all frames but the headers and data of calls */
+    /** @var list<Frame> all frames except DATA and call HEADERS */
     public array $control = [];
 
     /** @var array<int, array<string, string>> request headers by stream */

@@ -13,7 +13,7 @@ use Dapr\Workflow\Runtime\TaskResolution;
 use PHPUnit\Framework\TestCase;
 
 /**
- * A task is resolved once. The executor decides when; the handle keeps the first outcome for good.
+ * Tasks resolve once; the handle retains the first outcome permanently.
  */
 class TaskLifecycleTest extends TestCase
 {

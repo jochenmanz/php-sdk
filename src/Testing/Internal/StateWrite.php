@@ -48,6 +48,9 @@ final readonly class StateWrite
         foreach ($operations as $operation) {
             /** @var \stdClass $request */
             $request = $operation->request;
+            if ($operation->operation === 'upsert' && ($request->metadata->{'outbox.projection'} ?? '') === 'true') {
+                continue; // the event of an outbox, which is published and not stored
+            }
             $writes[] = $operation->operation === 'delete'
                 ? self::delete((string) $request->key, (string) ($request->etag ?? ''))
                 : self::upsert($request);

@@ -27,7 +27,7 @@ Five words are enough to start:
 
 ## Install the tools
 
-You need PHP 8.5 with `ext-mbstring` and, recommended, `ext-curl`; Composer; Docker; and the
+You need PHP 8.5 with `ext-curl` and `ext-mbstring`; Composer; Docker; and the
 [Dapr CLI](https://docs.dapr.io/getting-started/install-dapr-cli/). Then run once:
 
 ```bash

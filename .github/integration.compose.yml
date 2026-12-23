@@ -110,3 +110,32 @@ services:
       - meilisearch
       - placement
       - scheduler
+  # The only one with an MCP server
+  mcp-daprd:
+    image: daprio/daprd:${DAPR_VERSION:-1.19.0}
+    network_mode: host
+    command:
+      - ./daprd
+      - --app-id
+      - mcp
+      - --dapr-http-port
+      - "3503"
+      - --dapr-grpc-port
+      - "3513"
+      - --dapr-internal-grpc-port
+      - "3523"
+      - --metrics-port
+      - "3533"
+      - --placement-host-address
+      - localhost:3540
+      - --scheduler-host-address
+      - localhost:3541
+      - --resources-path
+      - /components
+    volumes:
+      - ${DAPR_TEST_COMPONENTS:?Run .github/scripts/integration.sh}:/components:ro
+    depends_on:
+      - redis
+      - meilisearch
+      - placement
+      - scheduler

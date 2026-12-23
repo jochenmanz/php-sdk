@@ -58,7 +58,7 @@ abstract class AppHandlerTestCase extends DaprTests
         $context = $this->context;
         $builder = new DaprAppBuilder()
             ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], cacheClass: MemoryCache::class, keepActive: true))
-            ->httpClient($this->sidecar->client)
+            ->transport($this->sidecar->client)
             ->reentrancyTokenContext($context)
             ->logger($this->logger)
             ->middleware(new HttpMiddlewareConfiguration(

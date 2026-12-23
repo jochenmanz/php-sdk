@@ -4,27 +4,24 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client;
 
+use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Client\DaprClient;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 
 class DaprClientTest extends TestCase
 {
-    public function testCreateBuildsEveryBuildingBlockOnOneHttpClient(): void
+    public function testCreateBuildsEveryBuildingBlockOnOneTransport(): void
     {
         $history = [];
-        $stack = HandlerStack::create(new MockHandler([
+        $transport = new MockTransport([
             new Response(200, [], '"value"'),
             new Response(204),
-        ]));
-        $stack->push(Middleware::history($history));
+        ]);
+        $history = &$transport->history;
         $context = new \Dapr\Client\ReentrancyTokenContext();
 
-        $client = DaprClient::create(new Client(['handler' => $stack]), reentrancyTokenContext: $context);
+        $client = DaprClient::create(transport: $transport, reentrancyTokenContext: $context);
 
         $this->assertSame('value', $client->state->get('store', 'key')->value);
         $client->pubsub->publish('pubsub', 'topic', ['a' => 1]);
@@ -35,13 +32,13 @@ class DaprClientTest extends TestCase
 
     public function testCreateGivesTheActorHandlerAReentrancyContextByDefault(): void
     {
-        $this->assertNotNull(DaprClient::create(new Client())->actor->getReentrancyTokenContext());
+        $this->assertNotNull(DaprClient::create()->actor->getReentrancyTokenContext());
     }
 
     public function testSettingsThatCannotApplyAreRejected(): void
     {
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('configure the default HTTP client');
-        DaprClient::create(httpClient: new \GuzzleHttp\Client(), retries: 3);
+        $this->expectExceptionMessage('configure the default transport');
+        DaprClient::create(transport: new MockTransport(), retries: 3);
     }
 }

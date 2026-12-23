@@ -11,26 +11,24 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 - **`DaprAppHandler`** (`src/AppCallback/DaprAppHandler.php`): PSR-15 `RequestHandlerInterface` that serves every sidecar-to-app call: actor config/methods/timers/reminders/deactivate, health, pub/sub discovery and single/bulk delivery (including routing-rule paths), input bindings, jobs and invoked methods. The topic, binding and invocation callbacks (`TopicCallbacks`, `BindingCallbacks`, `InvocationCallbacks`) register their own routes. Its constructor is internal: applications use the builder, the bridges wire it as a service. It has its own route table (`routes()`), no router or container dependency, and passes unmatched requests to an optional fallback handler.
 - **`DaprAppBuilder`** (`src/AppCallback/DaprAppBuilder.php`): Builds a working `DaprAppHandler` with defaults for every collaborator and registers actors, topics, bindings and jobs. It offers its `DaprClient` and logger to handler and actor classes; the default logger is `Helpers\Internal\ErrorLogger`. `examples/frameworkless/index.php` is the plain-PHP host; `SapiEmitter` writes the response.
 - **`DaprClient`** (`src/Client/DaprClient.php`): Facade that holds one handler per building block (`state`, `actor`, `pubsub`, ...).
-- **`DaprHttpClient`** (`src/Client/DaprHttpClient.php`): Builds the Guzzle client behind `GuzzleTransport`, with the
-  default 60 s timeout, 5 s connect timeout, opt-in retries of idempotent calls and request logging.
-  `fromEnvironment()` creates the canonical client (`DAPR_HTTP_ENDPOINT`, else `DAPR_HTTP_PORT` on localhost),
-  `sidecar($port)` targets localhost directly, and `create($config)` accepts arbitrary Guzzle configuration; all three
-  attach `DAPR_API_TOKEN` when set.
+- **`CurlTransport`** (`src/Client/Transport/CurlTransport.php`): Sends the requests with `ext-curl`, with a default 60 s
+  timeout, 5 s connect timeout, opt-in retries of idempotent calls and request logging. It takes the endpoint and the API
+  token from a `SidecarConfig`. `CurlCalls` keeps the calls in flight, `CurlAttempt` is one request with its answer,
+  `CallPolicy` decides on retries, the log and the outcome, and `StreamedCall` serves answers that the caller reads itself.
 
 ### Contracts every handler follows
 
-- **Errors.** Every SDK exception implements `Dapr\Exceptions\DaprThrowable`. `GuzzleTransport` turns an error response
-  into `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and a request without a response
-  into `SidecarUnavailable`. No Guzzle exception reaches the caller.
+- **Errors.** Every SDK exception implements `Dapr\Exceptions\DaprThrowable`. A `SidecarTransport` turns an error
+  response into `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and a request without a response
+  into `SidecarUnavailable`, or `ConnectionFailed` when nothing was sent.
 - **Transport.** Handlers depend only on `Client\Transport\SidecarTransport::request($method, $path, $options)` with
-  the SDK's own options (`body`, `query`, `headers`, `stream`); `GuzzleTransport` is the default and maps Guzzle's
-  failures to `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and `SidecarUnavailable`.
-  Handlers never call the Guzzle client or catch its exceptions; they may import `GuzzleHttp\Promise` types
-  (`PromiseInterface`, `Utils`) and PSR-7 helpers such as `GuzzleHttp\Psr7\Query`. An operation without an HTTP API
+  the SDK's own options (`body`, `query`, `headers`, `stream`); `CurlTransport` is the default.
+  Guzzle's HTTP client is no dependency (only the tests use it), but its promises (`GuzzleHttp\Promise`) and PSR-7 classes
+  (`GuzzleHttp\Psr7`) are. An operation without an HTTP API
   goes through `Client\Transport\RpcTransport::call($method, $request)`, which the handler takes as an optional last
   argument; `GrpcTransport` is the default and opens a connection per call.
 - **Configuration.** `Client\SidecarConfig::fromEnvironment()` is the only reader of `DAPR_*` variables, for HTTP
-  (`DaprHttpClient`) and for gRPC (`GrpcTransport`, `Grpc\Internal\Channel`).
+  (`CurlTransport`) and for gRPC (`GrpcTransport`, `Grpc\Internal\Channel`).
 - **Requests.** An operation is one public method that reads top to bottom: it builds the request, gets the response from
   `Await::response($this->transport, $method, $path, $options)`, and then reads that response as ordinary code in the
   calling task. Do not process responses in promise callbacks or split the request into a private twin; add a private
@@ -39,10 +37,9 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   (`ConfigurationHandler::register()`). Both are generic, so results need no `@var` cast or `@mago-expect`.
 - **Concurrency.** `Await` suspends the calling task inside `Concurrent::all()` when the transport is a
   `PollableTransport` that reports `isPolled()`, and waits (blocks) otherwise. `Concurrency\Internal\Scheduler` (one per
-  process) polls every `Ticker` (`DaprHttpClient` registers its cURL handle when `ext-curl` is available and marks its
-  client `dapr_polled`; `GuzzleTransport::isPolled()` reads that option). A caller-supplied Guzzle client is not polled,
-  so its calls block. `Client\Internal\RetryingCall` owns every attempt of a retried call, so cancelling it cancels any
-  in-flight attempt or backoff delay. `Bridge\{Amp,React,Swoole}\HostLoop` drives it from the host's own timer and
+  process) polls every `Ticker` without waiting. When no task can go on, `IdleWait` sleeps in the one `NetworkTicker` that has
+  something in flight (the cURL calls of a client, or a gRPC connection) until its network is ready; with several, it looks at
+  each in short turns. `Bridge\{Amp,React,Swoole}\HostLoop` drives it from the host's own timer and
   fiber through `Concurrency\HostDriver`, the public part of the scheduler (the host library remains optional). `Task`
   and `Group` guard their own lifecycle
   (`TaskPhase`, `Cancellation`, `GroupPhase`); `TaskRunner` owns the fibers. Per-fiber state that tasks must inherit
@@ -183,7 +180,7 @@ composer test:coverage
   `Dapr\Tests\Actors\Internal`. Tests of the client handlers are in `tests/Client/Handlers/`.
 - `DaprTests.php`: Base test class that builds a php-di container from `tests/config.php` and offers HTTP mocking
   helpers. Pure unit tests may extend `PHPUnit\Framework\TestCase` instead.
-- Tests use Guzzle MockHandler for HTTP request mocking
+- Tests queue HTTP answers in a `Mocks\MockTransport`, which also keeps the requests
 - A long test class is split by topic (`WhenAllTest`, `EarlyEventTest`, ...); what several of them need is in an abstract
   `...TestCase` next to them. Classes that only one test file uses may stay in that file, above the test class.
 - Shared fixtures are in `tests/Fixtures/`, stand-ins and harnesses in `tests/Mocks/`, one class per file (PSR-4).
@@ -200,7 +197,7 @@ shape of the code: final or readonly classes, constructor properties, enum value
 a second level unless it can fail there on its own.
 
 1. Extend `DaprTests` base class
-2. Use `getHttpClientStack([...responses])` to create a Guzzle client with mock responses and a request history
+2. Use `getHttpClientStack([...responses])` to create a transport with mock responses and a request history
 3. Use `getNewStateHandler($stack->client)` and its siblings (`getNewActorHandler()`, `getNewPubSubHandler()`, ...)
    to build a handler on that client
 4. Test assertions: `assertRequestMethod()`, `assertRequestUri()`, `assertRequestQueryString()`, `assertRequestBody()`
@@ -241,8 +238,8 @@ instead of adding it to the baseline.
 
 ## Key Dependencies
 
-Runtime (`require`): `guzzlehttp/guzzle`, `guzzlehttp/psr7`, `guzzlehttp/promises`, `psr/http-factory`,
-`psr/http-message`, `psr/http-server-handler`, `psr/log`, and the extensions `ctype`, `filter`, `json` and
+Runtime (`require`): `guzzlehttp/psr7`, `guzzlehttp/promises`, `psr/http-factory`,
+`psr/http-message`, `psr/http-server-handler`, `psr/log`, and the extensions `ctype`, `curl`, `filter`, `json` and
 `mbstring`.
 
 Optional, listed under `suggest` and installed through `require-dev` for tests:

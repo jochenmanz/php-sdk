@@ -6,10 +6,9 @@ namespace Dapr\Configuration;
 
 use Dapr\AppCallback\ConfigurationUpdate;
 use Dapr\Client\DaprClient;
-use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\SidecarConfig;
-use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Client\Transport\CurlTransport;
 use Dapr\Configuration\Internal\ConfigurationStream;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
@@ -65,9 +64,7 @@ final readonly class ConfigurationWorker
             new ConfigurationStream(
                 ['store_name' => $storeName, 'keys' => $keys, 'metadata' => $metadata],
                 $onUpdate(...),
-                $client->configuration ?? new ConfigurationHandler(new GuzzleTransport(DaprHttpClient::forSidecar(
-                    $sidecar,
-                ))),
+                $client->configuration ?? new ConfigurationHandler(new CurlTransport($sidecar)),
                 $logger,
                 $compareEvery,
             ),

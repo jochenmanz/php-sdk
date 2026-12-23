@@ -10,10 +10,9 @@ use Swoole\Coroutine\Channel;
 use Swoole\Timer;
 
 /**
- * Falls back to the scheduler's pump loop only outside a coroutine or when Swoole refuses to create the timer. Use
- * `DaprHttpClient::fromEnvironment(selectTimeout: 0.0)` so pumping never blocks the worker.
+ * Falls back to the scheduler's pump loop only outside a coroutine or when Swoole refuses to create the timer.
  *
- * Swoole's cURL hooks (`SWOOLE_HOOK_CURL` and `SWOOLE_HOOK_NATIVE_CURL`) break Guzzle 8; keep both disabled:
+ * Swoole's cURL hooks (`SWOOLE_HOOK_CURL` and `SWOOLE_HOOK_NATIVE_CURL`) replace the cURL functions the SDK relies on; keep both disabled:
  * `Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL & ~(SWOOLE_HOOK_CURL | SWOOLE_HOOK_NATIVE_CURL)])`.
  */
 final class HostLoop

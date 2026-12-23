@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\Handlers\CryptoHandler;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
+use Dapr\Tests\Mocks\MockTransport;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 
@@ -17,12 +15,10 @@ class CryptoHandlerTest extends TestCase
 
     private function createHandler(array $responses): CryptoHandler
     {
-        $mock = new MockHandler($responses);
-        $stack = HandlerStack::create($mock);
-        $stack->push(\GuzzleHttp\Middleware::history($this->history));
-        $client = new Client(['handler' => $stack]);
+        $client = new MockTransport($responses);
+        $this->history = &$client->history;
 
-        return new CryptoHandler(new \Dapr\Client\Transport\GuzzleTransport($client));
+        return new CryptoHandler($client);
     }
 
     public function testEncrypt(): void
@@ -76,9 +72,9 @@ class CryptoHandlerTest extends TestCase
     public function testStreamsAreSentAndReturnedWithoutBuffering(): void
     {
         $history = [];
-        $stack = HandlerStack::create(new MockHandler([new Response(200, [], 'sealed-bytes'), new Response(200, [], 'plain')]));
-        $stack->push(\GuzzleHttp\Middleware::history($history));
-        $handler = new CryptoHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => $stack])));
+        $client = new MockTransport([new Response(200, [], 'sealed-bytes'), new Response(200, [], 'plain')]);
+        $history = &$client->history;
+        $handler = new CryptoHandler($client);
 
         $sealed = $handler->encryptStream('vault', 'key', \GuzzleHttp\Psr7\Utils::streamFor('secret'), 'RSA', cipher: 'aes-gcm');
         $plain = $handler->decryptStream('vault', 'key', $sealed);

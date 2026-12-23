@@ -10,6 +10,7 @@ use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Helpers\Internal\Environment;
 use Dapr\Helpers\Internal\ErrorLogger;
+use Dapr\Worker\Internal\AppTransport;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Internal\Worker\WorkItemExecutor;
@@ -83,7 +84,12 @@ final readonly class WorkflowWorker
             );
         }
 
-        return self::with(new HttpExecutor($url, $secret, $timeout, $logger), $concurrency, $sidecar, $logger);
+        return self::with(
+            new HttpExecutor(AppTransport::to($url, $timeout), $secret, $logger),
+            $concurrency,
+            $sidecar,
+            $logger,
+        );
     }
 
     /**

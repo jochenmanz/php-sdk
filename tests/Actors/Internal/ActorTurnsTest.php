@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors\Internal;
 
+use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
@@ -15,15 +16,11 @@ use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\ReentrancyTokenContext;
-use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Tests\Mocks\VirtualSidecar;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -161,11 +158,11 @@ final class ActorTurnsTest extends TestCase
         $this->sidecar = new VirtualSidecar($latency, $failing);
         Scheduler::get()->attach($this->sidecar);
 
-        $http = new Client(['handler' => HandlerStack::create(new MockHandler(array_fill(0, 8, new Response(204))))]);
+        $http = new MockTransport(array_fill(0, 8, new Response(204)));
         $logger = new NullLogger();
         $config = new ActorConfig(['Turn' => TurnActor::class], cacheClass: FileCache::class);
         $factory = new ConstructorObjectFactory([
-            ActorHandler::class => new ActorHandler(new GuzzleTransport($http), new ReentrancyTokenContext()),
+            ActorHandler::class => new ActorHandler($http, new ReentrancyTokenContext()),
             \Psr\Log\LoggerInterface::class => $logger,
         ]);
         $runtime = new ActorRuntime($config, new ActorStateManager($config, $factory, $logger), $factory, $logger);

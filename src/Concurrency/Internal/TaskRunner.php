@@ -40,7 +40,7 @@ final class TaskRunner
     public function advanceReady(): int
     {
         $advanced = 0;
-        foreach ($this->tasks->ready() as $task) {
+        foreach ($this->tasks->live() as $task) {
             if (!$task->isReady()) {
                 continue;
             }

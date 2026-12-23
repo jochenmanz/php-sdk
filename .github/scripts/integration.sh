@@ -12,17 +12,21 @@ done
 
 compose=(docker compose -p sdk-integration-ci -f .github/integration.compose.yml)
 app_pid=''
+mcp_pid=''
 # shellcheck disable=SC2317 # Invoked by the EXIT trap, including on startup failure.
 cleanup() {
     result=$?
     trap - EXIT
     if (( result != 0 )); then
-        cat "$test_dir/app.log" || true
+        cat "$test_dir/app.log" "$test_dir/mcp.log" || true
         "${compose[@]}" logs --tail 200 || true
     fi
     if [[ -n "$app_pid" ]]; then
         kill -- -"$app_pid" 2>/dev/null || true
         wait "$app_pid" 2>/dev/null || true
+    fi
+    if [[ -n "$mcp_pid" ]]; then
+        kill "$mcp_pid" 2>/dev/null || true
     fi
     "${compose[@]}" down -v || true
     rm -rf "$test_dir"
@@ -38,12 +42,21 @@ export DAPR_GRPC_PORT=3510
 # Callbacks can arrive while a request waits on Dapr, so one PHP worker would deadlock.
 PHP_CLI_SERVER_WORKERS=8 setsid php -S 127.0.0.1:9502 tests/integration/app.php > "$test_dir/app.log" 2>&1 &
 app_pid=$!
+# Dapr does not start when it cannot reach the MCP server of its resources.
+php -S 127.0.0.1:9504 tests/integration/mcp-server.php > "$test_dir/mcp.log" 2>&1 &
+mcp_pid=$!
+for ((try = 0; try < 50; try++)); do
+    curl --silent --max-time 1 --output /dev/null http://127.0.0.1:9504 && break
+    sleep 0.1
+done
+kill -0 "$mcp_pid" # fails when another process has the port
 "${compose[@]}" up -d --no-build
 
 declare -A pending=(
     [daprd]=http://localhost:3500/v1.0/healthz
     [actor-daprd]=http://localhost:3501/v1.0/healthz
     [other-daprd]=http://localhost:3502/v1.0/healthz
+    [mcp-daprd]=http://localhost:3503/v1.0/healthz
     [meilisearch]=http://localhost:7700/health
 )
 deadline=$((SECONDS + 60))

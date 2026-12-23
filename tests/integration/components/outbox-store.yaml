@@ -1,0 +1,28 @@
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: outbox-store
+spec:
+  type: state.in-memory
+  version: v1
+  metadata:
+    - name: outboxPublishPubsub
+      value: pubsub
+    - name: outboxPublishTopic
+      value: outbox-events
+    # Dapr waits a second before it publishes, longer than the processingTimeout of the component "pubsub" allows
+    - name: outboxPubsub
+      value: outbox-bus
+---
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: outbox-bus
+spec:
+  type: pubsub.redis
+  version: v1
+  metadata:
+    - name: redisHost
+      value: redis:6379
+    - name: redisPassword
+      value: ""

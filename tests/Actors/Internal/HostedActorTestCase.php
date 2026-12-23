@@ -168,7 +168,7 @@ abstract class HostedActorTestCase extends DaprTests
                     $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
                     cacheClass: $cacheClass, keepActive: true),
             )
-            ->httpClient($stack->client);
+            ->transport($stack->client);
         if ($logger !== null) {
             $builder = $builder->logger($logger);
         }

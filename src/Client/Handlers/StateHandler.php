@@ -8,6 +8,7 @@ use Dapr\Client\BulkStateItem;
 use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\Handlers\Internal\AllOrNone;
 use Dapr\Client\Handlers\Internal\AlphaRequest;
+use Dapr\Client\Handlers\Internal\OutboxEvents;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\StateQuery;
@@ -157,17 +158,19 @@ class StateHandler
     }
 
     /**
-     * Runs all operations in one transaction.
+     * Runs all operations in one transaction. Events for the outbox
+     * ({@see \Dapr\Client\StateTransactionRequest::outboxEvent()}) may be anywhere in the list.
      *
      * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
      * @param array<string, string|int|float|bool> $metadata
      *
+     * @throws \InvalidArgumentException when an outbox event has no upsert of its key, or a key has two events
      * @throws EtagConflict when the sidecar returns `409 Conflict` for a stale ETag
      * @throws DaprException when the store rejects the transaction
      */
     public function transaction(string $storeName, array $operations, array $metadata = []): void
     {
-        $operations = array_values($operations);
+        $operations = OutboxEvents::arrange(array_values($operations));
         self::assertKeys(array_map(
             static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): string => $operation->key,
             $operations,

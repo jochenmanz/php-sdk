@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Tests\DaprTests;
-use GuzzleHttp\Exception\RequestException;
-use GuzzleHttp\Psr7\Request;
+use Dapr\Exceptions\SidecarUnavailable;
 use GuzzleHttp\Psr7\Response;
 
 class SidecarHandlerTest extends DaprTests
@@ -39,7 +38,7 @@ class SidecarHandlerTest extends DaprTests
     public function testTimeout() {
         $container = $this->getHttpClientStack(
             [
-                new RequestException('timed out', new Request('GET', 'test'))
+                new SidecarUnavailable('timed out')
             ]
         );
         $handler = $this->getNewSidecarHandler($container->client);
@@ -126,7 +125,7 @@ class SidecarHandlerTest extends DaprTests
         $logger = new \Dapr\Tests\Fixtures\AppCallback\RecordingLogger();
 
         new \Dapr\Client\Handlers\SidecarHandler(
-            new \Dapr\Client\Transport\GuzzleTransport($stack->client),
+            $stack->client,
             $logger,
         )->createShutdownHandler()();
 

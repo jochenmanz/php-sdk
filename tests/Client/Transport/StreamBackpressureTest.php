@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Transport;
 
 use Closure;
-use Dapr\Client\DaprHttpClient;
+use Dapr\Client\SidecarConfig;
 use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\CryptoHandler;
-use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Client\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Tests\Mocks\FixtureServer;
@@ -50,18 +50,18 @@ final class StreamBackpressureTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{Closure(GuzzleTransport): StreamInterface}>
+     * @return iterable<string, array{Closure(CurlTransport): StreamInterface}>
      */
     public static function streamedCalls(): iterable
     {
         yield 'binary store getStream' => [
-            static fn(GuzzleTransport $transport): StreamInterface => new BinaryStoreHandler($transport)->getStream(
+            static fn(CurlTransport $transport): StreamInterface => new BinaryStoreHandler($transport)->getStream(
                 'store',
                 'file',
             ),
         ];
         yield 'crypto encryptStream' => [
-            static fn(GuzzleTransport $transport): StreamInterface => new CryptoHandler($transport)->encryptStream(
+            static fn(CurlTransport $transport): StreamInterface => new CryptoHandler($transport)->encryptStream(
                 'vault',
                 'key',
                 Utils::streamFor('plain'),
@@ -69,7 +69,7 @@ final class StreamBackpressureTest extends TestCase
             ),
         ];
         yield 'crypto decryptStream' => [
-            static fn(GuzzleTransport $transport): StreamInterface => new CryptoHandler($transport)->decryptStream(
+            static fn(CurlTransport $transport): StreamInterface => new CryptoHandler($transport)->decryptStream(
                 'vault',
                 'key',
                 Utils::streamFor('sealed'),
@@ -78,13 +78,13 @@ final class StreamBackpressureTest extends TestCase
     }
 
     /**
-     * @param Closure(GuzzleTransport): StreamInterface $call
+     * @param Closure(CurlTransport): StreamInterface $call
      */
     #[DataProvider('streamedCalls')]
     public function testTheFirstCallerCanDrainAndCloseItsStreamBeforeASiblingStarts(Closure $call): void
     {
         $port = self::$server?->port ?? 0;
-        $transport = new GuzzleTransport(DaprHttpClient::sidecar($port, timeout: 3.0));
+        $transport = new CurlTransport(SidecarConfig::fromEnvironment($port), timeout: 3.0);
         $drain = static function () use ($call, $transport): int {
             $stream = $call($transport);
             $total = 0;

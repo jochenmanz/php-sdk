@@ -57,7 +57,7 @@ class NonActorPathSegmentTest extends DaprTests
     public function testSearchStoreNameIsRejectedBeforeAnyRequest(string $segment): void
     {
         $stack = $this->getHttpClientStack([new Response(200, [], '{"index":"index","documentCount":"0"}')]);
-        $handler = new \Dapr\Client\Handlers\SearchHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new \Dapr\Client\Handlers\SearchHandler($stack->client);
 
         $this->assertRejectedBeforeAnyRequest(static fn() => $handler->getIndex($segment, 'index'), $stack->history);
     }
@@ -66,7 +66,7 @@ class NonActorPathSegmentTest extends DaprTests
     public function testSearchIndexNameIsRejectedBeforeAnyRequest(string $segment): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
-        $handler = new \Dapr\Client\Handlers\SearchHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new \Dapr\Client\Handlers\SearchHandler($stack->client);
 
         $this->assertRejectedBeforeAnyRequest(static fn() => $handler->deleteIndex('store', $segment), $stack->history);
     }
@@ -77,7 +77,7 @@ class NonActorPathSegmentTest extends DaprTests
         $stack = $this->getHttpClientStack([
             new Response(200, [], '{"collection":"c","dimensions":3,"metric":"COSINE"}'),
         ]);
-        $handler = new \Dapr\Client\Handlers\VectorHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new \Dapr\Client\Handlers\VectorHandler($stack->client);
 
         $this->assertRejectedBeforeAnyRequest(static fn() => $handler->getCollection($segment, 'c'), $stack->history);
     }
@@ -86,7 +86,7 @@ class NonActorPathSegmentTest extends DaprTests
     public function testVectorCollectionNameIsRejectedBeforeAnyRequest(string $segment): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
-        $handler = new \Dapr\Client\Handlers\VectorHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new \Dapr\Client\Handlers\VectorHandler($stack->client);
 
         $this->assertRejectedBeforeAnyRequest(
             static fn() => $handler->deleteCollection('store', $segment),
@@ -140,7 +140,7 @@ class NonActorPathSegmentTest extends DaprTests
     public function testInvokeMethodNameCannotClimbOutOfItsPath(string $methodName): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);
-        $handler = new \Dapr\Client\Handlers\InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new \Dapr\Client\Handlers\InvokeHandler($stack->client);
 
         $this->assertRejectedBeforeAnyRequest(
             static fn() => $handler->invoke('target-app', $methodName),

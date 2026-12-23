@@ -7,6 +7,7 @@ namespace Dapr\Workflow\Internal\Worker;
 use Closure;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Grpc\Internal\Codec;
+use Dapr\Tracing\Internal\CurrentTrace;
 use Dapr\Workflow\ActivityContext;
 use Dapr\Workflow\FailureDetails;
 use Dapr\Workflow\Registry;
@@ -58,14 +59,18 @@ final readonly class LocalExecutor implements WorkItemExecutor
             return $this->result(
                 $address,
                 "Activity {$request['name']} of workflow {$instanceId}",
-                fn(): array => $this->activity(new ActivityContext(
-                    activityName: $request['name'],
-                    instanceId: $instanceId,
-                    taskId: $request['taskId'],
-                    input: JsonPayload::decode($request['input']['value'] ?? null),
-                    taskExecutionId: $request['taskExecutionId'],
-                    propagatedHistory: PropagatedHistories::fromMessage($request['propagatedHistory'] ?? null),
-                )),
+                fn(): array => CurrentTrace::during(
+                    $request['parentTraceContext']['traceParent'] ?? null,
+                    $request['parentTraceContext']['traceState']['value'] ?? null,
+                    fn(): array => $this->activity(new ActivityContext(
+                        activityName: $request['name'],
+                        instanceId: $instanceId,
+                        taskId: $request['taskId'],
+                        input: JsonPayload::decode($request['input']['value'] ?? null),
+                        taskExecutionId: $request['taskExecutionId'],
+                        propagatedHistory: PropagatedHistories::fromMessage($request['propagatedHistory'] ?? null),
+                    )),
+                ),
             );
         }
 

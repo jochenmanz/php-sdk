@@ -167,6 +167,10 @@ _Avoid_: Sub-workflow, suborchestration
 A **Workflow instance** that another one starts without waiting for it. Nothing comes back.
 _Avoid_: Detached workflow (the protocol's word), background workflow
 
+**Propagated history**:
+The recorded steps of a **Workflow** that it shares with an **Activity** or **Child workflow** it calls, on request.
+_Avoid_: Context, trace
+
 **Workflow version**:
 One of several implementations registered for a **Workflow**. A **Workflow instance** keeps the version it
 started with until it continues as new.
@@ -215,6 +219,10 @@ _Avoid_: Consistency for both this and **Write concurrency**, though the `Consis
 Conflict resolution when two writers update the same key: first-write rejects writes with a mismatched **ETag**, while
 last-write overwrites unconditionally. A write with an **ETag** always uses first-write.
 _Avoid_: Locking, plain "concurrency"
+
+**Outbox**:
+A **State store** that publishes an event for each upsert of a **State transaction**, once it is written.
+_Avoid_: Queue
 
 **State transaction**:
 Several upserts and deletes sent as one request that the **State store** applies together or not at all.

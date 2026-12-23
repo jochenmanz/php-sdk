@@ -29,9 +29,11 @@ final class FiberLocal
 
     /**
      * @param T $default
+     * @param ?\Closure(): T $inherited what the tasks of the current fiber start with; its value when omitted
      */
     public function __construct(
         private readonly mixed $default,
+        private readonly ?\Closure $inherited = null,
     ) {
         $this->main = $default;
         $this->byFiber = new WeakMap();
@@ -64,9 +66,22 @@ final class FiberLocal
     }
 
     /**
-     * @return list<array{self<mixed>, mixed}> every value of the current fiber, for {@see restoreAll()}
+     * @return list<array{self<mixed>, mixed}> what tasks of the current fiber start with, for {@see restoreAll()}
      */
     public static function captureAll(): array
+    {
+        $values = [];
+        foreach (self::$instances ?? [] as $local => $_) {
+            $values[] = [$local, $local->inherited === null ? $local->get() : ($local->inherited)()];
+        }
+
+        return $values;
+    }
+
+    /**
+     * @return list<array{self<mixed>, mixed}> every value of the current fiber, for {@see restoreAll()}
+     */
+    public static function saveAll(): array
     {
         $values = [];
         foreach (self::$instances ?? [] as $local => $_) {

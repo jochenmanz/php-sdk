@@ -7,6 +7,7 @@ namespace Dapr\Client\Handlers;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
+use Dapr\Tracing\Internal\CurrentTrace;
 use Psr\Http\Message\StreamInterface;
 
 /** Dapr 1.19 binary store API (alpha1). File bodies are raw bytes. */
@@ -28,10 +29,14 @@ class BinaryStoreHandler
         string|StreamInterface $data,
         bool $overwrite = false,
     ): void {
-        $request = $this->transport->request($overwrite ? 'PUT' : 'POST', self::path($storeName, $fileName), [
-            'headers' => ['Content-Type' => 'application/octet-stream'],
-            'body' => $data,
-        ]);
+        $request = $this->transport->request(
+            $overwrite ? 'PUT' : 'POST',
+            self::path($storeName, $fileName),
+            CurrentTrace::onto([
+                'headers' => ['Content-Type' => 'application/octet-stream'],
+                'body' => $data,
+            ]),
+        );
         // Block when sending a caller-owned stream so the calling task cannot resume while cURL reads it.
         $data instanceof StreamInterface ? $request->wait() : Await::on($request, $this->transport);
     }
@@ -52,9 +57,16 @@ class BinaryStoreHandler
      */
     public function getStream(string $storeName, string $fileName): StreamInterface
     {
-        return $this->transport->request('GET', self::path($storeName, $fileName), [
-            'stream' => true,
-        ])->wait()->getBody();
+        return $this->transport
+            ->request(
+                'GET',
+                self::path($storeName, $fileName),
+                CurrentTrace::onto([
+                    'stream' => true,
+                ]),
+            )
+            ->wait()
+            ->getBody();
     }
 
     /**

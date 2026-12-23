@@ -13,9 +13,13 @@ on:
       - 'tests/HostLoops/common/**'
       - 'tests/HostLoops/swoole/**'
       - 'src/Bridge/Swoole/**'
+      - 'src/Tracing/**'
+      - 'tests/Tracing/**'
       - 'src/Client/**'
       - 'src/Concurrency/**'
+      - 'src/Tracing/**'
       - 'tests/Bridge/Swoole/**'
+      - 'tests/Tracing/**'
       - '.github/workflows/swoole.yml'
   pull_request:
     paths:
@@ -24,9 +28,13 @@ on:
       - 'tests/HostLoops/common/**'
       - 'tests/HostLoops/swoole/**'
       - 'src/Bridge/Swoole/**'
+      - 'src/Tracing/**'
+      - 'tests/Tracing/**'
       - 'src/Client/**'
       - 'src/Concurrency/**'
+      - 'src/Tracing/**'
       - 'tests/Bridge/Swoole/**'
+      - 'tests/Tracing/**'
       - '.github/workflows/swoole.yml'
   workflow_dispatch:
 

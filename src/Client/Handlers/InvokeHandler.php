@@ -13,6 +13,7 @@ use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\Internal\Hydrator;
 use Dapr\Helpers\Internal\JsonHelper;
+use Dapr\Tracing\Internal\CurrentTrace;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
 
@@ -103,7 +104,7 @@ class InvokeHandler
         $request = $this->transport->request(
             $httpMethod instanceof HttpMethod ? $httpMethod->value : strtoupper($httpMethod),
             "/v1.0/invoke/{$appId}/method/{$methodName}",
-            $options,
+            CurrentTrace::onto($options),
         );
 
         // Block when sending a caller-owned stream so nothing else touches the stream while cURL reads it.

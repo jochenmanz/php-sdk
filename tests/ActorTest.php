@@ -212,14 +212,14 @@ class ActorTest extends DaprTests
         }
     }
 
-    public function testProxyWarmupNeverUsesAnUnsafeCacheFile(): void
+    public function testProxyWarmupRejectsAnUnsafeCacheFile(): void
     {
         $directory = self::proxyTestDirectory();
         [$file] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory);
         try {
             chmod($file, 0o666);
-            [$used] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory);
-            self::assertSame(\Dapr\Actors\Internal\ProxyCache::defaultDirectory(), dirname($used));
+            $this->expectException(\RuntimeException::class);
+            \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory);
         } finally {
             unlink($file);
             rmdir($directory);
@@ -247,15 +247,15 @@ class ActorTest extends DaprTests
         }
     }
 
-    public function testProxyWarmupNeverUsesASymlinkBeforeAParentComponent(): void
+    public function testProxyWarmupRejectsASymlinkBeforeAParentComponent(): void
     {
         $directory = self::proxyTestDirectory();
         mkdir($directory . '/target', 0o755, true);
         mkdir($directory . '/cache');
         symlink($directory . '/target', $directory . '/alias');
         try {
-            [$used] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory . '/alias/../cache');
-            self::assertSame(\Dapr\Actors\Internal\ProxyCache::defaultDirectory(), dirname($used));
+            $this->expectException(\RuntimeException::class);
+            \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory . '/alias/../cache');
         } finally {
             unlink($directory . '/alias');
             rmdir($directory . '/cache');

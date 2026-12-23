@@ -198,7 +198,7 @@ class DaprHttpClientTest extends TestCase
     public static function deletes(): iterable
     {
         yield 'conditional, no answer' => ['e1', false, 1];
-        yield 'conditional, never sent' => ['e1', false, 2, \GuzzleHttp\Exception\ConnectException::class];
+        yield 'conditional, no connection' => ['e1', false, 1, \GuzzleHttp\Exception\ConnectException::class];
         yield 'conditional, refused with a 503' => ['e1', true, 2];
         yield 'unconditional, no answer' => ['', false, 2];
         yield 'unconditional, refused with a 503' => ['', true, 2];

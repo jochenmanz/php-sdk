@@ -28,9 +28,7 @@ final readonly class CallbackSettingsReader
     public function callbacks(): AppCallbacks
     {
         $callbacks = new AppCallbacks();
-        foreach ($this->subscriptions() as [$subscription, $handler]) {
-            $callbacks->topic($subscription, $handler);
-        }
+        $this->registerSubscriptions($callbacks);
         foreach ($this->bindings() as $binding) {
             $callbacks->binding($binding['name'], $binding['handler'], $binding['route']);
         }
@@ -44,25 +42,17 @@ final readonly class CallbackSettingsReader
         return $callbacks;
     }
 
-    /**
-     * @return list<array{Subscription, string|null}> each subscription with the handler that serves its route, if any
-     */
-    public function subscriptions(): array
+    private function registerSubscriptions(AppCallbacks $callbacks): void
     {
-        $subscriptions = [];
         $entries = ConfigValue::entriesOrNames('subscriptions', $this->config['subscriptions'] ?? []);
         foreach ($entries as $index => $entry) {
             if (is_string($entry)) {
-                foreach (Subscription::declaredBy($entry) as $subscription) {
-                    if (self::isConfigured($entries, $entry, $subscription)) {
-                        continue;
-                    }
-                    $subscriptions[] = [$subscription, $entry];
-                }
+                // @mago-expect analysis:possibly-invalid-argument — subscriber() rejects anything but a topic handler
+                $callbacks->subscriber($entry);
                 continue;
             }
             $path = "dapr.subscriptions[{$index}]";
-            $subscriptions[] = [
+            $callbacks->topic(
                 new Subscription(
                     pubsubname: ConfigValue::requiredString($entry, 'pubsub_name', $path),
                     topic: ConfigValue::requiredString($entry, 'topic', $path),
@@ -72,10 +62,8 @@ final readonly class CallbackSettingsReader
                     bulkSubscribe: self::bulk($entry['bulk'] ?? null, $path),
                 ),
                 ConfigValue::optionalString($entry, 'handler', $path),
-            ];
+            );
         }
-
-        return $subscriptions;
     }
 
     /**
@@ -139,24 +127,6 @@ final readonly class CallbackSettingsReader
         }
 
         return $invocations;
-    }
-
-    /**
-     * Whether an entry configures the topic for this handler: it takes the place of the class's attribute.
-     *
-     * @param list<array<array-key, mixed>|string> $entries
-     */
-    private static function isConfigured(array $entries, string $handler, Subscription $subscription): bool
-    {
-        return array_any(
-            $entries,
-            static fn(array|string $entry): bool => (
-                is_array($entry)
-                && ($entry['handler'] ?? null) === $handler
-                && ($entry['pubsub_name'] ?? null) === $subscription->pubsubname
-                && ($entry['topic'] ?? null) === $subscription->topic
-            ),
-        );
     }
 
     /**

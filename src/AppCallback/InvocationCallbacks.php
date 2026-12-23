@@ -10,6 +10,7 @@ use Dapr\Exceptions\TaskCancelled;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
@@ -24,6 +25,7 @@ final readonly class InvocationCallbacks
         private array $invocations,
         private HandlerResolver $resolver,
         private JsonResponses $responses,
+        private LoggerInterface $logger,
     ) {}
 
     /**
@@ -69,7 +71,13 @@ final readonly class InvocationCallbacks
         } catch (TaskCancelled $cancelled) {
             throw $cancelled;
         } catch (MalformedPayload $malformed) {
-            // The caller's mistake, not the app's. The message names classes of the app, so it stays here
+            // Normally the caller's mistake. The reason names classes of the app and may be a bug in one of them, so it
+            // goes to the log and not into the answer
+            $this->logger->warning('Refusing a call of {method}: {message}', [
+                'method' => $invocation->method,
+                'message' => $malformed->getMessage(),
+                'exception' => $malformed,
+            ]);
             throw new MalformedRequest('The request body does not have the expected form', previous: $malformed);
         } catch (Throwable $exception) {
             throw new CallbackFailed($exception);

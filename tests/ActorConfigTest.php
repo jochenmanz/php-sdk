@@ -243,4 +243,12 @@ final class VariadicArgumentActor extends \Dapr\Actors\AbstractActor implements 
     }
 
     public function tag(string ...$tags): void {}
+
+    public function testReentrantActorsCannotShareStateFiles(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Reentrant actors cannot use');
+
+        new ActorConfig(reentrantConfig: new \Dapr\Actors\ReentrantConfig(), cacheClass: \Dapr\Actors\Cache\FileCache::class);
+    }
 }

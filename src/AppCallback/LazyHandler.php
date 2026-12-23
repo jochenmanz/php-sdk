@@ -11,7 +11,7 @@ final class LazyHandler
 {
     private ?object $resolved;
 
-    private readonly ?string $identifier;
+    public readonly ?string $identifier;
 
     public function __construct(object|string $handler)
     {

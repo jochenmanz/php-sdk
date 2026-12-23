@@ -16,7 +16,23 @@ final readonly class TopicRegistration
     public function __construct(
         public Subscription $subscription,
         public ?LazyHandler $handler,
+        public bool $declared = false,
     ) {}
+
+    /**
+     * Whether this declaration of a handler class gives way to `$other`: the app registered the same topic for the same
+     * handler itself.
+     */
+    public function isReplacedBy(self $other): bool
+    {
+        return (
+            $this->declared
+            && !$other->declared
+            && $other->handler?->identifier === $this->handler?->identifier
+            && $other->subscription->pubsubname === $this->subscription->pubsubname
+            && $other->subscription->topic === $this->subscription->topic
+        );
+    }
 
     /**
      * @throws LogicException when the handler is neither a {@see TopicHandler} nor a closure, or returns another type

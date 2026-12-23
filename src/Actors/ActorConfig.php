@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
+use Dapr\Actors\Cache\FileCache;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\Internal\RemoteApi;
 use Dapr\Helpers\IntervalHelper;
@@ -97,6 +98,11 @@ class ActorConfig implements \JsonSerializable
 
         if (!class_exists($cacheClass)) {
             throw new InvalidArgumentException("Cache class '{$cacheClass}' does not exist");
+        }
+        if ($this->reentrantConfig !== null && is_a($cacheClass, FileCache::class, true)) {
+            // A reentrant call may run in another process and commit first; the outer turn would then write the value it
+            // had read before into the shared file
+            throw new InvalidArgumentException('Reentrant actors cannot use ' . FileCache::class . '; use MemoryCache');
         }
         $this->cacheClass = $cacheClass;
 

@@ -18,7 +18,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   - `Dapr\Testing\FakeSidecar`, an in-memory sidecar for unit tests.
   - `invocations` in the Symfony and Laravel configuration: `DaprAppHandler` serves the methods other apps invoke, so
     `APP_API_TOKEN` protects them like every other callback.
-  - `ConnectionFailed`, a `SidecarUnavailable` for a request that was never sent.
+  - `ConnectionFailed`, a `SidecarUnavailable` for a request of which nothing was sent in any attempt.
   - `ActorConfig(keepActive: true)`, `keep_active` in Symfony and Laravel, keeps actors in memory between turns.
   - A [deployment guide](docs/deployment.md), and a skill for AI coding agents in `resources/boost/skills`.
 - **Client & transport**
@@ -142,6 +142,8 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 - An actor leaves memory after each outermost turn, unless `keepActive` is set. It used to stay, so with several
   long-running workers each kept its own copy and could overwrite another worker's changes.
+- `ActorConfig` refuses `FileCache` for reentrant actors: a reentrant call in another process could commit a value that the
+  outer turn then replaced in the shared file with the older one it had read.
 - `FileCache` drops an actor's file at the first uncommitted change and writes it again after a confirmed commit. A commit
   whose answer was lost left a stale file for the next process.
 - When the proxy cache directory cannot be used safely, actor proxies go to the private per-user directory; that used to
@@ -155,7 +157,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   alone no longer unsets one that the process inherited.
 - A transaction operation with a consistency but no ETag sends the consistency level, with `last-write`; it used to be
   dropped. This includes the `#[StateStore]` consistency of a `TransactionalState`.
-- With `retries`, a delete that carries an ETag is retried after a `503` or a failed connection, no longer when its answer was lost: the
+- With `retries`, a delete that carries an ETag is retried only after a `503`, no longer when its answer was lost: the
   first call may have worked, and the repeat could report a conflict that never was.
 - `StateManager::loadObject()` and `saveObject()` refuse a `TransactionalState` whose transaction is open (from
   `begin()` until `commit()` ends) with `IllegalStateTransition`: such a load would stage writes, and such a save would

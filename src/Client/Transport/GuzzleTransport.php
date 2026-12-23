@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Transport;
 
+use Dapr\Client\Internal\Transmission;
 use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
@@ -15,6 +16,7 @@ use GuzzleHttp\Exception\ResponseException;
 use GuzzleHttp\Exception\TransferException;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\RequestOptions;
+use GuzzleHttp\TransferStats;
 use Psr\Http\Message\ResponseInterface;
 
 /**
@@ -60,6 +62,9 @@ final readonly class GuzzleTransport implements PollableTransport
             $guzzle[RequestOptions::TIMEOUT] = 0;
         }
 
+        $transmission = new Transmission();
+        $guzzle[RequestOptions::ON_STATS] = $this->recorder($transmission);
+
         // @mago-expect analysis:less-specific-nested-argument-type — the SDK's option shape is a subset of Guzzle's
         return $this->client->requestAsync($method, $path, $guzzle)->then(
             // A client built with `http_errors => false` fulfills with the error response: the contract still rejects it.
@@ -69,19 +74,35 @@ final readonly class GuzzleTransport implements PollableTransport
                 || $response->getStatusCode() >= 300 && !($options['forwarded'] ?? false)
                     ? throw DaprException::fromResponse($response)
                     : $response,
-            static fn(\Throwable $failure): never => throw self::translate($failure),
+            static fn(\Throwable $failure): never => throw self::translate($failure, $transmission),
         );
     }
 
-    // @mago-expect lint:halstead — one branch per kind of failure
-    private static function translate(\Throwable $failure): \Throwable
+    /**
+     * @return \Closure(TransferStats): void
+     */
+    private function recorder(Transmission $transmission): \Closure
+    {
+        // The option of one request replaces the client's own, so that one is called from here
+        // @mago-expect analysis:mixed-assignment — a client option is untyped; checked below
+        $own = $this->client instanceof Client ? $this->client->getConfig(RequestOptions::ON_STATS) : null;
+
+        return static function (TransferStats $stats) use ($transmission, $own): void {
+            $transmission->record($stats);
+            if (is_callable($own)) {
+                $own($stats);
+            }
+        };
+    }
+
+    private static function translate(\Throwable $failure, Transmission $transmission): \Throwable
     {
         return match (true) {
             $failure instanceof BadResponseException => DaprException::fromResponse($failure->getResponse(), $failure),
             // An answer that began but did not finish (its body timed out): the sidecar was reached and may have acted,
             // so it is not the retry-safe SidecarUnavailable
             $failure instanceof ResponseException => self::incomplete($failure),
-            $failure instanceof ConnectException => new ConnectionFailed(
+            $failure instanceof ConnectException && $transmission->certainlyNotSent() => new ConnectionFailed(
                 self::unreachable($failure),
                 previous: $failure,
             ),

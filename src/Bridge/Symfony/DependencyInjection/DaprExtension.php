@@ -18,6 +18,7 @@ use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
 use DateInterval;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
 use Symfony\Component\DependencyInjection\ChildDefinition;
@@ -125,6 +126,7 @@ class DaprExtension extends Extension
             ->register(ActorProxyCacheWarmer::class, ActorProxyCacheWarmer::class)
             ->setArgument('$interfaces', $config['actor_proxies'])
             ->setArgument('$proxyCacheDir', $proxyCacheDir)
+            ->setArgument('$logger', new Reference(LoggerInterface::class))
             ->addTag('kernel.cache_warmer');
     }
 
@@ -139,11 +141,8 @@ class DaprExtension extends Extension
         $callbacks = $container->getDefinition(AppCallbacks::class);
         $handlers = [];
 
-        $subscriptions = [];
         foreach ($config['subscriptions'] as $sub) {
-            $subscription = $this->subscription($sub);
-            $subscriptions[] = $subscription;
-            $callbacks->addMethodCall('topic', [$subscription, $sub['handler']]);
+            $callbacks->addMethodCall('topic', [$this->subscription($sub), $sub['handler']]);
             $handlers[] = $sub['handler'];
         }
 
@@ -167,10 +166,7 @@ class DaprExtension extends Extension
             $handlers[] = $invocation['handler'];
         }
 
-        $container
-            ->getDefinition(PubSubConfiguration::class)
-            ->setArgument('$default', $config['pubsub']['default'])
-            ->setArgument('$subscriptions', $subscriptions);
+        $container->getDefinition(PubSubConfiguration::class)->setArgument('$default', $config['pubsub']['default']);
 
         $references = [];
         foreach (array_filter(array_unique($handlers)) as $id) {

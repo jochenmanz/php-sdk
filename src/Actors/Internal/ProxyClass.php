@@ -52,10 +52,11 @@ final class ProxyClass
      */
     public static function warm(array $interfaces, string $cacheDir): array
     {
+        $cache = new ProxyCache($cacheDir);
         $files = [];
         foreach ($interfaces as $interface) {
             [$reflection, $short] = self::describe($interface);
-            $files[] = self::file($cacheDir, $short, static fn(): string => self::source($reflection, $short));
+            $files[] = $cache->write($short, static fn(): string => self::source($reflection, $short));
         }
 
         return $files;

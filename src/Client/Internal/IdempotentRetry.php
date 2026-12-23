@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Internal;
 
-use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\NetworkException;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\UriNormalizer;
@@ -30,7 +29,7 @@ final class IdempotentRetry
      * Retries a call that is safe to repeat when no response arrived or the sidecar answered `503`. Service invocation,
      * actor calls, output bindings and configuration subscribe and unsubscribe calls are never retried: their HTTP
      * method does not describe their side effects. A conditional write (`If-Match`) is retried only after a
-     * `503` or when no connection was made, so that it cannot have taken effect.
+     * `503`: even a failed connection can follow an attempt that cURL had already sent.
      */
     public static function middleware(int $retries): callable
     {
@@ -77,7 +76,7 @@ final class IdempotentRetry
                 // A conditional write that was sent may have succeeded: its repeat would then compare against the
                 // changed key and report a conflict that never was
                 || $failure instanceof NetworkException
-                && ($failure instanceof ConnectException || !$request->hasHeader('If-Match'))
+                && !$request->hasHeader('If-Match')
             )
             && self::rewindBody($request)
         );

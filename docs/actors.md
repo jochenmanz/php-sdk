@@ -154,6 +154,10 @@ type-hint services plus runtime arguments, and scalar parameters need default va
 - **Lifetime:** An actor is activated for a turn and leaves memory when the outermost turn ends, so any number of PHP
   processes can serve it, each reading the state that the last turn committed. `onActivation()` therefore runs before
   every outermost turn; keep it idempotent. `onDeactivation()` runs when the sidecar deactivates the actor.
+- **Reentrant calls in other processes:** Nested turns share state only inside one PHP process. When a reentrant call is
+  served by another one, it commits first, and the outer turn does not see it: values it has read stay as they were, and
+  a value it derives from them overwrites the reentrant call's. So write state before you make a call that can come back
+  to the same actor, or read it only afterwards.
 - **Keeping actors in memory:** `ActorConfig(keepActive: true)` keeps activated actors and their state until
   deactivation or a failed turn. Use it only when a single long-running process serves the app: several would each work on
   their own copy.
@@ -206,8 +210,8 @@ With a framework, inject `ActorProxy` as a service:
 
 PHP runs what is in these files, so the SDK never loads one that somebody else could have written: from a directory or
 file that belongs to another user than the PHP user or root, that its group or others may write to, or behind a symlink.
-It then uses the private per-user directory instead. List interfaces in `actor_proxies` for deployments without any
-writable directory.
+It then uses the private per-user directory instead, and the warm-up commands warn that they generated nothing. For
+deployments without any writable directory, list the interfaces in `actor_proxies` and watch for that warning.
 
 You can also invoke an actor method by name without a proxy:
 

@@ -91,7 +91,7 @@ The deprecated 1.x classes are gone: `Dapr\DaprClient` and `Dapr\Client` (the ol
 - Opt-in retries (`DaprClient::create(retries: n)`) repeat idempotent calls that received `503` or no response (dropped
   or timed-out connection) after normalising the request path, and never retry service invocations (whether targeted via
   `/v1.0/invoke/`, the `dapr-app-id` header, or Basic Auth with username `dapr-app-id`), actor calls, output bindings,
-  or configuration register/unsubscribe calls. A delete with an ETag is retried only after a `503` or a failed connection. Other Basic Auth credentials (such as proxy credentials on a metadata
+  or configuration register/unsubscribe calls. A delete with an ETag is retried only after a `503`. Other Basic Auth credentials (such as proxy credentials on a metadata
   `GET`) still retry.
 - `DaprAppBuilder` passes its configured `logger()` to the default sidecar HTTP client as well as the callback handlers
   and runtime.

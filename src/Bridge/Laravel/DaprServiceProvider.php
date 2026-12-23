@@ -42,7 +42,6 @@ use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
-use Dapr\PubSub\Subscription;
 use Dapr\State\StateManager;
 use GuzzleHttp\Psr7\HttpFactory;
 use Illuminate\Contracts\Container\Container;
@@ -228,16 +227,11 @@ class DaprServiceProvider extends ServiceProvider
 
     private function registerPubSub(): void
     {
-        $this->app->singleton(
-            PubSubConfiguration::class,
-            static fn(Container $app): PubSubConfiguration => new PubSubConfiguration(
-                default: ProviderSettings::string($app, 'dapr.pubsub.default', 'pubsub'),
-                subscriptions: array_map(
-                    static fn(array $entry): Subscription => $entry[0],
-                    new CallbackSettingsReader(ProviderSettings::dapr($app))->subscriptions(),
-                ),
-            ),
-        );
+        $this->app->singleton(PubSubConfiguration::class, static fn(Container $app): PubSubConfiguration => $app->make(AppCallbacks::class)->pubSubConfiguration(ProviderSettings::string(
+            $app,
+            'dapr.pubsub.default',
+            'pubsub',
+        )));
     }
 
     private function registerCallbacks(): void

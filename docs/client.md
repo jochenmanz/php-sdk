@@ -19,7 +19,7 @@ where a framework's `.env` loader may put them.
 | --- | --- | --- |
 | Whole-call timeout | 60 s (the deprecated configuration stream is exempt) | `timeout: 10.0`, or `null` for none |
 | Connect timeout | 5 s | `connectTimeout: 2.0` |
-| Retries | none | `retries: 3`: retries GET, PUT, DELETE, HEAD and OPTIONS calls with seekable bodies that got no response (connection refused, dropped or timed out before any reply) or a `503`, with exponential backoff. A response that timed out while arriving is not retried: the sidecar already served the call. Service invocation, actor calls, output bindings, configuration registration and configuration unsubscribe are excluded. A delete with an ETag is retried only after a `503` or a failed connection: when its answer is lost it may have worked, and a repeat could report a conflict that never was. |
+| Retries | none | `retries: 3`: retries GET, PUT, DELETE, HEAD and OPTIONS calls with seekable bodies that got no response (connection refused, dropped or timed out before any reply) or a `503`, with exponential backoff. A response that timed out while arriving is not retried: the sidecar already served the call. Service invocation, actor calls, output bindings, configuration registration and configuration unsubscribe are excluded. A delete with an ETag is retried only after a `503`: when its answer is lost it may have worked, and a repeat could report a conflict that never was. |
 | Logging | none | `logger: $psr3Logger`: one debug line per call with method, path (no query values), status and duration. Transport failures include the exception class. |
 | API token | `DAPR_API_TOKEN` | |
 
@@ -69,7 +69,7 @@ wrong shape, is a `MalformedResponse`.
 | Exception | Meaning | What to do |
 | --- | --- | --- |
 | `DaprException` | The sidecar answered with an error status, or with a redirect it did not serve (a 3xx). `getStatusCode()` is the HTTP status, `getDaprErrorCode()` the sidecar's `errorCode`, such as `ERR_STATE_STORE_NOT_FOUND`, and `getResponseBody()` the raw error body with any building-block details. | Check configuration, retry or report. |
-| `ConnectionFailed` (a `SidecarUnavailable`) | No connection was made, so the request was never sent. | Retry, or wait with `awaitSidecarStarted()`. |
+| `ConnectionFailed` (a `SidecarUnavailable`) | No connection was made and nothing was sent, in any attempt. cURL's own count of sent bytes decides, so a client without cURL always reports the plain `SidecarUnavailable`. | Retry, or wait with `awaitSidecarStarted()`. |
 | `SidecarUnavailable` (a `DaprException`) | No answer arrived: the connection dropped or timed out. Unless it is a `ConnectionFailed`, a write or publish may have worked. | Repeat it if it is safe to repeat; do not undo other steps as if it had failed. |
 | `SaveStateFailure`, `DeleteStateFailure`, `StaleObjectEtags` (all `DaprException`) | A state write was rejected, for example by an ETag conflict. | Reload the state and try again. |
 | `ConfigurationStreamUnsupported` (a `DaprException`) | The deprecated `configuration->subscribe()` got Dapr 1.19's finite registration instead of a stream. `cleanedUp` says whether the sidecar confirmed that the SDK unsubscribed it; if not, `subscriptionId` (when known) is the ID to unsubscribe. | Move to `register()` and a mounted `ConfigurationReceiver`. |

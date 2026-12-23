@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\AppCallback;
 
 use Closure;
+use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
 use InvalidArgumentException;
 
@@ -67,16 +68,18 @@ final class AppCallbacks
 
     /**
      * Registers a handler class for every topic its {@see Subscription} attributes name. The {@see HandlerResolver}
-     * builds it when the first event arrives.
+     * builds it when the first event arrives. A {@see self::topic()} for the same handler, component and topic takes the
+     * attribute's place, whichever is registered first.
      *
      * @param class-string<TopicHandler> $handler
+     * @param string|null $id what the resolver knows the handler by, if not its class name
      *
      * @throws InvalidArgumentException when the class is no topic handler or declares no topic
      */
-    public function subscriber(string $handler): static
+    public function subscriber(string $handler, ?string $id = null): static
     {
         foreach (Subscription::declaredBy($handler) as $subscription) {
-            $this->topic($subscription, $handler);
+            $this->topics[] = new TopicRegistration($subscription, new LazyHandler($id ?? $handler), declared: true);
         }
 
         return $this;
@@ -127,13 +130,29 @@ final class AppCallbacks
     }
 
     /**
+     * The registered subscriptions as the configuration object that apps can inject.
+     *
+     * @internal used by the framework bridges
+     */
+    public function pubSubConfiguration(string $default): PubSubConfiguration
+    {
+        return new PubSubConfiguration($default, array_map(
+            static fn(TopicRegistration $topic): Subscription => $topic->subscription,
+            $this->topics(),
+        ));
+    }
+
+    /**
      * @return list<TopicRegistration>
      *
      * @internal
      */
     public function topics(): array
     {
-        return $this->topics;
+        return array_values(array_filter(
+            $this->topics,
+            fn(TopicRegistration $topic): bool => !array_any($this->topics, $topic->isReplacedBy(...)),
+        ));
     }
 
     /**

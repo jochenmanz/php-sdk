@@ -222,6 +222,30 @@ class SubscriberTest extends TestCase
         }
     }
 
+    public function testSymfonyComparesConfiguredTopicsAfterResolvingThem(): void
+    {
+        $_ENV['SUBSCRIBER_TEST_BUS'] = 'bus';
+        $kernel = new SymfonyBridgeKernel(
+            ['subscriptions' => [
+                ['pubsub_name' => '%env(SUBSCRIBER_TEST_BUS)%', 'topic' => 'orders', 'route' => '/a', 'handler' => 'app.declared'],
+                ['pubsub_name' => 'bus', 'topic' => '100%%', 'route' => '/b', 'handler' => 'app.declared'],
+            ]],
+            static function (ContainerBuilder $container): void {
+                $container->register('app.declared', DeclaredTopicsHandler::class)->setAutoconfigured(true);
+                $container->setAlias('test.config', \Dapr\PubSub\PubSubConfiguration::class)->setPublic(true);
+            },
+        );
+        try {
+            $kernel->boot();
+            $subscriptions = $kernel->getContainer()->get('test.config')->subscriptions;
+
+            self::assertSame(['/a', '/b'], array_map(static fn(Subscription $s): string => $s->route, $subscriptions));
+        } finally {
+            unset($_ENV['SUBSCRIBER_TEST_BUS']);
+            $kernel->cleanUp();
+        }
+    }
+
     public function testFrameworksServeInvokedMethodsBehindTheAppToken(): void
     {
         $invocations = [['method' => 'orders/{id}', 'handler' => 'app.invoked', 'http_methods' => ['GET', 'POST']]];
@@ -274,7 +298,18 @@ class SubscriberTest extends TestCase
 
     public function testAnInvocationWithABodyThatDoesNotFitAnswers400WithoutNamingClasses(): void
     {
+        $logger = new class extends \Psr\Log\AbstractLogger {
+            /** @var list<array{mixed, array<array-key, mixed>}> */
+            public array $records = [];
+
+            #[\Override]
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                $this->records[] = [$level, $context];
+            }
+        };
         $handler = new DaprAppBuilder()
+            ->logger($logger)
             ->invocation('orders', static fn(InvocationEvent $call): string => $call->dataAs(SubscriberOrder::class)->id)
             ->invocation('broken', static fn(): never => throw new MalformedRequest('from elsewhere'))
             ->build();
@@ -286,6 +321,8 @@ class SubscriberTest extends TestCase
         $refused = $handler->handle(new ServerRequest('POST', '/orders', body: '{"quantity":1}'));
         self::assertSame(400, $refused->getStatusCode());
         self::assertStringNotContainsString('SubscriberOrder', (string) $refused->getBody());
+        self::assertSame('warning', $logger->records[0][0]);
+        self::assertStringContainsString('SubscriberOrder', $logger->records[0][1]['message']);
         self::assertSame(500, $handler->handle(new ServerRequest('POST', '/broken'))->getStatusCode());
     }
 

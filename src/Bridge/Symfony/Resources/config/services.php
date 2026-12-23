@@ -109,7 +109,10 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$tokenAuth', service(TokenAuth::class))
         ->arg('$applicationJson', service(ApplicationJson::class));
 
-    $services->set(PubSubConfiguration::class)->arg('$default', 'pubsub')->arg('$subscriptions', []);
+    $services->set(PubSubConfiguration::class)->factory([service(AppCallbacks::class), 'pubSubConfiguration'])->arg(
+        '$default',
+        'pubsub',
+    );
 
     $services->set(AppCallbacks::class);
     $services->set(Psr11HandlerResolver::class)->arg('$container', []);

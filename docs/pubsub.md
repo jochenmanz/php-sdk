@@ -202,8 +202,8 @@ The worker needs no PHP extension. For how to run it in production, see [Workers
   time they wait in the worker counts as processing. If the last one is not done within the broker's limit
   (`processingTimeout`, 60 seconds), Dapr ignores the confirmation and delivers it again. For slow handlers, lower the
   component's `concurrency` or raise its limit.
-- **Web server down:** a worker that passes events on repeats each for up to a minute (`timeout`) until the web server responds,
-  so a restart loses none.
+- **Web server down:** a worker that passes events on repeats each one until the web server responds, for up to a minute
+  (`timeout`). A restart that takes less loses no event.
 - **Stopping:** the worker finishes and confirms the events it is handling. Dapr does not count the others as failed, so the
   broker delivers them again.
 - **Restarting:** the worker reads the subscriptions when it connects. Restart it whenever they change, also when it passes

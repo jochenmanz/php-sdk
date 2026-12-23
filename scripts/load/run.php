@@ -22,6 +22,13 @@ foreach (array_slice($argv, 2) as $argument) {
     [$name, $value] = explode('=', $argument, 2);
     $options[$name] = array_key_exists($name, $options) ? $value : throw new InvalidArgumentException("No option {$name}");
 }
+$victims = array_filter(explode(',', $options['kill']));
+if (array_diff($victims, ['daprd', 'redis', 'placement', 'scheduler', 'worker', 'web']) !== []) {
+    throw new InvalidArgumentException("Cannot kill {$options['kill']}");
+}
+if (in_array('web', $victims, true) && $options['web'] === '0') {
+    throw new InvalidArgumentException('kill=web needs web=<number of PHP workers>');
+}
 define('OPTIONS', $options);
 define('RUN', bin2hex(random_bytes(3)));
 putenv('LOAD_RUN=' . RUN);
@@ -156,7 +163,10 @@ final class Trouble
             usleep(20_000);
         }
         $status = proc_get_status(self::$worker);
-        say(sprintf('worker stopped in %.1f s, exit code %d', microtime(true) - $began, $status['exitcode']));
+        check(
+            !$status['running'] && $status['exitcode'] === 0,
+            sprintf('worker stopped in %.1f s, exit code %d', microtime(true) - $began, $status['exitcode']),
+        );
         proc_terminate(self::$worker, SIGKILL);
         self::$worker = null;
         self::killWeb();
@@ -254,6 +264,18 @@ function check(bool $isRight, string $text): void
     printf("%s  %s\n", $isRight ? 'ok    ' : 'FAILED', $text);
 }
 
+/**
+ * Repetitions are right only if something was killed. A worker that is asked to stop finishes and confirms its work.
+ *
+ * @param array<string, string> $counts
+ */
+function checkRepeated(string $what, array $counts): void
+{
+    $repeated = count(array_filter($counts, static fn(string $times): bool => (int) $times > 1));
+    $isKilled = option('kill') !== '' && !(option('kill') === 'worker' && option('signal') === 'TERM');
+    check($isKilled || $repeated === 0, "{$repeated} {$what} handled more than once");
+}
+
 function ids(int $count): array
 {
     return array_map(static fn(int $i): string => RUN . "-{$i}", range(1, $count));
@@ -290,8 +312,8 @@ $scenarios = [
         Trouble::calm();
         $seen = counts('events');
         check(array_diff(ids($n), array_keys($seen)) === [], sprintf('%d of %d events handled', count($seen), $n));
-        printf("        %d handled more than once, %.0f events/s\n",
-            count(array_filter($seen, static fn(string $times): bool => (int) $times > 1)), $n / ($end - $began));
+        checkRepeated('events', $seen);
+        printf("        %.0f events/s\n", $n / ($end - $began));
         // What was handled must also be confirmed: nothing may be left for the broker to deliver again.
         for ($try = 0; $try < 80; $try++) {
             $pending = redis()->call('XPENDING', topic(), 'load')[0];
@@ -384,15 +406,14 @@ $scenarios = [
         if ($kind !== 'Blobs') {
             check(count($activities) === $n * $steps, sprintf('%d of %d activities run', count($activities), $n * $steps));
         }
-        $repeated = count(array_filter($activities, static fn(string $times): bool => (int) $times > 1));
-        check($repeated === 0 || option('kill') !== '', "{$repeated} activities run more than once");
+        checkRepeated('activities', $activities);
         printf("        %.0f workflows/s, %.0f activities/s\n", $n / $seconds, $n * $steps / $seconds);
     },
     'configuration' => static function (): void {
         Trouble::startWorker('configuration');
         sleep(3);
         each(number('n'), 1, static function (int $i): void {
-            redis()->call('SET', 'key-' . ($i % 50), "value-{$i}||{$i}");
+            redis()->call('SET', 'key-' . ($i % 50), RUN . "-{$i}||{$i}");
             Concurrent::delay(0.002);
         });
         $began = microtime(true);
@@ -400,7 +421,7 @@ $scenarios = [
         $isRight = static function (): bool {
             $applied = counts('configuration');
             foreach (range(max(1, number('n') - 49), number('n')) as $i) {
-                if (($applied['key-' . ($i % 50)] ?? null) !== "value-{$i}") {
+                if (($applied['key-' . ($i % 50)] ?? null) !== RUN . "-{$i}") {
                     return false;
                 }
             }

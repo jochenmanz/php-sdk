@@ -26,8 +26,12 @@ use Psr\Log\NullLogger;
  */
 final readonly class RemoteApp implements RequestHandlerInterface
 {
-    /** Seconds between two attempts. */
-    private const float PAUSE = 0.5;
+    /** Seconds until the second attempt. The pause doubles with each further one, up to the longest. */
+    private const float FIRST_PAUSE = 0.5;
+    private const float LONGEST_PAUSE = 5.0;
+
+    /** What a proxy answers while the app behind it is down. */
+    private const array PROXY_ERRORS = [502, 503, 504];
 
     private GuzzleTransport $app;
 
@@ -50,33 +54,56 @@ final readonly class RemoteApp implements RequestHandlerInterface
     #[\Override]
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
-        $lastAttempt = (hrtime(true) / 1e9) + $this->timeout - self::PAUSE;
-        $isWaiting = false;
+        $giveUpAt = (hrtime(true) / 1e9) + $this->timeout;
+        $pause = self::FIRST_PAUSE;
         while (true) {
             try {
                 return $this->forward($request);
             } catch (DaprException $failure) {
-                $status = $failure->getStatusCode() ?? 0;
-                // A success whose body did not arrive completely is no answer.
-                if ($status >= 300) {
-                    return new Response($status, [], $failure->getResponseBody() ?? '');
-                }
-                // The worker's own questions about the app are GET requests. It repeats them itself, with a new connection.
-                $canRepeat =
-                    $request->getMethod() !== 'GET' && ($this->mayRepeat || $failure instanceof ConnectionFailed);
-                if (!$canRepeat || (hrtime(true) / 1e9) >= $lastAttempt) {
-                    throw new DaprException("The app did not respond: {$failure->getMessage()}", previous: $failure);
+                if (!$this->canRepeat($request, $failure) || ((hrtime(true) / 1e9) + $pause) > $giveUpAt) {
+                    return self::answerOf($failure);
                 }
             }
-            if (!$isWaiting) {
-                $isWaiting = true;
+            if ($pause === self::FIRST_PAUSE) {
                 $this->logger->warning('The app did not respond, trying again: {message}', [
                     'message' => $failure->getMessage(),
                     'exception' => $failure,
                 ]);
             }
-            Concurrent::delay(self::PAUSE);
+            Concurrent::delay($pause);
+            $pause = min(2 * $pause, self::LONGEST_PAUSE);
         }
+    }
+
+    private function canRepeat(ServerRequestInterface $request, DaprException $failure): bool
+    {
+        // The worker's own questions about the app are GET requests. It repeats them itself, with a new connection.
+        if ($request->getMethod() === 'GET') {
+            return false;
+        }
+        $isAnswer = self::isAnswer($failure) && !in_array($failure->getStatusCode(), self::PROXY_ERRORS, true);
+
+        return $failure instanceof ConnectionFailed || $this->mayRepeat && !$isAnswer;
+    }
+
+    /**
+     * @throws DaprException when there was no answer
+     */
+    private static function answerOf(DaprException $failure): Response
+    {
+        return (
+            self::isAnswer($failure)
+                ? new Response($failure->getStatusCode() ?? 500, [], $failure->getResponseBody() ?? '')
+                : throw new DaprException("The app did not respond: {$failure->getMessage()}", previous: $failure)
+        );
+    }
+
+    /**
+     * Whether the app has answered with an error. A success whose body did not arrive completely is no answer.
+     */
+    private static function isAnswer(DaprException $failure): bool
+    {
+        return ($failure->getStatusCode() ?? 0) >= 300;
     }
 
     private function forward(ServerRequestInterface $request): ResponseInterface

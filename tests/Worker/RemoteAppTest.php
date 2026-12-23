@@ -66,11 +66,30 @@ final class RemoteAppTest extends TestCase
         yield 'incomplete answer' => [self::CUT_OFF];
     }
 
+    public function testTheErrorOfAProxyIsRepeatedOnlyForEvents(): void
+    {
+        $answers = ["HTTP/1.1 502 Bad Gateway\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndown", self::OK];
+        self::assertSame('ok', $this->handle(
+            new RemoteApp("http://{$this->address}", 5.0, mayRepeat: true),
+            $answers,
+        ));
+
+        $this->received = 0;
+        self::assertSame('down', $this->handle(new RemoteApp("http://{$this->address}", 5.0), $answers));
+        self::assertSame(1, $this->received);
+    }
+
     public function testTheWaitEndsWithTheTimeout(): void
     {
-        $this->expectException(DaprException::class);
-        $this->expectExceptionMessage('The app did not respond');
-        new RemoteApp("http://{$this->address}", 0.6, mayRepeat: true)->handle(new ServerRequest('POST', '/orders'));
+        $began = microtime(true);
+        try {
+            new RemoteApp("http://{$this->address}", 0.7, mayRepeat: true)->handle(new ServerRequest('POST', '/orders'));
+            self::fail('Nothing listens there');
+        } catch (DaprException) {
+            $seconds = microtime(true) - $began;
+        }
+        self::assertGreaterThan(0.45, $seconds, 'There must be a second attempt');
+        self::assertLessThan(10.0, $seconds);
     }
 
     public function testTheDiscoveryDoesNotWait(): void

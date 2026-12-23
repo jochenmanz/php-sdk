@@ -90,6 +90,7 @@ final class ActorStream implements StreamSession
     #[\Override]
     public function release(): void
     {
+        $this->stoppedAt ??= hrtime(true) / 1e9;
         // Slots that wait for a nested call must not be woken before the last turn has ended.
         if ($this->turns === 0) {
             $this->queue?->release();
@@ -122,7 +123,7 @@ final class ActorStream implements StreamSession
             }
             $this->turns++;
             try {
-                $answer = $this->isTooLate($isRunning)
+                $answer = $this->isTooLate()
                     ? $call->answer(new Response(503, [], 'The actor worker is stopping'))
                     : $this->run($call);
             } finally {
@@ -137,18 +138,9 @@ final class ActorStream implements StreamSession
         }
     }
 
-    /**
-     * @param Closure(): bool $isRunning
-     */
-    private function isTooLate(Closure $isRunning): bool
+    private function isTooLate(): bool
     {
-        if ($isRunning()) {
-            return false;
-        }
-        $now = hrtime(true) / 1e9;
-        $this->stoppedAt ??= $now;
-
-        return ($now - $this->stoppedAt) > self::NESTED_CALLS;
+        return $this->stoppedAt !== null && ((hrtime(true) / 1e9) - $this->stoppedAt) > self::NESTED_CALLS;
     }
 
     /**

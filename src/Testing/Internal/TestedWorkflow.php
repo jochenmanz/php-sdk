@@ -43,14 +43,17 @@ final class TestedWorkflow
 
     /**
      * @param string $executionId unique to every start and generation
+     * @param ?string $appId the other app that runs it; null for the app under test
      * @param ?self $parent the workflow that waits for this one, at sequence ID `$parentTaskId`
      */
+    // @mago-expect lint:excessive-parameter-list — the identity of the instance and its place among the others
     public function __construct(
         public readonly string $id,
         public readonly string $name,
         public string $executionId,
         private readonly ?self $parent = null,
         public readonly int $parentTaskId = 0,
+        public readonly ?string $appId = null,
     ) {
         $this->parentGeneration = $parent->generation ?? 0;
     }

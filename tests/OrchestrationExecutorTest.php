@@ -146,7 +146,7 @@ class OrchestrationExecutorTest extends DaprTests
             'child-' . substr(hash('sha256', 'parent-1-1'), 0, 32),
             $result->actions[1]->instanceId,
         );
-        $this->assertNull($result->actions[1]->version);
+        $this->assertNull($result->actions[1]->appId);
     }
 
     public function testCompletedChildWorkflowIsReplayed()

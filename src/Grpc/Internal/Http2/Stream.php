@@ -103,6 +103,11 @@ final class Stream
                 $wait($promise);
             }
         });
+        // A reader that was released or cancelled would stay until the next message, which may take days on a quiet stream.
+        $this->readers = array_values(array_filter(
+            $this->readers,
+            static fn(PromiseInterface $reader): bool => $reader->getState() === PromiseInterface::PENDING,
+        ));
         $this->readers[] = $promise;
         $this->deliver();
 

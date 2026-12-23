@@ -275,6 +275,42 @@ class WorkflowTesterTest extends TestCase
         $tester->start('W');
     }
 
+    public function testAFailedAssertionInAFakeWorkflowWithStepsFailsTheTest(): void
+    {
+        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): Generator {
+            try {
+                yield $context->callChildWorkflow('Child');
+            } catch (TaskFailedException) {
+                return 'handled';
+            }
+        }))->fakeWorkflow('Child', static function (WorkflowContext $context): Generator {
+            self::assertSame('other', yield $context->callActivity('Echo', 'log'));
+        });
+
+        $this->expectException(PHPUnit\Framework\ExpectationFailedException::class);
+        $tester->start('W');
+    }
+
+    public function testEveryAppHasItsOwnInstanceIds(): void
+    {
+        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): Generator {
+            return yield $context->callChildWorkflow('Remote', instanceId: $context->getInstanceId(), appId: 'shop');
+        }))->fakeWorkflow('Remote', static fn(WorkflowContext $context) => yield $context->callActivity('Pack'))
+            ->fakeActivity('Pack', static fn(): string => 'packed');
+
+        self::assertSame('packed', $tester->start('W', instanceId: 'order-1')->output());
+        self::assertSame(['order-1', 'order-1'], array_column($tester->instances(), 'id'));
+        self::assertSame('shop', $tester->activityCalls('Pack')[0]->appId, 'A task stays in the app of its workflow');
+    }
+
+    public function testAnAutomaticInstanceIdIsNeverInUse(): void
+    {
+        $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => yield $context->waitForExternalEvent('go')));
+        $tester->start('W', instanceId: 'workflow-2');
+
+        self::assertSame('workflow-3', $tester->start('W')->id);
+    }
+
     public function testEveryExecutionHasItsOwnIdempotencyKeys(): void
     {
         $keys = [];

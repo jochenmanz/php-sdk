@@ -107,6 +107,7 @@ on every deployment. Only a workflow worker that dispatches to the web server ca
 graceful shutdown on `SIGTERM` or `SIGINT`. The worker stops taking work at its next scheduler check and drains in-flight
 activities, events or actor turns.
 Allow at least the duration of the longest one for shutdown. Without the extension, use `stop()` for a programmatic drain.
+A signal stops every worker of the process, including one that starts within half a second after it.
 
 With `dispatchingTo()`, the worker is lightweight enough to run beside the web server, for example as a second container in
 the same pod, where it reaches both the Dapr sidecar and the app over localhost. Install `ext-curl` in the worker to

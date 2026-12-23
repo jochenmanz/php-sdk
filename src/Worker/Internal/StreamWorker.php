@@ -11,6 +11,7 @@ use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\InsufficientStreamCapacity;
@@ -148,6 +149,9 @@ final class StreamWorker implements Ticker
         $channel = ($this->connect)();
         try {
             $this->session->serve($channel, $this->isRunning(...));
+            if ($this->isRunning() && !$channel->hasAnswered()) {
+                throw new SidecarUnavailable('The sidecar closed the connection before it had served anything');
+            }
         } catch (DaprException $failure) {
             // A gracefully draining connection may reject or abort trailing calls. One that drains before it has served
             // anything is a failure, or the worker would reconnect forever.

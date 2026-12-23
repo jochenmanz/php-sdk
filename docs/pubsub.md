@@ -115,7 +115,8 @@ extension.
 - **Limits:** [routing rules](#routing-rules) work only over HTTP and are rejected. Bulk subscriptions receive one event at
   a time. Dapr streams payloads only as text, XML, JSON or `application/octet-stream`: an event with another content type,
   such as `application/vnd.shop+json` or `image/png`, arrives without its payload, so the worker logs an error and asks for
-  redelivery. Without any content type, the payload is missing as well. Metadata of the broker, such as a Kafka key, is not
+  redelivery. The same goes for an event without a payload and content type, because nothing tells whether Dapr left the
+  payload out. Metadata of the broker, such as a Kafka key, is not
   streamed. Streaming subscriptions are an alpha API of Dapr.
 
 ### Typed payloads

@@ -72,8 +72,8 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
    so there is one implementation of topic handling.
 4. **Bindings** (`src/Client/Handlers/BindingHandler.php`): Input/Output bindings
 5. **Secrets** (`src/Client/Handlers/SecretsHandler.php`): Secret store access
-6. **Configuration**: `ConfigurationHandler` over HTTP; `src/Configuration/ConfigurationWorker` follows changes over a gRPC
-   stream and reads the current values after every connection
+6. **Configuration**: `ConfigurationHandler` over HTTP; `src/Configuration/ConfigurationWorker` learns over a gRPC stream
+   which keys have changed, and reads their values from the store
 7. **Workflows**: `WorkflowHandler` manages instances over HTTP. `src/Workflow/Runtime/` runs them: `WorkflowWorker` is the
    public entry, `WorkItemLoop` is its gRPC session, a `WorkItemExecutor` does the
    work (`LocalExecutor` here, `HttpExecutor` in the app through `WorkflowCallbacks`), and `OrchestrationExecutor` replays

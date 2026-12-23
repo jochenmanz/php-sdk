@@ -11,6 +11,7 @@ use Dapr\Workflow\Runtime\JsonPayload;
 use Dapr\Workflow\Runtime\LocalExecutor;
 use Dapr\Workflow\Runtime\Registry;
 use Dapr\Workflow\WorkflowStatus;
+use Generator;
 use LogicException;
 use Psr\Log\NullLogger;
 use Throwable;
@@ -34,7 +35,7 @@ final class WorkflowEngine
     /** Value of `OrchestrationStatus`. */
     private const int CONTINUED_AS_NEW = 2;
 
-    /** @var array<string, TestedWorkflow> by instance ID */
+    /** @var list<TestedWorkflow> every instance so far */
     public private(set) array $workflows = [];
 
     /** @var list<ActivityCall> */
@@ -92,13 +93,14 @@ final class WorkflowEngine
         ?TestedWorkflow $parent = null,
         int $parentTaskId = 0,
         ?array $startAt = null,
+        ?string $appId = null,
     ): TestedWorkflow {
-        $id = $instanceId ?? 'workflow-' . (count($this->workflows) + 1);
-        if ($this->isActive($id)) {
+        $id = $instanceId ?? $this->unusedId();
+        if ($this->isActive($id, $appId)) {
             throw new LogicException("A workflow with the instance ID '{$id}' is running already.");
         }
-        $workflow = new TestedWorkflow($id, $name, $this->nextExecutionId($id), $parent, $parentTaskId);
-        $this->workflows[$id] = $workflow;
+        $workflow = new TestedWorkflow($id, $name, $this->nextExecutionId($id), $parent, $parentTaskId, $appId);
+        $this->workflows[] = $workflow;
         $started = TestedWorkflow::started($name, $input);
         if ($startAt === null) {
             $workflow->inbox[] = $started;
@@ -164,11 +166,28 @@ final class WorkflowEngine
         );
     }
 
-    private function isActive(string $id): bool
+    /** Every app has instance IDs of its own. */
+    private function isActive(string $id, ?string $appId): bool
     {
-        $existing = $this->workflows[$id] ?? null;
+        return array_any(
+            $this->workflows,
+            static fn(TestedWorkflow $workflow): bool => (
+                $workflow->id === $id
+                && $workflow->appId === $appId
+                && !$workflow->status->isTerminal()
+            ),
+        );
+    }
 
-        return $existing !== null && !$existing->status->isTerminal();
+    private function unusedId(): string
+    {
+        $used = array_map(static fn(TestedWorkflow $workflow): string => $workflow->id, $this->workflows);
+        $number = count($used) + 1;
+        while (in_array("workflow-{$number}", $used, true)) {
+            $number++;
+        }
+
+        return "workflow-{$number}";
     }
 
     private function nextExecutionId(string $id): string
@@ -182,14 +201,35 @@ final class WorkflowEngine
     {
         return function (mixed ...$arguments) use ($fake): mixed {
             try {
-                return $fake(...$arguments);
+                // @mago-expect analysis:mixed-assignment — a fake may return anything
+                $result = $fake(...$arguments);
             } catch (Throwable $failure) {
-                if (is_a($failure, 'PHPUnit\\Framework\\AssertionFailedError')) {
-                    $this->failedAssertion ??= $failure;
-                }
-                throw $failure;
+                throw $this->noted($failure);
             }
+
+            return $result instanceof Generator ? $this->watchedSteps($result) : $result;
         };
+    }
+
+    /**
+     * The body of a generator runs only while the engine advances it.
+     */
+    private function watchedSteps(Generator $steps): Generator
+    {
+        try {
+            return yield from $steps;
+        } catch (Throwable $failure) {
+            throw $this->noted($failure);
+        }
+    }
+
+    private function noted(Throwable $failure): Throwable
+    {
+        if (is_a($failure, 'PHPUnit\\Framework\\AssertionFailedError')) {
+            $this->failedAssertion ??= $failure;
+        }
+
+        return $failure;
     }
 
     private function turn(TestedWorkflow $workflow): void
@@ -270,7 +310,7 @@ final class WorkflowEngine
         $id = $action['id'];
         /** @var array{targetAppID?: string} $router */
         $router = $action['router'] ?? [];
-        $appId = $router['targetAppID'] ?? null;
+        $appId = $router['targetAppID'] ?? $workflow->appId; // a task stays in the app of its workflow by default
         $type = array_find_key($action, static fn(mixed $_, string $key): bool => $key !== 'id' && $key !== 'router');
         /** @var array<string, mixed> $fields */
         $fields = $action[$type ?? ''] ?? [];
@@ -360,7 +400,7 @@ final class WorkflowEngine
             ],
         ];
         self::requireFake($this->fakeWorkflows[$fields['name']] ?? null, 'Workflow', $fields['name'], $appId);
-        if ($this->isActive($fields['instanceId'])) {
+        if ($this->isActive($fields['instanceId'], $appId)) {
             // Dapr only logs that it dropped the start of an independent workflow
             if ($isChild) {
                 $workflow->inbox[] = self::outcome('childWorkflowInstance', $id, null, [
@@ -378,6 +418,7 @@ final class WorkflowEngine
             $isChild ? $workflow : null,
             $id,
             $fields['scheduledStartTimestamp'] ?? null,
+            $appId,
         );
     }
 

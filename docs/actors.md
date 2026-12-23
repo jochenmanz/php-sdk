@@ -119,8 +119,9 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
   A due time registered as an interval comes back unchanged, one registered as a timestamp as the time that remains. Dapr
   does not report the number of repetitions, so `Reminder::$repetitions` is `-1` even for a limited reminder.
 - **Deleting many reminders:** `$client->actor->deleteActorReminders('Counter')` deletes the reminders of every actor of a
-  type, and `deleteActorReminders('Counter', $id)` those of one actor. Only an app that hosts the type may do this. The
-  call uses the sidecar's gRPC port.
+  type, and `deleteActorReminders('Counter', $id)` those of one actor. Only an app that hosts the type may do this.
+  Deleting a whole type uses the sidecar's gRPC port. The reminders of one actor are deleted one by one, so after an
+  exception some may be left; call the method again.
 - **Actor configuration:** Pass `ActorConfig` to configure the constructor parameters `idleTimeout`, `scanInterval`,
   `drainTimeout`, `drainEnabled`, `remindersStoragePartitions`, `keepActive`, `cacheClass` (`MemoryCache` by default, or, without reentrancy, `FileCache`
   with a private `sys_temp_dir`/`TMPDIR`), and `reentrantConfig` (`ReentrantConfig`). The Symfony `actors_config` and

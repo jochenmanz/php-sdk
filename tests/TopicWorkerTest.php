@@ -107,6 +107,8 @@ class TopicWorkerTest extends TestCase
         yield 'JSON' => ['application/json', '{"id":7}', ['id' => 7]];
         yield 'JSON with a suffix and charset' => ['application/vnd.shop+json; charset=utf-8', '[1]', [1]];
         yield 'JSON null, which Dapr leaves out' => ['application/json', '', null];
+        yield 'JSON null with a charset' => ['application/json; charset=utf-8', '', null];
+        yield 'no JSON despite the name' => ['application/jsonl', '7', '7'];
         yield 'invalid JSON' => ['application/json', '{', '{'];
         yield 'text' => ['text/plain', 'Grüße "x"', 'Grüße "x"'];
         yield 'text that looks like JSON' => ['text/plain', '7', '7'];
@@ -163,6 +165,31 @@ class TopicWorkerTest extends TestCase
             [],
             before: array_map($draining, range(1, 5)),
         );
+    }
+
+    public function testASidecarThatDrainsWithoutAnAnswerEndsTheWorker(): void
+    {
+        $this->expectException(DaprException::class);
+        $this->expectExceptionMessage('before it had served anything');
+        $this->receive(
+            $this->app(new Subscription('pubsub', 'orders')),
+            [],
+            before: array_map(static fn(): GrpcServer => GrpcServer::drainingSilently(), range(1, 5)),
+        );
+    }
+
+    #[TestWith([''])]
+    #[TestWith(['application/json-patch+json'])]
+    #[TestWith(['application/xml+whatever'])]
+    #[TestWith(['application/vnd.shop+json'])]
+    public function testAnEventWhosePayloadMayBeMissingIsRetried(string $type): void
+    {
+        $this->receive($this->app(new Subscription('pubsub', 'orders')), ['orders' => [
+            [...self::event('a'), 'data_content_type' => $type, 'data' => ''],
+        ]], stopAfter: 1);
+
+        self::assertSame([], $this->events);
+        self::assertSame(1, $this->confirmed[0]['status']);
     }
 
     public function testASubscriptionWithoutAHandlerCannotRunInProcess(): void

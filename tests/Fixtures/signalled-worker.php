@@ -82,18 +82,12 @@ match ($argv[1]) {
             Concurrent::delay(0.1);
         })->run();
     })->run(),
-    // A repeat of the first request must not stop a worker that started in between
+    // A worker that starts right after the signal belongs to the workers that it stops
     'overlapping at once' => $worker(static function () use ($signal, $worker): void {
         $signal();
-        $second = null;
-        $second = $worker(static function () use ($signal, &$second): void {
-            $signal();
-            echo new ReflectionProperty(\Dapr\Worker\Internal\StreamWorker::class, 'phase')->getValue(
-                new ReflectionProperty(WorkItemLoop::class, 'worker')->getValue($second),
-            )->name;
-            $second?->stop();
-        });
-        $second->run();
+        $worker(static function (): void {
+            echo 'worked';
+        })->run();
     })->run(),
     // Once the second worker has ended, the next signal must end the first one again
     'hanging after an overlap' => $worker(static function () use ($signal, $worker, $hang): void {

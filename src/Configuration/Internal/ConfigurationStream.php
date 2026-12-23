@@ -18,8 +18,8 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
- * Receives the changes of a configuration store over one stream, and compares its values with the applied ones from time
- * to time.
+ * Learns over one stream which keys of a configuration store have changed, and reads their values from the store. From time
+ * to time it compares the whole store with the applied values.
  *
  * The comparison is needed because an open stream does not prove that Dapr is watching the store: some components
  * subscribe after they have confirmed it, and a subscription can end while the stream stays open.
@@ -34,6 +34,9 @@ final class ConfigurationStream implements StreamSession
 
     /** Seconds until the first comparison, for changes made before the component had subscribed. */
     private const float SETTLING = 2.0;
+
+    /** Seconds between two looks at the clock and the connection. */
+    private const float LOOK = 0.25;
 
     /** Seconds between two looks at a stop request while a read is under way. */
     private const float PAUSE = 0.05;
@@ -66,15 +69,8 @@ final class ConfigurationStream implements StreamSession
         $queue = new MessageQueue($channel, $channel->serverStream(self::SUBSCRIBE, $this->request));
         $this->queue = $queue;
         try {
-            $isWanted = static fn(): bool => $isRunning() && $queue->isOpen();
-            $first = $queue->next($isWanted);
-            if ($first !== null) {
-                // The end of the stream must not cancel a callback, so receive() notices it between two updates.
-                Concurrent::race(
-                    fn() => $this->receive($queue, $first, $isRunning, $isWanted),
-                    fn(): never => $this->remind($queue),
-                );
-            }
+            // The end of the stream must not cancel a callback, so receive() notices it between two updates.
+            Concurrent::race(fn() => $this->receive($queue, $isRunning), fn(): never => $this->remind($queue));
             if (!$queue->isOpen()) {
                 $queue->awaitEnd();
             }
@@ -95,45 +91,57 @@ final class ConfigurationStream implements StreamSession
         return false;
     }
 
+    /**
+     * Wakes receive() when a comparison is due, and when the sidecar starts to drain.
+     */
     private function remind(MessageQueue $queue): never
     {
-        $seconds = min(self::SETTLING, $this->compareEvery);
+        $next = self::now() + min(self::SETTLING, $this->compareEvery);
         while (true) {
-            Concurrent::delay($seconds);
-            $this->isComparisonDue = true;
-            $queue->release();
-            $seconds = $this->compareEvery;
+            Concurrent::delay(min(self::LOOK, $this->compareEvery));
+            $this->isComparisonDue = $this->isComparisonDue || self::now() >= $next;
+            if (self::now() >= $next) {
+                $next = self::now() + $this->compareEvery;
+            }
+            if ($this->isComparisonDue || !$queue->isOpen()) {
+                $queue->release();
+            }
         }
     }
 
     /**
-     * @param string $first the message that confirms the subscription
      * @param Closure(): bool $isRunning
-     * @param Closure(): bool $isWanted
      */
-    private function receive(MessageQueue $queue, string $first, Closure $isRunning, Closure $isWanted): void
+    private function receive(MessageQueue $queue, Closure $isRunning): void
     {
-        $this->isComparisonDue = true;
-        $bytes = $first;
-        while (true) {
-            $items = [];
+        $isWanted = static fn(): bool => $isRunning() && $queue->isOpen();
+        $isSubscribed = false;
+        while ($isWanted()) {
+            $bytes = $queue->next($isWanted); // null at the end, or when a comparison is due
+            $keys = [];
             if ($bytes !== null) {
-                /** @var array{id: string, items: array<string, array{value: string, version: string, metadata: array<string, string>}>} $message */
+                /** @var array{id: string, items: array<string, array<string, mixed>>} $message */
                 $message = Channel::decode(self::SUBSCRIBE, $bytes);
                 $this->subscriptionId = $message['id'];
-                $items = $message['items'];
+                $keys = array_map(strval(...), array_keys($message['items']));
+            }
+            if (!$isSubscribed) {
+                // The first message confirms the subscription. Before that, a change could be missed.
+                $isSubscribed = $bytes !== null;
+                $this->isComparisonDue = $isSubscribed;
             }
             if ($this->takeComparison()) {
-                $this->compare($isRunning);
+                $this->compare($this->request['keys'], array_keys($this->applied ?? []), $isRunning);
+            } elseif ($keys !== []) {
+                // Only the store tells the current value: a change may have waited here while a newer one was read.
+                $this->compare($keys, $keys, $isRunning);
             }
-            if ($items !== []) {
-                $this->apply(...self::changes($items));
-            }
-            if (!$isWanted()) {
-                return;
-            }
-            $bytes = $queue->next($isWanted); // null at the end, or when a comparison is due
         }
+    }
+
+    private static function now(): float
+    {
+        return hrtime(true) / 1e9;
     }
 
     /**
@@ -150,23 +158,26 @@ final class ConfigurationStream implements StreamSession
     /**
      * Applies what the store has and the callback does not know yet, including deletions.
      *
+     * @param list<string> $keys keys to read; none for the whole store
+     * @param list<array-key> $expected keys that are deleted if the store does not have them
      * @param Closure(): bool $isRunning
      */
-    private function compare(Closure $isRunning): void
+    private function compare(array $keys, array $expected, Closure $isRunning): void
     {
-        $current = $this->current($isRunning);
+        $current = $this->current($keys, $isRunning);
         if ($current !== null) {
-            $deleted = array_keys(array_diff_key($this->applied ?? [], $current));
-            $this->apply($current, array_map(strval(...), $deleted));
+            $deleted = array_filter($expected, static fn(int|string $key): bool => !array_key_exists($key, $current));
+            $this->apply($current, array_values(array_map(strval(...), $deleted)));
         }
     }
 
     /**
+     * @param list<string> $keys
      * @param Closure(): bool $isRunning
      *
      * @return array<string, ConfigurationItem>|null null when the worker was stopped meanwhile
      */
-    private function current(Closure $isRunning): ?array
+    private function current(array $keys, Closure $isRunning): ?array
     {
         // Postgres would read this one, which only its subscriptions need, as a condition that no row meets.
         $metadata = array_filter(
@@ -176,7 +187,7 @@ final class ConfigurationStream implements StreamSession
         );
 
         return Concurrent::race(
-            fn(): array => $this->configuration->get($this->request['store_name'], $this->request['keys'], $metadata),
+            fn(): array => $this->configuration->get($this->request['store_name'], $keys, $metadata),
             static function () use ($isRunning): null {
                 while ($isRunning()) {
                     Concurrent::delay(self::PAUSE);
@@ -185,29 +196,6 @@ final class ConfigurationStream implements StreamSession
                 return null;
             },
         );
-    }
-
-    /**
-     * @param array<string, array{value: string, version: string, metadata: array<string, string>}> $items
-     *
-     * @return array{array<string, ConfigurationItem>, list<string>} current values and deleted keys
-     */
-    private static function changes(array $items): array
-    {
-        // The Redis store reports a deleted key as an empty item.
-        $deleted = array_filter(
-            $items,
-            static fn(array $item): bool => (
-                $item['value'] === ''
-                && $item['version'] === ''
-                && $item['metadata'] === []
-            ),
-        );
-
-        return [
-            ConfigurationItem::listFromArray(array_diff_key($items, $deleted)),
-            array_map(strval(...), array_keys($deleted)),
-        ];
     }
 
     /**

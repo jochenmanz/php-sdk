@@ -36,8 +36,7 @@ ends before its Group does.
 | NotStarted, Suspended | `wake()` | cancellation is not Requested | Running | the fiber starts or goes on |
 | NotStarted, Suspended | `wake()` | Requested | Running, Delivered | `TaskCancelled` is thrown into the fiber |
 | Running | `suspendOn()` | not Requested | Suspended | |
-| Running | `suspendOn()` a promise | Requested | Running, Delivered | the call is aborted; throws `TaskCancelled` instead of waiting |
-| Running | `suspendOn()` a Group | Requested | Suspended, Requested | that Group is cancelled first; `wake()` once it has settled |
+| Running | `suspendOn()` | Requested | Running, Delivered | throws `TaskCancelled` instead of waiting |
 | NotStarted | cancel | | Finished | never runs |
 | Suspended on a promise | cancel | None | Running, Delivered | the call is aborted, then `wake()` |
 | Suspended on a Group | cancel | None | Suspended, Requested | the nested Group is cancelled first; `wake()` once it has settled |

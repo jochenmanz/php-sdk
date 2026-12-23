@@ -1,8 +1,10 @@
-# Dapr PHP SDK
+# Glossary
 
-This SDK is the PHP side of a Dapr application: it calls the sidecar, handles sidecar callbacks, and hosts actors. This
-glossary standardizes the terminology used in code, tests, and documentation. Dapr's own terms keep their upstream
-meaning and are listed where the SDK narrows them or where two terms are easily confused.
+The words that the code, the tests and the guides of this SDK use, each with one meaning. If you are new to Dapr, read
+[Your first Dapr app](docs/getting-started.md) first; it explains the few words you need to start.
+
+Terms of Dapr itself are listed only where this SDK narrows them or where two are easily confused. *Avoid* names words that we do
+not use for the term.
 
 ## Words that need a qualifier
 

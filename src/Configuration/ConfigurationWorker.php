@@ -14,10 +14,10 @@ use Dapr\Configuration\Internal\ConfigurationStream;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\Internal\Channel;
+use Dapr\Helpers\Internal\ErrorLogger;
 use Dapr\Worker\Internal\StreamWorker;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 
 /**
  * Keeps a long-running process up to date with a configuration store, without a port of its own.
@@ -49,7 +49,7 @@ final readonly class ConfigurationWorker
         array $metadata = [],
         ?DaprClient $client = null,
         ?SidecarConfig $sidecar = null,
-        LoggerInterface $logger = new NullLogger(),
+        LoggerInterface $logger = new ErrorLogger(),
         float $compareEvery = 60.0,
     ) {
         if ($storeName === '') {

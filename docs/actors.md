@@ -205,7 +205,10 @@ With a framework, inject `ActorProxy` as a service:
   `dapr.actor_proxies` via `php artisan dapr:proxies` (also run by `php artisan optimize`).
 
 List interfaces in `actor_proxies` for read-only deployments so proxies are warmed ahead of time. Cache directories and
-files must be owned by the PHP user or root; group/world-writable files and symlinked paths are rejected.
+files must be owned by the PHP user or root; group/world-writable files and symlinked paths are rejected, because PHP
+runs what is in them. If that happens, run `chmod go-w` on the directory the message names. A Symfony `var/` that was first
+created in debug mode, or a Laravel `storage/` with mode `775`, are typical cases; Laravel can also use another directory
+(`dapr.actor_proxy_cache_dir`).
 
 You can also invoke an actor method by name without a proxy:
 

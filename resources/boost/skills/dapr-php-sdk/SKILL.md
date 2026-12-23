@@ -325,6 +325,9 @@ PHP_CLI_SERVER_WORKERS=16 dapr run --app-id orders --app-port 8080 --resources-p
     php -S 127.0.0.1:8080 public/index.php
 ```
 
+For Symfony end with `php -S 127.0.0.1:8080 -t public public/index.php`, for Laravel with
+`php artisan serve --port=8080 --no-reload`.
+
 `dapr init` sets up Dapr, with a Redis `statestore` and `pubsub` in `~/.dapr/components`. For a throwaway setup use
 `state.in-memory` and `pubsub.in-memory` components. The latter makes a publish wait while the topic's subscriber still
 handles the previous event, so do not judge load behavior by it.

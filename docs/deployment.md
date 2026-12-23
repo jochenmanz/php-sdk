@@ -11,6 +11,12 @@ dapr init   # once: installs Dapr with a Redis state store `statestore` and mess
 PHP_CLI_SERVER_WORKERS=16 dapr run --app-id orders --app-port 8080 -- php -S 127.0.0.1:8080 public/index.php
 ```
 
+| App | Command after `--` |
+| --- | --- |
+| Plain PHP | `php -S 127.0.0.1:8080 public/index.php` |
+| Symfony | `php -S 127.0.0.1:8080 -t public public/index.php` |
+| Laravel | `php artisan serve --port=8080 --no-reload` |
+
 Give the built-in web server many workers. It has one by default, and a request that waits for the sidecar while the
 sidecar calls the same app blocks both until a timeout ends the wait. [Web servers](#web-servers) says how many you need.
 

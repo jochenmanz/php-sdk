@@ -9,6 +9,7 @@ use DateInterval;
 /**
  * @internal used by the SDK's own handlers; not part of the public API
  */
+// @mago-expect lint:cyclomatic-complexity — one small branch per format that Dapr accepts
 class IntervalHelper
 {
     public static function normalizeInterval(?DateInterval $interval): string
@@ -78,12 +79,18 @@ class IntervalHelper
 
     /**
      * Returns the remaining time until a reminder's `dueTime`. Dapr echoes `dueTime` as registered—either an interval
-     * or an RFC 3339 timestamp set by another SDK. Past or empty values resolve to zero (`PT0S`).
+     * or an RFC 3339 timestamp set by another SDK. Past, negative or empty values resolve to zero (`PT0S`).
      *
      * @throws \InvalidArgumentException When the string matches neither format
      */
     public static function untilDue(string $dueTime): DateInterval
     {
+        // Go durations may be negative, which Dapr accepts as due at once.
+        if (preg_match('/^-[\d.]/', $dueTime) === 1) {
+            Internal\GoDuration::toIso8601(substr($dueTime, 1)); // only checks the format
+
+            return new DateInterval('PT0S');
+        }
         if (preg_match('/^\d{4}-\d{2}-\d{2}T/', $dueTime) !== 1) {
             return self::fromDaprInterval($dueTime) ?? new DateInterval('PT0S');
         }

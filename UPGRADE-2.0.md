@@ -200,7 +200,8 @@ pass, which must be an interface.
 | `new ActorReference(id: …, actor_type: …)` | `new ActorReference(id: …, actorType: …)` |
 | `ActorConfig(actor_name_to_type: …, idle_timeout: …, scan_interval: …, drain_timeout: …, drain_enabled: …)` | `ActorConfig(actors: …, idleTimeout: …, scanInterval: …, drainTimeout: …, drainEnabled: …)` |
 
-Your actor interfaces can keep their own method names; only the SDK's methods changed.
+Your actor interfaces can keep their own method names; only the SDK's methods changed. `ActorTrait` also has new methods, so
+an actor class cannot use the names `getTimer()`, `listTimers()` and `listReminders()` for something else.
 
 **`ActorRuntime` and `ActorStateManager` take an `ObjectFactory`** instead of a `DI\FactoryInterface`. Without a
 container, `ConstructorObjectFactory` fills constructor parameters from the runtime arguments and the services you

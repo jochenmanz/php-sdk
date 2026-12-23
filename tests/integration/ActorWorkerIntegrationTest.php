@@ -7,6 +7,7 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
+use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\ActorWorker;
 use Dapr\Actors\Attributes\ActorInterface;
@@ -154,6 +155,19 @@ class ActorWorkerIntegrationTest extends TestCase
         } catch (DaprException $failure) {
             self::assertSame(500, $failure->getStatusCode());
         }
+
+        $later = new DateInterval('PT1H');
+        $reference = new ActorReference("a {$run}", 'StreamedTally');
+        $client->actor->createActorTimer($reference, new Timer('later', $later, $later, 'tick', ['n' => 1]));
+        $client->actor->createActorReminder($reference, new Reminder('later', $later, 'text'));
+        [$timer] = $client->actor->listActorTimers($reference);
+        [$reminder] = $client->actor->listActorReminders($reference);
+        self::assertSame(['later', 1, 'tick', ['n' => 1]], [$timer->name, $timer->period->h, $timer->callback, $timer->data]);
+        self::assertSame(['later', 1, 'text'], [$reminder->name, $reminder->dueTime->h, $reminder->data]);
+        $client->actor->deleteActorTimer($reference, 'later');
+        $client->actor->deleteActorReminder($reference, 'later');
+        self::assertNull($client->actor->getActorTimer($reference, 'later'));
+        self::assertNull($client->actor->getActorReminder($reference, 'later'));
 
         StreamedTallyActor::$fired = [];
         $tally('a')->schedule();

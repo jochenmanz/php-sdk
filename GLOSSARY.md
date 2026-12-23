@@ -302,11 +302,13 @@ The end of an **Activation** at the **Sidecar**'s request. The **Actor** and its
 _Avoid_: Deletion, destruction, eviction
 
 **Timer**:
-A schedule that calls a method of the **Remote interface** and dies with the **Activation**.
-_Avoid_: Reminder, job
+A schedule that calls a method of an **Actor**'s **Remote interface**. The **Sidecar** that owns the actor keeps it in
+memory, so it survives an idle **Deactivation**, but not a move of the actor to another host or a restart of the sidecar.
+_Avoid_: Reminder, job, a workflow's timer
 
 **Reminder**:
-A schedule the **Sidecar** stores for an **Actor**. It survives **Deactivation** and activates the actor when it fires.
+A schedule the **Sidecar** stores for an **Actor**. It survives restarts and moves of the actor, and
+activates the actor when it fires.
 _Avoid_: Timer, job
 
 ## Concurrent calls

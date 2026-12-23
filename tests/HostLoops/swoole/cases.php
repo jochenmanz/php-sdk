@@ -9,7 +9,6 @@ use Dapr\Bridge\Swoole\HostLoop;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\HostDriver;
-use GuzzleHttp\Exception\InvalidArgumentException as GuzzleInvalidArgumentException;
 use Swoole\Coroutine;
 use Swoole\Coroutine\WaitGroup;
 use Swoole\Runtime;
@@ -96,7 +95,7 @@ function cases(): array
         'cancel-in-host-loop' => ['gate' => true, 'fn' => cancelInHostLoop(...)],
         'tokens-context' => ['gate' => true, 'fn' => tokensContext(...)],
         'blocking-stalls-loop' => ['gate' => false, 'fn' => blockingStallsLoop(...)],
-        'curl-hook-breaks-guzzle' => ['gate' => true, 'fn' => curlHookBreaksGuzzle(...)],
+        'curl-hook' => ['gate' => true, 'fn' => curlHook(...)],
     ];
 }
 
@@ -151,7 +150,7 @@ function timerDriven(string $base): array
     runCoroutine(noCurlFlags(), static function () use ($base, &$out): void {
         $out = withHeartbeat(static function (Heartbeat $beat) use ($base): array {
             $curlHooked = (Runtime::getHookFlags() & curlHookMask()) !== 0;
-            $client = makeClient($base, selectTimeout: 0.0);
+            $client = makeClient($base);
             $host = new HostLoop(period: 0.005);
             $host->install();
             try {
@@ -195,7 +194,7 @@ function concurrentCoroutines(string $base): array
     runCoroutine(noCurlFlags(), static function () use ($base, &$out): void {
         $out = withHeartbeat(static function (Heartbeat $beat) use ($base): array {
             $curlHooked = (Runtime::getHookFlags() & curlHookMask()) !== 0;
-            $client = makeClient($base, selectTimeout: 0.0);
+            $client = makeClient($base);
             $host = new HostLoop(period: 0.005);
             $host->install();
             $groups = [];
@@ -259,7 +258,7 @@ function cancelInHostLoop(string $base): array
     $out = [];
     runCoroutine(noCurlFlags(), static function () use ($base, &$out): void {
         $out = withHeartbeat(static function (Heartbeat $beat) use ($base): array {
-            $client = makeClient($base, selectTimeout: 0.0);
+            $client = makeClient($base);
             $host = new HostLoop(period: 0.005);
             $host->install();
             try {
@@ -289,7 +288,7 @@ function tokensContext(string $base): array
     $out = [];
     runCoroutine(noCurlFlags(), static function () use ($base, &$out): void {
         $tokens = new ReentrancyTokenContext();
-        $client = makeClient($base, selectTimeout: 0.0, tokens: $tokens);
+        $client = makeClient($base, tokens: $tokens);
         $host = new HostLoop(period: 0.005);
         $host->install();
         try {
@@ -402,7 +401,7 @@ function blockingStallsLoop(string $base): array
     $out = [];
     runCoroutine(noCurlFlags(), static function () use ($base, &$out): void {
         $out = withHeartbeat(static function (Heartbeat $beat) use ($base): array {
-            $client = makeClient($base, selectTimeout: 0.02);
+            $client = makeClient($base);
             $wg = new WaitGroup();
             $start = microtime(true);
             try {
@@ -437,12 +436,12 @@ function blockingStallsLoop(string $base): array
     return $out;
 }
 
-function curlHookBreaksGuzzle(string $base): array
+function curlHook(string $base): array
 {
     $out = [];
     runCoroutine(curlHookMask(), static function () use ($base, &$out): void {
         $curlHooked = (Runtime::getHookFlags() & curlHookMask()) !== 0;
-        $client = makeClient($base, selectTimeout: 0.0);
+        $client = makeClient($base);
         $error = null;
         try {
             $client->state->get('s', 'k1');
@@ -450,12 +449,10 @@ function curlHookBreaksGuzzle(string $base): array
             $error = $e;
         }
         $leaked = leakedCount();
-        $expectedError =
-            $error instanceof GuzzleInvalidArgumentException
-            && str_contains($error->getMessage(), 'CURLOPT_PROTOCOLS_STR');
 
         $out = [
-            'ok' => $curlHooked && $expectedError && $leaked === 0,
+            // Swoole's own cURL functions may lack what the SDK needs; a call may then fail, but not hang or leak.
+            'ok' => $curlHooked && $leaked === 0,
             'leaked' => $leaked,
             'curl_hooked' => $curlHooked,
             'native_curl_constant_defined' => defined('SWOOLE_HOOK_NATIVE_CURL'),

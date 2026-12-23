@@ -331,7 +331,7 @@ class WorkflowWorkerTest extends TestCase
         putenv('APP_API_TOKEN=secret');
         try {
             $this->loop = $this->loop(
-                new HttpExecutor("http://{$address}/", 'secret', 10.0, new NullLogger()),
+                new HttpExecutor(\Dapr\Worker\Internal\AppTransport::to("http://{$address}/", 10.0), 'secret', new NullLogger()),
                 [$this->sidecar([self::activity('Where', 1)], stopAfter: 1)],
             );
             $this->loop->run();
@@ -411,7 +411,7 @@ class WorkflowWorkerTest extends TestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('appAnswers')]
     public function testTheAppIsAskedAgainUntilItAnswers(array $answers, string $item, bool $wanted, ?string $outcome): void
     {
-        $mock = new \GuzzleHttp\Handler\MockHandler($answers);
+        $mock = new \Dapr\Tests\Mocks\MockTransport($answers);
         $executor = self::dispatcher($mock);
 
         try {
@@ -450,7 +450,7 @@ class WorkflowWorkerTest extends TestCase
     #[\PHPUnit\Framework\Attributes\TestWith([503, 5, false])]
     public function testDispatchFailuresReleaseTheWorkerSlot(int $status, int $attempts, bool $permanent): void
     {
-        $mock = new \GuzzleHttp\Handler\MockHandler(array_fill(0, $attempts, new \GuzzleHttp\Psr7\Response($status)));
+        $mock = new \Dapr\Tests\Mocks\MockTransport(array_fill(0, $attempts, new \GuzzleHttp\Psr7\Response($status)));
         try {
             self::dispatcher($mock)->execute(self::activity('Charge', 1), static fn() => true);
             self::fail('The item cannot be completed');
@@ -462,13 +462,13 @@ class WorkflowWorkerTest extends TestCase
 
     public function testAHealthPingNeverReachesTheApp(): void
     {
-        $executor = self::dispatcher(new \GuzzleHttp\Handler\MockHandler());
+        $executor = self::dispatcher(new \Dapr\Tests\Mocks\MockTransport());
         self::assertNull($executor->execute(new Codec()->encode('WorkItem', ['healthPing' => []]), static fn() => true));
     }
 
     public function testAnActivityThatKeepsCrashingTheAppFails(): void
     {
-        $executor = self::dispatcher(new \GuzzleHttp\Handler\MockHandler(
+        $executor = self::dispatcher(new \Dapr\Tests\Mocks\MockTransport(
             array_fill(0, 5, new \GuzzleHttp\Psr7\Response(500)),
         ));
         $result = $executor->execute(self::activity('Charge', 9), static fn(): bool => true);
@@ -483,7 +483,7 @@ class WorkflowWorkerTest extends TestCase
 
     public function testAStopDuringThePauseEndsTheAttempts(): void
     {
-        $mock = new \GuzzleHttp\Handler\MockHandler([
+        $mock = new \Dapr\Tests\Mocks\MockTransport([
             new \GuzzleHttp\Psr7\Response(503),
             new \GuzzleHttp\Psr7\Response(200, [HttpExecutor::KIND_HEADER => 'activity']),
         ]);
@@ -502,14 +502,16 @@ class WorkflowWorkerTest extends TestCase
     public function testTheAppTokenIsSentBesideASeparateSecret(): void
     {
         putenv('APP_API_TOKEN=app-token');
-        $mock = new \GuzzleHttp\Handler\MockHandler([self::activityAnswer()]);
+        $transport = \Dapr\Worker\Internal\AppTransport::to('http://app', 1.0);
+        self::assertSame('app-token', new ReflectionProperty($transport, 'sidecar')->getValue($transport)->apiToken);
+
+        $mock = new \Dapr\Tests\Mocks\MockTransport([self::activityAnswer()]);
         $item = self::activity('Charge', 1);
 
         self::dispatcher($mock)->execute($item, static fn(): bool => true);
 
-        $request = $mock->getLastRequest();
-        self::assertSame('app-token', $request?->getHeaderLine('dapr-api-token'));
-        self::assertSame(WorkItemSignature::of($item, 'secret'), $request->getHeaderLine(WorkItemSignature::HEADER));
+        $request = $mock->lastRequest();
+        self::assertSame(WorkItemSignature::of($item, 'secret'), $request?->getHeaderLine(WorkItemSignature::HEADER));
 
         $this->expectException(InvalidArgumentException::class);
         WorkflowWorker::dispatchingTo('http://127.0.0.1:1', secret: '');
@@ -873,14 +875,9 @@ class WorkflowWorkerTest extends TestCase
             new Codec()->encode('ActivityResponse', ['taskId' => $id, 'completionToken' => "token-{$id}"]));
     }
 
-    private static function dispatcher(\GuzzleHttp\Handler\MockHandler $app): HttpExecutor
+    private static function dispatcher(\Dapr\Tests\Mocks\MockTransport $app): HttpExecutor
     {
-        $executor = new HttpExecutor('http://app', 'secret', 1.0, new NullLogger(), firstDelay: 0.001);
-        $transport = new ReflectionProperty($executor, 'app')->getValue($executor);
-        $client = new ReflectionProperty($transport, 'client')->getValue($transport);
-        $client->getConfig('handler')->setHandler($app);
-
-        return $executor;
+        return new HttpExecutor($app, 'secret', new NullLogger(), firstDelay: 0.001);
     }
 
     private static function signed(string $workItem, string $secret = 'secret'): ServerRequest

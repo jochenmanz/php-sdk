@@ -18,7 +18,7 @@ use GuzzleHttp\Promise\Utils;
  * polls in a loop until its group settles; host event loops (Revolt, ReactPHP, Swoole) call {@see pump()} from a
  * periodic timer instead, through {@see HostDriver}.
  *
- * Limits: non-polled transports (custom Guzzle clients or PHP builds without `ext-curl`) block all tasks; blocking
+ * Limits: transports that are not a `PollableTransport` block all tasks; blocking
  * calls inside a host loop stall that loop; cancellation cannot interrupt waits inside foreign fibers (`async()`,
  * `new Fiber`); and the scheduler shares Guzzle's process-wide promise queue.
  *

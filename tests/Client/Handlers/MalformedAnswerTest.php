@@ -7,7 +7,6 @@ namespace Dapr\Tests\Client\Handlers;
 use Closure;
 use Dapr\Actors\ActorReference;
 use Dapr\Client\DaprClient;
-use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Exceptions\MalformedResponse;
 use Dapr\Tests\DaprTests;
 use DateTimeImmutable;
@@ -67,7 +66,7 @@ final class MalformedAnswerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, body: $body)]);
 
         try {
-            $call(DaprClient::create(transport: new GuzzleTransport($stack->client)));
+            $call(DaprClient::create(transport: $stack->client));
             self::fail('The response must be rejected');
         } catch (MalformedResponse $malformed) {
             self::assertSame(200, $malformed->getStatusCode());
@@ -79,7 +78,7 @@ final class MalformedAnswerTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '{"results":[{"key":"k","data":1,"etag":7}]}')]);
 
-        $result = DaprClient::create(transport: new GuzzleTransport($stack->client))->state->query('store', []);
+        $result = DaprClient::create(transport: $stack->client)->state->query('store', []);
 
         self::assertSame('7', $result->results[0]->etag);
     }
@@ -102,7 +101,7 @@ final class MalformedAnswerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, body: $once)]);
 
         try {
-            DaprClient::create(transport: new GuzzleTransport($stack->client))->workflow->getState('i');
+            DaprClient::create(transport: $stack->client)->workflow->getState('i');
             self::fail('A workflow state missing timestamps must be rejected');
         } catch (MalformedResponse $malformed) {
             self::assertSame($body, $malformed->getResponseBody());

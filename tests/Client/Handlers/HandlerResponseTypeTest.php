@@ -33,10 +33,10 @@ class HandlerResponseTypeTest extends DaprTests
         $actor = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('id', 'Actor');
         $results = [
-            (new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client)))->get('store', 'key', \DateTimeImmutable::class)->value,
+            (new StateHandler($stack->client))->get('store', 'key', \DateTimeImmutable::class)->value,
             $actor->invoke('POST', $reference, 'method', as: \DateTimeImmutable::class),
             $actor->getState($reference, 'key', \DateTimeImmutable::class),
-            (new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client)))
+            (new BindingHandler($stack->client))
                 ->send(new BindingRequest('binding', 'get'), \DateTimeImmutable::class)->data,
         ];
         foreach ($results as $result) {
@@ -63,7 +63,7 @@ class HandlerResponseTypeTest extends DaprTests
     public function testStateResponseHonorsRequestedTypeAndPreservesEtag(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, ['Etag' => 'version'], '{"name":"typed"}')]);
-        $handler = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new StateHandler($stack->client);
 
         $result = $handler->get('store', 'key', HandlerResponseDto::class);
 
@@ -90,7 +90,7 @@ class HandlerResponseTypeTest extends DaprTests
     public function testBindingResponseHonorsRequestedDataType(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '{"name":"binding"}')]);
-        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new BindingHandler($stack->client);
 
         $result = $handler->send(
             new BindingRequest('binding', 'get'),

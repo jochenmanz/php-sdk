@@ -4,16 +4,13 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Middleware\Defaults;
 
+use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Actors\ActorReference;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use DI\ContainerBuilder;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\ServerRequest;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
@@ -30,10 +27,10 @@ class ActorTokenTest extends TestCase
             ['Dapr-Reentrancy-Id' => ['token-one', 'token-two']],
         ));
         $history = [];
-        $stack = HandlerStack::create(new MockHandler([new Response(200, body: 'null')]));
-        $stack->push(Middleware::history($history));
+        $transport = new MockTransport([new Response(200, body: 'null')]);
+        $history = &$transport->history;
 
-        $handler = new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => $stack])), $context);
+        $handler = new ActorHandler($transport, $context);
         $handler->invoke('POST', new ActorReference('actor-id', 'ActorType'), 'nestedCall');
 
         self::assertSame(
@@ -60,11 +57,11 @@ class ActorTokenTest extends TestCase
     public function testOutgoingActorCallOmitsHeaderWithoutToken(): void
     {
         $history = [];
-        $stack = HandlerStack::create(new MockHandler([new Response(200, body: 'null')]));
-        $stack->push(Middleware::history($history));
+        $transport = new MockTransport([new Response(200, body: 'null')]);
+        $history = &$transport->history;
 
         $handler = new ActorHandler(
-            new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => $stack])),
+            $transport,
             new ReentrancyTokenContext(),
         );
         $handler->invoke('GET', new ActorReference('actor-id', 'ActorType'), 'nestedCall');
@@ -76,13 +73,13 @@ class ActorTokenTest extends TestCase
     {
         $context = new ReentrancyTokenContext();
         $history = [];
-        $stack = HandlerStack::create(new MockHandler([new Response(200, body: 'null')]));
-        $stack->push(Middleware::history($history));
+        $transport = new MockTransport([new Response(200, body: 'null')]);
+        $history = &$transport->history;
 
         $builder = new ContainerBuilder();
         $builder->addDefinitions(__DIR__ . '/../../config.php');
         $builder->addDefinitions([
-            Client::class => new Client(['handler' => $stack]),
+            \Dapr\Client\Transport\SidecarTransport::class => $transport,
             ReentrancyTokenContext::class => $context,
         ]);
         $container = $builder->build();

@@ -44,7 +44,6 @@ use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\State\StateManager;
 use Dapr\Workflow\Registry;
-use GuzzleHttp\Client;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
@@ -56,11 +55,9 @@ return static function (ContainerConfigurator $configurator): void {
 
     $services->defaults()->autowire()->autoconfigure()->private();
 
-    // HTTP client. It carries the Dapr API token, so it has its own id: an app that autowires a Guzzle client for other
-    // services must never receive it.
-    $services->set('dapr.http_client', Client::class);
-    $services->set(\Dapr\Client\Transport\GuzzleTransport::class)->args([service('dapr.http_client')]);
-    $services->alias(\Dapr\Client\Transport\SidecarTransport::class, \Dapr\Client\Transport\GuzzleTransport::class);
+    // ClientDefinition sets the sidecar, the timeouts, the retries and the logger.
+    $services->set(\Dapr\Client\Transport\CurlTransport::class);
+    $services->alias(\Dapr\Client\Transport\SidecarTransport::class, \Dapr\Client\Transport\CurlTransport::class);
 
     // For the operations without an HTTP API; ClientDefinition sets the timeouts.
     $services->set(\Dapr\Client\Transport\GrpcTransport::class)->arg(

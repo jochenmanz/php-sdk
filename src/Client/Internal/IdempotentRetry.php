@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Internal;
 
-use GuzzleHttp\Exception\NetworkException;
-use GuzzleHttp\Promise\PromiseInterface;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\SidecarUnavailable;
+use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriNormalizer;
-use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 /**
@@ -25,68 +25,45 @@ final class IdempotentRetry
      */
     private const string CONFIGURATION_SUBSCRIPTION = '#^/v1\.0(?:-alpha1)?/configuration/[^/]+/(?:subscribe|[^/]+/unsubscribe)$#';
 
-    /**
-     * Retries idempotent calls that received no response or `503`. Service invocation, actor calls, output bindings,
-     * and configuration register/unsubscribe calls are excluded because their HTTP method does not reflect their side
-     * effects. Conditional writes (`If-Match`) retry only on `503` because a dropped connection may follow a request
-     * cURL already transmitted.
-     */
-    public static function middleware(int $retries): callable
-    {
-        // @mago-expect analysis:less-specific-nested-argument-type — Guzzle types the next handler as a bare callable
-        return static fn(callable $next): callable => self::wrap($next, $retries);
-    }
+    private function __construct() {}
 
     /**
-     * @param callable(RequestInterface, array<array-key, mixed>): PromiseInterface<ResponseInterface, mixed> $next
-     *
-     * @return callable(RequestInterface, array<array-key, mixed>): PromiseInterface<ResponseInterface, mixed>
+     * Allows a repeat of idempotent calls that received no response or `503`. Service invocation, actor calls, output
+     * bindings, and configuration register/unsubscribe calls are excluded because their HTTP method does not reflect
+     * their side effects. Conditional writes (`If-Match`) may be repeated only after a `503` because a dropped
+     * connection may follow a request cURL already transmitted.
      */
-    private static function wrap(callable $next, int $retries): callable
+    public static function isAllowed(CurlRequest $request, ResponseInterface|DaprException $outcome): bool
     {
-        return static fn(RequestInterface $request, array $options): PromiseInterface => new RetryingCall(
-            $next,
-            $request,
-            $options,
-            static fn(int $retried, ?ResponseInterface $response, ?\Throwable $failure): bool => $retried < $retries
-            && self::isRetryable($request, $response, $failure),
-        )->start();
+        $hasNotServed = $outcome instanceof ResponseInterface
+            ? $outcome->getStatusCode() === 503
+            // Any other failure means that the sidecar had begun to answer. A transmitted conditional write may have
+            // succeeded; repeating it could trigger a spurious conflict.
+            : $outcome instanceof SidecarUnavailable && $request->headers->get('if-match') === [];
+
+        return (
+            $hasNotServed
+            && in_array($request->method, self::IDEMPOTENT, true)
+            && $request->isRepeatable()
+            && !self::isEffectful($request)
+        );
     }
 
-    public static function isRetryable(
-        RequestInterface $request,
-        ?ResponseInterface $response,
-        ?\Throwable $failure,
-    ): bool {
-        // Evaluate the normalized path the sidecar will route so dot segments or double slashes cannot bypass exclusions.
+    private static function isEffectful(CurlRequest $request): bool
+    {
+        // The path as the sidecar will route it: dot segments, double slashes and needless encoding bypass nothing.
         $path = UriNormalizer::normalize(
-            $request->getUri(),
+            new Uri($request->url),
             UriNormalizer::DECODE_UNRESERVED_CHARACTERS
             | UriNormalizer::REMOVE_DOT_SEGMENTS
             | UriNormalizer::REMOVE_DUPLICATE_SLASHES,
         )->getPath();
 
         return (
-            in_array(strtoupper($request->getMethod()), self::IDEMPOTENT, true)
-            && !self::isEffectful($request, $path)
-            // Retry only on 503 or a pre-response NetworkException; a ResponseException means the sidecar already began responding.
-            && (
-                $response?->getStatusCode() === 503
-                // A transmitted conditional write may have succeeded; retrying could trigger a spurious conflict.
-                || $failure instanceof NetworkException
-                && !$request->hasHeader('If-Match')
-            )
-            && self::rewindBody($request)
-        );
-    }
-
-    private static function isEffectful(RequestInterface $request, string $path): bool
-    {
-        return (
             // Invoked apps may have caused side effects before failing; only the caller knows if retry is safe.
             preg_match(self::EFFECTFUL_PATH, $path) === 1
             // HTTP service invocation also selects the target app via the dapr-app-id header or Basic Auth user.
-            || $request->hasHeader('dapr-app-id')
+            || $request->headers->get('dapr-app-id') !== []
             || self::hasBasicAuthAppId($request)
             // Registration GET creates a sidecar subscription (a lost response leaks it); retrying unsubscribe masks
             // whether the first attempt succeeded.
@@ -94,13 +71,13 @@ final class IdempotentRetry
         );
     }
 
-    private static function hasBasicAuthAppId(RequestInterface $request): bool
+    private static function hasBasicAuthAppId(CurlRequest $request): bool
     {
-        if (str_starts_with(strtolower(rawurldecode($request->getUri()->getUserInfo())), 'dapr-app-id:')) {
+        if (str_starts_with(strtolower(rawurldecode(new Uri($request->url)->getUserInfo())), 'dapr-app-id:')) {
             return true;
         }
 
-        return array_any($request->getHeader('Authorization'), static function (string $value): bool {
+        return array_any($request->headers->get('authorization'), static function (string $value): bool {
             $match = [];
 
             return (
@@ -108,20 +85,5 @@ final class IdempotentRetry
                 && str_starts_with(strtolower((string) base64_decode($match[1], true)), 'dapr-app-id:')
             );
         });
-    }
-
-    private static function rewindBody(RequestInterface $request): bool
-    {
-        $body = $request->getBody();
-        if (!$body->isSeekable()) {
-            return false;
-        }
-        try {
-            $body->rewind();
-        } catch (\RuntimeException) {
-            return false;
-        }
-
-        return true;
     }
 }

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\State;
 
+use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\IllegalStateTransition;
@@ -14,9 +14,6 @@ use Dapr\Tests\Mocks\VirtualSidecar;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\StateManager;
 use Dapr\State\TransactionalState;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -90,13 +87,12 @@ final class TransactionalStateConcurrencyTest extends TestCase
 
     public function testBeginRejectsAValueOfTheWrongTypeEvenWhenPhpCouldCoerceItAndKeepsTheOpenTransaction(): void
     {
-        $mock = new MockHandler([
+        $mock = new MockTransport([
             new Response(200, body: '[{"key":"visits","data":1,"etag":"1"}]'),
             new Response(200, body: '[{"key":"visits","data":"42","etag":"2"}]'),
             new Response(204),
         ]);
-        $http = new Client(['handler' => HandlerStack::create($mock)]);
-        $state = new VisitsState(new StateManager(new StateHandler(new GuzzleTransport($http))), new NullLogger());
+        $state = new VisitsState(new StateManager(new StateHandler($mock)), new NullLogger());
         $state->begin();
         $state->visits = 5;
 

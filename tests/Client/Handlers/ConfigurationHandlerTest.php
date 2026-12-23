@@ -217,13 +217,12 @@ class ConfigurationHandlerTest extends DaprTests
         $this->getNewConfigurationHandler($stack->client)->unsubscribe('config', 'sub-1');
     }
 
-    public function testUnsubscribeRejectsHttpErrorWithHttpErrorsDisabled(): void
+    public function testUnsubscribeRejectsAnErrorStatus(): void
     {
         $stack = $this->getHttpClientStack([new Response(500, body: '{"message":"store unavailable"}')]);
-        $client = new \GuzzleHttp\Client(['handler' => $stack->handlerStack, 'http_errors' => false]);
 
         $this->expectException(DaprException::class);
         $this->expectExceptionCode(500);
-        $this->getNewConfigurationHandler($client)->unsubscribe('config', 'sub-1');
+        $this->getNewConfigurationHandler($stack->client)->unsubscribe('config', 'sub-1');
     }
 }

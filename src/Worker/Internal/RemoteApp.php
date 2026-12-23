@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Worker\Internal;
 
-use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Client\Transport\CurlTransport;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 use GuzzleHttp\Psr7\Response;
@@ -19,11 +19,11 @@ use Psr\Http\Server\RequestHandlerInterface;
  */
 final readonly class RemoteApp implements RequestHandlerInterface
 {
-    private GuzzleTransport $app;
+    private CurlTransport $app;
 
     public function __construct(string $url, float $timeout)
     {
-        $this->app = AppTransport::to($url, $timeout, 'application/json');
+        $this->app = AppTransport::to($url, $timeout);
     }
 
     /**

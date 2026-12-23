@@ -2863,7 +2863,7 @@ final class HostedActorIdentityTest extends DaprTests
         };
         $handler = new DaprAppBuilder()
             ->actorConfig($config)
-            ->httpClient($stack->client)
+            ->transport($stack->client)
             ->build();
         $path = "/actors/AliasA/{$this->id}/method/put";
         self::assertSame(200, $this->call($handler, 'PUT', $path, '"first"')->getStatusCode());
@@ -3003,7 +3003,7 @@ final class HostedActorIdentityTest extends DaprTests
                     $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
                     cacheClass: $cacheClass, keepActive: true),
             )
-            ->httpClient($stack->client);
+            ->transport($stack->client);
         if ($logger !== null) {
             $builder = $builder->logger($logger);
         }

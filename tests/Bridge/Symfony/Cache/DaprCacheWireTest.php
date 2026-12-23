@@ -4,16 +4,13 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Symfony\Cache;
 
+use Dapr\Tests\Mocks\MockTransport;
 use ArrayObject;
 use Dapr\Bridge\Symfony\Cache\Internal\DaprCacheItem;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Client\Handlers\StateHandler;
 use DateTime;
 use DateTimeImmutable;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -22,14 +19,10 @@ class DaprCacheWireTest extends TestCase
 {
     public function testPostedEnvelopesSurviveTheHttpBoundary(): void
     {
-        $mock = new MockHandler();
+        $mock = new MockTransport();
         $history = [];
-        $stack = HandlerStack::create($mock);
-        $stack->push(Middleware::history($history));
-        $state = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
-            'handler' => $stack,
-            'base_uri' => 'http://localhost',
-        ])));
+        $history = &$mock->history;
+        $state = new StateHandler($mock);
         $pool = new DaprCachePool($state, serializationKey: 'secret');
         foreach ([
             new CachePrivateWireValue(),
@@ -76,9 +69,7 @@ class DaprCacheWireTest extends TestCase
 
     public function testInternalContainersAreRejectedWithoutPosting(): void
     {
-        $state = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
-            'handler' => HandlerStack::create(new MockHandler()),
-        ])));
+        $state = new StateHandler(new MockTransport());
         $container = new ArrayObject();
         $pool = new DaprCachePool($state, serializationKey: 'secret');
         self::assertFalse($pool->save(new DaprCacheItem('key')->set($container)));
@@ -86,10 +77,8 @@ class DaprCacheWireTest extends TestCase
 
     public function testAuthenticatedExpiredAndCorruptEntriesAreMisses(): void
     {
-        $mock = new MockHandler();
-        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
-            'handler' => HandlerStack::create($mock),
-        ]))), serializationKey: 'secret');
+        $mock = new MockTransport();
+        $pool = new DaprCachePool(new StateHandler($mock), serializationKey: 'secret');
         foreach ([
             [serialize('expired'),          946684800],
             ['invalid serialized bytes',       null],
@@ -113,20 +102,16 @@ class DaprCacheWireTest extends TestCase
     public function testLegacyReadIsAMissWhenSerializationKeyIsSet(): void
     {
         // Security over migration: a codec-less entry cannot be authenticated, so it is never a hit once a key is set.
-        $mock = new MockHandler([new Response(200, body: '{"value":{"legacy":true},"expiration":null}')]);
-        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
-            'handler' => HandlerStack::create($mock),
-        ]))), serializationKey: 'secret');
+        $mock = new MockTransport([new Response(200, body: '{"value":{"legacy":true},"expiration":null}')]);
+        $pool = new DaprCachePool(new StateHandler($mock), serializationKey: 'secret');
 
         self::assertFalse($pool->getItem('key')->isHit());
     }
 
     public function testLegacyReadStillWorksWithoutASerializationKey(): void
     {
-        $mock = new MockHandler([new Response(200, body: '{"value":{"legacy":true},"expiration":null}')]);
-        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
-            'handler' => HandlerStack::create($mock),
-        ]))));
+        $mock = new MockTransport([new Response(200, body: '{"value":{"legacy":true},"expiration":null}')]);
+        $pool = new DaprCachePool(new StateHandler($mock));
 
         $item = $pool->getItem('key');
         self::assertTrue($item->isHit());
@@ -135,36 +120,31 @@ class DaprCacheWireTest extends TestCase
 
     public function testUnsignedCodecLessEntryIsMissWhenSerializationKeyIsSet(): void
     {
-        $mock = new MockHandler([
+        $mock = new MockTransport([
             new Response(200, body: '{"value":{"role":"admin"},"expiration":null}'),
         ]);
-        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
-            'handler' => HandlerStack::create($mock),
-        ]))), serializationKey: 'secret');
+        $pool = new DaprCachePool(new StateHandler($mock), serializationKey: 'secret');
         self::assertFalse($pool->getItem('key')->isHit());
     }
 
     public function testCodecLessEntryCarryingAWrongSignatureIsMissWhenSerializationKeyIsSet(): void
     {
-        $mock = new MockHandler([
+        $mock = new MockTransport([
             new Response(
                 200,
                 body: '{"value":{"role":"admin"},"expiration":null,"signature":"' . str_repeat('0', 64) . '"}',
             ),
         ]);
-        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
-            'handler' => HandlerStack::create($mock),
-        ]))), serializationKey: 'secret');
+        $pool = new DaprCachePool(new StateHandler($mock), serializationKey: 'secret');
         self::assertFalse($pool->getItem('key')->isHit());
     }
 
     public function testDeferredExceptionRetainsFailingAndLaterEntriesForRetry(): void
     {
-        $mock = new MockHandler([new Response(204), new Response(500), new Response(204), new Response(204)]);
+        $mock = new MockTransport([new Response(204), new Response(500), new Response(204), new Response(204)]);
         $history = [];
-        $stack = HandlerStack::create($mock);
-        $stack->push(Middleware::history($history));
-        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => $stack]))));
+        $history = &$mock->history;
+        $pool = new DaprCachePool(new StateHandler($mock));
         foreach (['first', 'failing', 'later'] as $key) {
             self::assertTrue($pool->saveDeferred(new DaprCacheItem($key)->set($key)));
         }
@@ -192,9 +172,7 @@ class DaprCacheWireTest extends TestCase
     public function testUserSerializationHookIsNeverInvoked(): void
     {
         CacheWireHook::$calls = 0;
-        $pool = new DaprCachePool(new StateHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client([
-            'handler' => HandlerStack::create(new MockHandler()),
-        ]))), serializationKey: 'secret');
+        $pool = new DaprCachePool(new StateHandler(new MockTransport()), serializationKey: 'secret');
         self::assertFalse($pool->save(new DaprCacheItem('key')->set(new CacheWireHook())));
         self::assertSame(0, CacheWireHook::$calls);
         self::assertFalse($pool->save(new DaprCacheItem('key')->set(new CacheWireDate())));

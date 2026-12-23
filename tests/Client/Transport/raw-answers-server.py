@@ -1,6 +1,7 @@
-"""Fixture server for DirectCallsTest: answers with exact bytes, and records what it has received.
+"""Fixture server for CurlTransportTest: answers with exact bytes.
 
-The last path segment names the answer in ANSWERS; any other path answers with the received request in base64.
+The last path segment names the answer in ANSWERS. `busy-then-ok` gives the first answer once per path and the second from
+then on. Any other path answers with the received request in base64.
 The first CLI argument is the port.
 """
 
@@ -35,16 +36,27 @@ ANSWERS = {
     "trailer": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-T\r\n\r\n3\r\nabc\r\n0\r\nX-T: 1\r\n\r\n",
     "informed": b"HTTP/1.1 103 Early Hints\r\nLink: </x>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
     "folded": b"HTTP/1.1 200 OK\r\nX-Long: a\r\n b\r\nContent-Length: 2\r\n\r\nok",
-    "bad-header": b"HTTP/1.1 200 OK\r\nX Bad: a\r\nContent-Length: 2\r\n\r\nok",
-    "both-lengths": b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n",
     "bad-status": b"HTTP/1.1 999 What\r\nContent-Length: 2\r\n\r\nok",
     "no-http": b"SSH-2.0-OpenSSH_9.9\r\n",
     "silent": b"",
     "half-head": b"HTTP/1.1 200 OK\r\nContent-Le",
     "half-body": b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc",
     "slow-head": (b"HTTP/1.1 200 OK\r\n", 1.0),
+    "interrupted": (b"", 0.05),
     "slow-body": (b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc", 1.0),
 }
+
+
+served = set()
+
+
+def choose(path):
+    name = path.split("?")[0].rsplit("/", 1)[-1]
+    first, _, later = name.partition("-then-")
+    if later:
+        name = later if path in served else first
+        served.add(path)
+    return ANSWERS.get(name)
 
 
 def serve(connection):
@@ -58,10 +70,8 @@ def serve(connection):
     length = re.search(rb"\r\ncontent-length: *(\d+)", head, re.I)
     while length and len(body) < int(length[1]):
         body += connection.recv(65536)
-    name = head.split(b" ")[1].split(b"?")[0].rsplit(b"/", 1)[-1].decode()
-    if name in ANSWERS:
-        answer = ANSWERS[name]
-    else:
+    answer = choose(head.split(b" ")[1].decode())
+    if answer is None:
         echo = base64.b64encode(head + b"\r\n\r\n" + body)
         answer = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(echo) + echo
     if isinstance(answer, tuple):

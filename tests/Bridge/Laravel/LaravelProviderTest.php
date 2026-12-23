@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Laravel;
 
+use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Actors\ActorConfig;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
@@ -54,17 +55,15 @@ class LaravelProviderTest extends TestCase
         }
     }
 
-    public function testClientSettingsReachTheHttpClient(): void
+    public function testClientSettingsReachTheTransport(): void
     {
         $http = $this->app(['client' => [
             'timeout' => 7,
             'connect_timeout' => 1.5,
             'retries' => 2,
-        ]])->make(\Dapr\Bridge\Laravel\DaprServiceProvider::HTTP_CLIENT);
+        ]])->make(SidecarTransport::class);
 
-        self::assertSame(7.0, $http->getConfig('timeout'));
-        self::assertSame(1.5, $http->getConfig('connect_timeout'));
-        self::assertInstanceOf(\GuzzleHttp\HandlerStack::class, $http->getConfig('handler'));
+        self::assertSame(['timeout' => 7000, 'connectTimeout' => 1500, 'retries' => 2], array_slice($http->__debugInfo(), 2));
     }
 
     public function testOperationsOverGrpcUseTheBoundTransportAndTheClientSettings(): void
@@ -89,15 +88,6 @@ class LaravelProviderTest extends TestCase
         self::assertCount(3, $fake->rpcs, 'Every handler must use the transport of the container');
     }
 
-    public function testTheSidecarClientCarryingTheApiTokenIsNotTheAppsGuzzleClient(): void
-    {
-        $app = $this->app([]);
-
-        self::assertFalse($app->bound(\GuzzleHttp\Client::class));
-        self::assertFalse($app->bound(\GuzzleHttp\ClientInterface::class));
-        self::assertInstanceOf(\GuzzleHttp\Client::class, $app->make(DaprServiceProvider::HTTP_CLIENT));
-    }
-
     /** @return iterable<string, array{array<string, mixed>}> */
     public static function invalidClientSettings(): iterable
     {
@@ -111,14 +101,14 @@ class LaravelProviderTest extends TestCase
     {
         $this->expectException(\InvalidArgumentException::class);
 
-        $this->app(['client' => $client])->make(DaprServiceProvider::HTTP_CLIENT);
+        $this->app(['client' => $client])->make(SidecarTransport::class);
     }
 
     public function testANullTimeoutMeansNoLimitAndRetriesMayComeFromTheEnvironmentAsText(): void
     {
-        $http = $this->app(['client' => ['timeout' => null, 'retries' => '2']])->make(DaprServiceProvider::HTTP_CLIENT);
+        $http = $this->app(['client' => ['timeout' => null, 'retries' => '2']])->make(SidecarTransport::class);
 
-        self::assertEmpty($http->getConfig('timeout'), 'null timeout means no limit');
+        self::assertSame([0, 2], [$http->__debugInfo()['timeout'], $http->__debugInfo()['retries']]);
     }
 
     public function testTheSidecarIsFoundByEndpointUnlessAPortIsConfigured(): void
@@ -126,13 +116,13 @@ class LaravelProviderTest extends TestCase
         $previous = getenv('DAPR_HTTP_ENDPOINT');
         putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
         try {
-            $found = $this->app([])->make(\Dapr\Bridge\Laravel\DaprServiceProvider::HTTP_CLIENT);
+            $found = $this->app([])->make(SidecarTransport::class);
             $explicit = $this->app([
                 'http_port' => '3501',
-            ])->make(\Dapr\Bridge\Laravel\DaprServiceProvider::HTTP_CLIENT);
+            ])->make(SidecarTransport::class);
 
-            self::assertSame('https://dapr.example.com', (string) $found->getConfig('base_uri'));
-            self::assertSame('http://localhost:3501', (string) $explicit->getConfig('base_uri'));
+            self::assertSame('https://dapr.example.com', $found->__debugInfo()['endpoint']);
+            self::assertSame('http://localhost:3501', $explicit->__debugInfo()['endpoint']);
         } finally {
             $previous === false ? putenv('DAPR_HTTP_ENDPOINT') : putenv('DAPR_HTTP_ENDPOINT=' . $previous);
         }

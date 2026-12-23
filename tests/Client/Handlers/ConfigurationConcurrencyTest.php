@@ -7,15 +7,11 @@ namespace Dapr\Tests\Client\Handlers;
 use Dapr\Client\ConfigurationSubscription;
 use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Tests\Mocks\VirtualSidecar;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 

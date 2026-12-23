@@ -8,7 +8,6 @@ use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Bridge\PhpDi\PhpDiObjectFactory;
 use Dapr\Client\DaprClient;
-use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
@@ -30,7 +29,6 @@ use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\State\StateManager;
-use GuzzleHttp\Client;
 use Monolog\Handler\ErrorLogHandler;
 use Monolog\Logger;
 use Monolog\Processor\PsrLogMessageProcessor;
@@ -56,9 +54,9 @@ return [
         get('dapr.log.handler'),
         get('dapr.log.processor'),
     ),
-    Client::class => fn(ContainerInterface $container): Client => DaprHttpClient::sidecar($container->get('dapr.port')),
-    \GuzzleHttp\ClientInterface::class => get(Client::class),
-    \Dapr\Client\Transport\SidecarTransport::class => fn(ContainerInterface $container): \Dapr\Client\Transport\SidecarTransport => new \Dapr\Client\Transport\GuzzleTransport($container->get(Client::class)),
+    \Dapr\Client\Transport\SidecarTransport::class => fn(ContainerInterface $container): \Dapr\Client\Transport\SidecarTransport => new \Dapr\Client\Transport\CurlTransport(
+        \Dapr\Client\SidecarConfig::fromEnvironment($container->get('dapr.port')),
+    ),
     StateHandler::class => autowire(),
     ActorHandler::class => autowire()->constructorParameter(
         'reentrancyTokenContext',

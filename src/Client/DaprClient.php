@@ -21,11 +21,10 @@ use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\VectorHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
+use Dapr\Client\Transport\CurlTransport;
 use Dapr\Client\Transport\GrpcTransport;
-use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Client\Transport\RpcTransport;
 use Dapr\Client\Transport\SidecarTransport;
-use GuzzleHttp\ClientInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -58,8 +57,6 @@ class DaprClient
     ) {}
 
     /**
-     * @param ?ClientInterface $httpClient custom Guzzle client to use instead of the default; configure its timeouts,
-     *                                     retries, and logging yourself (combining with those options throws)
      * @param ?LoggerInterface $logger also logs every HTTP call to the sidecar at debug level when using the default client
      * @param ?float $timeout total call timeout in seconds (`null` for no limit)
      * @param int $retries retry count for idempotent calls (GET, PUT, DELETE, HEAD, OPTIONS) on missing response or
@@ -68,44 +65,32 @@ class DaprClient
      * @param ?RpcTransport $rpc for the few operations without an HTTP API; connects to `DAPR_GRPC_ENDPOINT` or
      *                           `DAPR_GRPC_PORT` when omitted
      *
-     * @throws \InvalidArgumentException when `timeout`, `connectTimeout`, or `retries` is combined with `httpClient`
-     *                                   or `transport`
+     * @throws \InvalidArgumentException when `timeout`, `connectTimeout`, or `retries` is combined with
+     *                                   `transport`
      */
     // @mago-expect lint:excessive-parameter-list — all arguments are optional named settings
     public static function create(
-        ?ClientInterface $httpClient = null,
         ?LoggerInterface $logger = null,
         ?ReentrancyTokenContext $reentrancyTokenContext = null,
-        ?float $timeout = DaprHttpClient::DEFAULT_TIMEOUT,
-        float $connectTimeout = DaprHttpClient::DEFAULT_CONNECT_TIMEOUT,
+        ?float $timeout = CurlTransport::DEFAULT_TIMEOUT,
+        float $connectTimeout = CurlTransport::DEFAULT_CONNECT_TIMEOUT,
         int $retries = 0,
         ?SidecarTransport $transport = null,
         ?RpcTransport $rpc = null,
     ): self {
         $defaults =
-            $timeout === DaprHttpClient::DEFAULT_TIMEOUT
-            && $connectTimeout === DaprHttpClient::DEFAULT_CONNECT_TIMEOUT
+            $timeout === CurlTransport::DEFAULT_TIMEOUT
+            && $connectTimeout === CurlTransport::DEFAULT_CONNECT_TIMEOUT
             && $retries === 0;
-        if (($httpClient !== null || $transport !== null) && !$defaults) {
+        if ($transport !== null && !$defaults) {
             throw new \InvalidArgumentException(
-                'timeout, connectTimeout and retries configure the default HTTP client; with httpClient or transport, '
-                . 'set them on the client you pass (DaprHttpClient::sidecar(timeout: ..., retries: ...)).',
+                'timeout, connectTimeout and retries configure the default transport; with transport, set them on the '
+                . 'one you pass (new CurlTransport(SidecarConfig::fromEnvironment(), timeout: ..., retries: ...)).',
             );
         }
-        if ($httpClient !== null && $transport !== null) {
-            throw new \InvalidArgumentException('Pass either httpClient or transport, not both.');
-        }
-
-        $transport ??= new GuzzleTransport(
-            $httpClient ?? DaprHttpClient::fromEnvironment(
-                timeout: $timeout,
-                connectTimeout: $connectTimeout,
-                logger: $logger,
-                retries: $retries,
-            ),
-        );
-
-        $rpc ??= new GrpcTransport(SidecarConfig::fromEnvironment(), $timeout, $connectTimeout);
+        $sidecar = SidecarConfig::fromEnvironment();
+        $transport ??= new CurlTransport($sidecar, $timeout, $connectTimeout, $logger, $retries);
+        $rpc ??= new GrpcTransport($sidecar, $timeout, $connectTimeout);
 
         return new self(
             state: new StateHandler($transport),

@@ -42,10 +42,10 @@
   "require": {
     "php": "^8.5",
     "ext-ctype": "*",
+    "ext-curl": "*",
     "ext-filter": "*",
     "ext-json": "*",
     "ext-mbstring": "*",
-    "guzzlehttp/guzzle": "^8.8.1",
     "guzzlehttp/promises": "^3.2",
     "guzzlehttp/psr7": "^3.6.2",
     "psr/http-factory": "^1.1",
@@ -55,7 +55,6 @@
   },
   "suggest": {
     "amphp/amp": "For Dapr\\Bridge\\Amp: runs concurrent calls on an Amp 3 event loop",
-    "ext-curl": "Lets the client run HTTP calls concurrently and keep connections open; without it Guzzle uses PHP streams",
     "ext-pcntl": "Lets workers finish their current work when they receive SIGTERM or SIGINT",
     "ext-swoole": "For Dapr\\Bridge\\Swoole: runs concurrent calls on a Swoole event loop",
     "illuminate/config": "For Dapr\\Bridge\\Laravel (Laravel 13)",
@@ -87,6 +86,7 @@
     "monolog/monolog": "^3.9",
     "orchestra/testbench": "^11.3",
     "php-di/php-di": "^7.1",
+    "guzzlehttp/guzzle": "^8.8.1",
     "phpunit/phpunit": "^12.2.7",
     "psr/cache": "^3.0",
     "psr/container": "^1.1|^2.0",

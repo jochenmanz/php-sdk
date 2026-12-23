@@ -5,85 +5,92 @@ declare(strict_types=1);
 namespace Dapr\Client\Internal;
 
 /**
- * Header fields of a {@see DirectRequest}: no two of the same name, and none that decides how the message is framed or
- * where it goes.
+ * The header fields of a request, at most one entry per name.
  *
  * @internal
  */
-// @mago-expect lint:kan-defect — one guard per rule that a field has to keep
 final readonly class HeaderFields
 {
-    private const string NAME = '/^[a-zA-Z0-9\'`#$%&*+.^_|~!-]+$/D';
-    private const string VALUE = '/^(?![ \t])[^\x00-\x08\x0A-\x1F\x7F]*(?<![ \t])$/D';
+    // @mago-expect lint:no-literal-password — the name of the field
+    public const string API_TOKEN = 'dapr-api-token';
 
-    private const array FRAMING = [
-        'accept-encoding' => true,
-        'connection' => true,
-        'content-length' => true,
-        'expect' => true,
-        'host' => true,
-        'proxy-authorization' => true,
-        'te' => true,
-        'trailer' => true,
-        'transfer-encoding' => true,
-        'upgrade' => true,
-    ];
+    private const string NAME = '/^[a-zA-Z0-9\'`#$%&*+.^_|~!-]+$/D';
+    private const string VALUE = '/^[^\x00-\x08\x0A-\x1F\x7F]*$/D';
+
+    /** cURL writes these from the body it is given. */
+    private const array FRAMING = ['content-length' => true, 'expect' => true, 'transfer-encoding' => true];
+
+    /** @var array<string, array{string, list<string>}> names and values by lowercase name */
+    private array $fields;
 
     /**
-     * @param array<string, array{string, list<string>}> $fields names and values by lowercase name
+     * @param array<array-key, mixed> $fields
+     * @param ?string $token always sent as it is, whatever a call passes
      */
-    private function __construct(
+    public function __construct(
         #[\SensitiveParameter]
-        private array $fields,
-    ) {}
-
-    public static function none(): self
-    {
-        return new self([]);
+        array $fields,
+        #[\SensitiveParameter]
+        private ?string $token = null,
+    ) {
+        $this->fields = self::parse($token === null ? $fields : [...$fields, self::API_TOKEN => $token]);
     }
 
     /**
-     * Replaces fields of the same name, except the API token: the one of the client wins over one passed with a call.
+     * Replaces fields of the same name.
      *
-     * @return self|null `null` when Guzzle has to handle a field
+     * @param array<array-key, mixed> $added a value or a list of values per name
+     *
+     * @throws \InvalidArgumentException when a name or value could break the message
      */
-    public function with(#[\SensitiveParameter] mixed $added): ?self
+    public function with(#[\SensitiveParameter] array $added): self
     {
         if ($added === []) {
             return $this;
         }
-        if (!is_array($added)) {
-            return null;
-        }
-        $fields = $this->fields;
-        // @mago-expect analysis:mixed-assignment — headers are untyped; checked by values()
-        foreach ($added as $name => $value) {
-            $key = strtolower((string) $name);
-            $values = self::values($value);
-            if ($values === null || array_key_exists($key, self::FRAMING) || preg_match(self::NAME, $key) !== 1) {
-                return null;
-            }
-            $fields[$key] = [(string) $name, $values];
-        }
-        if (array_key_exists(TokenGuard::HEADER, $this->fields)) {
-            $fields[TokenGuard::HEADER] = $this->fields[TokenGuard::HEADER];
+        $fields = self::parse($added);
+        if ($this->token !== null) {
+            unset($fields[self::API_TOKEN]);
         }
 
-        return new self($fields);
+        return clone($this, ['fields' => [...$this->fields, ...$fields]]);
     }
 
     /**
-     * @return list<string>|null
+     * @param array<array-key, mixed> $fields
+     *
+     * @return array<string, array{string, list<string>}>
      */
-    private static function values(#[\SensitiveParameter] mixed $value): ?array
+    private static function parse(#[\SensitiveParameter] array $fields): array
+    {
+        $parsed = [];
+        // @mago-expect analysis:mixed-assignment — header values are untyped; checked by values()
+        foreach ($fields as $name => $value) {
+            $name = (string) $name;
+            if (preg_match(self::NAME, $name) !== 1) {
+                throw new \InvalidArgumentException('A header field needs a valid name');
+            }
+            $key = strtolower($name);
+            if (!array_key_exists($key, self::FRAMING)) {
+                $parsed[$key] = [$name, self::values($name, $value)];
+            }
+        }
+
+        return $parsed;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function values(string $name, #[\SensitiveParameter] mixed $value): array
     {
         $values = [];
-        // @mago-expect analysis:mixed-assignment — headers are untyped; checked right below
+        // @mago-expect analysis:mixed-assignment — checked right below
         foreach (is_array($value) ? $value : [$value] as $one) {
-            if (!is_string($one) || preg_match(self::VALUE, $one) !== 1) {
-                return null;
+            if (!is_scalar($one) || preg_match(self::VALUE, (string) $one) !== 1) {
+                throw new \InvalidArgumentException("The value of the header field {$name} is not valid");
             }
-            $values[] = $one;
+            $values[] = trim((string) $one, " \t");
         }
 
         return $values;
@@ -105,15 +112,10 @@ final readonly class HeaderFields
     }
 
     /**
-     * @return array<string, list<string>>
+     * @return list<string>
      */
-    public function toPsr(): array
+    public function get(string $lowercaseName): array
     {
-        $headers = [];
-        foreach ($this->fields as [$name, $values]) {
-            $headers[$name] = $values;
-        }
-
-        return $headers;
+        return $this->fields[$lowercaseName][1] ?? [];
     }
 }

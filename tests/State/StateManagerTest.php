@@ -943,7 +943,7 @@ class StateManagerTest extends DaprTests
             200,
             body: '[{"key":"123","data":null,"etag":"e"},{"key":"name"},{"key":"bad","error":"timeout"}]',
         )]);
-        $result = new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->getBulk('store', ['123', 'name', 'bad']);
+        $result = new StateHandler($stack->client)->getBulk('store', ['123', 'name', 'bad']);
         self::assertEquals(new \Dapr\Client\BulkStateItem('123', null, 'e', true), $result['123']);
         self::assertEquals(new \Dapr\Client\BulkStateItem('name'), $result['name']);
         self::assertSame('timeout', $result['bad']->error);
@@ -954,7 +954,7 @@ class StateManagerTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
 
-        new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->delete(
+        new StateHandler($stack->client)->delete(
             'store',
             '0',
             new \Dapr\Client\DeleteTransactionRequest(

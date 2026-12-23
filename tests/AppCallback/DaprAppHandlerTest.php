@@ -861,7 +861,7 @@ class DaprAppHandlerTest extends DaprTests
     {
         $context = new ReentrancyTokenContext();
         $this->sidecar = $this->getHttpClientStack([new Response(200, [], '"other"')]);
-        $client = $this->daprClientWith(new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport($this->sidecar->client), $context));
+        $client = $this->daprClientWith(new ActorHandler($this->sidecar->client, $context));
         $handler = new DaprAppBuilder()
             ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], cacheClass: MemoryCache::class, keepActive: true))
             ->daprClient($client)
@@ -886,7 +886,7 @@ class DaprAppHandlerTest extends DaprTests
 
     public function testBuildRejectsAReplacementClientWithoutAReentrancyContext(): void
     {
-        $client = $this->daprClientWith(new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport($this->getHttpClientStack()->client)));
+        $client = $this->daprClientWith(new ActorHandler($this->getHttpClientStack()->client));
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('without a ReentrancyTokenContext');
@@ -897,7 +897,7 @@ class DaprAppHandlerTest extends DaprTests
     public function testBuildRejectsAContextThatDiffersFromTheReplacementClients(): void
     {
         $client = $this->daprClientWith(
-            new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport($this->getHttpClientStack()->client), new ReentrancyTokenContext()),
+            new ActorHandler($this->getHttpClientStack()->client, new ReentrancyTokenContext()),
         );
 
         $this->expectException(LogicException::class);
@@ -932,13 +932,13 @@ class DaprAppHandlerTest extends DaprTests
     public function testBuildRejectsTwoReplacementClients(): void
     {
         $context = new ReentrancyTokenContext();
-        $actors = new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport($this->getHttpClientStack()->client), $context);
+        $actors = new ActorHandler($this->getHttpClientStack()->client, $context);
 
         $this->expectException(LogicException::class);
 
         new DaprAppBuilder()
             ->daprClient($this->daprClientWith($actors))
-            ->httpClient($this->getHttpClientStack()->client)
+            ->transport($this->getHttpClientStack()->client)
             ->build();
     }
 
@@ -965,7 +965,7 @@ class DaprAppHandlerTest extends DaprTests
         $this->sidecar = $this->getHttpClientStack([new Response(204), new Response(204)]);
         $handler = new DaprAppBuilder()
             ->actors(['CallbackActor' => CallbackActor::class])
-            ->httpClient($this->sidecar->client)
+            ->transport($this->sidecar->client)
             ->build();
         $actorId = 'builder-' . bin2hex(random_bytes(4));
 
@@ -1024,7 +1024,7 @@ class DaprAppHandlerTest extends DaprTests
         $context = $this->context;
         $builder = new DaprAppBuilder()
             ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], cacheClass: MemoryCache::class, keepActive: true))
-            ->httpClient($this->sidecar->client)
+            ->transport($this->sidecar->client)
             ->reentrancyTokenContext($context)
             ->logger($this->logger)
             ->middleware(new HttpMiddlewareConfiguration(

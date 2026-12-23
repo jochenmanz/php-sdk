@@ -23,7 +23,6 @@ use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\Subscription;
 use Dapr\Workflow\Registry;
-use GuzzleHttp\ClientInterface;
 use InvalidArgumentException;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
@@ -42,8 +41,6 @@ final class DaprAppBuilder
     private ?HttpMiddlewareConfiguration $middleware = null;
 
     private ?HealthCheck $healthCheck = null;
-
-    private ?ClientInterface $httpClient = null;
 
     private ?SidecarTransport $transport = null;
 
@@ -127,13 +124,6 @@ final class DaprAppBuilder
     public function healthCheck(HealthCheck $healthCheck): static
     {
         $this->healthCheck = $healthCheck;
-
-        return $this;
-    }
-
-    public function httpClient(ClientInterface $client): static
-    {
-        $this->httpClient = $client;
 
         return $this;
     }
@@ -287,13 +277,12 @@ final class DaprAppBuilder
         $logger = $this->logger ?? new ErrorLogger();
         $tokenContext = SharedTokenContext::resolve(
             $this->daprClient,
-            $this->httpClient ?? $this->transport,
+            $this->transport,
             $this->reentrancyTokenContext,
             $this->middleware,
         );
 
         $client = $this->daprClient ?? DaprClient::create(
-            httpClient: $this->transport === null ? $this->httpClient : null,
             logger: $logger,
             reentrancyTokenContext: $tokenContext,
             transport: $this->transport,

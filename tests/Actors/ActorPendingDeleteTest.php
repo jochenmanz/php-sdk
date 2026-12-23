@@ -10,8 +10,7 @@ use Dapr\Actors\Cache\FileCache;
 use Dapr\Exceptions\DaprThrowable;
 use Dapr\Tests\DaprTests;
 use DateTimeImmutable;
-use GuzzleHttp\Client;
-use GuzzleHttp\Promise\Create;
+use Dapr\Tests\Mocks\MockTransport;
 use GuzzleHttp\Psr7\Response;
 use Psr\Http\Message\RequestInterface;
 use Psr\Log\NullLogger;
@@ -208,9 +207,9 @@ final class FakeActorSidecar
 
     public int $rejectCommits = 0;
 
-    public function client(): Client
+    public function client(): MockTransport
     {
-        return new Client(['handler' => fn(RequestInterface $request) => Create::promiseFor($this->handle($request))]);
+        return new MockTransport(array_fill(0, 20, fn(RequestInterface $request): Response => $this->handle($request)));
     }
 
     private function handle(RequestInterface $request): Response

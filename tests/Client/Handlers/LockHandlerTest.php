@@ -141,7 +141,7 @@ class LockHandlerTest extends DaprTests
     public function testAnAnswerThatIsNoObjectIsAMalformedResponse(string $operation, string $body): void
     {
         $stack = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(200, body: $body)]);
-        $handler = new \Dapr\Client\Handlers\LockHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new \Dapr\Client\Handlers\LockHandler($stack->client);
 
         $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
         $operation === 'lock' ? $handler->lock('store', 'r', 'o', 5) : $handler->unlock('store', 'r', 'o');

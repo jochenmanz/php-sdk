@@ -4,28 +4,22 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Handlers;
 
+use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\SearchHandler;
 use Dapr\Client\Handlers\VectorHandler;
 use Dapr\Client\Search\SearchDocument;
-use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Client\Vector\VectorRecord;
 use Dapr\Exceptions\DaprException;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\Utils;
 use PHPUnit\Framework\TestCase;
 
 final class AlphaDataHandlersTest extends TestCase
 {
-    private function transport(array $responses, array &$history): GuzzleTransport
+    private function transport(array $responses, array &$history): MockTransport
     {
-        $stack = HandlerStack::create(new MockHandler($responses));
-        $stack->push(Middleware::history($history));
-        return new GuzzleTransport(new Client(['handler' => $stack]));
+        return new MockTransport($responses, $history);
     }
 
     public function testBinaryBytesAndNestedPathsSurviveCreateOverwriteAndDownload(): void

@@ -19,7 +19,7 @@ use Psr\Log\LoggerInterface;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — the life of a call, from its request through its attempts to its answer
+// @mago-expect lint:cyclomatic-complexity,too-many-methods — the life of a call, from its request to its answer
 final class DirectCalls implements NetworkTicker
 {
     /** Longest wait in seconds while cURL has nothing to report. */

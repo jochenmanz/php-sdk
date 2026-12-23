@@ -14,6 +14,7 @@ use GuzzleHttp\Psr7\Uri;
  *
  * @internal
  */
+// @mago-expect lint:cyclomatic-complexity — one condition per kind of call that needs Guzzle
 final readonly class DirectRequests
 {
     private const array METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'];

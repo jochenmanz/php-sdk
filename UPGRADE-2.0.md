@@ -402,7 +402,7 @@ client, the handler and its routes from a configuration file: see [Symfony](docs
 | `dapr.subscriptions` and the route of the subscription | `topic($subscription, $handler)` |
 | `dapr.http.middleware.request`, `dapr.http.middleware.response` | `middleware(new HttpMiddlewareConfiguration($request, $response))` |
 | `dapr.serializers.custom`, `dapr.deserializers.custom` | removed, see [step 5](#5-serialization) |
-| `dapr.log.level`, `dapr.logger` | `logger($logger)` with your own logger; without one, nothing is logged |
+| `dapr.log.level`, `dapr.logger` | `logger($logger)` with your own logger; without one, everything except debug messages goes to the error log of PHP |
 | `dapr.port` | the environment variable `DAPR_HTTP_PORT` |
 | a definition for `HealthCheck` | `healthCheck(new MyHealthCheck())` |
 

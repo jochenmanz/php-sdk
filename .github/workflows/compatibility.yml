@@ -63,6 +63,31 @@ jobs:
       - name: Run test suite
         run: composer test
 
+  # RHEL 9 has libcurl 7.76, in which cURL cannot be asked to send a request only once (CURLOPT_PREREQFUNCTION).
+  rhel-curl:
+    name: PHP 8.5, libcurl 7.76
+    runs-on: ubuntu-latest
+    container: almalinux:9
+    timeout-minutes: 10
+    steps:
+      - name: Install PHP
+        run: |
+          # Leaves a slow mirror for the next one. By default, it accepts 1 kB/s.
+          printf '%s\n' minrate=500k timeout=10 install_weak_deps=False >> /etc/dnf/dnf.conf
+          dnf -y -q install epel-release https://rpms.remirepo.net/enterprise/remi-release-9.rpm
+          dnf -y -q module enable php:remi-8.5
+          dnf -y -q install composer git python3 unzip php-cli php-mbstring php-process php-xml
+      # After Git is there: without it, this downloads the archive for users, which has no tests.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check that libcurl is older than 7.80
+        run: |
+          php -r 'echo "libcurl ", $v = curl_version()["version"], PHP_EOL;
+            exit(version_compare($v, "7.80", "<") && !defined("CURLOPT_PREREQFUNCTION") ? 0 : 1);'
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress
+      - name: Run the tests that use cURL
+        run: vendor/bin/phpunit -c phpunit.xml tests/Client/Transport
+
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 10

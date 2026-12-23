@@ -102,8 +102,8 @@ Invariants: at most one attempt is in flight; after Cancelled or Settled no othe
 | Cancelled | answer or failure | | Cancelled | ignored |
 | Settled | cancel | | Settled | Guzzle ignores it |
 
-Retries: only idempotent calls. `Transmission` knows whether any attempt may have been sent: nothing attempted,
-certainly not sent, or maybe sent. "Maybe sent" is final and rules out `ConnectionFailed`.
+Retries: only idempotent calls. `Transmission` knows whether any attempt may have been sent
+(`TransmissionPhase`): unknown, not sent, or maybe sent. Maybe sent is final and rules out `ConnectionFailed`.
 
 ## State
 
@@ -416,6 +416,19 @@ Reviewed, and simple enough as they are: `Workflow\Registry` (frozen by the firs
 `HeaderBlock` in `ResponseReader`, `EndSignal`, `HttpExecutor` (two counters in one loop), the `HostLoop` bridges (timer
 or none).
 
+Implicit on purpose, because an enum would only repeat the data that decides:
+
+- `StopSignals`: the workers in its two lists are needed anyway, and which list is empty is the state.
+- `SignalHandlers`: what to restore differs per signal. `tests/Fixtures/signalled-worker.php` pins the behavior.
+- `Activating`: `tests/Actors/Internal/KeyLedgerTest.php` runs its steps in every order, and each one is safe.
+- `ActorStream`: the number of running Turns is the state; the time of the stop only limits it.
+- `EventWaitTask`: a timer without a deadline is the only combination that makes no sense, and nothing creates one.
+- `OrchestrationExecutor::answer()`: the order of its conditions is the table above.
+- `FrameSocket`: what ends the socket, and what is left to read, change independently.
+- `Group`: settled is a question about the Tasks, not about the outcome.
+- `TestedWorkflow`: the result, the failure and the status are set in one place.
+- The nullable queue of a session: it exists exactly while `serve()` runs, and `release()` asks for nothing else.
+
 ## Findings
 
 What the code did against the tables above. Order: by impact. Confirmed means that a script or test against the real
@@ -439,6 +452,10 @@ classes shows it.
   one would change what earlier turns have decided. Dapr 1.19 and later never store a second one.
 - A stop signal that arrives between the last look at it and the end of the last worker is forgotten. It asks for a stop
   of the workers, and these have ended.
+
+- `begin()` of a `TransactionalState` with a hooked property fails, because PHP cannot unset it, and leaves the object
+  hydrating. Such a class has never worked.
+- The `taskId` of an event wait stays -1 when its timer is armed later. The SDK does not read it.
 
 ### Not confirmed
 

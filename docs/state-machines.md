@@ -36,7 +36,8 @@ ends before its Group does.
 | NotStarted, Suspended | `wake()` | cancellation is not Requested | Running | the fiber starts or goes on |
 | NotStarted, Suspended | `wake()` | Requested | Running, Delivered | `TaskCancelled` is thrown into the fiber |
 | Running | `suspendOn()` | not Requested | Suspended | |
-| Running | `suspendOn()` | Requested | Running, Delivered | throws `TaskCancelled` instead of waiting |
+| Running | `suspendOn()` a promise | Requested | Running, Delivered | the call is aborted; throws `TaskCancelled` instead of waiting |
+| Running | `suspendOn()` a Group | Requested | Suspended, Requested | that Group is cancelled first; `wake()` once it has settled |
 | NotStarted | cancel | | Finished | never runs |
 | Suspended on a promise | cancel | None | Running, Delivered | the call is aborted, then `wake()` |
 | Suspended on a Group | cancel | None | Suspended, Requested | the nested Group is cancelled first; `wake()` once it has settled |
@@ -414,7 +415,7 @@ classes shows it.
 
 | # | Machine | What happens | Impact | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Task, Group | A Task that is cancelled while it runs, and then makes a call or opens a Group, gets `TaskCancelled`, but the call or the Tasks go on without an owner. | A write that was reported as cancelled reaches the store later, during another Group; Tasks outlive their Group. In 5 % of random trees with a Group in a raw fiber, in none without. | open |
+| 1 | Task, Group | A Task that is cancelled while it runs, and then makes a call or opens a Group, gets `TaskCancelled`, but the call or the Tasks go on without an owner. | A write that was reported as cancelled reaches the store later, during another Group; Tasks outlive their Group. In 5 % of random trees with a Group in a raw fiber, in none without. | fixed |
 | 2 | End of a workflow turn | The function catches the mismatch with history and throws an exception of its own. The answer reports that one, and starts its Independent workflows. | Workflows are started that nobody may have asked for; the failure hides that the code has changed. | open |
 | 3 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | open |
 | 4 | Transactional state | A read during a reload returns the declared default: neither the value before nor the one in the store. A read after `unset()` of a typed property ends in a `TypeError`. | Decisions based on a value that never existed. | open |

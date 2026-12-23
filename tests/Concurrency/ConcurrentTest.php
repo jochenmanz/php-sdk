@@ -10,6 +10,7 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\DaprThrowable;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Mocks\VirtualSidecar;
+use Dapr\State\StateItem;
 use PHPUnit\Framework\TestCase;
 
 final class ConcurrentTest extends TestCase
@@ -351,6 +352,71 @@ final class ConcurrentTest extends TestCase
         $fiber->start();
 
         self::assertSame([['fiber']], $fiber->getReturn());
+    }
+
+    public function testACallThatACancelledTaskStartsIsAbortedInsteadOfSentLater(): void
+    {
+        $sidecar = new VirtualSidecar(defaultLatency: 5);
+        Scheduler::get()->attach($sidecar);
+        $caught = null;
+
+        $this->cancelWhileRunning(static function () use ($sidecar, &$caught): void {
+            try {
+                new StateHandler($sidecar)->save('store', new StateItem('key', 'value'));
+            } catch (TaskCancelled $cancelled) {
+                $caught = $cancelled;
+                throw $cancelled;
+            }
+        });
+
+        self::assertInstanceOf(TaskCancelled::class, $caught);
+        self::assertSame(0, $sidecar->inFlight(), 'Nobody waits for this call any more');
+        self::assertSame(1, $sidecar->cancelled);
+    }
+
+    public function testAGroupThatACancelledTaskStartsEndsBeforeTheTask(): void
+    {
+        $log = [];
+
+        $this->cancelWhileRunning(static function () use (&$log): void {
+            try {
+                Concurrent::all(static function () use (&$log): void {
+                    try {
+                        Concurrent::delay(5.0);
+                        $log[] = 'went on';
+                    } finally {
+                        Concurrent::delay(0.002);
+                        $log[] = 'child cleaned up';
+                    }
+                });
+            } catch (TaskCancelled $cancelled) {
+                $log[] = 'parent cancelled';
+                throw $cancelled;
+            }
+        });
+
+        self::assertSame(['child cleaned up', 'parent cancelled'], $log);
+        self::assertSame(0, Scheduler::get()->liveTasks());
+        self::assertSame(0, Scheduler::get()->inFlight());
+    }
+
+    /**
+     * Runs `$next` in a task whose sibling fails while it runs: a group in a raw fiber drives the scheduler meanwhile.
+     */
+    private function cancelWhileRunning(Closure $next): void
+    {
+        try {
+            Concurrent::all(static function () use ($next): void {
+                new Fiber(static fn() => Concurrent::all(static fn() => Concurrent::delay(0.01)))->start();
+                $next();
+            }, static function (): never {
+                Concurrent::delay(0.001);
+                throw new RuntimeException('sibling');
+            });
+            self::fail('The failure of the sibling should be thrown');
+        } catch (RuntimeException $failure) {
+            self::assertSame('sibling', $failure->getMessage());
+        }
     }
 
     public function testRaceReturnsTheFirstSuccessEvenWhenItIsNotTheFirstArgument(): void

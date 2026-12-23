@@ -37,13 +37,19 @@ class StateHandler
      * Reads a key and its ETag for subsequent conditional {@see save()} or {@see delete()} calls.
      * Missing keys return a `StateItem` with a `null` value and no ETag.
      *
-     * @param string $as class name or primitive type (`array`, `mixed`, `string`, `int`, `float`, `bool`)
+     * @template T of object
+     *
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the value; a missing key gives `null`
      * @param array<array-key, mixed> $metadata
+     *
+     * @return StateItem<($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))>
+     *
+     * @throws \InvalidArgumentException when the value does not fit `$as`
      */
     public function get(
         string $storeName,
         string $key,
-        string $as = 'array',
+        string $as = 'mixed',
         ?Consistency $consistency = null,
         array $metadata = [],
     ): StateItem {

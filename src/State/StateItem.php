@@ -7,9 +7,13 @@ namespace Dapr\State;
 use Dapr\Consistency\Consistency;
 use Dapr\Helpers\Internal\MetadataValue;
 
+/**
+ * @template-covariant T = mixed
+ */
 final readonly class StateItem implements \JsonSerializable
 {
     /**
+     * @param T $value
      * @param ?Consistency $consistency `null` for the default of the store
      * @param string|null $etag saves the item only while the stored value still has this ETag
      * @param array<array-key, mixed> $metadata

@@ -85,8 +85,17 @@ $order = $client->state->get('statestore', 'order-1', as: Order::class)->value;
 $total = $client->invoke->invoke('billing', 'total', ['id' => 'order-1'], as: Money::class);
 ```
 
-`as` takes a class name, `array` (the default for state), `mixed`, `string`, `int`, `float` or `bool`. A missing key gives
-`null` whatever the type. The same rules fill a payload with `dataAs()` in a [callback handler](hosting.md#handlers), the
+`as` takes a class name, `array`, `string`, `int`, `float`, `bool`, or `mixed` for whatever was sent, which is the default. A missing key
+and an empty response give `null` whatever the type. Any other value that does not fit throws an `\InvalidArgumentException`.
+
+Editors and static analysis (PHPStan, Psalm, Mago) know the type: `$order` above is `Order|null`, so handle the `null`:
+
+```php
+$order = $client->state->get('statestore', 'order-1', as: Order::class)->value
+    ?? throw new \RuntimeException('There is no such order.');
+```
+
+The same rules fill a payload with `dataAs()` in a [callback handler](hosting.md#handlers), the
 properties of a state object, and the result of an actor method, from its declared return type.
 
 - **Classes** are filled through their constructor parameters and remaining public properties. A class with a static

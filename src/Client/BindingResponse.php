@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client;
 
 /**
- * @template T
+ * @template-covariant T = mixed
  */
 final readonly class BindingResponse
 {

@@ -51,10 +51,16 @@ class ActorHandler
     /**
      * Calls a method of an actor. {@see \Dapr\Actors\ActorProxy} does this through the actor's interface.
      *
+     * @template T of object
+     *
      * @param string $httpMethod `GET`, `POST`, `PUT` or `DELETE`
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the result; a method without one gives `null`
+     *
+     * @return ($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))
      *
      * @throws \InvalidArgumentException for unsupported HTTP methods, or when `$parameter` is passed with `GET` or
      *                                   `DELETE` (which carry no request body)
+     * @throws \InvalidArgumentException when the result does not fit `$as`
      * @throws DaprException when the sidecar or actor returns an error status
      */
     public function invoke(
@@ -62,7 +68,7 @@ class ActorHandler
         ActorReference $actor,
         string $method,
         mixed $parameter = null,
-        string $as = 'array',
+        string $as = 'mixed',
     ): mixed {
         $options = [];
         if ($this->reentrancyTokenContext?->hasToken()) {
@@ -110,12 +116,17 @@ class ActorHandler
     /**
      * Reads one key of an actor's state.
      *
-     * @param string $as class name or primitive type (`array`, `mixed`, `string`, `int`, `float`, `bool`)
+     * @template T of object
      *
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the value; a stored `null` stays `null`
+     *
+     * @return ($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))
+     *
+     * @throws \InvalidArgumentException when the value does not fit `$as`
      * @throws KeyNotFound when the actor has no value for `$key`
      * @throws DaprException on any other error
      */
-    public function getState(ActorReference $actor, string $key, string $as = 'array'): mixed
+    public function getState(ActorReference $actor, string $key, string $as = 'mixed'): mixed
     {
         $response = Await::response($this->transport, 'GET', self::path($actor, 'state', $key));
 

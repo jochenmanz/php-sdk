@@ -25,8 +25,8 @@ final class Hydrator
         if (method_exists($className, 'fromArray')) {
             // @mago-expect analysis:mixed-assignment — dynamic fromArray return is checked immediately below
             $hydrated = $className::fromArray($data);
-            if (!is_object($hydrated)) {
-                throw new \TypeError(sprintf('%s::fromArray() must return an object.', $className));
+            if (!$hydrated instanceof $className) {
+                throw new \TypeError(sprintf('%s::fromArray() must return an instance of its class.', $className));
             }
 
             return $hydrated;
@@ -135,10 +135,7 @@ final class Hydrator
             return $data;
         }
         if ($type->isBuiltin()) {
-            // PHP truncates 1.5 to 1 with only a deprecation notice.
-            return $type->getName() === 'int' && is_numeric($data) && fmod((float) $data, 1.0) !== 0.0
-                ? throw new \InvalidArgumentException("{$data} is not an integer.")
-                : $data;
+            return $type->getName() === 'int' ? RawValue::wholeNumber($data) : $data;
         }
 
         $className = $type->getName();
@@ -150,26 +147,27 @@ final class Hydrator
         return self::resolveClassValue($className, $data);
     }
 
+    /**
+     * Converts decoded JSON to the type that an `$as` parameter names. `null` stays `null`.
+     *
+     * @throws \InvalidArgumentException when the value does not fit the type, so callers can promise it
+     */
     public static function hydrate(string $type, mixed $data): mixed
     {
-        // JSON encodes whole floats such as 10.0 as 10; restore the float type when requested.
-        if (in_array($type, ['float', 'double'], true) && is_int($data)) {
-            return (float) $data;
-        }
-        if (in_array(
-            $type,
-            ['array', 'mixed', 'string', 'int', 'integer', 'float', 'double', 'bool', 'boolean', 'object', 'null'],
-            true,
-        )) {
-            return $data;
-        }
-        if (!class_exists($type) && !interface_exists($type)) {
-            throw new \InvalidArgumentException(sprintf(
-                'Unknown hydration target %s; use an existing class or a scalar/array selector.',
-                $type,
-            ));
-        }
-        return self::resolveClassValue($type, $data);
+        return match ($type) {
+            'mixed', 'object', 'null' => $data,
+            'array' => $data === null || is_array($data) ? $data : throw self::mismatch($type, $data),
+            'string' => RawValue::convert('string', $data),
+            'int', 'integer' => RawValue::convert('int', $data),
+            'float', 'double' => RawValue::convert('float', $data),
+            'bool', 'boolean' => RawValue::convert('bool', $data),
+            default => class_exists($type) || interface_exists($type)
+                ? self::resolveClassValue($type, $data)
+                : throw new \InvalidArgumentException(sprintf(
+                    'Unknown hydration target %s; use an existing class or a scalar/array selector.',
+                    $type,
+                )),
+        };
     }
 
     private static function resolveClassValue(string $className, mixed $data): mixed
@@ -189,7 +187,7 @@ final class Hydrator
                 $className,
                 $data,
             ),
-            is_string($data) && is_a($className, \DateInterval::class, true) => Iso8601Interval::parse($data),
+            is_string($data) && $className === \DateInterval::class => Iso8601Interval::parse($data),
             is_subclass_of($className, \BackedEnum::class) => self::hydrateBackedEnum($className, $data),
             default => throw self::mismatch($className, $data),
         };

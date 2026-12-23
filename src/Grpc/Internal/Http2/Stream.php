@@ -56,19 +56,13 @@ final class Stream
     private int $withheld = 0;
 
     /**
-     * @param Closure(self, int): void $credit grants additional receive window bytes to the server
-     * @param Closure(self): void $flush flushes queued outbound bytes
-     * @param Closure(self): void $reset sends RST_STREAM to abort this stream
      * @param Closure(PromiseInterface): void $wait drives the connection until `$promise` settles
      */
-    // @mago-expect lint:excessive-parameter-list — callbacks wiring the stream back to its connection
     public function __construct(
         public readonly int $id,
         private int $sendWindow,
         public readonly ?float $deadline,
-        private readonly Closure $credit,
-        private readonly Closure $flush,
-        private readonly Closure $reset,
+        private readonly Multiplexer $connection,
         private readonly Closure $wait,
     ) {
         $this->end = new EndSignal($wait);
@@ -77,7 +71,7 @@ final class Stream
     public function send(string $message): void
     {
         $this->outgoing .= "\x00" . pack('N', strlen($message)) . $message;
-        ($this->flush)($this);
+        $this->connection->push($this);
     }
 
     /**
@@ -86,7 +80,7 @@ final class Stream
     public function finish(): void
     {
         $this->finishing = true;
-        ($this->flush)($this);
+        $this->connection->push($this);
     }
 
     /**
@@ -132,7 +126,7 @@ final class Stream
         if ($this->phase === StreamPhase::Ended) {
             return;
         }
-        ($this->reset)($this);
+        $this->connection->reset($this);
         $this->inbox = [];
         $this->queuedBytes = 0;
         $this->partial = '';
@@ -179,7 +173,7 @@ final class Stream
         $this->partial .= $bytes;
         while (($length = $this->nextLength()) !== null) {
             if ($length > self::LARGEST_MESSAGE) {
-                ($this->reset)($this);
+                $this->connection->reset($this);
                 $this->end(
                     $length === self::COMPRESSED
                         ? new GrpcException(GrpcStatus::INTERNAL, 'The sidecar sent a compressed message')
@@ -278,7 +272,7 @@ final class Stream
             && $this->phase !== StreamPhase::Ended
         ) {
             [$bytes, $this->withheld] = [$this->withheld, 0];
-            ($this->credit)($this, $bytes);
+            $this->connection->credit($this, $bytes);
         }
     }
 }

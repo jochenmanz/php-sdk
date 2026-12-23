@@ -939,7 +939,8 @@ class GrpcConnectionTest extends TestCase
     public function testAConnectionWithoutStreamNumbersLeftFinishesItsCalls(): void
     {
         $server = new GrpcServer();
-        new ReflectionProperty($server->client, 'nextId')->setValue($server->client, 0x7FFF_FFFF);
+        $streams = new ReflectionProperty($server->client, 'streams')->getValue($server->client);
+        new ReflectionProperty($streams, 'nextId')->setValue($streams, 0x7FFF_FFFF);
         $last = $server->client->call('/Service/Watch', []);
 
         self::assertTrue($server->client->isDraining());

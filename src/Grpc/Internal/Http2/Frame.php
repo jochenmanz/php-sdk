@@ -31,6 +31,13 @@ final readonly class Frame
     /** Error code sent when cancelling a stream. */
     public const int CANCEL = 8;
 
+    /** Largest payload and flow-control window until SETTINGS say otherwise. */
+    public const int DEFAULT_SIZE = 16_384;
+    public const int DEFAULT_WINDOW = 65_535;
+
+    /** Stream IDs and windows are 31-bit numbers. */
+    public const int LARGEST_NUMBER = 0x7FFF_FFFF;
+
     private const int HEADER_BYTES = 9;
 
     private function __construct(
@@ -58,21 +65,21 @@ final readonly class Frame
         $length = ($header['high'] << 16) | $header['low'];
         // Frames larger than 16 KiB were never negotiated; yield a sentinel so the caller rejects non-HTTP/2 peers.
         $available = strlen($bytes) - $offset - self::HEADER_BYTES;
-        if ($available < $length && $length <= 16_384) {
+        if ($available < $length && $length <= self::DEFAULT_SIZE) {
             return null;
         }
-        $payload = $length <= 16_384
+        $payload = $length <= self::DEFAULT_SIZE
             ? substr($bytes, $offset + self::HEADER_BYTES, $length)
-            : str_repeat("\x00", 16_385);
+            : str_repeat("\x00", self::DEFAULT_SIZE + 1);
         $offset += self::HEADER_BYTES + strlen($payload);
 
-        return new self($header['type'], $header['flags'], $header['stream'] & 0x7FFF_FFFF, $payload);
+        return new self($header['type'], $header['flags'], $header['stream'] & self::LARGEST_NUMBER, $payload);
     }
 
     /** SETTINGS can reduce an existing send window below zero. */
     public static function adjustWindow(int $window, int $delta): int
     {
-        if (($window + $delta) > 0x7FFF_FFFF) {
+        if (($window + $delta) > self::LARGEST_NUMBER) {
             throw new MalformedMessage('Flow-control window overflow');
         }
 

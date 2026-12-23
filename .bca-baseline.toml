@@ -55,48 +55,6 @@ metric = "wmc"
 value = 64.0
 
 [[entry]]
-path = "src/Grpc/Internal/Codec.php"
-qualified = "Codec"
-metric = "wmc"
-value = 110.0
-
-[[entry]]
-path = "src/Grpc/Internal/Codec.php"
-qualified = "Codec::decodeRange"
-metric = "cognitive"
-value = 23.0
-
-[[entry]]
-path = "src/Grpc/Internal/Codec.php"
-qualified = "Codec::decodeRange"
-metric = "cyclomatic"
-value = 16.0
-
-[[entry]]
-path = "src/Grpc/Internal/Http2/Connection.php"
-qualified = "Connection"
-metric = "nom"
-value = 46.0
-
-[[entry]]
-path = "src/Grpc/Internal/Http2/Connection.php"
-qualified = "Connection"
-metric = "wmc"
-value = 161.0
-
-[[entry]]
-path = "src/Grpc/Internal/Http2/Connection.php"
-qualified = "Connection::handle"
-metric = "cyclomatic"
-value = 16.0
-
-[[entry]]
-path = "src/Grpc/Internal/Http2/Connection.php"
-qualified = "Connection::onSettings"
-metric = "cognitive"
-value = 21.0
-
-[[entry]]
 path = "src/Helpers/Internal/Hydrator.php"
 qualified = "Hydrator"
 metric = "wmc"

@@ -1,0 +1,169 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Grpc\Internal\Http2;
+
+use Closure;
+use Dapr\Grpc\Internal\MalformedMessage;
+use Generator;
+
+/**
+ * Sends and receives HTTP/2 frames over a non-blocking stream socket, starting with the preface of each side.
+ *
+ * @internal
+ */
+// @mago-expect lint:cyclomatic-complexity — one small branch per way a socket can end
+final class FrameSocket
+{
+    private const string PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+
+    /** @var resource|null null once closed */
+    private $socket;
+
+    /** Whether the peer has sent its preface, a SETTINGS frame. */
+    private bool $isGreeted = false;
+
+    private string $incoming = '';
+
+    private string $outgoing = self::PREFACE;
+
+    /** Whether the peer has closed the socket or a write failed. Bytes received before may remain to be read. */
+    private bool $hasEnded = false;
+
+    /**
+     * @param resource $socket a connected socket
+     * @param string $peer names the other side in errors
+     */
+    public function __construct(
+        $socket,
+        private readonly string $peer,
+    ) {
+        stream_set_blocking($socket, false);
+        $this->socket = $socket;
+    }
+
+    public function hasEnded(): bool
+    {
+        return $this->hasEnded;
+    }
+
+    /**
+     * Waits until the socket can be read, or written to if anything is left to send.
+     *
+     * @return array{bool, bool} whether to receive and whether to flush
+     */
+    public function wait(float $seconds): array
+    {
+        if ($this->socket === null) {
+            return [false, false];
+        }
+        $readable = [$this->socket];
+        $writable = $this->outgoing === '' ? [] : [$this->socket];
+        $except = [];
+        $wait = (int) ($seconds * 1_000_000);
+        // Signals interrupt stream_select() with a warning, which is not a failure.
+        $ready = self::quietly(static function () use (&$readable, &$writable, &$except, $wait): int|false {
+            return stream_select($readable, $writable, $except, 0, $wait);
+        });
+        $isReady = $ready !== false && $ready > 0;
+
+        // Read even after a write failure, so that a trailing GOAWAY reason is captured.
+        return [$this->hasEnded || $isReady && $readable !== [], $isReady && $writable !== []];
+    }
+
+    /**
+     * Reads everything that has arrived, for {@see frames()}.
+     */
+    public function receive(): void
+    {
+        $socket = $this->socket;
+        if ($socket === null) {
+            return;
+        }
+        do {
+            $bytes = self::quietly(static fn(): string|false => fread($socket, 262_144));
+            $this->incoming .= (string) $bytes;
+            $isAtEnd = $bytes === false || feof($socket);
+        } while ($bytes !== '' && !$isAtEnd);
+        $this->hasEnded = $this->hasEnded || $isAtEnd;
+    }
+
+    /**
+     * Takes the complete frames out of what has been received.
+     *
+     * @return Generator<int, Frame>
+     *
+     * @throws MalformedMessage when the peer does not speak HTTP/2
+     */
+    public function frames(): Generator
+    {
+        $offset = 0;
+        while (($frame = Frame::read($this->incoming, $offset)) !== null) {
+            if (
+                !$this->isGreeted && $frame->type !== Frame::SETTINGS
+                || strlen($frame->payload) > Frame::DEFAULT_SIZE
+            ) {
+                throw new MalformedMessage(
+                    "{$this->peer} does not speak gRPC. Is it the sidecar's gRPC port (DAPR_GRPC_PORT)?",
+                );
+            }
+            $this->isGreeted = true;
+            yield $frame;
+        }
+        $this->incoming = substr($this->incoming, $offset);
+    }
+
+    public function send(int $type, int $flags, int $stream, string $payload): void
+    {
+        $this->outgoing .= Frame::encode($type, $flags, $stream, $payload);
+        $this->flush();
+    }
+
+    /**
+     * Writes as much of the queued frames as the socket accepts.
+     */
+    public function flush(): void
+    {
+        while ($this->socket !== null && $this->outgoing !== '') {
+            $socket = $this->socket;
+            $bytes = $this->outgoing;
+            $written = self::quietly(static fn(): int|false => fwrite($socket, $bytes));
+            if ($written === false) {
+                $this->hasEnded = true;
+                $this->outgoing = '';
+
+                return;
+            }
+            if ($written === 0) {
+                return; // socket buffer full; retry when the socket is writable
+            }
+            $this->outgoing = substr($this->outgoing, $written);
+        }
+    }
+
+    public function close(): void
+    {
+        if ($this->socket !== null) {
+            fclose($this->socket);
+            $this->socket = null;
+        }
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(): T $call
+     *
+     * @return T
+     */
+    private static function quietly(Closure $call): mixed
+    {
+        set_error_handler(static fn(): bool => true);
+        try {
+            return $call();
+        } finally {
+            restore_error_handler();
+        }
+    }
+}

@@ -14,6 +14,9 @@ use GuzzleHttp\TransferStats;
  */
 final class Transmission
 {
+    /** `CURLE_ABORTED_BY_CALLBACK`, which PHP defines only with `ext-curl`. */
+    private const int ABORTED_BY_CALLBACK = 42;
+
     private TransmissionPhase $phase = TransmissionPhase::Unknown;
 
     public function record(TransferStats $stats): void
@@ -24,7 +27,7 @@ final class Transmission
             || $this->phase === TransmissionPhase::RepetitionRefused
             || $stats->getHandlerStat('request_size') !== 0;
         $this->phase = match (true) {
-            $stats->getHandlerErrorData() === \CURLE_ABORTED_BY_CALLBACK => TransmissionPhase::RepetitionRefused,
+            $stats->getHandlerErrorData() === self::ABORTED_BY_CALLBACK => TransmissionPhase::RepetitionRefused,
             $isSent => TransmissionPhase::MaybeSent,
             default => TransmissionPhase::NotSent,
         };

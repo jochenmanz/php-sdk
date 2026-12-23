@@ -59,7 +59,7 @@ final class ActorScheduleHarness
         $this->actorHandler = new ActorHandler($this->transport);
         $this->logger = new SeamLogger($this->world, $this->seams);
         $this->factory = new SeamObjectFactory($this->world, $this->seams, $this->actorHandler, $this->logger);
-        $this->config = new ActorConfig($actors, cacheClass: SeamCache::class);
+        $this->config = new ActorConfig($actors, cacheClass: SeamCache::class, keepActive: true);
         $this->stateManager = new ActorStateManager($this->config, $this->factory, $this->logger);
 
         $runtimeClass = $brokenGuard ? BrokenGuardRuntime::class : ActorRuntime::class;

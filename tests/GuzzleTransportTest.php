@@ -97,6 +97,73 @@ class GuzzleTransportTest extends TestCase
         }
     }
 
+    public function testARefusedConnectionSaysTheRequestWasNeverSent(): void
+    {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($socket);
+        $port = (int) substr((string) strrchr((string) stream_socket_get_name($socket, false), ':'), 1);
+        fclose($socket);
+        $seen = 0;
+        $client = \Dapr\Client\DaprHttpClient::create([
+            'base_uri' => "http://127.0.0.1:{$port}",
+            'on_stats' => static function () use (&$seen): void {
+                $seen++;
+            },
+        ]);
+
+        try {
+            new GuzzleTransport($client)->request('GET', '/v1.0/state/s/k')->wait();
+            self::fail('expected ConnectionFailed');
+        } catch (\Dapr\Exceptions\ConnectionFailed) {
+            self::assertSame(1, $seen, "the client's own on_stats still runs");
+        }
+    }
+
+    /**
+     * cURL repeats a request by itself when a reused connection closes without an answer. The sidecar that read it is
+     * gone, so the repeat is refused, which looks like a request that was never sent.
+     */
+    public function testARequestLostOnAReusedConnectionIsNotReportedAsNeverSent(): void
+    {
+        $script = <<<'PHP'
+            $server = stream_socket_server('tcp://127.0.0.1:0');
+            echo stream_socket_get_name($server, false), "\n";
+            $connection = stream_socket_accept($server);
+            fread($connection, 8192);
+            fwrite($connection, "HTTP/1.1 204 No Content\r\nConnection: keep-alive\r\n\r\n");
+            fread($connection, 8192);
+            PHP;
+        $server = proc_open([PHP_BINARY, '-r', $script], [1 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($server);
+        $transport = new GuzzleTransport(\Dapr\Client\DaprHttpClient::create([
+            'base_uri' => 'http://' . trim((string) fgets($pipes[1])),
+            'timeout' => 5.0,
+        ]));
+
+        try {
+            $transport->request('DELETE', '/v1.0/state/s/first')->wait();
+            $transport->request('DELETE', '/v1.0/state/s/second')->wait();
+            self::fail('expected SidecarUnavailable');
+        } catch (SidecarUnavailable $lost) {
+            self::assertNotInstanceOf(\Dapr\Exceptions\ConnectionFailed::class, $lost, $lost->getMessage());
+        } finally {
+            fclose($pipes[1]);
+            proc_close($server);
+        }
+    }
+
+    public function testWithoutTransferStatsAFailedConnectionStaysUnknown(): void
+    {
+        $failure = new ConnectException('refused', new Request('POST', '/v1.0/publish/p/t'));
+
+        try {
+            $this->transport($failure)->request('POST', '/v1.0/publish/p/t')->wait();
+            self::fail('expected SidecarUnavailable');
+        } catch (SidecarUnavailable $unknown) {
+            self::assertNotInstanceOf(\Dapr\Exceptions\ConnectionFailed::class, $unknown);
+        }
+    }
+
     public function testAnAnswerWhoseBodyTimedOutIsNotSidecarUnavailable(): void
     {
         $request = new Request('POST', '/v1.0/state/store');

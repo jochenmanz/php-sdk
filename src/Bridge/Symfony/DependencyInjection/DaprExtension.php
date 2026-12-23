@@ -18,7 +18,10 @@ use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
 use DateInterval;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Config\FileLocator;
+use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
+use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -48,11 +51,13 @@ use Symfony\Component\DependencyInjection\Reference;
  *         drain_enabled: bool|null,
  *         reminders_storage_partitions: int|null,
  *         cache_class: class-string,
+ *         keep_active: bool,
  *         reentrancy: array{enabled: bool, max_stack_depth: int|null},
  *     },
  *     subscriptions: list<SubscriptionConfig>,
  *     bindings: list<array{name: string, handler: string, route: string|null}>,
  *     jobs: list<array{name: string, handler: string}>,
+ *     invocations: list<array{method: string, handler: string, http_methods: non-empty-list<string>}>,
  *     pubsub: array{default: string},
  *     transports: array{messenger: bool, lock_store: bool, cache: bool},
  * }
@@ -99,7 +104,8 @@ class DaprExtension extends Extension
             ->setArgument('$drainEnabled', $actorConfig['drain_enabled'])
             ->setArgument('$reentrantConfig', $this->reentrantConfig($actorConfig['reentrancy']))
             ->setArgument('$remindersStoragePartitions', $actorConfig['reminders_storage_partitions'])
-            ->setArgument('$cacheClass', $actorConfig['cache_class']);
+            ->setArgument('$cacheClass', $actorConfig['cache_class'])
+            ->setArgument('$keepActive', $actorConfig['keep_active']);
 
         // A Symfony service cannot take the runtime arguments of an actor, so the factory builds actors, states
         // and caches itself and takes only their typed dependencies from this locator. The locator also reaches
@@ -120,11 +126,12 @@ class DaprExtension extends Extension
             ->register(ActorProxyCacheWarmer::class, ActorProxyCacheWarmer::class)
             ->setArgument('$interfaces', $config['actor_proxies'])
             ->setArgument('$proxyCacheDir', $proxyCacheDir)
+            ->setArgument('$logger', new Reference(LoggerInterface::class))
             ->addTag('kernel.cache_warmer');
     }
 
     /**
-     * Declares the subscriptions, bindings and jobs. Value objects are definitions, so the container dumps; handlers
+     * Declares the subscriptions, bindings, jobs and invoked methods. Value objects are definitions, so the container dumps; handlers
      * are service IDs that a locator resolves when the first event arrives, which keeps them private and lazy.
      *
      * @param DaprConfig $config
@@ -134,11 +141,8 @@ class DaprExtension extends Extension
         $callbacks = $container->getDefinition(AppCallbacks::class);
         $handlers = [];
 
-        $subscriptions = [];
         foreach ($config['subscriptions'] as $sub) {
-            $subscription = $this->subscription($sub);
-            $subscriptions[] = $subscription;
-            $callbacks->addMethodCall('topic', [$subscription, $sub['handler']]);
+            $callbacks->addMethodCall('topic', [$this->subscription($sub), $sub['handler']]);
             $handlers[] = $sub['handler'];
         }
 
@@ -153,19 +157,30 @@ class DaprExtension extends Extension
             $handlers[] = $job['handler'];
         }
 
-        $container
-            ->getDefinition(PubSubConfiguration::class)
-            ->setArgument('$default', $config['pubsub']['default'])
-            ->setArgument('$subscriptions', $subscriptions);
+        foreach ($config['invocations'] as $invocation) {
+            $callbacks->addMethodCall('invocation', [
+                $invocation['method'],
+                $invocation['handler'],
+                $invocation['http_methods'],
+            ]);
+            $handlers[] = $invocation['handler'];
+        }
+
+        $container->getDefinition(PubSubConfiguration::class)->setArgument('$default', $config['pubsub']['default']);
 
         $references = [];
         foreach (array_filter(array_unique($handlers)) as $id) {
             $references[$id] = new Reference($id);
         }
-        $container->getDefinition(Psr11HandlerResolver::class)->setArgument('$container', ServiceLocatorTagPass::register(
-            $container,
-            $references,
-        ));
+        $container->getDefinition(Psr11HandlerResolver::class)->setArgument(
+            '$container',
+            new ServiceLocatorArgument($references),
+        );
+
+        // `#[Subscription]` on a handler service: DeclaredSubscriptionsPass adds it to the ones configured above
+        $container->registerAttributeForAutoconfiguration(Subscription::class, static function (ChildDefinition $definition): void {
+            $definition->addTag(DeclaredSubscriptionsPass::TAG);
+        });
     }
 
     /**

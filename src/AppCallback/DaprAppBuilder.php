@@ -177,7 +177,7 @@ class DaprAppBuilder
     }
 
     /**
-     * Replaces the registry that {@see self::topic()}, {@see self::pubSubConfiguration()}, {@see self::binding()},
+     * Replaces the registry that {@see self::topic()}, {@see self::subscriber()}, {@see self::pubSubConfiguration()}, {@see self::binding()},
      * {@see self::job()}, {@see self::anyJob()} and {@see self::invocation()} add to. Call it first: those methods then add to `$callbacks`.
      *
      * @throws IllegalStateTransition when a registry is already in use, since its registrations would be lost
@@ -186,7 +186,7 @@ class DaprAppBuilder
     {
         if ($this->callbacks !== null && $this->callbacks !== $callbacks) {
             throw new IllegalStateTransition(
-                'callbacks() must come before topic(), pubSubConfiguration(), binding(), job(), anyJob(), invocation() and any '
+                'callbacks() must come before topic(), subscriber(), pubSubConfiguration(), binding(), job(), anyJob(), invocation() and any '
                 . 'earlier callbacks(): their registrations would be dropped. Register everything on one AppCallbacks.',
             );
         }
@@ -205,6 +205,21 @@ class DaprAppBuilder
         return $this;
     }
 
+    /**
+     * Registers handler classes for the topics their {@see Subscription} attributes name; see
+     * {@see AppCallbacks::subscriber()}.
+     *
+     * @param class-string<TopicHandler> ...$handlers
+     */
+    public function subscriber(string ...$handlers): static
+    {
+        foreach ($handlers as $handler) {
+            $this->registry()->subscriber($handler);
+        }
+
+        return $this;
+    }
+
     public function binding(string $name, InputBindingHandler|Closure|string $handler, ?string $route = null): static
     {
         $this->registry()->binding($name, $handler, $route);
@@ -218,7 +233,7 @@ class DaprAppBuilder
     public function invocation(
         string $method,
         InvocationHandler|Closure|string $handler,
-        array $httpMethods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
+        array $httpMethods = AppCallbacks::HTTP_METHODS,
     ): static {
         $this->registry()->invocation($method, $handler, $httpMethods);
 

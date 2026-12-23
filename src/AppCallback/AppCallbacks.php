@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Dapr\AppCallback;
 
 use Closure;
+use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
+use InvalidArgumentException;
 
 /**
  * {@see DaprAppHandler} reads the registry once, when it is constructed. Registrations made afterwards do not reach
@@ -13,6 +15,9 @@ use Dapr\PubSub\Subscription;
  */
 final class AppCallbacks
 {
+    /** What an invoked method answers to unless it is registered with other HTTP methods. */
+    public const array HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'];
+
     /** @var list<TopicRegistration> */
     private array $topics = [];
 
@@ -37,7 +42,7 @@ final class AppCallbacks
     public function invocation(
         string $method,
         InvocationHandler|Closure|string $handler,
-        array $httpMethods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
+        array $httpMethods = self::HTTP_METHODS,
     ): static {
         // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both
         $this->invocations[] = new InvocationRegistration($method, $httpMethods, new LazyHandler($handler));
@@ -57,6 +62,25 @@ final class AppCallbacks
         // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both
         $lazy = $handler === null ? null : new LazyHandler($handler);
         $this->topics[] = new TopicRegistration($subscription, $lazy);
+
+        return $this;
+    }
+
+    /**
+     * Registers a handler class for every topic its {@see Subscription} attributes name. The {@see HandlerResolver}
+     * builds it when the first event arrives. A {@see self::topic()} for the same handler, component and topic takes the
+     * attribute's place, whichever is registered first.
+     *
+     * @param class-string<TopicHandler> $handler
+     * @param string|null $id what the resolver knows the handler by, if not its class name
+     *
+     * @throws InvalidArgumentException when the class is no topic handler or declares no topic
+     */
+    public function subscriber(string $handler, ?string $id = null): static
+    {
+        foreach (Subscription::declaredBy($handler) as $subscription) {
+            $this->topics[] = new TopicRegistration($subscription, new LazyHandler($id ?? $handler), declared: true);
+        }
 
         return $this;
     }
@@ -106,13 +130,29 @@ final class AppCallbacks
     }
 
     /**
+     * The registered subscriptions as the configuration object that apps can inject.
+     *
+     * @internal used by the framework bridges
+     */
+    public function pubSubConfiguration(string $default): PubSubConfiguration
+    {
+        return new PubSubConfiguration($default, array_map(
+            static fn(TopicRegistration $topic): Subscription => $topic->subscription,
+            $this->topics(),
+        ));
+    }
+
+    /**
      * @return list<TopicRegistration>
      *
      * @internal
      */
     public function topics(): array
     {
-        return $this->topics;
+        return array_values(array_filter(
+            $this->topics,
+            fn(TopicRegistration $topic): bool => !array_any($this->topics, $topic->isReplacedBy(...)),
+        ));
     }
 
     /**

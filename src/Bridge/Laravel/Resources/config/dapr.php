@@ -35,9 +35,14 @@ return [
         'drain_enabled' => null,
         'reminders_storage_partitions' => null,
         'cache_class' => Dapr\Actors\Cache\MemoryCache::class,
+        // Keeps actors in memory between calls. Only when one long-running PHP process serves the app.
+        'keep_active' => false,
         'reentrancy' => ['enabled' => false, 'max_stack_depth' => null],
     ],
+    // Handler classes that carry the #[Subscription] attribute, or arrays with pubsub_name, topic, handler, ...
     'subscriptions' => [],
     'bindings' => [],
     'jobs' => [],
+    // Methods other apps invoke: method (a path such as 'orders/{id}'), handler, http_methods.
+    'invocations' => [],
 ];

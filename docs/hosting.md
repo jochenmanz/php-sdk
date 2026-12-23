@@ -83,13 +83,17 @@ Topic, binding, job and invocation handlers are closures or `TopicHandler`, `Inp
 resolver uses `ObjectFactory`). Pass `null` as the topic handler to declare a subscription that your fallback or
 framework serves.
 
+Every event object has `dataAs(Order::class)`, which builds the payload as your class
+([typed payloads](pubsub.md#typed-payloads)).
+
 Matching is exact: the query string is ignored, there is no trailing-slash normalization, and literal routes win over
 templated ones. Path parameters are percent-decoded once, and literal segments match percent-decoded on both sides. A
 request matching a path with the wrong HTTP method goes to the fallback, or answers `405` with an `Allow` header when
 there is no fallback. `$handler->routes()` exposes the route table for framework bridges.
 
 The handler also applies `APP_API_TOKEN` checking, tracing header propagation and actor reentrancy tokens to every
-request, including the fallback's. A handler instance is reusable across requests, so mount one per worker.
+request, including the fallback's; only `GET /healthz` needs no token, because the sidecar's health probe sends none. A
+handler instance is reusable across requests, so mount one per worker.
 
 ## Symfony
 
@@ -115,6 +119,7 @@ dapr:
     scan_interval: PT30S
     drain_timeout: PT1M
     drain_enabled: true
+    keep_active: false           # true only for one long-running process, see deployment.md
     reminders_storage_partitions: 3
     reentrancy: { enabled: true, max_stack_depth: 8 }
   subscriptions:
@@ -130,6 +135,8 @@ dapr:
   jobs:
     - { name: nightly-report, handler: App\Handler\ReportHandler }
     - { name: '*', handler: App\Handler\AnyJobHandler } # every job without a handler of its own
+  invocations:                                          # methods other apps call through service invocation
+    - { method: 'orders/{id}', handler: App\Handler\GetOrder, http_methods: [GET] } # default: every common method
   transports:
     messenger: false                                    # enable DaprPubSubTransportFactory (dapr:// DSN)
     lock_store: false                                   # register DaprLockStore
@@ -152,7 +159,10 @@ The `dapr` route loader registers one Symfony route per `DaprAppHandler::routes(
 routes such as `/{page}` cannot shadow `/healthz` or bindings. A subscription without a `handler` gets no route so your
 own controller can serve its `route`.
 
-Handlers are service IDs (`TopicHandler`, `InputBindingHandler` or `JobHandler`); they can stay private and are built
+A service whose class carries the [`#[Subscription]`](pubsub.md#subscribing) attribute is subscribed without an entry
+under `subscriptions`, as long as it is autoconfigured (the default for services imported from `src/`).
+
+Handlers are service IDs (`TopicHandler`, `InputBindingHandler`, `JobHandler` or `InvocationHandler`); they can stay private and are built
 lazily on first event. Missing services, invalid durations, unknown actor classes or duplicate actor types fail at
 container build time. The bundle requires a `Psr\Log\LoggerInterface` service (provided by FrameworkBundle). Override
 `Dapr\Actors\HealthCheck` with your own service to customize `GET /healthz`. Exclude actor and actor-state classes from
@@ -241,10 +251,12 @@ return [
         'scan_interval' => 'PT30S',
         'drain_timeout' => 'PT1M',
         'drain_enabled' => true,
+        'keep_active' => false,                          // true only for one long-running process, see deployment.md
         'reminders_storage_partitions' => 3,
         'reentrancy' => ['enabled' => true, 'max_stack_depth' => 8],
     ],
     'subscriptions' => [
+        App\Dapr\PaymentHandler::class,                 // a class that names its topics with #[Subscription]
         [
             'pubsub_name' => 'pubsub',
             'topic' => 'orders',
@@ -261,6 +273,9 @@ return [
     'jobs' => [
         ['name' => 'nightly-report', 'handler' => App\Dapr\ReportHandler::class],
         ['name' => '*', 'handler' => App\Dapr\AnyJobHandler::class],      // every job without a handler of its own
+    ],
+    'invocations' => [                                   // methods other apps call through service invocation
+        ['method' => 'orders/{id}', 'handler' => App\Dapr\GetOrder::class, 'http_methods' => ['GET']],
     ],
 ];
 ```
@@ -313,17 +328,20 @@ delegate to `$receiver->handle($psrRequest)`:
 
 ```php
 // Symfony controller (converter is provided by DaprBundle; register $receiver as a service)
-#[Route('/configuration/configstore/{key}', requirements: ['key' => '.*'], defaults: ['key' => ''], methods: ['POST'])]
-public function __invoke(Request $request, ConfigurationReceiver $receiver, HttpFoundationPsr7Converter $converter): Response
+final class ConfigurationController
 {
-    $psrRequest = $converter->toPsrRequest($request);
-    try {
-        new TokenAuth()->request($psrRequest);
-    } catch (Unauthorized) {
-        return new Response('', 401);
-    }
+    #[Route('/configuration/configstore/{key}', requirements: ['key' => '.*'], defaults: ['key' => ''], methods: ['POST'])]
+    public function __invoke(Request $request, ConfigurationReceiver $receiver, HttpFoundationPsr7Converter $converter): Response
+    {
+        $psrRequest = $converter->toPsrRequest($request);
+        try {
+            new TokenAuth()->request($psrRequest);
+        } catch (Unauthorized) {
+            return new Response('', 401);
+        }
 
-    return $converter->toHttpFoundationResponse($receiver->handle($psrRequest));
+        return $converter->toHttpFoundationResponse($receiver->handle($psrRequest));
+    }
 }
 ```
 

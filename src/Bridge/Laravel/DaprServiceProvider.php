@@ -42,7 +42,6 @@ use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
-use Dapr\PubSub\Subscription;
 use Dapr\State\StateManager;
 use GuzzleHttp\Psr7\HttpFactory;
 use Illuminate\Contracts\Container\Container;
@@ -202,6 +201,7 @@ class DaprServiceProvider extends ServiceProvider
                     'dapr.actors_config.reminders_storage_partitions',
                 ),
                 cacheClass: ProviderSettings::string($app, 'dapr.actors_config.cache_class', MemoryCache::class),
+                keepActive: ProviderSettings::nullableBool($app, 'dapr.actors_config.keep_active') ?? false,
             );
         });
         // The Laravel container autowires actors and states, so they can type-hint any bound service.
@@ -227,40 +227,18 @@ class DaprServiceProvider extends ServiceProvider
 
     private function registerPubSub(): void
     {
-        $this->app->singleton(
-            PubSubConfiguration::class,
-            static fn(Container $app): PubSubConfiguration => new PubSubConfiguration(
-                default: ProviderSettings::string($app, 'dapr.pubsub.default', 'pubsub'),
-                subscriptions: array_map(
-                    static fn(array $entry): Subscription => $entry[0],
-                    new CallbackSettingsReader(ProviderSettings::dapr($app))->subscriptions(),
-                ),
-            ),
-        );
+        $this->app->singleton(PubSubConfiguration::class, static fn(Container $app): PubSubConfiguration => $app->make(AppCallbacks::class)->pubSubConfiguration(ProviderSettings::string(
+            $app,
+            'dapr.pubsub.default',
+            'pubsub',
+        )));
     }
 
     private function registerCallbacks(): void
     {
-        $this->app->singleton(AppCallbacks::class, static function (Container $app): AppCallbacks {
-            $reader = new CallbackSettingsReader(ProviderSettings::dapr($app));
-            $callbacks = new AppCallbacks();
-
-            foreach ($reader->subscriptions() as [$subscription, $handler]) {
-                $callbacks->topic($subscription, $handler);
-            }
-
-            foreach ($reader->bindings() as $binding) {
-                $callbacks->binding($binding['name'], $binding['handler'], $binding['route']);
-            }
-
-            foreach ($reader->jobs() as $job) {
-                $job['name'] === '*'
-                    ? $callbacks->anyJob($job['handler'])
-                    : $callbacks->job($job['name'], $job['handler']);
-            }
-
-            return $callbacks;
-        });
+        $this->app->singleton(AppCallbacks::class, static fn(Container $app): AppCallbacks => new CallbackSettingsReader(ProviderSettings::dapr(
+            $app,
+        ))->callbacks());
         $this->app->singleton(
             DaprAppHandler::class,
             static fn(Container $app): DaprAppHandler => new DaprAppHandler(

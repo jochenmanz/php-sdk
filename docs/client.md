@@ -69,13 +69,14 @@ wrong shape, is a `MalformedResponse`.
 | Exception | Meaning | What to do |
 | --- | --- | --- |
 | `DaprException` | The sidecar answered with an error status, or with a redirect it did not serve (a 3xx). `getStatusCode()` is the HTTP status, `getDaprErrorCode()` the sidecar's `errorCode`, such as `ERR_STATE_STORE_NOT_FOUND`, and `getResponseBody()` the raw error body with any building-block details. | Check configuration, retry or report. |
-| `SidecarUnavailable` (a `DaprException`) | No response arrived: the sidecar is not running, not reachable or timed out. | Retry later, or wait with `awaitSidecarStarted()`. |
+| `ConnectionFailed` (a `SidecarUnavailable`) | No connection was made and nothing was sent, in any attempt. cURL's own count of sent bytes decides, so a client without cURL and a streamed call always report the plain `SidecarUnavailable`. | Retry, or wait with `awaitSidecarStarted()`. |
+| `SidecarUnavailable` (a `DaprException`) | No answer arrived: the connection dropped or timed out. Unless it is a `ConnectionFailed`, a write or publish may have worked. | Repeat it if it is safe to repeat; do not undo other steps as if it had failed. |
 | `SaveStateFailure`, `DeleteStateFailure`, `StaleObjectEtags` (all `DaprException`) | A state write was rejected, for example by an ETag conflict. | Reload the state and try again. |
 | `ConfigurationStreamUnsupported` (a `DaprException`) | The deprecated `configuration->subscribe()` got Dapr 1.19's finite registration instead of a stream. `cleanedUp` says whether the sidecar confirmed that the SDK unsubscribed it; if not, `subscriptionId` (when known) is the ID to unsubscribe. | Move to `register()` and a mounted `ConfigurationReceiver`. |
 | `EtagConflict` (a `DaprException`) | A state write was refused because the stored ETag no longer matches the one sent. | Read the item again and retry, or give up. |
 | `MalformedResponse` (a `DaprException`) | The sidecar answered successfully, but the body has not the documented shape, such as a JSON string where an object belongs. `getStatusCode()` and `getResponseBody()` show what arrived. A field of the wrong type or an unreadable time counts too. | Check the SDK and sidecar versions and the component. |
 | `WaitTimedOut` | `waitForWorkflowStart()` or `waitForWorkflowCompletion()` ran past its timeout. The workflow may still reach the status later. | Wait again with a longer timeout, or query the status. |
-| `HttpException` and its subclasses `MalformedRequest`, `NotFound`, `Unauthorized`, `ActorBusy` | Raised while serving an incoming sidecar callback or an actor call: the request was malformed, named something unknown, was unauthorized, or hit an actor that is being activated or is ending a turn (`ActorBusy`). | Fix the request or the app configuration. `ActorBusy` is worth retrying. |
+| `HttpException` and its subclasses `MalformedRequest`, `MalformedPayload` (from `dataAs()`), `NotFound`, `Unauthorized`, `ActorBusy` | Raised while serving an incoming sidecar callback or an actor call: the request was malformed, named something unknown, was unauthorized, or hit an actor that is being activated or is ending a turn (`ActorBusy`). | Fix the request or the app configuration. `ActorBusy` is worth retrying. |
 | `CacheFailure` | The file-based actor cache could not read, write or remove its files, or met a symlink. The actor's own state is intact. | Fix the permissions or disk, then retry. |
 | `KeyNotFound` | A requested actor state key holds no value. | Treat as absent. |
 | `IllegalStateTransition` | Your code used an object out of order, such as committing a transaction twice. | Fix the calling code. |
@@ -156,6 +157,8 @@ A missing key gives `null` whatever the type.
 
 - A class with a static `fromArray()` builds itself. Other classes are filled through their constructor parameters,
   then their remaining public properties, recursively. Implement `JsonSerializable` to control a class's JSON.
+- Scalars follow PHP's own conversion: `"2"` fills an `int` with 2 and `7` a `string` with `"7"`. A fraction for an `int`
+  is refused. Check anything stricter in the constructor or in `fromArray()`, with an `\InvalidArgumentException`.
 - A property declared `array` receives the decoded JSON as is; hydrate its elements yourself.
 - `DateTimeInterface` values travel as ISO-8601 strings with microseconds; `DateInterval` keeps its sign and
   fractions.
@@ -169,34 +172,59 @@ A missing key gives `null` whatever the type.
 
 ## Testing code that uses the client
 
-Give `DaprClient::create()` a fake transport that answers like the sidecar. Every HTTP building block goes through it,
-so a test needs no HTTP library and no running sidecar:
+`Dapr\Testing\FakeSidecar` is an in-memory sidecar. `client()` returns a real `DaprClient` on top of it, so a test
+needs no network and no running Dapr:
 
 ```php
-use Dapr\Client\Transport\SidecarTransport;
-use GuzzleHttp\Promise\Create;
-use GuzzleHttp\Promise\PromiseInterface;
-use GuzzleHttp\Psr7\Response;
+use Dapr\Testing\FakeSidecar;
 
-$sidecar = new class implements SidecarTransport {
-    /** @var list<string> */
-    public array $calls = [];
+$sidecar = new FakeSidecar();
+$checkout = new Checkout($sidecar->client()); // your class, which takes a DaprClient
 
-    public function request(string $method, string $path, array $options = []): PromiseInterface
-    {
-        $this->calls[] = "{$method} {$path}";
+$checkout->placeOrder('book');
 
-        return Create::promiseFor(new Response(200, [], '"hello"'));
-    }
-};
-
-$client = \Dapr\Client\DaprClient::create(transport: $sidecar);
-self::assertSame('hello', $client->state->get('statestore', 'greeting')->value);
-self::assertSame(['GET /v1.0/state/statestore/greeting'], $sidecar->calls);
+self::assertSame('book', $sidecar->client()->state->get('statestore', 'order-1')->value['item']);
+self::assertSame(['id' => 'order-1'], $sidecar->published('orders')[0]->data);
 ```
 
-To fail a call, return `Create::rejectionFor(new DaprException('...', statusCode: 500))`.
+| API | What the fake does |
+| --- | --- |
+| State: get, bulk get, save, delete, transaction | Keeps the values per store. A stale ETag is refused with the status Dapr answers, so `EtagConflict` is testable. TTLs and queries are not simulated. |
+| Publish, bulk publish | Records a `PublishedEvent`, which `published()` returns. Nothing is delivered to subscribers. |
+| Everything else | Answers what the test set with `respond()` or `respondToInvoke()`. Without an answer it throws a `LogicException` that names the missing one. |
 
+```php
+use Dapr\Exceptions\SidecarUnavailable;
+use Dapr\Testing\RecordedRequest;
+use GuzzleHttp\Psr7\Response;
+
+$sidecar
+    ->respondToInvoke('billing', 'total', ['amount' => 5])                             // sent as JSON
+    ->respondToInvoke('billing', 'refund', new Response(422, [], 'already refunded'))  // fails with a DaprException
+    ->respondToInvoke('billing', 'echo', fn(RecordedRequest $request) => $request->json())
+    ->respond('GET', '/v1.0/secrets/vault/db', ['password' => 'x'])                    // any API, by path
+    ->respond('POST', '/v1.0/publish/pubsub/orders', new SidecarUnavailable('down'));  // also instead of the simulation
+```
+
+`respondOnce()` sets the answer to the next call only, so a retry can be tested:
+
+```php
+$sidecar->respondOnce('POST', '/v1.0/state/statestore', new Response(409)); // the next save throws EtagConflict
+```
+
+`$sidecar->requests` lists every call with its method, path, query, headers and body.
+
+Callback handlers are plain objects: call them with an event, or build the `DaprAppHandler` and pass it a PSR-7 request
+to test the routes as well.
+
+```php
+$event = \Dapr\PubSub\CloudEvent::fromArray([
+    'specversion' => '1.0', 'id' => '1', 'source' => 'test', 'type' => 'order', 'data' => ['id' => 'order-1'],
+]);
+$status = $orderHandler->handle(new \Dapr\AppCallback\TopicEvent('pubsub', 'orders', $event));
+```
+
+For anything else, implement `Dapr\Client\Transport\SidecarTransport` and pass it to `DaprClient::create(transport: ...)`.
 
 ## API stability
 

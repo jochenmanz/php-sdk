@@ -65,7 +65,7 @@ class DaprAppHandler implements RequestHandlerInterface
         $topics = new TopicCallbacks($callbacks->topics(), $handlerResolver, $this->responses, $logger);
         $bindings = new BindingCallbacks($callbacks->bindings(), $handlerResolver, $this->responses);
         $jobs = new JobCallbacks($callbacks->jobs(), $handlerResolver, $this->responses, $logger);
-        $invocations = new InvocationCallbacks($callbacks->invocations(), $handlerResolver, $this->responses);
+        $invocations = new InvocationCallbacks($callbacks->invocations(), $handlerResolver, $this->responses, $logger);
 
         $this->routes = new RouteTable();
         $this->routes->add(new CallbackRoute(['GET'], '/dapr/config'), $actors->config(...));

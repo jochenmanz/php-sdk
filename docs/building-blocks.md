@@ -235,6 +235,7 @@ $client->jobs->schedule(
     schedule: '@daily',
     failurePolicy: JobFailurePolicy::constant(interval: '30s', maxRetries: 3),
 );
+$client->jobs->schedule('remind-42', data: ['order' => 42], dueTime: '10m', overwrite: true); // once, in ten minutes
 $job = $client->jobs->get('nightly-report'); // Job: $job->schedule, $job->getData(); throws DaprException if there is none
 $client->jobs->delete('nightly-report');
 ```

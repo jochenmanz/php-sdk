@@ -163,9 +163,10 @@ final class ActorPendingDeleteTest extends DaprTests
 
         self::assertSame(['state' => 'remote'], $this->sidecar->store);
         self::assertSame('initial', $state->state);
-        $cache = $this->freshCache();
-        self::assertTrue($cache->hasKey('state'), 'a rejected delete leaves the cache intact');
-        self::assertSame('remote', $cache->getKey('state'));
+        self::assertFalse(
+            $this->freshCache()->hasKey('state'),
+            'another process must ask the sidecar: only a confirmed commit says what it holds',
+        );
 
         $state->saveState();
 

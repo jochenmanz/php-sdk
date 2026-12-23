@@ -328,13 +328,15 @@ class ActorTest extends DaprTests
         }
     }
 
-    public function testAnUnwritableProxyDirectoryExplainsTheFix(): void
+    public function testAnUnwritableProxyDirectoryGivesWayToThePrivateOne(): void
     {
         $file = tempnam(sys_get_temp_dir(), 'not-a-dir');
         try {
-            $this->expectException(\RuntimeException::class);
-            $this->expectExceptionMessage('Cannot write actor proxy classes');
-            \Dapr\Actors\Internal\ProxyClass::for(IMultiArgumentActor::class, $file . '/proxies');
+            $class = \Dapr\Actors\Internal\ProxyClass::for(IMultiArgumentActor::class, $file . '/proxies');
+            self::assertSame(
+                \Dapr\Actors\Internal\ProxyCache::defaultDirectory(),
+                dirname((string) new ReflectionClass($class)->getFileName()),
+            );
         } finally {
             unlink($file);
         }
@@ -452,14 +454,14 @@ class ActorTest extends DaprTests
         $assert();
     }
 
-    private function registerActor(string $name, string $implementation): void
+    private function registerActor(string $name, string $implementation, bool $keepActive = false): void
     {
         $config = [$name => $implementation];
-        $this->setOverride(ActorConfig::class, new class($config) extends ActorConfig {
+        $this->setOverride(ActorConfig::class, new class($config, $keepActive) extends ActorConfig {
             #[Pure]
-            public function __construct(array $actors = [])
+            public function __construct(array $actors = [], bool $keepActive = false)
             {
-                parent::__construct($actors);
+                parent::__construct($actors, keepActive: $keepActive);
             }
         });
     }
@@ -529,7 +531,7 @@ class ActorTest extends DaprTests
     {
         class_exists(ActorClass::class);
         \Fixtures\ActivationCountingActor::$activationCount = 0;
-        $this->registerActor('TestActor', \Fixtures\ActivationCountingActor::class);
+        $this->registerActor('TestActor', \Fixtures\ActivationCountingActor::class, keepActive: true);
         $runtime = $this->resolve(ActorRuntime::class);
         $reference = new ActorReference($this->actorId(), 'TestActor');
 

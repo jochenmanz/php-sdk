@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Laravel;
 
+use Dapr\AppCallback\AppCallbacks;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Subscription;
 use InvalidArgumentException;
 
 /**
- * Reads the callback part of `config/dapr.php` (`subscriptions`, `bindings` and `jobs`), with the same semantics as
+ * Reads the callback part of `config/dapr.php` (`subscriptions`, `bindings`, `jobs` and `invocations`), with the same semantics as
  * the Symfony bundle's configuration. An invalid entry fails with an {@see InvalidArgumentException} that names the
  * key, when the callback registry is first resolved.
  */
@@ -24,15 +25,34 @@ final readonly class CallbackSettingsReader
         private array $config,
     ) {}
 
-    /**
-     * @return list<array{Subscription, string|null}> each subscription with the handler that serves its route, if any
-     */
-    public function subscriptions(): array
+    public function callbacks(): AppCallbacks
     {
-        $subscriptions = [];
-        foreach (ConfigValue::entries('subscriptions', $this->config['subscriptions'] ?? []) as $index => $entry) {
+        $callbacks = new AppCallbacks();
+        $this->registerSubscriptions($callbacks);
+        foreach ($this->bindings() as $binding) {
+            $callbacks->binding($binding['name'], $binding['handler'], $binding['route']);
+        }
+        foreach ($this->jobs() as $job) {
+            $job['name'] === '*' ? $callbacks->anyJob($job['handler']) : $callbacks->job($job['name'], $job['handler']);
+        }
+        foreach ($this->invocations() as $invocation) {
+            $callbacks->invocation($invocation['method'], $invocation['handler'], $invocation['http_methods']);
+        }
+
+        return $callbacks;
+    }
+
+    private function registerSubscriptions(AppCallbacks $callbacks): void
+    {
+        $entries = ConfigValue::entriesOrNames('subscriptions', $this->config['subscriptions'] ?? []);
+        foreach ($entries as $index => $entry) {
+            if (is_string($entry)) {
+                // @mago-expect analysis:possibly-invalid-argument — subscriber() rejects anything but a topic handler
+                $callbacks->subscriber($entry);
+                continue;
+            }
             $path = "dapr.subscriptions[{$index}]";
-            $subscriptions[] = [
+            $callbacks->topic(
                 new Subscription(
                     pubsubname: ConfigValue::requiredString($entry, 'pubsub_name', $path),
                     topic: ConfigValue::requiredString($entry, 'topic', $path),
@@ -42,16 +62,14 @@ final readonly class CallbackSettingsReader
                     bulkSubscribe: self::bulk($entry['bulk'] ?? null, $path),
                 ),
                 ConfigValue::optionalString($entry, 'handler', $path),
-            ];
+            );
         }
-
-        return $subscriptions;
     }
 
     /**
      * @return list<array{name: string, handler: string, route: string|null}>
      */
-    public function bindings(): array
+    private function bindings(): array
     {
         $bindings = [];
         foreach (ConfigValue::entries('bindings', $this->config['bindings'] ?? []) as $index => $entry) {
@@ -69,7 +87,7 @@ final readonly class CallbackSettingsReader
     /**
      * @return list<array{name: string, handler: string}> the name `'*'` is the catch-all
      */
-    public function jobs(): array
+    private function jobs(): array
     {
         $jobs = [];
         foreach (ConfigValue::entries('jobs', $this->config['jobs'] ?? []) as $index => $entry) {
@@ -81,6 +99,34 @@ final readonly class CallbackSettingsReader
         }
 
         return $jobs;
+    }
+
+    /**
+     * @return list<array{method: string, handler: string, http_methods: non-empty-list<string>}>
+     */
+    private function invocations(): array
+    {
+        $invocations = [];
+        foreach (ConfigValue::entries('invocations', $this->config['invocations'] ?? []) as $index => $entry) {
+            $path = "dapr.invocations[{$index}]";
+            // @mago-expect analysis:mixed-assignment — Laravel config; checked right below
+            $httpMethods = $entry['http_methods'] ?? AppCallbacks::HTTP_METHODS;
+            if (
+                !is_array($httpMethods)
+                || $httpMethods === []
+                || !array_all($httpMethods, static fn(mixed $method): bool => is_string($method) && $method !== '')
+            ) {
+                throw new InvalidArgumentException("{$path}.http_methods must be a list of HTTP methods");
+            }
+            /** @var non-empty-list<string> $httpMethods */
+            $invocations[] = [
+                'method' => ConfigValue::requiredString($entry, 'method', $path),
+                'handler' => ConfigValue::requiredString($entry, 'handler', $path),
+                'http_methods' => $httpMethods,
+            ];
+        }
+
+        return $invocations;
     }
 
     /**

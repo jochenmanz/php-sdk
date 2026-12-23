@@ -9,6 +9,18 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Added
 
+- **Building apps**
+  - `#[Subscription('pubsub', 'orders')]` on a `TopicHandler` class declares its topics. Register the class with
+    `DaprAppBuilder::subscriber()` or `AppCallbacks::subscriber()`, by its name under `dapr.subscriptions` in Laravel;
+    Symfony subscribes autoconfigured services by themselves.
+  - `dataAs(Order::class)` on `TopicEvent`, `InvocationEvent`, `JobEvent` and `BindingEvent` builds the payload as a
+    class, and throws `MalformedPayload` when it does not fit; an invoked method then answers `400`.
+  - `Dapr\Testing\FakeSidecar`, an in-memory sidecar for unit tests.
+  - `invocations` in the Symfony and Laravel configuration: `DaprAppHandler` serves the methods other apps invoke, so
+    `APP_API_TOKEN` protects them like every other callback.
+  - `ConnectionFailed`, a `SidecarUnavailable` for a request of which nothing was sent in any attempt.
+  - `ActorConfig(keepActive: true)`, `keep_active` in Symfony and Laravel, keeps actors in memory between turns.
+  - A [deployment guide](docs/deployment.md), and a skill for AI coding agents in `resources/boost/skills`.
 - **Client & transport**
   - `DaprClient::create()` builds a complete client without a container, with a 60 s default timeout, 5 s connect
     timeout, opt-in retries of idempotent calls (never service invocation, actor calls, output bindings, or
@@ -128,6 +140,18 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Changed
 
+- An actor leaves memory after each outermost turn, unless `keepActive` is set. It used to stay, so with several
+  long-running workers each kept its own copy and could overwrite another worker's changes.
+- `ActorConfig` refuses `FileCache` for reentrant actors: a reentrant call in another process could commit a value that the
+  outer turn then replaced in the shared file with the older one it had read.
+- `FileCache` drops an actor's file at the first uncommitted change and writes it again after a confirmed commit. A commit
+  whose answer was lost left a stale file for the next process.
+- When the proxy cache directory cannot be used safely, actor proxies go to the private per-user directory; that used to
+  fail every `ActorProxy::get()`. A stock Symfony app in debug mode, whose cache everyone may write to, was such a case.
+- `GET /healthz` needs no `APP_API_TOKEN`. The sidecar's app health check sends none, so with both enabled the app never
+  became healthy and received nothing.
+- A fraction for an `int` property is refused with an `\InvalidArgumentException` when a class is built from JSON. PHP cut
+  `1.5` down to `1`.
 - `SidecarConfig` finds the `DAPR_*` variables in `$_SERVER` and `$_ENV` as well, after the process environment, as
   `TokenAuth` does for `APP_API_TOKEN`. A `DAPR_API_TOKEN` that only a framework's `.env` loader set was ignored. PHP copies the shell's variables into `$_SERVER`, so `putenv()`
   alone no longer unsets one that the process inherited.

@@ -101,6 +101,7 @@ return [
         reentrantConfig: get('dapr.actors.reentrant_config'),
         remindersStoragePartitions: get('dapr.actors.reminders_storage_partitions'),
         cacheClass: get('dapr.actors.cache'),
+        keepActive: get('dapr.actors.keep_active'),
     ),
     ObjectFactory::class => autowire(PhpDiObjectFactory::class),
     ActorStateManager::class => autowire(),
@@ -122,5 +123,6 @@ return [
     'dapr.actors.reentrant_config' => null,
     'dapr.actors.reminders_storage_partitions' => null,
     'dapr.actors.cache' => MemoryCache::class,
+    'dapr.actors.keep_active' => false,
     'dapr.port' => env('DAPR_HTTP_PORT', '3500'),
 ];

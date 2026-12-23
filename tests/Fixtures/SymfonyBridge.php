@@ -103,8 +103,9 @@ final class SymfonyBridgeKernel extends Kernel
     public function __construct(
         private readonly array $daprConfig,
         private readonly ?Closure $services = null,
+        bool $debug = true,
     ) {
-        parent::__construct('bridge' . ++self::$instances, true);
+        parent::__construct('bridge' . ++self::$instances, $debug);
     }
 
     #[\Override]

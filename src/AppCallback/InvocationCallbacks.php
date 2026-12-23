@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback;
 
+use Dapr\Exceptions\Http\MalformedPayload;
+use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\Exceptions\TaskCancelled;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
@@ -22,6 +25,7 @@ final readonly class InvocationCallbacks
         private array $invocations,
         private HandlerResolver $resolver,
         private JsonResponses $responses,
+        private LoggerInterface $logger,
     ) {}
 
     /**
@@ -40,6 +44,7 @@ final readonly class InvocationCallbacks
     /**
      * @param array<string, string> $parameters
      *
+     * @throws MalformedRequest when the body does not fit the class the handler reads it as
      * @throws CallbackFailed when the handler throws or resolves to something that cannot handle the call
      */
     private function deliver(
@@ -65,6 +70,15 @@ final readonly class InvocationCallbacks
             $result = $invocation->dispatch($this->resolver, $event);
         } catch (TaskCancelled $cancelled) {
             throw $cancelled;
+        } catch (MalformedPayload $malformed) {
+            // Normally the caller's mistake. The reason names classes of the app and may be a bug in one of them, so it
+            // goes to the log and not into the answer
+            $this->logger->warning('Refusing a call of {method}: {message}', [
+                'method' => $invocation->method,
+                'message' => $malformed->getMessage(),
+                'exception' => $malformed,
+            ]);
+            throw new MalformedRequest('The request body does not have the expected form', previous: $malformed);
         } catch (Throwable $exception) {
             throw new CallbackFailed($exception);
         }

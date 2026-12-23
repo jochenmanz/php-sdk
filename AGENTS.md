@@ -100,7 +100,11 @@ changes meaning. `docs/adr/` records decisions that are hard to reverse.
 `readme.md` is the landing page (support matrix, quick start, guide index). The guides are in `docs/`: `client.md`
 (including serialization), `concurrency.md` (Fiber concurrency and host event loops), `building-blocks.md`
 (including binary store, search, vector), `pubsub.md`, `hosting.md` (including Symfony Lock, Messenger and Cache),
-`actors.md`, `workflows.md`. Update the guide when a public method changes.
+`actors.md`, `workflows.md`, `deployment.md`. Update the guide when a public method changes.
+
+`resources/boost/skills/dapr-php-sdk/SKILL.md` teaches coding agents to build apps with the SDK. It ships in the package;
+the path is the one Laravel Boost reads. Update it when an API it shows changes. `DocumentationTest` checks the PHP
+snippets of the skill, the readme and the guides against the source.
 
 ## Code Style
 
@@ -139,6 +143,9 @@ composer test:coverage
   `composer dump-autoload` after adding a class there).
 
 ### Writing Tests
+
+Users of the SDK test with `Dapr\Testing\FakeSidecar` (`src/Testing/`). Its state answers copy `state.in-memory` of
+Dapr 1.19.
 
 1. Extend `DaprTests` base class
 2. Use `getHttpClientStack([...responses])` to create a Guzzle client with mock responses and a request history

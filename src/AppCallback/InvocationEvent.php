@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback;
 
+use Dapr\AppCallback\Internal\PayloadType;
+use Dapr\Exceptions\Http\MalformedPayload;
+
 final readonly class InvocationEvent
 {
     /**
@@ -25,4 +28,20 @@ final readonly class InvocationEvent
         public array $query = [],
         public array $parameters = [],
     ) {}
+
+    /**
+     * The body as an object of this class, built like the `as` argument of the client's read methods.
+     *
+     * @template T of object
+     *
+     * @param class-string<T> $type
+     *
+     * @return T
+     *
+     * @throws MalformedPayload when the payload does not fit the class
+     */
+    public function dataAs(string $type): object
+    {
+        return PayloadType::hydrate($type, $this->data);
+    }
 }

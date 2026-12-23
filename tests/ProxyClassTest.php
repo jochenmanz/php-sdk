@@ -79,20 +79,33 @@ final class ProxyClassTest extends TestCase
 
     public function testAProxyCacheThatCannotBeWrittenFailsWithADaprThrowable(): void
     {
+        // In a process of its own: its temporary directory, and so its private proxy directory, is unusable as well
         touch($this->cacheDir);
+        $script = <<<'PHP'
+            require $argv[1];
+            interface UnwrittenApi { public function ping(): void; }
+            try {
+                \Dapr\Actors\Internal\ProxyClass::for(UnwrittenApi::class, $argv[2]);
+            } catch (\Dapr\Exceptions\CacheFailure $failure) {
+                exit(str_contains($failure->getMessage(), $argv[2]) ? 0 : 2);
+            }
+            exit(1);
+            PHP;
         try {
-            ProxyClass::for(ProxyClassUnwrittenApi::class, $this->cacheDir);
-            self::fail('the proxy cannot be written');
-        } catch (\Dapr\Exceptions\DaprThrowable $failure) {
-            self::assertInstanceOf(\Dapr\Exceptions\CacheFailure::class, $failure);
+            $output = [];
+            exec(implode(' ', array_map(escapeshellarg(...), [
+                PHP_BINARY,
+                '-d',
+                "sys_temp_dir={$this->cacheDir}",
+                '-r',
+                $script,
+                '--',
+                dirname(__DIR__) . '/vendor/autoload.php',
+                $this->cacheDir,
+            ])) . ' 2>&1', $output, $status);
+            self::assertSame(0, $status, implode("\n", $output));
         } finally {
             unlink($this->cacheDir);
         }
     }
-}
-
-// This interface must not be used earlier: a loaded proxy bypasses the unwritable-cache path.
-interface ProxyClassUnwrittenApi
-{
-    public function ping(): void;
 }

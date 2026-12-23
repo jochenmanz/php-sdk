@@ -17,6 +17,11 @@ interface SymfonyCounterClient
     public function get(): int;
 }
 
+interface SymfonyDebugCounterClient
+{
+    public function get(): int;
+}
+
 class SymfonyBundleTest extends TestCase
 {
     use \Dapr\Mocks\CleanDaprEnvironment;
@@ -177,7 +182,7 @@ class SymfonyBundleTest extends TestCase
 
     public function testActorProxiesLiveInTheKernelCacheAndAreWarmedThere(): void
     {
-        $kernel = $this->kernel(['actor_proxies' => [SymfonyCounterClient::class]]);
+        $kernel = $this->kernel(['actor_proxies' => [SymfonyCounterClient::class]], debug: false);
         $kernel->boot();
         $proxyDir = $kernel->getCacheDir() . '/dapr/proxies';
 
@@ -194,6 +199,51 @@ class SymfonyBundleTest extends TestCase
         self::assertCount(1, glob($proxyDir . '/*.php') ?: [], 'the proxy is loaded from the warmed file');
     }
 
+    public function testAWarmUpThatCannotUseTheDirectoryWarnsAndGeneratesNothing(): void
+    {
+        $directory = sys_get_temp_dir() . '/dapr-open-' . bin2hex(random_bytes(4));
+        mkdir($directory);
+        chmod($directory, 0o777);
+        $logger = new class extends \Psr\Log\AbstractLogger {
+            /** @var list<string> */
+            public array $warnings = [];
+
+            #[\Override]
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                $this->warnings[] = "{$level}: {$context['message']}";
+            }
+        };
+        try {
+            new \Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer([SymfonyCounterClient::class], $directory, $logger)->warmUp('');
+
+            self::assertCount(1, $logger->warnings);
+            self::assertStringStartsWith('warning: ', $logger->warnings[0]);
+            self::assertStringContainsString($directory, $logger->warnings[0]);
+            self::assertSame([], glob($directory . '/*') ?: []);
+        } finally {
+            rmdir($directory);
+        }
+    }
+
+    public function testInDebugModeProxiesWorkAlthoughTheRuntimeMakesTheKernelCacheWorldWritable(): void
+    {
+        $kernel = $this->kernel(['actor_proxies' => [SymfonyCounterClient::class]]);
+        $umask = umask(0); // as Symfony's runtime does in debug mode
+        try {
+            $kernel->boot();
+            $container = $kernel->getContainer();
+            $warmer = $container->get('test.proxy_warmer');
+            $warmer->warmUp($kernel->getCacheDir());
+            $proxy = $container->get('test.actor_proxy')->get(SymfonyDebugCounterClient::class, '1', 'Counter');
+        } finally {
+            umask($umask);
+        }
+
+        self::assertInstanceOf(SymfonyDebugCounterClient::class, $proxy);
+        self::assertSame([], glob($kernel->getCacheDir() . '/dapr/proxies/*') ?: [], 'nothing executable goes there');
+    }
+
     public function testActorTypeComesFromConfigAndDefaultsToTheShortClassName(): void
     {
         $actors = $this->boot([
@@ -206,6 +256,14 @@ class SymfonyBundleTest extends TestCase
         self::assertSame(SymfonyBridgeActor::class, $actors->getActorClass('Foo'));
         self::assertSame(SymfonyPlainActor::class, $actors->getActorClass('SymfonyPlainActor'));
         self::assertSame(['Foo', 'SymfonyPlainActor'], $actors->getSupportedActors());
+    }
+
+    public function testKeepActiveReachesTheActorConfig(): void
+    {
+        self::assertFalse($this->boot([])->get('test.actor_config')->keepsActive());
+        self::assertTrue(
+            $this->boot(['actors_config' => ['keep_active' => true]])->get('test.actor_config')->keepsActive(),
+        );
     }
 
     public function testDurationsBecomeDateIntervals(): void
@@ -351,7 +409,7 @@ class SymfonyBundleTest extends TestCase
     /**
      * @param array<string, mixed> $dapr
      */
-    private function kernel(array $dapr): SymfonyBridgeKernel
+    private function kernel(array $dapr, bool $debug = true): SymfonyBridgeKernel
     {
         $kernel = new SymfonyBridgeKernel($dapr, static function (ContainerBuilder $container): void {
             foreach ([
@@ -360,10 +418,11 @@ class SymfonyBundleTest extends TestCase
                 'pubsub_configuration' => PubSubConfiguration::class,
                 'actor_proxy' => \Dapr\Actors\ActorProxy::class,
                 'http_client' => 'dapr.http_client',
+                'proxy_warmer' => \Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer::class,
             ] as $alias => $id) {
                 $container->setAlias("test.{$alias}", $id)->setPublic(true);
             }
-        });
+        }, $debug);
 
         return $this->kernels[] = $kernel;
     }

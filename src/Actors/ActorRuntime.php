@@ -12,6 +12,7 @@ use Dapr\Actors\Internal\EvictTicket;
 use Dapr\Actors\Internal\KeyLedger;
 use Dapr\Actors\Internal\NestedRollbackTicket;
 use Dapr\Actors\Internal\PoisonedTurn;
+use Dapr\Actors\Internal\Retention;
 use Dapr\Actors\Internal\SettleOp;
 use Dapr\Actors\Internal\SettleTicket;
 use Dapr\Actors\Internal\SharedTurn;
@@ -52,7 +53,7 @@ class ActorRuntime
         private LoggerInterface $logger,
         private ?ActorHandler $actorHandler = null,
     ) {
-        $this->ledger = new KeyLedger();
+        $this->ledger = new KeyLedger($actorConfig->keepsActive() ? Retention::Keep : Retention::Drop);
         $this->registeredClasses = new \WeakMap();
     }
 

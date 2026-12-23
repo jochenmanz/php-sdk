@@ -186,6 +186,12 @@ class LaravelProviderTest extends TestCase
         );
     }
 
+    public function testKeepActiveReachesTheActorConfig(): void
+    {
+        self::assertFalse($this->actorConfig([])->keepsActive());
+        self::assertTrue($this->actorConfig(['actors_config' => ['keep_active' => true]])->keepsActive());
+    }
+
     public function testUnsetDurationsStayOut(): void
     {
         $config = $this->actorConfig(['actors_config' => ['idle_timeout' => null]]);

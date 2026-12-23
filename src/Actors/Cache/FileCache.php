@@ -9,7 +9,7 @@ use Dapr\Exceptions\CacheFailure;
 use Dapr\Helpers\JsonHelper;
 use Dapr\State\FileWriter;
 
-// @mago-expect lint:cyclomatic-complexity,kan-defect — cache operations include filesystem safety checks
+// @mago-expect lint:cyclomatic-complexity,kan-defect,too-many-methods — cache operations include filesystem safety checks
 class FileCache extends MemoryCache implements CacheInterface
 {
     private readonly string $cache_file;
@@ -139,10 +139,37 @@ class FileCache extends MemoryCache implements CacheInterface
         return true;
     }
 
+    /**
+     * The file is a copy of what the sidecar holds. It goes with the first change, before the sidecar can have a newer
+     * value, and comes back when the runtime flushes after a confirmed commit. So a commit whose answer is lost, or a
+     * process that dies in between, leaves no stale file for the next activation, in this process or another.
+     */
+    #[\Override]
+    public function setKey(string $key, mixed $data): void
+    {
+        $this->dropFile();
+        parent::setKey($key, $data);
+    }
+
+    #[\Override]
+    public function evict(string $key): void
+    {
+        $this->dropFile();
+        parent::evict($key);
+    }
+
     #[\Override]
     public function flushCache(): void
     {
         $this->serializeCache();
+    }
+
+    private function dropFile(): void
+    {
+        clearstatcache(true, $this->cache_file);
+        if (is_file($this->cache_file) || is_link($this->cache_file)) {
+            self::removeEntry($this->cache_file);
+        }
     }
 
     private function serializeCache(): void

@@ -24,6 +24,8 @@ interface ICounter
 
     public function get(): int;
 
+    public function flushEveryFiveMinutes(): void;
+
     public function flush(): void; // timer callbacks must also be on a marked interface
 }
 ```
@@ -68,9 +70,9 @@ class Counter extends AbstractActor implements ICounter
         $this->state->count = 0;
     }
 
-    public function onActivation(): void
+    public function flushEveryFiveMinutes(): void
     {
-        // Called when the runtime activates this actor locally; keep hooks idempotent.
+        // Registering a timer again starts it over, so do it in a method of its own, not in onActivation()
         $this->createTimer(new Timer('auto-flush', new DateInterval('PT5M'), new DateInterval('PT5M'), 'flush'));
     }
 
@@ -109,10 +111,10 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
   registered for a point in time, it is the time left until then, zero once it has passed. The runtime binds these helpers to the activation's type and ID before
   `onActivation()` runs (unless the actor overrides `init()`).
 - **Actor configuration:** Pass `ActorConfig` to configure the constructor parameters `idleTimeout`, `scanInterval`,
-  `drainTimeout`, `drainEnabled`, `remindersStoragePartitions`, `cacheClass` (`MemoryCache` by default, or `FileCache`
+  `drainTimeout`, `drainEnabled`, `remindersStoragePartitions`, `keepActive`, `cacheClass` (`MemoryCache` by default, or, without reentrancy, `FileCache`
   with a private `sys_temp_dir`/`TMPDIR`), and `reentrantConfig` (`ReentrantConfig`). The Symfony `actors_config` and
   Laravel `dapr.actors_config` keys are snake_case: `idle_timeout`, `scan_interval`, `drain_timeout`, `drain_enabled`,
-  `reminders_storage_partitions`, `cache_class`, and `reentrancy` (`enabled`, `max_stack_depth`).
+  `reminders_storage_partitions`, `keep_active`, `cache_class`, and `reentrancy` (`enabled`, `max_stack_depth`).
 
 ## Building actors without a container
 
@@ -149,9 +151,18 @@ type-hint services plus runtime arguments, and scalar parameters need default va
 
 ## Activation lifetime and concurrency
 
-- **Process lifetime:** `ActorRuntime` keeps activated actors and their `MemoryCache` state in memory until deactivation
-  or a failed turn. In per-request PHP, each request starts with a fresh runtime and re-activates locally, while Dapr
-  retains durable state; keep `onActivation()` and `onDeactivation()` idempotent across process restarts.
+- **Lifetime:** An actor is activated for a turn and leaves memory when the outermost turn ends, so any number of PHP
+  processes can serve it, each reading the state that the last turn committed. `onActivation()` therefore runs before
+  every outermost turn; keep it idempotent. `onDeactivation()` runs when the sidecar deactivates the actor.
+- **Reentrant calls in other processes:** Nested turns share state only inside one PHP process. When a reentrant call is
+  served by another one, it commits first, and the outer turn does not see it: values it has read stay as they were, and
+  a value it derives from them overwrites the reentrant call's. An assignment does not help: it is only sent when the
+  outermost turn ends. Before a call that can come back to the same actor, either leave the shared state alone until the
+  call has returned, or commit your changes with `$this->state->saveState()`. Such an early commit stays when the turn
+  throws later.
+- **Keeping actors in memory:** `ActorConfig(keepActive: true)` keeps activated actors and their state until
+  deactivation or a failed turn. Use it only when a single long-running process serves the app: several would each work on
+  their own copy.
 - **One instance per activation:** Each live activation owns a fresh `Actor` instance. Factories must return a fresh
   instance of the registered class (returning an instance already held by another live activation fails activation with
   `404 ERR_ACTOR_NOT_FOUND`).
@@ -199,8 +210,10 @@ With a framework, inject `ActorProxy` as a service:
 - **Laravel:** Writes proxies to `storage/framework/cache/dapr-proxies` (`dapr.actor_proxy_cache_dir`) and pre-generates
   `dapr.actor_proxies` via `php artisan dapr:proxies` (also run by `php artisan optimize`).
 
-List interfaces in `actor_proxies` for read-only deployments so proxies are warmed ahead of time. Cache directories and
-files must be owned by the PHP user or root; group/world-writable files and symlinked paths are rejected.
+PHP runs what is in these files, so the SDK never loads one that somebody else could have written: from a directory or
+file that belongs to another user than the PHP user or root, that its group or others may write to, or behind a symlink.
+It then uses the private per-user directory instead, and the warm-up commands warn that they generated nothing. For
+deployments without any writable directory, list the interfaces in `actor_proxies` and watch for that warning.
 
 You can also invoke an actor method by name without a proxy:
 

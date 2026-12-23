@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Laravel\Console;
 
 use Dapr\Actors\Internal\ProxyClass;
+use Dapr\Exceptions\CacheFailure;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Config\Repository;
 
@@ -31,7 +32,14 @@ final class GenerateActorProxies extends Command
             $names[] = $interface;
         }
 
-        $files = ProxyClass::warm($names, self::directory($config));
+        try {
+            $files = ProxyClass::warm($names, self::directory($config));
+        } catch (CacheFailure $failure) {
+            // The app still works if it has a writable temporary directory at run time
+            $this->warn("No proxies generated, each will be on first use: {$failure->getMessage()}");
+
+            return self::SUCCESS;
+        }
         foreach ($files as $file) {
             $this->line("Generated {$file}");
         }

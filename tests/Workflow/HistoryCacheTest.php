@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Workflow;
 
+use Dapr\Concurrency\Concurrent;
+use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Tests\Mocks\GrpcServer;
+use Dapr\Workflow\Internal\Worker\DispatchFailure;
+use Dapr\Workflow\Internal\Worker\HistoryCache;
+use Dapr\Workflow\Internal\Worker\PastEvents;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\WorkflowContext;
 use Generator;
@@ -69,16 +74,124 @@ class HistoryCacheTest extends WorkflowWorkerTestCase
         self::assertSame(['a'], $this->read, 'a history of another connection must not be used');
     }
 
+    public function testAKnownHistoryOfAnotherLengthIsReadAgain(): void
+    {
+        $this->stored = ['a' => [...self::started(), ...self::scheduled(1), ...self::completed(1, 10), ...self::scheduled(2)]];
+        $this->work([[
+            self::turn('a', self::started(), []),
+            self::turn('a', [], self::completed(2, 20), known: 5),
+        ]]);
+
+        self::assertSame(['scheduleTask', 30], $this->outcomes());
+        self::assertSame(['a'], $this->read);
+    }
+
+    /**
+     * The sidecar counts events per instance, so the number may fit by chance.
+     */
+    public function testTheHistoryOfAnEarlierRunIsNotUsed(): void
+    {
+        $this->stored = ['a' => [...self::started(), ...self::scheduled(1), ...self::completed(1, 1)]];
+        $this->work([[
+            self::turn('a', [...self::started(), ...self::scheduled(1), ...self::completed(1, 100)], [], run: 'first'),
+            self::turn('a', self::scheduled(2), self::completed(2, 2), known: 4, run: 'second'),
+        ]]);
+
+        self::assertSame(['a'], $this->read);
+    }
+
+    public function testNothingIsKeptOfARunThatHasEnded(): void
+    {
+        $this->stored = ['a' => [...self::started(), ...self::scheduled(1), ...self::completed(1, 1), ...self::scheduled(2)]];
+        $past = [...self::started(), ...self::scheduled(1), ...self::completed(1, 100), ...self::scheduled(2)];
+        $this->work([[
+            self::turn('a', $past, self::completed(2, 20)),
+            self::turn('a', [], self::completed(2, 20), known: 5), // rerun: Dapr keeps the execution ID
+        ]]);
+
+        self::assertSame([120, 21], $this->outcomes());
+    }
+
+    public function testPatchesOfEarlierTurnsAreRepeatedInEveryAnswer(): void
+    {
+        $patched = [['workflowStarted' => ['version' => ['patches' => ['fraud-check']]]], self::started()[1]];
+        $workflow = static function (WorkflowContext $ctx): Generator {
+            $ctx->isPatched('fraud-check');
+            yield $ctx->callActivity('A');
+            throw new \RuntimeException('no');
+        };
+        $this->work([[
+            self::turn('a', $patched, []),
+            self::turn('a', self::scheduled(1), self::completed(1, 1), known: 2),
+        ]], $workflow);
+
+        self::assertSame(['scheduleTask', 'failed'], $this->outcomes());
+        self::assertSame([['fraud-check'], ['fraud-check']], array_map(static fn(array $a): array => $a['version']['patches'], $this->reported));
+    }
+
+    public function testTheLeastRecentlyUsedHistoryIsForgottenFirst(): void
+    {
+        $history = [...self::started(), ...self::scheduled(1)];
+        $this->stored = ['a' => $history, 'b' => $history, 'c' => $history];
+        $server = $this->historyServer();
+        $cache = new HistoryCache(new Channel($server->client), limit: 5_000); // two histories of three events
+        $codec = new Codec();
+        $past = $codec->decode('WorkflowRequest', $codec->encode('WorkflowRequest', ['pastEvents' => $history]))['pastEvents'];
+        $seen = static fn(string $id): PastEvents => $cache->complete(['instanceId' => $id, 'pastEvents' => $past]);
+        $again = static fn(string $id): PastEvents => $cache->complete(['instanceId' => $id, 'pastEvents' => [], 'cachedHistory' => ['eventCount' => 3]]);
+        Concurrent::all(function () use ($seen, $again): void {
+            $seen('a');
+            $seen('b');
+            $again('a');
+            $seen('c');
+            $again('a');
+            $again('c');
+            self::assertSame([], $this->read);
+            self::assertCount(3, $again('b')->events);
+        });
+
+        self::assertSame(['b'], $this->read);
+    }
+
+    public function testAnIncompleteHistoryEndsTheConnection(): void
+    {
+        $this->stored = ['a' => self::started()];
+        $server = $this->historyServer();
+        $this->expectException(DispatchFailure::class);
+        $cache = new HistoryCache(new Channel($server->client));
+        Concurrent::all(static fn(): PastEvents => $cache->complete([
+            'instanceId' => 'a',
+            'pastEvents' => [],
+            'cachedHistory' => ['eventCount' => 3],
+        ]));
+    }
+
+    private function historyServer(): GrpcServer
+    {
+        return new GrpcServer(function (GrpcServer $server, int $stream, string $_, string $message): void {
+            $this->sendHistory($server, $stream, $message);
+        });
+    }
+
+    private function sendHistory(GrpcServer $server, int $stream, string $message): void
+    {
+        $codec = new Codec();
+        $id = $codec->decode('GetInstanceHistoryRequest', $message)['instanceId'];
+        $this->read[] = $id;
+        $server->respond($stream, $codec->encode('GetInstanceHistoryResponse', ['events' => $this->stored[$id]]));
+        $server->end($stream);
+    }
+
     /**
      * @param list<list<string>> $connections work items of each connection
      */
-    private function work(array $connections): void
+    private function work(array $connections, ?\Closure $workflow = null): void
     {
-        $sum = static function (WorkflowContext $ctx): Generator {
+        $workflow ??= static function (WorkflowContext $ctx): Generator {
             return (yield $ctx->callActivity('A')) + (yield $ctx->callActivity('A'));
         };
         $this->left = array_sum(array_map(count(...), $connections));
-        $this->serve(new Registry()->workflow('Sum', $sum), array_map(
+        $this->serve(new Registry()->workflow('Sum', $workflow), array_map(
             fn(array $items): GrpcServer => new GrpcServer(function (GrpcServer $server, int $stream, string $path, string $message) use ($items): void {
                 if ($path === self::GET_WORK_ITEMS) {
                     $server->respond($stream, ...$items);
@@ -87,10 +200,7 @@ class HistoryCacheTest extends WorkflowWorkerTestCase
                 }
                 $codec = new Codec();
                 if ($path === self::GET_HISTORY) {
-                    $id = $codec->decode('GetInstanceHistoryRequest', $message)['instanceId'];
-                    $this->read[] = $id;
-                    $server->respond($stream, $codec->encode('GetInstanceHistoryResponse', ['events' => $this->stored[$id]]));
-                    $server->end($stream);
+                    $this->sendHistory($server, $stream, $message);
 
                     return;
                 }
@@ -129,10 +239,11 @@ class HistoryCacheTest extends WorkflowWorkerTestCase
      * @param list<array<string, mixed>> $new
      * @param int $known events that the sidecar leaves out; 0 when it sends the whole history
      */
-    private static function turn(string $id, array $past, array $new, int $known = 0): string
+    private static function turn(string $id, array $past, array $new, int $known = 0, string $run = 'run'): string
     {
         return new Codec()->encode('WorkItem', ['completionToken' => uniqid(), 'workflowRequest' => [
             'instanceId' => $id,
+            'executionId' => ['value' => $run],
             'pastEvents' => $past,
             'newEvents' => $new,
             'cachedHistory' => $known === 0 ? null : ['eventCount' => $known],

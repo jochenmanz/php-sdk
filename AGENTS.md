@@ -77,8 +77,10 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 7. **Workflows**: `WorkflowHandler` manages instances over HTTP. `src/Workflow/Runtime/` runs them: `WorkflowWorker` is the
    public entry, `WorkItemLoop` is its gRPC session, a `WorkItemExecutor` does the
    work (`LocalExecutor` here, `HttpExecutor` in the app through `WorkflowCallbacks`), and `OrchestrationExecutor` replays
-   a history. It must allocate sequence IDs in the same order on every replay. Every answer for a workflow turn, failures
-   included, must repeat the recorded patches (`WorkflowVersion`), or Dapr stalls the instance.
+   a history. The parts of one `Replay` are in `Runtime/Internal/`: `TaskSchedule` numbers the tasks, `TaskResolver` finds
+   their outcomes in the history, and `RetryChains` and `EventWaits` advance retries and event waits. Sequence IDs must be
+   allocated in the same order on every replay. Every answer for a workflow turn, failures included, must repeat the
+   recorded patches (`WorkflowVersion`), or Dapr stalls the instance.
 
 ### gRPC
 
@@ -201,6 +203,12 @@ mago analyze
 ```
 
 Configuration: `mago.toml`
+
+### Maintainability
+
+`bca check` ([big-code-analysis](https://github.com/dekobon/big-code-analysis)) runs in CI with the limits in `bca.toml`.
+`.bca-baseline.toml` lists the code that was above a limit already; it may only improve. Split code that exceeds a limit
+instead of adding it to the baseline.
 
 ## Key Dependencies
 

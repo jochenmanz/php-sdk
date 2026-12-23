@@ -3,11 +3,13 @@
 /examples export-ignore
 /stubs export-ignore
 /tests export-ignore
+/.bca-baseline.toml export-ignore
 /.dockerignore export-ignore
 /.gitattributes export-ignore
 /.gitignore export-ignore
 /AGENTS.md export-ignore
 /PROJECT.md export-ignore
+/bca.toml export-ignore
 /mago.toml export-ignore
 /phpunit.xml export-ignore
 /scripts export-ignore

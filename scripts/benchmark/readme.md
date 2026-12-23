@@ -27,7 +27,7 @@ looks at the running code a thousand times per second and hardly slows it down.
 
 ```bash
 php scripts/benchmark/flamegraph.php                                     # state->get(); also: save, publish, concurrent, event
-php scripts/benchmark/flamegraph.php scripts/benchmark/workflow-replay.php # any other script, with its arguments
+php scripts/benchmark/flamegraph.php vendor/bin/phpunit tests/Workflow   # any other script, with its arguments
 php scripts/benchmark/flamegraph.php --wall concurrent                   # elapsed time, waiting included, not CPU time
 ```
 

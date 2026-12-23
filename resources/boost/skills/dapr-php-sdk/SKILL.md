@@ -35,7 +35,7 @@ composer require dapr/php-sdk:dev-main
 | Keep per-entity state with turn-based access | an actor | both |
 | Read secrets | `$client->secret` | call |
 | Integrate with external systems (mail, queue, cron) | `$client->binding`, `DaprAppBuilder::binding()` | both |
-| Read runtime configuration updates | `$client->configuration` | both |
+| Read configuration, follow changes | `$client->configuration->get()`, `Dapr\Configuration\ConfigurationWorker` in a long-running process | both |
 | Coordinate exclusive access across processes | `$client->lock` | call |
 | Run durable multi-step processes across crashes and waits | a workflow served by a `WorkflowWorker` | worker |
 | Start, inspect, or steer a workflow | `$client->workflow` | call |

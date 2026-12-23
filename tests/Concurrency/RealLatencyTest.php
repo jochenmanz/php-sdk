@@ -24,6 +24,12 @@ use Psr\Http\Message\StreamInterface;
 
 final class RealLatencyTest extends TestCase
 {
+    /**
+     * Guzzle streams bodies from 1,000,000 bytes on; smaller ones it reads into a string. From 1 MiB on it asks for a
+     * "100 Continue", for which cURL would wait a second.
+     */
+    private const int STREAMED_BYTES = 1_000_000;
+
     private static ?FixtureServer $server = null;
     private static int $port = 0;
 
@@ -222,7 +228,7 @@ final class RealLatencyTest extends TestCase
     {
         $this->requireCurl();
         $invoke = new InvokeHandler(new GuzzleTransport(DaprHttpClient::sidecar(self::$port, timeout: 5.0)));
-        $bytes = random_bytes(1_000_000); // cURL waits a second for "100 Continue" before it sends more than 1 MiB
+        $bytes = random_bytes(self::STREAMED_BYTES);
         $body = Utils::streamFor($bytes);
         $expected = ['length' => strlen($bytes), 'sha1' => sha1($bytes)];
 
@@ -241,7 +247,7 @@ final class RealLatencyTest extends TestCase
     {
         $this->requireCurl();
         $store = new BinaryStoreHandler(new GuzzleTransport(DaprHttpClient::sidecar(self::$port, timeout: 5.0)));
-        $body = Utils::streamFor(random_bytes(1_000_000));
+        $body = Utils::streamFor(random_bytes(self::STREAMED_BYTES));
 
         $sent = Concurrent::all(static function () use ($store, $body): bool {
             $store->set('s', 'file', $body, overwrite: true);

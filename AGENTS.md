@@ -9,7 +9,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 ### Core Components
 
 - **`DaprAppHandler`** (`src/AppCallback/DaprAppHandler.php`): PSR-15 `RequestHandlerInterface` that serves every sidecar-to-app call: actor config/methods/timers/reminders/deactivate, health, pub/sub discovery and single/bulk delivery (including routing-rule paths), input bindings, jobs and invoked methods. The topic, binding and invocation callbacks (`TopicCallbacks`, `BindingCallbacks`, `InvocationCallbacks`) register their own routes. Its constructor is internal: applications use the builder, the bridges wire it as a service. It has its own route table (`routes()`), no router or container dependency, and passes unmatched requests to an optional fallback handler.
-- **`DaprAppBuilder`** (`src/AppCallback/DaprAppBuilder.php`): Builds a working `DaprAppHandler` with defaults for every collaborator and registers actors, topics, bindings and jobs. `examples/frameworkless/index.php` is the plain-PHP host; `SapiEmitter` writes the response.
+- **`DaprAppBuilder`** (`src/AppCallback/DaprAppBuilder.php`): Builds a working `DaprAppHandler` with defaults for every collaborator and registers actors, topics, bindings and jobs. It offers its `DaprClient` and logger to handler and actor classes; the default logger is `Helpers\Internal\ErrorLogger`. `examples/frameworkless/index.php` is the plain-PHP host; `SapiEmitter` writes the response.
 - **`DaprClient`** (`src/Client/DaprClient.php`): Facade that holds one handler per building block (`state`, `actor`, `pubsub`, ...).
 - **`DaprHttpClient`** (`src/Client/DaprHttpClient.php`): Builds the Guzzle client behind `GuzzleTransport`, with the
   default 60 s timeout, 5 s connect timeout, opt-in retries of idempotent calls and request logging.
@@ -120,7 +120,7 @@ between, and lists known deviations: read it before you change one, and update i
 
 The core needs no container. `DaprAppBuilder` wires the handler directly, and actors, their states and the state cache are built through `Dapr\Actors\ObjectFactory` (default `ConstructorObjectFactory`; handler classes registered by string go through `HandlerResolver`). Containers plug in through adapters: `Dapr\Bridge\PhpDi\PhpDiObjectFactory`, `Dapr\Bridge\Psr11\Psr11ObjectFactory` (Symfony) and `Dapr\Bridge\Laravel\LaravelObjectFactory`.
 
-`php-di/php-di` is used only by `Dapr\Bridge\PhpDi` and by `examples/config.php`, which builds the outbound client and handlers for the tests and the publisher/workflow examples. It no longer wires any app-hosting class.
+`php-di/php-di` is used only by `Dapr\Bridge\PhpDi` and by `tests/config.php`, which builds the client and its handlers for the tests.
 
 ### Client Handlers
 
@@ -136,14 +136,18 @@ parameters through `Helpers\Internal\MetadataQuery::from()`.
 `GLOSSARY.md` defines the project's words; use its terms in code, tests and docs, and update it when a term is added or
 changes meaning. `docs/adr/` records decisions that are hard to reverse.
 
-`readme.md` is the landing page (support matrix, quick start, guide index). The guides are in `docs/`: `client.md`
-(including serialization), `concurrency.md` (Fiber concurrency and host event loops), `building-blocks.md`
-(including binary store, search, vector), `pubsub.md`, `hosting.md` (including Symfony Lock, Messenger and Cache),
-`actors.md`, `workflows.md`, `deployment.md`. Update the guide when a public method changes.
+`readme.md` is the landing page. The guides are in `docs/`: `getting-started.md` (a first app, for readers who do not know
+Dapr), `client.md` (what all client calls share), `building-blocks.md`, `pubsub.md`, `hosting.md` (including Symfony and Laravel),
+`actors.md`, `workflows.md`, `concurrency.md`, `testing.md` and `deployment.md` (including all workers). Update the guide when a
+public method changes. A guide starts with what the reader can do, then shows the simplest example, then the details. Say each
+thing once and link to it, explain a term before you use it, and leave out internals and history.
 
 `resources/boost/skills/dapr-php-sdk/SKILL.md` teaches coding agents to build apps with the SDK. It ships in the package;
 the path is the one Laravel Boost reads. Update it when an API it shows changes. `DocumentationTest` checks the PHP
-snippets of the skill, the readme and the guides against the source.
+snippets and links of the skill, the readme and the guides, and builds and tests the app of `getting-started.md` from its text.
+
+`examples/` holds small apps that each show one thing and start with `dapr run`. `examples/run.sh` runs them all; CI does too.
+`tests/HostLoops/` checks the concurrency scheduler in Amp, ReactPHP and Swoole.
 
 ## Code Style
 
@@ -176,7 +180,7 @@ composer test:coverage
 
 - `tests/` mirrors `src/`: the tests of `Dapr\Actors\Internal\KeyLedger` are in `tests/Actors/Internal/`, in the namespace
   `Dapr\Tests\Actors\Internal`. Tests of the client handlers are in `tests/Client/Handlers/`.
-- `DaprTests.php`: Base test class that builds a php-di container from `examples/config.php` and offers HTTP mocking
+- `DaprTests.php`: Base test class that builds a php-di container from `tests/config.php` and offers HTTP mocking
   helpers. Pure unit tests may extend `PHPUnit\Framework\TestCase` instead.
 - Tests use Guzzle MockHandler for HTTP request mocking
 - Fixtures in `tests/Fixtures/` and mocks in `tests/Mocks/` (both are classmap-autoloaded: run

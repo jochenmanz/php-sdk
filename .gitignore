@@ -2,7 +2,6 @@
 /.idea/
 .phpunit.result.cache
 coverage.xml
-/examples/*/.sdk/
 
 /var/
 

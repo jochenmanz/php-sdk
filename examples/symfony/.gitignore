@@ -1,3 +1,4 @@
-vendor/
-var/
+/vendor/
+/var/
+/composer.lock
 .env.local

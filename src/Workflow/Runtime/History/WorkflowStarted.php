@@ -10,4 +10,12 @@ namespace Dapr\Workflow\Runtime\History;
  *
  * @internal
  */
-final readonly class WorkflowStarted implements HistoryEventData {}
+final readonly class WorkflowStarted implements HistoryEventData
+{
+    /**
+     * @param list<string> $patches patches that the workflow took for the first time in this turn
+     */
+    public function __construct(
+        public array $patches = [],
+    ) {}
+}

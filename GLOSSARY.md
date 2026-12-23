@@ -145,13 +145,32 @@ The long-running process that receives **Work items** from the **Sidecar**, exec
 to the **App**'s web server.
 _Avoid_: Task hub, runtime, host
 
+**Workflow turn**:
+One replay of a **Workflow instance** together with the events that arrived since the last one.
+_Avoid_: Step, plain "turn" (that is an actor's **Turn**)
+
 **Work item**:
-A unit of work delivered by the **Sidecar** to a **Workflow worker**: either one **Workflow** turn or one **Activity**.
+A unit of work delivered by the **Sidecar** to a **Workflow worker**: either one **Workflow turn** or one **Activity**.
 _Avoid_: Job, message
 
 **Workflow instance**:
 One execution of a **Workflow**. The **Client** starts, inspects, and controls it; a **Workflow worker** advances it.
 _Avoid_: Run, execution, job
+
+**Workflow version**:
+One of several implementations registered for a **Workflow**. A **Workflow instance** keeps the version it
+started with until it continues as new.
+_Avoid_: Release, revision
+
+**Patch**:
+A named change inside a **Workflow**. Each **Workflow instance** either takes it or stays on the old path until
+it continues as new.
+_Avoid_: Feature flag, migration
+
+**Stalled**:
+The status of a **Workflow instance** that waits until its **Workflow workers** are replaced, usually because they lack
+its **Workflow version** or one of its **Patches**.
+_Avoid_: Stuck, blocked, suspended (that is requested by a **Client**)
 
 ## State
 

@@ -46,6 +46,7 @@ return [
     // Invoked methods: method path (e.g. 'orders/{id}'), handler, http_methods.
     'invocations' => [],
     // Workflows and activities keyed by name (invokable classes), served by `php artisan dapr:workflows`.
+    // A workflow with several versions maps each one to its class, with the current version last.
     'workflows' => [],
     'activities' => [],
 ];

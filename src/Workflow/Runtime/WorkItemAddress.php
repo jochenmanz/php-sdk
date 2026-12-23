@@ -34,6 +34,7 @@ final readonly class WorkItemAddress
     private function __construct(
         public WorkItemKind $kind,
         public array $fields,
+        private WorkflowVersion $recorded = new WorkflowVersion(),
     ) {}
 
     /** @return Item */
@@ -47,10 +48,14 @@ final readonly class WorkItemAddress
     public static function from(array $item): ?self
     {
         if (array_key_exists('workflowRequest', $item)) {
-            return new self(WorkItemKind::Workflow, [
-                'instanceId' => $item['workflowRequest']['instanceId'],
-                'completionToken' => $item['completionToken'],
-            ]);
+            return new self(
+                WorkItemKind::Workflow,
+                [
+                    'instanceId' => $item['workflowRequest']['instanceId'],
+                    'completionToken' => $item['completionToken'],
+                ],
+                WorkflowVersion::recordedIn($item['workflowRequest']['pastEvents']),
+            );
         }
         $activity = $item['activityRequest'] ?? null;
         return (
@@ -94,8 +99,13 @@ final readonly class WorkItemAddress
         return new WorkItemResult($this->kind, $bytes);
     }
 
-    public function failed(FailureDetails $failure): WorkItemResult
+    /**
+     * @param ?WorkflowVersion $version the code that failed; what history says when none ran
+     */
+    public function failed(FailureDetails $failure, ?WorkflowVersion $version = null): WorkItemResult
     {
-        return WorkItemResult::failed($this->kind, $this->fields, $failure);
+        $version ??= $this->recorded;
+
+        return WorkItemResult::failed($this->kind, [...$this->fields, ...$version->toMessage()], $failure);
     }
 }

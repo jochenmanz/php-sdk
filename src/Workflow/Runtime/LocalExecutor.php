@@ -7,8 +7,6 @@ namespace Dapr\Workflow\Runtime;
 use Closure;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Grpc\Internal\Codec;
-use Dapr\Workflow\Runtime\History\ExecutionStarted;
-use Dapr\Workflow\Runtime\History\HistoryEvent;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -24,11 +22,14 @@ final readonly class LocalExecutor implements WorkItemExecutor
 {
     private Codec $codec;
 
+    private WorkflowTurn $turn;
+
     public function __construct(
         private Registry $registry,
         private LoggerInterface $logger,
     ) {
         $this->codec = new Codec();
+        $this->turn = new WorkflowTurn($registry, $logger);
     }
 
     #[\Override]
@@ -42,12 +43,7 @@ final readonly class LocalExecutor implements WorkItemExecutor
         if (array_key_exists('workflowRequest', $item)) {
             $request = $item['workflowRequest'];
 
-            return $this->result($address, "Workflow {$request['instanceId']}", fn(): array => $this->turn(
-                $request['instanceId'],
-                $request['executionId']['value'] ?? '',
-                $request['pastEvents'],
-                $request['newEvents'],
-            ));
+            return $this->turn->run($address, $request);
         }
         if (array_key_exists('activityRequest', $item)) {
             $request = $item['activityRequest'];
@@ -90,37 +86,6 @@ final readonly class LocalExecutor implements WorkItemExecutor
 
             return $address->failed(FailureDetails::fromThrowable($failure));
         }
-    }
-
-    /**
-     * @param list<array<string, mixed>> $pastEvents
-     * @param list<array<string, mixed>> $newEvents
-     *
-     * @return array<string, mixed> the outcome's fields of `WorkflowResponse`
-     */
-    private function turn(string $instanceId, string $executionId, array $pastEvents, array $newEvents): array
-    {
-        $past = array_map(HistoryEventMapper::map(...), $pastEvents);
-        $new = array_map(HistoryEventMapper::map(...), $newEvents);
-        $started = array_find(
-            [...$past, ...$new],
-            static fn(HistoryEvent $event): bool => $event->data instanceof ExecutionStarted,
-        )?->data;
-        $isStarted = $started instanceof ExecutionStarted;
-        $result = new OrchestrationExecutor($instanceId, $executionId)->execute(
-            $this->registry->getWorkflow($isStarted ? $started->name : ''),
-            $isStarted ? $started->input : null,
-            $past,
-            $new,
-        );
-
-        $actions = [];
-        foreach ($result->actions as $id => $action) {
-            $actions[] = WorkflowActionMapper::map($id, $action);
-        }
-        $status = JsonPayload::encode($result->customStatus);
-
-        return ['actions' => $actions, 'customStatus' => $status === null ? null : ['value' => $status]];
     }
 
     /**

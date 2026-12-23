@@ -16,7 +16,6 @@ final readonly class CreateChildWorkflow implements OrchestrationAction
         public string $instanceId,
         public string $name,
         public mixed $input,
-        public ?string $version = null,
         public ?string $retryParentInstanceId = null,
     ) {}
 }

@@ -296,6 +296,10 @@ Blocking or CPU-bound activities stall `inProcess()`. Use `WorkflowWorker::dispa
 register the same workflows in the app with `DaprAppBuilder::workflows($registry)` so each work item runs as a request
 to the web server. Set the same `APP_API_TOKEN` on the app, worker, and sidecar; dispatching without it is refused.
 
+Before you change a deployed workflow, guard the change with `if ($ctx->isPatched('fraud-check')) { ... }`, or register
+both implementations with `$registry->versionedWorkflow('Checkout', ['v1' => CheckoutV1::class, 'v2' => CheckoutV2::class])`.
+Otherwise running instances fail with `NonDeterministicWorkflowException`. Do not combine the two in one workflow.
+
 In Symfony and Laravel, configure `workflows` and `activities` (name to invokable class) and run `dapr:workflows`
 (with `--dispatch=URL` for dispatched execution).
 

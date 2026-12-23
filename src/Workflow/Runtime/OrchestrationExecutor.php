@@ -47,10 +47,12 @@ class OrchestrationExecutor
     /**
      * @param string $executionId `WorkflowRequest.executionId`, which changes on each continue-as-new
      *                            generation to keep generations' task execution IDs distinct.
+     * @param ?string $version the named version that the orchestrator implements
      */
     public function __construct(
         private readonly string $instanceId,
         private readonly string $executionId = '',
+        private readonly ?string $version = null,
     ) {
         $this->state = new ReplayState();
     }
@@ -471,7 +473,6 @@ class OrchestrationExecutor
             $this->childInstanceId($taskId, $chain->instanceId),
             $chain->name,
             $chain->input,
-            $chain->version,
             retryParentInstanceId: $this->childInstanceId($chain->taskId, $chain->instanceId),
         );
     }
@@ -715,7 +716,6 @@ class OrchestrationExecutor
         string $name,
         mixed $input,
         ?string $instanceId = null,
-        ?string $version = null,
         ?RetryPolicy $retryPolicy = null,
     ): Task {
         $taskId = $this->allocate(
@@ -725,7 +725,6 @@ class OrchestrationExecutor
                 $this->childInstanceId($id, $instanceId),
                 $name,
                 $input,
-                $version,
             ),
         );
 
@@ -741,7 +740,6 @@ class OrchestrationExecutor
             $retryPolicy,
             $this->getCurrentDateTime(),
             $instanceId,
-            $version,
         );
     }
 
@@ -862,6 +860,38 @@ class OrchestrationExecutor
         $recorded = $this->state->scheduled[$this->state->nextTaskId] ?? null;
 
         return $recorded === null || $candidate['at']->order < $recorded['order'];
+    }
+
+    /**
+     * A patch is taken where the workflow gets for the first time. A replay takes it only when history recorded it: the
+     * code that ran back then did not have the patch otherwise.
+     *
+     * @internal called by {@see WorkflowContext::isPatched()}
+     */
+    public function isPatched(string $patch): bool
+    {
+        if ($this->version !== null) {
+            throw new \LogicException(
+                'isPatched() does not work in a workflow with named versions, because Dapr forgets the version of an '
+                . 'instance once it records a patch. Add another version instead.',
+            );
+        }
+
+        return $this->state->patches[$patch] ??=
+            !$this->state->isReplaying || in_array($patch, $this->state->recordedPatches, true);
+    }
+
+    /**
+     * The code that the last {@see execute()} call ran. A terminated workflow does not run, so its history answers.
+     */
+    public function version(): WorkflowVersion
+    {
+        return new WorkflowVersion(
+            $this->version,
+            $this->state->isTerminated
+                ? $this->state->recordedPatches
+                : array_map(strval(...), array_keys($this->state->patches, true, true)),
+        );
     }
 
     /**

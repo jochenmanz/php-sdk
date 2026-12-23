@@ -51,10 +51,10 @@ final readonly class CallbackSettingsReader
     public function workflows(?HandlerResolver $resolver = null): Registry
     {
         $registry = new Registry($resolver);
-        foreach (self::handlersByName('workflows', $this->config['workflows'] ?? []) as $name => $handler) {
-            $registry->workflow($name, $handler);
+        foreach (WorkflowSettings::workflows($this->config['workflows'] ?? []) as $name => $versions) {
+            $registry->versionedWorkflow($name, $versions);
         }
-        foreach (self::handlersByName('activities', $this->config['activities'] ?? []) as $name => $handler) {
+        foreach (WorkflowSettings::activities($this->config['activities'] ?? []) as $name => $handler) {
             $registry->activity($name, $handler);
         }
 
@@ -146,24 +146,6 @@ final readonly class CallbackSettingsReader
         }
 
         return $invocations;
-    }
-
-    /**
-     * @return array<string, string> handler class names by name
-     */
-    private static function handlersByName(string $key, mixed $handlers): array
-    {
-        $isNamed = static fn(mixed $handler, int|string $name): bool => (
-            is_string($name)
-            && is_string($handler)
-            && $handler !== ''
-        );
-        if (!is_array($handlers) || !array_all($handlers, $isNamed)) {
-            throw new InvalidArgumentException("dapr.{$key} must map names to handler class names");
-        }
-
-        /** @var array<string, string> $handlers */
-        return $handlers;
     }
 
     /**

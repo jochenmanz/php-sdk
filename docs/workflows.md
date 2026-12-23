@@ -124,8 +124,8 @@ timeout expires is still awaited (within the client's request timeout) and retur
 
 For running instances use `raiseEvent()`, `suspendWorkflow()`, `resumeWorkflow()` or `terminateWorkflow()`. Use `purgeWorkflow()` after completion.
 
-`getWorkflowState()` reports `WorkflowStatus::STALLED` (nonterminal) when an instance requires a workflow version the
-app does not provide. An unrecognized runtime status throws a `Dapr\Exceptions\DaprException` naming the status.
+`getWorkflowState()` reports `WorkflowStatus::STALLED` when Dapr has stopped an instance until its workers are replaced (see
+[Changing a workflow](#changing-a-workflow)). It is not final. An unrecognized runtime status throws a `Dapr\Exceptions\DaprException` naming the status.
 
 ### History and rerun
 
@@ -178,7 +178,7 @@ Workflow code must make the same calls in the same order on every replay:
 3. Decisions affecting which calls are made—including a retry policy's `handle` predicate—must be pure functions of
    workflow input and task results.
 4. Do not change the order, kind or name of calls while instances are in flight; a mismatch fails the workflow
-   with `NonDeterministicWorkflowException`. Finish or terminate in-flight instances first, or version the workflow.
+   with `NonDeterministicWorkflowException`. See [Changing a workflow](#changing-a-workflow).
 
 PHP runs `finally` when it releases a suspended generator. The worker discards actions and errors from that cleanup
 until the workflow reaches the block during execution. Keep external effects in activities even inside `finally`.
@@ -187,6 +187,51 @@ A timer delay must be finite and its deadline must fall in years 0001 through 99
 `InvalidArgumentException`. Awaiting an older result leaves the workflow clock at the latest point already reached.
 
 See also [Replay-stable random IDs](#replay-stable-random-ids).
+
+## Changing a workflow
+
+A running instance replays its history against the code you deploy, so the calls it has already made must stay the same.
+Activities can change freely. For the workflow itself there are two ways to keep running instances working.
+
+**A patch** guards a small change:
+
+```php
+$registry->workflow('Checkout', static function (WorkflowContext $ctx, array $order): \Generator {
+    if ($ctx->isPatched('fraud-check')) {
+        yield $ctx->callActivity('CheckFraud', $order);
+    }
+
+    return yield $ctx->callActivity('Charge', $order);
+});
+```
+
+`isPatched()` returns `true` for an instance that gets here for the first time with the new code, and `false` for one that
+had already passed this point. The answer stays the same until the instance continues as new, so use a new name for every
+change. Once no
+instance from before the patch is left, remove the guard and keep the new code. Until instances that took the patch have
+finished too, call `$ctx->isPatched('fraud-check')` in its old place, because Dapr expects each instance to ask for the
+patches it took.
+
+**Named versions** suit larger changes, because each version is a workflow of its own:
+
+```php
+$registry->versionedWorkflow('Checkout', [
+    'v1' => CheckoutV1::class, // instances that started with it
+    'v2' => CheckoutV2::class, // the last one: new instances
+]);
+```
+
+- An instance keeps the version it started with, and so does a [rerun](#history-and-rerun) of it. After `continueAsNew()`
+  it takes the current one. Child workflows choose their version by the same rules, independently of their parent.
+- Instances started before the workflow had versions run the version `''`: `['' => Checkout::class, 'v2' => ...]`.
+- Remove a version once all of its instances have finished.
+- In Symfony and Laravel, write the versions into the configuration: `Checkout: { v1: App\Workflow\CheckoutV1, v2: ... }`.
+- `isPatched()` does not work inside a named version, because Dapr 1.19 forgets the version of an instance once it records
+  a patch. Add another version instead.
+
+If a worker lacks the version or a patch of an instance, for example after a rollback, the instance does not fail. It gets
+the status `WorkflowStatus::STALLED` and continues once you replace the worker with one that has the code. Stop the old
+worker first: Dapr looks at the instance again only after every worker of the sidecar has disconnected.
 
 ## Fan-out and fan-in
 

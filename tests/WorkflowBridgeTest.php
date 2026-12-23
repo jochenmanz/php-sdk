@@ -71,6 +71,22 @@ class WorkflowBridgeTest extends TestCase
         self::assertSame(404, $handler->handle(new ServerRequest('POST', HttpExecutor::PATH))->getStatusCode());
     }
 
+    public function testBothFrameworksAcceptVersions(): void
+    {
+        $workflows = ['check-out' => ['v1' => 'app.charge', 'v-2' => 'app.charge'], 'plain' => 'app.charge'];
+        $kernel = $this->kernel(['workflows' => $workflows]);
+        try {
+            $kernel->boot();
+            $registry = $kernel->getContainer()->get('test.registry');
+            self::assertSame(['v-2', null], [$registry->currentVersion('check-out'), $registry->currentVersion('plain')]);
+            self::assertIsCallable($registry->getWorkflow('check-out', 'v1'));
+        } finally {
+            $kernel->cleanUp();
+        }
+        $registry = $this->laravel(['workflows' => $workflows])->make(Registry::class);
+        self::assertSame(['v-2', null], [$registry->currentVersion('check-out'), $registry->currentVersion('plain')]);
+    }
+
     #[DataProvider('invalidHandlers')]
     public function testLaravelRefusesHandlersWithoutANameOrClass(array $config, string $key): void
     {
@@ -84,6 +100,8 @@ class WorkflowBridgeTest extends TestCase
     public static function invalidHandlers(): iterable
     {
         yield 'list instead of map' => [['workflows' => ['app.charge']], 'workflows'];
+        yield 'no version' => [['workflows' => ['charge' => []]], 'workflows'];
+        yield 'invalid version' => [['workflows' => ['charge' => ['v1' => 1]]], 'workflows'];
         yield 'non-string class name' => [['activities' => ['charge' => 1]], 'activities'];
         yield 'non-array value' => [['activities' => 'charge'], 'activities'];
     }
@@ -143,6 +161,7 @@ class WorkflowBridgeTest extends TestCase
         return new SymfonyBridgeKernel($dapr, static function (ContainerBuilder $container): void {
             $container->register('app.charge', BridgeChargeActivity::class);
             $container->setAlias('test.handler', DaprAppHandler::class)->setPublic(true);
+            $container->setAlias('test.registry', Registry::class)->setPublic(true);
             $container->setAlias('test.command', \Dapr\Bridge\Symfony\Console\RunWorkflows::class)->setPublic(true);
             $container->setAlias('test.topics', \Dapr\Bridge\Symfony\Console\RunTopics::class)->setPublic(true);
             $container->setAlias('test.actors', \Dapr\Bridge\Symfony\Console\RunActors::class)->setPublic(true);

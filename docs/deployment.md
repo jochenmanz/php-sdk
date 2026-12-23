@@ -97,18 +97,33 @@ Any server running PHP 8.5 works. Keep these Dapr-specific constraints in mind:
   generate them at build time: list the interfaces
   under `actor_proxies`, then run `cache:warmup` (Symfony) or `php artisan dapr:proxies` (Laravel).
 
-## Workflow and topic workers
+## Workers
 
-A [workflow worker](workflows.md#running-a-worker) or [topic worker](pubsub.md#receiving-events-without-a-web-server) is a
-dedicated long-running process. It connects to the sidecar's
-gRPC port and listens on no port of its own. Run it under a process manager that restarts it on failure, and restart it
+A [workflow worker](workflows.md#running-a-worker), [topic worker](pubsub.md#receiving-events-without-a-web-server),
+[actor worker](actors.md#hosting-actors-without-a-web-server) or
+[configuration worker](building-blocks.md#configuration) is a dedicated long-running process. It connects to the
+sidecar's gRPC port and listens on no port of its own. Run it under a process manager that restarts it on failure, and restart it
 on every deployment unless it dispatches to the web server. Install `ext-pcntl` for graceful shutdown on `SIGTERM` or
-`SIGINT`. The worker stops taking work at its next scheduler check and drains in-flight activities or events.
+`SIGINT`. The worker stops taking work at its next scheduler check and drains in-flight activities, events or actor turns.
 Allow at least the duration of the longest one for shutdown. Without the extension, use `stop()` for a programmatic drain.
 
 With `dispatchingTo()`, the worker is lightweight enough to run beside the web server, for example as a second container in
 the same pod, where it reaches both the Dapr sidecar and the app over localhost. Install `ext-curl` in the worker to
 dispatch multiple requests concurrently. The fallback HTTP transport blocks the process until the request finishes.
+
+One sidecar is enough for an app unless it combines an actor worker with HTTP callbacks:
+
+| The app runs | Sidecars |
+| --- | --- |
+| A web server that Dapr calls, with or without workflow and configuration workers | One, with `--app-port` |
+| Workers only, of any kind | One, without `--app-port` |
+| Topic and actor workers that dispatch to the web server | One, without `--app-port` |
+| An actor worker, and a web server that receives jobs, bindings, invocations or events from Dapr | Two: one with `--app-port` for the web server and one without for the worker |
+
+Dapr rejects actor streams on a sidecar that calls the app over HTTP. A topic worker does run beside such a sidecar, but the
+two then compete for the same events. Two sidecars of one app need different app IDs: the actor worker's sidecar is an app of
+its own, which other apps still reach by actor type. State is stored per app ID by default, so the two do not see each other's
+keys.
 
 ## Kubernetes
 

@@ -6,6 +6,7 @@ namespace Dapr\PubSub\Internal;
 
 use Dapr\Grpc\Internal\JsonValue;
 use Dapr\Helpers\JsonHelper;
+use Dapr\Worker\Internal\AppRequest;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
@@ -38,7 +39,7 @@ final readonly class StreamedEvent
         $body = $this->route->isBulk ? $this->inBulkEnvelope($event) : $event;
         $trace = array_intersect_key($attributes, self::TRACE_HEADERS);
 
-        return TopicRoute::request(
+        return AppRequest::create(
             'POST',
             $this->route->route,
             [

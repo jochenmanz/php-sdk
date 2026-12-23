@@ -23,7 +23,7 @@ final readonly class RemoteApp implements RequestHandlerInterface
 
     public function __construct(string $url, float $timeout)
     {
-        $this->app = AppTransport::to($url, $timeout, 'application/cloudevents+json');
+        $this->app = AppTransport::to($url, $timeout, 'application/json');
     }
 
     /**

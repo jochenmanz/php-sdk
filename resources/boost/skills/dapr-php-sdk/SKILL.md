@@ -33,6 +33,7 @@ composer require dapr/php-sdk:dev-main
 | Serve calls from other apps | `DaprAppBuilder::invocation()`, or `invocations` in Symfony/Laravel config | callback |
 | Schedule delayed or recurring work | `$client->jobs->schedule()` and `DaprAppBuilder::job()` | both |
 | Keep per-entity state with turn-based access | an actor | both |
+| Host actors without a web server | the same handler, run by `ActorWorker::inProcess($handler)->run()` or `dapr:actors`; its sidecar must run without `--app-port` | worker |
 | Read secrets | `$client->secret` | call |
 | Integrate with external systems (mail, queue, cron) | `$client->binding`, `DaprAppBuilder::binding()` | both |
 | Read configuration, follow changes | `$client->configuration->get()`, `Dapr\Configuration\ConfigurationWorker` in a long-running process | both |

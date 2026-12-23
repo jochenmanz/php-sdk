@@ -90,6 +90,7 @@ class WorkflowBridgeTest extends TestCase
 
     #[\PHPUnit\Framework\Attributes\TestWith(['dapr:workflows'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['dapr:topics'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['dapr:actors'])]
     public function testTheSymfonyCommandsCheckTheirOptions(string $name): void
     {
         $kernel = $this->kernel(['activities' => ['charge-card' => 'app.charge']]);
@@ -98,6 +99,7 @@ class WorkflowBridgeTest extends TestCase
             $console = new Console();
             $console->addCommand($kernel->getContainer()->get('test.command'));
             $console->addCommand($kernel->getContainer()->get('test.topics'));
+            $console->addCommand($kernel->getContainer()->get('test.actors'));
             $command = new CommandTester($console->find($name));
 
             $this->expectException(InvalidArgumentException::class);
@@ -143,6 +145,7 @@ class WorkflowBridgeTest extends TestCase
             $container->setAlias('test.handler', DaprAppHandler::class)->setPublic(true);
             $container->setAlias('test.command', \Dapr\Bridge\Symfony\Console\RunWorkflows::class)->setPublic(true);
             $container->setAlias('test.topics', \Dapr\Bridge\Symfony\Console\RunTopics::class)->setPublic(true);
+            $container->setAlias('test.actors', \Dapr\Bridge\Symfony\Console\RunActors::class)->setPublic(true);
         });
     }
 }

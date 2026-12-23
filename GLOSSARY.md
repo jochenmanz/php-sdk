@@ -218,6 +218,11 @@ _Avoid_: Contract, API
 A stand-in that has an **Actor**'s interface and turns each method call into a remote call.
 _Avoid_: Stub, actor client
 
+**Actor worker**:
+The long-running process that receives the calls for its **Actors** from the **Sidecar** over a stream, so that the **App**
+needs no **App channel**. It passes them to the same **Actor runtime** as HTTP callbacks.
+_Avoid_: Actor host, actor server
+
 **Actor runtime**:
 The part of the SDK that keeps **Activations** and runs **Turns** on them.
 _Avoid_: Container, plain "runtime"

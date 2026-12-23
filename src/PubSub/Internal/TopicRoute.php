@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace Dapr\PubSub\Internal;
 
 use Dapr\Exceptions\DaprException;
-use Dapr\Helpers\Internal\Environment;
 use Dapr\Helpers\JsonHelper;
-use GuzzleHttp\Psr7\ServerRequest;
+use Dapr\Worker\Internal\AppRequest;
 use InvalidArgumentException;
 use Psr\Http\Server\RequestHandlerInterface;
 
@@ -41,7 +40,7 @@ final readonly class TopicRoute
      */
     public static function discover(RequestHandlerInterface $app): array
     {
-        $response = $app->handle(self::request('GET', '/dapr/subscribe'));
+        $response = $app->handle(AppRequest::create('GET', '/dapr/subscribe'));
         $body = (string) $response->getBody();
         if ($response->getStatusCode() !== 200 || !json_validate($body)) {
             throw new DaprException(
@@ -91,21 +90,6 @@ final readonly class TopicRoute
             $declaration['metadata'] ?? [],
             $declaration['deadLetterTopic'] ?? null,
             $declaration['bulkSubscribe']['enabled'] ?? false,
-        );
-    }
-
-    /**
-     * @param array<string, string> $headers
-     */
-    public static function request(string $method, string $path, array $headers = [], string $body = ''): ServerRequest
-    {
-        $token = Environment::get('APP_API_TOKEN');
-
-        return new ServerRequest(
-            $method,
-            $path,
-            [...$headers, ...($token === null ? [] : ['dapr-api-token' => $token])],
-            $body,
         );
     }
 }

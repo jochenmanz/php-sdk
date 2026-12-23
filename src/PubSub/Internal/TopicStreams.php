@@ -6,11 +6,9 @@ namespace Dapr\PubSub\Internal;
 
 use Closure;
 use Dapr\AppCallback\DeliveryStatus;
-use Dapr\Concurrency\Await;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
 use Dapr\Grpc\Internal\Channel;
-use Dapr\Grpc\Internal\Http2\Stream;
 use Dapr\Worker\Internal\MessageQueue;
 use Dapr\Worker\Internal\StreamSession;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -53,23 +51,20 @@ final class TopicStreams implements StreamSession
             throw new DaprException('The app declares no subscriptions, so there is nothing to receive');
         }
         $channel->requireConcurrentStreams(count($routes));
-        $streams = array_map(static fn(TopicRoute $route): Stream => self::subscribe($channel, $route), $routes);
-        $this->queues = array_map(
-            static fn(Stream $stream): MessageQueue => new MessageQueue($channel, $stream),
-            $streams,
-        );
+        $queues = array_map(static fn(TopicRoute $route): MessageQueue => self::subscribe($channel, $route), $routes);
+        $this->queues = $queues;
         try {
             Concurrent::race(
-                ...array_map(static fn(MessageQueue $queue): Closure => $queue->awaitEnd(...), $this->queues),
-                ...[fn() => $this->receive($routes, $streams, $isRunning)],
+                ...array_map(static fn(MessageQueue $queue): Closure => $queue->awaitEnd(...), $queues),
+                ...[fn() => $this->receive($routes, $queues, $isRunning)],
             );
         } finally {
             $this->queues = [];
         }
         if (!$isRunning()) {
             Concurrent::all(...array_map(
-                static fn(Stream $stream): Closure => static fn() => self::close($stream),
-                $streams,
+                static fn(MessageQueue $queue): Closure => static fn() => $queue->finish(self::CLOSING_TIME),
+                $queues,
             ));
         }
     }
@@ -91,7 +86,7 @@ final class TopicStreams implements StreamSession
     /**
      * @throws DaprException when the sidecar rejects the subscription
      */
-    private static function subscribe(Channel $channel, TopicRoute $route): Stream
+    private static function subscribe(Channel $channel, TopicRoute $route): MessageQueue
     {
         $stream = $channel->bidirectionalStream(self::SUBSCRIBE);
         $stream->send(Channel::encode(self::SUBSCRIBE, ['initial_request' => [
@@ -101,20 +96,19 @@ final class TopicStreams implements StreamSession
             'dead_letter_topic' => $route->deadLetterTopic,
         ]]));
 
-        return $stream;
+        return new MessageQueue($channel, $stream);
     }
 
     /**
      * @param list<TopicRoute> $routes
-     * @param list<Stream> $streams one per route
+     * @param list<MessageQueue> $queues one per route
      * @param Closure(): bool $isRunning
      */
-    private function receive(array $routes, array $streams, Closure $isRunning): void
+    private function receive(array $routes, array $queues, Closure $isRunning): void
     {
         $slots = [];
         foreach ($routes as $index => $route) {
-            $queue = $this->queues[$index];
-            $slot = fn() => $this->work($route, $streams[$index], $queue, $isRunning);
+            $slot = fn() => $this->work($route, $queues[$index], $isRunning);
             $slots = [...$slots, ...array_fill(0, $this->concurrency, $slot)];
         }
         Concurrent::all(...$slots);
@@ -123,7 +117,7 @@ final class TopicStreams implements StreamSession
     /**
      * @param Closure(): bool $isRunning
      */
-    private function work(TopicRoute $route, Stream $stream, MessageQueue $queue, Closure $isRunning): void
+    private function work(TopicRoute $route, MessageQueue $queue, Closure $isRunning): void
     {
         $isWanted = static fn(): bool => $isRunning() && $queue->isOpen();
         while (($bytes = $queue->next($isWanted)) !== null) {
@@ -142,7 +136,7 @@ final class TopicStreams implements StreamSession
             if (!$queue->isOpen()) {
                 return; // the broker redelivers what was not confirmed
             }
-            $stream->send(Channel::encode(self::SUBSCRIBE, [
+            $queue->send(Channel::encode(self::SUBSCRIBE, [
                 'event_processed' => [
                     'id' => $event->id,
                     'status' => ['status' => self::STATUSES[$status->value]],
@@ -164,21 +158,6 @@ final class TopicStreams implements StreamSession
             ]);
 
             return DeliveryStatus::RETRY;
-        }
-    }
-
-    /**
-     * Half-closes the stream and waits until the sidecar has read everything, which it answers with an error status.
-     */
-    private static function close(Stream $stream): void
-    {
-        $stream->finish();
-        try {
-            Concurrent::race(
-                static fn(): null => Await::polled($stream->ended()),
-                static fn() => Concurrent::delay(self::CLOSING_TIME),
-            );
-        } catch (DaprException) { // @mago-expect lint:no-empty-catch-clause — the normal end of a half-closed stream
         }
     }
 }

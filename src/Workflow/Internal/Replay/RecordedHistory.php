@@ -13,6 +13,7 @@ use Dapr\Workflow\Internal\History\ExecutionSuspended;
 use Dapr\Workflow\Internal\History\ExecutionTerminated;
 use Dapr\Workflow\Internal\History\Failed;
 use Dapr\Workflow\Internal\History\HistoryEvent;
+use Dapr\Workflow\Internal\History\HistoryEventData;
 use Dapr\Workflow\Internal\History\TaskEvent;
 use Dapr\Workflow\Internal\History\WorkflowStarted;
 use Dapr\Workflow\Internal\Task\TaskResolution;
@@ -126,7 +127,7 @@ final class RecordedHistory
             }
         }
 
-        if ($this->isSuspended && !$data instanceof ExecutionResumed && !$data instanceof ExecutionTerminated) {
+        if ($this->isSuspended && !self::changesPhase($data)) {
             // Arrival order is not history order: the event takes its place when the orchestration resumes.
             $this->suspendedEvents[] = $event;
             return;
@@ -152,6 +153,19 @@ final class RecordedHistory
             $data instanceof ExecutionTerminated => $this->terminate($data->output),
             default => null, // `Unrecognized`, and a `WorkflowStarted` without a timestamp: only their place in the order counts
         };
+    }
+
+    /**
+     * Whether the event counts at once, even while the orchestration is suspended. A second suspend does, and changes
+     * nothing then: for Dapr, one resume ends any number of them.
+     */
+    private static function changesPhase(HistoryEventData $data): bool
+    {
+        return (
+            $data instanceof ExecutionSuspended
+            || $data instanceof ExecutionResumed
+            || $data instanceof ExecutionTerminated
+        );
     }
 
     private function suspend(): void

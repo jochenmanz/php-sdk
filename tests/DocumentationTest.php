@@ -7,7 +7,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Verifies PHP snippets in the readme, guides, and agent skill against the source code.
+ * Verifies PHP snippets in the readme, guides, upgrade guide and agent skill against the source code.
  */
 class DocumentationTest extends TestCase
 {
@@ -76,7 +76,7 @@ class DocumentationTest extends TestCase
     public static function documents(): iterable
     {
         $guides = array_map(basename(...), glob(dirname(__DIR__) . '/docs/*.md') ?: []);
-        foreach (['readme.md', self::SKILL, ...array_map(static fn(string $name): string => "docs/{$name}", $guides)] as $document) {
+        foreach (['readme.md', 'UPGRADE-2.0.md', self::SKILL, ...array_map(static fn(string $name): string => "docs/{$name}", $guides)] as $document) {
             yield $document => [$document];
         }
     }
@@ -111,6 +111,9 @@ class DocumentationTest extends TestCase
         preg_match_all('/^```php\n(.*?)^```$/ms', $markdown, $matches, PREG_OFFSET_CAPTURE);
         $snippets = [];
         foreach ($matches[1] as [$code, $offset]) {
+            if (str_starts_with($code, '// 1.x')) {
+                continue; // the upgrade guide shows the old code next to the new one
+            }
             $code = str_starts_with($code, '<?php') ? $code : "<?php\n{$code}";
             // `[...]` marks omitted snippet content.
             $snippets[substr_count($markdown, "\n", 0, $offset) + 1] = str_replace(['[...]', ', ...)'], ['[]', ')'], $code);

@@ -51,11 +51,6 @@ class Counter extends AbstractActor implements ICounter
         parent::__construct($id);
     }
 
-    public function getType(): string
-    {
-        return 'Counter';
-    }
-
     public function increment(int $amount): void
     {
         $this->state->count += $amount;
@@ -189,7 +184,7 @@ provider bind theirs:
 
 | Host | Adapter | How actor dependencies resolve |
 | --- | --- | --- |
-| php-di | `Dapr\Bridge\PhpDi\PhpDiObjectFactory` | php-di autowires the actor, state and cache classes. |
+| php-di | `Dapr\Bridge\PhpDi\PhpDiObjectFactory` | php-di autowires the actor, state and cache classes. State classes need a definition: `ActorHandler::class => fn(DaprClient $client) => $client->actor`. |
 | Laravel (`DaprServiceProvider`) | `Dapr\Bridge\Laravel\LaravelObjectFactory` | The Laravel container autowires them. |
 | Symfony (`DaprBundle`) | `Dapr\Bridge\Psr11\Psr11ObjectFactory` | The SDK builds them; a service locator supplies type-hinted services (including private ones). |
 

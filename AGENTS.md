@@ -145,7 +145,7 @@ changes meaning. `docs/adr/` records decisions that are hard to reverse.
 
 `resources/boost/skills/dapr-php-sdk/SKILL.md` teaches coding agents to build apps with the SDK. It ships in the package;
 the path is the one Laravel Boost reads. Update it when an API it shows changes. `DocumentationTest` checks the PHP
-snippets of the skill, the readme and the guides against the source.
+snippets of the skill, the readme, the guides and `UPGRADE-2.0.md` against the source. It skips snippets that start with `// 1.x`.
 
 ## Code Style
 

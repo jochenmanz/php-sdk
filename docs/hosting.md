@@ -175,8 +175,8 @@ Things to know:
   handler verifies the sidecar's `dapr-api-token` header. The handler reads it with `getenv()`, `$_SERVER` and
   `$_ENV`; under php-fpm with `clear_env = yes`, pass it through `env[APP_API_TOKEN]` in the pool, or give it to
   `new TokenAuth(token: ...)` yourself.
-- **Actor type:** `type` must match the name the sidecar uses; if an actor's `getType()` differs from the short class
-  name, set `type` explicitly.
+- **Actor type:** `type` must match the name that callers use. It defaults to the short class name, so set it if the
+  actor is known under another name.
 - **Encoded slashes:** Symfony decodes `%2F` before matching. Placeholders under `/actors/` and `/job/` accept slashes
   and the handler decodes actor IDs and job names itself; use literal routes for bindings and subscriptions.
 - **Decoded literal segments:** A pub/sub, topic or custom route with spaces or `:` is reached; a name containing `%2F`
@@ -292,7 +292,7 @@ Things to know:
   Set `dapr.routes.enabled` to `false` to register `DaprAppHandler::routes()` yourself.
 - **Route order & cache:** Routes register during provider boot, before your route files load, so catch-all routes
   cannot shadow them. Re-run `php artisan route:cache` after editing `config/dapr.php`.
-- **Actor types, slashes & methods:** Same rules as Symfony above (`type` must match `getType()`, `/actors/` and `/job/`
+- **Actor types, slashes & methods:** Same rules as Symfony above (`type` must match the name that callers use, `/actors/` and `/job/`
   placeholders accept `%2F`, use literal routes for bindings/subscriptions, and wrong methods return Laravel's `405`).
 - **Config validation:** Invalid config throws `InvalidArgumentException` naming the key on first resolution. Durations
   also accept digit strings from `env()`, such as `env('DAPR_IDLE_TIMEOUT', 3600)`.

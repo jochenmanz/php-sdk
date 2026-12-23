@@ -229,11 +229,6 @@ class Counter extends AbstractActor implements ICounter
     }
 
     #[\Override]
-    public function getType(): string
-    {
-        return 'Counter';
-    }
-
     #[\Override]
     public function increment(int $amount): void
     {

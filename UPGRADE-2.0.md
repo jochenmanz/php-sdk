@@ -1,453 +1,699 @@
-# Upgrading from `dapr/php-sdk` 1.x to `dapr/php-sdk` 2.0
+# Upgrading from 1.x to 2.0
 
-`dapr/php-sdk` 2.0 continues `dapr/php-sdk` 1.2. The `Dapr\` namespace and most building-block APIs are
-the same, but 2.0 is a library, not an app framework: the `App` class, its php-di container and its router are gone.
-The SDK now serves the sidecar's callbacks through a PSR-15 handler that you mount in plain PHP, Symfony or Laravel.
+This guide takes an application from `dapr/php-sdk` 1.2 to 2.0. Follow the steps in order: each one builds on the one
+before. The app will not run again until step 8, so work on a branch.
 
-This guide lists every breaking change a 1.x application must make, in the order you will encounter them. New 2.0
-features, such as workflows and the framework bridges, are covered in the [changelog](CHANGELOG.md) and the
-[readme](readme.md).
+The main difference: 2.0 is a library, not an app framework. The `App` class, its router and its php-di configuration are
+gone. A PSR-15 handler answers the calls of the sidecar, and your own routes belong to your framework or your router.
+Client calls, state objects, actors and subscriptions work much as before, with new names.
+
+What 2.0 adds is in the [changelog](CHANGELOG.md).
+
+## Changes that cause no error
+
+Most changes make PHP or the SDK report an error. These do not, so read them first:
+
+| What changes | Step |
+| --- | --- |
+| Methods of yours that override `on_activation()`, `on_deactivation()` or `do_health_check()` are no longer called until you rename them. | [2](#2-rename-methods-with-rector) |
+| `onActivation()` runs before every call to an actor, not once. A timer that you create there starts again with every call. | [8](#8-actors) |
+| Methods that returned `true` on success return nothing and throw on failure. A check such as `if (!$this->create_timer(...))` now always takes the failure branch. | [4](#4-client), [8](#8-actors) |
+| `array` properties, parameters and return values hold decoded JSON. `#[ArrayOf]` no longer turns the elements into objects. | [5](#5-serialization) |
+| Reminders that 1.x created are still stored in Dapr. Their data arrives as JSON text. | [8](#8-actors) |
+| A call to the sidecar fails after 60 seconds. 1.x waited without a limit. | [4](#4-client) |
 
 ## 1. Requirements
 
-| | 1.x | 2.0 |
+| | 1.2 | 2.0 |
 | --- | --- | --- |
-| PHP | 8.4 | 8.5 |
-| Dapr runtime | 1.x | 1.19 (tested in CI) |
-| Guzzle | 7 | 8.8.1 (`guzzlehttp/psr7` 3.6.2) |
-| Required packages | php-di, php-di/invoker, nikic/fast-route, nyholm/psr7, nyholm/psr7-server, laminas-httphandlerrunner, monolog, nette/php-generator | Guzzle and PSR interfaces only |
-| PHP extensions | curl, json, mbstring | ctype, filter, json, mbstring; curl recommended |
+| PHP | 8.0 | 8.5 |
+| Dapr | 1.x | tested with 1.19 |
+| Guzzle | 7 | 8 |
+| PHP extensions | curl, json, mbstring | ctype, filter, json, mbstring; curl is recommended |
 
-Everything else is optional and required only for the feature that uses it (see `suggest` in `composer.json`):
-`php-di/php-di` for `Dapr\Bridge\PhpDi`, and the Symfony (8.1 or later) or Laravel (13) components for their respective bridges. If your own
-code used Monolog or php-di transitively through the SDK, require them directly.
+The SDK no longer installs php-di, FastRoute, Monolog, `nyholm/psr7` and `laminas/laminas-httphandlerrunner`. If your code
+uses them, add them to your own `composer.json` in step 3.
 
-## 2. Upgrade the package
+## 2. Rename methods with Rector
 
-```bash
-composer require dapr/php-sdk:^2.0
-```
+All methods, properties and named arguments are now in camelCase. [Rector](https://getrector.com/) renames most methods for
+you. **Do this while 1.2 is still installed**, because Rector needs the old classes to recognize the calls.
 
-The PSR-4 root moved
-from `src/lib` to `src`; this only matters if you referenced files inside the package by path.
-
-## 3. Create the client
-
-1.x constructed the client with a builder and exposed every method directly on the client. 2.0 groups operations by
-building block, one handler per property, with short method names (`save`, `get`, `publish`, ...).
+Install it with `composer require --dev rector/rector`, or in a folder of its own if its requirements conflict with yours.
+Save this as `rector.php`, correct the paths, and run `vendor/bin/rector process`:
 
 ```php
-// 1.x
-$client = \Dapr\Client\DaprClient::clientBuilder()->build();
-$client->saveState(storeName: 'statestore', key: 'key', value: 'value');
-
-// 2.0
-$client = \Dapr\Client\DaprClient::create();
-$client->state->save('statestore', new \Dapr\State\StateItem('key', 'value'));
-```
-
-`DaprClient::create()` resolves the sidecar from `DAPR_HTTP_ENDPOINT`, or `http://localhost:` plus `DAPR_HTTP_PORT`
-(default 3500), and attaches `DAPR_API_TOKEN` when set. You can pass your own Guzzle client, logger, or
-`ReentrancyTokenContext`. The Symfony bundle and Laravel provider register a preconfigured client.
-
-`clientBuilder()`, `DaprClientBuilder`, `withSerializationConfig()` and `withDeserializationConfig()` are removed.
-
-| 1.x method on `$client` | 2.0 |
-| --- | --- |
-| `getState`, `getStateAndEtag`, `getBulkState` | `$client->state->get` (returns a `StateItem` with the ETag), `getBulk` |
-| `saveState`, `trySaveState`, `saveBulkState` | `$client->state->save` (takes one or more `StateItem`s) |
-| `deleteState`, `tryDeleteState` | `$client->state->delete` (takes any number of keys or `DeleteTransactionRequest`s) |
-| `executeStateTransaction` | `$client->state->transaction` |
-| the `…Async` variants | the HTTP client has no `...Async` methods; use `Dapr\Concurrency\Concurrent::all()` |
-| `publishEvent` | `$client->pubsub->publish` |
-| `invokeMethod` | `$client->invoke->invokeMethod` (the PSR-7 response), or `$client->invoke->invoke` (the decoded body). The HTTP headers argument `metadata` is now `headers` |
-| `invokeBinding` | `$client->binding->send`; the argument `dataType` is now `as` |
-| `createInvokeBindingRequest` | `new \Dapr\Client\BindingRequest(bindingName: …, operation: …, data: …)`; pass `json_encode($data)`, also for strings, to send what 1.x sent |
-| `getSecret`, `getBulkSecret` | `$client->secret->get`, `getBulk` |
-| `invokeActorMethod` | `$client->actor->invoke` |
-| `getActorState`, `saveActorState` | `$client->actor->getState`, `saveState` |
-| `createActorReminder`, `getActorReminder`, `deleteActorReminder` | `$client->actor->createReminder`, `getReminder`, `deleteReminder` |
-| `createActorTimer`, `deleteActorTimer` | `$client->actor->createTimer`, `deleteTimer` |
-| the results of `saveActorState` and of the methods that create and delete reminders and timers (on the client, and the actor's `createReminder()`, `deleteReminder()`, `createTimer()`, `deleteTimer()`) | return `void` and throw a `DaprException` unless the sidecar answers `204`, where 1.x returned a bool; drop any `if (!$actor->createTimer(...))` check and catch `DaprException` instead |
-| `isDaprHealthy()` | `$client->sidecar->isHealthy()` |
-| `getMetadata()` | `$client->metadata->get()` |
-| `shutdown(afterRequest: …)` | `$client->sidecar->shutdown()`, or `register_shutdown_function($client->sidecar->createShutdownHandler())` |
-
-**Errors.** `DaprException` now extends `RuntimeException`. `getDaprErrorCode()` returns the sidecar's `errorCode` or
-null (1.x threw when it was unset), and `getStatusCode()` is new. A sidecar that cannot be reached throws
-`SidecarUnavailable`, a `DaprException`, instead of Guzzle's `ConnectException`. `serializeToArray()` and
-`deserializeFromArray()` are removed. Every SDK exception implements `Dapr\Exceptions\DaprThrowable`. The namespace is
-now `Dapr\Exceptions` (1.x: `Dapr\exceptions`); update your imports. See
-[Error handling](docs/client.md#error-handling). Runtime failures from the SDK no longer escape `catch (DaprThrowable)`
-as bare `\TypeError`s or `\RuntimeException`s: a response of the wrong shape throws `MalformedResponse`, the actor
-cache throws `CacheFailure`. JSON encoding errors (`\JsonException`) and
-caller-contract validation errors (`\InvalidArgumentException`, `\LogicException`) remain standard SPL exceptions.
-
-The deprecated 1.x classes are gone: `Dapr\DaprClient` and `Dapr\Client` (the old clients), `Dapr\SecretManager`,
-`Dapr\PubSub\Publish`, `Dapr\State\StateManagerOld` and `Dapr\State\TransactionalStateOld`.
-
-**Tightened HTTP client contracts.**
-
-- A per-call `Dapr-Api-Token` header (in any case) no longer overrides the configured `DAPR_API_TOKEN`; the configured
-  token is always sent.
-- Every client handler rejects empty, `.` and `..` identifiers (`storeName`, `key`, `topic`, `instanceId`, etc.) with
-  `InvalidArgumentException` before any request; `invoke()` and `invokeMethod()` reject an empty method name or one
-  containing a `.` or `..` segment.
-- Opt-in retries (`DaprClient::create(retries: n)`) repeat idempotent calls that received `503` or no response (dropped
-  or timed-out connection) after normalizing the request path, and never retry service invocations (whether targeted via
-  `/v1.0/invoke/`, the `dapr-app-id` header, or Basic Auth with username `dapr-app-id`), actor calls, output bindings,
-  or configuration register/unsubscribe calls. A delete with an ETag is retried only after a `503`. Other Basic Auth
-  credentials (such as proxy credentials on a metadata `GET`) still retry.
-- `DaprAppBuilder` passes its configured `logger()` to the default sidecar HTTP client as well as the callback handlers
-  and runtime.
-
-## 4. Replace `App` with the app callback handler
-
-1.x served your routes and the sidecar's callbacks from `Dapr\App`, configured through php-di keys such as
-`dapr.actors` and `dapr.subscriptions`. 2.0 serves only the sidecar. Your own routes belong to your framework, or to a
-fallback handler.
-
-```php
-// 1.x
-$app = \Dapr\App::create(configure: fn(\DI\ContainerBuilder $builder) => $builder->addDefinitions([
-    'dapr.actors' => [Counter::class],
-    'dapr.subscriptions' => [new \Dapr\PubSub\Subscription('pubsub', 'orders', '/orders')],
-]));
-$app->post('/orders', function (#[\Dapr\Attributes\FromBody] \Dapr\PubSub\CloudEvent $event) {
-    // ...
-});
-$app->start();
-
-// 2.0
-$handler = (new \Dapr\AppCallback\DaprAppBuilder())
-    ->actors(['Counter' => Counter::class])
-    ->topic(
-        new \Dapr\PubSub\Subscription('pubsub', 'orders', '/orders'),
-        static function (\Dapr\AppCallback\TopicEvent $event): \Dapr\AppCallback\DeliveryStatus {
-            // $event->event is the CloudEvent
-            return \Dapr\AppCallback\DeliveryStatus::Success;
-        },
-    )
-    ->fallback($yourOwnRoutes) // optional PSR-15 handler for every other request
-    ->build();
-
-$response = $handler->handle($serverRequest);
-```
-
-See [Hosting the app callbacks](docs/hosting.md#hosting-the-app-callbacks) for the plain-PHP host, Symfony and Laravel.
-
-Removed with `App`:
-
-- `$app->get()`, `post()`, `any()`, `start()`, `process()`, `run()` and `use_middleware()`.
-- Parameter injection into route callbacks, including `#[FromBody]` and `Dapr\Deserialization\InvokerParameterResolver`.
-- The php-di configuration keys (`dapr.actors`, `dapr.subscriptions`, `dapr.http.middleware.*`, `dapr.serializers.*`,
-  `dapr.deserializers.*` and the rest).
-- `Dapr\PubSub\Subscriptions`. Register subscriptions with `DaprAppBuilder::topic()`.
-
-The callbacks behave slightly differently:
-
-- Actor callbacks return `200` on success. Deactivation previously returned `204`. Unknown actor types, unknown methods,
-  and unresolvable actors return `404` instead of `500`.
-- An unhealthy `HealthCheck` returns `503` on `GET /healthz` instead of `500`.
-- A callback missing a valid `dapr-api-token` (when `APP_API_TOKEN` is set) returns `401 Unauthorized` instead of
-  `404`. `TokenAuth` also checks `$_SERVER` and `$_ENV`, or accepts the token as a constructor argument.
-- A topic handler returns a `DeliveryStatus` (`Success`, `Retry`, `Drop`), or `void`/`null` for success. A CloudEvent
-  whose `id`, `source`, or `type` is missing or empty is dropped.
-- Literal route segments match after percent-decoding, so `/t/a%3Ab` and `/t/a:b` collide as the same route. Registering
-  both throws when building the handler.
-
-## 5. Actors
-
-**Actor types are configured, not annotated.** The `#[DaprType]` attribute is removed. Name the type when you register
-the actor and when you call it:
-
-```php
-// 1.x
-#[\Dapr\Actors\Attributes\DaprType('Counter')]
-class Counter extends \Dapr\Actors\Actor implements ICounter { /* ... */ }
-$counter = $actorProxy->get(ICounter::class, $id);
-
-// 2.0
-class Counter extends \Dapr\Actors\AbstractActor implements ICounter { /* ... */ }
-$builder->actors(['Counter' => Counter::class]);
-$counter = $actorProxy->get(ICounter::class, $id, 'Counter');
-```
-
-**Hosted actors expose only a marked interface.** The runtime dispatches method and timer callbacks only for methods
-declared on an interface marked `#[\Dapr\Actors\Attributes\ActorInterface]` that the registered class implements; 1.x
-allowed the sidecar to call any public method. Any other method returns `404 ERR_ACTOR_NOT_FOUND`, so an unmarked 1.x
-actor fails on its first call. Mark the interface, and include any methods your timers invoke. Lifecycle and reminder
-callbacks do not require it. See [The remote interface](docs/actors.md#the-remote-interface).
-
-**Actor registration validates classes upfront.** `ActorConfig` and `DaprAppBuilder::actors()` reject unservable
-registrations immediately with an `InvalidArgumentException` naming the class: interfaces, abstract classes, classes
-that do not implement `Actor`, and remote interfaces whose methods declare more than one parameter (matching the
-proxy's single-argument rule). Previously these failed per request or not at all.
-
-```php
-#[\Dapr\Actors\Attributes\ActorInterface]
-interface ICounter { public function increment(int $amount): void; }
-```
-
-**Proxies are built at runtime.** The proxy generators (`ProxyFactory`, `CachedGenerator`, `DynamicGenerator`,
-`FileGenerator`, `ExistingOnly`, `GenerateProxy`) and their configuration are removed. Create the proxy from the
-client's actor handler: `new \Dapr\Actors\ActorProxy($client->actor)`. The proxy still implements the interface you
-pass, which must be an interface.
-
-**Methods and named arguments use camelCase.** This affects every class you extend or call:
-
-| 1.x | 2.0 |
-| --- | --- |
-| `get_id()`, `on_activation()`, `on_deactivation()` | `getId()`, `onActivation()`, `onDeactivation()` |
-| `create_reminder()`, `get_reminder()`, `delete_reminder()` | `createReminder()`, `getReminder()`, `deleteReminder()` |
-| `create_timer()`, `delete_timer()` | `createTimer()`, `deleteTimer()` |
-| `ActorReference::get_actor_id()`, `get_actor_type()` | `getActorId()`, `getActorType()` |
-| `new ActorReference(id: …, actor_type: …)` | `new ActorReference(id: …, actorType: …)` |
-| `ActorConfig(actor_name_to_type: …, idle_timeout: …, scan_interval: …, drain_timeout: …, drain_enabled: …)` | `ActorConfig(actors: …, idleTimeout: …, scanInterval: …, drainTimeout: …, drainEnabled: …)` |
-
-Your actor interfaces can keep their own method names, except for three that the SDK now uses itself: `getTimer()`,
-`listTimers()` and `listReminders()`. An actor that you host cannot declare them for something else, neither in its class nor
-in its remote interface. You can still call them through a proxy on an actor that another SDK hosts.
-
-**`ActorRuntime` is internal.** `DaprAppBuilder` creates it, so no application calls `resolve_actor()`, `do_method()` or
-`deactivate_actor()` any more; to call an actor of your own app, use an `ActorProxy`. Actors, their states and caches come
-from an `ObjectFactory` instead of a `DI\FactoryInterface`. Without a container, `ConstructorObjectFactory` fills
-constructor parameters from the runtime arguments and the services you register. With php-di, wrap the container:
-
-```php
-// 1.x
-$runtime = new \Dapr\Actors\ActorRuntime($config, $factory, $container, $client);
-
-// 2.0
-$handler = (new \Dapr\AppCallback\DaprAppBuilder())
-    ->actorConfig($config)
-    ->objectFactory(new \Dapr\Bridge\PhpDi\PhpDiObjectFactory($container))
-    ->logger($logger)
-    ->build();
-```
-
-The Symfony bundle and the Laravel provider do this for you.
-
-**State objects are stricter.**
-
-- An actor cannot be activated when its state object assigned a property in its constructor; 1.x silently discarded such
-  writes. Declare defaults on the properties instead; otherwise every call to that actor type returns `404`.
-- Each constructor parameter must use its own `ActorState` subclass. `ActorConfig` rejects two parameters of the same
-  state class, because they would share one namespace and overwrite each other's cached keys.
-- A failed turn rolls back the whole activation. Deactivation clears the actor's file cache after the turn commits,
-  so the next activation reads the current state.
-
-## 6. State
-
-**Consistency is an enum.** The `Dapr\consistency\*` classes (`EventualFirstWrite::instance()` and the others) are
-replaced by `Dapr\Consistency\Consistency`.
-
-```php
-// 1.x
-$client->getState('statestore', 'key', consistency: \Dapr\consistency\StrongFirstWrite::instance());
-#[\Dapr\State\Attributes\StateStore('statestore', \Dapr\consistency\EventualLastWrite::class)]
-
-// 2.0
-$client->state->get('statestore', 'key', consistency: \Dapr\Consistency\Consistency::StrongFirstWrite);
-#[\Dapr\State\Attributes\StateStore('statestore', \Dapr\Consistency\Consistency::EventualLastWrite)]
-```
-
-**`StateManager` uses camelCase and returns `StateItem`.**
-
-| 1.x | 2.0 |
-| --- | --- |
-| `new StateManager($client)` | `new StateManager($client->state)` |
-| `save_state(store_name: …, item: …)` | `save(storeName: …, item: …)` |
-| `load_state(store_name: …, key: …)` | `get(storeName: …, key: …)`, which returns a `StateItem` (`value`, `etag`, metadata) |
-| `delete_keys()`, `save_object()`, `load_object()` | `deleteKeys()`, `saveObject()`, `loadObject()` |
-
-`IManageState` is removed: type-hint `StateManager`. [Rector](https://getrector.com/) can apply the state and actor
-method renames for you:
-
-```php
-use Dapr\Actors\Actor;
-use Dapr\State\StateManager;
 use Rector\Config\RectorConfig;
 use Rector\Renaming\Rector\MethodCall\RenameMethodRector;
 use Rector\Renaming\ValueObject\MethodCallRename;
 
+$methods = [
+    'Dapr\Actors\IActor' => [
+        'get_id' => 'getId',
+        'on_activation' => 'onActivation',
+        'on_deactivation' => 'onDeactivation',
+        'create_reminder' => 'createReminder',
+        'get_reminder' => 'getReminder',
+        'delete_reminder' => 'deleteReminder',
+        'create_timer' => 'createTimer',
+        'delete_timer' => 'deleteTimer',
+    ],
+    'Dapr\Actors\ActorState' => ['save_state' => 'saveState', 'roll_back' => 'rollBack'],
+    'Dapr\Actors\IActorReference' => ['get_actor_id' => 'getActorId', 'get_actor_type' => 'getActorType'],
+    'Dapr\Actors\HealthCheck' => ['do_health_check' => 'doHealthCheck'],
+    'Dapr\State\IManageState' => [
+        'save_state' => 'save',
+        'load_state' => 'get',
+        'delete_keys' => 'deleteKeys',
+        'save_object' => 'saveObject',
+        'load_object' => 'loadObject',
+    ],
+    'Dapr\exceptions\DaprException' => ['get_dapr_error_code' => 'getDaprErrorCode'],
+];
+
+$renames = [];
+foreach ($methods as $class => $names) {
+    foreach ($names as $old => $new) {
+        $renames[] = new MethodCallRename($class, $old, $new);
+    }
+}
+
 return RectorConfig::configure()
-    ->withPaths([__DIR__ . '/src'])
-    ->withConfiguredRule(RenameMethodRector::class, [
-        new MethodCallRename(Actor::class, 'create_reminder', 'createReminder'),
-        new MethodCallRename(Actor::class, 'get_reminder', 'getReminder'),
-        new MethodCallRename(Actor::class, 'delete_reminder', 'deleteReminder'),
-        new MethodCallRename(Actor::class, 'create_timer', 'createTimer'),
-        new MethodCallRename(Actor::class, 'delete_timer', 'deleteTimer'),
-        new MethodCallRename(StateManager::class, 'save_state', 'save'),
-        new MethodCallRename(StateManager::class, 'load_state', 'get'),
-        new MethodCallRename(StateManager::class, 'delete_keys', 'deleteKeys'),
-        new MethodCallRename(StateManager::class, 'save_object', 'saveObject'),
-        new MethodCallRename(StateManager::class, 'load_object', 'loadObject'),
-    ]);
+    ->withPaths([__DIR__ . '/src', __DIR__ . '/public', __DIR__ . '/tests'])
+    ->withConfiguredRule(RenameMethodRector::class, $renames);
 ```
 
-Named arguments (`store_name:` and the others) are not renamed by these rules; update them by hand.
+Rector misses calls on variables without a known type. This finds what is left:
 
-**Writes and deletes with an ETag are conditional.** A save, transaction upsert, `StateHandler::delete()` or
-`DeleteTransactionRequest` carrying a non-empty ETag always sends `first-write` concurrency, even when `last-write` was
-requested, so the precondition is enforced; an empty ETag adds no match condition. Conditional `delete()` needs
-explicit `DeleteTransactionRequest` objects.
+```bash
+grep -rnE '(->|function )(get_id|on_(de)?activation|(create|get|delete)_(reminder|timer)|save_state|roll_back|load_state|delete_keys|(save|load)_object|do_health_check|get_actor_(id|type)|get_dapr_error_code)\(' src public tests
+```
 
-**No ETag is `null`.** `UpsertTransactionRequest::$etag` and `DeleteTransactionRequest::$etag` are `null` without an ETag
-(1.x: `''`), so they take `StateItem::$etag` as it is. `StateItem::$consistency` is `null` when you pass none, which leaves
-it to the store (1.x: an instance of `StrongLastWrite`).
-
-**Failed writes throw and spent ETags are refused.** `save()` and `delete()` (1.x: `trySaveState()`, `tryDeleteState()`)
-throw `Dapr\Exceptions\EtagConflict` when the ETag no longer matches and `DaprException` for any other failure (1.x
-returned `false` for every failure). `get()` returns a `StateItem` instead of `['value' => ..., 'etag' => ...]`.
-On `StateManager`, `save()` with an ETag, `saveObject()` and `deleteKeys()` throw
-`Dapr\Exceptions\SaveStateFailure` or `DeleteStateFailure` when the sidecar rejects the write, such as on an ETag
-mismatch. 1.x returned silently. Spent-ETag checks apply in both write orders when the loaded object held at least one
-ETag:
-- `saveObject()` → `saveObject()` or `commit()` → `saveObject()`: `StateManager::saveObject()` refuses to resend ETags
-  already spent by an earlier save or `TransactionalState::commit()`, throwing `StaleObjectEtags` without sending a
-  request unless an explicit last-write consistency is passed. Call `loadObject()` (or `begin()`) again first. Objects
-  loaded with no ETags are not marked spent, so repeated untagged saves on a last-write store still succeed.
-- `saveObject()` → `commit()`: `TransactionalState::commit()` refuses to send ETags already spent by `saveObject()`
-  (throwing `StaleObjectEtags` without sending a request), and marks the object's ETag snapshot spent after a successful
-  commit only when at least one operation actually carried an ETag (committing only new, untagged properties leaves
-  other loaded ETags unspent).
-
-**`TransactionalState` is stricter.**
-
-- It takes a `StateManager` and a logger: `new SomeState($stateManager, $logger)`.
-- `begin()` throws `TransactionNotBegun` when a property was assigned before the first `begin()`, because that write
-  was never persisted. Declare property defaults instead of assigning them in the constructor.
-- A second `begin()` reloads every key and starts a new transaction. In 1.x it recorded a delete for every loaded key.
-- `begin(prefix: …)` commits under the prefixed keys. 1.x read with the prefix and wrote without it.
-
-## 7. Serialization
-
-The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserialization\*`, `ISerializer`,
-`IDeserializer`, `SerializationConfig`, `DeserializationConfig`, custom (de)serializers, and the `#[ArrayOf]`,
-`#[AsClass]` and `#[AlwaysObject]` attributes. `Dapr\Formats` is removed as well.
-
-- Outgoing values are JSON-encoded. Implement `JsonSerializable` to control a class's JSON. Fixed `DateInterval`s
-  encode as ISO 8601 duration strings (in workflow payloads too); relative date-string intervals
-  (`DateInterval::createFromDateString()`) and mixed-sign intervals throw `JsonException`.
-- Incoming values are hydrated into the target type (`as`; 1.x `StateHandler` called it `asType`; or the declared type of
-  a property or parameter). A class with a static `fromArray()` method constructs itself. Otherwise, constructor
-  arguments and public properties are populated recursively from their declared types. Dates use ISO-8601 strings with
-  six fractional digits, and backed enums use their backing values.
-- Arrays are untyped: a property declared `array` receives decoded JSON arrays. Hydrate elements manually, or wrap them
-  in a class with `fromArray()` where 1.x used `#[ArrayOf]`.
-- An `as` type that names neither an existing class nor a raw type (`array`, `mixed`, `string`, `int`, `float`, `bool`,
-  `object`, `null`) throws `InvalidArgumentException`. 1.x returned the raw data.
-
-## 8. Pub/Sub
-
-- `Topic` takes the pub/sub handler and an optional logger: `new Topic('pubsub', 'topic', $client->pubsub, $logger)`. Its
-  constructor argument `pubsub` is now `pubsubName`, the `publish()` argument `content_type` is now `contentType`, and
-  `metadata` is an array that defaults to `[]` instead of `null`. `publish()` throws `DaprException` on failure instead
-  of returning `false`.
-- Or publish directly with `$client->pubsub->publish(...)`. `publishBulk()` is new.
-- `$client->pubsub->publish()` sends a `CloudEvent` as `application/cloudevents+json` and ignores its `contentType`
-  argument for it, as `Topic` does. In 1.x, `publishEvent()` sent it as `application/json` unless told otherwise,
-  with the names of the PHP properties (`spec_version`, `data_content_type`), and Dapr wrapped that into a CloudEvent of
-  its own. A subscriber that read the inner object must read the delivered event instead.
-- Subscribing moved to `DaprAppBuilder::topic()` (see step 4). `Subscription::$pubsubname` is now `$pubsubName`, also as
-  a named argument, and `$route` is optional.
-- A `CloudEvent` is complete when it is created and read-only afterwards. The constructor takes its attributes and throws
-  `InvalidArgumentException` for an empty `id`, `source` or `type`, so `validate()` is gone. `$time` is a
-  `DateTimeImmutable`. The names in the JSON have not changed.
-
-  ```php
-  // 1.x
-  $event = new \Dapr\PubSub\CloudEvent();
-  $event->id = 'order-1';
-  $event->source = 'shop';
-  $event->type = 'order.placed';
-  $event->data_content_type = 'application/json';
-  $event->data = ['id' => 1];
-
-  // 2.0
-  $event = new \Dapr\PubSub\CloudEvent(
-      id: 'order-1',
-      source: 'shop',
-      type: 'order.placed',
-      data: ['id' => 1],
-      dataContentType: 'application/json',
-  );
-  ```
-
-  | 1.x | 2.0 |
-  | --- | --- |
-  | `$data_content_type`, `$trace_id`, `$pubsub_name` | `$dataContentType`, `$traceId`, `$pubsubName` |
-  | `$spec_version` | removed; it is always `1.0` |
-  | `to_array()`, `to_json()` | `jsonSerialize()`, `json_encode($event)` |
-
-## 9. Framework bridges and cache
-
-- **Removed config keys.** Remove `grpc_port`, `log_level` and `state.default_store` from Symfony's `dapr`
-  configuration and Laravel's `config/dapr.php`. Nothing read them: Symfony rejects them as unrecognized options, and
-  Laravel no longer publishes them. Configure sidecar endpoints and ports via `DAPR_HTTP_ENDPOINT` and
-  `DAPR_HTTP_PORT` (read by `SidecarConfig`). In Laravel apps with an older published `config/dapr.php` that pins
-  `http_port`, remove that line or set it to `null` so environment variables take effect.
-- **Consistent config errors.** Invalid Laravel `config/dapr.php` values now throw `InvalidArgumentException` naming
-  the key, matching the Symfony bridge, instead of a `TypeError` from deep inside the provider.
-- **Signed Symfony cache entries.** `DaprCachePool` with a `serializationKey` no longer returns entries without the
-  signed, versioned envelope (written by an earlier build, or planted in the store): they are cache misses, so each is
-  recomputed and saved signed on first use. Without a key, such legacy entries are still read.
-
-## 10. Middleware
-
-`RequestMiddleware`, `ResponseMiddleware` and the default middleware (`ActorToken`, `TokenAuth`, `Tracing`,
-`ApplicationJson`) still exist. They are configured with `Dapr\Middleware\HttpMiddlewareConfiguration` and passed to
-`DaprAppBuilder::middleware()`, instead of the `dapr.http.middleware.request` and `dapr.http.middleware.response`
-container keys. `HttpMiddlewareConfiguration::defaults()` gives you the default stack.
-
-`RequestMiddleware::request()` takes and returns a `ServerRequestInterface` (1.x: `RequestInterface`); change the signature
-of your own request middleware. `Tracing` is no longer a response middleware: the app handler adds the trace headers to
-the response. `new ActorToken($context)` takes the `ReentrancyTokenContext` that holds the token, instead of the static
-`ActorToken::$token`.
-
-## 11. Renamed types
+Rector does not rename named arguments and properties. Rename these by hand:
 
 | 1.x | 2.0 |
 | --- | --- |
-| `Dapr\exceptions\*` | `Dapr\Exceptions\*` |
-| `Dapr\Actors\Actor` (base class) | `Dapr\Actors\AbstractActor` |
-| `Dapr\Actors\IActor` | `Dapr\Actors\Actor` |
+| `store_name:`, `default_value:` (`StateManager`) | `storeName:`, `defaultValue:` |
+| `due_time:`, `$due_time` (`Timer`, `Reminder`) | `dueTime:`, `$dueTime` |
+| `actor_type:` (`ActorReference`), `override_type:` (`ActorProxy::get()`) | `actorType:` |
+| `max_stack_depth:` (`ReentrantConfig`) | `maxStackDepth:` |
+| `asType:` and `dataType:` (client) | `as:` |
+| `pubsubname:`, `$pubsubname` (`Subscription`) | `pubsubName:`, `$pubsubName` |
+| `pubsub:`, `client:`, `content_type:` (`Topic`) | `pubsubName:`, `pubSubHandler:`, `contentType:` |
+
+Then rename the classes. Search for the old names, also in configuration files. Take `Actor` before `IActor`, because
+`Actor` is a different type in 2.0:
+
+| 1.x | 2.0 |
+| --- | --- |
+| `Dapr\Actors\Actor` (the base class) | `Dapr\Actors\AbstractActor` |
+| `Dapr\Actors\IActor` (the interface) | `Dapr\Actors\Actor` |
 | `Dapr\Actors\IActorReference` | `Dapr\Actors\ActorReference` |
 | `Dapr\State\IManageState` | `Dapr\State\StateManager` |
-| `Dapr\Middleware\IRequestMiddleware`, `IResponseMiddleware` | `RequestMiddleware`, `ResponseMiddleware` |
-| `Dapr\Actors\Internal\Caches\*` (`CacheInterface`, `FileCache`, `MemoryCache`) | `Dapr\Actors\Cache\*` |
-| `getState(..., asType: ...)` and the other `asType:` arguments | `get(..., as: ...)` |
+| `Dapr\Middleware\IRequestMiddleware`, `IResponseMiddleware` | `Dapr\Middleware\RequestMiddleware`, `ResponseMiddleware` |
+| `Dapr\exceptions\…` | `Dapr\Exceptions\…` |
+| `Dapr\consistency\…` | the enum `Dapr\Consistency\Consistency`, see [step 6](#6-state) |
+| `Dapr\Actors\Internal\Caches\CacheInterface`, `FileCache`, `MemoryCache` | the same names in `Dapr\Actors\Cache` |
+| `Dapr\Actors\Internal\Caches\KeyNotFound` | `Dapr\Exceptions\KeyNotFound` |
 
-Methods moved to camelCase:
+## 3. Update the package
+
+```bash
+composer require dapr/php-sdk:^2.0 -W
+```
+
+If you keep php-di and FastRoute for your own routes, as step 7 shows, add them and whatever else you used through the SDK:
+
+```bash
+composer require php-di/php-di:^7.1 nikic/fast-route:^1.3 monolog/monolog
+```
+
+php-di 7 has an [upgrade guide](https://php-di.org/doc/migration/7.0.html) of its own.
+
+## 4. Client
+
+```php
+// 1.x
+$client = \Dapr\Client\DaprClient::clientBuilder()->withLogger($logger)->build();
+$client->saveState('statestore', 'key', 'value');
+$value = $client->getState('statestore', 'key', asType: 'string');
+```
+
+```php
+// 2.0
+$client = \Dapr\Client\DaprClient::create(logger: $logger);
+$client->state->save('statestore', new \Dapr\State\StateItem('key', 'value'));
+$value = $client->state->get('statestore', 'key', as: 'string')->value;
+```
+
+`create()` finds the sidecar through `DAPR_HTTP_ENDPOINT` or `DAPR_HTTP_PORT` and sends `DAPR_API_TOKEN`. For another
+address, which 1.x took in `useHttpClient()`, pass
+`httpClient: \Dapr\Client\DaprHttpClient::create(['base_uri' => 'http://localhost:3501'])`.
+
+Calls are grouped by building block:
+
+| 1.x method of `$client` | 2.0 |
+| --- | --- |
+| `getState()` | `state->get()`, which returns a `StateItem`; read its `value` |
+| `getStateAndEtag()` | `state->get()`; the `StateItem` has `value` and `etag` instead of array keys |
+| `getBulkState()` | `state->getBulk()`, with a `BulkStateItem` per key: `value` and `etag` instead of array keys |
+| `saveState()`, `trySaveState()`, `saveBulkState()` | `state->save($storeName, ...$items)` with one or more `StateItem`s |
+| `deleteState()`, `tryDeleteState()` | `state->delete($storeName, ...$keys)`; for an ETag, pass a `DeleteTransactionRequest` as the key |
+| `executeStateTransaction()` | `state->transaction()` |
+| `publishEvent()` | `pubsub->publish()` |
+| `invokeMethod()` | `invoke->invokeMethod()`; the argument `metadata` is now `headers`. `invoke->invoke()` returns the decoded body |
+| `invokeBinding()` | `binding->send()` |
+| `createInvokeBindingRequest()` | `new BindingRequest($bindingName, $operation, json_encode($data), $metadata)` |
+| `getSecret()`, `getBulkSecret()` | `secret->get()`, `secret->getBulk()` |
+| `invokeActorMethod()` | `actor->invoke()` |
+| `getActorState()`, `saveActorState()` | `actor->getState()`, `actor->saveState()` |
+| `createActorReminder()`, `getActorReminder()`, `deleteActorReminder()` | `actor->createReminder()`, `actor->getReminder()`, `actor->deleteReminder()` |
+| `createActorTimer()`, `deleteActorTimer()` | `actor->createTimer()`, `actor->deleteTimer()` |
+| `isDaprHealthy()` | `sidecar->isHealthy()` |
+| `getMetadata()` | `metadata->get()` |
+| `shutdown(false)` | `sidecar->shutdown()` |
+| `shutdown()`, at the end of the request | `register_shutdown_function($client->sidecar->createShutdownHandler())` |
+| `$serializer`, `$deserializer` | removed, see [step 5](#5-serialization) |
+
+The old clients `Dapr\DaprClient` and `Dapr\Client\DaprHttpClient` are gone too. A class named `DaprHttpClient` still exists,
+but it only creates the Guzzle client. Replace `$oldClient->get('/invoke/…')` and similar calls with the methods above.
+
+**Writes throw.** No method returns `false` for a failure any more. Saving, deleting, publishing and creating timers and
+reminders return nothing and throw a `DaprException` instead. A save or delete with an outdated ETag throws its subclass
+`EtagConflict`:
+
+```php
+// 1.x
+if (!$client->trySaveState('statestore', 'key', $value, $etag)) {
+    // someone else changed it
+}
+```
+
+```php
+// 2.0
+$item = $client->state->get('statestore', 'key');
+try {
+    $client->state->save('statestore', $item->withValue($newValue)); // keeps the ETag
+} catch (\Dapr\Exceptions\EtagConflict) {
+    // someone else changed it
+}
+```
+
+**Exceptions.** Replace `catch` blocks for Guzzle exceptions: a sidecar that does not answer now throws
+`Dapr\Exceptions\SidecarUnavailable`, a `DaprException`. `DaprException::getDaprErrorCode()` returns `null` when there is no
+code; the property `$dapr_error_code` and the methods `serialize_to_array()` and `deserialize_from_array()` are gone.
+All exceptions are listed under [Error handling](docs/client.md#error-handling).
+
+**Timeouts.** A call fails after 60 seconds, a connection attempt after 5. If you call slow services, pass a larger
+value, or `null` for no limit: `DaprClient::create(timeout: 300.0)`.
+
+**Names.** An empty store, key, topic or method name throws an `InvalidArgumentException`, and so do `.` and `..`.
+
+**Calls at the same time.** The `…Async()` methods and their promises are gone. Run closures together instead:
+
+```php
+// 1.x
+$promises = [$client->getStateAsync('statestore', 'a'), $client->getStateAsync('statestore', 'b')];
+[$a, $b] = \GuzzleHttp\Promise\Utils::unwrap($promises);
+```
+
+```php
+// 2.0
+[$a, $b] = \Dapr\Concurrency\Concurrent::all(
+    static fn() => $client->state->get('statestore', 'a')->value,
+    static fn() => $client->state->get('statestore', 'b')->value,
+);
+```
+
+`all()` takes closures as separate arguments. Unpack an array with `...`; its keys are kept. See
+[Concurrency](docs/concurrency.md).
+
+## 5. Serialization
+
+`Dapr\Serialization`, `Dapr\Deserialization` and `Dapr\Formats` are removed, with all serializers, their configuration and
+the attributes `#[ArrayOf]`, `#[AsClass]` and `#[AlwaysObject]`. Values are plain JSON:
+
+- **Writing:** public properties are encoded. Implement PHP's `JsonSerializable` to change that.
+- **Reading:** a class with a static method `fromArray(array $data)` builds itself. Any other class is filled through its
+  constructor and public properties. 1.x did not call the constructor. In 2.0 each constructor parameter needs a value in the
+  JSON, under its name, or a default.
 
 | 1.x | 2.0 |
 | --- | --- |
+| `ISerialize::serialize()` in your own class | `JsonSerializable::jsonSerialize()` |
+| `IDeserialize::deserialize()` in your own class | static `fromArray(array $data)` |
+| `#[ArrayOf(Line::class)]` | a `fromArray()` in the class that has the array |
+| `#[AlwaysObject]` | cast to `(object)` in `jsonSerialize()` |
+| a serializer registered for a class that is not yours | convert the value in the class that contains it |
+| `as` with an unknown class name, which returned the raw data | throws `InvalidArgumentException` |
+
+This class shows all of them:
+
+```php
+// 2.0
+class Order implements \JsonSerializable
+{
+    public string $id;
+    /** @var Line[] */
+    public array $lines = [];
+    public array $labels = [];
+    public ?Money $total = null;
+
+    public function jsonSerialize(): array
+    {
+        return ['id' => $this->id, 'lines' => $this->lines, 'labels' => (object) $this->labels, 'total' => $this->total];
+    }
+
+    public static function fromArray(array $data): self
+    {
+        $order = new self();
+        $order->id = $data['id'];
+        $order->lines = array_map(Line::fromArray(...), $data['lines'] ?? []); // was #[ArrayOf(Line::class)]
+        $order->labels = $data['labels'] ?? [];
+        $order->total = isset($data['total']) ? Money::parse($data['total']) : null;
+
+        return $order;
+    }
+}
+```
+
+**Classes stored as text or a number.** `fromArray()` receives arrays only. If your class writes itself as a single value,
+such as `"12.50 EUR"`, the SDK cannot build it from that value and throws `InvalidArgumentException`. Backed enums, dates and
+`DateInterval` are the exceptions. Give the class a method of its own, such as `Money::parse()` above, and call it from the
+`fromArray()` of every class that contains it. Where such a class is the whole value, read it with `as: 'string'` and
+parse it. Where it is a public property of a state object or the parameter of an actor method, declare a `string` there.
+
+Dates are now written with microseconds (`2026-12-23T20:08:18.663094+00:00`). Dates that 1.x stored can still be read. If
+another service expects the old format, write `$date->format(DATE_ATOM)` in `jsonSerialize()`.
+
+## 6. State
+
+**Consistency** is an enum. This also applies to `#[StateStore]`:
+
+```php
+// 1.x
+use Dapr\consistency\StrongFirstWrite;
+
+#[\Dapr\State\Attributes\StateStore('statestore', StrongFirstWrite::class)]
+class Statistics extends \Dapr\State\TransactionalState { /* ... */ }
+
+$client->getState('statestore', 'key', consistency: StrongFirstWrite::instance());
+```
+
+```php
+// 2.0
+use Dapr\Consistency\Consistency;
+
+#[\Dapr\State\Attributes\StateStore('statestore', Consistency::StrongFirstWrite)]
+class Statistics extends \Dapr\State\TransactionalState { /* ... */ }
+
+$client->state->get('statestore', 'key', consistency: Consistency::StrongFirstWrite);
+```
+
+**`StateManager`** takes the state handler of the client. Items are read-only, so replace the value instead of changing it:
+
+```php
+// 1.x
+$state = new \Dapr\State\StateManager($client);
+$item = $state->load_state('statestore', 'names', default_value: []);
+$item->value[] = 'Ada';
+$state->save_state('statestore', $item);
+```
+
+```php
+// 2.0
+$state = new \Dapr\State\StateManager($client->state);
+$item = $state->get('statestore', 'names', defaultValue: []);
+$state->save('statestore', $item->withValue([...$item->value, 'Ada']));
+```
+
+- `save()`, `saveObject()` and `deleteKeys()` throw `SaveStateFailure` or `DeleteStateFailure` if the store rejects the write,
+  for example because of an outdated ETag. 1.x ignored such failures.
+- `saveObject()` sends the ETags from `loadObject()` once. To save the same object again, load it again first, or pass a
+  last-write consistency. Otherwise it throws `StaleObjectEtags`.
+- `loadObject()` takes an object, no longer a class name.
+- An item or operation without an ETag has `null` as its ETag (1.x: `''`). Without a consistency, the store decides (1.x: strong,
+  last-write).
+- A write with an ETag always uses first-write, because stores ignore the ETag otherwise.
+
+**`TransactionalState`** takes a `StateManager` and a logger, instead of a client or a container:
+
+```php
+// 1.x
+$statistics = new Statistics($client);
+```
+
+```php
+// 2.0
+$statistics = new Statistics(new \Dapr\State\StateManager($client->state), $logger);
+```
+
+- Assigning a property before `begin()` throws `TransactionNotBegun`. Give properties a default instead of setting
+  them in the constructor.
+- **Check your use of prefixes.** `begin(prefix: 'a-')` now writes to the keys with the prefix. 1.x read those keys, but wrote to
+  the keys without it. Values that 1.x saved this way are still under the keys without the prefix.
+- A second `begin()` loads the state again and starts a new transaction. In 1.x it marked every loaded key for deletion.
+
+## 7. Replace `App`
+
+`DaprAppBuilder` replaces the php-di configuration of 1.x and builds one PSR-15 handler. It answers the calls of the sidecar
+and passes every other request to your own routes.
+
+In **Symfony** and **Laravel**, use the bundle or the service provider instead of the code below. They register the
+client, the handler and its routes from a configuration file: see [Symfony](docs/hosting.md#symfony) and
+[Laravel](docs/hosting.md#laravel). The table below shows what to configure.
+
+| 1.x configuration | `DaprAppBuilder` |
+| --- | --- |
+| `dapr.actors` | `actors(['Counter' => Counter::class])` |
+| `dapr.actors.idle_timeout`, `scan_interval`, `drain_timeout`, `drain_enabled` | `actorConfig(new ActorConfig(actors: …, idleTimeout: …, scanInterval: …, drainTimeout: …, drainEnabled: …))`, instead of `actors()` |
+| `dapr.actors.cache` | the argument `cacheClass` of `ActorConfig`; the default is now `MemoryCache` |
+| `dapr.actors.proxy.generation` | removed, see [step 8](#8-actors) |
+| `dapr.subscriptions` and the route of the subscription | `topic($subscription, $handler)` |
+| `dapr.http.middleware.request`, `dapr.http.middleware.response` | `middleware(new HttpMiddlewareConfiguration($request, $response))` |
+| `dapr.serializers.custom`, `dapr.deserializers.custom` | removed, see [step 5](#5-serialization) |
+| `dapr.log.level`, `dapr.logger` | `logger($logger)` with your own logger; without one, nothing is logged |
+| `dapr.port` | the environment variable `DAPR_HTTP_PORT` |
+| a definition for `HealthCheck` | `healthCheck(new MyHealthCheck())` |
+
+`Dapr\App`, `Dapr\DaprResponse`, `Dapr\Attributes\FromBody` and `Dapr\PubSub\Subscriptions` are removed.
+
+### The entry script
+
+This is an app with php-di, an actor, a subscription and its own routes. Without php-di, leave out `objectFactory()` and pass
+the services that your actors need with `service()`.
+
+```php
+// 1.x
+$app = \Dapr\App::create(configure: fn(\DI\ContainerBuilder $builder) => $builder->addDefinitions(__DIR__ . '/config.php'));
+$app->get('/counters/{id}', fn(string $id, \Dapr\Actors\ActorProxy $proxy) => $proxy->get(ICounter::class, $id)->count());
+$app->post('/orders', function (#[\Dapr\Attributes\FromBody] \Dapr\PubSub\CloudEvent $event) {
+    // ...
+    return ['status' => 'SUCCESS'];
+});
+$app->start();
+```
+
+```php
+// 2.0
+$container = (new \DI\ContainerBuilder())->addDefinitions(__DIR__ . '/config.php')->build();
+
+$routes = \FastRoute\simpleDispatcher(static function (\FastRoute\RouteCollector $app): void {
+    $app->get('/counters/{id}', fn(string $id, \Dapr\Actors\ActorProxy $proxy) => $proxy->get(ICounter::class, $id)->count());
+});
+
+$handler = (new \Dapr\AppCallback\DaprAppBuilder())
+    ->daprClient($container->get(\Dapr\Client\DaprClient::class))
+    ->logger($container->get(\Psr\Log\LoggerInterface::class))
+    ->objectFactory(new \Dapr\Bridge\PhpDi\PhpDiObjectFactory($container))
+    ->actors(['Counter' => Counter::class])
+    ->topic(
+        new \Dapr\PubSub\Subscription('pubsub', 'orders', '/orders'),
+        static function (\Dapr\AppCallback\TopicEvent $event) use ($container): \Dapr\AppCallback\DeliveryStatus {
+            // $event->event is the CloudEvent; get services from $container
+            return \Dapr\AppCallback\DeliveryStatus::Success;
+        },
+    )
+    ->fallback(new Routes($container, $routes))
+    ->build();
+
+(new \Dapr\AppCallback\SapiEmitter())->emit($handler->handle(\GuzzleHttp\Psr7\ServerRequest::fromGlobals()));
+```
+
+The container no longer comes with definitions. These are the ones the SDK needs. `ActorHandler` is required if your
+actors have state:
+
+```php
+// 2.0, config.php
+use Dapr\Actors\ActorProxy;
+use Dapr\Client\DaprClient;
+use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Client\ReentrancyTokenContext;
+use Dapr\State\StateManager;
+use Psr\Log\LoggerInterface;
+
+return [
+    LoggerInterface::class => fn() => new \Monolog\Logger('app', [new \Monolog\Handler\ErrorLogHandler()]),
+    DaprClient::class => fn(LoggerInterface $logger, ReentrancyTokenContext $tokens) => DaprClient::create(
+        logger: $logger,
+        reentrancyTokenContext: $tokens,
+    ),
+    ActorHandler::class => fn(DaprClient $client) => $client->actor,
+    ActorProxy::class => fn(DaprClient $client) => new ActorProxy($client->actor),
+    StateManager::class => fn(DaprClient $client) => new StateManager($client->state),
+];
+```
+
+### Your own routes
+
+Any PSR-15 handler can serve them. This one keeps the closures of 1.x, with their placeholders and injected services:
+
+```php
+// 2.0
+use FastRoute\Dispatcher;
+use GuzzleHttp\Psr7\Response;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+
+final readonly class Routes implements \Psr\Http\Server\RequestHandlerInterface
+{
+    public function __construct(private \DI\Container $container, private Dispatcher $dispatcher) {}
+
+    public function handle(ServerRequestInterface $request): ResponseInterface
+    {
+        $route = $this->dispatcher->dispatch($request->getMethod(), $request->getUri()->getPath());
+        if ($route[0] !== Dispatcher::FOUND) {
+            return new Response($route[0] === Dispatcher::METHOD_NOT_ALLOWED ? 405 : 404);
+        }
+        $result = $this->container->call($route[1], [...$route[2], 'request' => $request]);
+
+        return $result instanceof ResponseInterface
+            ? $result
+            : new Response(200, ['Content-Type' => 'application/json'], json_encode($result, JSON_THROW_ON_ERROR));
+    }
+}
+```
+
+What changes in the closures:
+
+- Name a parameter `$request` to receive the request. Instead of `#[FromBody]`, decode the body yourself:
+  `Line::fromArray(json_decode((string) $request->getBody(), true))`.
+- Return a PSR-7 response for another status, instead of `['code' => 201, 'body' => …]`, a `DaprResponse` or the injected
+  `ResponseInterface`.
+- This is plain `json_encode()`: format a `DateTime` yourself in `jsonSerialize()`.
+- `$app->run($callback)` becomes `$container->call($callback)`.
+- `App::create()` also set PHP's error level and turned warnings into responses with status 500. Configure
+  `error_reporting` and `display_errors` yourself.
+
+### Subscriptions
+
+The handler returns a `DeliveryStatus` (`Success`, `Retry` or `Drop`) instead of an array. Returning nothing means success.
+An exception still makes Dapr deliver the event again. Dapr's own envelope is checked for you: an event without `id`, `source`
+or `type` is dropped.
+
+To keep a subscription in your own router for now, declare it without a handler, `topic($subscription)`, and read the event with
+`CloudEvent::parse((string) $request->getBody())`.
+
+### Middleware
+
+`request()` takes and returns a `ServerRequestInterface` (1.x: `RequestInterface`). To add your own to the defaults:
+
+```php
+// 2.0
+use Dapr\Middleware\HttpMiddlewareConfiguration;
+
+$defaults = HttpMiddlewareConfiguration::defaults($container->get(\Dapr\Middleware\Defaults\ActorToken::class));
+$builder->middleware(new HttpMiddlewareConfiguration(
+    [new MyMiddleware(), ...$defaults->requestMiddleware],
+    [new MyMiddleware(), ...$defaults->responseMiddleware],
+));
+```
+
+`ActorToken` must share its `ReentrancyTokenContext` with the client, as in `config.php` above. Without a container, create one
+and pass it to `new ActorToken($tokens)` and `DaprClient::create(reentrancyTokenContext: $tokens)`. `Tracing` is a request
+middleware only: the handler adds the trace headers to the response itself.
+
+### Responses that changed
+
+| Request | 1.x | 2.0 |
+| --- | --- | --- |
+| an actor method that does not exist or is not part of the [remote interface](#8-actors) | 500, or the call succeeded | 404 |
+| `GET /healthz` when the health check fails | 500 | 503 |
+| a call without the right `APP_API_TOKEN` | 404 | 401 |
+| `GET /healthz` without the token | 404 | 200, because Dapr sends no token there |
+
+## 8. Actors
+
+```php
+// 1.x
+#[\Dapr\Actors\Attributes\DaprType('Counter')]
+interface ICounter
+{
+    public function increment(int $amount): void;
+}
+
+#[\Dapr\Actors\Attributes\DaprType('Counter')]
+class Counter extends \Dapr\Actors\Actor implements ICounter { /* ... */ }
+
+$app->run(fn(\Dapr\Actors\ActorProxy $proxy) => $proxy->get(ICounter::class, $id)->increment(1));
+```
+
+```php
+// 2.0
+#[\Dapr\Actors\Attributes\ActorInterface]
+interface ICounter
+{
+    public function increment(int $amount): void;
+
+    public function save(int $step): void; // called by a timer
+}
+
+class Counter extends \Dapr\Actors\AbstractActor implements ICounter { /* ... */ }
+
+$builder->actors(['Counter' => Counter::class]);
+new \Dapr\Actors\ActorProxy($client->actor)->get(ICounter::class, $id)->increment(1);
+```
+
+1. **Remove `#[DaprType]`.** The type is the key in `actors()`. `ActorProxy::get()` derives it from the interface: `ICounter`
+   and `CounterInterface` give `Counter`. Pass any other type as the third argument.
+2. **Mark the interface with `#[ActorInterface]`** and add the methods that your timers call. Dapr can call only the methods of a
+   marked interface; 1.x offered every public method. `remind()`, `onActivation()` and `onDeactivation()` do not belong
+   there. A method has at most one parameter. `getTimer()`, `listTimers()` and `listReminders()` are names of the SDK now.
+3. **Drop the client argument** of `createReminder()`, `getReminder()`, `deleteReminder()`, `createTimer()` and
+   `deleteTimer()`, and the client in the constructor if it served only this purpose. The actor has its own.
+4. **Drop the check of their result.** They return nothing and throw a `DaprException` on failure. `getReminder()` returns `null` when
+   there is no such reminder.
+5. **Make `onActivation()` safe to repeat.** By default an actor lives for one call, so that several PHP processes can serve it,
+   and `onActivation()` runs before each one, including reminders, timers and deactivation. Creating a timer or reminder
+   again resets it, so check first:
+
+   ```php
+   // 2.0
+   public function onActivation(): void
+   {
+       if ($this->getTimer('autosave') === null) {
+           $this->createTimer(new \Dapr\Actors\Timer(
+               name: 'autosave',
+               dueTime: new \DateInterval('PT30S'),
+               period: new \DateInterval('PT30S'),
+               callback: 'save',
+               data: 1,
+           ));
+       }
+   }
+   ```
+
+   Every check is a request to the sidecar. If you can, create the timer in the method that needs it.
+6. **Accept the data of old reminders.** Dapr keeps reminders across deployments. The data of those that 1.x created is
+   JSON text, while 2.0 delivers the value itself. Until the old ones are gone:
+   `$data = is_string($reminder->data) ? json_decode($reminder->data, true) : $reminder->data;`
+
+**State objects.** Remove constructors that set properties and use defaults: such an actor cannot be activated and answers
+404. A constructor of your own must pass an `ActorHandler` and a logger to the parent. Each parameter of an actor's
+constructor needs its own state class. As in all of 2.0, an `array` property holds decoded JSON after loading.
+
+**Failures.** If an actor method throws, all its changes are rolled back, including those of nested calls.
+
+**Proxies.** The four proxy modes, their classes in `Dapr\Actors\Generators` and scripts that compile proxies are gone. The SDK writes
+each proxy class to a file once. See [Calling an actor](docs/actors.md#calling-an-actor) for the folder.
+
+**Rarely used parts.**
+
+| 1.x | 2.0 |
+| --- | --- |
+| `ActorRuntime`: `resolve_actor()`, `do_method()`, `deactivate_actor()` | internal; call the actor through a proxy, or send a request to the handler in a test |
+| `$reference->bind($interface, $factory)` | `$proxy->get($interface, $reference->getActorId(), $reference->getActorType())` |
+| `Reminder::from_api()`; `to_array()` of `Reminder` and `Timer` | `Reminder::fromApi()`; `jsonSerialize()` |
 | `ActorConfig::get_actor_type_from_dapr_type()` | `getActorClass()` |
-| `ActorConfig::get_supported_actors()`, `get_idle_timeout()`, `get_scan_interval()`, `get_drain_timeout()`, `drain_enabled()` | `getSupportedActors()`, `getIdleTimeout()`, `getScanInterval()`, `getDrainTimeout()`, `drainEnabled()` |
+| the other getters of `ActorConfig` | the same names in camelCase |
+| `new ActorConfig(actor_name_to_type: …)` | `new ActorConfig(actors: …)`; the keys are the actor types |
+| a cache class of your own: `get_key()`, `set_key()`, `has_key()`, `flush_cache()`, `state_name:` | `getKey()`, `setKey()`, `hasKey()`, `flushCache()`, `stateName:` |
+| the static `FileCache::clear_actor()` | `clearActor()`, an instance method |
 
-**Closed classes.** Value objects such as `StateItem`, `Subscription`, `Reminder` and `CloudEvent` are `final`, and most of
-them are read-only: create a new object instead of changing one. Middleware, `Topic` and `DaprAppBuilder` are `final` as
-well, and so are the exceptions without subclasses. `HttpException` is abstract. Wrap a class instead of extending it. You can still extend `ActorState`, `AbstractActor`, `HealthCheck` and the cache
-classes.
+## 9. Pub/sub
 
-**Internal classes** are in `Internal` namespaces. They may change in any release.
+A `CloudEvent` gets its attributes in the constructor and cannot be changed afterwards. It rejects an empty `id`, `source` or
+`type`:
 
-## Checklist
+```php
+// 1.x
+$event = new \Dapr\PubSub\CloudEvent();
+$event->id = 'order-1';
+$event->source = 'shop';
+$event->type = 'order.placed';
+$event->data_content_type = 'application/json';
+$event->data = ['id' => 1];
+$published = (new \Dapr\PubSub\Topic('pubsub', 'orders', $client))->publish($event);
+```
 
-- [ ] PHP 8.5, Dapr 1.19, `dapr/php-sdk` installed.
-- [ ] `DaprClient::create()` (or your framework's client) instead of `clientBuilder()`, and calls through
-      `$client->state`, `->pubsub`, `->actor` and the other handlers.
-- [ ] `App` replaced by `DaprAppBuilder`, the Symfony bundle or the Laravel provider; your own routes moved to your
-      framework or a fallback handler.
-- [ ] Actor types passed to `actors([...])` and `ActorProxy::get()`; `#[DaprType]` removed.
-- [ ] Every hosted actor method and timer callback declared on an interface marked `#[ActorInterface]`.
-- [ ] SDK methods, properties and named arguments renamed to camelCase, including those of `CloudEvent` and `Subscription`.
-- [ ] `Consistency` enum instead of the consistency classes.
-- [ ] No property assignments in `ActorState` or `TransactionalState` constructors.
-- [ ] Custom serializers replaced by `JsonSerializable` and `fromArray()`.
-- [ ] Renamed types and the `as:` argument updated (step 11).
-- [ ] Removed `grpc_port`, `log_level` and `state.default_store` from Symfony/Laravel config (step 9).
-- [ ] Code that caught Guzzle exceptions from client calls updated to catch `DaprException` or `SidecarUnavailable`.
-- [ ] Callers expecting `204` or `500` from actor and health callbacks updated.
+```php
+// 2.0
+$event = new \Dapr\PubSub\CloudEvent(
+    id: 'order-1',
+    source: 'shop',
+    type: 'order.placed',
+    data: ['id' => 1],
+    dataContentType: 'application/json',
+);
+(new \Dapr\PubSub\Topic('pubsub', 'orders', $client->pubsub))->publish($event); // throws a DaprException on failure
+```
+
+| 1.x | 2.0 |
+| --- | --- |
+| `$data_content_type`, `$trace_id`, `$pubsub_name` | `$dataContentType`, `$traceId`, `$pubsubName` |
+| `$time`, a `DateTime` | a `DateTimeImmutable` |
+| `$spec_version` | removed; always `1.0` |
+| `to_array()`, `to_json()` | `jsonSerialize()`, `json_encode($event)` |
+| `validate()` | removed; an event is always valid |
+| `Dapr\PubSub\Publish` | `Dapr\PubSub\Topic` |
+
+- `pubsub->publish()` sends a `CloudEvent` as it is. The `publishEvent()` of 1.x sent it as plain data, and Dapr wrapped it into a second
+  event. If a subscriber reads the inner event from `data`, change it to read the event itself.
+- A string with a content type other than JSON is sent unchanged. 1.x encoded it as JSON, in quotation marks.
+
+## 10. Tests
+
+`Dapr\Mocks\TestClient` is replaced by `Dapr\Testing\FakeSidecar`, a sidecar in memory that needs no container. It simulates state and
+publishing, and you define the other answers:
+
+```php
+// 2.0
+$sidecar = new \Dapr\Testing\FakeSidecar();
+$sidecar->respond('GET', '/v1.0/secrets/vault/db', ['password' => 'x']);
+
+(new Checkout($sidecar->client()))->placeOrder('book');
+
+self::assertCount(1, $sidecar->published('orders'));
+```
+
+To test an actor on its own, create it as before. If the test reaches timers or reminders, connect it first:
+
+```php
+// 2.0
+$cart = new Cart('1', $state);
+$cart->init($sidecar->client()->actor, new \Dapr\Actors\ActorReference('1', 'Cart'));
+```
+
+A state object needs two arguments, `new CartState($sidecar->client()->actor, new \Psr\Log\NullLogger())`. See
+[Testing code that uses the client](docs/client.md#testing-code-that-uses-the-client).
+
+## 11. Classes you extended
+
+Value objects such as `StateItem`, `Subscription`, `Reminder`, `Timer`, `AppId` and `BindingRequest` are final and
+read-only: create a new object instead of changing one. The default middleware, `Topic` and most exceptions are final too, so wrap
+them instead of extending them. You can still extend `AbstractActor`, `ActorState`, `TransactionalState`, `StateManager`,
+`HealthCheck` and the cache classes.
+
+Classes in an `Internal` namespace are not part of the public API and may change in any release.
+
+## Before you deploy
+
+- [ ] The `grep` of step 2 finds nothing.
+- [ ] `grep -rnE 'Dapr\\(App\b|DaprClient|Serialization|Deserialization|consistency|exceptions|Mocks)' .` finds nothing outside
+      `vendor` and `rector.php`.
+- [ ] Every actor interface is marked with `#[ActorInterface]` and contains the methods that timers call.
+- [ ] `onActivation()` creates no timer or reminder without checking for it first.
+- [ ] `remind()` accepts the data of reminders that 1.x created.
+- [ ] Classes that 1.x stored can be read: load real data of every type once.
+- [ ] Monitoring and callers expect the [new status codes](#responses-that-changed).
+- [ ] The app was tested with Dapr 1.19.

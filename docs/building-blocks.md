@@ -61,7 +61,7 @@ use Dapr\State\StateItem;
 
 $item = $client->state->get('statestore', 'key', as: SomeClass::class); // ->value, ->etag
 try {
-    $client->state->save('statestore', new StateItem('key', $item->value, etag: $item->etag));
+    $client->state->save('statestore', $item->withValue($newValue)); // keeps the ETag
 } catch (\Dapr\Exceptions\EtagConflict $conflict) {
     // someone else changed the key since it was read; read it again, or give up
 }

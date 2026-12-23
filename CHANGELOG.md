@@ -10,11 +10,13 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 ### Added
 
 - **Types for editors and static analysis**
-  - A call with `as:` returns the named type instead of `mixed`: state, service invocation, actor calls and state, jobs, output
-    bindings, workflow input, output and history. `StateItem` and `BindingResponse` are generic. `StateManager::get()` accepts `as` too.
-  - A value that does not fit `as` throws an `InvalidArgumentException`. Before, a raw type such as `int` returned any value
-    unchanged, and `invoke()` and output bindings returned a text response as a string even when a class was asked for. Raw types are now converted
-    like constructor parameters (`"2"` becomes `2`). The default of `as` is `mixed` everywhere, which returns the same values as before.
+  - A call with `as:` returns the named type instead of `mixed`: state, service invocation, actor calls and state, jobs,
+    output bindings, workflow input, output and history. `StateItem` and `BindingResponse` are generic.
+    `StateManager::get()` accepts `as` too.
+  - A value that does not fit `as` throws an `InvalidArgumentException`. Before, a raw type such as `int` returned any
+    value unchanged, `invoke()` and output bindings returned a text response as a string even when a class was asked for,
+    and an array that is no date became the current time. Raw types are now converted like constructor parameters (`"2"`
+    becomes `2`). The default of `as` is `mixed` everywhere, which returns the same values as before.
 - **Building apps**
   - `#[Subscription('pubsub', 'orders')]` on a `TopicHandler` class declares its topic subscriptions. Register the class
     with `DaprAppBuilder::subscriber()`, or by class name under `dapr.subscriptions` in

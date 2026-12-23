@@ -162,12 +162,26 @@ final class Hydrator
             'float', 'double' => RawValue::convert('float', $data),
             'bool', 'boolean' => RawValue::convert('bool', $data),
             default => class_exists($type) || interface_exists($type)
-                ? self::resolveClassValue($type, $data)
+                ? self::hydrateClass(ltrim($type, '\\'), $data)
                 : throw new \InvalidArgumentException(sprintf(
                     'Unknown hydration target %s; use an existing class or a scalar/array selector.',
                     $type,
                 )),
         };
+    }
+
+    private static function hydrateClass(string $className, mixed $data): mixed
+    {
+        // @mago-expect analysis:avoid-catching-error — a constructor or property of another type raises a TypeError
+        // @mago-expect analysis:avoid-catching-error — and an unusable timezone name a ValueError
+        try {
+            return self::resolveClassValue($className, $data);
+        } catch (\TypeError|\ValueError|\DateException $mismatch) {
+            throw new \InvalidArgumentException(
+                "Cannot hydrate {$className}: {$mismatch->getMessage()}",
+                previous: $mismatch,
+            );
+        }
     }
 
     private static function resolveClassValue(string $className, mixed $data): mixed
@@ -198,7 +212,7 @@ final class Hydrator
      */
     private static function hydrateArray(string $className, array $data): mixed
     {
-        if (is_a($className, \DateTimeInterface::class, true) && ($data['date'] ?? null) !== null) {
+        if (is_a($className, \DateTimeInterface::class, true)) {
             return self::resolveClassValue($className, DateValue::fromExport($data));
         }
 

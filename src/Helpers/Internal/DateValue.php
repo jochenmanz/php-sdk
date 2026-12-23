@@ -24,7 +24,7 @@ final class DateValue
      */
     public static function parse(string $className, string $value): DateTimeInterface
     {
-        if (!class_exists($className)) {
+        if ($className === DateTimeInterface::class) {
             return new DateTimeImmutable($value);
         }
 
@@ -39,11 +39,17 @@ final class DateValue
     /**
      * The date in the array that PHP's own `json_encode()` makes of a date object, together with its timezone.
      *
-     * @param array{date: mixed, timezone?: mixed, ...} $data
+     * @param array<array-key, mixed> $data
+     *
+     * @throws InvalidArgumentException when it is another array
      */
-    public static function fromExport(array $data): mixed
+    public static function fromExport(array $data): string
     {
-        return is_string($data['date']) && is_string($data['timezone'] ?? null)
+        if (!is_string($data['date'] ?? null)) {
+            throw new InvalidArgumentException('Cannot hydrate a date from an array without a date.');
+        }
+
+        return is_string($data['timezone'] ?? null)
             ? new DateTimeImmutable($data['date'], new DateTimeZone($data['timezone']))->format('x-m-d H:i:s.u e')
             : $data['date'];
     }

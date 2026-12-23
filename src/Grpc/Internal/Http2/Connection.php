@@ -54,6 +54,10 @@ final class Connection implements Ticker
     /** @var array<int, Stream> active streams keyed by stream ID */
     private array $streams = [];
 
+    /** @var array<int, string> HEADERS waiting for a peer stream slot, in creation order */
+    private array $waiting = [];
+
+    private int $maxStreams = PHP_INT_MAX;
     private int $nextId = 1;
 
     private ConnectionPhase $phase = ConnectionPhase::Open;
@@ -131,9 +135,15 @@ final class Connection implements Ticker
             restore_error_handler();
         }
 
-        return $socket === false
-            ? throw new ConnectionFailed("The sidecar's gRPC port could not be reached: {$reason}")
-            : new self($socket, $endpoint);
+        if ($socket === false) {
+            throw new ConnectionFailed("The sidecar's gRPC port could not be reached: {$reason}");
+        }
+        if ($endpoint->tls && (stream_get_meta_data($socket)['crypto']['alpn_protocol'] ?? null) !== 'h2') {
+            fclose($socket);
+            throw new ConnectionFailed('The gRPC endpoint did not negotiate HTTP/2 over TLS');
+        }
+
+        return new self($socket, $endpoint);
     }
 
     /**
@@ -177,9 +187,26 @@ final class Connection implements Ticker
         foreach ($all as $name => $value) {
             $block .= HeaderDecoder::encode($name, $value);
         }
-        $this->write(Frame::HEADERS, Frame::END_HEADERS, $stream->id, $block);
+        $this->waiting[$stream->id] = $block;
+        $this->admit();
 
         return $stream;
+    }
+
+    private function admit(): void
+    {
+        while ($this->waiting !== [] && (count($this->streams) - count($this->waiting)) < $this->maxStreams) {
+            $id = array_key_first($this->waiting);
+            $stream = $this->streams[$id];
+            if ($stream->isLate(self::now())) {
+                $this->expire();
+                continue;
+            }
+            $block = $this->waiting[$id];
+            unset($this->waiting[$id]);
+            $this->write(Frame::HEADERS, Frame::END_HEADERS, $id, $block);
+            $this->push($stream);
+        }
     }
 
     #[\Override]
@@ -278,6 +305,7 @@ final class Connection implements Ticker
             $this->flush();
         }
         $this->expire();
+        $this->admit();
     }
 
     private function read(): void
@@ -325,6 +353,9 @@ final class Connection implements Ticker
      */
     private function handle(Frame $frame): void
     {
+        if (array_key_exists($frame->stream, $this->waiting)) {
+            throw new MalformedMessage('Frame for an unopened stream');
+        }
         $stream = $this->streams[$frame->stream] ?? null;
         // No other frame type may interleave an incomplete header block.
         $continues = $frame->type === Frame::CONTINUATION ? $frame->stream : null;
@@ -430,7 +461,7 @@ final class Connection implements Ticker
 
             return new GrpcException(self::statusOf($http), "Non-gRPC response (HTTP status {$http})");
         }
-        $status = ctype_digit($code) ? GrpcStatus::tryFrom((int) $code) : null;
+        $status = preg_match('/^[0-9]+$/D', $code) === 1 ? GrpcStatus::tryFrom((int) $code) : null;
 
         return $status === GrpcStatus::OK
             ? null
@@ -454,22 +485,35 @@ final class Connection implements Ticker
 
     private function onSettings(Frame $frame): void
     {
+        if (
+            $frame->stream !== 0
+            || (strlen($frame->payload) % 6) !== 0
+            || $frame->has(Frame::ACK) && $frame->payload !== ''
+        ) {
+            throw new MalformedMessage('Invalid SETTINGS frame');
+        }
         if ($frame->has(Frame::ACK)) {
             return;
         }
         foreach (str_split($frame->payload, 6) as $setting) {
-            if (strlen($setting) !== 6) {
-                continue;
-            }
             /** @var array{id: int, value: int} $entry */
             $entry = unpack('nid/Nvalue', $setting);
+            if ($entry['id'] === 3) {
+                $this->maxStreams = $entry['value'];
+            }
             if ($entry['id'] === 4) {
+                if ($entry['value'] > 0x7FFF_FFFF) {
+                    throw new MalformedMessage('Invalid initial window size');
+                }
                 foreach ($this->streams as $stream) {
                     $stream->widen($entry['value'] - $this->streamSendWindow);
                 }
                 $this->streamSendWindow = $entry['value'];
             }
             if ($entry['id'] === 5) {
+                if ($entry['value'] < self::DEFAULT_FRAME || $entry['value'] > 0xFF_FFFF) {
+                    throw new MalformedMessage('Invalid maximum frame size');
+                }
                 $this->largestFrame = $entry['value'];
             }
         }
@@ -488,7 +532,10 @@ final class Connection implements Ticker
         /** @var array{last: int, error: int} $goAway */
         $goAway = unpack('Nlast/Nerror', $frame->payload);
         $last = $goAway['last'] & self::LAST_STREAM;
-        $refused = array_filter($this->streams, static fn(Stream $stream): bool => $stream->id > $last);
+        $refused = array_filter(
+            $this->streams,
+            fn(Stream $stream): bool => $stream->id > $last || array_key_exists($stream->id, $this->waiting),
+        );
         foreach ($refused as $stream) {
             $this->finish($stream, new ConnectionFailed('The sidecar is shutting down and did not accept the call'));
         }
@@ -504,17 +551,21 @@ final class Connection implements Ticker
 
     private function onWindowUpdate(Frame $frame, ?Stream $stream): void
     {
-        if ($frame->stream === 0) {
-            $this->sendWindow += $frame->number();
+        $bytes = $frame->number() & 0x7FFF_FFFF;
+        if (strlen($frame->payload) !== 4 || $bytes === 0) {
+            throw new MalformedMessage('Invalid WINDOW_UPDATE');
         }
-        $stream?->widen($frame->number());
+        if ($frame->stream === 0) {
+            $this->sendWindow = Frame::adjustWindow($this->sendWindow, $bytes);
+        }
+        $stream?->widen($bytes);
         $this->pushAll();
     }
 
     private function finish(?Stream $stream, ?Throwable $failure): void
     {
         if ($stream !== null) {
-            unset($this->streams[$stream->id]);
+            unset($this->streams[$stream->id], $this->waiting[$stream->id]);
             $stream->end($failure);
         }
     }
@@ -537,6 +588,9 @@ final class Connection implements Ticker
 
     private function push(Stream $stream): void
     {
+        if (array_key_exists($stream->id, $this->waiting)) {
+            return;
+        }
         while (($chunk = $stream->take(min($this->sendWindow, $this->largestFrame))) !== null) {
             [$bytes, $last] = $chunk;
             $this->sendWindow -= strlen($bytes);
@@ -552,6 +606,10 @@ final class Connection implements Ticker
     private function reset(Stream $stream): void
     {
         unset($this->streams[$stream->id]);
+        if (array_key_exists($stream->id, $this->waiting)) {
+            unset($this->waiting[$stream->id]);
+            return;
+        }
         $this->write(Frame::RST_STREAM, 0, $stream->id, pack('N', Frame::CANCEL));
     }
 
@@ -587,6 +645,7 @@ final class Connection implements Ticker
             fclose($this->socket);
             $this->socket = null;
         }
+        $this->waiting = [];
         [$streams, $this->streams] = [$this->streams, []];
         foreach ($streams as $stream) {
             $stream->end($reason);

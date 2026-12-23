@@ -78,7 +78,9 @@ final readonly class Channel
                 'The sidecar sent no response',
             );
             // A gRPC call succeeds only once its trailing status arrives with OK.
-            Await::polled($stream->next());
+            if (Await::polled($stream->next()) !== null) {
+                throw new GrpcException(GrpcStatus::INTERNAL, 'The sidecar sent multiple responses to a unary call');
+            }
 
             return $response;
         } finally {

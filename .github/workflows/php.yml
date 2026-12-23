@@ -41,8 +41,20 @@ jobs:
       - name: Verify HTTP-only installation
         run: php -r 'require "vendor/autoload.php"; if (extension_loaded("grpc") || class_exists("Grpc\BaseStub") || class_exists("Google\Protobuf\Internal\Message")) exit(1); Dapr\Client\DaprClient::create();'
 
+      - name: Verify the descriptor set against the vendored proto files
+        run: |
+          python3 -m venv "$RUNNER_TEMP/protoc"
+          "$RUNNER_TEMP/protoc/bin/pip" install grpcio-tools==1.76.0
+          "$RUNNER_TEMP/protoc/bin/python" -m grpc_tools.protoc -Iproto --include_imports --descriptor_set_out="$RUNNER_TEMP/descriptors.binpb" proto/orchestrator_service.proto
+          cmp proto/descriptors.binpb "$RUNNER_TEMP/descriptors.binpb"
+
       - name: Run test suite
         run: composer run-script test:coverage
+
+      - name: Exercise gRPC with production dependencies and no ctype
+        run: |
+          composer install --no-dev --prefer-dist --no-progress
+          php -d disable_functions=ctype_digit scripts/smoke-grpc.php
 
       - name: Upload coverage
         if: always() && hashFiles('coverage.xml') != ''

@@ -107,6 +107,12 @@ class GrpcCodecTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function malformed(): iterable
     {
+        yield 'zero field' => ["\x00\x00"];
+        yield 'wrong wire type' => ["\x08\x00"];
+        yield 'varint overflow' => ["\x18" . str_repeat("\x80", 9) . "\x02"];
+        yield 'packed field overrun' => ["\x52\x01\x80\x18\x18\x01"];
+        yield 'map value overrun' => ["\x72\x02\x08\x80\x18\x18\x01"];
+        yield 'wrong map key type' => ["\x6a\x02\x08\x00"];
         yield 'truncated string' => ["\x0A\x05abc"];
         yield 'truncated varint' => ["\x18\x80"];
         yield 'unterminated varint' => ["\x18" . str_repeat("\xFF", 11)];
@@ -138,6 +144,21 @@ class GrpcCodecTest extends TestCase
         yield 'string for int field' => [['number' => '5']];
         yield 'scalar for repeated field' => [['numbers' => 5]];
         yield 'scalar for nested message' => [['child' => 'x']];
+    }
+
+    public function testAnUnknownMapFieldCannotReplaceTheValue(): void
+    {
+        $entry = "\x6a\x09\x0a\x01a\x12\x01b\x1a\x01c";
+        self::assertSame(['a' => 'b'], new Codec(self::MESSAGES)->decode('All', $entry)['names']);
+    }
+
+    public function testTheLastOneofMemberWinsOnDecodeAndEncodingRejectsConflicts(): void
+    {
+        $codec = new Codec();
+        $item = $codec->decode('WorkItem', "\x0a\x00\x12\x00\x32\x00");
+        self::assertSame(['completionToken' => '', 'healthPing' => []], $item);
+        $this->expectException(InvalidArgumentException::class);
+        $codec->encode('WorkItem', ['workflowRequest' => [], 'activityRequest' => []]);
     }
 
     public function testTheSchemaIsWhatTheProtosSay(): void

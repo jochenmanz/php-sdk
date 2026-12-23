@@ -490,6 +490,8 @@ class GrpcConnectionTest extends TestCase
         yield ['localhost:50001', 'localhost', 50001, false];
         yield ['http://localhost:50001', 'localhost', 50001, false];
         yield ['http://dapr.example.com', 'dapr.example.com', 443, false];
+        yield ['HtTpS://dapr.example.com', 'dapr.example.com', 443, true];
+        yield ['grpcs://sidecar:50001', 'sidecar', 50001, true];
         yield ['https://dapr.example.com', 'dapr.example.com', 443, true];
         yield ['https://dapr.example.com:8443', 'dapr.example.com', 8443, true];
         yield ['dns:sidecar:50001', 'sidecar', 50001, false];
@@ -502,6 +504,111 @@ class GrpcConnectionTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         Endpoint::parse('');
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['unknown://host:50001'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['host:0'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['host:50001?tls=maybe'])]
+    public function testInvalidEndpointsFailClosed(string $address): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        Endpoint::parse($address);
+    }
+
+    public function testAQueuedCallSendsNothingUntilASlotIsFree(): void
+    {
+        $server = new GrpcServer();
+        $server->write(Frame::SETTINGS, 0, 0, pack('nN', 3, 1));
+        $first = $server->client->call('/Service/First', []);
+        $cancelled = $server->client->call('/Service/Cancelled', []);
+        $next = $server->client->call('/Service/Next', []);
+        $next->send('queued');
+        $next->finish();
+        $cancelled->cancel();
+        $server->tick();
+        self::assertSame([1], array_keys($server->headers));
+        self::assertSame([], $server->messages);
+        self::assertNotContains(3, array_column($server->control, 'stream'));
+        $server->end($first->id);
+        $server->tick();
+        self::assertSame([1, 5], array_keys($server->headers));
+        self::assertSame(['queued'], $server->messages[5]);
+        self::assertArrayHasKey(5, $server->finished);
+    }
+
+    public function testAQueuedCallCanExpireBeforeSettingsAllowIt(): void
+    {
+        $server = new GrpcServer();
+        $server->write(Frame::SETTINGS, 0, 0, pack('nN', 3, 0));
+        $expired = $server->client->call('/Service/Expired', [], 0.0);
+        $server->client->call('/Service/Next', []);
+        $server->write(Frame::SETTINGS, 0, 0, pack('nN', 3, 1));
+        $server->tick();
+        self::assertSame([3], array_keys($server->headers));
+        $this->expectException(GrpcException::class);
+        $this->expectExceptionMessage('DEADLINE_EXCEEDED');
+        $expired->next()->wait();
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith([4, 2147483648])]
+    #[\PHPUnit\Framework\Attributes\TestWith([5, 0])]
+    #[\PHPUnit\Framework\Attributes\TestWith([5, 16777216])]
+    public function testInvalidSettingsEndTheConnection(int $id, int $value): void
+    {
+        $server = new GrpcServer();
+        $stream = $server->client->call('/Service/Request', []);
+        $server->write(Frame::SETTINGS, 0, 0, pack('nN', $id, $value));
+        $this->expectException(MalformedMessage::class);
+        $stream->next()->wait();
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith([0, 0])]
+    #[\PHPUnit\Framework\Attributes\TestWith([1, 0])]
+    #[\PHPUnit\Framework\Attributes\TestWith([0, 2147483647])]
+    #[\PHPUnit\Framework\Attributes\TestWith([1, 2147483647])]
+    public function testInvalidWindowCreditIsRejected(int $id, int $value): void
+    {
+        $server = new GrpcServer();
+        $stream = $server->client->call('/Service/Request', []);
+        $server->write(Frame::WINDOW_UPDATE, 0, $id, pack('N', $value));
+        $this->expectException(MalformedMessage::class);
+        $stream->next()->wait();
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(["\xff"])]
+    #[\PHPUnit\Framework\Attributes\TestWith(["\x00"])]
+    public function testInvalidHuffmanPaddingIsRejected(string $bytes): void
+    {
+        $this->expectException(MalformedMessage::class);
+        \Dapr\Grpc\Internal\Http2\HuffmanCode::decode($bytes);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    public function testUnaryCallsRequireExactlyOneCompleteMessage(bool $partial): void
+    {
+        $server = new GrpcServer(static function (GrpcServer $server, int $stream) use ($partial): void {
+            $server->respond($stream, 'first');
+            $server->write(Frame::DATA, 0, $stream, $partial ? "\0\0" : pack('CN', 0, 0));
+            $server->end($stream);
+        });
+        $this->expectException(GrpcException::class);
+        $this->expectExceptionMessage('INTERNAL');
+        $this->inTask(static fn() => new Channel($server->client)->send('/Service/Read', '', 1));
+    }
+
+    public function testLargeBufferedMessagesWithholdCreditUntilRead(): void
+    {
+        $server = new GrpcServer();
+        $stream = $server->client->call('/Service/Read', []);
+        $large = str_repeat('x', 2 << 20);
+        $stream->receive(pack('CN', 0, strlen($large)) . $large, strlen($large) + 5);
+        $before = $this->credited($server, 1);
+        self::assertGreaterThan(0, $before);
+        $stream->receive(pack('CN', 0, strlen($large)) . $large, strlen($large) + 5);
+        self::assertSame($before, $this->credited($server, 1));
+        self::assertSame($large, $stream->next()->wait());
+        self::assertSame(2 * $before, $this->credited($server, 1));
     }
 
     private function inTask(Closure $call): mixed

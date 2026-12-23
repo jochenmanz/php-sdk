@@ -131,12 +131,20 @@ class WorkflowIntegrationTest extends TestCase
         $other = DaprClient::create(httpClient: DaprHttpClient::sidecar($http, timeout: 20.0));
         $other->sidecar->awaitSidecarStarted(maxRetries: 30);
         $worker = [PHP_BINARY, __DIR__ . '/workflow-worker.php'];
-        $this->start($worker, ['TEST_APP' => 'this']);
         $this->start($worker, ['TEST_APP' => 'other', 'DAPR_HTTP_PORT' => $http, 'DAPR_GRPC_PORT' => $grpc]);
+        // Dapr holds a workflow back that calls an app without a connected worker. A request in the instant in which a
+        // worker connects may hang, hence the short timeout.
+        $probe = DaprClient::create(httpClient: DaprHttpClient::sidecar($http, timeout: 2.0))->workflow;
+        $this->waitUntil(static function () use ($probe): bool {
+            try {
+                $id = $probe->scheduleNewWorkflow('AppId');
 
-        // Dapr holds a workflow back that calls an app without a connected worker, so wait for it
-        $ready = $other->workflow->scheduleNewWorkflow('AppId');
-        $other->workflow->waitForWorkflowCompletion($ready, timeoutSeconds: 30);
+                return $probe->waitForWorkflowCompletion($id, timeoutSeconds: 2)->getOutput() === 'other';
+            } catch (\Dapr\Exceptions\DaprException|\Dapr\Exceptions\WaitTimedOut) {
+                return false;
+            }
+        });
+        $this->start($worker, ['TEST_APP' => 'this']);
 
         $id = $this->client->workflow->scheduleNewWorkflow('AcrossApps', $other->metadata->get()->id);
         [$here, $activity, $child, $started] = $this->finish($id)->getOutput();

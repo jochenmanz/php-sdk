@@ -154,6 +154,11 @@ class Cart extends AbstractActor implements ICart
 ```
 
 - Without a `period`, both fire once.
+- If `remind()` throws, Dapr calls it again three times, a second apart, and then waits for the next period. A reminder without a
+  period is then lost. To try longer, or not at all, pass a `failurePolicy`, which uses the gRPC port of the sidecar:
+  `new Reminder('expire', $dueTime, failurePolicy: JobFailurePolicy::constant('30s', maxRetries: 100))`, from
+  `Dapr\Client\JobFailurePolicy`. Such a reminder cannot have `data`, so keep that in the state of the actor. Pass the policy again
+  when you create the reminder again, because `remind()` does not receive it.
 - Creating a timer or reminder with an existing name replaces it and starts its time again.
 - `getTimer()`, `listTimers()`, `deleteTimer()` and the same three for reminders read and remove them. Outside the actor they
   are on `$client->actor` and take an `ActorReference`.

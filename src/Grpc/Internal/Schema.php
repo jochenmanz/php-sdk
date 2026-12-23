@@ -30,6 +30,7 @@ final class Schema
         '/dapr.proto.runtime.v1.Dapr/StartWorkflowBeta1' => ['StartWorkflowRequest', 'StartWorkflowResponse'],
         '/dapr.proto.runtime.v1.Dapr/ListJobs' => ['ListJobsRequest', 'ListJobsResponse'],
         '/dapr.proto.runtime.v1.Dapr/DeleteJobsByPrefix' => ['DeleteJobsByPrefixRequest', 'DeleteJobsByPrefixResponse'],
+        '/dapr.proto.runtime.v1.Dapr/RegisterActorReminder' => ['RegisterActorReminderRequest', 'Empty'],
         '/dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType' => [
             'UnregisterActorRemindersByTypeRequest',
             'UnregisterActorRemindersByTypeResponse',
@@ -401,6 +402,17 @@ final class Schema
         ],
         'ListJobsRequest' => [],
         'ListJobsResponse' => [1 => ['jobs', '@Job', 'list']],
+        'RegisterActorReminderRequest' => [
+            1 => ['actor_type', 'string', ''],
+            2 => ['actor_id', 'string', ''],
+            3 => ['name', 'string', ''],
+            4 => ['due_time', 'string', ''],
+            5 => ['period', 'string', ''],
+            6 => ['data', 'bytes', ''],
+            7 => ['ttl', 'string', ''],
+            8 => ['overwrite', 'bool', 'optional', 0],
+            9 => ['failure_policy', '@JobFailurePolicy', 'optional', 1],
+        ],
         'StartWorkflowRequest' => [
             1 => ['instance_id', 'string', ''],
             2 => ['workflow_component', 'string', ''],

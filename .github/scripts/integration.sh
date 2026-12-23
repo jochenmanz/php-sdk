@@ -32,13 +32,27 @@ trap 'cleanup' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# The first sidecar does not listen on the default port of the SDK; see integration.compose.yml. The workers read this.
+export DAPR_GRPC_PORT=3510
+
 # Callbacks can arrive while a request waits on Dapr, so one PHP worker would deadlock.
 PHP_CLI_SERVER_WORKERS=8 setsid php -S 127.0.0.1:9502 tests/integration/app.php > "$test_dir/app.log" 2>&1 &
 app_pid=$!
 "${compose[@]}" up -d --no-build
+
+declare -A pending=(
+    [daprd]=http://localhost:3500/v1.0/healthz
+    [actor-daprd]=http://localhost:3501/v1.0/healthz
+    [other-daprd]=http://localhost:3502/v1.0/healthz
+    [meilisearch]=http://localhost:7700/health
+)
 for _ in $(seq 1 60); do
-    if curl --fail --silent http://localhost:3500/v1.0/healthz > /dev/null \
-        && curl --fail --silent http://localhost:7700/health > /dev/null; then
+    for service in "${!pending[@]}"; do
+        if curl --fail --silent --max-time 5 "${pending[$service]}" > /dev/null; then
+            unset "pending[$service]"
+        fi
+    done
+    if (( ${#pending[@]} == 0 )); then
         DAPR_TEST_BASE_URL=http://localhost:9502 \
             DAPR_TEST_BINARY_STORE=binarystore DAPR_TEST_SEARCH_STORE=search DAPR_TEST_VECTOR_STORE=vector \
             vendor/bin/phpunit -c tests/integration/phpunit.xml --testdox --fail-on-skipped
@@ -46,5 +60,6 @@ for _ in $(seq 1 60); do
     fi
     sleep 1
 done
-echo 'Dapr did not become healthy within 60 seconds' >&2
+# The exit trap shows the logs of every service.
+echo "Not healthy within 60 seconds: ${!pending[*]}" >&2
 exit 1

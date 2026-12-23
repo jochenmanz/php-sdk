@@ -1,3 +1,5 @@
+# Every port is fixed and below 32768, where Linux begins to take ports for outgoing connections: such a connection could
+# hold a port that a service needs. The sidecars share the network of the host, so their ports must also differ.
 services:
   redis:
     image: redis:7-alpine
@@ -11,14 +13,14 @@ services:
       - "127.0.0.1:7700:7700"
   placement:
     image: daprio/dapr:${DAPR_VERSION:-1.19.0}
-    command: ["./placement", "-port", "50006"]
+    command: ["./placement", "-port", "3540"]
     ports:
-      - "127.0.0.1:50006:50006"
+      - "127.0.0.1:3540:3540"
   scheduler:
     image: daprio/scheduler:${DAPR_VERSION:-1.19.0}
-    command: ["./scheduler", "--etcd-data-dir=/tmp/etcd"]
+    command: ["./scheduler", "--port=3541", "--etcd-data-dir=/tmp/etcd"]
     ports:
-      - "127.0.0.1:50007:50006"
+      - "127.0.0.1:3541:3541"
   daprd:
     image: daprio/daprd:${DAPR_VERSION:-1.19.0}
     network_mode: host
@@ -28,10 +30,18 @@ services:
       - dev
       - --app-port
       - "9502"
+      - --dapr-http-port
+      - "3500"
+      - --dapr-grpc-port
+      - "3510"
+      - --dapr-internal-grpc-port
+      - "3520"
+      - --metrics-port
+      - "3530"
       - --placement-host-address
-      - localhost:50006
+      - localhost:3540
       - --scheduler-host-address
-      - localhost:50007
+      - localhost:3541
       - --resources-path
       - /components
     volumes:
@@ -53,15 +63,15 @@ services:
       - --dapr-http-port
       - "3501"
       - --dapr-grpc-port
-      - "50011"
+      - "3511"
       - --dapr-internal-grpc-port
-      - "50012"
+      - "3521"
       - --metrics-port
-      - "9092"
+      - "3531"
       - --placement-host-address
-      - localhost:50006
+      - localhost:3540
       - --scheduler-host-address
-      - localhost:50007
+      - localhost:3541
       - --resources-path
       - /components
     volumes:
@@ -82,15 +92,15 @@ services:
       - --dapr-http-port
       - "3502"
       - --dapr-grpc-port
-      - "50021"
+      - "3512"
       - --dapr-internal-grpc-port
-      - "50022"
+      - "3522"
       - --metrics-port
-      - "9093"
+      - "3532"
       - --placement-host-address
-      - localhost:50006
+      - localhost:3540
       - --scheduler-host-address
-      - localhost:50007
+      - localhost:3541
       - --resources-path
       - /components
     volumes:

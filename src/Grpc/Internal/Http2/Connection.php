@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Grpc\Internal\Http2;
 
+use Dapr\Concurrency\Internal\NetworkTicker;
 use Dapr\Concurrency\Internal\Scheduler;
-use Dapr\Concurrency\Internal\Ticker;
 use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\Internal\Endpoint;
@@ -25,15 +25,11 @@ use Throwable;
  * @internal
  */
 // @mago-expect lint:cyclomatic-complexity,kan-defect,too-many-methods — one method per frame about the connection beside the calls
-final class Connection implements Ticker
+final class Connection implements NetworkTicker
 {
     /** Receive windows granted to the server: for the whole connection and for each stream. */
     public const int WINDOW = 1 << 24;
     public const int STREAM_WINDOW = 1 << 20;
-
-    /** Poll wait (seconds) when idle vs. when other tasks are in flight. */
-    private const float IDLE_WAIT = 0.02;
-    private const float BUSY_WAIT = 0.001;
 
     private readonly FrameSocket $socket;
 
@@ -128,12 +124,13 @@ final class Connection implements Ticker
     public function tick(): void
     {
         // Poll even with no active streams so server PING and GOAWAY frames are processed.
-        $scheduler = Scheduler::get();
-        $this->poll(match (true) {
-            $scheduler->isHosted() => 0.0,
-            $scheduler->inFlight() > $this->streams->count() => self::BUSY_WAIT,
-            default => self::IDLE_WAIT,
-        });
+        $this->poll(0.0);
+    }
+
+    #[\Override]
+    public function wait(float $seconds): void
+    {
+        $this->poll($seconds);
     }
 
     /**

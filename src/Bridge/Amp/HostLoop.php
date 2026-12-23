@@ -9,8 +9,7 @@ use Revolt\EventLoop;
 
 /**
  * Falls back to the scheduler's pump loop only when no PHP Fiber is active. Raw `new \Fiber` instances are suspended on
- * Revolt and resume only while its event loop runs. Use `DaprHttpClient::fromEnvironment(selectTimeout: 0.0)` so
- * pumping never blocks the loop.
+ * Revolt and resume only while its event loop runs.
  */
 final class HostLoop
 {

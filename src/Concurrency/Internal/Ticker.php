@@ -9,6 +9,7 @@ namespace Dapr\Concurrency\Internal;
  */
 interface Ticker
 {
+    /** Does what is possible now, without waiting for more. */
     public function tick(): void;
 
     public function inFlight(): int;

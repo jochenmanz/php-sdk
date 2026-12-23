@@ -35,7 +35,7 @@ $client = \Dapr\Client\DaprClient::create(timeout: 10.0, retries: 3, logger: $lo
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
-| `timeout` | 60 s | Limit for a whole call; `null` for none |
+| `timeout` | 60 s | Limit for a whole call; `null` for none. A [streamed](concurrency.md#what-still-blocks) call may take longer, but fails after this time without progress |
 | `connectTimeout` | 5 s | Limit for the connection |
 | `retries` | 0 | How often to repeat a failed call that is safe to repeat |
 | `logger` | none | A PSR-3 logger. One debug line per call with method, path, status and duration |
@@ -43,26 +43,33 @@ $client = \Dapr\Client\DaprClient::create(timeout: 10.0, retries: 3, logger: $lo
 `retries` repeats a call that got no response or a `503`, with increasing pauses. It applies to calls that are safe to repeat,
 such as `state->get()` and `state->delete()`. It never repeats a `POST`, such as `state->save()`, `publish()` or `lock()`, nor
 an `invoke`, an actor call or an output binding, because the first attempt may have worked. A delete with an ETag is repeated only after a `503`, for the same reason. Neither
-retries nor logging apply to operations over gRPC. With a Guzzle client of your own, or with libcurl before 7.80, cURL itself may
-send a call twice when the sidecar closes a connection that was used before.
+retries nor logging apply to operations over gRPC. With libcurl before 7.80, cURL itself may send a call twice when the sidecar closes a connection that was used before.
 
 These settings cover the way to the sidecar. How the sidecar repeats its own calls to other apps, brokers and stores is
 configured in Dapr, with a [resiliency policy](https://docs.dapr.io/operations/resiliency/).
 
-For other transport settings, build the Guzzle client yourself:
+Calls go over HTTP with PHP's cURL extension. They respect the variables `http_proxy` (in lowercase only),
+`https_proxy`, `all_proxy` and `no_proxy`, and check TLS certificates as every PHP cURL call does (`curl.cainfo` in `php.ini`). The client never follows a redirect, which could
+take the API token elsewhere.
+
+To talk to another sidecar than the one in the environment, pass a transport:
 
 ```php
-$client = \Dapr\Client\DaprClient::create(httpClient: \Dapr\Client\DaprHttpClient::create([
-    'base_uri' => 'http://localhost:3501',
-    'timeout' => 10.0,
-    'connect_timeout' => 2.0,
-    'handler' => $stackWithYourGuzzleMiddleware,
-]));
+$client = \Dapr\Client\DaprClient::create(transport: new \Dapr\Client\Transport\CurlTransport(
+    new \Dapr\Client\SidecarConfig('http://localhost:3501'),
+    timeout: 10.0,
+));
 ```
 
-Calls through such a client [block a concurrent group](concurrency.md#what-still-blocks). A request that carries a Dapr
-token never follows redirects. To replace Guzzle altogether, pass a `Dapr\Client\Transport\SidecarTransport` as
-`transport`.
+`transport` takes any `Dapr\Client\Transport\SidecarTransport`, so you can also wrap or replace it. Calls of a transport that is
+no `PollableTransport` [block a concurrent group](concurrency.md#what-still-blocks).
+
+### Tracing with OpenTelemetry
+
+Outgoing calls are plain cURL calls, so the official package
+[`open-telemetry/opentelemetry-auto-curl`](https://github.com/opentelemetry-php/contrib-auto-curl) can create a span for each and
+pass the `traceparent` header to the sidecar. It needs the PHP extension `opentelemetry` and no change to your code. It does not
+cover what workers receive over gRPC.
 
 ## Typed values
 
@@ -135,7 +142,7 @@ try {
 | --- | --- | --- |
 | `DaprException` | The sidecar answered with an error. | Check the message and the component. |
 | `SidecarUnavailable` | No answer arrived. A write or a publish **may have succeeded**. | Repeat only what is safe to repeat. Do not undo the work as if the call had failed. |
-| `ConnectionFailed`, a `SidecarUnavailable` | There was no connection, so nothing was sent. Reported only with `ext-curl`, and not for streamed calls. | Retry, or [wait for the sidecar](#waiting-for-and-stopping-the-sidecar). |
+| `ConnectionFailed`, a `SidecarUnavailable` | There was no connection, so nothing was sent. | Retry, or [wait for the sidecar](#waiting-for-and-stopping-the-sidecar). |
 | `EtagConflict` | Somebody else changed the key since you read it. | Read it again and retry. |
 | `SaveStateFailure`, `DeleteStateFailure` | A `StateManager` could not write. The previous exception holds the cause. | After an `EtagConflict`, load the object again and retry. |
 | `StaleObjectEtags`, a `SaveStateFailure` | You saved an object twice without loading it in between. | Load it again before the second save. |

@@ -6,21 +6,27 @@ namespace Dapr\Tracing\Internal;
 
 use Closure;
 use Dapr\Concurrency\Internal\FiberLocal;
+use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
 
 /**
  * The W3C trace context of the work in progress, which the calls to the sidecar carry on. Without it, a trace would end at
  * this app.
  *
- * It comes from the callback or activity that runs in this fiber, or else from the request that PHP serves.
+ * It comes from the active span of OpenTelemetry, or else from the callback or activity that runs in this fiber, or from the
+ * request that PHP serves.
  *
  * @phpstan-import-type RequestOptions from \Dapr\Client\Transport\SidecarTransport
  *
  * @internal
  */
+// @mago-expect lint:cyclomatic-complexity — one small method per source of the trace
 final class CurrentTrace
 {
     /** @var FiberLocal<array<string, string>>|null */
     private static ?FiberLocal $ofWork = null;
+
+    /** Pieces of work that run outside any fiber */
+    private static int $outsideFibers = 0;
 
     private function __construct() {}
 
@@ -38,11 +44,15 @@ final class CurrentTrace
     {
         $trace = self::ofWork();
         $outer = $trace->get();
-        $trace->set(self::headers($parent, $state));
+        $trace->set(self::wellFormed($parent, $state));
+        $isOutsideFibers = \Fiber::getCurrent() === null;
+        self::$outsideFibers += $isOutsideFibers ? 1 : 0;
         try {
             return $work();
         } finally {
-            $trace->set($outer);
+            self::$outsideFibers -= $isOutsideFibers ? 1 : 0;
+            // Coroutines of Swoole share one value and end in any order, so the last one must leave nothing behind.
+            $trace->set($isOutsideFibers && self::$outsideFibers === 0 ? [] : $outer);
         }
     }
 
@@ -55,7 +65,7 @@ final class CurrentTrace
      */
     public static function onto(array $options): array
     {
-        $trace = self::ofWork()->get() ?: self::ofServedRequest();
+        $trace = self::headers();
         if ($trace === []) {
             return $options;
         }
@@ -67,7 +77,40 @@ final class CurrentTrace
             return $options;
         }
 
-        return ['headers' => [...$headers, ...$trace]] + $options;
+        return ['headers' => $trace + $headers] + $options;
+    }
+
+    /**
+     * The headers `traceparent` and `tracestate`, or none.
+     *
+     * @return array<string, string>
+     */
+    public static function headers(): array
+    {
+        return self::ofOpenTelemetry() ?: self::ofWork()->get() ?: self::ofServedRequest();
+    }
+
+    /**
+     * An app with OpenTelemetry records its own spans, so the calls belong below the one that is active.
+     *
+     * @return array<string, string>
+     */
+    private static function ofOpenTelemetry(): array
+    {
+        if (!class_exists(TraceContextPropagator::class)) {
+            return [];
+        }
+        $headers = [];
+        // In the fiber of a task, OpenTelemetry warns that it uses the context of the main program, which is what we want.
+        set_error_handler(static fn(): bool => true, E_USER_WARNING);
+        try {
+            TraceContextPropagator::getInstance()->inject($headers);
+        } finally {
+            restore_error_handler();
+        }
+
+        /** @var array<string, string> */
+        return $headers;
     }
 
     /**
@@ -79,7 +122,7 @@ final class CurrentTrace
     {
         [$parent, $state] = [$_SERVER['HTTP_TRACEPARENT'] ?? null, $_SERVER['HTTP_TRACESTATE'] ?? null];
 
-        return self::headers(is_string($parent) ? $parent : null, is_string($state) ? $state : null);
+        return self::wellFormed(is_string($parent) ? $parent : null, is_string($state) ? $state : null);
     }
 
     /**
@@ -87,7 +130,7 @@ final class CurrentTrace
      *
      * @return array<string, string>
      */
-    private static function headers(?string $parent, ?string $state): array
+    private static function wellFormed(?string $parent, ?string $state): array
     {
         if ($parent === null || preg_match('/^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/D', $parent) !== 1) {
             return [];

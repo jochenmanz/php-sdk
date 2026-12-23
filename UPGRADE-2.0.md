@@ -28,8 +28,8 @@ Most changes make PHP or the SDK report an error. These do not, so read them fir
 | --- | --- | --- |
 | PHP | 8.0 | 8.5 |
 | Dapr | 1.x | tested with 1.19 |
-| Guzzle | 7 | 8 |
-| PHP extensions | curl, json, mbstring | ctype, filter, json, mbstring; curl is recommended |
+| Guzzle's HTTP client | 7 | not needed; if your app uses `guzzlehttp/guzzle` itself, require it in your `composer.json` |
+| PHP extensions | curl, json, mbstring | ctype, curl, filter, json, mbstring |
 
 The SDK no longer installs php-di, FastRoute, Monolog, `nyholm/psr7` and `laminas/laminas-httphandlerrunner`. If your code
 uses them, add them to your own `composer.json` in step 3.
@@ -150,7 +150,7 @@ $value = $client->state->get('statestore', 'key', as: 'string')->value;
 
 `create()` finds the sidecar through `DAPR_HTTP_ENDPOINT` or `DAPR_HTTP_PORT` and sends `DAPR_API_TOKEN`. For another
 address, which 1.x took in `useHttpClient()`, pass
-`httpClient: \Dapr\Client\DaprHttpClient::create(['base_uri' => 'http://localhost:3501'])`.
+`transport: new \Dapr\Client\Transport\CurlTransport(new \Dapr\Client\SidecarConfig('http://localhost:3501'))`.
 
 The key, the value and all options of a write are in the `StateItem`:
 
@@ -190,8 +190,7 @@ Calls are grouped by building block. Unless the table says otherwise, arguments 
 | `shutdown()`, at the end of the request | `register_shutdown_function($client->sidecar->createShutdownHandler())` |
 | `$serializer`, `$deserializer` | removed, see [step 5](#5-serialization) |
 
-The old clients `Dapr\DaprClient` and `Dapr\Client\DaprHttpClient` are gone too. A class named `DaprHttpClient` still exists,
-but it only creates the Guzzle client. Replace `$oldClient->get('/invoke/…')` and similar calls with the methods above.
+The old clients `Dapr\DaprClient` and `Dapr\Client\DaprHttpClient` are gone too. Replace `$oldClient->get('/invoke/…')` and similar calls with the methods above.
 
 **Writes throw.** No method returns `false` for a failure any more. Saving, deleting, publishing and creating timers and
 reminders return nothing and throw a `DaprException` instead. A save or delete with an outdated ETag throws its subclass

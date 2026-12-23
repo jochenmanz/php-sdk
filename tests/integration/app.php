@@ -15,7 +15,6 @@ use Dapr\AppCallback\JobEvent;
 use Dapr\AppCallback\SapiEmitter;
 use Dapr\AppCallback\TopicEvent;
 use Dapr\Client\AppId;
-use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Handlers\InvokeHandler;
@@ -208,8 +207,7 @@ function topic_recorder(string $source): Closure
 }
 
 $logger = new Logger('APP', [new ErrorLogHandler(level: Level::Warning)]);
-$http = DaprHttpClient::fromEnvironment();
-$transport = new \Dapr\Client\Transport\GuzzleTransport($http);
+$transport = new \Dapr\Client\Transport\CurlTransport(\Dapr\Client\SidecarConfig::fromEnvironment());
 $tokenContext = new ReentrancyTokenContext();
 $actorProxy = new ActorProxy(new ActorHandler($transport, $tokenContext), $logger);
 $stateHandler = new StateHandler($transport);
@@ -223,14 +221,10 @@ $bulk = new BulkSubscribe(10, 500);
 
 $routes = [
     // Bounded, so a stalled sidecar answers "not healthy" instead of holding a PHP-FPM worker.
-    'GET /test/sidecar' => static function () use ($http): array {
-        try {
-            $status = $http->get('/v1.0/healthz', ['timeout' => 2.0, 'connect_timeout' => 1.0])->getStatusCode();
-        } catch (\Throwable) {
-            return ['healthy' => false];
-        }
+    'GET /test/sidecar' => static function (): array {
+        $sidecar = \Dapr\Client\DaprClient::create(timeout: 2.0, connectTimeout: 1.0)->sidecar;
 
-        return ['healthy' => $status === 204];
+        return ['healthy' => $sidecar->isHealthy()];
     },
     'GET /test/actors' => static function () use ($actorProxy): array {
         $tests = [];
@@ -448,22 +442,21 @@ $routes = [
 
         return report($tests);
     },
-    'GET /test/pubsub/encoded-route' => static function () use ($http): array {
+    'GET /test/pubsub/encoded-route' => static function () use ($transport): array {
         $tests = [];
         $testId = uniqid('', true);
 
         // The default route of this topic is /dapr/pubsub/pubsub/test%3Aencoded. A colon is legal in a path segment,
         // so publish with it as is: the sidecar reads the topic from the raw path and does not necessarily decode %3A,
         // which would publish to a different topic than the one the app subscribed to.
-        $response = $http->post('/v1.0/publish/pubsub/test:encoded', [
-            'json' => ['message' => 'encoded', 'test_id' => $testId],
-            'http_errors' => false,
-        ]);
-        $tests[] = assert_test(
-            'publish',
-            $response->getStatusCode() === 204,
-            'Failed to publish event: ' . $response->getStatusCode() . ' ' . $response->getBody(),
-        );
+        $failure = null;
+        try {
+            $transport->request('POST', '/v1.0/publish/pubsub/test:encoded', [
+                'body' => json_encode(['message' => 'encoded', 'test_id' => $testId], JSON_THROW_ON_ERROR),
+            ])->wait();
+        } catch (\Dapr\Exceptions\DaprException $failure) {
+        }
+        $tests[] = assert_test('publish', $failure === null, "Failed to publish event: {$failure?->getMessage()}");
 
         $received = await_record(
             'encoded',
@@ -594,7 +587,7 @@ $routes = [
 $handler = new DaprAppBuilder()
     ->actors(['SimpleActor' => SimpleActor::class])
     ->logger($logger)
-    ->httpClient($http)
+    ->transport($transport)
     ->reentrancyTokenContext($tokenContext)
     ->topic(new Subscription('pubsub', 'test_topic', '/testsub'), topic_recorder('topic'))
     ->topic(new Subscription('pubsub', 'test_bulk_topic', bulkSubscribe: $bulk), topic_recorder('bulk'))

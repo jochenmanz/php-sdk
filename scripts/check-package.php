@@ -48,6 +48,7 @@ $projects = [
     'core' => [[], ['.', 'Bridge/Internal', 'Bridge/Swoole'], 'smoke.php'],
     'amp' => [['amphp/amp'], ['Bridge/Amp'], null],
     'react' => [['react/async', 'react/event-loop'], ['Bridge/React'], null],
+    'opentelemetry' => [['open-telemetry/api'], ['Tracing'], null],
     'php-di' => [['php-di/php-di', 'psr/container'], ['Bridge/PhpDi'], null],
     'psr11' => [['psr/container'], ['Bridge/Psr11'], null],
     'http-foundation' => [['symfony/http-foundation'], ['Bridge/HttpFoundation'], null],
@@ -135,10 +136,8 @@ foreach ($projects as $name => [$packages, $parts, $script]) {
         "cd '$dir'",
         'composer update --no-interaction --no-progress --quiet' . ($lowest ? ' --prefer-lowest' : ''),
         "php '$root/scripts/package/load.php' '$dir' " . implode(' ', $parts),
-        // ext-curl is optional.
         ...$script === null ? [] : [
             "php '$root/scripts/package/$script' '$dir'",
-            "php -d disable_functions=curl_exec,curl_multi_exec '$root/scripts/package/$script' '$dir'",
         ],
     ]);
 }

@@ -29,21 +29,32 @@ final readonly class Channel
     /** @var array<string, string> */
     private array $headers;
 
+    /**
+     * @param array<string, string> $headers sent with every call
+     */
     public function __construct(
         private Connection $connection,
         #[\SensitiveParameter]
         ?string $apiToken = null,
+        array $headers = [],
     ) {
         $this->codec = new Codec();
-        $this->headers = $apiToken === null ? [] : ['dapr-api-token' => $apiToken];
+        $this->headers = $apiToken === null ? $headers : ['dapr-api-token' => $apiToken] + $headers;
     }
 
     /**
+     * @param array<string, string> $headers sent with every call
+     *
      * @throws \Dapr\Exceptions\ConnectionFailed when the sidecar cannot be reached
      */
-    public static function open(SidecarConfig $config, float $connectTimeout = self::CONNECT_TIMEOUT): self
-    {
-        return new self(Connection::open(Endpoint::parse($config->grpcEndpoint), $connectTimeout), $config->apiToken);
+    public static function open(
+        SidecarConfig $config,
+        float $connectTimeout = self::CONNECT_TIMEOUT,
+        array $headers = [],
+    ): self {
+        $connection = Connection::open(Endpoint::parse($config->grpcEndpoint), $connectTimeout);
+
+        return new self($connection, $config->apiToken, $headers);
     }
 
     /**

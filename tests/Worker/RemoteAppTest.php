@@ -7,10 +7,8 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Worker\Internal\RemoteApp;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
 
-#[RequiresPhpExtension('curl')]
 final class RemoteAppTest extends TestCase
 {
     private const string OK = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
@@ -117,7 +115,11 @@ final class RemoteAppTest extends TestCase
                 while (true) {
                     $connection = @stream_socket_accept($server, 0.0);
                     if ($connection !== false) {
-                        fread($connection, 8192);
+                        // The client runs in this process, so a blocking read would keep it from sending.
+                        stream_set_blocking($connection, false);
+                        while ((string) fread($connection, 8192) === '' && !feof($connection)) {
+                            Concurrent::delay(0.002);
+                        }
                         fwrite($connection, $answers[$this->received++] ?? '');
                         fclose($connection);
                     }

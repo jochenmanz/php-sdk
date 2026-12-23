@@ -19,6 +19,7 @@ use Dapr\Bridge\Symfony\DependencyInjection\Internal\DeclaredSubscriptionsPass;
 use Dapr\Bridge\Symfony\Internal\ActorProxyCacheWarmer;
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory;
+use Dapr\Client\Transport\CurlTransport;
 use Dapr\Client\Transport\GrpcTransport;
 use Dapr\PubSub\Subscription;
 use Dapr\Workflow\Registry;
@@ -81,7 +82,7 @@ final class DaprExtension extends Extension
         $loader->load('services.php');
 
         ClientDefinition::configure(
-            $container->getDefinition('dapr.http_client'),
+            $container->getDefinition(CurlTransport::class),
             $config['http_port'],
             $config['client'],
         );

@@ -6,19 +6,18 @@ namespace Dapr\Tests\Client\Transport;
 
 use Closure;
 use Dapr\Client\AppId;
-use Dapr\Client\DaprHttpClient;
+use Dapr\Client\SidecarConfig;
 use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Internal\HandlerStacks;
-use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Client\Internal\CurlCalls;
+use Dapr\Client\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Tests\Mocks\FixtureServer;
-use GuzzleHttp\Handler\CurlMultiHandler;
 use GuzzleHttp\Psr7\Utils;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -63,7 +62,6 @@ final class RealLatencyTest extends TestCase
 
     public function testFiveCallsOfOneLatencyTakeAboutOneLatency(): void
     {
-        $this->requireCurl();
         $state = $this->state();
 
         $started = hrtime(true);
@@ -80,7 +78,6 @@ final class RealLatencyTest extends TestCase
 
     public function testRequestTimeoutInsideAGroupCancelsTheSiblings(): void
     {
-        $this->requireCurl();
         $timingOut = $this->state(timeout: 0.15);
         $patient = $this->state(timeout: 5.0);
         $cancelled = 0;
@@ -113,7 +110,6 @@ final class RealLatencyTest extends TestCase
 
     public function testFastFailureBesideASlowCallReturnsAtOnce(): void
     {
-        $this->requireCurl();
         $state = $this->state();
 
         $started = hrtime(true);
@@ -134,7 +130,6 @@ final class RealLatencyTest extends TestCase
 
     public function testRaceReturnsTheFirstAnswerAndCancelsTheSlowLosers(): void
     {
-        $this->requireCurl();
         $state = $this->state();
         $cancelled = 0;
         $loser = static function () use ($state, &$cancelled): string {
@@ -181,8 +176,7 @@ final class RealLatencyTest extends TestCase
 
     public function testStreamedCallsWorkInAGroupButTheSchedulerCannotPollThem(): void
     {
-        $client = DaprHttpClient::sidecar(self::$port, timeout: 5.0);
-        $store = new BinaryStoreHandler(new GuzzleTransport($client));
+        $store = new BinaryStoreHandler(self::transport());
 
         $started = hrtime(true);
         $contents = Concurrent::all(
@@ -230,8 +224,7 @@ final class RealLatencyTest extends TestCase
     #[DataProvider('invokeCallsWithAStream')]
     public function testAStreamBodyIsSentWhileTheCallBlocks(Closure $call): void
     {
-        $this->requireCurl();
-        $invoke = new InvokeHandler(new GuzzleTransport(DaprHttpClient::sidecar(self::$port, timeout: 5.0)));
+        $invoke = new InvokeHandler(self::transport());
         $bytes = random_bytes(self::STREAMED_BYTES);
         $body = Utils::streamFor($bytes);
         $expected = ['length' => strlen($bytes), 'sha1' => sha1($bytes)];
@@ -249,8 +242,7 @@ final class RealLatencyTest extends TestCase
 
     public function testABinaryStoreUploadOfAStreamIsSentWhileTheCallBlocks(): void
     {
-        $this->requireCurl();
-        $store = new BinaryStoreHandler(new GuzzleTransport(DaprHttpClient::sidecar(self::$port, timeout: 5.0)));
+        $store = new BinaryStoreHandler(self::transport());
         $body = Utils::streamFor(random_bytes(self::STREAMED_BYTES));
 
         $sent = Concurrent::all(static function () use ($store, $body): bool {
@@ -269,7 +261,6 @@ final class RealLatencyTest extends TestCase
     #[Group('probe')]
     public function testFiveThousandTasksKeepMemoryBoundedAndLeakNoHandles(): void
     {
-        $this->requireCurl();
         $state = $this->state(timeout: null);
         $tasks = static fn(): array => array_map(
             static fn(int $n): Closure => static fn(): string => $state->get('s', 'd0')->key,
@@ -305,32 +296,24 @@ final class RealLatencyTest extends TestCase
         self::assertLessThan(512 * 1024, $after - $before, 'Memory growth should stay bounded');
     }
 
-    /** These tests measure the SDK's polled cURL handle; without ext-curl its calls block by design. */
-    private function requireCurl(): void
+    private static function transport(?float $timeout = 5.0, int $retries = 0): CurlTransport
     {
-        if (!HandlerStacks::curlUsable()) {
-            self::markTestSkipped('ext-curl is not available: calls are not polled');
-        }
+        return new CurlTransport(SidecarConfig::fromEnvironment(self::$port), timeout: $timeout, retries: $retries);
     }
 
     private function state(?float $timeout = 5.0, int $retries = 0): StateHandler
     {
-        $client = DaprHttpClient::sidecar(self::$port, timeout: $timeout, retries: $retries);
-
-        return new StateHandler(new GuzzleTransport($client));
+        return new StateHandler(self::transport($timeout, $retries));
     }
 
     private function openCurlHandles(): int
     {
         $open = 0;
-        $tickers = new ReflectionProperty(Scheduler::class, 'tickers')->getValue(Scheduler::get());
-        foreach ($tickers as $ticker => $_) {
-            if (!$ticker instanceof \Dapr\Client\Internal\CurlTicker) {
-                continue;
+        foreach (new ReflectionProperty(Scheduler::class, 'tickers')->getValue(Scheduler::get()) as $ticker => $_) {
+            if ($ticker instanceof CurlCalls) {
+                $loop = new ReflectionProperty($ticker, 'curl')->getValue($ticker);
+                $open += count(new ReflectionProperty($loop, 'listeners')->getValue($loop));
             }
-            $multi = new ReflectionProperty($ticker, 'multi')->getValue($ticker);
-            self::assertInstanceOf(CurlMultiHandler::class, $multi);
-            $open += count(new ReflectionProperty(CurlMultiHandler::class, 'handles')->getValue($multi));
         }
 
         return $open;

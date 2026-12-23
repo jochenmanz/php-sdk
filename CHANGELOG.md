@@ -11,9 +11,9 @@ Applications need changes to move from 1.x. The [upgrade guide](UPGRADE-2.0.md) 
 
 ### Requirements
 
-- PHP 8.5 and Guzzle 8. The SDK is tested with Dapr 1.19.
-- Apart from Guzzle and the PSR interfaces, the SDK installs no other packages. php-di, FastRoute, Monolog and others are no longer
-  required.
+- PHP 8.5 with `ext-curl`. The SDK is tested with Dapr 1.19.
+- The SDK installs only the PSR interfaces and Guzzle's PSR-7 and promise libraries. Guzzle's HTTP
+  client, php-di, FastRoute, Monolog and others are no longer required.
 - The SDK uses Dapr's HTTP API. It uses gRPC only for what Dapr does not offer over HTTP: workers, and some calls such as
   the list of jobs. This needs neither a PHP extension nor an extra package.
 
@@ -25,6 +25,7 @@ See [Creating a Dapr client](docs/client.md).
 
 - `DaprClient::create()` builds a client from the `DAPR_*` environment variables. Timeouts, retries, logging and the transport can
   be set.
+- A call costs less than half the CPU time that it takes through Guzzle's HTTP client, because the SDK uses cURL directly.
 - `Concurrent::all()` and `Concurrent::race()` run several calls at the same time, without promises. They also work in the event loops
   of Amp, ReactPHP and Swoole. See [Concurrency](docs/concurrency.md).
 - Exceptions tell failures apart: `SidecarUnavailable` when the sidecar does not answer, `EtagConflict` for an outdated ETag,
@@ -79,6 +80,8 @@ See [Hosting the app callbacks](docs/hosting.md) and [Deployment](docs/deploymen
 - For Symfony, also a transport for Messenger, a store for Lock and a PSR-6 cache.
 - Adapters for php-di and any PSR-11 container.
 - `dataAs()` on events, jobs, bindings and invoked methods reads the payload into your class.
+- What an app calls through the client belongs to the trace of the request, event or workflow that started it, or to the active span
+  of OpenTelemetry. See [Tracing](docs/hosting.md#tracing).
 - Static analysis reports closures, actor classes and middleware of the wrong type.
 
 **Changed**
@@ -98,6 +101,7 @@ See [State](docs/building-blocks.md#state).
 **New**
 
 - `$client->state->query()` searches stores that support queries.
+- `StateTransactionRequest::outboxEvent()` publishes an event together with a transaction, so that neither gets lost.
 - `save()` and `delete()` take several items in one call.
 - `StateItem::withValue()` replaces the value of a loaded item and keeps its ETag.
 
@@ -179,10 +183,12 @@ See [Workflows](docs/workflows.md).
 - Write workflows and activities in PHP, with retries, timers, child workflows, external events and parallel activities.
   `WorkflowWorker` runs them in its own process or in your web server.
 - Change a workflow while instances are running, with `isPatched()` or several registered versions.
-- Call activities and child workflows of other apps, and start independent workflows.
+- Call activities and child workflows of other apps, and start independent workflows. Share the history of a workflow with what it
+  calls.
 - Name the type of a result with `as`. `yield from $ctx->callActivity('Load', as: Order::class)->await()` returns it in a way that
   editors and static analysis understand.
-- Start, pause, resume, stop, repeat and delete workflows with `$client->workflow`, and read their state and history.
+- Start, pause, resume, stop, repeat and delete workflows with `$client->workflow`, and read their state and history. `forApp()` does
+  this for another app, and `startAt` starts a workflow later.
 - Test workflows without Dapr with `WorkflowTester`, including time and events.
 
 ### More building blocks (new)
@@ -193,7 +199,7 @@ See [Building blocks](docs/building-blocks.md).
 - **Configuration:** read values and subscribe to changes. `ConfigurationWorker` follows a store in a long-running process.
 - **Locks:** `$client->lock`.
 - **Cryptography:** encrypt and decrypt data and streams.
-- **Conversation:** talk to language models.
+- **Conversation:** talk to language models, let them call your functions, and limit or shape their answers.
 - **Binary store, search and vector stores:** alpha features of Dapr 1.19.
 - **Sidecar and metadata:** wait until the sidecar is ready, stop it, and read or extend its metadata.
 

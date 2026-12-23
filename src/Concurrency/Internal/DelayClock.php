@@ -59,6 +59,12 @@ final class DelayClock implements Ticker
         return count($this->pending);
     }
 
+    /** Seconds until the next delay is over, `INF` without one. */
+    public function untilNext(): float
+    {
+        return $this->pending === [] ? INF : max(0.0, min(array_column($this->pending, 0)) - self::now());
+    }
+
     private function fire(int $id): void
     {
         $promise = $this->pending[$id][1] ?? null;

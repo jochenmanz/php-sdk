@@ -156,6 +156,14 @@ final class ReplayState
     }
 
     /**
+     * The time of the workflow; the clock of the system only for a history without any timestamp.
+     */
+    public function now(): \DateTimeImmutable
+    {
+        return $this->currentDateTime ??= new \DateTimeImmutable('now');
+    }
+
+    /**
      * Event names match case-insensitively, matching the sidecar's rule for cancelling a wait's timeout.
      */
     public static function eventKey(string $name): string

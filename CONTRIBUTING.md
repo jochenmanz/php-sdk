@@ -12,6 +12,15 @@ composer format        # Mago formatter
 composer test:coverage # Writes coverage.xml (requires Xdebug or PCOV)
 ```
 
+## Maintainability
+
+CI also runs `bca check` from [big-code-analysis](https://github.com/dekobon/big-code-analysis) (version 2.6.0). It fails when
+a function, class or file exceeds a limit in `bca.toml`, or when one that did so before gets worse. Such older cases are
+listed in `.bca-baseline.toml`.
+
+If the check fails, simplify or split the code. After an improvement or a rename, update the list with
+`bca check --write-baseline` and commit it. `bca report -p src` shows all measurements.
+
 ## gRPC messages
 
 `src/Grpc/Internal/Schema.php` is generated from the files in `proto/`. The header comment in

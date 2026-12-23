@@ -9,8 +9,8 @@ use Dapr\Testing\Internal\TestClock;
 use Dapr\Testing\Internal\TestedWorkflow;
 use Dapr\Testing\Internal\WorkflowEngine;
 use Dapr\Workflow\Runtime\ActivityContext;
+use Dapr\Workflow\Runtime\Internal\TimerRange;
 use Dapr\Workflow\Runtime\JsonPayload;
-use Dapr\Workflow\Runtime\OrchestrationExecutor;
 use Dapr\Workflow\Runtime\Registry;
 use Dapr\Workflow\Runtime\WorkflowContext;
 use DateInterval;
@@ -90,7 +90,7 @@ final class WorkflowTester
     {
         $end = $duration instanceof DateInterval
             ? $this->clock->now->add($duration)
-            : OrchestrationExecutor::after($this->clock->now, $duration);
+            : TimerRange::after($this->clock->now, $duration);
         if ($end < $this->clock->now) {
             throw new InvalidArgumentException('Time cannot go back in a test');
         }

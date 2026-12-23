@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+use Dapr\Workflow\Runtime\Internal\TimerRange;
+
 /**
  * Context provided to workflow orchestrators during execution.
  *
@@ -222,7 +224,7 @@ class WorkflowContext
         $fireAt = match (true) {
             $delay instanceof \DateTimeInterface => \DateTimeImmutable::createFromInterface($delay),
             $delay instanceof \DateInterval => $now->add($delay),
-            default => OrchestrationExecutor::after($now, $delay),
+            default => TimerRange::after($now, $delay),
         };
 
         return $this->executor->createTimerAt($fireAt);

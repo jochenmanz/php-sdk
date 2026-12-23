@@ -94,6 +94,26 @@ jobs:
       - name: Analyze
         run: composer run-script analyze
 
+  maintainability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install big-code-analysis
+        env:
+          BCA_VERSION: 2.6.0
+          BCA_SHA256: bfb1f8ed663888b5894a041eca03ee871aeaf543d09e2f8750eb1f14ea937a92
+        run: |
+          name="big-code-analysis-$BCA_VERSION-x86_64-unknown-linux-musl"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --retry 3 "https://github.com/dekobon/big-code-analysis/releases/download/v$BCA_VERSION/$name.tar.gz"
+          echo "$BCA_SHA256  $name.tar.gz" | sha256sum --check
+          mkdir bca && tar -xzf "$name.tar.gz" -C bca --strip-components=1
+
+      - name: Check maintainability
+        run: '"$RUNNER_TEMP/bca/bca" check'
+
   examples:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -433,4 +433,13 @@ class PubSubHandlerTest extends DaprTests
         self::assertStringContainsString('orders', $logger->log);
         self::assertStringNotContainsString('4111', $logger->log);
     }
+
+    public function testAStringIsEncodedForEverySpellingOfAJsonContentType(): void
+    {
+        $stack = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204)]);
+
+        $this->getNewPubSubHandler($stack->client)->publish('pubsub', 'topic', 'text', contentType: 'Application/JSON');
+
+        $this->assertRequestBody('"text"', $stack->history[0]['request']);
+    }
 }

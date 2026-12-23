@@ -147,4 +147,41 @@ final class ActorHandlerTest extends DaprTests
         $handler->deleteTimer($reference, 'test');
         $this->addToAssertionCount(1);
     }
+
+    public function testAMethodCanBeCalledWithEveryHttpMethodThatDaprKnows(): void
+    {
+        $actor = new ActorReference('id', 'type');
+        $stack = $this->getHttpClientStack(array_fill(0, 4, new Response(200, body: '1')));
+        $handler = $this->getNewActorHandler($stack->client);
+
+        $handler->invoke('POST', $actor, 'm', 'body');
+        $handler->invoke('PUT', $actor, 'm', 'body');
+        $handler->invoke('GET', $actor, 'm');
+        $handler->invoke('DELETE', $actor, 'm');
+
+        $sent = array_map(static fn(array $call): array => [
+            $call['request']->getMethod(),
+            (string) $call['request']->getBody(),
+        ], $stack->history);
+        $this->assertSame([['POST', '"body"'], ['PUT', '"body"'], ['GET', ''], ['DELETE', '']], $sent);
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('PATCH is not a supported');
+        $handler->invoke('PATCH', $actor, 'm');
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['', null])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['', 'id'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['type', ''])]
+    public function testRemindersAreNotDeletedForAnEmptyTypeOrId(string $type, ?string $id): void
+    {
+        $sidecar = new \Dapr\Testing\FakeSidecar();
+
+        try {
+            $sidecar->client()->actor->deleteReminders($type, $id);
+            $this->fail('An empty name must not delete the reminders of all actors');
+        } catch (\InvalidArgumentException $refused) {
+            $this->assertStringContainsString('must not be empty', $refused->getMessage());
+        }
+        $this->assertSame([], $sidecar->rpcs);
+    }
 }

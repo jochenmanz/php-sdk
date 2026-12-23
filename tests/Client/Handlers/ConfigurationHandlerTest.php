@@ -228,4 +228,13 @@ class ConfigurationHandlerTest extends DaprTests
         $this->expectExceptionCode(500);
         $this->getNewConfigurationHandler($client)->unsubscribe('config', 'sub-1');
     }
+
+    public function testKeysAndMetadataMayHaveAnyIndexAndScalarType(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '{}')]);
+
+        $this->getNewConfigurationHandler($stack->client)->get('config', [3 => 'a', 7 => 2], ['limit' => 5, 'fresh' => true]);
+
+        $this->assertRequestQueryString('key=a&key=2&metadata.limit=5&metadata.fresh=1', $stack->history[0]['request']);
+    }
 }

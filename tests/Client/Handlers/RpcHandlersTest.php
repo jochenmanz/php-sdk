@@ -42,8 +42,8 @@ class RpcHandlersTest extends TestCase
     public function testInstanceIdsAreFetchedPageByPageWhileIterating(): void
     {
         $pages = [
-            ['instanceIds' => ['order-1', 'refund-1'], 'continuationToken' => '2'],
-            ['instanceIds' => ['order-2']],
+            ['instanceIds' => ['refund-1', 'order-1', 'refund-2', 'order-2'], 'continuationToken' => '2'],
+            ['instanceIds' => ['order-3']],
         ];
         $rpc = new class($pages) implements \Dapr\Client\Transport\RpcTransport {
             /** @var list<array<string, mixed>> */
@@ -67,6 +67,8 @@ class RpcHandlersTest extends TestCase
         self::assertCount(1, $rpc->requests, 'The second page must not be requested before it is needed');
         $ids->next();
         self::assertSame('order-2', $ids->current(), 'Dapr 1.19 returns IDs with other prefixes too');
+        $ids->next();
+        self::assertSame('order-3', $ids->current());
         $ids->next();
         self::assertFalse($ids->valid());
         self::assertSame([

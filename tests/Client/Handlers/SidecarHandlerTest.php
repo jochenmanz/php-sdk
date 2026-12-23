@@ -119,4 +119,18 @@ class SidecarHandlerTest extends DaprTests
         }
         self::assertCount(2, $container->history, 'maxAttempts: 0 still probes once');
     }
+
+    public function testAFailedShutdownIsLoggedWithItsReason(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(500, body: '{"errorCode":"ERR","message":"still busy"}')]);
+        $logger = new \Dapr\Tests\Fixtures\AppCallback\RecordingLogger();
+
+        new \Dapr\Client\Handlers\SidecarHandler(
+            new \Dapr\Client\Transport\GuzzleTransport($stack->client),
+            $logger,
+        )->createShutdownHandler()();
+
+        $this->assertSame('error', $logger->records[0][0] ?? null);
+        $this->assertStringContainsString('still busy', $logger->records[0][2]['message']);
+    }
 }

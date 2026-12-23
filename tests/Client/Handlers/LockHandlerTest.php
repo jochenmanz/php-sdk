@@ -148,4 +148,19 @@ class LockHandlerTest extends DaprTests
         $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
         $operation === 'lock' ? $handler->lock('store', 'r', 'o', 5) : $handler->unlock('store', 'r', 'o');
     }
+
+    public function testAnEmptyAnswerMeansThatTheLockIsHeldByAnother(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '{}')]); // Dapr omits a `false`
+
+        self::assertFalse($this->getNewLockHandler($stack->client)->lock('store', 'resource', 'owner', 10));
+    }
+
+    public function testAListIsNoAnswerToALock(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '[{"success":true}]')]);
+
+        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
+        $this->getNewLockHandler($stack->client)->lock('store', 'resource', 'owner', 10);
+    }
 }

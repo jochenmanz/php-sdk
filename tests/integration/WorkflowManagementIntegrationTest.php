@@ -44,7 +44,11 @@ class WorkflowManagementIntegrationTest extends TestCase
         $id = $this->onceConnected(static fn(): string => $others->schedule('Everything', ['numbers' => [2]]));
         $others->waitForStart($id, timeoutSeconds: 20);
         $others->suspend($id);
-        self::assertSame(WorkflowStatus::Suspended, $others->getState($id)->runtimeStatus);
+        // Dapr answers before the worker has taken note of it
+        for ($try = 0; $others->getState($id)->runtimeStatus !== WorkflowStatus::Suspended; $try++) {
+            self::assertLessThan(100, $try, 'Expected the suspension within 20 seconds');
+            usleep(200_000);
+        }
         $others->resume($id);
         $others->raiseEvent($id, 'approved', 'yes');
         self::assertSame([4], $others->waitForCompletion($id, timeoutSeconds: 30)->getOutput()['doubled']);
@@ -77,6 +81,10 @@ class WorkflowManagementIntegrationTest extends TestCase
         self::assertSame(WorkflowStatus::Pending, $workflows->getState($id)->runtimeStatus);
         self::assertSame('this', $workflows->waitForCompletion($id, timeoutSeconds: 30)->getOutput());
         self::assertGreaterThanOrEqual($startAt, new DateTimeImmutable());
+
+        $early = $workflows->schedule('AppId', startAt: new DateTimeImmutable('+1 hour'));
+        $workflows->raiseEvent($early, 'hurry');
+        self::assertSame('this', $workflows->waitForCompletion($early, timeoutSeconds: 30)->getOutput());
     }
 
     /**

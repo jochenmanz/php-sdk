@@ -198,7 +198,7 @@ if ($state->runtimeStatus === WorkflowStatus::Failed) {
 
 | Method | Use |
 | --- | --- |
-| `schedule($name, $input, $instanceId, $startAt)` | Starts an instance and returns its ID. Dapr chooses the ID if you pass none, and waits until `$startAt`. |
+| `schedule($name, $input, $instanceId, $startAt)` | Starts an instance and returns its ID. Dapr chooses the ID if you pass none. With `$startAt` it [starts later](#starting-later). |
 | `getState($id)` | Status, output (`getOutput()`), failure and custom status |
 | `waitForStart($id)`, `waitForCompletion($id)` | Ask repeatedly until the status is reached. Throw `WaitTimedOut` after `timeoutSeconds` (60 and 300 by default) |
 | `raiseEvent($id, $name, $data)` | Sends an [event](#waiting-for-an-event) |
@@ -207,6 +207,16 @@ if ($state->runtimeStatus === WorkflowStatus::Failed) {
 | `purge($id)` | Deletes a finished instance with its history |
 
 The status `Stalled` means that the workers lack the code of this instance, see [Changing a workflow](#changing-a-workflow).
+
+### Starting later
+
+```php
+$id = $client->workflow->schedule('SendReminder', ['order' => 7], startAt: new DateTimeImmutable('+1 day'));
+```
+
+Until then the instance has the status `Pending`. An event that you send it, or `suspend()` and `resume()`, start it early. If
+it must not run before its time, let the workflow itself wait with `createTimer()`. `waitForStart()` gives up after 60 seconds,
+so pass a longer `timeoutSeconds`. `startAt` uses the gRPC port of the sidecar.
 
 ### Workflows of another app
 

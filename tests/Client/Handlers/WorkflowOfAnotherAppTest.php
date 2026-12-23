@@ -9,6 +9,7 @@ use Dapr\Testing\FakeSidecar;
 use Dapr\Testing\RecordedRequest;
 use InvalidArgumentException;
 use LogicException;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -84,6 +85,18 @@ class WorkflowOfAnotherAppTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         $this->workflows->forApp('');
+    }
+
+    #[TestWith(['..', '2027-01-01'])]
+    #[TestWith(['Checkout', '+10000-01-01'])]
+    public function testAStartThatDaprCannotKeepIsRejected(string $name, string $startAt): void
+    {
+        try {
+            $this->workflows->schedule($name, startAt: new \DateTimeImmutable($startAt));
+            self::fail('Expected a rejection');
+        } catch (InvalidArgumentException) {
+            self::assertSame([], $this->sidecar->rpcs);
+        }
     }
 
     public function testAWorkflowStartsLater(): void

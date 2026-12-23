@@ -1,0 +1,41 @@
+name: Mutation testing
+
+# Mutates the lines of src/ that a pull request changes, and shows each mutant that no test detects as a warning in the
+# diff. It does not fail because of them: some mutants make no difference. See "Mutation testing" in CONTRIBUTING.md.
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'composer.lock'
+      - 'infection.json5'
+      - '.github/workflows/mutation.yml'
+
+# A new push to a pull request cancels its outdated run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changed-lines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Infection compares with the commit where the branch left its base.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.5'
+          extensions: :grpc, :protobuf
+          coverage: pcov
+          tools: composer
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress
+      - name: Mutate the changed lines
+        run: composer mutation:changed -- --logger-github

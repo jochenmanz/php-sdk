@@ -174,6 +174,9 @@ Coverage needs Xdebug or PCOV (neither is a Composer requirement):
 composer test:coverage
 ```
 
+`composer mutation:changed` shows which changes to your lines no test would notice; "Mutation testing" in `CONTRIBUTING.md`
+explains the result and the baseline per area.
+
 ### Test Structure
 
 - `tests/` mirrors `src/`: the tests of `Dapr\Actors\Internal\KeyLedger` are in `tests/Actors/Internal/`, in the namespace

@@ -12,6 +12,30 @@ composer format        # Mago formatter
 composer test:coverage # Writes coverage.xml (requires Xdebug or PCOV)
 ```
 
+## Mutation testing
+
+[Infection](https://infection.github.io) changes the code in small ways and runs the tests that cover it. If a test fails,
+the change (a mutant) is detected. The score is the share of detected mutants.
+
+```bash
+composer mutation:changed      # only the lines that differ from origin/main
+composer mutation              # everything, area by area: takes well over an hour
+composer mutation -- State -j2 # one area (a folder of src/) with two processes
+```
+
+All three need PCOV or Xdebug. CI does the first for pull requests and shows surviving mutants as warnings in the diff. The
+second prints the scores and fails if one is more than two points below `scripts/mutation-baseline.json`. Keep an area
+within these two points when you remove tests. `--record` writes new scores to that file.
+
+A surviving mutant is a diff that no test noticed. The script lists them in `var/infection/<area>.txt`. Ask what an
+application or the sidecar would see if the diff were real:
+
+- **Wrong behavior:** a test is missing or checks too little. Add the case, or a stricter assertion, to an existing test.
+- **No difference**, such as a cast of a value that has that type already: leave it, or remove the code if it does nothing.
+- **"Not covered":** no unit test runs the line. Some code runs only in the integration tests or with Swoole.
+
+Do not write a test only to detect a mutant that nobody would notice.
+
 ## Maintainability
 
 CI also runs `bca check` from [big-code-analysis](https://github.com/dekobon/big-code-analysis) (version 2.6.0). It fails when

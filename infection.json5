@@ -1,0 +1,12 @@
+{
+    "$schema": "vendor/infection/infection/resources/schema.json",
+    "source": {
+        "directories": ["src"],
+        "excludes": ["Actors/.phpstorm.meta.php"]
+    },
+    "tmpDir": "var/infection",
+    // A mutant that takes longer hangs, which counts as detected. The slowest test needs far less.
+    "timeout": 10,
+    "testFramework": "phpunit",
+    "mutators": { "@default": true }
+}

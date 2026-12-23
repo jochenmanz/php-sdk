@@ -96,9 +96,9 @@ class SidecarHandler
      * Logs failures instead of throwing (exceptions cannot be handled at shutdown); {@see \Dapr\Exceptions\TaskCancelled}
      * still propagates.
      *
-     * @return callable(): void
+     * @return \Closure(): void
      */
-    public function createShutdownHandler(): callable
+    public function createShutdownHandler(): \Closure
     {
         return function (): void {
             try {

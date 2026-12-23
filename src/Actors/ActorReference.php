@@ -46,6 +46,9 @@ final readonly class ActorReference implements \JsonSerializable
         return $this->actorType;
     }
 
+    /**
+     * @return array{ActorId: string, ActorType: string}
+     */
     #[\Override]
     public function jsonSerialize(): array
     {

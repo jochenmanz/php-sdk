@@ -4,29 +4,30 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
+use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Actors\Cache\FileCache;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\Internal\RemoteApi;
 use Dapr\Helpers\Internal\IntervalHelper;
 use DateInterval;
 use InvalidArgumentException;
-use JetBrains\PhpStorm\ArrayShape;
 
 // @mago-expect lint:cyclomatic-complexity,kan-defect — configuration fields map independently to optional Dapr JSON keys; registration checks run in order
 class ActorConfig implements \JsonSerializable
 {
     /** @var array<string, array<string, class-string<ActorState>>> */
     private array $stateTypesCache = [];
-    /** @var array<array-key, string> */
+    /** @var array<string, class-string<Actor>> */
     private array $actors;
     /** @var class-string */
     private string $cacheClass;
 
     /**
-     * @param array<array-key, mixed> $actors
+     * @param array<string, class-string<Actor>> $actors Dapr actor type => actor class
      * @param bool $keepActive retains activated actors in memory between turns to avoid reloading state. Enable only
      *                         when a single long-running PHP process serves the app; multiple processes would hold
      *                         divergent copies and overwrite one another's changes.
+     * @param class-string<CacheInterface> $cacheClass
      */
     // @mago-expect lint:excessive-parameter-list — actor configuration VO
     public function __construct(
@@ -69,7 +70,7 @@ class ActorConfig implements \JsonSerializable
 
     /**
      * @param array<array-key, mixed> $actors
-     * @return array<array-key, string>
+     * @return array<string, class-string<Actor>>
      */
     private function validate(array $actors, string $cacheClass): array
     {
@@ -167,7 +168,7 @@ class ActorConfig implements \JsonSerializable
     }
 
     /**
-     * @return list<array-key> dapr type names
+     * @return list<string> Dapr actor types
      */
     public function getSupportedActors(): array
     {
@@ -207,14 +208,18 @@ class ActorConfig implements \JsonSerializable
         return $this->cacheClass;
     }
 
+    /**
+     * @return array{
+     *     entities: list<string>,
+     *     actorIdleTimeout?: string,
+     *     actorScanInterval?: string,
+     *     drainOngoingCallTimeout?: string,
+     *     drainRebalancedActors?: bool,
+     *     reentrancy?: array{enabled: bool, maxStackDepth?: int},
+     *     remindersStoragePartitions?: int,
+     * }
+     */
     #[\Override]
-    #[ArrayShape([
-        'entities' => '',
-        'drainRebalancedActors' => '',
-        'drainOngoingCallTimeout' => 'mixed',
-        'actorScanInterval' => 'mixed',
-        'actorIdleTimeout' => 'mixed',
-    ])]
     public function jsonSerialize(): array
     {
         return array_merge(

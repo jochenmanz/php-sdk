@@ -88,7 +88,7 @@ class VectorHandler
 
     /**
      * @param list<VectorRecord> $records
-     * @param array<array-key, mixed>|null $options
+     * @param array<string, mixed>|null $options
      * @param array<string, string> $metadata
      */
     public function upsertVectors(
@@ -144,7 +144,7 @@ class VectorHandler
 
     /**
      * @param list<string> $ids
-     * @param array<array-key, mixed>|null $options
+     * @param array<string, mixed>|null $options
      * @param array<string, string> $metadata
      */
     public function deleteVectors(
@@ -169,7 +169,7 @@ class VectorHandler
     }
 
     /**
-     * @param array<array-key, mixed> $query Dapr VectorQuery fields (vector/byId, filter, metric, threshold and projection).
+     * @param array<string, mixed> $query Dapr VectorQuery fields (vector/byId, filter, metric, threshold and projection).
      * @param array<string, string> $metadata
      */
     public function queryVectors(
@@ -189,7 +189,7 @@ class VectorHandler
     }
 
     /**
-     * @param list<array<array-key, mixed>> $queries
+     * @param list<array<string, mixed>> $queries
      * @param array<string, string> $metadata
      *
      * @return list<BatchQueryResult>

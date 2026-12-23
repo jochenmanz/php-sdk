@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\AppCallback;
 
 use Closure;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Actors\HealthCheck;
@@ -64,7 +65,7 @@ final class DaprAppBuilder
     }
 
     /**
-     * @param array<string, class-string> $actors Dapr actor type => actor class
+     * @param array<string, class-string<Actor>> $actors Dapr actor type => actor class
      */
     public function actors(array $actors): static
     {
@@ -102,6 +103,8 @@ final class DaprAppBuilder
     /**
      * Offers an object to the constructors of handler, actor and actor state classes that name its type. The
      * {@see DaprClient}, its `ActorHandler` and the logger need no registration.
+     *
+     * @param class-string $type
      */
     public function service(string $type, object $service): static
     {
@@ -172,9 +175,11 @@ final class DaprAppBuilder
     /**
      * Registers a topic subscription.
      *
-     * Accepts a {@see TopicHandler}, a matching closure (`fn(TopicEvent): ?DeliveryStatus`), or an identifier for
+     * Accepts a {@see TopicHandler}, a closure (one that returns nothing counts as {@see DeliveryStatus::Success}), or an identifier for
      * {@see HandlerResolver}. Pass `null` to only declare the subscription: discovery lists it, and the fallback handler
      * or the framework serves its route.
+     *
+     * @param TopicHandler|(Closure(TopicEvent): (DeliveryStatus|null|void))|string|null $handler
      */
     public function topic(Subscription $subscription, TopicHandler|Closure|string|null $handler = null): static
     {
@@ -204,9 +209,11 @@ final class DaprAppBuilder
     /**
      * Registers an input binding handler.
      *
-     * Accepts an {@see InputBindingHandler}, a matching closure (`fn(BindingEvent): mixed`), or an identifier for
+     * Accepts an {@see InputBindingHandler}, a closure, or an identifier for
      * {@see HandlerResolver}. `$route` must match the component's `route` metadata (defaults to `'/' . $name`); its
      * leading slash is optional.
+     *
+     * @param InputBindingHandler|(Closure(BindingEvent): mixed)|string $handler
      */
     public function binding(string $name, InputBindingHandler|Closure|string $handler, ?string $route = null): static
     {
@@ -218,10 +225,11 @@ final class DaprAppBuilder
     /**
      * Registers a method callable by other apps through service invocation.
      *
-     * Accepts an {@see InvocationHandler}, a matching closure (`fn(InvocationEvent): mixed`), or an identifier for
+     * Accepts an {@see InvocationHandler}, a closure, or an identifier for
      * {@see HandlerResolver}. The sidecar forwards requests to `/{$method}`; templates such as `orders/{id}` are
      * supported.
      *
+     * @param InvocationHandler|(Closure(InvocationEvent): mixed)|string $handler
      * @param non-empty-list<string> $httpMethods `GET`, `POST`, `PUT`, `DELETE` and `PATCH` when omitted
      */
     public function invocation(
@@ -237,11 +245,13 @@ final class DaprAppBuilder
     /**
      * Registers a handler for the named job.
      *
-     * Accepts a {@see JobHandler}, a matching closure (`fn(JobEvent): void`), or an identifier for
+     * Accepts a {@see JobHandler}, a closure (its result is ignored), or an identifier for
      * {@see HandlerResolver}.
      *
      * Because the sidecar appends the job name verbatim to `/job/{name}`, {@see self::build()} rejects empty names, `.`,
      * `..`, and names containing `/`, `%`, `?`, `#`, or control characters, as it does duplicates.
+     *
+     * @param JobHandler|(Closure(JobEvent): mixed)|string $handler
      */
     public function job(string $name, JobHandler|Closure|string $handler): static
     {
@@ -252,6 +262,8 @@ final class DaprAppBuilder
 
     /**
      * Registers a handler for every job without a handler of its own; see {@see self::job()}.
+     *
+     * @param JobHandler|(Closure(JobEvent): mixed)|string $handler
      */
     public function anyJob(JobHandler|Closure|string $handler): static
     {

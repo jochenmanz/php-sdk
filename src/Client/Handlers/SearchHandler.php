@@ -82,7 +82,7 @@ class SearchHandler
 
     /**
      * @param list<SearchDocument> $documents
-     * @param array<array-key, mixed>|null $options
+     * @param array<string, mixed>|null $options
      * @param array<string, string> $metadata
      */
     public function indexDocuments(
@@ -138,7 +138,7 @@ class SearchHandler
 
     /**
      * @param list<string> $ids
-     * @param array<array-key, mixed>|null $options
+     * @param array<string, mixed>|null $options
      * @param array<string, string> $metadata
      */
     public function deleteDocuments(
@@ -163,7 +163,7 @@ class SearchHandler
     }
 
     /**
-     * @param array<array-key, mixed>|null $query Dapr SearchQuery fields (text/native, filter, pagination, projection, sort and highlights).
+     * @param array<string, mixed>|null $query Dapr SearchQuery fields (text/native, filter, pagination, projection, sort and highlights).
      * @param array<string, string> $metadata
      */
     public function search(string $storeName, string $index, ?array $query = null, array $metadata = []): SearchResult

@@ -6,7 +6,6 @@ namespace Dapr\Actors;
 
 use Dapr\Helpers\Internal\IntervalHelper;
 use DateInterval;
-use JetBrains\PhpStorm\ArrayShape;
 
 final readonly class Timer implements \JsonSerializable
 {
@@ -36,7 +35,10 @@ final readonly class Timer implements \JsonSerializable
         );
     }
 
-    #[ArrayShape(['dueTime' => 'string', 'period' => 'string', 'callback' => 'string', 'data' => 'mixed'])]
+    /**
+     * @return array{dueTime: string, period: string, callback: string, data: mixed}
+     */
+    #[\Override]
     public function jsonSerialize(): array
     {
         return [

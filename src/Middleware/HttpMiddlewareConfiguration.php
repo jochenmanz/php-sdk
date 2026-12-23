@@ -23,8 +23,8 @@ final readonly class HttpMiddlewareConfiguration
     public array $responseMiddleware;
 
     /**
-     * @param array<array-key, mixed> $requestMiddleware {@see RequestMiddleware} objects
-     * @param array<array-key, mixed> $responseMiddleware {@see ResponseMiddleware} objects
+     * @param array<array-key, RequestMiddleware> $requestMiddleware
+     * @param array<array-key, ResponseMiddleware> $responseMiddleware
      *
      * @throws InvalidArgumentException when an entry does not implement the interface
      */

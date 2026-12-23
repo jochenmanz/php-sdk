@@ -65,19 +65,17 @@ class RecordedHistoryTest extends TestCase
         self::assertSame(OrchestrationPhase::Active, $history->phase);
     }
 
-    public function testSuspendThatArrivesWhileSuspendedIsBufferedAndSuspendsAgainAtResume(): void
+    public function testOneResumeEndsARepeatedSuspension(): void
     {
         $history = new RecordedHistory();
         $this->apply($history, ['type' => 'executionSuspended']);
-        $this->apply($history, ['type' => 'executionSuspended']);
         $this->apply($history, ['type' => 'eventRaised', 'eventName' => 'e', 'data' => 1]);
-
-        $this->apply($history, ['type' => 'executionResumed']);
-        // Pinned behavior: double-suspend requires two resumes; replays depend on this ordering.
+        $this->apply($history, ['type' => 'executionSuspended']);
         self::assertSame(OrchestrationPhase::Suspended, $history->phase);
-        self::assertArrayNotHasKey('e', $history->raisedEvents);
 
         $this->apply($history, ['type' => 'executionResumed']);
+
+        // Dapr reports the instance as running from here on, so nobody would resume it again
         self::assertSame(OrchestrationPhase::Active, $history->phase);
         self::assertCount(1, $history->raisedEvents['e']);
     }

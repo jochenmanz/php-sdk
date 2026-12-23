@@ -73,13 +73,17 @@ final readonly class CurlRequest
     {
         $options = [
             CURLOPT_URL => $this->url,
-            CURLOPT_PROTOCOLS_STR => 'http,https',
             CURLOPT_SUPPRESS_CONNECT_HEADERS => true, // the answer of a proxy is not the one of the sidecar
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
             CURLOPT_ENCODING => '', // decodes an answer that is compressed although nobody has asked for it
             CURLOPT_TIMEOUT_MS => $this->timeout,
             CURLOPT_CONNECTTIMEOUT_MS => $this->connectTimeout,
         ];
+        if (defined('CURLOPT_PROTOCOLS_STR')) { // since libcurl 7.85, which deprecates the other one
+            $options[CURLOPT_PROTOCOLS_STR] = 'http,https';
+        } else {
+            $options[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+        }
         if ($this->method === 'HEAD') {
             $options[CURLOPT_NOBODY] = true;
         } else {

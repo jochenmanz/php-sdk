@@ -53,11 +53,15 @@ See [Typed values](docs/client.md#typed-values).
 **New**
 
 - Values are read into nested classes, enums and dates according to the declared types, also through constructors.
+- Editors and static analysis know the type that `as` names: `$client->state->get('store', 'key', as: Order::class)->value` is
+  `Order|null`. This applies to every call with `as`, `valueAs()` or `dataAs()`.
 
 **Changed**
 
 - Implement PHP's `JsonSerializable` to control how a class is written, and a static `fromArray()` to control how it is read.
 - Dates are written with microseconds.
+- A value that does not fit the type in `as` throws an `InvalidArgumentException`. Scalars are converted by PHP's rules, so `"2"` is
+  read as the `int` `2`.
 
 **Removed**
 
@@ -175,6 +179,8 @@ See [Workflows](docs/workflows.md).
   `WorkflowWorker` runs them in its own process or in your web server.
 - Change a workflow while instances are running, with `isPatched()` or several registered versions.
 - Call activities and child workflows of other apps, and start independent workflows.
+- Name the type of a result with `as`. `yield from $ctx->callActivity('Load', as: Order::class)->await()` returns it in a way that
+  editors and static analysis understand.
 - Start, pause, resume, stop, repeat and delete workflows with `$client->workflow`, and read their state and history.
 - Test workflows without Dapr with `WorkflowTester`, including time and events.
 

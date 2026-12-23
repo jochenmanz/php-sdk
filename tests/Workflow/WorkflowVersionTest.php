@@ -10,6 +10,7 @@ use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Workflow\FailureDetails;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
+use Dapr\Workflow\Internal\Worker\WorkflowActionMapper;
 use Dapr\Workflow\Internal\Worker\WorkItemAddress;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\RegistryException;
@@ -44,7 +45,13 @@ class WorkflowVersionTest extends TestCase
         $this->history = [];
         $this->turn($old);
         self::assertSame(['C'], $this->turn($old, [self::completed(1)]), 'It passes the point without the patch');
-        self::assertSame(['completed'], $this->turn($new, [self::completed(2)]));
+        $answer = $this->answer($new, [self::completed(2)]);
+        self::assertCount(1, $answer['actions']);
+        self::assertSame(
+            WorkflowActionMapper::COMPLETED,
+            $answer['actions'][0]['completeWorkflow']['workflowStatus'],
+            'It stays on the old path',
+        );
     }
 
     public function testEveryTurnRepeatsThePatchesInOrder(): void

@@ -22,9 +22,16 @@ class BindingHandler
     /**
      * Invokes an output binding.
      *
-     * @param string $as class name or primitive type that a JSON response is converted to
+     * @template T of object
+     *
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the response. `mixed` gives decoded
+     *        JSON, or the body as a string when it is not JSON. An empty body gives `null`.
+     *
+     * @return BindingResponse<($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))>
+     *
+     * @throws \InvalidArgumentException when the response does not fit `$as`
      */
-    public function send(BindingRequest $bindingRequest, string $as = 'array'): BindingResponse
+    public function send(BindingRequest $bindingRequest, string $as = 'mixed'): BindingResponse
     {
         $response = Await::response(
             $this->transport,
@@ -45,11 +52,11 @@ class BindingHandler
         // Empty responses (204 or empty 200) yield null; non-JSON payloads are returned verbatim.
         return new BindingResponse(
             $bindingRequest,
-            match (true) {
+            Hydrator::hydrate($as, match (true) {
                 $body === '' => null,
                 $contentType !== '' && !str_contains($contentType, 'json') => $body,
-                default => self::decoded($body, $as),
-            },
+                default => self::decoded($body),
+            }),
             $response->getHeaders(),
         );
     }
@@ -58,15 +65,12 @@ class BindingHandler
      * Binding responses depend on the backing component, and the sidecar may label plain text as JSON; return
      * non-JSON bodies verbatim.
      */
-    private static function decoded(string $body, string $as): mixed
+    private static function decoded(string $body): mixed
     {
         try {
-            // @mago-expect analysis:mixed-assignment — the binding's answer; hydrated next
-            $value = JsonHelper::decode($body);
+            return JsonHelper::decode($body);
         } catch (\JsonException) {
             return $body;
         }
-
-        return Hydrator::hydrate($as, $value);
     }
 }

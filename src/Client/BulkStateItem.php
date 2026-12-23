@@ -25,6 +25,14 @@ final readonly class BulkStateItem
 
     /**
      * Hydrates the value into a class or a raw type such as `int`, like the `$as` parameter of client read methods.
+     *
+     * @template T of object
+     *
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $type
+     *
+     * @return ($type is 'mixed' ? mixed : ($type is 'array' ? array<array-key, mixed>|null : ($type is 'string' ? string|null : ($type is 'int' ? int|null : ($type is 'float' ? float|null : ($type is 'bool' ? bool|null : T|null))))))
+     *
+     * @throws \InvalidArgumentException when the value does not fit the type
      */
     public function valueAs(string $type): mixed
     {

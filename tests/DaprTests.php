@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests;
 
+use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Handlers\LockHandler;
@@ -12,11 +13,8 @@ use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Tests\Mocks\MockedHttpClientContainer;
-use Dapr\Tests\Mocks\MockTransport;
 use DI\Container;
 use DI\ContainerBuilder;
-use DI\DependencyException;
-use DI\NotFoundException;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
 use WeakMap;

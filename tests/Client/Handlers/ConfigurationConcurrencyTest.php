@@ -12,7 +12,6 @@ use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Tests\Mocks\VirtualSidecar;
-use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 
 final class ConfigurationConcurrencyTest extends TestCase

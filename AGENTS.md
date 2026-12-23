@@ -181,14 +181,20 @@ composer test:coverage
 - `DaprTests.php`: Base test class that builds a php-di container from `tests/config.php` and offers HTTP mocking
   helpers. Pure unit tests may extend `PHPUnit\Framework\TestCase` instead.
 - Tests queue HTTP answers in a `Mocks\MockTransport`, which also keeps the requests
-- Fixtures in `tests/Fixtures/` and mocks in `tests/Mocks/` (both are classmap-autoloaded: run
-  `composer dump-autoload` after adding a class there).
+- A long test class is split by topic (`WhenAllTest`, `EarlyEventTest`, ...); what several of them need is in an abstract
+  `...TestCase` next to them. Classes that only one test file uses may stay in that file, above the test class.
+- Shared fixtures are in `tests/Fixtures/`, stand-ins and harnesses in `tests/Mocks/`, one class per file (PSR-4).
+- The group `swoole` needs the Swoole extension and runs in its own workflow; `phpunit.xml` leaves it out.
 
 ### Writing Tests
 
 Users of the SDK test with `Dapr\Testing\FakeSidecar` (`src/Testing/`). Its state responses match Dapr 1.19's
 `state.in-memory`. `WorkflowTester` plays the sidecar for the real workflow engine; a new kind of action has to be added to
 its `Internal\WorkflowActions` too.
+
+Test what an application or the sidecar can observe, in the words of `GLOSSARY.md`. Do not test language features or the
+shape of the code: final or readonly classes, constructor properties, enum values, lists of methods. Do not repeat a rule on
+a second level unless it can fail there on its own.
 
 1. Extend `DaprTests` base class
 2. Use `getHttpClientStack([...responses])` to create a transport with mock responses and a request history
@@ -219,6 +225,10 @@ mago analyze
 ```
 
 Configuration: `mago.toml`
+
+`composer types` checks the types that applications see: PHPStan analyzes `tests/Types/`, which states the expected type of each
+call. Every parameter `$as` has the same conditional return type, and `Hydrator::hydrate()` guarantees it. PHP cannot express it,
+so copy it as it is.
 
 ### Maintainability
 

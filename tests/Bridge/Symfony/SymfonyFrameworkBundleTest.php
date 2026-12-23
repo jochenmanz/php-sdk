@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Symfony;
 
-use Dapr\Tests\Fixtures\SymfonyBridgeActor;
-use Dapr\Tests\Fixtures\SymfonyFrameworkKernel;
+use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeActor;
+use Dapr\Tests\Fixtures\Symfony\SymfonyFrameworkKernel;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;

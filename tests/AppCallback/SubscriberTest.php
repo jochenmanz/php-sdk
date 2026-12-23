@@ -17,7 +17,7 @@ use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\CloudEvent;
 use Dapr\PubSub\RoutingRule;
 use Dapr\PubSub\Subscription;
-use Dapr\Tests\Fixtures\SymfonyBridgeKernel;
+use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeKernel;
 use DateInterval;
 use DateTimeImmutable;
 use DateTimeInterface;

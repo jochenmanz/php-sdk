@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow;
 
+use Dapr\Helpers\Internal\Hydrator;
 use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\Internal\Replay\Replay;
 use Dapr\Workflow\Internal\Replay\TimerRange;
@@ -130,28 +131,37 @@ final class WorkflowContext
     /**
      * Call an activity by name and return its result.
      *
-     * Yield the returned task to get the activity's result. A failed activity throws
-     * TaskFailedException into the orchestrator.
+     * Yield the returned task to get the activity's result. With {@see Task::await()} instead, static analysis knows its
+     * type. A failed activity throws TaskFailedException into the orchestrator.
      *
      * With a retry policy, a failed attempt is retried on a durable timer until an attempt succeeds
      * or the policy gives up, and the task then fails with the last attempt's TaskFailedException.
      * Every attempt shares one task execution ID (ActivityContext::getTaskExecutionId()). Only a
      * yielded task advances: a retrying task that is never awaited makes no further attempts.
      *
+     * @template T of object
+     *
      * @param string $name Activity name
      * @param mixed  $input Input to pass to the activity
      * @param ?RetryPolicy $retryPolicy Optional retry policy
      * @param ?string $appId App that runs the activity, if it is not this one
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the result. A `null` result stays `null`. Any
+     *        other that does not fit throws an `InvalidArgumentException` into the orchestrator.
      *
-     * @throws \InvalidArgumentException When the app ID is empty
+     * @return Task<($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))>
+     *
+     * @throws \InvalidArgumentException When the app ID is empty or the type unknown
      */
     public function callActivity(
         string $name,
         mixed $input = null,
         ?RetryPolicy $retryPolicy = null,
         ?string $appId = null,
+        string $as = 'mixed',
     ): Task {
-        return $this->replay->scheduleActivity($name, $input, $retryPolicy, self::checked('app', $appId));
+        self::assertType($as);
+
+        return $this->replay->scheduleActivity($name, $input, $retryPolicy, self::checked('app', $appId))->as($as);
     }
 
     /**
@@ -166,25 +176,35 @@ final class WorkflowContext
      * generated ID. An explicit instance ID is reused by every attempt. Attempts 2 and later link
      * back to the first attempt's instance ID. Only a yielded task advances.
      *
+     * @template T of object
+     *
      * @param ?RetryPolicy $retryPolicy Optional retry policy
      * @param ?string $appId App that runs the child workflow, if it is not this one
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the result. A `null` result stays `null`. Any
+     *        other that does not fit throws an `InvalidArgumentException` into the orchestrator.
      *
-     * @throws \InvalidArgumentException When the app ID is empty
+     * @return Task<($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))>
+     *
+     * @throws \InvalidArgumentException When the app ID is empty or the type unknown
      */
+    // @mago-expect lint:excessive-parameter-list — all arguments after the name are optional and named
     public function callChildWorkflow(
         string $name,
         mixed $input = null,
         ?string $instanceId = null,
         ?RetryPolicy $retryPolicy = null,
         ?string $appId = null,
+        string $as = 'mixed',
     ): Task {
+        self::assertType($as);
+
         return $this->replay->scheduleChildWorkflow(
             $name,
             $input,
             $instanceId,
             $retryPolicy,
             self::checked('app', $appId),
-        );
+        )->as($as);
     }
 
     /**
@@ -226,6 +246,8 @@ final class WorkflowContext
      *                                                       measured from {@see getCurrentDateTime()}, or an explicit
      *                                                       fire time. Never derive it from the wall clock: replays
      *                                                       must compute the same value.
+     *
+     * @return Task<null>
      */
     public function createTimer(int|float|\DateInterval|\DateTimeInterface $delay): Task
     {
@@ -248,7 +270,13 @@ final class WorkflowContext
      * event wait). Still-pending tasks are left alone. `whenAll([])` resolves immediately to `[]`.
      * Tasks may be of any kind, including nested composites.
      *
-     * @param array<array-key, Task> $tasks
+     * @template K of array-key
+     * @template V
+     *
+     * @param array<K, Task<V>> $tasks
+     *
+     * @return Task<($tasks is list ? list<V> : array<K, V>)>
+     *
      * @throws \InvalidArgumentException When an element is not a Task or the same Task appears twice
      */
     public function whenAll(array $tasks): Task
@@ -261,7 +289,12 @@ final class WorkflowContext
      * callers can compare with `===` and inspect via `getResult()`. A failed winner is not thrown
      * here; `getResult()` rethrows it. The remaining tasks stay pending and can be awaited later.
      *
-     * @param array<array-key, Task> $tasks
+     * @template V
+     *
+     * @param array<array-key, Task<V>> $tasks at least one
+     *
+     * @return Task<Task<V>>
+     *
      * @throws \InvalidArgumentException When the array is empty, an element is not a Task, or the same Task appears twice
      */
     public function whenAny(array $tasks): Task
@@ -272,16 +305,24 @@ final class WorkflowContext
     /**
      * Wait for an external event.
      *
+     * @template T of object
+     *
      * @param string $eventName Event name to wait for
      * @param int|null $timeoutSeconds Optional timeout in seconds. A timeout throws
      *                                  ExternalEventTimeoutException into the orchestrator.
-     * @return Task Yield it to get the event data
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the event data. `null` stays `null`. Any
+     *        other that does not fit throws an `InvalidArgumentException` into the orchestrator.
+     *
+     * @return Task<($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))> Yield it to get the event data
+     *
      * @throws ExternalEventTimeoutException When the timeout expires before the event is raised.
-     * @throws \InvalidArgumentException When the timeout is negative.
+     * @throws \InvalidArgumentException When the timeout is negative or the type unknown.
      */
-    public function waitForExternalEvent(string $eventName, ?int $timeoutSeconds = null): Task
+    public function waitForExternalEvent(string $eventName, ?int $timeoutSeconds = null, string $as = 'mixed'): Task
     {
-        return $this->replay->events->waitForEvent($eventName, $timeoutSeconds);
+        self::assertType($as);
+
+        return $this->replay->events->waitForEvent($eventName, $timeoutSeconds)->as($as);
     }
 
     /**
@@ -315,5 +356,15 @@ final class WorkflowContext
     private static function checked(string $kind, ?string $id): ?string
     {
         return $id === '' ? throw new \InvalidArgumentException("The {$kind} ID must not be empty.") : $id;
+    }
+
+    /**
+     * Checked before anything is scheduled, so that a call that throws leaves nothing behind.
+     *
+     * @throws \InvalidArgumentException when there is no such type
+     */
+    private static function assertType(string $as): void
+    {
+        Hydrator::hydrate($as, null);
     }
 }

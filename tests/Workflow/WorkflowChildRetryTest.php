@@ -13,7 +13,6 @@ use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
 use Dapr\Workflow\Internal\Action\CreateChildWorkflowRetryTimer;
 use Dapr\Workflow\Internal\Action\CreateTimer;
 use Dapr\Workflow\Internal\Action\ScheduleTask;
-use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\NonDeterministicWorkflowException;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\RetryPolicy;
@@ -23,7 +22,7 @@ use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Child-workflow retry policies (spec 002, B5, B7 and completion criteria 2, 3 and 5).
+ * Child-workflow retry policies.
  *
  * Each scenario asserts the emitted actions and the orchestrator-visible results on its own, then
  * runs ReplayHarness::assertReplayStable(). The harness instance ID is 'replay-1', so a child

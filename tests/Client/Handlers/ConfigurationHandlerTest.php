@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\ConfigurationSubscription;
@@ -118,7 +120,7 @@ class ConfigurationHandlerTest extends DaprTests
         $this->assertRequestQueryString('key=flag%20a&key=b&metadata.zone=west', $request);
     }
 
-    public function testAsyncRegistrationResolvesToTheSubscription(): void
+    public function testARegistrationWithoutKeysCoversAllKeys(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '{"id":"sub-2"}')]);
         $handler = $this->getNewConfigurationHandler($stack->client);
@@ -224,5 +226,14 @@ class ConfigurationHandlerTest extends DaprTests
         $this->expectException(DaprException::class);
         $this->expectExceptionCode(500);
         $this->getNewConfigurationHandler($stack->client)->unsubscribe('config', 'sub-1');
+    }
+
+    public function testKeysAndMetadataMayHaveAnyIndexAndScalarType(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '{}')]);
+
+        $this->getNewConfigurationHandler($stack->client)->get('config', [3 => 'a', 7 => 2], ['limit' => 5, 'fresh' => true]);
+
+        $this->assertRequestQueryString('key=a&key=2&metadata.limit=5&metadata.fresh=1', $stack->history[0]['request']);
     }
 }

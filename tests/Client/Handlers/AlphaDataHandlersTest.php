@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Tests\Mocks\MockTransport;
+use Closure;
 use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\SearchHandler;
 use Dapr\Client\Handlers\VectorHandler;
@@ -348,5 +349,64 @@ final class AlphaDataHandlersTest extends TestCase
         }
         $this->expectException(DaprException::class);
         new VectorHandler($transport)->queryVectors('store', 'collection', ['byId' => 'id']);
+    }
+
+    /** @return iterable<string, array{Closure(SearchHandler, VectorHandler, array<string, mixed>): mixed, string}> */
+    public static function requestsWithOptions(): iterable
+    {
+        yield 'index documents' => [
+            static fn(SearchHandler $s, VectorHandler $v, array $m): mixed => $s->indexDocuments('s', 'i', [], ['a' => 1], $m),
+            '{"documents":[],"options":{"a":1},"metadata":%s}',
+        ];
+        yield 'get documents' => [
+            static fn(SearchHandler $s, VectorHandler $v, array $m): mixed => $s->getDocuments('s', 'i', ['d1'], false, $m),
+            '{"ids":["d1"],"includeContent":false,"metadata":%s}',
+        ];
+        yield 'delete documents' => [
+            static fn(SearchHandler $s, VectorHandler $v, array $m): mixed => $s->deleteDocuments('s', 'i', ['d1'], ['a' => 1], $m),
+            '{"ids":["d1"],"options":{"a":1},"metadata":%s}',
+        ];
+        yield 'search' => [
+            static fn(SearchHandler $s, VectorHandler $v, array $m): mixed => $s->search('s', 'i', null, $m),
+            '{"metadata":%s}',
+        ];
+        yield 'create a collection' => [
+            static fn(SearchHandler $s, VectorHandler $v, array $m): mixed => $v->createCollection('v', 'c', 3, 'COSINE', $m),
+            '{"dimensions":3,"metric":"COSINE","metadata":%s}',
+        ];
+        yield 'upsert vectors' => [
+            static fn(SearchHandler $s, VectorHandler $v, array $m): mixed => $v->upsertVectors('v', 'c', [], ['a' => 1], $m),
+            '{"records":[],"options":{"a":1},"metadata":%s}',
+        ];
+        yield 'get vectors' => [
+            static fn(SearchHandler $s, VectorHandler $v, array $m): mixed => $v->getVectors('v', 'c', ['r1'], true, $m),
+            '{"ids":["r1"],"includeValues":true,"metadata":%s}',
+        ];
+        yield 'delete vectors' => [
+            static fn(SearchHandler $s, VectorHandler $v, array $m): mixed => $v->deleteVectors('v', 'c', ['r1'], ['a' => 1], $m),
+            '{"ids":["r1"],"options":{"a":1},"metadata":%s}',
+        ];
+        yield 'batch query' => [
+            static fn(SearchHandler $s, VectorHandler $v, array $m): mixed => $v->batchQueryVectors('v', 'c', [], $m),
+            '{"queries":[],"metadata":%s}',
+        ];
+    }
+
+    /** @param Closure(SearchHandler, VectorHandler, array<string, mixed>): mixed $call */
+    #[\PHPUnit\Framework\Attributes\DataProvider('requestsWithOptions')]
+    public function testARequestCarriesEveryArgumentAndMetadataIsAlwaysAnObject(Closure $call, string $body): void
+    {
+        $history = [];
+        $transport = $this->transport([new Response(200, [], '{}'), new Response(200, [], '{}')], $history);
+
+        foreach ([[], ['key' => 'value']] as $metadata) {
+            $call(new SearchHandler($transport), new VectorHandler($transport), $metadata);
+        }
+
+        self::assertSame(
+            [sprintf($body, '{}'), sprintf($body, '{"key":"value"}')],
+            array_map(static fn(array $entry): string => (string) $entry['request']->getBody(), $history),
+        );
+        self::assertSame('application/json', $history[0]['request']->getHeaderLine('Content-Type'));
     }
 }

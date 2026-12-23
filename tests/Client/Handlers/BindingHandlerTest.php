@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\BindingRequest;
@@ -80,5 +82,27 @@ class BindingHandlerTest extends DaprTests
         $handler = new BindingHandler($stack->client);
 
         self::assertSame('plain text', $handler->send(new BindingRequest('files', 'get'))->data);
+    }
+
+    public function testAnAnswerThatIsNoJsonStaysTextAlsoWhenItLooksLikeANumber(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, ['Content-Type' => 'text/plain'], '42'),
+            new Response(200, ['Content-Type' => 'Application/JSON'], '42'),
+        ]);
+        $handler = new \Dapr\Client\Handlers\BindingHandler($stack->client);
+        $read = static fn(): mixed => $handler->send(new \Dapr\Client\BindingRequest('b', 'get'))->data;
+
+        $this->assertSame('42', $read());
+        $this->assertSame(42, $read());
+    }
+
+    public function testATextAnswerIsNoArray(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, ['Content-Type' => 'text/plain'], 'file contents')]);
+        $handler = new BindingHandler($stack->client);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $handler->send(new BindingRequest('files', 'get'), as: 'array');
     }
 }

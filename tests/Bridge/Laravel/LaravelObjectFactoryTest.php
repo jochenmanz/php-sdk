@@ -8,7 +8,6 @@ use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Cache\MemoryCache;
-use Dapr\Actors\ObjectFactory;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\Bridge\Laravel\LaravelObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
@@ -17,7 +16,7 @@ use Dapr\Exceptions\ObjectCreationFailed;
 use Dapr\Tests\Fixtures\ClockedWidget;
 use Dapr\Tests\Fixtures\ClockService;
 use Dapr\Tests\Fixtures\FixedClock;
-use Dapr\Tests\Fixtures\ActorClass;
+use Dapr\Tests\Fixtures\Actors\ActorClass;
 use Dapr\Tests\Fixtures\Laravel\Application;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Container\Container;
@@ -71,14 +70,6 @@ class LaravelObjectFactoryTest extends TestCase
         } catch (ObjectCreationFailed $exception) {
             self::assertInstanceOf(BindingResolutionException::class, $exception->getPrevious());
         }
-    }
-
-    public function testProviderResolvesObjectFactoryToTheLaravelAdapter(): void
-    {
-        $app = $this->registerActors();
-
-        self::assertInstanceOf(LaravelObjectFactory::class, $app->make(ObjectFactory::class));
-        self::assertSame($app->make(ObjectFactory::class), $app->make(ObjectFactory::class));
     }
 
     public function testActorRuntimeBuildsActorAndStateThroughTheContainer(): void

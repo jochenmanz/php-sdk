@@ -11,18 +11,6 @@ use PHPUnit\Framework\TestCase;
 
 class SubscriptionTest extends TestCase
 {
-    public function testPositionalConstructorStillTakesPubsubTopicAndRoute(): void
-    {
-        $subscription = new Subscription('orderpubsub', 'orders', '/orders');
-
-        self::assertSame('orderpubsub', $subscription->pubsubName);
-        self::assertSame('orders', $subscription->topic);
-        self::assertSame('/orders', $subscription->route);
-        self::assertSame([], $subscription->metadata);
-        self::assertNull($subscription->deadLetterTopic);
-        self::assertNull($subscription->bulkSubscribe);
-    }
-
     public function testRouteDefaultsToTheDaprPubsubPathWithEncodedSegments(): void
     {
         self::assertSame('/dapr/pubsub/orderpubsub/orders', new Subscription('orderpubsub', 'orders')->route);

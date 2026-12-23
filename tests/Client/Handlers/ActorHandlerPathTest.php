@@ -7,6 +7,7 @@ namespace Dapr\Tests\Client\Handlers;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
+use Dapr\Client\Handlers\ActorHandler;
 use Dapr\State\Transaction;
 use Dapr\Tests\DaprTests;
 use DateInterval;
@@ -77,5 +78,25 @@ class ActorHandlerPathTest extends DaprTests
         foreach ($stack->history as $call) {
             $this->assertRequestUri(self::BASE . '/timers/t%2F1%20%3F', $call['request']);
         }
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['', 'TestActor', 'read'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['actor', '.', 'read'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['actor', 'TestActor', '..'])]
+    public function testActorPathRejectsReservedSegmentsBeforeTransport(string $id, string $type, string $name): void
+    {
+        $transport = $this->createMock(\Dapr\Client\Transport\SidecarTransport::class);
+        $transport->expects(self::never())->method('request');
+
+        $this->expectException(\InvalidArgumentException::class);
+        new ActorHandler($transport)->invoke('GET', new ActorReference($id, $type), $name);
+    }
+
+    public function testActorPathPreservesThreeDots(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '[]')]);
+        $this->getNewActorHandler($stack->client)->invoke('GET', new ActorReference('...', '...'), '...');
+
+        $this->assertRequestUri('/v1.0/actors/.../.../method/...', $stack->history[0]['request']);
     }
 }

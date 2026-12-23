@@ -63,7 +63,26 @@ DAPR_HTTP_PORT=3500 php start.php
 The state store needs the metadata `actorStateStore: "true"`, because Dapr stores workflows as actors. The one that `dapr init`
 creates has it.
 
-Inputs and results travel as JSON: arrays stay arrays, and an object arrives as an array of its public properties.
+Inputs and results travel as JSON: arrays stay arrays, and an object arrives as an array of its public properties, unless you
+[name its class](#typed-results).
+
+## Typed results
+
+Name the class of a result with `as`, as in [the client](client.md#typed-values). To let your editor and static analysis know the
+type too, write `yield from` and `await()` instead of `yield`:
+
+```php
+$receipt = yield from $ctx->callActivity('Charge', $order, as: Receipt::class)->await(); // Receipt|null
+```
+
+- `callActivity()`, `callChildWorkflow()` and `waitForExternalEvent()` accept `as`. An activity reads its input with
+  `$ctx->getInput(Order::class)`, and `$client->workflow->getState($id)->getOutput(Receipt::class)` reads the output of the workflow.
+- `yield` and `yield from … ->await()` do the same when the workflow runs, and you can mix them. PHP gives every `yield` in a function the same
+  type, so analysis sees `mixed` there. `$task->getResult()` has the right type after either of them.
+- A result that is `null` stays `null`. Any other that does not fit throws an `InvalidArgumentException` into the workflow. The step
+  is not retried, because it succeeded.
+- You can add, change or remove `as` and `await()` while instances are running, as long as the workflow
+  [takes the same steps](#rules-for-workflow-code) afterwards.
 
 ## Rules for workflow code
 

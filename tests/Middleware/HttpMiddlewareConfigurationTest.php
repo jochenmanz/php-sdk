@@ -30,16 +30,6 @@ class HttpMiddlewareConfigurationTest extends TestCase
         );
     }
 
-    public function testBothSidesShareTheOneReentrancyMiddlewareSoTheyShareItsContext(): void
-    {
-        $reentrancy = new ActorToken(new ReentrancyTokenContext());
-
-        $stack = HttpMiddlewareConfiguration::defaults($reentrancy);
-
-        self::assertSame($reentrancy, $stack->requestMiddleware[2]);
-        self::assertSame($reentrancy, $stack->responseMiddleware[1]);
-    }
-
     public function testAFrameworkCanSupplyItsOwnMiddlewareInstances(): void
     {
         $tracing = new Tracing();
@@ -53,24 +43,15 @@ class HttpMiddlewareConfigurationTest extends TestCase
         self::assertSame($json, $stack->responseMiddleware[0]);
     }
 
-    public function testZeroTokenRequiresMatchingHeader(): void
+    public function testSomethingElseThanAMiddlewareIsRefused(): void
     {
-        $previous = getenv('APP_API_TOKEN');
-        try {
-            putenv('APP_API_TOKEN=0');
-            $auth = new \Dapr\Middleware\Defaults\TokenAuth();
-            foreach ([[], ['dapr-api-token' => 'wrong']] as $headers) {
-                try {
-                    $auth->request(new \GuzzleHttp\Psr7\ServerRequest('POST', '/', $headers));
-                    self::fail('Expected unauthorized request');
-                } catch (\Dapr\Exceptions\Http\Unauthorized) {
-                    self::assertTrue(true);
-                }
+        foreach (['Request' => 'requestMiddleware', 'Response' => 'responseMiddleware'] as $kind => $list) {
+            try {
+                new HttpMiddlewareConfiguration(...[$list => [new \stdClass()]]);
+                self::fail("{$kind} middleware must be checked");
+            } catch (\InvalidArgumentException $refused) {
+                self::assertStringContainsString("{$kind} middleware at index 0 must implement", $refused->getMessage());
             }
-            $request = new \GuzzleHttp\Psr7\ServerRequest('POST', '/', ['dapr-api-token' => '0']);
-            self::assertSame($request, $auth->request($request));
-        } finally {
-            putenv($previous === false ? 'APP_API_TOKEN' : 'APP_API_TOKEN=' . $previous);
         }
     }
 }

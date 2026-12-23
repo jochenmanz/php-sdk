@@ -250,7 +250,7 @@ the attributes `#[ArrayOf]`, `#[AsClass]` and `#[AlwaysObject]`. Values are plai
 - **Writing:** public properties are encoded. Implement PHP's `JsonSerializable` to change that.
 - **Reading:** a class with a static method `fromArray(array $data)` builds itself. Any other class is filled through its
   constructor and public properties. 1.x did not call the constructor. In 2.0 each constructor parameter needs a value in the
-  JSON, under its name, or a default.
+  JSON, under its name, or a default. A value that does not fit the type in `as` throws an `InvalidArgumentException`.
 
 | 1.x | 2.0 |
 | --- | --- |

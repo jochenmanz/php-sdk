@@ -655,8 +655,8 @@ class OrchestrationExecutor
      * parent's instance ID, execution ID, and sequence ID.
      *
      * Continue-as-new resets sequence IDs under the same instance ID, so including the execution ID prevents
-     * later generations from colliding with earlier children. Requests lacking an execution ID fall back to
-     * `instanceId-taskId`, which cannot distinguish generations. Already-recorded children keep the ID from
+     * later generations from colliding with earlier children. Requests lacking an execution ID hash
+     * `instanceId-taskId` instead, which cannot distinguish generations. Already-recorded children keep the ID from
      * history because this runs only for new actions.
      */
     private function childInstanceId(int $taskId, ?string $explicit): string

@@ -107,7 +107,7 @@ final readonly class WorkflowWorker
 
     /**
      * Runs until {@see stop()} is called or `SIGTERM`/`SIGINT` arrives (when `ext-pcntl` is installed).
-     * In-flight work drains gracefully on the first signal; a follow-up signal at least one second later terminates
+     * In-flight work drains gracefully on the first signal; a follow-up signal half a second or more later terminates
      * immediately.
      *
      * Reconnects automatically on dropped connections. After five consecutive failures, rethrows the last error so a

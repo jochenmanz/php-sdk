@@ -90,7 +90,10 @@ final class WorkItemLoop implements Ticker
         StopSignals::watch($this);
         try {
             // Run inside a task so waits keep pumping the scheduler and observe stop requests.
-            Concurrent::all(fn() => $this->serve(new ReconnectBackoff(self::MAX_FAILURES, self::STABLE_AFTER_MS)));
+            Concurrent::all(function (): void {
+                $this->serve(new ReconnectBackoff(self::MAX_FAILURES, self::STABLE_AFTER_MS));
+                StopSignals::awaitRepeats();
+            });
         } finally {
             StopSignals::unwatch($this);
             $this->phase = WorkerPhase::Idle;

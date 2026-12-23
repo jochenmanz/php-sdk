@@ -582,7 +582,26 @@ class WorkflowWorkerTest extends TestCase
             self::assertSame($ours, pcntl_signal_get_handler(SIGTERM));
         } finally {
             pcntl_signal(SIGTERM, $before);
-            pcntl_signal(SIGINT, SIG_DFL);
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\RequiresPhpExtension('pcntl')]
+    public function testHandlersOfTheAppAndIgnoredSignalsAreLeftAlone(): void
+    {
+        $previous = [SIGTERM => pcntl_signal_get_handler(SIGTERM), SIGINT => pcntl_signal_get_handler(SIGINT)];
+        $loop = $this->loop(new Registry(), []);
+        $ofTheApp = static function (): void {};
+        try {
+            pcntl_signal(SIGINT, SIG_IGN);
+            \Dapr\Workflow\Runtime\StopSignals::watch($loop);
+            self::assertSame(SIG_IGN, pcntl_signal_get_handler(SIGINT));
+            pcntl_signal(SIGTERM, $ofTheApp);
+            \Dapr\Workflow\Runtime\StopSignals::unwatch($loop);
+            self::assertSame($ofTheApp, pcntl_signal_get_handler(SIGTERM));
+        } finally {
+            foreach ($previous as $signal => $handler) {
+                pcntl_signal($signal, $handler);
+            }
         }
     }
 
@@ -590,7 +609,7 @@ class WorkflowWorkerTest extends TestCase
      * Repeated signals do not end the process while it stops, and a later one always does.
      */
     #[\PHPUnit\Framework\Attributes\RequiresPhpExtension('pcntl')]
-    #[\PHPUnit\Framework\Attributes\TestWith(['again', 'stopped,'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['again', '[true,false][true,false]'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['hanging', ''])]
     public function testALaterSignalEndsTheProcess(string $case, string $output): void
     {
@@ -602,7 +621,8 @@ class WorkflowWorkerTest extends TestCase
         self::assertIsResource($process);
 
         self::assertSame($output, stream_get_contents($pipes[1]));
-        self::assertNotSame(137, proc_close($process), 'it had to be killed');
+        // `timeout` ends the way its child did, which PHP reports as the plain signal number or as the shell's status
+        self::assertContains(proc_close($process), [SIGTERM, 128 + SIGTERM]);
     }
 
     public function testTheNumberOfWorkItemsAtATimeMustBePositive(): void

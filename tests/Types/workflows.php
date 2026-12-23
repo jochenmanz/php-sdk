@@ -37,6 +37,11 @@ function workflows(Registry $registry, WorkflowTester $tester): void
             ->await();
         assertType('array<string, Dapr\Tests\Types\Order|null>', $orders);
 
+        $all = $ctx->whenAll(array_map(static fn(mixed $id) => $ctx->callActivity('Load', $id, as: 'int'), $order));
+        assertType('array<int|null>', yield from $all->await());
+        $both = yield from $ctx->whenAll([$event, $event])->await();
+        assertType('list<Dapr\Tests\Types\Order|null>', $both);
+
         $winner = yield from $ctx->whenAny([$event, $ctx->createTimer(5)])->await();
         assertType('Dapr\Tests\Types\Order|null', $winner->getResult());
 
@@ -57,6 +62,8 @@ function workflows(Registry $registry, WorkflowTester $tester): void
 
     /** @phpstan-ignore argument.type (an activity gets no WorkflowContext) */
     $registry->activity('Wrong', static fn(WorkflowContext $ctx): string => $ctx->getInstanceId());
+    /** @phpstan-ignore argument.type (the input is decoded JSON) */
+    $registry->activity('Wrong', static fn(ActivityContext $ctx, Order $order): string => $order->id);
     /** @phpstan-ignore argument.type (a workflow gets no ActivityContext) */
     $registry->versionedWorkflow('Wrong', ['v1' => static fn(ActivityContext $ctx): string => 'x']);
 }

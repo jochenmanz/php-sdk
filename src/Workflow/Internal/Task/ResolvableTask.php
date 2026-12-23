@@ -39,12 +39,9 @@ class ResolvableTask implements Task
 
     /**
      * Converts the result to `$type`. A result that does not fit fails the task when it arrives.
-     *
-     * @throws \InvalidArgumentException When there is no such type
      */
     public function as(string $type): static
     {
-        Hydrator::hydrate($type, null);
         $this->resultType = $type;
 
         return $this;

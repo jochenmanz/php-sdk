@@ -25,7 +25,7 @@ final class Registry
     }
 
     /**
-     * @template TInput
+     * @template TInput of array<array-key, mixed>|scalar|null decoded JSON, never an object
      *
      * @param (callable(WorkflowContext, TInput): mixed)|string $workflow a function, usually a generator, or a class name
      *
@@ -58,7 +58,7 @@ final class Registry
     }
 
     /**
-     * @template TInput
+     * @template TInput of array<array-key, mixed>|scalar|null decoded JSON, never an object
      *
      * @param (callable(ActivityContext, TInput): mixed)|string $activity a function, or a class name
      *

@@ -14,10 +14,10 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
- * The pub/sub callbacks of the Dapr sidecar: subscription discovery, single deliveries and bulk deliveries.
+ * Serves Dapr pub/sub callbacks: subscription discovery plus single and bulk deliveries.
  *
- * A body that is not a CloudEvent cannot be fixed by redelivery, so it answers `DROP`. A handler that throws answers
- * `500` (a bulk entry answers `RETRY`), so the sidecar redelivers.
+ * Invalid CloudEvent payloads return `DROP` (redelivery cannot fix them). Handler exceptions return `500` (or `RETRY`
+ * for bulk entries) to trigger redelivery.
  *
  * @internal
  */
@@ -66,8 +66,8 @@ final readonly class TopicCallbacks
     }
 
     /**
-     * @throws CallbackFailed when the handler throws, resolves to nothing usable or returns something else than a status
-     * @throws MalformedRequest when a bulk envelope cannot be answered entry by entry
+     * @throws CallbackFailed when the handler throws, resolves to an invalid handler, or returns an unexpected type
+     * @throws MalformedRequest when a bulk delivery envelope is malformed and cannot be processed per entry
      */
     public function deliver(ServerRequestInterface $request, TopicRegistration $topic): ResponseInterface
     {
@@ -112,8 +112,7 @@ final readonly class TopicCallbacks
             throw new MalformedRequest('Bulk delivery has no entries list');
         }
 
-        // Validate every entry before any handler runs: a 400 makes the sidecar redeliver the whole batch, so no
-        // entry may have been handled by then.
+        // Validate every entry before running any handler: a 400 triggers redelivery of the whole batch.
         $entries = array_map(BulkEntry::fromJson(...), $entries);
         $headers = RequestHeaders::metadata($request);
 
@@ -170,7 +169,7 @@ final readonly class TopicCallbacks
 
     private function logUndecodable(TopicRegistration $topic, Throwable $exception, ?string $entryId = null): void
     {
-        $this->logger->error('Dropping an undecodable event of {pubsub}/{topic}: {message}', [
+        $this->logger->error('Dropping an undecodable event on {pubsub}/{topic}: {message}', [
             'pubsub' => $topic->subscription->pubsubname,
             'topic' => $topic->subscription->topic,
             'entryId' => $entryId,

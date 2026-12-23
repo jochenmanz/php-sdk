@@ -20,9 +20,9 @@ final readonly class LoadedObject
     ) {}
 
     /**
-     * Throws the `\TypeError` that assigning the values would raise. Once a state object routes its properties
-     * through `__set`, nothing checks a property's declared type any more, so a load tries the values, strictly, on a
-     * bare instance first.
+     * Verifies that each loaded value matches its property's declared type under strict typing. Once a state object
+     * routes properties through `__set()`, PHP no longer enforces property types, so values are probed on a bare
+     * instance first.
      *
      * @param \ReflectionClass<object> $class
      */
@@ -31,10 +31,10 @@ final readonly class LoadedObject
         $probe = $class->newInstanceWithoutConstructor();
         // @mago-expect analysis:mixed-assignment — each value is the property's own type, which the assignment checks
         foreach ($this->values as $name => $value) {
-            // A plain assignment in this strict_types file: unlike ReflectionProperty::setValue() it does not coerce
-            // "42" into an int, which the hydration through __set() would then store unconverted.
-            // @mago-expect analysis:string-member-selector — the property is a reflected declared one
-            // @mago-expect analysis:ambiguous-object-property-access — the state class is only known at runtime
+            // Direct assignment under strict_types: unlike ReflectionProperty::setValue(), this rejects coercion such
+            // as "42" for an int rather than letting __set() store the unconverted string.
+            // @mago-expect analysis:string-member-selector — targets a reflected declared property
+            // @mago-expect analysis:ambiguous-object-property-access — the state class is known only at runtime
             $probe->$name = $value;
         }
     }

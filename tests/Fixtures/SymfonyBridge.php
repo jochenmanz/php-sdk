@@ -151,7 +151,7 @@ final class SymfonyBridgeKernel extends Kernel
     {
         $this->shutdown();
         new Filesystem()->remove($this->getCacheDir());
-        // Only an empty parent goes: another kernel of this run may still be using it.
+        // Remove the parent directory only if empty; another kernel in this run may still use it.
         @rmdir(dirname($this->getCacheDir()));
     }
 }
@@ -235,7 +235,7 @@ final class SymfonyFrameworkKernel extends Kernel
     {
         $this->shutdown();
         new Filesystem()->remove($this->getCacheDir());
-        // Only an empty parent goes: another kernel of this run may still be using it.
+        // Remove the parent directory only if empty; another kernel in this run may still use it.
         @rmdir(dirname($this->getCacheDir()));
     }
 }

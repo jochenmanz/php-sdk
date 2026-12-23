@@ -19,7 +19,7 @@ class Reminder implements \JsonSerializable
     ) {}
 
     /**
-     * @throws \InvalidArgumentException when `dueTime` or `period` is not a form Dapr uses
+     * @throws \InvalidArgumentException when `dueTime` or `period` is not in a supported Dapr format
      *
      * @param array{dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int|null}|null $api
      */
@@ -39,7 +39,7 @@ class Reminder implements \JsonSerializable
     }
 
     /**
-     * @throws \InvalidArgumentException when `dueTime` or `period` is not a form Dapr uses
+     * @throws \InvalidArgumentException when `dueTime` or `period` is not in a supported Dapr format
      *
      * @param array{name?: string, dueTime?: string, data?: string|int|float|bool|array<array-key, mixed>|null, period?: string, repetitions?: int|null} $data
      */
@@ -52,7 +52,7 @@ class Reminder implements \JsonSerializable
             dueTime: IntervalHelper::untilDue($data['dueTime'] ?? ''),
             data: is_string($data['data'] ?? null) ? json_decode($data['data'], true) ?? [] : $data['data'] ?? [],
             period: IntervalHelper::fromDaprInterval($period),
-            // A repeating ISO period (`R3/PT5S`) carries the count when the reminder has none of its own
+            // Repeating ISO-8601 periods (`R3/PT5S`) supply the repetition count when omitted separately.
             repetitions: $data['repetitions'] ?? IntervalHelper::repetitionsOf($period) ?? -1,
         );
     }

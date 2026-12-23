@@ -11,10 +11,10 @@ use Psr\Http\Message\ServerRequestInterface;
 use Throwable;
 
 /**
- * The input-binding callbacks of the Dapr sidecar: the startup probe and the events.
+ * Serves input-binding callbacks from the Dapr sidecar: startup `OPTIONS` probes and event deliveries.
  *
- * Exactly `200` acknowledges an event. Any other status, or a throwing handler (`500`), makes the sidecar apply the
- * binding's resiliency policy and report the event as failed.
+ * Only `200` acknowledges an event. Any other status or handler exception (`500`) triggers the binding's resiliency
+ * policy and reports the event as failed.
  *
  * @internal
  */
@@ -44,8 +44,7 @@ final readonly class BindingCallbacks
     }
 
     /**
-     * Answers the `OPTIONS` probe the sidecar sends at startup. A `2xx` (or `405`) subscribes the binding, `404`
-     * leaves it unbound.
+     * Responds to the sidecar's startup `OPTIONS` probe (`2xx`/`405` subscribes the binding; `404` leaves it unbound).
      */
     private function probe(): ResponseInterface
     {

@@ -36,7 +36,7 @@ final class WorkflowWaitTest extends TestCase
 
         self::assertSame(WorkflowStatus::COMPLETED, $results[0]->runtimeStatus);
         self::assertSame(3, $this->polls);
-        self::assertLessThan(0.05, $siblingDoneAt, 'the sibling did not wait for the polling');
+        self::assertLessThan(0.05, $siblingDoneAt, 'Sibling should not wait for workflow polling');
     }
 
     public function testAFailureElsewhereCancelsAWaitThatWouldRunForMinutes(): void
@@ -58,12 +58,12 @@ final class WorkflowWaitTest extends TestCase
                 },
                 static fn() => new StateHandler($sidecar)->get('s', 'bad'),
             );
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
 
         self::assertTrue($cancelled);
-        self::assertLessThan(0.5, (hrtime(true) - $started) / 1e9, 'a 300 s wait did not hold the group');
+        self::assertLessThan(0.5, (hrtime(true) - $started) / 1e9, '300 s wait should not hold the group open');
         self::assertSame(0, Scheduler::get()->liveTasks());
     }
 
@@ -86,7 +86,7 @@ final class WorkflowWaitTest extends TestCase
 
         try {
             new WorkflowHandler($sidecar)->getWorkflowState('wf');
-            self::fail('a missing timestamp must not default to 1970');
+            self::fail('Missing timestamp must not default to Unix epoch');
         } catch (DaprException $failure) {
             self::assertStringContainsString('createdAt', $failure->getMessage());
             self::assertStringContainsString("'wf'", $failure->getMessage());

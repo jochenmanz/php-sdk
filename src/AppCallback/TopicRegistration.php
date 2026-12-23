@@ -20,8 +20,8 @@ final readonly class TopicRegistration
     ) {}
 
     /**
-     * Whether this declaration of a handler class gives way to `$other`: the app registered the same topic for the same
-     * handler itself.
+     * Returns whether this attribute-declared subscription is overridden by an explicit registration in `$other` for
+     * the same handler and topic.
      */
     public function isReplacedBy(self $other): bool
     {

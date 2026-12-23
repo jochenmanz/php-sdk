@@ -344,7 +344,7 @@ function blockingStallsLoop(string $base): array
         $client = makeClient($base, selectTimeout: 0.02);
         $start = microtime(true);
         try {
-            // Outside Concurrent::all(), $client->state->get() waits blockingly and stalls the React event loop.
+            // Outside Concurrent::all(), $client->state->get() blocks and stalls the React event loop.
             await(reactAll(array_map(
                 static fn(int $i): PromiseInterface => async(static fn(): string => $client->state->get(
                     's',

@@ -22,7 +22,7 @@ final class ConfigurationConcurrencyTest extends TestCase
 {
     public function testAFiniteRegistrationIsUnsubscribedByAPromiseChainNotANestedWait(): void
     {
-        // subscribe answers with a finite JSON registration, as Dapr 1.19 does; each call takes two ticks
+        // Dapr 1.19 responds to subscribe with a finite JSON registration; each call takes two ticks.
         $sidecar = new VirtualSidecar(defaultLatency: 2, answers: static fn(string $path): ?array => (
             str_ends_with($path, '/subscribe') ? [200, '{"id":"sub-1"}', ['Content-Type' => 'application/json']] : null
         ));
@@ -42,12 +42,12 @@ final class ConfigurationConcurrencyTest extends TestCase
         self::assertCount(2, $outcomes);
         foreach ($outcomes as $unsupported) {
             self::assertSame('sub-1', $unsupported->subscriptionId);
-            self::assertTrue($unsupported->cleanedUp, 'the registration was unsubscribed');
+            self::assertTrue($unsupported->cleanedUp, 'Registration should be unsubscribed');
         }
         self::assertSame(
             4,
             $sidecar->now,
-            'subscribe and unsubscribe of both tasks ran side by side: 2 + 2 ticks, not 8',
+            'Both tasks should subscribe and unsubscribe concurrently (4 ticks, not 8)',
         );
         self::assertCount(4, $sidecar->requested);
     }
@@ -70,9 +70,13 @@ final class ConfigurationConcurrencyTest extends TestCase
             $siblingDoneAt = $sidecar->now;
         });
 
-        self::assertSame(3, $siblingDoneAt, 'the sibling resumed when its own answer came, not after the unsubscribe');
+        self::assertSame(
+            3,
+            $siblingDoneAt,
+            'Sibling should resume on its own response without waiting for unsubscribe',
+        );
         self::assertTrue($cleanedUp);
-        self::assertSame(0, $sidecar->blockingWaits, 'no call was driven by a blocking wait');
+        self::assertSame(0, $sidecar->blockingWaits, 'No call should block');
     }
 
     public function testACancellationWhileTheFiniteRegistrationIsBeingUnsubscribedReachesTheTask(): void
@@ -91,13 +95,17 @@ final class ConfigurationConcurrencyTest extends TestCase
                     throw $failure;
                 }
             }, static fn() => new StateHandler($sidecar)->get('s', 'bad'));
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
 
-        self::assertInstanceOf(TaskCancelled::class, $thrown, 'not wrapped into the migration error');
-        self::assertSame(4, $sidecar->now, 'the group did not wait for the pending unsubscribe');
-        self::assertSame(1, $sidecar->cancelled, 'the pending unsubscribe was aborted');
+        self::assertInstanceOf(
+            TaskCancelled::class,
+            $thrown,
+            'TaskCancelled must not be wrapped in ConfigurationStreamUnsupported',
+        );
+        self::assertSame(4, $sidecar->now, 'Group should not wait for pending unsubscribe');
+        self::assertSame(1, $sidecar->cancelled, 'Pending unsubscribe should be cancelled');
     }
 
     public function testACancellationAfterTheRegistrationAnswerStillUnsubscribesIt(): void
@@ -121,12 +129,15 @@ final class ConfigurationConcurrencyTest extends TestCase
                     throw $cancelled;
                 }
             });
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
 
         self::assertInstanceOf(TaskCancelled::class, $thrown);
-        self::assertNull($thrown->orphanedSubscription, 'the cleanup went through: nothing is left to recover');
+        self::assertNull(
+            $thrown->orphanedSubscription,
+            'Cleanup succeeded; no orphaned subscription should remain',
+        );
         self::assertSame(['bad', 'subscribe', 'unsubscribe'], $sidecar->requested);
         self::assertStringContainsString('/sub-1/unsubscribe', $this->lastPath($sidecar));
     }
@@ -151,7 +162,7 @@ final class ConfigurationConcurrencyTest extends TestCase
                     throw $cancelled;
                 }
             });
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
 
@@ -184,7 +195,7 @@ final class ConfigurationConcurrencyTest extends TestCase
                     throw $cancelled;
                 }
             });
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
 
@@ -204,11 +215,15 @@ final class ConfigurationConcurrencyTest extends TestCase
                 'config',
                 ['key'],
             ));
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
 
-        self::assertSame(['bad', 'subscribe'], $sidecar->requested, 'the outcome is unknown, and nothing is guessed');
+        self::assertSame(
+            ['bad', 'subscribe'],
+            $sidecar->requested,
+            'Unsubscribe must not be sent when registration outcome is unknown',
+        );
     }
 
     /**

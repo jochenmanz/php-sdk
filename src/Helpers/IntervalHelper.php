@@ -21,10 +21,10 @@ class IntervalHelper
     }
 
     /**
-     * Reads an ISO-8601 duration as `JsonHelper` writes it: an optional leading `-` and up to six fractional digits
-     * on the seconds, neither of which `DateInterval`'s own constructor accepts.
+     * Parses an ISO-8601 duration formatted by `JsonHelper`, supporting an optional leading `-` and up to six
+     * fractional digits on seconds (neither accepted by `DateInterval::__construct()`).
      *
-     * @throws \Exception When the text is not a duration
+     * @throws \Exception When the string is not a valid duration
      */
     public static function fromIso8601(string $duration): DateInterval
     {
@@ -37,8 +37,7 @@ class IntervalHelper
             $duration = substr($duration, 0, -strlen($match[0])) . $match[1] . 'S';
         }
 
-        // The analyzer's stubs declare `f` and `invert` read-only, so the sign and fraction go in through
-        // __unserialize(), which accepts the full property set.
+        // Analyzer stubs declare `f` and `invert` read-only; set sign and fraction via __unserialize().
         $interval = new DateInterval($duration);
         $values = get_object_vars($interval);
         $values['f'] = $fraction;
@@ -49,11 +48,11 @@ class IntervalHelper
     }
 
     /**
-     * Reads an interval as Dapr reports it: a Go duration (`1h30m`, `500ms`, `0h0m1s0us`, optionally after `@every `)
-     * or an ISO-8601 duration, which may carry a repetition (`R3/PT5S`; the repetition count is not part of the
-     * interval, see {@see repetitionsOf()}). Hours and minutes keep their units, so `72h` stays 72 hours.
+     * Parses an interval returned by Dapr: a Go duration (`1h30m`, `500ms`, `0h0m1s0us`, optionally prefixed with
+     * `@every `) or an ISO-8601 duration with an optional repetition count (`R3/PT5S`; use {@see repetitionsOf()} to
+     * read the count). Hours and minutes retain their units (e.g., `72h` stays 72 hours).
      *
-     * @throws \InvalidArgumentException When the text is neither form
+     * @throws \InvalidArgumentException When the string matches neither format
      */
     public static function fromDaprInterval(string $daprInterval): ?DateInterval
     {
@@ -78,10 +77,10 @@ class IntervalHelper
     }
 
     /**
-     * The time left until a reminder's `dueTime`, which Dapr reports exactly as it was registered: an interval, or the
-     * RFC 3339 time that another SDK may have used. A time that has passed, or none, is due now.
+     * Returns the remaining time until a reminder's `dueTime`. Dapr echoes `dueTime` as registered—either an interval
+     * or an RFC 3339 timestamp set by another SDK. Past or empty values resolve to zero (`PT0S`).
      *
-     * @throws \InvalidArgumentException When the text is neither
+     * @throws \InvalidArgumentException When the string matches neither format
      */
     public static function untilDue(string $dueTime): DateInterval
     {
@@ -98,8 +97,8 @@ class IntervalHelper
     }
 
     /**
-     * A reminder's period as Dapr reads it: a Go duration, or with a repetition count an ISO-8601 repeating interval
-     * (`R3/PT5S`), the only form that carries one.
+     * Formats a reminder period for Dapr: a Go duration, or an ISO-8601 repeating interval (`R3/PT5S`) when a
+     * repetition count is specified.
      */
     public static function reminderPeriod(?DateInterval $period, int $repetitions): string
     {

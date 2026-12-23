@@ -16,13 +16,13 @@ allow callers on the local machine to change it.
 
 Requirements: Docker with Docker Compose.
 
-The image is built from the repository root and installs the SDK from this checkout. From this directory:
+The image is built from the repository root and installs the SDK from this checkout. Start it from this directory:
 
 ```bash
 docker compose up --build -d
 ```
 
-The container starts several PHP HTTP workers so a request can wait for Dapr while another worker handles the
+The container starts several PHP HTTP workers so one request can wait on Dapr while another worker handles the
 actor callback.
 
 Then call the demo routes, for example:
@@ -36,8 +36,8 @@ curl -s localhost:8080/dapr/demo/metadata
 ```
 
 `/dapr/demo/all` checks health, writes and deletes sample state, and reads sidecar metadata. The configuration,
-lock, secret and binding routes require their corresponding components. Workflow execution requires a worker.
-The secret endpoints report presence or a count.
+lock, secret, and binding routes require their corresponding components, and workflow execution requires a worker.
+The secret endpoints report only presence or count.
 
 Stop and remove the containers:
 

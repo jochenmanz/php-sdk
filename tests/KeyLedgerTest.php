@@ -226,7 +226,7 @@ final class KeyLedgerTest extends TestCase
         self::assertSame($keyA, $ledger->ownerKeyOf($shared));
         self::assertNull($ledger->failActivation($actB));
         self::assertNull($ledger->slot($keyB));
-        self::assertSame($keyA, $ledger->ownerKeyOf($shared), 'failing B must not release A');
+        self::assertSame($keyA, $ledger->ownerKeyOf($shared), 'Failing B must not release A');
 
         $turnA = $ledger->succeedActivation($actA, $shared, $states);
         $deactA = $ledger->beginDeactivateInstance($shared, $refA);
@@ -435,13 +435,13 @@ final class KeyLedgerTest extends TestCase
         $this->assertBusy(
             static fn() => $ledger->beginDeactivateInstance($unheld, $ref),
             $ref,
-            'R3: second unheld deactivation of a reserved instance on the same key must be refused with ActorBusy',
+            'R3: second unheld deactivation of a reserved instance on the same key must throw ActorBusy',
         );
         $otherRef = new ActorReference('other', 'AliasType');
         $this->assertBusy(
             static fn() => $ledger->beginDeactivateInstance($unheld, $otherRef),
             $ref,
-            'R3: second unheld deactivation of a reserved instance on another key must be refused with ActorBusy',
+            'R3: second unheld deactivation of a reserved instance on another key must throw ActorBusy',
         );
         $otherAct = $ledger->admitTurn($otherRef);
         self::assertInstanceOf(ActivationTicket::class, $otherAct);
@@ -692,7 +692,7 @@ final class KeyLedgerTest extends TestCase
         $act1 = $ledger->admitTurn($ref);
         self::assertInstanceOf(ActivationTicket::class, $act1);
         self::assertTrue($act1->clearFirst);
-        self::assertTrue($ledger->isDirty($key), 'dirty stays until pre-activation clear succeeds');
+        self::assertTrue($ledger->isDirty($key), 'Dirty flag must stay set until pre-activation clear succeeds');
         self::assertNull($ledger->failActivation($act1));
         self::assertTrue($ledger->isDirty($key));
 
@@ -783,7 +783,7 @@ final class KeyLedgerTest extends TestCase
         self::assertInstanceOf(NestedRollbackTicket::class, $rb2);
         $this->assertIllegal(
             static fn() => $ledger->finishNestedRollback($rb1, true),
-            'stale nested rollback ticket from earlier step in same generation must be rejected',
+            'Stale nested rollback ticket from earlier step must be rejected',
         );
         self::assertNull($ledger->finishNestedRollback($rb2, true));
 
@@ -791,7 +791,7 @@ final class KeyLedgerTest extends TestCase
         self::assertInstanceOf(SettleTicket::class, $settle2);
         $this->assertIllegal(
             static fn() => $ledger->finishSettle($settle1, true),
-            'stale settle ticket from earlier turn in same generation must be rejected',
+            'Stale settle ticket from earlier turn must be rejected',
         );
         self::assertNull($ledger->finishSettle($settle2, true));
 
@@ -1715,16 +1715,16 @@ final class KeyLedgerTest extends TestCase
         $otherReference = new ActorReference('1', 'LedgerActor');
         $otherRefusal = new ActorBusy($otherReference);
         $loan->refuse($otherReference, $otherRefusal);
-        self::assertFalse($loan->wasRefusedWith($otherRefusal), 'the refusal came from a different reference object');
+        self::assertFalse($loan->wasRefusedWith($otherRefusal), 'Refusal came from a different reference object');
 
         $loan->refuse($reference, $refusal);
         self::assertTrue($loan->wasRefusedWith($refusal));
-        self::assertFalse($loan->wasRefusedWith(new ActorBusy($reference)), 'an equal exception is another one');
+        self::assertFalse($loan->wasRefusedWith(new ActorBusy($reference)), 'Equal exception instance is distinct');
 
         $loan(new KeyLedgerTestActor('1'));
-        self::assertFalse($loan->wasRefusedWith($refusal), 'an override retried, and the loan ran');
+        self::assertFalse($loan->wasRefusedWith($refusal), 'Override retried and ran the loan');
         $loan->refuse($reference, $refusal);
-        self::assertFalse($loan->wasRefusedWith($refusal), 'refused after it ran');
+        self::assertFalse($loan->wasRefusedWith($refusal), 'Refused after execution');
     }
 
     public function testCallbackLoanRecognizesOnlyTheNotFoundOfItsOwnReferenceBeforeItRan(): void
@@ -1736,20 +1736,20 @@ final class KeyLedgerTest extends TestCase
         $otherReference = new ActorReference('1', 'LedgerActor');
         $otherNotFound = new NotFound('actor not found');
         $loan->notFound($otherReference, $otherNotFound);
-        self::assertFalse($loan->wasNotFoundWith($otherNotFound), 'the failure came from a different reference object');
+        self::assertFalse($loan->wasNotFoundWith($otherNotFound), 'Failure came from a different reference object');
 
         $loan->notFound($reference, $notFound);
         self::assertTrue($loan->wasNotFoundWith($notFound));
-        self::assertFalse($loan->wasNotFoundWith(new NotFound('actor not found')), 'an equal exception is another one');
+        self::assertFalse($loan->wasNotFoundWith(new NotFound('actor not found')), 'Equal exception instance is distinct');
 
         $laterNotFound = new NotFound('second failure');
         $loan->notFound($reference, $laterNotFound);
-        self::assertFalse($loan->wasNotFoundWith($notFound), 'a later failure replaces an earlier one');
+        self::assertFalse($loan->wasNotFoundWith($notFound), 'Later failure replaces the earlier one');
         self::assertTrue($loan->wasNotFoundWith($laterNotFound));
 
         $loan(new KeyLedgerTestActor('1'));
-        self::assertFalse($loan->wasNotFoundWith($laterNotFound), 'an override retried, and the loan ran');
+        self::assertFalse($loan->wasNotFoundWith($laterNotFound), 'Override retried and ran the loan');
         $loan->notFound($reference, $notFound);
-        self::assertFalse($loan->wasNotFoundWith($notFound), 'failed after it ran');
+        self::assertFalse($loan->wasNotFoundWith($notFound), 'Failed after execution');
     }
 }

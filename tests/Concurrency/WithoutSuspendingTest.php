@@ -23,7 +23,7 @@ final class WithoutSuspendingTest extends TestCase
         $suspendable = Concurrent::all(static fn(): bool => $scheduler->suspendable() !== null);
 
         $request->resume();
-        self::assertSame([true], $suspendable, 'another fiber still suspends on its waits');
+        self::assertSame([true], $suspendable, 'Other fibers should still suspend on their waits');
     }
 
     public function testANestedGroupInsideASectionRunsNoSiblingInItsMiddle(): void
@@ -68,6 +68,6 @@ final class WithoutSuspendingTest extends TestCase
         });
 
         self::assertSame('first fails', $failure?->getMessage());
-        self::assertSame(['first'], $ran, 'a later closure never runs once the first has settled the race');
+        self::assertSame(['first'], $ran, 'Subsequent closures must not run after the first settles the race');
     }
 }

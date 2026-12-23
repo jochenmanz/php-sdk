@@ -14,17 +14,15 @@ use InvalidArgumentException;
 final class TopicPayloads
 {
     /**
-     * The CloudEvent a bulk entry stands for. The subscription's `rawPayload` metadata decides how `event` reads,
-     * never the payload itself.
+     * Resolves a bulk entry into a CloudEvent. Interpretation is driven strictly by the subscription's `rawPayload`
+     * metadata, never by inspecting the payload.
      *
-     * - Raw subscription: Dapr puts the payload bytes, base64-encoded, into `event` and the publisher's content type
-     *   into `contentType` (`application/octet-stream` when unset). The bytes are decoded into the data of a
-     *   synthetic CloudEvent (`source` `dapr`, `id` the entry ID) exactly as the `data_base64` of a single raw
-     *   delivery is, and are never inspected: business JSON that holds `specversion` stays a payload.
-     * - Otherwise: `event` is the CloudEvent object.
+     * - Raw subscription: Dapr places base64-encoded payload bytes in `event` and the content type in `contentType`
+     *   (defaulting to `application/octet-stream`). Bytes are decoded into a synthetic CloudEvent (`source: dapr`,
+     *   `id`: entry ID) without inspecting content, so JSON containing `specversion` remains a raw payload.
+     * - Otherwise: `event` is treated as the CloudEvent object.
      *
-     * @throws InvalidArgumentException when a raw `event` is not a valid base64 string, or another `event` is not a
-     *                                  valid CloudEvent object
+     * @throws InvalidArgumentException when a raw `event` is invalid base64 or a non-raw `event` is not a valid CloudEvent
      */
     public static function entryEvent(Subscription $subscription, BulkEntry $entry): CloudEvent
     {
@@ -49,8 +47,8 @@ final class TopicPayloads
     }
 
     /**
-     * Whether the subscription asks the sidecar for raw payloads. Dapr reads the exact `rawPayload` key and parses its
-     * value as a Go boolean (`strconv.ParseBool`): a different key case or an unparseable value is not raw.
+     * Returns whether the subscription requests raw payloads. Dapr parses the exact `rawPayload` key with Go's
+     * `strconv.ParseBool`, so different casing or unparseable values evaluate to `false`.
      */
     private static function isRawPayload(Subscription $subscription): bool
     {

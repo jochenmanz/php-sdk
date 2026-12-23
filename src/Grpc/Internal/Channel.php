@@ -1,0 +1,135 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Grpc\Internal;
+
+use Dapr\Client\SidecarConfig;
+use Dapr\Concurrency\Await;
+use Dapr\Exceptions\GrpcException;
+use Dapr\Exceptions\SidecarUnavailable;
+use Dapr\Grpc\GrpcStatus;
+use Dapr\Grpc\Internal\Http2\Connection;
+use Dapr\Grpc\Internal\Http2\Stream;
+use GuzzleHttp\Promise\PromiseInterface;
+
+/**
+ * Manages gRPC calls to the sidecar over a single HTTP/2 connection. Lost connections are not reopened; the owner must
+ * open a new channel.
+ *
+ * @internal
+ */
+final readonly class Channel
+{
+    private const float CONNECT_TIMEOUT = 5.0;
+
+    private Codec $codec;
+
+    public function __construct(
+        private Connection $connection,
+        #[\SensitiveParameter]
+        private ?string $apiToken = null,
+    ) {
+        $this->codec = new Codec();
+    }
+
+    /**
+     * @throws \Dapr\Exceptions\ConnectionFailed when the sidecar cannot be reached
+     */
+    public static function open(SidecarConfig $config): self
+    {
+        return new self(
+            Connection::open(Endpoint::parse($config->grpcEndpoint), self::CONNECT_TIMEOUT),
+            $config->apiToken,
+        );
+    }
+
+    /**
+     * Executes a unary RPC and awaits the response.
+     *
+     * @param array<string, mixed> $request
+     *
+     * @return array<string, mixed>
+     *
+     * @throws GrpcException when the sidecar returns an error status
+     * @throws SidecarUnavailable when the connection is lost
+     */
+    public function unary(string $path, array $request, float $timeout = 60.0): array
+    {
+        [$input, $output] = Schema::RPCS[$path];
+
+        return $this->codec->decode($output, $this->send($path, $this->codec->encode($input, $request), $timeout));
+    }
+
+    /**
+     * Same as {@see unary()}, for pre-encoded protobuf payloads.
+     *
+     * @throws GrpcException when the sidecar returns an error status
+     * @throws SidecarUnavailable when the connection is lost
+     */
+    public function send(string $path, string $request, float $timeout = 60.0): string
+    {
+        $stream = $this->connection->call($path, $this->headers(), $timeout);
+        try {
+            $stream->send($request);
+            $stream->finish();
+            $response = Await::polled($stream->next()) ?? throw new GrpcException(
+                GrpcStatus::INTERNAL,
+                'The sidecar sent no response',
+            );
+            // A gRPC call succeeds only once its trailing status arrives with OK.
+            Await::polled($stream->next());
+
+            return $response;
+        } finally {
+            $stream->cancel(); // no-op if the call already completed
+        }
+    }
+
+    /**
+     * Initiates a server-streaming RPC.
+     *
+     * @param array<string, mixed> $request
+     */
+    public function serverStream(string $path, array $request): Stream
+    {
+        $stream = $this->connection->call($path, $this->headers());
+        $stream->send($this->codec->encode(Schema::RPCS[$path][0], $request));
+        $stream->finish();
+
+        return $stream;
+    }
+
+    public function acceptsCalls(): bool
+    {
+        return $this->connection->acceptsCalls();
+    }
+
+    public function isDraining(): bool
+    {
+        return $this->connection->isDraining();
+    }
+
+    /**
+     * Fulfilled when the channel stops accepting new calls during a graceful drain; rejected if the connection is lost.
+     *
+     * @return PromiseInterface<null, mixed>
+     */
+    public function closing(): PromiseInterface
+    {
+        return $this->connection->closing();
+    }
+
+    public function close(): void
+    {
+        $this->connection->close();
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function headers(): array
+    {
+        return $this->apiToken === null ? [] : ['dapr-api-token' => $this->apiToken];
+    }
+}

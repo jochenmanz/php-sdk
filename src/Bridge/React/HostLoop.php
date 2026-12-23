@@ -10,9 +10,9 @@ use React\EventLoop\TimerInterface;
 use React\Promise\Deferred;
 
 /**
- * The waiter falls back to the scheduler's own pump loop only when the call has no current PHP Fiber. A raw
- * `new \Fiber` is one, so it is suspended on React's loop and resumes only while that loop runs. Use a client built
- * with `DaprHttpClient::fromEnvironment(selectTimeout: 0.0)` so a pump never blocks the loop.
+ * Falls back to the scheduler's pump loop only when no PHP Fiber is active. Raw `new \Fiber` instances are suspended on
+ * React's event loop and resume only while it runs. Use `DaprHttpClient::fromEnvironment(selectTimeout: 0.0)` so
+ * pumping never blocks the loop.
  */
 final class HostLoop
 {
@@ -38,7 +38,7 @@ final class HostLoop
     }
 
     /**
-     * Restores the default blocking waiter and cancels the timer. Call it once no group is running.
+     * Restores the default blocking waiter and cancels the timer. Call after all groups have settled.
      */
     public function stop(): void
     {

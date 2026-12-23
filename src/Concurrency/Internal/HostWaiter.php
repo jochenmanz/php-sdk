@@ -22,6 +22,11 @@ final class HostWaiter
         $this->waiter = $waiter;
     }
 
+    public function isInstalled(): bool
+    {
+        return $this->waiter !== null;
+    }
+
     /**
      * Waits for a top-level group using the host waiter when installed, falling back to pumping until settled.
      * If the waiter or pump throws, cancels the group and drives cleanup to settlement before rethrowing.
@@ -83,7 +88,7 @@ final class HostWaiter
             if ($pump() > 0) {
                 continue;
             }
-            usleep(300); // do not spin while only a retry delay runs
+            usleep(300); // Avoid busy-spinning when no task became ready.
         }
     }
 }

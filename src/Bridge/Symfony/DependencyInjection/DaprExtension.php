@@ -57,6 +57,8 @@ use Symfony\Component\DependencyInjection\Reference;
  *     subscriptions: list<SubscriptionConfig>,
  *     bindings: list<array{name: string, handler: string, route: string|null}>,
  *     jobs: list<array{name: string, handler: string}>,
+ *     workflows: array<string, string>,
+ *     activities: array<string, string>,
  *     invocations: list<array{method: string, handler: string, http_methods: non-empty-list<string>}>,
  *     pubsub: array{default: string},
  *     transports: array{messenger: bool, lock_store: bool, cache: bool},
@@ -167,6 +169,11 @@ class DaprExtension extends Extension
         }
 
         $container->getDefinition(PubSubConfiguration::class)->setArgument('$default', $config['pubsub']['default']);
+
+        $handlers = [
+            ...$handlers,
+            ...WorkflowDefinition::configure($container, $config['workflows'], $config['activities']),
+        ];
 
         $references = [];
         foreach (array_filter(array_unique($handlers)) as $id) {

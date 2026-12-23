@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Exceptions;
 
 /**
- * A transactional state was used before `begin()` opened it, or was written to before `begin()`, where the write
- * would never have been persisted.
+ * A transactional state object was used or mutated before `begin()` opened a transaction (writes made before `begin()`
+ * bypass change tracking and would never be persisted).
  */
 class TransactionNotBegun extends IllegalStateTransition {}

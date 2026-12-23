@@ -336,7 +336,7 @@ function blockingStallsLoop(string $base): array
         $client = makeClient($base, selectTimeout: 0.02);
         $start = microtime(true);
         try {
-            // Outside Concurrent::all(), $client->state->get() waits blockingly and stalls the Revolt loop.
+            // Outside Concurrent::all(), $client->state->get() blocks and stalls the Revolt loop.
             Future\await(array_map(
                 static fn(int $i): Future => async(static fn(): string => $client->state->get('s', "k$i")->key),
                 range(1, 5),
@@ -378,7 +378,7 @@ try {
     Scheduler::get()->setWaiter(null);
 }
 echo 'RESULT ', json_encode($result === [] ? ['ok' => false] : $result), "\n";
-// a case must not leave a timer behind: the Revolt loop would keep the process alive at shutdown
+// Cancel any leftover timers so the Revolt loop does not keep the process alive at shutdown.
 foreach (EventLoop::getIdentifiers() as $id) {
     EventLoop::cancel($id);
 }

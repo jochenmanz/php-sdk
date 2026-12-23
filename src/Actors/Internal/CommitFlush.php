@@ -17,15 +17,15 @@ final class CommitFlush
     private function __construct() {}
 
     /**
-     * Flushes the cache. A cache that missed the committed values would serve stale state, so when the flush fails the
-     * cache is emptied in memory and in storage; a failure of that is logged too, never thrown, because the sidecar
-     * holds the operations and they must not be sent again. A cancellation is rethrown after the invalidation.
+     * Flushes the actor cache after commit. On failure, clears the cache in memory and storage so stale state cannot
+     * be served; invalidation errors are logged rather than thrown because the sidecar already committed the state.
+     * Any {@see TaskCancelled} is rethrown after invalidation completes.
      *
-     * @return bool whether the flush went through without error
+     * @return bool whether the flush succeeded without error
      */
     public static function run(CacheInterface $cache, LoggerInterface $logger): bool
     {
-        // A cancellation does not skip the invalidation: it is rethrown once the cache cannot serve stale state
+        // Defer cancellation until invalidation finishes so the cache cannot serve stale state.
         $cancelled = null;
         try {
             $cache->flushCache();

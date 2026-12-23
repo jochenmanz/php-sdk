@@ -16,6 +16,8 @@ use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\Middleware\RequestMiddleware;
 use Dapr\Middleware\ResponseMiddleware;
+use Dapr\Workflow\Runtime\HttpExecutor;
+use Dapr\Workflow\Runtime\LocalExecutor;
 use LogicException;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -27,14 +29,13 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
- * Answers the HTTP calls the Dapr sidecar makes to the app, as one PSR-15 request handler.
+ * PSR-15 request handler serving all inbound HTTP callbacks from the Dapr sidecar.
  *
- * Hosts mount it directly (plain PHP), or route the paths from {@see self::routes()} to it (Symfony, Laravel, any
- * other PSR-15 stack). A request it does not own goes to the fallback handler, or answers 404 (405 with `Allow` when
- * only the method is wrong). The instance is reusable across requests: the routing table is built once, and no
- * per-request state outlives {@see self::handle()}.
+ * Mount directly in plain PHP, or register routes from {@see self::routes()} in Symfony, Laravel, or another PSR-15
+ * stack. Unmatched requests delegate to `$fallback` or return `404` (`405` with `Allow` when only the method differs).
+ * Instances are stateless across requests and safe to reuse.
  *
- * Use {@see DaprAppBuilder} to assemble one without a container.
+ * Use {@see DaprAppBuilder} to construct one without a container.
  */
 class DaprAppHandler implements RequestHandlerInterface
 {
@@ -43,8 +44,8 @@ class DaprAppHandler implements RequestHandlerInterface
     private readonly JsonResponses $responses;
 
     /**
-     * @param ReentrancyTokenContext|null $reentrancyTokenContext the context shared with the outbound actor handler;
-     *                                                            cleared after every request, even a failed one
+     * @param ReentrancyTokenContext|null $reentrancyTokenContext context shared with the outbound actor handler;
+     *                                                            always cleared after each request
      */
     // @mago-expect lint:excessive-parameter-list — the handler's collaborators; DaprAppBuilder is the intended entry point
     public function __construct(
@@ -85,6 +86,18 @@ class DaprAppHandler implements RequestHandlerInterface
             $actors->reminder(...),
         );
         $this->routes->add(new CallbackRoute(['POST'], '/job/{name}'), $jobs->trigger(...));
+
+        $registry = $callbacks->workflowRegistry();
+        if ($registry !== null) {
+            $registry->freeze();
+            $workflows = new WorkflowCallbacks(
+                new LocalExecutor($registry, $logger),
+                $callbacks->workflowSecret(...),
+                $responseFactory,
+                $streamFactory,
+            );
+            $this->routes->add(new CallbackRoute(['POST'], HttpExecutor::PATH), $workflows->execute(...));
+        }
 
         $topics->register($this->routes);
         $bindings->register($this->routes);

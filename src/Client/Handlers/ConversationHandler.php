@@ -25,9 +25,8 @@ class ConversationHandler
     ) {}
 
     /**
-     * @param list<ConversationMessage>|list<array<array-key, mixed>> $inputs messages, sent as one input; or the raw
-     *                                                                         `inputs` objects of the Dapr API (not
-     *                                                                         both: mixing them throws)
+     * @param list<ConversationMessage>|list<array<array-key, mixed>> $inputs messages (wrapped as one input) or raw
+     *                                                                         Dapr `inputs` arrays; mixing both throws
      * @param ?array<array-key, mixed> $tools
      * @param array<array-key, mixed> $parameters
      * @param array<array-key, mixed> $metadata

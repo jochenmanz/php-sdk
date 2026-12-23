@@ -10,12 +10,11 @@ use Swoole\Coroutine\Channel;
 use Swoole\Timer;
 
 /**
- * The waiter falls back to the scheduler's own pump loop only when the call runs outside a coroutine, or when Swoole
- * refuses the timer. Use a client built with `DaprHttpClient::fromEnvironment(selectTimeout: 0.0)` so a pump never
- * blocks the worker.
+ * Falls back to the scheduler's pump loop only outside a coroutine or when Swoole refuses to create the timer. Use
+ * `DaprHttpClient::fromEnvironment(selectTimeout: 0.0)` so pumping never blocks the worker.
  *
- * Swoole's cURL hooks (`SWOOLE_HOOK_CURL`, and `SWOOLE_HOOK_NATIVE_CURL` when built with it) break Guzzle 8: keep both
- * off, for example `Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL & ~(SWOOLE_HOOK_CURL | SWOOLE_HOOK_NATIVE_CURL)])`.
+ * Swoole's cURL hooks (`SWOOLE_HOOK_CURL` and `SWOOLE_HOOK_NATIVE_CURL`) break Guzzle 8; keep both disabled:
+ * `Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL & ~(SWOOLE_HOOK_CURL | SWOOLE_HOOK_NATIVE_CURL)])`.
  */
 final class HostLoop
 {
@@ -50,7 +49,7 @@ final class HostLoop
     }
 
     /**
-     * Restores the default blocking waiter and clears the timer. Call it once no group is running.
+     * Restores the default blocking waiter and clears the timer. Call after all groups have settled.
      */
     public function stop(): void
     {
@@ -68,7 +67,7 @@ final class HostLoop
     }
 
     /**
-     * @return bool whether a timer is registered; false when Swoole refused it, so the caller must not wait
+     * @return bool whether a timer is active (`false` if Swoole refused it, so the caller must not wait)
      */
     private function ensureTimer(): bool
     {
@@ -94,8 +93,8 @@ final class HostLoop
     }
 
     /**
-     * Wakes every caller whose group settled. The whole batch is taken first: resuming the first caller runs its code
-     * after `all()`, and a {@see stop()} there clears the queue, which must not drop the remaining callers.
+     * Resumes all callers whose groups settled. Drains the queue first so a caller calling {@see stop()} after
+     * `all()` does not drop remaining waiters.
      */
     private function dispatchReady(): void
     {

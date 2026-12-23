@@ -26,8 +26,8 @@ class HttpMiddlewareConfiguration
     }
 
     /**
-     * The stack the SDK runs unless told otherwise. The actor token middleware sits on both sides, so one instance
-     * (and so one `ReentrancyTokenContext`) must serve them; a framework passes its own instances to keep them
+     * Returns the default middleware stack. `ActorToken` runs on both request and response, so the same instance
+     * (and `ReentrancyTokenContext`) must serve both sides; frameworks may pass their own instances to keep them
      * replaceable.
      */
     public static function defaults(
@@ -44,7 +44,7 @@ class HttpMiddlewareConfiguration
 
     private function validate(): void
     {
-        // @mago-expect analysis:mixed-assignment — Iteration intentionally accepts untrusted elements before interface validation.
+        // @mago-expect analysis:mixed-assignment — iteration intentionally accepts untrusted elements before interface validation.
         foreach ($this->requestMiddleware as $index => $middleware) {
             if (!$middleware instanceof RequestMiddleware) {
                 throw new InvalidArgumentException(
@@ -54,7 +54,7 @@ class HttpMiddlewareConfiguration
             }
         }
 
-        // @mago-expect analysis:mixed-assignment — Iteration intentionally accepts untrusted elements before interface validation.
+        // @mago-expect analysis:mixed-assignment — iteration intentionally accepts untrusted elements before interface validation.
         foreach ($this->responseMiddleware as $index => $middleware) {
             if (!$middleware instanceof ResponseMiddleware) {
                 throw new InvalidArgumentException(

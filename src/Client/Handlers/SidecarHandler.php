@@ -23,15 +23,15 @@ class SidecarHandler
     ) {}
 
     /**
-     * Whether the sidecar answers `/v1.0/healthz` with `204`. An unreachable sidecar or an error answer is unhealthy,
-     * not an exception. A task cancelled while it waits still gets {@see \Dapr\Exceptions\TaskCancelled}.
+     * Returns whether `/v1.0/healthz` responds with `204`. Unreachable sidecars and error responses return `false`
+     * instead of throwing; {@see \Dapr\Exceptions\TaskCancelled} still propagates.
      */
     public function isHealthy(): bool
     {
         try {
             return $this->probeHealth();
         } catch (DaprException $e) {
-            // Only the sidecar's own failures count as unhealthy: a cancellation must reach the caller
+            // Treat only sidecar errors as unhealthy; let TaskCancelled propagate.
             $this->logger->debug('Sidecar health check failed: {message}', ['message' => $e->getMessage()]);
 
             return false;
@@ -39,11 +39,11 @@ class SidecarHandler
     }
 
     /**
-     * Asks the sidecar once whether it is healthy. {@see isHealthy()} and {@see awaitSidecarStarted()} both go through
-     * it, so a subclass overrides readiness here: it answers whether the sidecar is healthy and throws a
-     * {@see DaprException} when it cannot be asked (the last such failure is the cause of the readiness timeout).
+     * Performs a single health probe. Both {@see isHealthy()} and {@see awaitSidecarStarted()} delegate here so
+     * subclasses can customize readiness checks (throw {@see DaprException} when unreachable; the last failure is
+     * attached as the timeout's previous exception).
      *
-     * @throws DaprException when the sidecar cannot be reached or answers with an error status
+     * @throws DaprException when the sidecar is unreachable or returns an error status
      */
     protected function probeHealth(): bool
     {
@@ -62,7 +62,7 @@ class SidecarHandler
     }
 
     /**
-     * @throws SidecarUnavailable when it is still unhealthy after `$maxRetries` attempts (at least one)
+     * @throws SidecarUnavailable when still unhealthy after `$maxRetries` attempts (minimum 1)
      */
     public function awaitSidecarStarted(int $retryIntervalMs = 500, int $maxRetries = 10): void
     {
@@ -92,7 +92,7 @@ class SidecarHandler
     }
 
     /**
-     * @throws DaprException when the sidecar refuses or cannot be reached
+     * @throws DaprException when the sidecar rejects the request or is unreachable
      */
     public function shutdown(): void
     {
@@ -108,11 +108,11 @@ class SidecarHandler
     }
 
     /**
-     * Returns a callable that calls {@see shutdown()}, for a long-running worker to register on exit (for example with
-     * `register_shutdown_function()`), so the sidecar does not outlive the app.
+     * Returns a shutdown callback wrapping {@see shutdown()}, suitable for `register_shutdown_function()` so the
+     * sidecar stops when a worker exits.
      *
-     * The callable logs a failed shutdown instead of throwing: nothing can handle an exception at exit. A task that
-     * is cancelled while the shutdown waits still gets {@see \Dapr\Exceptions\TaskCancelled}.
+     * Logs failures instead of throwing (exceptions cannot be handled at shutdown); {@see \Dapr\Exceptions\TaskCancelled}
+     * still propagates.
      *
      * @return callable(): void
      */
@@ -122,8 +122,8 @@ class SidecarHandler
             try {
                 $this->shutdown();
             } catch (DaprException $failure) {
-                // Registered with register_shutdown_function(): an exception there is a fatal error at exit. Only the
-                // sidecar's own failures are logged: a cancellation must reach the caller
+                // Throwing inside register_shutdown_function() causes a fatal error; log only sidecar errors so
+                // TaskCancelled propagates.
                 $this->logger->error('Sidecar shutdown failed: {message}', ['message' => $failure->getMessage()]);
             }
         };

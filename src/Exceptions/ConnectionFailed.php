@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Exceptions;
 
 /**
- * No connection to the sidecar could be made, so the request was never sent and nothing happened. Any other
- * {@see SidecarUnavailable} leaves open whether the sidecar acted on the request.
+ * No connection to the sidecar could be established, so no bytes were sent and the sidecar did not act.
+ * Any other {@see SidecarUnavailable} leaves the outcome unknown.
  */
 class ConnectionFailed extends SidecarUnavailable {}

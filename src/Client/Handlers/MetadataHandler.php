@@ -20,7 +20,7 @@ class MetadataHandler
     ) {}
 
     /**
-     * @throws \Dapr\Exceptions\DaprException when the sidecar cannot report it
+     * @throws \Dapr\Exceptions\DaprException when the sidecar fails to report metadata
      */
     public function get(): MetadataResponse
     {
@@ -36,7 +36,7 @@ class MetadataHandler
     }
 
     /**
-     * @throws \Dapr\Exceptions\DaprException when the sidecar refuses it
+     * @throws \Dapr\Exceptions\DaprException when the sidecar rejects the update
      */
     public function set(string $key, string $value): void
     {
@@ -75,7 +75,7 @@ class MetadataHandler
          * } $data
          */
 
-        // Dapr omits zero-valued fields such as an actor count of 0
+        // Dapr omits zero-valued fields (e.g., an actor count of 0).
         return new MetadataResponse(
             id: $data['id'] ?? '',
             actors: array_map(

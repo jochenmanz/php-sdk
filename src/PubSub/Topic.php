@@ -24,7 +24,7 @@ class Topic
      */
     public function publish(mixed $event, ?array $metadata = null, string $contentType = 'application/json'): void
     {
-        // Never the event itself: payloads stay out of the logs, as they do for every other call
+        // Omit the payload from logs to avoid leaking event data.
         $this->logger->debug('Publishing an event to {pubsub}/{topic}', [
             'pubsub' => $this->pubsub,
             'topic' => $this->topic,

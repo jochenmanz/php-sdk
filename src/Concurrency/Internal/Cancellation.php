@@ -10,8 +10,8 @@ namespace Dapr\Concurrency\Internal;
 enum Cancellation
 {
     case None;
-    /** Asked for while the task was running: its next wait throws instead of suspending. */
+    /** Requested while running; the next wait throws instead of suspending. */
     case Requested;
-    /** {@see \Dapr\Exceptions\TaskCancelled} was thrown into the task. Later waits (cleanup calls) work normally. */
+    /** {@see \Dapr\Exceptions\TaskCancelled} was delivered; subsequent waits (e.g., cleanup) proceed normally. */
     case Delivered;
 }

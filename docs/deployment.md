@@ -17,11 +17,11 @@ PHP_CLI_SERVER_WORKERS=16 dapr run --app-id orders --app-port 8080 -- php -S 127
 | Symfony | `php -S 127.0.0.1:8080 -t public public/index.php` |
 | Laravel | `php artisan serve --port=8080 --no-reload` |
 
-Give the built-in web server many workers. It has one by default, and a request that waits for the sidecar while the
-sidecar calls the same app blocks both until a timeout ends the wait. [Web servers](#web-servers) says how many you need.
+Give the built-in web server multiple workers. It defaults to one, and a request waiting on the sidecar while the
+sidecar calls back into the same app deadlocks until a timeout expires. See [Web servers](#web-servers) for sizing.
 
-`dapr run` passes `DAPR_HTTP_PORT` and, when it is set, `DAPR_API_TOKEN` to the command it starts. The built-in server
-hands them on to PHP.
+`dapr run` passes `DAPR_HTTP_PORT` and, when set, `DAPR_API_TOKEN` to the child command, and the built-in server
+forwards them to PHP.
 
 To start several apps at once, describe them in `dapr.yaml` and run `dapr run -f .`:
 
@@ -44,7 +44,7 @@ apps:
       PHP_CLI_SERVER_WORKERS: "16"
 ```
 
-Components without any server, for a first try or a test, are `state.in-memory` and `pubsub.in-memory`:
+For a lightweight local setup without external services, use `state.in-memory` and `pubsub.in-memory`:
 
 ```yaml
 # components/dapr.yaml
@@ -69,32 +69,43 @@ spec:
   metadata: []
 ```
 
-`pubsub.in-memory` is no measure of performance: a publish waits while the topic's subscriber still handles the previous
+`pubsub.in-memory` is unsuitable for benchmarking: `publish()` blocks while the topic's subscriber handles the previous
 event.
 
 ## Web servers
 
-Any server that runs PHP 8.5 works. What matters for Dapr:
+Any server running PHP 8.5 works. Keep these Dapr-specific constraints in mind:
 
-- **Workers.** A call to the sidecar can lead to a callback into the same app before it returns: an actor call always
-  does when the app hosts the actor. When every worker waits for such a call, no worker is left to answer it, and all of
-  them time out. Have more workers than requests and callbacks that wait like this at the same time.
-- **Callback limit.** The sidecar makes any number of callbacks at once unless you set `--app-max-concurrency`
-  (`dapr.io/app-max-concurrency` on Kubernetes). The limit counts a callback until it returns, also while it waits for
-  another one, such as an actor that calls an actor. If waiting callbacks use it up, the app stalls however many workers
-  are free. Set it well above the number of callbacks that can wait at once, and below the number of workers.
-- **php-fpm.** Its `clear_env = yes` default hides environment variables from PHP. Pass on the ones you use in the
-  pool file: `env[DAPR_HTTP_PORT] = $DAPR_HTTP_PORT`, and the same for `DAPR_HTTP_ENDPOINT`, `DAPR_API_TOKEN` and
+- **Workers.** A sidecar call can trigger a callback into the same app before returning (actor calls always do when the
+  app hosts the target actor). If every worker is blocked waiting for such a call, none remains to serve the callback
+  and all requests time out. Provision more workers than the number of
+  requests and callbacks that can be waiting at the same time.
+- **Callback limit.** The sidecar allows unlimited concurrent callbacks unless you set `--app-max-concurrency`
+  (`dapr.io/app-max-concurrency` on Kubernetes). In-flight callbacks count against this limit until they return,
+  including while waiting on nested calls (such as actor-to-actor calls). If waiting callbacks exhaust the limit, the
+  app deadlocks regardless of free workers. Set it well above expected nested concurrency and below the worker count.
+- **php-fpm.** Its default `clear_env = yes` strips environment variables from PHP. Explicitly forward the ones you use
+  in the pool config: `env[DAPR_HTTP_PORT] = $DAPR_HTTP_PORT`, along with `DAPR_HTTP_ENDPOINT`, `DAPR_API_TOKEN`, and
   `APP_API_TOKEN`.
-- **Long-running workers** (FrankenPHP worker mode, RoadRunner, Swoole). Build the `DaprAppHandler` once per worker and
-  reuse it for every request.
-- **Actors in memory.** By default an actor leaves memory after each call, so any number of workers can serve it. If one
-  long-running process serves the whole app, `new ActorConfig(..., keepActive: true)` (`actors_config.keep_active: true`
-  in Symfony and Laravel) saves reading its state again. Never set it with several: they would overwrite each other's
-  changes.
+- **Long-running workers** (FrankenPHP worker mode, RoadRunner, Swoole). Build `DaprAppHandler` once per worker and
+  reuse it across requests.
+- **Actors in memory.** By default, actors are evicted after each turn so multiple workers can safely serve them. If a
+  single long-running process serves the entire app, `new ActorConfig(..., keepActive: true)`
+  (`actors_config.keep_active: true` in Symfony and Laravel) avoids reloading state. Never enable it with multiple
+  workers, or they will overwrite each other's changes.
 - **Read-only file systems.** Actor proxies are generated PHP files. Without a writable cache or temporary directory,
   generate them at build time: list the interfaces
   under `actor_proxies`, then run `cache:warmup` (Symfony) or `php artisan dapr:proxies` (Laravel).
+
+## Workflow workers
+
+A [workflow worker](workflows.md#running-a-worker) is a dedicated long-running process. It connects to the sidecar's
+gRPC port and listens on no port of its own. Run it under a process manager that restarts it on failure, and restart it
+on every deployment unless it dispatches to the web server. On `SIGTERM` it drains in-flight work, so set the shutdown
+grace period to at least your longest activity's duration.
+
+With `dispatchingTo()`, the worker is lightweight enough to run beside the web server, for example as a second container in
+the same pod, where it reaches both the Dapr sidecar and the app over localhost.
 
 ## Kubernetes
 
@@ -123,15 +134,15 @@ metadata:
       valueFrom: { secretKeyRef: { name: app-api-token, key: token } }
   ```
 
-  Without `APP_API_TOKEN` in the app, `DaprAppHandler` answers every caller. With it, a callback without the matching
-  `dapr-api-token` header gets a `401`. The exception is `GET /healthz`, because Dapr's and Kubernetes' probes send no
-  token.
-- **Health.** `/healthz` answers `200` while PHP does. Pass your own `Dapr\Actors\HealthCheck` to
-  `DaprAppBuilder::healthCheck()` when the app is only ready once its own dependencies are.
-- **Startup.** The app may start before its sidecar. A worker or job that calls Dapr immediately should first wait with
+  Without `APP_API_TOKEN` set, `DaprAppHandler` accepts requests from any caller. When set, any callback missing the
+  matching `dapr-api-token` header receives `401`. `GET /healthz` is exempt because Dapr and Kubernetes health probes
+  send no token.
+- **Health.** `/healthz` returns `200` while PHP is responsive. Pass a custom `Dapr\Actors\HealthCheck` to
+  `DaprAppBuilder::healthCheck()` if the app is ready only once its own dependencies are.
+- **Startup.** The app may start before its sidecar. A worker or job that calls Dapr immediately should wait with
   `$client->sidecar->awaitSidecarStarted()`.
-- **Kubernetes Jobs.** A pod does not complete while its sidecar runs. End it with the job, see
-  [Waiting for and stopping the sidecar](client.md#waiting-for-and-stopping-the-sidecar).
+- **Kubernetes Jobs.** A pod does not terminate while its sidecar is running. Shut down the sidecar when the job finishes;
+  see [Waiting for and stopping the sidecar](client.md#waiting-for-and-stopping-the-sidecar).
 
 ## Failures
 

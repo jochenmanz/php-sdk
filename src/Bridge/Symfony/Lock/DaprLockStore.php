@@ -41,8 +41,8 @@ class DaprLockStore implements PersistingStoreInterface
         }
 
         if (PendingAcquisitions::isPending($key, $this->leaseSlot)) {
-            // Not a conflict: Symfony's blocking acquire() retries a conflict with usleep(), which would hold up the
-            // scheduler and with it the acquisition that is pending
+            // Throw LockAcquiringException rather than LockConflictedException: Symfony's blocking acquire() retries
+            // conflicts with usleep(), which would stall the scheduler and the pending acquisition.
             throw new LockAcquiringException(
                 'Another acquisition of the Dapr lock for resource ' . (string) $key . ' is still pending.',
             );
@@ -79,7 +79,7 @@ class DaprLockStore implements PersistingStoreInterface
     public function delete(Key $key): void
     {
         if (PendingAcquisitions::isPending($key, $this->leaseSlot)) {
-            // Nothing to release yet, and the pending acquisition would hold the lock after a release that did nothing
+            // Cannot release before acquisition completes; the pending call would acquire the lock afterward anyway.
             throw new LockReleasingException(
                 'The Dapr lock for resource ' . (string) $key . ' is still being acquired, so it cannot be released.',
             );
@@ -103,8 +103,7 @@ class DaprLockStore implements PersistingStoreInterface
                 'Failed to release Dapr lock for resource ' . (string) $key . ": status {$response->value}",
             );
         }
-        // Another task may have released and acquired again while the call was pending: remove only the record this
-        // call put there
+        // Another task may have released and re-acquired while suspended; remove only the lease record we installed.
         if (LockLease::fromKey($key, $this->leaseSlot) === $lease) {
             $key->removeState($this->leaseSlot);
         }

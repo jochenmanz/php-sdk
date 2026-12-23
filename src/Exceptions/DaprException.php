@@ -11,10 +11,10 @@ use Throwable;
 /**
  * A call to the Dapr sidecar failed.
  *
- * When the sidecar answered with an error status, {@see getStatusCode()} is that status (also the exception code) and
- * {@see getDaprErrorCode()} is the `errorCode` from its JSON error body, such as `ERR_STATE_STORE_NOT_FOUND`. The
- * message is the sidecar's own `message`, or the raw body when the body is not a Dapr error. A call that never got a
- * response throws the subclass {@see SidecarUnavailable}.
+ * When the sidecar returned an error response, {@see getStatusCode()} holds the HTTP status (also the exception code)
+ * and {@see getDaprErrorCode()} holds the JSON `errorCode` (such as `ERR_STATE_STORE_NOT_FOUND`). The message is the
+ * sidecar's `message`, or the raw body for non-Dapr error payloads. Calls that receive no response throw
+ * {@see SidecarUnavailable}.
  */
 class DaprException extends RuntimeException implements DaprThrowable
 {

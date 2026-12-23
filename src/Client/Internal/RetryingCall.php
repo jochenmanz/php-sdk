@@ -11,9 +11,9 @@ use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * One call and its retries, as one promise. Cancelling that promise cancels the attempt in flight, or the one waiting
- * out its backoff, and no further attempt is started: Guzzle's own retry middleware chains the attempts, so a
- * cancellation reaches only the first one, which has settled by then.
+ * Wraps a request and all its retries in a single promise. Cancelling this promise cancels the active attempt (or
+ * backoff timer) and prevents further retries. Guzzle's built-in retry middleware chains promises, so cancelling the
+ * outer promise only reaches the first attempt.
  *
  * @internal
  */
@@ -32,7 +32,7 @@ final class RetryingCall
     /**
      * @param callable(RequestInterface, array<array-key, mixed>): PromiseInterface<ResponseInterface, mixed> $next
      * @param array<array-key, mixed> $options
-     * @param callable(int, ?ResponseInterface, ?\Throwable): bool $shouldRetry gets the retries done so far
+     * @param callable(int, ?ResponseInterface, ?\Throwable): bool $shouldRetry receives prior retry count
      */
     public function __construct(
         private $next,
@@ -105,7 +105,7 @@ final class RetryingCall
         try {
             $this->send(['delay' => self::backoff($this->retried)] + $this->options);
         } catch (\Throwable $failure) {
-            // Guzzle would reject the promise this runs in, which nobody holds: the caller's promise must settle
+            // Throwing inside a promise callback would reject an unobserved promise; reject the outer promise instead.
             $this->phase = RetryPhase::Settled;
             $this->result->reject($failure);
         }

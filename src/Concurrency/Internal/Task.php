@@ -63,9 +63,8 @@ final class Task
     }
 
     /**
-     * NotStarted or Suspended, to Running: called right before the fiber starts or resumes. When cancellation was
-     * asked for while the task was suspended, this is the moment to deliver it: the returned exception is thrown into
-     * the fiber instead of resuming it.
+     * Transitions from `NotStarted` or `Suspended` to `Running` immediately before starting or resuming the fiber.
+     * If cancellation was requested while suspended, returns the exception to throw into the fiber instead of resuming.
      */
     public function wake(): ?TaskCancelled
     {
@@ -83,7 +82,7 @@ final class Task
     }
 
     /**
-     * @throws TaskCancelled when cancellation was asked for while the task ran
+     * @throws TaskCancelled when cancellation was requested while the task was running
      */
     public function suspendOn(PromiseInterface|Group $on): void
     {
@@ -99,7 +98,7 @@ final class Task
     }
 
     /**
-     * @return \Throwable|null what the fiber threw, if it did
+     * @return \Throwable|null uncaught exception thrown by the fiber, if any
      */
     public function drive(): ?\Throwable
     {

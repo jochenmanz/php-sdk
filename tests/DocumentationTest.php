@@ -7,7 +7,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Keeps the PHP snippets of the readme, the guides and the agent skill in step with the source.
+ * Verifies PHP snippets in the readme, guides, and agent skill against the source code.
  */
 class DocumentationTest extends TestCase
 {
@@ -59,7 +59,7 @@ class DocumentationTest extends TestCase
                 $type = (string) new ReflectionProperty(DaprClient::class, $block)->getType();
                 self::assertTrue(method_exists($type, $method), $where);
 
-                // Only the call's own arguments: not those of calls and arrays inside it
+                // Inspect only this call's direct arguments, excluding nested calls and array literals.
                 $own = preg_replace('/(?<!^)(\((?:[^()]++|(?1))*\)|\[(?:[^\[\]]++|(?1))*\])/', '', $arguments) ?? '';
                 preg_match_all('/[(,]\s*(\w+):(?!:)/', $own, $named);
                 $parameters = array_map(
@@ -87,9 +87,9 @@ class DocumentationTest extends TestCase
 
         self::assertSame(1, preg_match('/\A---\nname: (\S+)\ndescription: (.+)\n(?:\w+: .+\n)*---\n/', $skill, $matter));
         self::assertSame(basename(dirname(self::SKILL)), $matter[1]);
-        self::assertLessThanOrEqual(1024, strlen($matter[2]), 'the limit of the Agent Skills format');
+        self::assertLessThanOrEqual(1024, strlen($matter[2]), 'exceeds Agent Skills description limit');
 
-        // The files it sends the agent to ship with the package
+        // Referenced documentation files must ship with the package.
         preg_match_all('/^\| `([\w.\/-]+\.md)` \|/m', $skill, $files);
         self::assertNotSame([], $files[1]);
         foreach ($files[1] as $file) {
@@ -100,7 +100,7 @@ class DocumentationTest extends TestCase
     }
 
     /**
-     * @return array<int, string> the PHP snippets as complete files, by the line they start at
+     * @return array<int, string> PHP snippets as complete files, keyed by starting line number
      */
     private static function snippets(string $document): array
     {
@@ -109,7 +109,7 @@ class DocumentationTest extends TestCase
         $snippets = [];
         foreach ($matches[1] as [$code, $offset]) {
             $code = str_starts_with($code, '<?php') ? $code : "<?php\n{$code}";
-            // `[...]` stands for left-out content
+            // `[...]` marks omitted snippet content.
             $snippets[substr_count($markdown, "\n", 0, $offset) + 1] = str_replace(['[...]', ', ...)'], ['[]', ')'], $code);
         }
 

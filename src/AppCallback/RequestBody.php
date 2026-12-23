@@ -32,7 +32,7 @@ final class RequestBody
     }
 
     /**
-     * @return mixed the decoded JSON value, or the body itself when it is not JSON
+     * @return mixed the decoded JSON value, or the raw body string if it is not valid JSON
      */
     public static function jsonOrRaw(string $body): mixed
     {

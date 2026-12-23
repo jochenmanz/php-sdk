@@ -43,7 +43,7 @@ class LockHandler
                 ]),
             ]),
             static function (ResponseInterface $response): bool {
-                // The sidecar omits a false success (a protobuf zero value), so `{}` is a refused lock
+                // Sidecar omits false success (protobuf zero value), so `{}` indicates lock contention.
                 $answer = ResponseJson::decode(
                     $response,
                     'a JSON object with a boolean success',
@@ -59,7 +59,7 @@ class LockHandler
     }
 
     /**
-     * Releases a lock this owner holds; check the result: only {@see UnlockStatus::Success} released it.
+     * Releases a lock held by `$lockOwner`; only {@see UnlockStatus::Success} confirms release.
      */
     public function unlock(string $storeName, string $resourceId, string $lockOwner): UnlockStatus
     {

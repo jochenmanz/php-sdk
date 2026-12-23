@@ -51,7 +51,7 @@ class FakeSidecarTest extends TestCase
         ] as $write) {
             try {
                 $write();
-                self::fail('The write must be refused');
+                self::fail('The write must be rejected');
             } catch (EtagConflict $conflict) {
                 self::assertSame(409, $conflict->getStatusCode());
             }
@@ -75,7 +75,7 @@ class FakeSidecarTest extends TestCase
                 StateTransactionRequest::upsert('other', 1),
                 StateTransactionRequest::upsert('new', 2, etag: 'stale'),
             ]);
-            self::fail('The transaction must be refused');
+            self::fail('The transaction must be rejected');
         } catch (DaprException $refused) {
             self::assertSame(500, $refused->getStatusCode());
         }
@@ -128,7 +128,7 @@ class FakeSidecarTest extends TestCase
 
         try {
             $invoke->invoke('billing', 'broken');
-            self::fail('An error status must fail the call');
+            self::fail('Error status must fail the call');
         } catch (DaprException $failure) {
             self::assertSame(422, $failure->getStatusCode());
         }
@@ -142,7 +142,7 @@ class FakeSidecarTest extends TestCase
 
         try {
             $sidecar->client()->pubsub->publish('bus', 'orders', []);
-            self::fail('The publish must fail');
+            self::fail('Publish failure must throw');
         } catch (SidecarUnavailable) {
             self::assertSame([], $sidecar->published());
         }

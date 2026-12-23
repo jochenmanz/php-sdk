@@ -85,8 +85,12 @@ final class ActorStateConcurrencyTest extends TestCase
             $state->saveState();
         });
 
-        self::assertSame('new', $this->committed(), 'the sidecar got the assignment');
-        self::assertSame('new', $state->name, 'the next turn reads what was committed, not the stale fetched value');
+        self::assertSame('new', $this->committed(), 'Sidecar should receive the assignment');
+        self::assertSame(
+            'new',
+            $state->name,
+            'Next turn should read the committed value, not the stale fetched value',
+        );
     }
 
     public function testAWriteWhileACommitIsInFlightIsRefusedAndNothingIsLost(): void
@@ -105,13 +109,13 @@ final class ActorStateConcurrencyTest extends TestCase
             }
         });
 
-        self::assertNotNull($refused, 'the write that raced the commit is refused, not silently dropped');
+        self::assertNotNull($refused, 'Write racing a commit must be rejected, not silently dropped');
         self::assertSame('first', $this->committed());
         self::assertSame('first', $state->name);
-        self::assertCount(1, $this->commits(), 'no second commit');
+        self::assertCount(1, $this->commits(), 'No second commit should be sent');
         $state->name = 'third';
         $state->saveState();
-        self::assertSame('third', $this->committed(), 'the state is writable again once the commit ended');
+        self::assertSame('third', $this->committed(), 'State should be writable again after commit finishes');
     }
 
     public function testAWriteWhileTheCommitIsBeingBuiltIsRefusedAndNothingIsLost(): void
@@ -130,14 +134,14 @@ final class ActorStateConcurrencyTest extends TestCase
             }
         });
 
-        self::assertNotNull($refused, 'a write while a value of the commit serializes is refused, not dropped');
+        self::assertNotNull($refused, 'Write during commit serialization must be rejected, not dropped');
         self::assertSame(
             [[['operation' => 'upsert', 'request' => ['key' => 'payload', 'value' => 'first']]]],
             $this->commits(),
         );
         $state->name = 'second';
         $state->saveState();
-        self::assertSame('second', $this->committed(), 'the state is writable again once the commit ended');
+        self::assertSame('second', $this->committed(), 'State should be writable again after commit finishes');
     }
 
     public function testASaveOrRollbackWhileACommitIsInFlightIsRefused(): void
@@ -169,12 +173,12 @@ final class ActorStateConcurrencyTest extends TestCase
 
         try {
             Concurrent::all(static fn() => $state->saveState());
-            self::fail('the commit must fail');
+            self::fail('Expected commit to fail');
         } catch (DaprException) {
         }
         $state->saveState();
 
-        self::assertSame('first', $this->committed(), 'the operations were kept for the retry');
+        self::assertSame('first', $this->committed(), 'Pending operations must be retained for retry');
     }
 
     public function testACancelledCommitMakesTheStateWritableAgain(): void
@@ -193,14 +197,14 @@ final class ActorStateConcurrencyTest extends TestCase
                     throw $thrown;
                 }
             }, fn() => new StateHandler($this->sidecar)->get('s', 'bad'));
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
 
         self::assertTrue($cancelled);
         $state->name = 'again';
         $state->rollBack();
-        self::assertSame('old', $state->name, 'the state accepts writes and rollbacks after the cancelled commit');
+        self::assertSame('old', $state->name, 'State should accept writes and rollbacks after a cancelled commit');
     }
 
     /**

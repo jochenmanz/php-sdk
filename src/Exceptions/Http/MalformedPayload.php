@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Exceptions\Http;
 
 /**
- * The payload of a callback does not fit the class that `dataAs()` was asked for. An invoked method that lets it pass
- * answers its caller `400`.
+ * The callback payload cannot be hydrated into the class passed to `dataAs()`.
+ * Uncaught in an invocation callback, this produces an HTTP `400` response.
  */
 class MalformedPayload extends MalformedRequest {}

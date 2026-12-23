@@ -7,8 +7,8 @@ namespace Dapr\Actors\Internal;
 use Dapr\Exceptions\CacheFailure;
 
 /**
- * The directory that holds the generated actor proxy classes, one PHP file per class. Files are written once,
- * atomically, and loaded with `require`, so opcache compiles each proxy once instead of on every request.
+ * Manages the directory storing generated actor proxy classes (one PHP file per class). Files are written atomically
+ * once and loaded with `require` so OPcache compiles each proxy a single time.
  *
  * @internal
  */
@@ -63,9 +63,9 @@ final readonly class ProxyCache
     }
 
     /**
-     * A key that changes when the contents of the interface's file, of a file of an interface it extends, or the
-     * generator change, so a cached proxy file is never stale. Contents, not modification times: a deployment can
-     * replace a file without changing its timestamp.
+     * Computes a cache key derived from the contents of the interface file, any parent interface files, and the
+     * generator version. Uses file contents rather than mtimes because deployments can replace files without
+     * advancing timestamps.
      *
      * @param \ReflectionClass<object> $interface
      */
@@ -84,7 +84,7 @@ final readonly class ProxyCache
     private function store(string $path, string $contents): void
     {
         $directory = dirname($path);
-        // Write to a temporary file and rename it, so a concurrent request never requires a half-written class
+        // Write atomically via temp file + rename so concurrent requests never load a partial class file.
         $temporary = self::quietly(static fn(): string|false => tempnam($directory, 'proxy'));
         if ($temporary === false) {
             throw self::unwritable($directory);

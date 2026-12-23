@@ -12,11 +12,10 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
- * The job callback of the Dapr sidecar: `POST /job/{name}` when the scheduler triggers a job.
+ * Serves job callbacks from the Dapr scheduler (`POST /job/{name}`).
  *
- * Any `2xx` completes the trigger. `404` is logged by the sidecar and not retried, so a job without a handler answers
- * it. Every other status, a throwing handler (`500`) included, fails the trigger; whether it is retried depends on the
- * scheduler's failure policy.
+ * Any `2xx` completes the trigger. `404` is logged by the sidecar without retry, so unregistered job names return it.
+ * All other statuses (including `500` on handler exceptions) fail the trigger and follow the job's failure policy.
  *
  * @internal
  */
@@ -30,8 +29,8 @@ final readonly class JobCallbacks
     /**
      * @param list<JobRegistration> $jobs
      *
-     * @throws InvalidArgumentException when two handlers are registered for one job name, or two for every job, or a
-     *                                  name cannot arrive as one path segment
+     * @throws InvalidArgumentException when duplicate handlers are registered for a job name, multiple catch-all
+     *                                  handlers are registered, or a job name is not a valid single path segment
      */
     public function __construct(
         array $jobs,
@@ -72,7 +71,7 @@ final readonly class JobCallbacks
     /**
      * @param array<string, string> $parameters the matched route's parameters; `name` is the percent-decoded job name
      *
-     * @throws CallbackFailed when the handler throws or resolves to something that cannot handle the job
+     * @throws CallbackFailed when the handler throws or resolves to an invalid handler
      */
     public function trigger(ServerRequestInterface $request, array $parameters): ResponseInterface
     {
@@ -100,9 +99,9 @@ final readonly class JobCallbacks
     }
 
     /**
-     * Whether a job with this name reaches `/job/{name}` as the same single segment. The sidecar concatenates the name
-     * onto the path unescaped, so `/` splits it, `?` and `#` cut it off, `%` is read as an escape, and `.`/`..` are
-     * collapsed by servers. Go's URL parser rejects control characters.
+     * Checks that `$name` arrives at `/job/{name}` as a single intact path segment. The sidecar appends job names
+     * unescaped, so `/` splits segments, `?`/`#` truncate the path, `%` starts an escape sequence, `.`/`..` collapse,
+     * and control characters are rejected by Go's URL parser.
      */
     private static function isSingleSegment(string $name): bool
     {

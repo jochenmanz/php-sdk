@@ -64,7 +64,7 @@ class MalformedResponseTest extends DaprTests
             )->converse('llm', [['content' => 'hi']]),
             '5',
         ];
-        yield 'bulk state, not a list of items with keys' => [
+        yield 'bulk state non-object item or missing key' => [
             static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\StateHandler(
                 new GuzzleTransport($client),
             )->getBulk('store', ['a']),
@@ -76,7 +76,7 @@ class MalformedResponseTest extends DaprTests
             )->get('store', 'a'),
             'not json',
         ];
-        yield 'bulk state, an ETag that is an object' => [
+        yield 'bulk state non-string ETag' => [
             static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\StateHandler(
                 new GuzzleTransport($client),
             )->getBulk('store', ['a']),
@@ -88,7 +88,7 @@ class MalformedResponseTest extends DaprTests
             )->query('store', []),
             '{"results":"none"}',
         ];
-        yield 'metadata, an actor without a type' => [
+        yield 'metadata actor missing type' => [
             static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\MetadataHandler(
                 new GuzzleTransport($client),
             )->get(),
@@ -100,13 +100,13 @@ class MalformedResponseTest extends DaprTests
             )->get(),
             'not json',
         ];
-        yield 'workflow start without an instance id' => [
+        yield 'workflow start missing instance ID' => [
             static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\WorkflowHandler(
                 new GuzzleTransport($client),
             )->scheduleNewWorkflow('wf'),
             '{}',
         ];
-        yield 'workflow state without a runtime status' => [
+        yield 'workflow state missing runtimeStatus' => [
             static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\WorkflowHandler(
                 new GuzzleTransport($client),
             )->getWorkflowState('id'),

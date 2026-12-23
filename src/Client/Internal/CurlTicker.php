@@ -13,11 +13,10 @@ use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * The Guzzle handler of a Dapr HTTP client: a cURL multi handle the SDK owns, so the scheduler can poll it while
- * tasks wait. Streaming requests (`stream => true`) go to Guzzle's stream handler, as in Guzzle's default handler.
+ * Guzzle handler for a Dapr HTTP client backed by an owned cURL multi handle so the scheduler can poll it while tasks
+ * wait. Streaming requests (`stream => true`) route to Guzzle's `StreamHandler`, matching Guzzle's default behavior.
  *
- * Guzzle's own `select_timeout` is one second, which delays a wake-up and starves a host loop, so the SDK picks a
- * short one.
+ * Uses a shorter `select_timeout` than Guzzle's 1 s default, which delays wake-ups and starves host event loops.
  *
  * @internal
  */
@@ -27,7 +26,7 @@ final class CurlTicker implements Ticker
     private int $inFlight = 0;
 
     /**
-     * @param float $selectTimeout seconds one tick may block in `curl_multi_select`; 0 never blocks
+     * @param float $selectTimeout max seconds `curl_multi_select()` may block per tick (`0` never blocks)
      */
     public function __construct(float $selectTimeout)
     {

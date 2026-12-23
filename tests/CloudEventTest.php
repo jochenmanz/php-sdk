@@ -91,7 +91,7 @@ class CloudEventTest extends TestCase
         yield 'Z' => ['2020-09-23T06:23:21Z', '2020-09-23T06:23:21.000000'];
         yield 'fraction and Z' => ['2026-11-10T09:15:30.123Z', '2026-11-10T09:15:30.123000'];
         yield 'microseconds' => ['2026-11-10T09:15:30.123456Z', '2026-11-10T09:15:30.123456'];
-        yield 'nanoseconds as Go writes them' => ['2026-11-10T09:15:30.123456789Z', '2026-11-10T09:15:30.123456'];
+        yield 'nanosecond precision' => ['2026-11-10T09:15:30.123456789Z', '2026-11-10T09:15:30.123456'];
         yield 'positive offset' => ['2026-11-10T11:15:30+02:00', '2026-11-10T09:15:30.000000'];
         yield 'fraction and negative offset' => ['2026-11-10T04:15:30.5-05:00', '2026-11-10T09:15:30.500000'];
     }
@@ -110,7 +110,7 @@ class CloudEventTest extends TestCase
      */
     public static function invalidTimes(): iterable
     {
-        yield 'garbage' => ['yesterday-ish'];
+        yield 'invalid text' => ['yesterday-ish'];
         yield 'relative keyword' => ['now'];
         yield 'date only' => ['2026-11-10'];
         yield 'impossible date' => ['2026-13-45T25:61:61Z'];
@@ -138,11 +138,11 @@ class CloudEventTest extends TestCase
     {
         $valid = ['specversion' => '1.0', 'id' => 'a', 'source' => 's', 'type' => 't'];
 
-        yield 'no specversion' => [['id' => 'a', 'source' => 's', 'type' => 't'], 'spec version 1.0'];
+        yield 'missing specversion' => [['id' => 'a', 'source' => 's', 'type' => 't'], 'spec version 1.0'];
         yield 'other specversion' => [[...$valid, 'specversion' => '0.3'], 'spec version 1.0'];
-        yield 'no id' => [array_diff_key($valid, ['id' => 1]), "'id'"];
-        yield 'no source' => [array_diff_key($valid, ['source' => 1]), "'source'"];
-        yield 'no type' => [array_diff_key($valid, ['type' => 1]), "'type'"];
+        yield 'missing id' => [array_diff_key($valid, ['id' => 1]), "'id'"];
+        yield 'missing source' => [array_diff_key($valid, ['source' => 1]), "'source'"];
+        yield 'missing type' => [array_diff_key($valid, ['type' => 1]), "'type'"];
         yield 'array id' => [[...$valid, 'id' => ['x']], "'id'"];
         yield 'invalid base64' => [[...$valid, 'data_base64' => '***not base64***'], 'data_base64'];
         yield 'non-string base64' => [[...$valid, 'data_base64' => 12], 'data_base64'];

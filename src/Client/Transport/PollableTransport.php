@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Client\Transport;
 
 /**
- * A {@see SidecarTransport} that says whether the scheduler polls its calls, so a task can suspend on them. A transport
- * that does not implement this, or answers false, has its calls waited on blockingly, which holds up every other task.
+ * A {@see SidecarTransport} reporting whether the scheduler polls its calls so tasks can suspend.
+ * Transports not implementing this (or returning `false`) block all other tasks while waiting.
  */
 interface PollableTransport extends SidecarTransport
 {

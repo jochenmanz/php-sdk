@@ -8,11 +8,11 @@ use Dapr\Concurrency\Internal\ContextCarrier;
 use Dapr\Concurrency\Internal\ContextRegistry;
 
 /**
- * The SDK state of one fiber, such as the actor reentrancy token, captured to be used in another.
+ * Captures per-fiber SDK context (such as the actor reentrancy token) for propagation into another fiber.
  *
- * Tasks of {@see Concurrent::all()} and {@see Concurrent::race()} inherit it automatically. A fiber the SDK did not
- * create (`async()` of a host
- * library, `new Fiber`, a coroutine) does not, so capture it where the work starts and run the work inside it:
+ * Tasks created by {@see Concurrent::all()} and {@see Concurrent::race()} inherit it automatically. Fibers created
+ * outside the SDK (host-loop `async()`, `new Fiber`, coroutines) do not, so capture the context before spawning
+ * and run the body inside it:
  *
  * ```php
  * $context = Concurrent::capture();

@@ -1,0 +1,144 @@
+<?php
+
+declare(strict_types=1);
+
+use Dapr\AppCallback\DaprAppHandler;
+use Dapr\Bridge\Laravel\DaprServiceProvider;
+use Dapr\Grpc\Internal\Codec;
+use Dapr\Workflow\Runtime\HttpExecutor;
+use Dapr\Workflow\Runtime\Registry;
+use Dapr\Workflow\Runtime\WorkItemSignature;
+use Fixtures\Laravel\Application;
+use GuzzleHttp\Psr7\ServerRequest;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Console\Application as Console;
+use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+
+final class BridgeChargeActivity
+{
+    public function __invoke(mixed $context, mixed $input): string
+    {
+        return "charged {$input}";
+    }
+}
+
+/**
+ * Workflows and activities from the configuration of the framework bridges.
+ */
+class WorkflowBridgeTest extends TestCase
+{
+    use \Dapr\Mocks\CleanDaprEnvironment;
+
+    private const array NAMES = ['workflows' => ['check-out' => 'app.missing-is-found-late'], 'activities' => ['charge-card' => 'app.charge']];
+
+    public function testSymfonyRunsTheConfiguredActivities(): void
+    {
+        $config = ['workflows' => ['check-out' => 'app.charge'], 'activities' => ['charge-card' => 'app.charge']];
+        $kernel = $this->kernel($config);
+        try {
+            $kernel->boot();
+            $this->assertRunsTheActivity($kernel->getContainer()->get('test.handler'));
+        } finally {
+            $kernel->cleanUp();
+        }
+    }
+
+    public function testSymfonyFailsTheBuildForAServiceThatDoesNotExist(): void
+    {
+        $kernel = $this->kernel(self::NAMES);
+        try {
+            $this->expectExceptionMessage('app.missing-is-found-late');
+            $kernel->boot();
+        } finally {
+            $kernel->cleanUp();
+        }
+    }
+
+    public function testLaravelRunsTheConfiguredActivities(): void
+    {
+        $app = $this->laravel(['activities' => ['charge-card' => 'app.charge']]);
+        $app->bind('app.charge', static fn(): BridgeChargeActivity => new BridgeChargeActivity());
+
+        $this->assertRunsTheActivity($app->make(DaprAppHandler::class));
+    }
+
+    public function testAnAppWithoutWorkflowsHasNoRouteForThem(): void
+    {
+        $handler = $this->laravel([])->make(DaprAppHandler::class);
+
+        self::assertSame(404, $handler->handle(new ServerRequest('POST', HttpExecutor::PATH))->getStatusCode());
+    }
+
+    #[DataProvider('invalidHandlers')]
+    public function testLaravelRefusesHandlersWithoutANameOrClass(array $config, string $key): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("dapr.{$key} must map names");
+
+        $this->laravel($config)->make(Registry::class);
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, string}> */
+    public static function invalidHandlers(): iterable
+    {
+        yield 'list instead of map' => [['workflows' => ['app.charge']], 'workflows'];
+        yield 'non-string class name' => [['activities' => ['charge' => 1]], 'activities'];
+        yield 'non-array value' => [['activities' => 'charge'], 'activities'];
+    }
+
+    public function testTheSymfonyCommandChecksItsOptions(): void
+    {
+        $kernel = $this->kernel(['activities' => ['charge-card' => 'app.charge']]);
+        try {
+            $kernel->boot();
+            $console = new Console();
+            $console->addCommand($kernel->getContainer()->get('test.command'));
+            $command = new CommandTester($console->find('dapr:workflows'));
+
+            $this->expectException(InvalidArgumentException::class);
+            $command->execute(['--concurrency' => 'many']);
+        } finally {
+            $kernel->cleanUp();
+        }
+    }
+
+    private function assertRunsTheActivity(object $handler): void
+    {
+        self::assertInstanceOf(DaprAppHandler::class, $handler);
+        $item = new Codec()->encode('WorkItem', ['activityRequest' => [
+            'name' => 'charge-card',
+            'taskId' => 1,
+            'input' => ['value' => '"7"'],
+        ]]);
+        putenv('APP_API_TOKEN=secret');
+        $response = $handler->handle(new ServerRequest('POST', HttpExecutor::PATH, [
+            'dapr-api-token' => 'secret',
+            WorkItemSignature::HEADER => WorkItemSignature::of($item, 'secret'),
+        ], $item));
+
+        self::assertSame(
+            ['value' => '"charged 7"'],
+            new Codec()->decode('ActivityResponse', (string) $response->getBody())['result'],
+        );
+    }
+
+    private function laravel(array $dapr): Application
+    {
+        $app = new Application(['dapr' => $dapr]);
+        new DaprServiceProvider($app)->register();
+        $app->instance(\Psr\Log\LoggerInterface::class, new \Psr\Log\NullLogger());
+
+        return $app;
+    }
+
+    private function kernel(array $dapr): SymfonyBridgeKernel
+    {
+        return new SymfonyBridgeKernel($dapr, static function (ContainerBuilder $container): void {
+            $container->register('app.charge', BridgeChargeActivity::class);
+            $container->setAlias('test.handler', DaprAppHandler::class)->setPublic(true);
+            $container->setAlias('test.command', \Dapr\Bridge\Symfony\Console\RunWorkflows::class)->setPublic(true);
+        });
+    }
+}

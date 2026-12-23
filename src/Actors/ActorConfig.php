@@ -12,7 +12,7 @@ use DateInterval;
 use InvalidArgumentException;
 use JetBrains\PhpStorm\ArrayShape;
 
-// @mago-expect lint:cyclomatic-complexity,kan-defect — configuration fields map independently to optional Dapr JSON keys; the registration checks are one ordered list
+// @mago-expect lint:cyclomatic-complexity,kan-defect — configuration fields map independently to optional Dapr JSON keys; registration checks run in order
 class ActorConfig implements \JsonSerializable
 {
     /** @var array<string, array<string, class-string<ActorState>>> */
@@ -26,9 +26,9 @@ class ActorConfig implements \JsonSerializable
 
     /**
      * @param array<array-key, mixed> $actors
-     * @param bool $keepActive whether an activated actor stays in memory for its next turn, which saves reading its
-     *                         state again. Only for an app that a single long-running PHP process serves: with several,
-     *                         each would keep a copy of its own, and a stale one overwrites what another saved.
+     * @param bool $keepActive retains activated actors in memory between turns to avoid reloading state. Enable only
+     *                         when a single long-running PHP process serves the app; multiple processes would hold
+     *                         divergent copies and overwrite one another's changes.
      */
     // @mago-expect lint:excessive-parameter-list — actor configuration VO
     public function __construct(
@@ -100,8 +100,8 @@ class ActorConfig implements \JsonSerializable
             throw new InvalidArgumentException("Cache class '{$cacheClass}' does not exist");
         }
         if ($this->reentrantConfig !== null && is_a($cacheClass, FileCache::class, true)) {
-            // A reentrant call may run in another process and commit first; the outer turn would then write the value it
-            // had read before into the shared file
+            // A reentrant call in another process may commit first, and the outer turn would then overwrite the
+            // shared cache file with the stale value it read earlier.
             throw new InvalidArgumentException('Reentrant actors cannot use ' . FileCache::class . '; use MemoryCache');
         }
         $this->cacheClass = $cacheClass;

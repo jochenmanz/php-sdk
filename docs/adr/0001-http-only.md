@@ -1,12 +1,14 @@
 # The SDK talks to the sidecar over HTTP only
 
-Dapr offers its APIs over HTTP and gRPC, and earlier development versions of 2.0 used both. The gRPC side was a bad fit
-for us: it needed the `grpc` and `protobuf` extensions, generated classes and a workflow runtime of its own. 2.0
-therefore uses HTTP alone, and its only requirements are Guzzle and PSR interfaces. This is where the SDK stands so far,
-not a promise that gRPC never returns.
+Superseded by [0002](0002-grpc-where-http-has-no-api.md).
+
+Dapr exposes its APIs over both HTTP and gRPC, and earlier 2.0 development builds used both. The gRPC stack was a poor fit
+for this SDK: it required the `grpc` and `protobuf` extensions, generated message classes, and a separate workflow
+runtime. 2.0 therefore uses HTTP only, depending solely on Guzzle and PSR interfaces. This reflects the current design,
+not a permanent ban on gRPC.
 
 ## Consequences
 
-- Features that Dapr offers over gRPC alone are out of reach. The SDK manages workflow instances but cannot run workflow
-  workers, and it receives pub/sub events and configuration changes as callbacks, not as streams.
-- CI loads the SDK without the gRPC and protobuf extensions, so a dependency on either cannot slip back in.
+- Features Dapr offers only over gRPC are unavailable. The SDK can manage workflow instances but cannot run workflow
+  workers, and it receives pub/sub events and configuration updates as callbacks rather than streams.
+- CI loads the SDK without the `grpc` or `protobuf` extensions so that a dependency on either cannot be reintroduced unnoticed.

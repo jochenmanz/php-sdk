@@ -26,9 +26,9 @@ class JobsHandler
     ) {}
 
     /**
-     * @param ?string $schedule a cron expression or `@every 1m`-style period
-     * @param ?string $dueTime when to trigger first: an RFC 3339 time or a Go duration such as `10s`
-     * @param JobFailurePolicy|array<string, mixed>|null $failurePolicy what to do when the app fails to handle it
+     * @param ?string $schedule cron expression or `@every 1m`-style period
+     * @param ?string $dueTime initial trigger time (RFC 3339 timestamp or Go duration such as `10s`)
+     * @param JobFailurePolicy|array<string, mixed>|null $failurePolicy policy applied when job execution fails
      */
     public function schedule(
         string $name,
@@ -78,11 +78,11 @@ class JobsHandler
     }
 
     /**
-     * The job named `$name`. Dapr 1.19 reports a job that does not exist as HTTP 500 with the error code
-     * `DAPR_SCHEDULER_GET_JOB`, so a missing job throws like any other failure; the result is null only when the sidecar
-     * answers success without a job.
+     * Retrieves the job named `$name`. Dapr 1.19 reports missing jobs as HTTP 500 with error code
+     * `DAPR_SCHEDULER_GET_JOB`, so missing jobs throw like any other error; `null` is returned only for a 2xx response
+     * without a job body.
      *
-     * @throws DaprException when the sidecar answers an error status, a missing job included
+     * @throws DaprException when the sidecar returns an error status (including missing jobs)
      */
     public function get(string $name): ?Job
     {

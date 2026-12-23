@@ -9,10 +9,10 @@ namespace Dapr\Concurrency\Internal;
  */
 enum CancelStep
 {
-    /** Finished already, running (it gets the exception at its next wait) or asked before: nothing to do. */
+    /** Already finished, currently running (cancelled at next wait), or previously requested: no action needed. */
     case Nothing;
     case DropUnstarted;
     case AbortCall;
-    /** Suspended on a nested group: cancel its tasks, and throw into the fiber only once they have all ended. */
+    /** Suspended on a nested group: cancel descendants first and throw into this fiber only once they settle. */
     case UnwindDescendants;
 }

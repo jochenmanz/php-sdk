@@ -283,7 +283,7 @@ class PublishTest extends DaprTests
 
         try {
             $handler->publishBulk('pubsub', 'topic', [['entryId' => 'msg-1', 'event' => ['id' => 1]]]);
-            $this->fail('A failure with no per-entry report must be thrown');
+            $this->fail('A failure without per-entry details must be thrown');
         } catch (\Dapr\Exceptions\DaprException $failure) {
             $this->assertSame(503, $failure->getStatusCode());
             $this->assertSame('upstream unavailable', $failure->getMessage());
@@ -372,9 +372,9 @@ class PublishTest extends DaprTests
     /** @return iterable<string, array{string}> */
     public static function malformedBulkAnswers(): iterable
     {
-        yield 'a string' => ['"ok"'];
-        yield 'failed entries that are no list' => ['{"failedEntries":"bad"}'];
-        yield 'a failed entry that is no object' => ['{"failedEntries":["x"]}'];
+        yield 'string' => ['"ok"'];
+        yield 'non-list failedEntries' => ['{"failedEntries":"bad"}'];
+        yield 'non-object failed entry' => ['{"failedEntries":["x"]}'];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('malformedBulkAnswers')]

@@ -23,7 +23,7 @@ use Dapr\State\Transaction;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
-// @mago-expect lint:too-many-methods — each actor operation is a public method and a private request builder sharing one HTTP transport
+// @mago-expect lint:too-many-methods — each actor operation has a public method and private request builder sharing one transport
 class ActorHandler
 {
     public function __construct(
@@ -32,8 +32,8 @@ class ActorHandler
     ) {}
 
     /**
-     * The context whose token is sent as `Dapr-Reentrancy-Id` on actor calls. The app handler must share it, or the
-     * incoming reentrancy id never reaches those calls.
+     * Returns the context whose token is sent as `Dapr-Reentrancy-Id` on actor calls.
+     * The app handler must share this instance so incoming reentrancy tokens propagate to outbound calls.
      */
     public function getReentrancyTokenContext(): ?ReentrancyTokenContext
     {
@@ -43,9 +43,9 @@ class ActorHandler
     /**
      * @param string $httpMethod `GET`, `POST`, `PUT` or `DELETE`
      *
-     * @throws \InvalidArgumentException for any other HTTP method, and for a `$parameter` with `GET` or `DELETE`,
-     *                                   which carry no body: it would be dropped, so it is refused instead
-     * @throws DaprException when the sidecar or the actor answers with an error status
+     * @throws \InvalidArgumentException for unsupported HTTP methods, or when `$parameter` is passed with `GET` or
+     *                                   `DELETE` (which carry no request body)
+     * @throws DaprException when the sidecar or actor returns an error status
      */
     public function invokeActorMethod(
         string $httpMethod,
@@ -54,8 +54,7 @@ class ActorHandler
         mixed $parameter = null,
         string $as = 'array',
     ): mixed {
-        // The hydration is the caller's code and runs after the wait, in the calling task, where it can read the
-        // task's context
+        // Hydrate after awaiting so user code runs in the calling task and sees its context.
         return Hydrator::hydrate($as, Await::on(
             $this->invokeActorMethodRequest($httpMethod, $actor, $method, $parameter),
             $this->transport,
@@ -98,13 +97,13 @@ class ActorHandler
         return PromiseHandler::handle($request, static function (ResponseInterface $response): mixed {
             $body = $response->getBody()->getContents();
 
-            // An actor of another SDK answers a void method with an empty body
+            // Actors in other SDKs return an empty body for void methods.
             return $body === '' ? null : ResponseJson::parse($response, $body, 'a JSON value');
         });
     }
 
     /**
-     * The sidecar confirms a write with 204; anything else did not confirm it.
+     * Throws unless the sidecar confirmed the write with `204 No Content`.
      *
      * @throws DaprException for any other status
      */
@@ -129,14 +128,14 @@ class ActorHandler
     }
 
     /**
-     * Sends the transaction to the sidecar; an empty one sends nothing.
+     * Persists a state transaction for the actor; empty transactions are skipped without sending a request.
      *
-     * @throws DaprException when the sidecar refuses it, or answers with any status but `204 No Content`
+     * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
     public function saveActorState(ActorReference $actor, Transaction $transaction): void
     {
         if ($transaction->isEmpty()) {
-            return; // nothing to send, so the task keeps its turn
+            return;
         }
 
         Await::on($this->saveActorStateRequest($actor, $transaction), $this->transport);
@@ -156,21 +155,19 @@ class ActorHandler
 
     public function getActorState(ActorReference $actor, string $key, string $as = 'array'): mixed
     {
-        // The hydration is the caller's code and runs after the wait, in the calling task, where it can read the
-        // task's context
+        // Hydrate after awaiting so user code runs in the calling task and sees its context.
         return Hydrator::hydrate($as, Await::on($this->getActorStateRequest($actor, $key), $this->transport));
     }
 
     /**
-     * Reads the key like {@see getActorState()}, but always waits for the answer, so a task of `Concurrent::all()` keeps
-     * its turn. For code that must not be suspended, such as the property hooks of {@see \Dapr\Actors\ActorState}: PHP
-     * keeps a hook's recursion guard while it is suspended, so a sibling's read of the same property would skip the
-     * hook.
+     * Reads state like {@see getActorState()} but always blocks instead of suspending. Intended for code that must not
+     * suspend—such as {@see \Dapr\Actors\ActorState} property hooks, where PHP keeps the recursion guard active
+     * across suspension, causing sibling reads of the same property to bypass the hook.
      *
      * @internal
      *
-     * @throws KeyNotFound when the actor holds no value for the key
-     * @throws DaprException for any other error
+     * @throws KeyNotFound when the actor has no value for `$key`
+     * @throws DaprException on any other error
      */
     public function getActorStateBlocking(ActorReference $actor, string $key): mixed
     {
@@ -193,7 +190,7 @@ class ActorHandler
     }
 
     /**
-     * @throws DaprException when the sidecar refuses it, or answers with any status but `204 No Content`
+     * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
     public function createActorReminder(ActorReference $actor, Reminder $reminder): void
     {
@@ -246,14 +243,14 @@ class ActorHandler
                     throw MalformedResponse::expected('a JSON object of reminder fields or null', $response, $body);
                 }
 
-                // The sidecar embeds the data as a JSON value, while Reminder::fromApi() decodes the JSON text of it
-                // (as the reminder callback hands it over): encode it again, so "hello" and "123" stay strings
+                // The API returns decoded JSON for `data`, whereas Reminder::fromApi() expects a JSON string (matching
+                // reminder callbacks); re-encode so string payloads like "hello" or "123" stay quoted.
                 if (is_array($value) && array_key_exists('data', $value)) {
                     $value['data'] = JsonHelper::encode($value['data']);
                 }
 
                 try {
-                    // @mago-expect analysis:possibly-invalid-argument — the fields were checked above
+                    // @mago-expect analysis:possibly-invalid-argument — fields were validated above
                     return Reminder::fromApi($name, $value);
                 } catch (\InvalidArgumentException) {
                     throw MalformedResponse::expected(
@@ -267,7 +264,7 @@ class ActorHandler
     }
 
     /**
-     * @throws DaprException when the sidecar refuses it, or answers with any status but `204 No Content`
+     * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
     public function deleteActorReminder(ActorReference $actor, string $name): void
     {
@@ -286,7 +283,7 @@ class ActorHandler
     }
 
     /**
-     * @throws DaprException when the sidecar refuses it, or answers with any status but `204 No Content`
+     * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
     public function createActorTimer(ActorReference $actor, Timer $timer): void
     {
@@ -307,7 +304,7 @@ class ActorHandler
     }
 
     /**
-     * @throws DaprException when the sidecar refuses it, or answers with any status but `204 No Content`
+     * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
     public function deleteActorTimer(ActorReference $actor, string $name): void
     {

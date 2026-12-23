@@ -9,9 +9,9 @@ declare(strict_types=1);
  *   php examples/concurrency/fixture.php <port>
  *
  *   GET /v1.0/state/{store}/fail*           fails with 500 after 80 ms
- *   GET /v1.0/state/{store}/slow*           answers after 2 s
- *   GET /v1.0/state/{store}/delay-{ms}-*    answers after {ms} ms (for argument-order checks)
- *   GET /v1.0/state/{store}/*               answers after 0.3 s
+ *   GET /v1.0/state/{store}/slow*           responds after 2 s
+ *   GET /v1.0/state/{store}/delay-{ms}-*    responds after {ms} ms (for argument-order checks)
+ *   GET /v1.0/state/{store}/*               responds after 0.3 s
  *
  * Every response closes the connection, so no keep-alive reuse can distort a measurement.
  */

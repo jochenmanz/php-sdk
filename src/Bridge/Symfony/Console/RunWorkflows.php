@@ -1,0 +1,55 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Bridge\Symfony\Console;
+
+use Dapr\Workflow\Runtime\Registry;
+use Dapr\Workflow\Runtime\WorkflowWorker;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Output\OutputInterface;
+
+/**
+ * Runs the workflows and activities configured under `dapr` until stopped.
+ */
+#[AsCommand('dapr:workflows', 'Run the Dapr workflows and activities for this app')]
+final class RunWorkflows extends Command
+{
+    public function __construct(
+        private readonly Registry $registry,
+        private readonly LoggerInterface $logger,
+    ) {
+        parent::__construct();
+    }
+
+    #[\Override]
+    protected function configure(): void
+    {
+        $this->addOption(
+            'dispatch',
+            mode: InputOption::VALUE_REQUIRED,
+            description: 'Dispatch work items to the web server at this URL instead of running in-process',
+        )->addOption(
+            'concurrency',
+            mode: InputOption::VALUE_REQUIRED,
+            description: 'Maximum number of concurrent work items',
+        );
+    }
+
+    #[\Override]
+    protected function execute(InputInterface $input, OutputInterface $output): int
+    {
+        WorkflowWorker::fromOptions(
+            $this->registry,
+            $input->getOption('dispatch'),
+            $input->getOption('concurrency'),
+            $this->logger,
+        )->run();
+
+        return self::SUCCESS;
+    }
+}

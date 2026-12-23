@@ -34,6 +34,11 @@ class Configuration implements ConfigurationInterface
         $children->append($this->bindings());
         $children->append($this->jobs());
         $children->append($this->invocations());
+        $children->append($this->handlersByName('workflows', 'Workflows by name: service IDs of invokable classes'));
+        $children->append($this->handlersByName(
+            'activities',
+            'Workflow activities by name: service IDs of invokable classes',
+        ));
         $children->append($this->pubsub());
         $children->append(ActorConfiguration::actorsConfig());
         $children->append($this->transports());
@@ -45,28 +50,21 @@ class Configuration implements ConfigurationInterface
     {
         $client = new ArrayNodeDefinition('client');
         $client->addDefaultsIfNotSet();
-        $client->info('How the client reaches the sidecar');
+        $client->info('Outbound client settings for communicating with the sidecar');
         /** @var NodeBuilder $children */
         $children = $client->children();
         $children
             ->floatNode('timeout')
             ->defaultValue(60.0)
             ->min(0)
-            ->info('Seconds a whole call may take; 0 for no limit');
-        $children
-            ->floatNode('connect_timeout')
-            ->defaultValue(5.0)
-            ->min(0)
-            ->info('Seconds to wait for the connection to the sidecar');
+            ->info('Total request timeout in seconds (0 for no limit)');
+        $children->floatNode('connect_timeout')->defaultValue(5.0)->min(0)->info('Connection timeout in seconds');
         $children
             ->integerNode('retries')
             ->defaultValue(0)
             ->min(0)
-            ->info('Retries of idempotent calls that got no response or a 503');
-        $children
-            ->booleanNode('log_calls')
-            ->defaultFalse()
-            ->info('Log every sidecar call at debug level through the logger service');
+            ->info('Retry count for idempotent calls on missing response or 503');
+        $children->booleanNode('log_calls')->defaultFalse()->info('Log every sidecar request at debug level');
 
         return $client;
     }
@@ -144,7 +142,7 @@ class Configuration implements ConfigurationInterface
     private function jobs(): ArrayNodeDefinition
     {
         $jobs = new ArrayNodeDefinition('jobs');
-        $jobs->info("Job handlers; the name '*' handles every job without a handler of its own");
+        $jobs->info("Job handlers; '*' matches any job without a dedicated handler");
         /** @var NodeBuilder $children */
         $children = $jobs->arrayPrototype()->children();
         $children->scalarNode('name')->isRequired()->cannotBeEmpty();
@@ -156,14 +154,10 @@ class Configuration implements ConfigurationInterface
     private function invocations(): ArrayNodeDefinition
     {
         $invocations = new ArrayNodeDefinition('invocations');
-        $invocations->info('Methods other apps call through service invocation');
+        $invocations->info('Methods exposed to other apps via service invocation');
         /** @var NodeBuilder $children */
         $children = $invocations->arrayPrototype()->children();
-        $children
-            ->scalarNode('method')
-            ->isRequired()
-            ->cannotBeEmpty()
-            ->info('The path other apps call, such as orders/{id}');
+        $children->scalarNode('method')->isRequired()->cannotBeEmpty()->info('Invoked method path (e.g., orders/{id})');
         $children->scalarNode('handler')->isRequired()->cannotBeEmpty()->info('Service ID of an InvocationHandler');
         $children
             ->arrayNode('http_methods')
@@ -173,5 +167,16 @@ class Configuration implements ConfigurationInterface
             ->cannotBeEmpty();
 
         return $invocations;
+    }
+
+    private function handlersByName(string $name, string $info): ArrayNodeDefinition
+    {
+        $handlers = new ArrayNodeDefinition($name);
+        $handlers->info($info);
+        // Preserve hyphens in handler names (e.g. `Send-Mail` must not become `Send_Mail`).
+        $handlers->normalizeKeys(false);
+        $handlers->useAttributeAsKey('name')->scalarPrototype()->cannotBeEmpty();
+
+        return $handlers;
     }
 }

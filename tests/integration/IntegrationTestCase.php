@@ -20,8 +20,7 @@ abstract class IntegrationTestCase extends TestCase
         $this->baseUrl = getenv('DAPR_TEST_BASE_URL') ?: $this->baseUrl;
         $this->httpClient = new Client([
             'base_uri' => $this->baseUrl,
-            // A route that waits for a sidecar callback gives up after 20 seconds at most and reports; /do_tests,
-            // which runs them all, sets its own longer timeout.
+            // Routes waiting on a sidecar callback time out after at most 20 seconds; /do_tests uses its own timeout.
             'timeout' => 45.0,
             'connect_timeout' => 5.0,
             'headers' => [
@@ -36,7 +35,7 @@ abstract class IntegrationTestCase extends TestCase
     }
 
     /**
-     * Waits until the sidecar answers, within one overall deadline. The stack is already up when the suite starts
+     * Waits until the sidecar responds, within one overall deadline. The stack is already up when the suite starts
      * (the workflow and CI steps sleep 10 to 15 seconds after `up`), and daprd needs a few seconds more to
      * initialize, so 30 seconds is generous. A stalled sidecar must fail here, not use up the CI job's time budget.
      */

@@ -9,12 +9,12 @@ use GuzzleHttp\Psr7\Response;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * One state store of the {@see \Dapr\Testing\FakeSidecar}. Its answers are those of Dapr 1.19 with `state.in-memory`.
+ * In-memory state store backing {@see \Dapr\Testing\FakeSidecar}, matching Dapr 1.19's `state.in-memory` responses.
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one small branch per state operation of the sidecar's API
-// @mago-expect lint:kan-defect — the same branches
+// @mago-expect lint:cyclomatic-complexity — one branch per state operation in the sidecar API
+// @mago-expect lint:kan-defect — same operation dispatch
 final class FakeStateStore
 {
     /** @var array<array-key, array{json: string, etag: string}> */
@@ -23,9 +23,9 @@ final class FakeStateStore
     private int $version = 0;
 
     /**
-     * @param string|null $key the decoded path segment after the store's name
+     * @param string|null $key decoded path segment following the store name
      *
-     * @return ResponseInterface|null `null` for a call that is not simulated
+     * @return ResponseInterface|null `null` for unsimulated operations
      */
     public function answer(RecordedRequest $request, ?string $key): ?ResponseInterface
     {
@@ -77,7 +77,7 @@ final class FakeStateStore
     }
 
     /**
-     * Saves every item whose ETag matches, as the sidecar does, even when another one fails.
+     * Applies every item whose ETag matches, matching sidecar behavior even when another item fails.
      *
      * @param list<StateWrite> $writes
      */
@@ -111,11 +111,11 @@ final class FakeStateStore
      */
     private function transact(array $writes): ResponseInterface
     {
-        // Every ETag is compared with the state before the transaction, as the sidecar does
+        // Validate all ETags against pre-transaction state, matching sidecar behavior.
         foreach ($writes as $write) {
             $conflict = $this->mismatch($write);
             if ($conflict !== null) {
-                // A stale ETag inside a transaction is a 500, not a 409
+                // Sidecar returns HTTP 500 rather than 409 for stale ETags in a transaction.
                 return self::error(500, 'ERR_STATE_TRANSACTION', $conflict);
             }
         }

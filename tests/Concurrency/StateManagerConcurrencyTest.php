@@ -32,6 +32,6 @@ final class StateManagerConcurrencyTest extends TestCase
         $manager->saveObject($object);
 
         self::assertCount(1, $sidecar->bodies);
-        self::assertStringContainsString('"etag":"e-visits"', $sidecar->bodies[0], 'the fresh ETag is sent again');
+        self::assertStringContainsString('"etag":"e-visits"', $sidecar->bodies[0], 'Fresh ETag should be sent again');
     }
 }

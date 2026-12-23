@@ -22,6 +22,7 @@ use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
+use Dapr\Workflow\Runtime\Registry;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Psr7\HttpFactory;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -101,7 +102,7 @@ class DaprAppBuilder
     }
 
     /**
-     * Replaces the default factory that builds actors, their states and the state cache. Services added with
+     * Replaces the default factory used to create actors, actor state objects, and state caches. Services added with
      * {@see self::service()} are then ignored.
      */
     public function objectFactory(ObjectFactory $factory): static
@@ -177,8 +178,9 @@ class DaprAppBuilder
     }
 
     /**
-     * Replaces the registry that {@see self::topic()}, {@see self::subscriber()}, {@see self::pubSubConfiguration()}, {@see self::binding()},
-     * {@see self::job()}, {@see self::anyJob()} and {@see self::invocation()} add to. Call it first: those methods then add to `$callbacks`.
+     * Replaces the registry used by {@see self::topic()}, {@see self::subscriber()},
+     * {@see self::pubSubConfiguration()}, {@see self::binding()}, {@see self::job()}, {@see self::anyJob()},
+     * {@see self::workflows()}, and {@see self::invocation()}. Call this before registering any callbacks.
      *
      * @throws IllegalStateTransition when a registry is already in use, since its registrations would be lost
      */
@@ -186,8 +188,9 @@ class DaprAppBuilder
     {
         if ($this->callbacks !== null && $this->callbacks !== $callbacks) {
             throw new IllegalStateTransition(
-                'callbacks() must come before topic(), subscriber(), pubSubConfiguration(), binding(), job(), anyJob(), invocation() and any '
-                . 'earlier callbacks(): their registrations would be dropped. Register everything on one AppCallbacks.',
+                'callbacks() must be called before topic(), subscriber(), pubSubConfiguration(), binding(), job(), '
+                . 'anyJob(), workflows(), invocation(), or any earlier callbacks(); otherwise their registrations '
+                . 'would be discarded. Register everything on a single AppCallbacks instance.',
             );
         }
         $this->callbacks = $callbacks;
@@ -243,6 +246,16 @@ class DaprAppBuilder
     public function job(string $name, JobHandler|Closure|string $handler): static
     {
         $this->registry()->job($name, $handler);
+
+        return $this;
+    }
+
+    /**
+     * Registers workflows and activities dispatched by a worker; see {@see AppCallbacks::workflows()}.
+     */
+    public function workflows(Registry $registry, #[\SensitiveParameter] ?string $secret = null): static
+    {
+        $this->registry()->workflows($registry, $secret);
 
         return $this;
     }

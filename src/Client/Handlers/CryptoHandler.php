@@ -105,12 +105,12 @@ class CryptoHandler
     }
 
     /**
-     * The call waits for the response to start instead of suspending the task: the caller reads the stream outside the
-     * scheduler, and a sibling task that ran meanwhile could wait for a server still busy writing this response.
+     * Blocks until response headers arrive instead of suspending: callers read the stream outside the scheduler,
+     * and a sibling task running meanwhile could end up waiting on a server that is still writing this response.
      *
-     * @throws \Dapr\Exceptions\DaprException when the sidecar refuses
+     * @throws \Dapr\Exceptions\DaprException when the sidecar rejects the request
      */
-    // @mago-expect lint:excessive-parameter-list — mirrors encrypt(): the key, the algorithm and the optional cipher settings
+    // @mago-expect lint:excessive-parameter-list — mirrors encrypt(): key, algorithm, and optional cipher settings
     public function encryptStream(
         string $storeName,
         string $keyName,
@@ -132,10 +132,10 @@ class CryptoHandler
     }
 
     /**
-     * Decrypts a stream without loading it into memory; the plaintext comes back as a stream. Like
-     * {@see encryptStream()}, it waits for the response to start instead of suspending the task.
+     * Decrypts a stream without buffering it in memory. Like {@see encryptStream()}, blocks until response headers
+     * arrive instead of suspending.
      *
-     * @throws \Dapr\Exceptions\DaprException when the sidecar refuses
+     * @throws \Dapr\Exceptions\DaprException when the sidecar rejects the request
      */
     public function decryptStream(string $storeName, string $keyName, StreamInterface $data): StreamInterface
     {

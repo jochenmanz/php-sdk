@@ -39,15 +39,15 @@ class CloudEvent implements \JsonSerializable
     }
 
     /**
-     * Decodes the CloudEvent JSON object Dapr delivers or an app publishes.
+     * Decodes a CloudEvent JSON object delivered by Dapr or published by an app.
      *
-     * Extension attributes such as `traceparent` are ignored. `data_base64` (Dapr's raw-payload wrapping) is decoded
-     * into `data`. An unparseable `time` leaves {@see self::$time} null instead of failing.
+     * Extension attributes such as `traceparent` are ignored. `data_base64` (Dapr's raw-payload wrapper) is decoded
+     * into `data`. An unparseable `time` leaves {@see self::$time} null rather than throwing.
      *
      * @param array<array-key, mixed> $raw
      *
-     * @throws InvalidArgumentException when the spec version is not 1.0, `id`, `source` or `type` is missing, or
-     *                                  `data_base64` is not valid base64
+     * @throws InvalidArgumentException when the spec version is not 1.0, `id`, `source`, or `type` is missing, or
+     *                                  `data_base64` is invalid base64
      */
     public static function fromArray(array $raw): CloudEvent
     {
@@ -111,8 +111,9 @@ class CloudEvent implements \JsonSerializable
     }
 
     /**
-     * Parses an RFC 3339 timestamp: `Z` or a numeric offset, with or without fractional seconds. Go writes up to
-     * nanoseconds; the part beyond microseconds is dropped, which `DateTimeImmutable` cannot hold.
+     * Parses an RFC 3339 timestamp (`Z` or numeric offset, with or without fractional seconds).
+     * Go formats timestamps with up to nanosecond precision; digits past microseconds are truncated because
+     * `DateTimeImmutable` cannot represent them.
      */
     private static function parseTime(mixed $time): ?DateTimeImmutable
     {
@@ -132,8 +133,8 @@ class CloudEvent implements \JsonSerializable
     }
 
     /**
-     * Writes an RFC 3339 timestamp that {@see self::parseTime()} reads back as the same instant: `Z` for UTC, the
-     * numeric offset otherwise, and fractional seconds (microseconds) only when there are any.
+     * Formats an RFC 3339 timestamp that round-trips through {@see self::parseTime()}: `Z` for UTC, numeric offset
+     * otherwise, and microsecond precision only when non-zero.
      */
     private static function formatTime(DateTimeImmutable $time): string
     {
@@ -179,7 +180,7 @@ class CloudEvent implements \JsonSerializable
     {
         return (
             $this->spec_version === '1.0'
-            // Unassigned until the caller sets them
+            // Uninitialized until populated by the caller or fromArray().
             && ($this->id ?? '') !== ''
             && ($this->source ?? '') !== ''
             && ($this->type ?? '') !== ''

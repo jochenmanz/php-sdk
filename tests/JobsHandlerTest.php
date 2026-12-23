@@ -71,7 +71,7 @@ class JobsHandlerTest extends TestCase
 
     public function testGetThrowsForAMissingJobAsDapr119ReportsIt(): void
     {
-        // Dapr 1.19 answers HTTP 500 with this error code for a job that does not exist
+        // Dapr 1.19 returns HTTP 500 with this error code for a missing job.
         $handler = $this->createHandler([new Response(
             500,
             [],
@@ -80,7 +80,7 @@ class JobsHandlerTest extends TestCase
 
         try {
             $handler->get('missing');
-            self::fail('a missing job must surface as an exception');
+            self::fail('Missing job must throw an exception');
         } catch (\Dapr\Exceptions\DaprException $failure) {
             self::assertSame(500, $failure->getStatusCode());
             self::assertSame('DAPR_SCHEDULER_GET_JOB', $failure->getDaprErrorCode());
@@ -89,7 +89,7 @@ class JobsHandlerTest extends TestCase
 
     public function testGetDoesNotTurnAnyHttp404IntoNull(): void
     {
-        // a wrong route or an unrelated proxy answers 404 too: that is not "no such job"
+        // A wrong route or proxy can also return 404, so 404 alone does not mean "job not found".
         $handler = $this->createHandler([new Response(404, [], '{"errorCode":"ERR_NOT_FOUND","message":"no route"}')]);
 
         $this->expectException(\Dapr\Exceptions\DaprException::class);

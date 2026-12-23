@@ -9,8 +9,8 @@ use Dapr\Helpers\JsonHelper;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * The JSON boundary of a sidecar answer: a body that is not JSON of the expected shape is a {@see MalformedResponse}
- * carrying the status and the body, never a bare `JsonException` or `TypeError`.
+ * JSON validation boundary for sidecar responses: converts undecodable or malformed bodies into
+ * {@see MalformedResponse} (with HTTP status and raw body) instead of bare `JsonException` or `TypeError`.
  *
  * @internal
  */
@@ -19,7 +19,7 @@ final class ResponseJson
     private function __construct() {}
 
     /**
-     * @throws MalformedResponse when the body is not JSON
+     * @throws MalformedResponse when the body is not valid JSON
      */
     public static function value(ResponseInterface $response, string $expected): mixed
     {
@@ -27,7 +27,7 @@ final class ResponseJson
     }
 
     /**
-     * @throws MalformedResponse when the body is not JSON
+     * @throws MalformedResponse when the body is not valid JSON
      */
     public static function parse(ResponseInterface $response, string $body, string $expected): mixed
     {
@@ -62,11 +62,11 @@ final class ResponseJson
     }
 
     /**
-     * Whether every named field is absent, null or of one of its types. Dapr omits zero values, so a field that is
-     * missing is never wrong.
+     * Checks that each named field is absent, null, or matches one of its allowed types.
+     * Dapr omits zero values, so missing fields are treated as valid.
      *
      * @param array<array-key, mixed> $record
-     * @param array<string, list<string>> $types `get_debug_type()` names by field
+     * @param array<string, list<string>> $types allowed `get_debug_type()` names per field
      */
     public static function optional(array $record, array $types): bool
     {

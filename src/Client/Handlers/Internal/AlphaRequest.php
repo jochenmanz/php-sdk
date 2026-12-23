@@ -15,10 +15,10 @@ use Psr\Http\Message\ResponseInterface;
 final class AlphaRequest
 {
     /**
-     * Builds `/v1.0-alpha1/{family}/{segments}`. Every segment is percent-encoded, so pass literal
-     * words (`collections`, `vectors`) and dynamic values as separate segments.
+     * Builds `/v1.0-alpha1/{family}/{segments}`. Each segment is percent-encoded individually, so pass literal words
+     * (`collections`, `vectors`) and dynamic values as separate arguments.
      *
-     * @throws \InvalidArgumentException for an empty, `.` or `..` segment, which would climb out of the path
+     * @throws \InvalidArgumentException for an empty, `.`, or `..` segment (prevents path traversal)
      */
     public static function path(string $family, string ...$segments): string
     {

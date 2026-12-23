@@ -101,7 +101,7 @@ final class ProxyCachePath
     private static function untrusted(string $path): \Dapr\Exceptions\CacheFailure
     {
         return new \Dapr\Exceptions\CacheFailure(
-            "Cannot write actor proxy classes or safely load them from '{$path}': it must exist, be no symlink, belong to "
+            "Cannot write actor proxy classes or safely load them from '{$path}': it must exist, not be a symlink, belong to "
             . 'the user PHP runs as or to root, and not be writable by its group or others. Change its permissions '
             . '(chmod go-w) or configure another proxy cache directory.',
         );

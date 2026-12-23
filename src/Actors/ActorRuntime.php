@@ -40,11 +40,9 @@ class ActorRuntime
     private \WeakMap $registeredClasses;
 
     /**
-     * @param ActorHandler|null $actorHandler Serves the timer and reminder helpers of actors that use
-     *                                        {@see ActorTrait} and whose object factory left them unbound, from
-     *                                        `onActivation()` on. Without it, such helpers stay uninitialized as
-     *                                        before. Helpers the factory bound through `init()` address the type and
-     *                                        id the sidecar called either way.
+     * @param ActorHandler|null $actorHandler backs timer and reminder helpers for actors using {@see ActorTrait} when
+     *                                        the object factory did not bind them via `init()`. Bound helpers always
+     *                                        address the reference passed by the sidecar.
      */
     public function __construct(
         private ActorConfig $actorConfig,
@@ -58,18 +56,16 @@ class ActorRuntime
     }
 
     /**
-     * Runs `$loan` as a turn on the activation of `$reference`, activating the actor first if needed. Turns that begin
-     * while another runs, such as reentrant calls, nest in it, and the outermost one commits.
+     * Executes `$loan` as a turn on the activation for `$reference`, activating the actor first if needed.
+     * Reentrant calls arriving while a turn is active nest within it, and the outermost turn commits.
      *
      * @param callable(Actor): mixed $loan
      *
-     * @throws NotFound When lookup, registration, callback admission, or activation fails. A `NotFound`
-     *                  that `$loan` throws passes through as its failure.
-     * @throws TaskCancelled When the task's group is cancelled while `onActivation()` waits on a call; the
-     *                       activation is cleaned up first, and the next turn activates again.
-     * @throws ActorBusy While the actor is being activated, rolling back a nested turn, committing, clearing, or
-     *                   evicting, before anything runs. Retry the call once that ended. An `ActorBusy` that `$loan`
-     *                   throws, from a call to another actor, passes through as its failure.
+     * @throws NotFound when lookup, registration, callback admission, or activation fails (a `NotFound` thrown by
+     *                  `$loan` itself propagates unchanged)
+     * @throws TaskCancelled when cancelled while `onActivation()` awaits a call (the activation is cleaned up first)
+     * @throws ActorBusy while the actor is activating, rolling back a nested turn, committing, clearing cache, or
+     *                   evicting; retry once the transition finishes (an `ActorBusy` thrown by `$loan` propagates)
      */
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
@@ -487,8 +483,8 @@ class ActorRuntime
     }
 
     /**
-     * The activation failed, also with an `ActorBusy` from a call the hook made: it was not refused. The call reports
-     * this `NotFound`, with the root error as its cause, whatever the logger does.
+     * Handles an activation failure (including `ActorBusy` thrown from a hook during activation): returns `NotFound`
+     * with the root error attached, regardless of whether logging succeeds.
      */
     private function activationFailed(
         ActorReference $reference,
@@ -583,11 +579,10 @@ class ActorRuntime
     }
 
     /**
-     * Sets up the {@see ActorTrait} helpers of a new actor: binds this runtime's handler, unless the object factory
-     * already bound one through `init()`, and points them at `$reference`.
+     * Initializes {@see ActorTrait} helpers on a newly activated actor, binding this runtime's handler if the object
+     * factory did not already call `init()`, and updating the target `$reference`.
      *
-     * Only the trait's own `init()` is called. An actor that declares its own `init()`, even one that keeps the trait's
-     * method under another name, sets up its helpers itself or through its factory, and the runtime leaves it alone.
+     * Only the trait's own `init()` is invoked; actors overriding `init()` manage their own helper wiring.
      */
     private function initHelpers(Actor $actor, ActorReference $reference): void
     {
@@ -625,12 +620,13 @@ class ActorRuntime
     }
 
     /**
-     * Calls an actor method with the argument the caller sent.
+     * Invokes an actor method with the supplied argument.
      *
-     * `null` means no argument: a call without a body and a JSON `null` body (what `ActorProxy` sends for a call
-     * without arguments) both invoke the method bare. Every other value, including `false` and `''`, is passed on.
+     * `null` represents no argument (both bodyless calls and JSON `null` from `ActorProxy` invoke the method with no
+     * arguments unless the sole parameter is required and nullable). All other values, including `false` and `''`,
+     * are passed through.
      *
-     * @throws NotFound When the method is outside the remote interface
+     * @throws NotFound when the method is not declared on a marked remote interface
      * @throws ReflectionException
      */
     public function doMethod(Actor $actor, string $method, mixed $arg): mixed
@@ -642,8 +638,7 @@ class ActorRuntime
         $method = new ReflectionMethod($actor, $name);
         $parameter = $method->getParameters()[0] ?? null;
 
-        // No argument invokes the method bare, unless its one parameter is required and takes null: then null is the
-        // argument (a nullable or mixed parameter has no other way to receive one)
+        // Pass null explicitly when the single parameter is required and nullable; otherwise invoke without arguments.
         if ($arg === null) {
             return (
                 $parameter !== null && !$parameter->isOptional() && $parameter->allowsNull()
@@ -715,8 +710,8 @@ class ActorRuntime
             return $ownedSlot->reference;
         }
 
-        // `getId()` and `getType()` are the actor's own and can wait on a Fiber while an activation binds
-        // the instance. `beginDeactivateInstance()` re-checks `$byInstance` first so a newly bound owner wins.
+        // `getId()` and `getType()` are user code that may suspend while an activation binds this instance;
+        // `beginDeactivateInstance()` re-checks `$byInstance` first so any newly bound owner wins.
         $declared = ActorReference::get($actor);
 
         return new ActorReference($declared->getActorId(), $actorType ?? $declared->getActorType());
@@ -735,7 +730,7 @@ class ActorRuntime
     }
 
     /**
-     * The canonical key of a reference. An id or type that is not valid UTF-8 has no key and answers as not found.
+     * Returns the canonical ledger key for `$reference`. Invalid UTF-8 IDs or types are treated as not found.
      *
      * @throws NotFound
      */

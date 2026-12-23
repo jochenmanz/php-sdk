@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Laravel;
 
 use Dapr\AppCallback\AppCallbacks;
+use Dapr\AppCallback\HandlerResolver;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Subscription;
+use Dapr\Workflow\Runtime\Registry;
 use InvalidArgumentException;
 
 /**
- * Reads the callback part of `config/dapr.php` (`subscriptions`, `bindings`, `jobs` and `invocations`), with the same semantics as
+ * Reads the callback part of `config/dapr.php` (`subscriptions`, `bindings`, `jobs`, `invocations`, `workflows` and `activities`), with the same semantics as
  * the Symfony bundle's configuration. An invalid entry fails with an {@see InvalidArgumentException} that names the
  * key, when the callback registry is first resolved.
  */
@@ -25,9 +27,13 @@ final readonly class CallbackSettingsReader
         private array $config,
     ) {}
 
-    public function callbacks(): AppCallbacks
+    public function callbacks(Registry $workflows): AppCallbacks
     {
         $callbacks = new AppCallbacks();
+        // Only an app that has workflows gets the route a dispatching worker calls
+        if (($this->config['workflows'] ?? []) !== [] || ($this->config['activities'] ?? []) !== []) {
+            $callbacks->workflows($workflows);
+        }
         $this->registerSubscriptions($callbacks);
         foreach ($this->bindings() as $binding) {
             $callbacks->binding($binding['name'], $binding['handler'], $binding['route']);
@@ -40,6 +46,19 @@ final readonly class CallbackSettingsReader
         }
 
         return $callbacks;
+    }
+
+    public function workflows(HandlerResolver $resolver): Registry
+    {
+        $registry = new Registry($resolver);
+        foreach (self::handlersByName('workflows', $this->config['workflows'] ?? []) as $name => $handler) {
+            $registry->workflow($name, $handler);
+        }
+        foreach (self::handlersByName('activities', $this->config['activities'] ?? []) as $name => $handler) {
+            $registry->activity($name, $handler);
+        }
+
+        return $registry;
     }
 
     private function registerSubscriptions(AppCallbacks $callbacks): void
@@ -127,6 +146,24 @@ final readonly class CallbackSettingsReader
         }
 
         return $invocations;
+    }
+
+    /**
+     * @return array<string, string> handler class names by name
+     */
+    private static function handlersByName(string $key, mixed $handlers): array
+    {
+        $isNamed = static fn(mixed $handler, int|string $name): bool => (
+            is_string($name)
+            && is_string($handler)
+            && $handler !== ''
+        );
+        if (!is_array($handlers) || !array_all($handlers, $isNamed)) {
+            throw new InvalidArgumentException("dapr.{$key} must map names to handler class names");
+        }
+
+        /** @var array<string, string> $handlers */
+        return $handlers;
     }
 
     /**

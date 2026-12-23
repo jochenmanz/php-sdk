@@ -13,7 +13,7 @@ final class LazyHandler
 {
     private ?object $resolved;
 
-    /** What the resolver builds the handler from; the class of a ready-made one, `null` for a closure. */
+    /** Identifier passed to the resolver; the class name for an instance, or `null` for a closure. */
     public readonly ?string $identifier;
 
     public function __construct(object|string $handler)

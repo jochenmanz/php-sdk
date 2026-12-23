@@ -18,7 +18,7 @@ return static function (ContainerConfigurator $configurator): void {
             'default' => 'pubsub',
         ],
         'subscriptions' => [
-            // No handler: the subscription is only declared, and DaprDemoController serves its route.
+            // No handler here: this only declares the subscription; DaprDemoController serves its route.
             [
                 'pubsub_name' => 'pubsub',
                 'topic' => 'orders',

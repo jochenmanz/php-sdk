@@ -143,11 +143,11 @@ class DaprLockStoreTest extends TestCase
         $store = new DaprLockStore($lockHandler);
         $key = new Key('test-resource');
 
-        self::assertFalse($store->exists($key), 'a key that never acquired owns nothing');
+        self::assertFalse($store->exists($key), 'Unacquired key should not report ownership');
         $store->save($key);
         self::assertTrue($store->exists($key));
         $store->delete($key);
-        self::assertFalse($store->exists($key), 'a released key owns nothing');
+        self::assertFalse($store->exists($key), 'Released key should not report ownership');
     }
 
     public function testLegacyKeyCanStillReleaseItsLease(): void

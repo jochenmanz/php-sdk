@@ -81,7 +81,7 @@ class HealthTest extends DaprTests
         $container = $this->getHttpClientStack();
         try {
             $this->getNewSidecarHandler($container->client)->awaitSidecarStarted(retryIntervalMs: -1);
-            self::fail('Expected a ValueError');
+            self::fail('Expected ValueError');
         } catch (\ValueError) {
             self::assertCount(0, $container->history);
         }
@@ -104,11 +104,11 @@ class HealthTest extends DaprTests
 
         try {
             $handler->awaitSidecarStarted(retryIntervalMs: 300, maxRetries: 1);
-            self::fail('the sidecar never became healthy');
+            self::fail('Expected SidecarUnavailable when sidecar never becomes healthy');
         } catch (\Dapr\Exceptions\SidecarUnavailable) {
         }
 
-        self::assertLessThan(0.25, (hrtime(true) - $started) / 1e9, 'no pause after the only probe');
+        self::assertLessThan(0.25, (hrtime(true) - $started) / 1e9, 'Should not pause after the last probe');
         self::assertCount(1, $container->history);
         try {
             $handler->awaitSidecarStarted(retryIntervalMs: 0, maxRetries: 0);

@@ -1,7 +1,7 @@
 {
   "name": "dapr/php-sdk",
   "type": "library",
-  "description": "PHP SDK for Dapr: client, actors, workflow management, app callbacks and Symfony/Laravel bridges",
+  "description": "PHP SDK for Dapr: client, actors, workflows, app callbacks and Symfony/Laravel bridges",
   "keywords": [
     "dapr",
     "microservices",
@@ -44,7 +44,7 @@
   },
   "suggest": {
     "amphp/amp": "Drives the scheduler from an Amp v3 (Revolt) host loop: Dapr\\Bridge\\Amp",
-    "ext-curl": "Lets Guzzle use its cURL handler instead of the slower stream wrapper",
+    "ext-curl": "Allows Guzzle to use its cURL handler instead of the slower stream wrapper",
     "ext-swoole": "Drives the scheduler from a Swoole timer: Dapr\\Bridge\\Swoole",
     "php-di/php-di": "Required for Dapr\\Bridge\\PhpDi",
     "psr/container": "Required for Dapr\\Bridge\\Psr11 and Dapr\\Bridge\\PhpDi; any PSR-11 container already depends on it",
@@ -60,8 +60,8 @@
     "symfony/framework-bundle": "Loads the Dapr route loader and controller in a Symfony app (Dapr\\Bridge\\Symfony\\Routing)",
     "symfony/http-foundation": "Required to host the app callbacks in Symfony or Laravel (Dapr\\Bridge\\HttpFoundation)",
     "symfony/http-kernel": "Required for the Symfony bundle (Dapr\\Bridge\\Symfony)",
-    "symfony/lock": "Use Dapr distributed lock as a Symfony Lock store",
-    "symfony/messenger": "Use Dapr Pub/Sub as a Symfony Messenger transport",
+    "symfony/lock": "Required to use Dapr distributed lock as a Symfony Lock store",
+    "symfony/messenger": "Required to use Dapr Pub/Sub as a Symfony Messenger transport",
     "symfony/routing": "Required to import the Dapr routes into a Symfony app (Dapr\\Bridge\\Symfony\\Routing)"
   },
   "require-dev": {

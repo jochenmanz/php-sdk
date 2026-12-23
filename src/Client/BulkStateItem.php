@@ -7,8 +7,8 @@ namespace Dapr\Client;
 use Dapr\Helpers\Hydrator;
 
 /**
- * One key of a bulk state read. A key the store has no value for is not `found`; a key the store failed to read
- * carries the store's `error` instead of a value.
+ * Single entry from a bulk state read. Missing keys have `$found === false`; keys that failed to load populate
+ * `$error` instead of `$value`.
  */
 final readonly class BulkStateItem
 {

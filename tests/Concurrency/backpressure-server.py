@@ -1,7 +1,7 @@
-"""Fixture server of StreamBackpressureTest: ONE worker, no threads.
+"""Fixture server for StreamBackpressureTest: single-threaded, one worker.
 
-Every request is answered with a 16 MiB body, so the response only goes out as fast as the client reads it: while one
-response is not drained, no other connection is served. The first argument is the port.
+Every request returns a 16 MiB body, so responses flow only as fast as the client reads them; while one response is
+undrained, no other connection is served. The first CLI argument is the port.
 """
 
 import sys

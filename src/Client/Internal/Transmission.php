@@ -7,8 +7,8 @@ namespace Dapr\Client\Internal;
 use GuzzleHttp\TransferStats;
 
 /**
- * Whether any byte of a request left this process, over all attempts of one call: its retries, and the ones cURL makes
- * by itself when a reused connection turns out to be closed. The exception of the last attempt cannot tell.
+ * Tracks whether any byte of a request left the process across all attempts (explicit retries plus cURL's automatic
+ * retry on stale pooled connections). The final attempt's exception alone cannot prove nothing was sent.
  *
  * @internal
  */
@@ -21,7 +21,7 @@ final class Transmission
     public function record(TransferStats $stats): void
     {
         $this->attempted = true;
-        // Only cURL counts what it sent; without a count the request may have been sent
+        // Only cURL reports request_size; without it, assume the request may have been sent.
         $this->maybeSent = $this->maybeSent || $stats->getHandlerStat('request_size') !== 0;
     }
 

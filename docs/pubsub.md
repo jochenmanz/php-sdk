@@ -18,9 +18,9 @@ Bulk publishing sends each array as the event payload. An array with an `event` 
 stays part of the payload. To send a payload that itself matches the envelope shape (an `event` key and nothing but
 `entryId`, `contentType` and `metadata`), nest it under `event`: it is always read as an envelope.
 
-The result lists the entries the sidecar reported as failed, with their original messages, even when the HTTP call
-itself failed. A failure that names no entries (an unreachable sidecar, a non-JSON or malformed error body) is thrown
-as a `DaprException`, as a failed single `publish()` is.
+The result lists every entry the sidecar reported as failed alongside its original message, even when the HTTP call
+itself returned an error status. Failures without per-entry details (an unreachable sidecar, non-JSON body, or malformed
+error payload) throw a `DaprException`, matching single `publish()`.
 
 To publish to one topic repeatedly, `new \Dapr\PubSub\Topic('pubsub', 'orders', $client->pubsub, $logger)->publish($event)`
 binds the names once. A `CloudEvent` object is sent as `application/cloudevents+json`.
@@ -43,8 +43,8 @@ The handler serves `/dapr/subscribe` and the `/receive-message` delivery route. 
 [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks); Symfony and Laravel configure the same subscriptions.
 A handler is a closure, a `TopicHandler` object, or a class name your container builds.
 
-A handler class can name its topics itself, with `Subscription` as an attribute. It takes the same arguments, and a
-class may carry it more than once:
+A handler class can declare its topic subscriptions with the `Subscription` attribute. It accepts the same arguments
+and is repeatable:
 
 ```php
 use Dapr\AppCallback\DeliveryStatus;
@@ -76,29 +76,29 @@ entry takes the attribute's place.
 
 ### Typed payloads
 
-`$event->dataAs(Order::class)` builds the payload as your class, by the rules of
-[typed responses](client.md#serialization-and-typed-responses). `InvocationEvent`, `JobEvent` and `BindingEvent` have it
-too. A payload that does not fit throws `Dapr\Exceptions\Http\MalformedPayload`:
+`$event->dataAs(Order::class)` hydrates the payload into your class following the rules in
+[typed responses](client.md#serialization-and-typed-responses). `InvocationEvent`, `JobEvent`, and `BindingEvent` expose
+the same method. A payload that fails hydration throws `Dapr\Exceptions\Http\MalformedPayload`:
 
-- An invoked method answers its caller `400`.
-- An event, job or binding counts as failed, as with any exception. For an event you can catch it and return
-  `DeliveryStatus::DROP`, because another delivery of the same payload cannot succeed.
+- An invoked method returns `400` to the caller.
+- An event, job, or binding counts as failed, like any uncaught exception. For topic events, catch `MalformedPayload`
+  and return `DeliveryStatus::DROP`, because redelivery cannot fix an invalid payload.
 
-### The event and the answer
+### Events and acknowledgment
 
-`TopicEvent::$event` is the `CloudEvent`: `->data` is the decoded payload, and `->id`, `->type`, `->source` and
-`->data_content_type` are its attributes. `$pubsubName`, `$topic` and `$metadata` (request headers) identify the source.
-What the handler returns tells the sidecar how to acknowledge the event:
+`TopicEvent::$event` is the `CloudEvent`: `->data` holds the decoded payload, and `->id`, `->type`, `->source`, and
+`->data_content_type` hold its attributes. `$pubsubName`, `$topic`, and `$metadata` (request headers) identify the
+origin. The handler's return value tells the sidecar how to acknowledge the event:
 
-| Return | Sidecar |
+| Return | Sidecar behavior |
 | --- | --- |
-| `DeliveryStatus::SUCCESS`, or nothing | acknowledges the event |
-| `DeliveryStatus::RETRY` | has it delivered again: by the [retry policy](#dead-letters-raw-payloads-and-bulk-delivery) if there is one, else by the broker. With a dead-letter topic and no policy it goes there after one attempt |
-| `DeliveryStatus::DROP` | discards it, or moves it to the dead-letter topic when configured |
-| the handler throws | answers `500`, so the event is redelivered like `RETRY` |
+| `DeliveryStatus::SUCCESS`, or nothing | Acknowledges the event |
+| `DeliveryStatus::RETRY` | Redelivers according to the [retry policy](#dead-letters-raw-payloads-and-bulk-delivery) if configured, otherwise via the broker. With a dead-letter topic and no retry policy, the event is dead-lettered after one attempt. |
+| `DeliveryStatus::DROP` | Discards the event, or routes it to the dead-letter topic if configured |
+| Handler throws | Returns `500`, triggering redelivery like `RETRY` |
 
-A body that is not a valid CloudEvent cannot be fixed by redelivery, so it is answered with `DROP` without calling the
-handler. Handlers must be idempotent: the sidecar delivers at least once.
+A body that is not a valid CloudEvent cannot be fixed by redelivery, so the handler responds with `DROP` without
+invoking your callback. Handlers must be idempotent: the sidecar provides at-least-once delivery.
 
 ### Dead letters, raw payloads and bulk delivery
 

@@ -196,7 +196,7 @@ class SymfonyBundleTest extends TestCase
 
         $proxy = $kernel->getContainer()->get('test.actor_proxy')->get(SymfonyCounterClient::class, '1', 'Counter');
         self::assertInstanceOf(SymfonyCounterClient::class, $proxy);
-        self::assertCount(1, glob($proxyDir . '/*.php') ?: [], 'the proxy is loaded from the warmed file');
+        self::assertCount(1, glob($proxyDir . '/*.php') ?: [], 'Proxy should load from the warmed file');
     }
 
     public function testAWarmUpThatCannotUseTheDirectoryWarnsAndGeneratesNothing(): void
@@ -241,7 +241,7 @@ class SymfonyBundleTest extends TestCase
         }
 
         self::assertInstanceOf(SymfonyDebugCounterClient::class, $proxy);
-        self::assertSame([], glob($kernel->getCacheDir() . '/dapr/proxies/*') ?: [], 'nothing executable goes there');
+        self::assertSame([], glob($kernel->getCacheDir() . '/dapr/proxies/*') ?: [], 'No executable file should be written there');
     }
 
     public function testActorTypeComesFromConfigAndDefaultsToTheShortClassName(): void
@@ -310,7 +310,7 @@ class SymfonyBundleTest extends TestCase
     public static function invalidConfigurations(): iterable
     {
         yield 'zero seconds' => [['actors_config' => ['idle_timeout' => 0]], 'dapr.actors_config.idle_timeout'];
-        yield 'text that is no duration' => [
+        yield 'invalid duration string' => [
             ['actors_config' => ['scan_interval' => 'soon']],
             'dapr.actors_config.scan_interval',
         ];
@@ -318,19 +318,19 @@ class SymfonyBundleTest extends TestCase
             ['actors_config' => ['drain_timeout' => 'P1M']],
             'dapr.actors_config.drain_timeout',
         ];
-        yield 'no stack depth' => [
+        yield 'missing stack depth' => [
             ['actors_config' => ['reentrancy' => ['enabled' => true, 'max_stack_depth' => 0]]],
             'max_stack_depth',
         ];
-        yield 'the removed reentrant_config key' => [
+        yield 'removed reentrant_config key' => [
             ['actors_config' => ['reentrant_config' => ['max_retries' => 3]]],
             'reentrant_config',
         ];
-        yield 'an actor class that does not exist' => [
+        yield 'nonexistent actor class' => [
             ['actors' => [['class' => 'App\\NoSuchActor']]],
             'NoSuchActor" does not exist',
         ];
-        yield 'two actors with one type' => [
+        yield 'duplicate actor type' => [
             [
                 'actors' => [
                     ['class' => SymfonyBridgeActor::class, 'type' => 'A'],
@@ -339,16 +339,16 @@ class SymfonyBundleTest extends TestCase
             ],
             'A',
         ];
-        yield 'a subscription without a pubsub' => [['subscriptions' => [['topic' => 'orders']]], 'pubsub_name'];
-        yield 'a bulk limit of zero' => [
+        yield 'subscription missing pubsub_name' => [['subscriptions' => [['topic' => 'orders']]], 'pubsub_name'];
+        yield 'zero bulk limit' => [
             ['subscriptions' => [['pubsub_name' => 'bus', 'topic' => 'o', 'bulk' => ['max_messages_count' => 0]]]],
             'max_messages_count',
         ];
-        yield 'a binding without a handler' => [['bindings' => [['name' => 'cron']]], 'handler'];
-        yield 'a job without a name' => [['jobs' => [['handler' => 'app.job_handler']]], 'name'];
-        yield 'a grpc_port option' => [['grpc_port' => '50002'], 'grpc_port'];
-        yield 'a log_level option' => [['log_level' => 'debug'], 'log_level'];
-        yield 'a state option' => [['state' => ['default_store' => 'statestore']], 'state'];
+        yield 'binding missing handler' => [['bindings' => [['name' => 'cron']]], 'handler'];
+        yield 'job missing name' => [['jobs' => [['handler' => 'app.job_handler']]], 'name'];
+        yield 'grpc_port option' => [['grpc_port' => '50002'], 'grpc_port'];
+        yield 'log_level option' => [['log_level' => 'debug'], 'log_level'];
+        yield 'state option' => [['state' => ['default_store' => 'statestore']], 'state'];
     }
 
     /**

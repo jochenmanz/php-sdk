@@ -63,7 +63,7 @@ class GuzzleTransportTest extends TestCase
 
         try {
             $transport->request('GET', '/v1.0/state/missing/key')->wait();
-            self::fail('expected a DaprException');
+            self::fail('Expected DaprException');
         } catch (DaprException $e) {
             self::assertSame('ERR_STATE_STORE_NOT_FOUND', $e->getDaprErrorCode());
             self::assertSame(400, $e->getStatusCode());
@@ -88,7 +88,7 @@ class GuzzleTransportTest extends TestCase
 
         try {
             $this->transport($failure)->request('GET', '/v1.0/healthz')->wait();
-            self::fail('expected SidecarUnavailable');
+            self::fail('Expected SidecarUnavailable');
         } catch (SidecarUnavailable $e) {
             self::assertNull($e->getStatusCode());
             self::assertNull($e->getDaprErrorCode());
@@ -113,14 +113,14 @@ class GuzzleTransportTest extends TestCase
 
         try {
             new GuzzleTransport($client)->request('GET', '/v1.0/state/s/k')->wait();
-            self::fail('expected ConnectionFailed');
+            self::fail('Expected ConnectionFailed');
         } catch (\Dapr\Exceptions\ConnectionFailed) {
-            self::assertSame(1, $seen, "the client's own on_stats still runs");
+            self::assertSame(1, $seen, 'Client on_stats callback should still run');
         }
     }
 
     /**
-     * cURL repeats a request by itself when a reused connection closes without an answer. The sidecar that read it is
+     * cURL transparently retries a request when a reused connection closes without a response. The sidecar that read it is
      * gone, so the repeat is refused, which looks like a request that was never sent.
      */
     public function testARequestLostOnAReusedConnectionIsNotReportedAsNeverSent(): void
@@ -143,7 +143,7 @@ class GuzzleTransportTest extends TestCase
         try {
             $transport->request('DELETE', '/v1.0/state/s/first')->wait();
             $transport->request('DELETE', '/v1.0/state/s/second')->wait();
-            self::fail('expected SidecarUnavailable');
+            self::fail('Expected SidecarUnavailable');
         } catch (SidecarUnavailable $lost) {
             self::assertNotInstanceOf(\Dapr\Exceptions\ConnectionFailed::class, $lost, $lost->getMessage());
         } finally {
@@ -158,7 +158,7 @@ class GuzzleTransportTest extends TestCase
 
         try {
             $this->transport($failure)->request('POST', '/v1.0/publish/p/t')->wait();
-            self::fail('expected SidecarUnavailable');
+            self::fail('Expected SidecarUnavailable');
         } catch (SidecarUnavailable $unknown) {
             self::assertNotInstanceOf(\Dapr\Exceptions\ConnectionFailed::class, $unknown);
         }
@@ -171,9 +171,13 @@ class GuzzleTransportTest extends TestCase
 
         try {
             $this->transport($failure)->request('POST', '/v1.0/state/store')->wait();
-            self::fail('expected a DaprException');
+            self::fail('Expected DaprException');
         } catch (\Dapr\Exceptions\DaprException $e) {
-            self::assertNotInstanceOf(SidecarUnavailable::class, $e, 'the sidecar answered and may have acted');
+            self::assertNotInstanceOf(
+                SidecarUnavailable::class,
+                $e,
+                'Sidecar responded and may have processed the request',
+            );
             self::assertSame(200, $e->getStatusCode());
             self::assertSame($failure, $e->getPrevious());
         }
@@ -318,7 +322,7 @@ class GuzzleTransportTest extends TestCase
 
         try {
             $state->save('store', new \Dapr\State\StateItem('k', 'v', etag: 'old'));
-            self::fail('a conflict is not a success');
+            self::fail('ETag conflict must not succeed');
         } catch (\Dapr\Exceptions\EtagConflict) {
         }
         $this->expectException(DaprException::class);

@@ -72,7 +72,7 @@ class Counter extends AbstractActor implements ICounter
 
     public function flushEveryFiveMinutes(): void
     {
-        // Registering a timer again starts it over, so do it in a method of its own, not in onActivation()
+        // Registering a timer again resets it, so do this in a dedicated method, not in onActivation()
         $this->createTimer(new Timer('auto-flush', new DateInterval('PT5M'), new DateInterval('PT5M'), 'flush'));
     }
 
@@ -98,18 +98,18 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
   still returns `true` when the declared default is non-null, such as `0`), and the delete commits with the other
   changes unless reassigned. Only public instance properties are state: the runtime never loads or saves a private,
   protected or static one.
-  Assign a whole value to save it. A change inside a value is not noticed: `$this->state->items[] = $item` changes
-  nothing (PHP raises "Indirect modification of overloaded property"), and changing a property of an object the state
-  holds is not saved. Read, change and assign instead: `$items = $this->state->items; $items[] = $item;
+  Assign a whole value to persist it. In-place mutations are not detected: `$this->state->items[] = $item` has no
+  effect (PHP raises "Indirect modification of overloaded property"), and mutating a property on an object held in
+  state is not saved. Read, modify, and reassign instead: `$items = $this->state->items; $items[] = $item;
   $this->state->items = $items;`.
 - **Timers and reminders:** `AbstractActor` (or implementing `Actor` with `ActorTrait`) provides `createTimer()`,
   `deleteTimer()`, `createReminder()`, `getReminder()`, and `deleteReminder()`, plus `onActivation()`,
   `onDeactivation()`, and `remind()` hooks. `createTimer()`, `deleteTimer()`, `createReminder()` and `deleteReminder()`
-  return `void` and throw a `DaprException` unless the sidecar answers `204`; inside `Concurrent::all()` they suspend
-  the calling task. Timers are ephemeral and invoke a method on a marked interface; reminders
-  are persisted by Dapr and invoke `remind()`. `Reminder::$dueTime` is always an interval: for a reminder that another SDK
-  registered for a point in time, it is the time left until then, zero once it has passed. The runtime binds these helpers to the activation's type and ID before
-  `onActivation()` runs (unless the actor overrides `init()`).
+  return `void` and throw a `DaprException` unless the sidecar responds with `204`; inside `Concurrent::all()` they
+  suspend the calling task. Timers are ephemeral and invoke a method on a marked interface; reminders are persisted by
+  Dapr and invoke `remind()`. `Reminder::$dueTime` is always a `DateInterval`: for a reminder registered by another SDK
+  with a timestamp, it represents the remaining time (zero once elapsed). The runtime binds these helpers to the
+  activation's type and ID before `onActivation()` runs (unless the actor overrides `init()`).
 - **Actor configuration:** Pass `ActorConfig` to configure the constructor parameters `idleTimeout`, `scanInterval`,
   `drainTimeout`, `drainEnabled`, `remindersStoragePartitions`, `keepActive`, `cacheClass` (`MemoryCache` by default, or, without reentrancy, `FileCache`
   with a private `sys_temp_dir`/`TMPDIR`), and `reentrantConfig` (`ReentrantConfig`). The Symfony `actors_config` and
@@ -151,18 +151,18 @@ type-hint services plus runtime arguments, and scalar parameters need default va
 
 ## Activation lifetime and concurrency
 
-- **Lifetime:** An actor is activated for a turn and leaves memory when the outermost turn ends, so any number of PHP
-  processes can serve it, each reading the state that the last turn committed. `onActivation()` therefore runs before
-  every outermost turn; keep it idempotent. `onDeactivation()` runs when the sidecar deactivates the actor.
-- **Reentrant calls in other processes:** Nested turns share state only inside one PHP process. When a reentrant call is
-  served by another one, it commits first, and the outer turn does not see it: values it has read stay as they were, and
-  a value it derives from them overwrites the reentrant call's. An assignment does not help: it is only sent when the
-  outermost turn ends. Before a call that can come back to the same actor, either leave the shared state alone until the
-  call has returned, or commit your changes with `$this->state->saveState()`. Such an early commit stays when the turn
-  throws later.
-- **Keeping actors in memory:** `ActorConfig(keepActive: true)` keeps activated actors and their state until
-  deactivation or a failed turn. Use it only when a single long-running process serves the app: several would each work on
-  their own copy.
+- **Lifetime:** By default, an actor activates for a turn and is evicted when the outermost turn ends, allowing any
+  number of PHP processes to serve it while each reads the latest committed state. `onActivation()` therefore runs
+  before every outermost turn; keep it idempotent. `onDeactivation()` runs when the sidecar deactivates the actor.
+- **Cross-process reentrancy:** Nested turns share state only within a single PHP process. If a reentrant call executes
+  in another process, it commits first and the outer turn will not see those updates: values already read remain stale,
+  and any value derived from them will overwrite the reentrant call's write. Reassigning does not help because changes
+  flush only when the outermost turn ends. Before making a call that may reenter the same actor, either defer state
+  reads and writes until it returns, or flush changes early with `$this->state->saveState()` (an early commit persists
+  even if the turn throws later).
+- **Keeping actors in memory:** `ActorConfig(keepActive: true)` retains activated actors and their state until
+  deactivation or a failed turn. Enable it only when a single long-running process serves the app; multiple processes
+  would hold divergent copies.
 - **One instance per activation:** Each live activation owns a fresh `Actor` instance. Factories must return a fresh
   instance of the registered class (returning an instance already held by another live activation fails activation with
   `404 ERR_ACTOR_NOT_FOUND`).
@@ -194,10 +194,9 @@ hydrated into the declared return type. `GET` and `DELETE` carry no body: callin
 an argument throws `InvalidArgumentException` instead of dropping the argument, so give a method that takes a parameter
 `#[Post]` or `#[Put]`.
 
-Registration rejects what the runtime could never serve, so these fail when `ActorConfig` is built rather than on the
-first call: an interface or a name that is not a class, a class that does not implement `Dapr\Actors\Actor`, an abstract
-class, and a remote method that declares more than one parameter (optional extra parameters count too, such as
-`?string $fallback = null`).
+Registration rejects classes the runtime can never serve when `ActorConfig` is built rather than on the first call:
+an interface or nonexistent class name, a class not implementing `Dapr\Actors\Actor`, an abstract class, or a remote
+interface method declaring more than one parameter (including optional parameters such as `?string $fallback = null`).
 
 Each proxy class is generated once per interface into a plain PHP file and loaded with `require` (opcache-friendly, no
 `eval`). Without a framework, files go to a private per-user directory, or a custom directory passed as the third
@@ -210,10 +209,10 @@ With a framework, inject `ActorProxy` as a service:
 - **Laravel:** Writes proxies to `storage/framework/cache/dapr-proxies` (`dapr.actor_proxy_cache_dir`) and pre-generates
   `dapr.actor_proxies` via `php artisan dapr:proxies` (also run by `php artisan optimize`).
 
-PHP runs what is in these files, so the SDK never loads one that somebody else could have written: from a directory or
-file that belongs to another user than the PHP user or root, that its group or others may write to, or behind a symlink.
-It then uses the private per-user directory instead, and the warm-up commands warn that they generated nothing. For
-deployments without any writable directory, list the interfaces in `actor_proxies` and watch for that warning.
+Because PHP executes generated proxy files, the SDK refuses to load any file from a directory or path owned by a user
+other than the current PHP user or root, writable by group or others, or behind a symlink. In those cases it falls back
+to the private per-user directory, and warm-up commands emit a warning. On read-only deployments without any writable
+directory, list the interfaces in `actor_proxies` and monitor for that warning.
 
 You can also invoke an actor method by name without a proxy:
 

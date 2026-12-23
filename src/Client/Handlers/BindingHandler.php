@@ -27,9 +27,8 @@ class BindingHandler
         $body = $response->getBody()->getContents();
         $contentType = strtolower($response->getHeaderLine('Content-Type'));
 
-        // After the wait, in the calling task: the hydration is the caller's code and may read the task's context.
-        // A binding that answers nothing (204, or an empty 200) returns no data; one that answers something other than
-        // JSON (a file, plain text) returns it as is.
+        // Hydrate after awaiting so user code runs in the calling task and sees its context.
+        // Empty responses (204 or empty 200) yield null; non-JSON payloads are returned verbatim.
         return new \Dapr\Client\BindingResponse(
             $bindingRequest,
             match (true) {
@@ -52,7 +51,7 @@ class BindingHandler
             [
                 'body' => JsonHelper::encode([
                     'data' => $bindingRequest->data,
-                    // The sidecar reads metadata as a string map: an empty one is `{}`, never `[]`
+                    // Sidecar expects metadata as a string map; object cast ensures empty maps encode as `{}`.
                     'metadata' => MetadataValue::map($bindingRequest->metadata),
                     'operation' => $bindingRequest->operation,
                 ]),
@@ -61,8 +60,8 @@ class BindingHandler
     }
 
     /**
-     * A binding's answer is whatever its component returns, and the sidecar may label text as JSON: an answer that is
-     * not JSON is returned as is, like one with another content type.
+     * Binding responses depend on the backing component, and the sidecar may label plain text as JSON; return
+     * non-JSON bodies verbatim.
      */
     private static function decoded(string $body, string $dataType): mixed
     {

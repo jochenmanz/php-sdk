@@ -14,13 +14,13 @@ use PHPUnit\Framework\TestCase;
 
 final class ConcurrentTest extends TestCase
 {
-    /** @var list<VirtualSidecar> keeps the weakly held tickers alive for the length of the test */
+    /** @var list<VirtualSidecar> retains weakly held tickers for the duration of the test */
     private array $sidecars = [];
 
     #[\Override]
     protected function tearDown(): void
     {
-        self::assertSame(0, Scheduler::get()->liveTasks(), 'no task outlives its group');
+        self::assertSame(0, Scheduler::get()->liveTasks(), 'No task should outlive its group');
     }
 
     public function testResultsComeBackInArgumentOrderWhateverTheCompletionOrder(): void
@@ -65,7 +65,7 @@ final class ConcurrentTest extends TestCase
             'e',
         ]));
 
-        self::assertSame(3, $sidecar->now, 'five calls of three ticks each finish after three ticks, not fifteen');
+        self::assertSame(3, $sidecar->now, 'Five 3-tick calls should finish in 3 ticks, not 15');
     }
 
     public function testNestedGroupsRunTogetherWithTheirSiblings(): void
@@ -116,15 +116,15 @@ final class ConcurrentTest extends TestCase
                     }
                 },
             );
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException $failure) {
             self::assertStringContainsString('bad', $failure->getMessage());
         }
 
         self::assertEqualsCanonicalizing(['sibling', 'descendant', 'parent of descendant'], $unwound);
-        self::assertSame(2, $sidecar->cancelled, 'both pending calls were cancelled');
+        self::assertSame(2, $sidecar->cancelled, 'Both pending calls should be cancelled');
         self::assertSame(0, $sidecar->inFlight());
-        self::assertSame(1, $sidecar->now, 'the group did not wait for the slow calls');
+        self::assertSame(1, $sidecar->now, 'Group should not wait for slow calls');
     }
 
     public function testTenSimultaneousFailuresRethrowTheFirstAndDiscardTheRest(): void
@@ -137,7 +137,7 @@ final class ConcurrentTest extends TestCase
                 static fn(string $key): Closure => static fn(): mixed => $state->get('s', $key),
                 $keys,
             ));
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException $failure) {
             self::assertStringContainsString('k0', $failure->getMessage());
         }
@@ -153,7 +153,7 @@ final class ConcurrentTest extends TestCase
             Concurrent::all(static fn(): mixed => $state->get('s', 'slow'), static function (): never {
                 throw new \DomainException('immediately');
             });
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (\DomainException $failure) {
             self::assertSame('immediately', $failure->getMessage());
         }
@@ -171,7 +171,7 @@ final class ConcurrentTest extends TestCase
                 static fn(): array => Concurrent::all(static fn(): mixed => $state->get('s', 'bad')),
                 static fn(): mixed => $state->get('s', 'slow'),
             );
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException $failure) {
             self::assertStringContainsString('bad', $failure->getMessage());
         }
@@ -224,12 +224,12 @@ final class ConcurrentTest extends TestCase
                 }
                 return null;
             });
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException $failure) {
-            self::assertStringContainsString('bad', $failure->getMessage(), 'the original failure wins');
+            self::assertStringContainsString('bad', $failure->getMessage(), 'Original failure must take precedence');
         }
 
-        self::assertSame(['cancelled', 'cleaned up'], $log, 'the group waits for the cleanup it started');
+        self::assertSame(['cancelled', 'cleaned up'], $log, 'Group must wait for cleanup calls');
         self::assertContains('cleanup', $sidecar->requested);
     }
 
@@ -256,7 +256,7 @@ final class ConcurrentTest extends TestCase
                     $log[] = 'parent unwound';
                 }
             });
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
             $log[] = 'failure reached the caller';
         }
@@ -319,7 +319,7 @@ final class ConcurrentTest extends TestCase
         self::assertSame(
             0,
             $busyTimeWhenForeignAnswered,
-            'the foreign call did not wait for the other client to drain',
+            'Unpolled call should not wait for polled client traffic',
         );
     }
 
@@ -338,7 +338,7 @@ final class ConcurrentTest extends TestCase
         );
 
         self::assertSame([['main'], ['own'], [['main']]], $seen);
-        self::assertSame(['main'], $tokens->getToken(), 'a child never changes its parent token');
+        self::assertSame(['main'], $tokens->getToken(), 'Child task must not mutate its parent token');
     }
 
     public function testChildOfATokenHoldingFiberInheritsThatFibersToken(): void
@@ -363,8 +363,8 @@ final class ConcurrentTest extends TestCase
         );
 
         self::assertSame('fast', $winner);
-        self::assertSame(1, $sidecar->now, 'race returns on the first answer, not the slowest');
-        self::assertSame(1, $sidecar->cancelled, 'the pending loser was cancelled');
+        self::assertSame(1, $sidecar->now, 'race() should return on the first response, not the slowest');
+        self::assertSame(1, $sidecar->cancelled, 'Pending loser should be cancelled');
         self::assertSame(0, $sidecar->inFlight());
         self::assertSame(0, Scheduler::get()->inFlight());
     }
@@ -387,9 +387,9 @@ final class ConcurrentTest extends TestCase
         });
 
         self::assertSame('fast', $winner);
-        self::assertLessThan(5.0, (hrtime(true) - $started) / 1e9, 'the 60 s delay was cancelled, not waited out');
-        self::assertTrue($unwound, 'the losing delay was cancelled and its finally block ran');
-        self::assertSame(0, Scheduler::get()->inFlight(), 'the losing delay was dropped');
+        self::assertLessThan(5.0, (hrtime(true) - $started) / 1e9, '60 s delay should be cancelled immediately');
+        self::assertTrue($unwound, 'Losing delay should cancel and run its finally block');
+        self::assertSame(0, Scheduler::get()->inFlight(), 'Losing delay should be removed from the scheduler');
         self::assertSame(0, $sidecar->inFlight());
     }
 
@@ -403,7 +403,7 @@ final class ConcurrentTest extends TestCase
         ));
 
         self::assertSame(1, $sidecar->now);
-        self::assertSame(1, $sidecar->cancelled, 'the sibling that would have failed was cancelled first');
+        self::assertSame(1, $sidecar->cancelled, 'Failing sibling should be cancelled before it fails');
         self::assertSame(0, $sidecar->inFlight());
     }
 
@@ -416,13 +416,13 @@ final class ConcurrentTest extends TestCase
                 static fn(): mixed => $state->get('s', 'bad'),
                 static fn(): mixed => $state->get('s', 'slow'),
             );
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException $failure) {
             self::assertStringContainsString('bad', $failure->getMessage());
         }
 
-        self::assertSame(1, $sidecar->now, 'the failure ended the race at once');
-        self::assertSame(1, $sidecar->cancelled, 'the sibling was cancelled');
+        self::assertSame(1, $sidecar->now, 'Failure should end the race immediately');
+        self::assertSame(1, $sidecar->cancelled, 'Sibling should be cancelled');
         self::assertSame(0, $sidecar->inFlight());
     }
 
@@ -474,7 +474,7 @@ final class ConcurrentTest extends TestCase
                     return 'x';
                 }
             });
-            self::fail('the first failure must be rethrown');
+            self::fail('First failure must be rethrown');
         } catch (DaprException $failure) {
             self::assertStringContainsString('bad', $failure->getMessage());
         }
@@ -503,8 +503,8 @@ final class ConcurrentTest extends TestCase
         );
 
         self::assertSame(['fast', 'sibling'], $results);
-        self::assertSame(3, $sidecar->now, 'the outer group still waits for its own sibling');
-        self::assertSame(1, $sidecar->cancelled, 'only the race loser was cancelled');
+        self::assertSame(3, $sidecar->now, 'Outer group must still wait for its sibling');
+        self::assertSame(1, $sidecar->cancelled, 'Only the race loser should be cancelled');
         self::assertSame(0, $sidecar->inFlight());
     }
 
@@ -531,7 +531,7 @@ final class ConcurrentTest extends TestCase
         });
 
         self::assertSame('fast', $winner);
-        self::assertSame(['descendant', 'parent'], $unwound, 'descendants unwind before their parent');
+        self::assertSame(['descendant', 'parent'], $unwound, 'Descendants must unwind before their parent');
         self::assertSame(1, $sidecar->cancelled);
         self::assertSame(0, $sidecar->inFlight());
     }

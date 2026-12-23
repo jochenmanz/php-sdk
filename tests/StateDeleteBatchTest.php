@@ -58,7 +58,7 @@ final class StateDeleteBatchTest extends TestCase implements Ticker
                 static fn(): mixed => new StateHandler($sidecar)->get('s', 'bad'),
                 static fn() => $state->delete('s', 'a', 'b'),
             );
-            self::fail('the failure must be rethrown');
+            self::fail('Failure must be rethrown');
         } catch (DaprException) {
         }
 
@@ -73,7 +73,7 @@ final class StateDeleteBatchTest extends TestCase implements Ticker
 
         try {
             Concurrent::all(static fn() => $state->delete('s', 'a', new DeleteTransactionRequest('b', 'stale')));
-            self::fail('the conflict must be rethrown');
+            self::fail('Conflict must be rethrown');
         } catch (EtagConflict) {
         }
 
@@ -84,11 +84,11 @@ final class StateDeleteBatchTest extends TestCase implements Ticker
     {
         try {
             $this->state()->delete('s', 'a', new DeleteTransactionRequest('b', "bad\r\nvalue"));
-            self::fail('the invalid ETag must be refused');
+            self::fail('Invalid ETag must be rejected');
         } catch (\InvalidArgumentException) {
         }
 
-        self::assertSame([], $this->received, 'the first delete was never dispatched');
+        self::assertSame([], $this->received, 'First delete must not be dispatched');
     }
 
     /** @return iterable<string, array{string}> */
@@ -104,11 +104,11 @@ final class StateDeleteBatchTest extends TestCase implements Ticker
     {
         try {
             $this->state()->delete('s', 'a', $badKey);
-            self::fail('the invalid key must be refused');
+            self::fail('Invalid key must be rejected');
         } catch (\InvalidArgumentException) {
         }
 
-        self::assertSame([], $this->received, 'the first delete was never dispatched');
+        self::assertSame([], $this->received, 'First delete must not be dispatched');
     }
 
     private function state(): StateHandler

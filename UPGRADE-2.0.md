@@ -2,10 +2,11 @@
 
 `dapr/php-sdk` 2.0 continues `dapr/php-sdk` 1.2. The `Dapr\` namespace and most building-block APIs are
 the same, but 2.0 is a library, not an app framework: the `App` class, its php-di container and its router are gone.
-The SDK now answers the sidecar's callbacks through a PSR-15 handler that you mount in plain PHP, Symfony or Laravel.
+The SDK now serves the sidecar's callbacks through a PSR-15 handler that you mount in plain PHP, Symfony or Laravel.
 
-This guide lists every change a 1.x application has to make, in the order you will hit them. Features that are new in
-2.0, such as workflows and the framework bridges, are in the [changelog](CHANGELOG.md) and the [readme](readme.md).
+This guide lists every breaking change a 1.x application must make, in the order you will encounter them. New 2.0
+features, such as workflows and the framework bridges, are covered in the [changelog](CHANGELOG.md) and the
+[readme](readme.md).
 
 ## 1. Requirements
 
@@ -16,10 +17,9 @@ This guide lists every change a 1.x application has to make, in the order you wi
 | Guzzle | 7 | 8 (`guzzlehttp/psr7` 3) |
 | Required packages | php-di, php-di/invoker, nikic/fast-route, nyholm/psr7, nyholm/psr7-server, laminas-httphandlerrunner, monolog, nette/php-generator | Guzzle and PSR interfaces only |
 
-Everything else is optional and only needed for the feature that uses it (see `suggest` in `composer.json`):
-`php-di/php-di` for `Dapr\Bridge\PhpDi`, and the Symfony
-or Laravel components for their bridges. If your own code used Monolog or php-di through the SDK, require them
-directly.
+Everything else is optional and required only for the feature that uses it (see `suggest` in `composer.json`):
+`php-di/php-di` for `Dapr\Bridge\PhpDi`, and the Symfony or Laravel components for their respective bridges. If your own
+code used Monolog or php-di transitively through the SDK, require them directly.
 
 ## 2. Upgrade the package
 
@@ -32,8 +32,8 @@ from `src/lib` to `src`; this only matters if you referenced files inside the pa
 
 ## 3. Create the client
 
-1.x built the client with a builder and put every call on the client. 2.0 groups the calls by building block, one
-handler per property, and the methods have short names (`save`, `get`, `publish`, ...).
+1.x constructed the client with a builder and exposed every method directly on the client. 2.0 groups operations by
+building block, one handler per property, with short method names (`save`, `get`, `publish`, ...).
 
 ```php
 // 1.x
@@ -45,9 +45,9 @@ $client = \Dapr\Client\DaprClient::create();
 $client->state->save('statestore', new \Dapr\State\StateItem('key', 'value'));
 ```
 
-`DaprClient::create()` finds the sidecar through `DAPR_HTTP_ENDPOINT`, else `http://localhost:` plus `DAPR_HTTP_PORT`
-(default 3500), and sends `DAPR_API_TOKEN` when it is set. Pass your own Guzzle client, logger or
-`ReentrancyTokenContext` as arguments. The Symfony bundle and the Laravel provider register a ready client.
+`DaprClient::create()` resolves the sidecar from `DAPR_HTTP_ENDPOINT`, or `http://localhost:` plus `DAPR_HTTP_PORT`
+(default 3500), and attaches `DAPR_API_TOKEN` when set. You can pass your own Guzzle client, logger, or
+`ReentrancyTokenContext`. The Symfony bundle and Laravel provider register a preconfigured client.
 
 `clientBuilder()`, `DaprClientBuilder`, `withSerializationConfig()` and `withDeserializationConfig()` are removed.
 
@@ -89,17 +89,17 @@ The deprecated 1.x classes are gone: `Dapr\DaprClient` and `Dapr\Client` (the ol
   `InvalidArgumentException` before any request; `invoke()` and `invokeMethod()` reject an empty method name or one
   containing a `.` or `..` segment.
 - Opt-in retries (`DaprClient::create(retries: n)`) repeat idempotent calls that received `503` or no response (dropped
-  or timed-out connection) after normalising the request path, and never retry service invocations (whether targeted via
+  or timed-out connection) after normalizing the request path, and never retry service invocations (whether targeted via
   `/v1.0/invoke/`, the `dapr-app-id` header, or Basic Auth with username `dapr-app-id`), actor calls, output bindings,
-  or configuration register/unsubscribe calls. A delete with an ETag is retried only after a `503`. Other Basic Auth credentials (such as proxy credentials on a metadata
-  `GET`) still retry.
+  or configuration register/unsubscribe calls. A delete with an ETag is retried only after a `503`. Other Basic Auth
+  credentials (such as proxy credentials on a metadata `GET`) still retry.
 - `DaprAppBuilder` passes its configured `logger()` to the default sidecar HTTP client as well as the callback handlers
   and runtime.
 
 ## 4. Replace `App` with the app callback handler
 
 1.x served your routes and the sidecar's callbacks from `Dapr\App`, configured through php-di keys such as
-`dapr.actors` and `dapr.subscriptions`. 2.0 only answers the sidecar. Your own routes belong to your framework, or to a
+`dapr.actors` and `dapr.subscriptions`. 2.0 serves only the sidecar. Your own routes belong to your framework, or to a
 fallback handler.
 
 ```php
@@ -139,17 +139,17 @@ Removed with `App`:
   `dapr.deserializers.*` and the rest).
 - `Dapr\PubSub\Subscriptions`. Register subscriptions with `DaprAppBuilder::topic()`.
 
-The callbacks answer slightly differently:
+The callbacks behave slightly differently:
 
-- Actor callbacks answer exactly `200` on success. Deactivation answered `204` before. An unknown actor type, unknown
-  method or unresolvable actor answers `404` instead of `500`.
-- An unhealthy `HealthCheck` answers `503` on `GET /healthz` instead of `500`.
-- A callback without the right `dapr-api-token` (with `APP_API_TOKEN` set) answers `401 Unauthorized` instead of
-  `404`. `TokenAuth` also finds the token in `$_SERVER` and `$_ENV`, or takes it as a constructor argument.
-- A topic handler returns a `DeliveryStatus` (`SUCCESS`, `RETRY`, `DROP`), or nothing for success. A CloudEvent with an
-  empty `id`, `source` or `type` is dropped.
-- Literal route segments match percent-decoded, so `/t/a%3Ab` and `/t/a:b` are one route. Registering both throws
-  when the handler is built.
+- Actor callbacks return `200` on success. Deactivation previously returned `204`. Unknown actor types, unknown methods,
+  and unresolvable actors return `404` instead of `500`.
+- An unhealthy `HealthCheck` returns `503` on `GET /healthz` instead of `500`.
+- A callback missing a valid `dapr-api-token` (when `APP_API_TOKEN` is set) returns `401 Unauthorized` instead of
+  `404`. `TokenAuth` also checks `$_SERVER` and `$_ENV`, or accepts the token as a constructor argument.
+- A topic handler returns a `DeliveryStatus` (`SUCCESS`, `RETRY`, `DROP`), or `void`/`null` for success. A CloudEvent
+  whose `id`, `source`, or `type` is missing or empty is dropped.
+- Literal route segments match after percent-decoding, so `/t/a%3Ab` and `/t/a:b` collide as the same route. Registering
+  both throws when building the handler.
 
 ## 5. Actors
 
@@ -168,11 +168,11 @@ $builder->actors(['Counter' => Counter::class]);
 $counter = $actorProxy->get(ICounter::class, $id, 'Counter');
 ```
 
-**Hosted actors expose only an interface.** The runtime answers method and timer callbacks only for methods declared
-on an interface marked `#[\Dapr\Actors\Attributes\ActorInterface]` that the registered class implements; 1.x let the
-sidecar call any public method. Any other name answers `404 ERR_ACTOR_NOT_FOUND`, so an unmarked 1.x actor fails on
-its first call. Mark the interface, and include the methods your timers call. Lifecycle and reminder callbacks do not
-need it. See [The remote interface](docs/actors.md#the-remote-interface).
+**Hosted actors expose only a marked interface.** The runtime dispatches method and timer callbacks only for methods
+declared on an interface marked `#[\Dapr\Actors\Attributes\ActorInterface]` that the registered class implements; 1.x
+allowed the sidecar to call any public method. Any other method returns `404 ERR_ACTOR_NOT_FOUND`, so an unmarked 1.x
+actor fails on its first call. Mark the interface, and include any methods your timers invoke. Lifecycle and reminder
+callbacks do not require it. See [The remote interface](docs/actors.md#the-remote-interface).
 
 **Actor registration validates classes upfront.** `ActorConfig` and `DaprAppBuilder::actors()` reject unservable
 registrations immediately with an `InvalidArgumentException` naming the class: interfaces, abstract classes, classes
@@ -221,7 +221,7 @@ $runtime = new \Dapr\Actors\ActorRuntime($config, new \Dapr\Actors\ActorStateMan
 
 - `ActorState::init()` throws `Dapr\Exceptions\IllegalStateTransition` when a property was assigned before it, or when
   it runs twice. 1.x silently discarded such writes. Declare defaults on properties instead of assigning them in the
-  constructor; otherwise every call to that actor type answers `404`.
+  constructor; otherwise every call to that actor type returns `404`.
 - Each constructor parameter must use its own `ActorState` subclass. `ActorConfig` rejects two parameters of the same
   state class, because they would share one namespace and overwrite each other's cached keys.
 - A failed turn rolls back the whole activation. Deactivation clears the actor's file cache after the turn commits,
@@ -317,13 +317,13 @@ The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserializ
 - Outgoing values are JSON-encoded. Implement `JsonSerializable` to control a class's JSON. Fixed `DateInterval`s
   encode as ISO 8601 duration strings (in workflow payloads too); relative date-string intervals
   (`DateInterval::createFromDateString()`) and mixed-sign intervals throw `JsonException`.
-- Incoming values are hydrated into the type you ask for (`as`; 1.x `StateHandler` called it `asType`; or the declared type of a property or
-  parameter). A class with a static `fromArray()` builds itself. Otherwise constructor arguments and public properties
-  are filled recursively from their declared types. Dates are ISO-8601 strings with six fractional digits, and backed
-  enums use their value.
-- Arrays are not typed: a property declared `array` receives decoded JSON arrays. Hydrate the elements yourself, or
-  wrap them in a class with `fromArray()`, where 1.x used `#[ArrayOf]`.
-- An `as` type that names no existing class and no raw type (`array`, `mixed`, `string`, `int`, `float`, `bool`,
+- Incoming values are hydrated into the target type (`as`; 1.x `StateHandler` called it `asType`; or the declared type of
+  a property or parameter). A class with a static `fromArray()` method constructs itself. Otherwise, constructor
+  arguments and public properties are populated recursively from their declared types. Dates use ISO-8601 strings with
+  six fractional digits, and backed enums use their backing values.
+- Arrays are untyped: a property declared `array` receives decoded JSON arrays. Hydrate elements manually, or wrap them
+  in a class with `fromArray()` where 1.x used `#[ArrayOf]`.
+- An `as` type that names neither an existing class nor a raw type (`array`, `mixed`, `string`, `int`, `float`, `bool`,
   `object`, `null`) throws `InvalidArgumentException`. 1.x returned the raw data.
 
 ## 8. Pub/Sub
@@ -338,10 +338,9 @@ The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserializ
 
 - **Removed config keys.** Remove `grpc_port`, `log_level` and `state.default_store` from Symfony's `dapr`
   configuration and Laravel's `config/dapr.php`. Nothing read them: Symfony rejects them as unrecognized options, and
-  Laravel no longer publishes them. Configure sidecar endpoints and ports through `DAPR_HTTP_ENDPOINT`,
-  `DAPR_HTTP_PORT` (read by `SidecarConfig`). In Laravel apps with an older
-  published `config/dapr.php` that pins `http_port`, remove that line or set it to `null` so environment variables take
-  effect.
+  Laravel no longer publishes them. Configure sidecar endpoints and ports via `DAPR_HTTP_ENDPOINT` and
+  `DAPR_HTTP_PORT` (read by `SidecarConfig`). In Laravel apps with an older published `config/dapr.php` that pins
+  `http_port`, remove that line or set it to `null` so environment variables take effect.
 - **Consistent config errors.** Invalid Laravel `config/dapr.php` values now throw `InvalidArgumentException` naming
   the key, matching the Symfony bridge, instead of a `TypeError` from deep inside the provider.
 - **Signed Symfony cache entries.** `DaprCachePool` with a `serializationKey` no longer returns entries without the
@@ -394,5 +393,5 @@ meant to be extended.
 - [ ] Custom serializers replaced by `JsonSerializable` and `fromArray()`.
 - [ ] Renamed types and the `as:` argument updated (step 11).
 - [ ] Removed `grpc_port`, `log_level` and `state.default_store` from Symfony/Laravel config (step 9).
-- [ ] Code that caught Guzzle exceptions from client calls catches `DaprException` or `SidecarUnavailable`.
-- [ ] Callers that expected `204` or `500` from actor and health callbacks updated.
+- [ ] Code that caught Guzzle exceptions from client calls updated to catch `DaprException` or `SidecarUnavailable`.
+- [ ] Callers expecting `204` or `500` from actor and health callbacks updated.

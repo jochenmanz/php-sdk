@@ -7,8 +7,8 @@ namespace Dapr\State\Internal;
 use Dapr\Exceptions\StaleObjectEtags;
 
 /**
- * The ETags `StateManager::loadObject()` saw for one object, and whether a save has used them up since. Dapr answers a
- * save with no new ETag, so spent ETags can only be replaced by loading the object again.
+ * Tracks the ETags observed by `StateManager::loadObject()` and whether a subsequent save has spent them.
+ * Dapr does not return new ETags on write, so spent ETags can only be refreshed by reloading the object.
  *
  * @internal
  */
@@ -16,7 +16,7 @@ final readonly class ObjectEtags
 {
     /**
      * @param array<string, int|string|null> $etags
-     * @param string $prefix the key prefix they were loaded under: an ETag belongs to that key and no other
+     * @param string $prefix key prefix the ETags were loaded under (ETags apply only to those keys)
      */
     public function __construct(
         public array $etags,

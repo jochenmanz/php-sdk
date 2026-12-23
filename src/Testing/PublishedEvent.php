@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Dapr\Testing;
 
 /**
- * One event the code under test published to the {@see FakeSidecar}.
+ * An event published to {@see FakeSidecar}.
  */
 final readonly class PublishedEvent
 {
     /**
-     * @param mixed $data the event decoded from JSON, or the body as a string for another content type
+     * @param mixed $data decoded JSON payload, or the raw body string for non-JSON content types
      * @param array<array-key, mixed> $metadata
      */
     public function __construct(
@@ -22,7 +22,7 @@ final readonly class PublishedEvent
     ) {}
 
     /**
-     * @param list<string> $segments the decoded path segments after `/v1.0/publish/`
+     * @param list<string> $segments decoded path segments following `/v1.0/publish/`
      *
      * @return list<self>
      *

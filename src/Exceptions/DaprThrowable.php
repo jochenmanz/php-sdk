@@ -5,18 +5,15 @@ declare(strict_types=1);
 namespace Dapr\Exceptions;
 
 /**
- * Implemented by every exception the SDK throws on purpose, so one `catch (DaprThrowable $e)` covers them all:
+ * Implemented by every exception intentionally thrown by the SDK, so `catch (DaprThrowable $e)` covers all of them:
  *
- * - {@see DaprException} and its subclasses: the sidecar rejected a call, could not be reached, or state failed to
- *   save or delete. Worth retrying or reporting.
- * - {@see IllegalStateTransition}: the calling code used an object out of order, such as committing a transaction
- *   twice. A bug to fix, not to retry.
- * - {@see ObjectCreationFailed}: an actor, state or handler could not be built from its dependencies.
- * - {@see Http\HttpException}: an incoming sidecar callback was malformed, unknown or unauthorized.
- * - {@see TaskCancelled}: the task was cancelled because a sibling in its `Concurrent::all()` or `race()` group
- *   settled first. Let it pass: it is the group's own decision, not a failure.
+ * - {@see DaprException} and its subclasses: sidecar rejected a call, was unreachable, or state failed to persist.
+ * - {@see IllegalStateTransition}: caller misused an object's lifecycle (e.g., committing a transaction twice).
+ * - {@see ObjectCreationFailed}: an actor, state object, or callback handler could not be instantiated.
+ * - {@see Http\HttpException}: an inbound callback was malformed, unknown, or unauthorized.
+ * - {@see TaskCancelled}: cancelled because a sibling in its `Concurrent::all()` or `race()` group settled first.
+ *   Let it propagate; it represents group cancellation rather than an error.
  *
- * Arguments that break a method's documented contract still raise PHP's own `\InvalidArgumentException` or
- * `\TypeError`.
+ * Contract violations in caller arguments still throw standard SPL exceptions (`\InvalidArgumentException`, `\TypeError`).
  */
 interface DaprThrowable extends \Throwable {}

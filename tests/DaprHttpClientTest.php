@@ -194,14 +194,14 @@ class DaprHttpClientTest extends TestCase
         $client->post('/v1.0/publish/p/t');
     }
 
-    /** @return iterable<string, array{0: string, 1: bool, 2: int, 3?: class-string}>  the ETag, whether an answer arrived, the calls made, the failure */
+    /** @return iterable<string, array{0: string, 1: bool, 2: int, 3?: class-string}>  ETag, whether a response arrived, number of calls, failure class */
     public static function deletes(): iterable
     {
-        yield 'conditional, no answer' => ['e1', false, 1];
-        yield 'conditional, no connection' => ['e1', false, 1, \GuzzleHttp\Exception\ConnectException::class];
-        yield 'conditional, refused with a 503' => ['e1', true, 2];
-        yield 'unconditional, no answer' => ['', false, 2];
-        yield 'unconditional, refused with a 503' => ['', true, 2];
+        yield 'conditional, no response' => ['e1', false, 1];
+        yield 'conditional, connection failure' => ['e1', false, 1, \GuzzleHttp\Exception\ConnectException::class];
+        yield 'conditional, 503 response' => ['e1', true, 2];
+        yield 'unconditional, no response' => ['', false, 2];
+        yield 'unconditional, 503 response' => ['', true, 2];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('deletes')]
@@ -253,10 +253,10 @@ class DaprHttpClientTest extends TestCase
         yield 'invocation behind a doubled slash' => ['PUT', '/v1.0//invoke/orders/method/charge'];
         yield 'actor without arguments' => ['GET', '/v1.0/actors/Cart/one/method/charge'];
         yield 'actor with arguments' => ['PUT', '/v1.0/actors/Cart/one/method/charge'];
-        // A registration creates a sidecar subscription; a lost answer would leave one the caller cannot unsubscribe
+        // Registration creates a sidecar subscription; a lost response would orphan one the caller cannot remove.
         yield 'configuration subscription' => ['GET', '/v1.0/configuration/config/subscribe'];
         yield 'alpha configuration subscription' => ['GET', '/v1.0-alpha1/configuration/config/subscribe'];
-        // A repeated unsubscribe after a lost 200 gets "does not exist" and hides whether the first one worked
+        // Retrying unsubscribe after a lost 200 returns "does not exist", masking whether the first request succeeded.
         yield 'configuration unsubscribe' => ['GET', '/v1.0/configuration/config/sub-1/unsubscribe'];
         yield 'alpha configuration unsubscribe' => ['GET', '/v1.0-alpha1/configuration/config/sub-1/unsubscribe'];
     }
@@ -274,10 +274,10 @@ class DaprHttpClientTest extends TestCase
 
         try {
             $configuration->register('team/config', ['key1']);
-            self::fail('expected the 503');
+            self::fail('Expected HTTP 503 to throw');
         } catch (\Dapr\Exceptions\DaprException $e) {
             self::assertSame(503, $e->getStatusCode());
-            self::assertSame(1, $mock->count(), 'the second response was not requested');
+            self::assertSame(1, $mock->count(), 'Second response must not be requested');
         }
     }
 
@@ -307,7 +307,7 @@ class DaprHttpClientTest extends TestCase
 
         try {
             $configuration->unsubscribe('team/config', 'sub-1');
-            self::fail('expected the lost answer');
+            self::fail('Expected lost response to throw');
         } catch (\Dapr\Exceptions\SidecarUnavailable $e) {
             self::assertStringContainsString($failureDetails, $e->getMessage());
             self::assertSame(
@@ -320,7 +320,7 @@ class DaprHttpClientTest extends TestCase
                 ],
                 $logger->context,
             );
-            self::assertSame(1, $mock->count(), 'the second response was not requested');
+            self::assertSame(1, $mock->count(), 'Second response must not be requested');
             self::assertSame(
                 '/v1.0/configuration/team%2Fconfig/sub-1/unsubscribe',
                 $mock->getLastRequest()?->getUri()->getPath(),
@@ -342,11 +342,11 @@ class DaprHttpClientTest extends TestCase
 
         try {
             $configuration->subscribe('team/config', static function (): void {}, ['key1']);
-            self::fail('expected the 503');
+            self::fail('Expected HTTP 503 to throw');
         } catch (\Dapr\Exceptions\DaprException $e) {
             self::assertSame(503, $e->getStatusCode());
             self::assertSame('ERR_CONFIGURATION_SUBSCRIBE', $e->getDaprErrorCode());
-            self::assertSame(1, $mock->count(), 'the second response was not requested');
+            self::assertSame(1, $mock->count(), 'Second response must not be requested');
             self::assertSame(
                 '/v1.0/configuration/team%2Fconfig/subscribe',
                 $mock->getLastRequest()?->getUri()->getPath(),
@@ -386,9 +386,9 @@ class DaprHttpClientTest extends TestCase
 
         try {
             $client->request($method, $path);
-            self::fail('expected the 503');
+            self::fail('Expected HTTP 503 to throw');
         } catch (\GuzzleHttp\Exception\ServerException) {
-            self::assertSame(1, $mock->count(), 'the second response was not requested');
+            self::assertSame(1, $mock->count(), 'Second response must not be requested');
         }
     }
 
@@ -433,9 +433,9 @@ class DaprHttpClientTest extends TestCase
 
         try {
             $client->post('/v1.0/publish/p/t');
-            self::fail('expected the timeout');
+            self::fail('Expected timeout to throw');
         } catch (\GuzzleHttp\Exception\NetworkTimeoutException) {
-            self::assertSame(1, $mock->count(), 'the second response was not requested');
+            self::assertSame(1, $mock->count(), 'Second response must not be requested');
         }
     }
 
@@ -451,9 +451,9 @@ class DaprHttpClientTest extends TestCase
 
         try {
             $client->get('/v1.0/state/s/k');
-            self::fail('expected the timeout');
+            self::fail('Expected timeout to throw');
         } catch (\GuzzleHttp\Exception\ResponseTimeoutException) {
-            self::assertSame(1, $mock->count(), 'the second response was not requested');
+            self::assertSame(1, $mock->count(), 'Second response must not be requested');
         }
     }
 
@@ -470,9 +470,9 @@ class DaprHttpClientTest extends TestCase
 
         try {
             $client->request($method, $path);
-            self::fail('expected the timeout');
+            self::fail('Expected timeout to throw');
         } catch (\GuzzleHttp\Exception\NetworkTimeoutException) {
-            self::assertSame(1, $mock->count(), 'the second response was not requested');
+            self::assertSame(1, $mock->count(), 'Second response must not be requested');
         }
     }
 
@@ -517,9 +517,9 @@ class DaprHttpClientTest extends TestCase
 
         try {
             $client->request($method, $uri, $options);
-            self::fail('expected the read timeout');
+            self::fail('Expected read timeout to throw');
         } catch (\GuzzleHttp\Exception\NetworkTimeoutException) {
-            self::assertSame(1, $mock->count(), 'the second response was not requested');
+            self::assertSame(1, $mock->count(), 'Second response must not be requested');
         }
     }
 

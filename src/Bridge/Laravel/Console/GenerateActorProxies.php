@@ -15,7 +15,7 @@ final class GenerateActorProxies extends Command
     protected $signature = 'dapr:proxies';
 
     /** @var string */
-    protected $description = 'Generate the Dapr actor proxy classes listed in dapr.actor_proxies';
+    protected $description = 'Generate Dapr actor proxy classes listed in dapr.actor_proxies';
 
     public function handle(Repository $config): int
     {
@@ -35,8 +35,8 @@ final class GenerateActorProxies extends Command
         try {
             $files = ProxyClass::warm($names, self::directory($config));
         } catch (CacheFailure $failure) {
-            // The app still works if it has a writable temporary directory at run time
-            $this->warn("No proxies generated, each will be on first use: {$failure->getMessage()}");
+            // App still works at runtime as long as a writable temp directory exists.
+            $this->warn("No proxies generated; each will be generated on first use: {$failure->getMessage()}");
 
             return self::SUCCESS;
         }

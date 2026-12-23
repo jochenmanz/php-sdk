@@ -8,8 +8,8 @@ use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\Before;
 
 /**
- * Runs each test without the `DAPR_*` variables of the shell, such as those `dapr run` sets, and puts them back. PHP
- * copies them into `$_SERVER`, so `putenv()` alone does not clear them.
+ * Runs each test without the shell's `DAPR_*` environment variables (such as those set by `dapr run`), then restores
+ * them. PHP copies them into `$_SERVER`, so `putenv()` alone does not clear them.
  */
 trait CleanDaprEnvironment
 {
@@ -19,7 +19,7 @@ trait CleanDaprEnvironment
     #[Before]
     protected function clearDaprEnvironment(): void
     {
-        foreach (['DAPR_HTTP_ENDPOINT', 'DAPR_HTTP_PORT', 'DAPR_API_TOKEN'] as $name) {
+        foreach (['DAPR_HTTP_ENDPOINT', 'DAPR_HTTP_PORT', 'DAPR_API_TOKEN', 'APP_API_TOKEN'] as $name) {
             $this->daprEnvironment[$name] = [getenv($name), $_SERVER[$name] ?? null, $_ENV[$name] ?? null];
             putenv($name);
             unset($_SERVER[$name], $_ENV[$name]);

@@ -76,9 +76,9 @@ class LaravelProviderTest extends TestCase
     /** @return iterable<string, array{array<string, mixed>}> */
     public static function invalidClientSettings(): iterable
     {
-        yield 'a timeout that is no number' => [['timeout' => 'typo']];
-        yield 'a negative connect timeout' => [['connect_timeout' => -1]];
-        yield 'retries that are no integer' => [['retries' => 'two']];
+        yield 'non-numeric timeout' => [['timeout' => 'typo']];
+        yield 'negative connect timeout' => [['connect_timeout' => -1]];
+        yield 'non-integer retries' => [['retries' => 'two']];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('invalidClientSettings')]
@@ -93,7 +93,7 @@ class LaravelProviderTest extends TestCase
     {
         $http = $this->app(['client' => ['timeout' => null, 'retries' => '2']])->make(DaprServiceProvider::HTTP_CLIENT);
 
-        self::assertEmpty($http->getConfig('timeout'), 'no limit');
+        self::assertEmpty($http->getConfig('timeout'), 'null timeout means no limit');
     }
 
     public function testTheSidecarIsFoundByEndpointUnlessAPortIsConfigured(): void
@@ -152,15 +152,15 @@ class LaravelProviderTest extends TestCase
      */
     public static function invalidActors(): iterable
     {
-        yield 'two classes with one type' => [
+        yield 'duplicate type across classes' => [
             [
                 'actors' => [['class' => Counter::class, 'type' => 'Foo'], ['class' => Cart::class, 'type' => 'Foo']],
             ],
             'dapr.actors: type "Foo"',
         ];
-        yield 'the former type-to-class map' => [['actors' => ['Foo' => Counter::class]], 'dapr.actors: entry "Foo"'];
-        yield 'an entry without a class' => [['actors' => [['type' => 'Foo']]], 'dapr.actors[0].class'];
-        yield 'an unknown class' => [['actors' => [['class' => 'No\Such\Actor']]], 'No\Such\Actor'];
+        yield 'legacy type-to-class map' => [['actors' => ['Foo' => Counter::class]], 'dapr.actors: entry "Foo"'];
+        yield 'entry missing class' => [['actors' => [['type' => 'Foo']]], 'dapr.actors[0].class'];
+        yield 'unknown class' => [['actors' => [['class' => 'No\Such\Actor']]], 'No\Such\Actor'];
     }
 
     public function testActorsConfigDurationsBecomeDateIntervals(): void
@@ -274,8 +274,8 @@ class LaravelProviderTest extends TestCase
     public static function invalidReentrancy(): iterable
     {
         yield 'zero depth' => [['reentrancy' => ['enabled' => true, 'max_stack_depth' => 0]], 'max_stack_depth'];
-        yield 'not a block' => [['reentrancy' => true], 'dapr.actors_config.reentrancy'];
-        yield 'the former key' => [['reentrant_config' => ['max_retries' => 3]], 'reentrant_config'];
+        yield 'non-array value' => [['reentrancy' => true], 'dapr.actors_config.reentrancy'];
+        yield 'legacy key' => [['reentrant_config' => ['max_retries' => 3]], 'reentrant_config'];
     }
 
     public function testThePublishedNullReentrantConfigStaysAccepted(): void
@@ -363,13 +363,13 @@ class LaravelProviderTest extends TestCase
      */
     public static function invalidCallbacks(): iterable
     {
-        yield 'subscription without a topic' => [
+        yield 'subscription missing topic' => [
             ['subscriptions' => [['pubsub_name' => 'bus']]],
             'dapr.subscriptions[0].topic',
         ];
-        yield 'binding without a handler' => [['bindings' => [['name' => 'cron']]], 'dapr.bindings[0].handler'];
-        yield 'job without a name' => [['jobs' => [['handler' => 'x']]], 'dapr.jobs[0].name'];
-        yield 'a bulk limit that is not positive' => [
+        yield 'binding missing handler' => [['bindings' => [['name' => 'cron']]], 'dapr.bindings[0].handler'];
+        yield 'job missing name' => [['jobs' => [['handler' => 'x']]], 'dapr.jobs[0].name'];
+        yield 'non-positive bulk limit' => [
             ['subscriptions' => [['pubsub_name' => 'bus', 'topic' => 't', 'bulk' => ['max_messages_count' => 0]]]],
             'maxMessagesCount',
         ];
@@ -417,12 +417,12 @@ class LaravelProviderTest extends TestCase
      */
     public static function mistypedActorsConfig(): iterable
     {
-        yield 'drain_enabled as a string' => [['drain_enabled' => 'yes'], 'dapr.actors_config.drain_enabled'];
-        yield 'reminders_storage_partitions as a string' => [
+        yield 'string drain_enabled' => [['drain_enabled' => 'yes'], 'dapr.actors_config.drain_enabled'];
+        yield 'string reminders_storage_partitions' => [
             ['reminders_storage_partitions' => '4'],
             'dapr.actors_config.reminders_storage_partitions',
         ];
-        yield 'cache_class as an integer' => [['cache_class' => 1], 'dapr.actors_config.cache_class'];
+        yield 'integer cache_class' => [['cache_class' => 1], 'dapr.actors_config.cache_class'];
     }
 
     /**

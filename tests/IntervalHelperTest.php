@@ -85,11 +85,11 @@ class IntervalHelperTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function unreadableDurations(): iterable
     {
-        yield 'a number without a unit' => ['5'];
-        yield 'a sign alone' => ['+'];
-        yield 'two signs' => ['++5s'];
-        yield 'a point alone' => ['.s'];
-        yield 'an ISO duration that is cut off' => ['Pxx'];
+        yield 'number without unit' => ['5'];
+        yield 'sign without value' => ['+'];
+        yield 'repeated sign' => ['++5s'];
+        yield 'decimal point without digits' => ['.s'];
+        yield 'truncated ISO duration' => ['Pxx'];
     }
 
     public function testFromDaprReadsARepeatingIsoInterval(): void

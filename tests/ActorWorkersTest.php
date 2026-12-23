@@ -58,7 +58,7 @@ final class WorkersCounter extends AbstractActor implements WorkersCounterApi
 }
 
 /**
- * Two long-running workers that serve the same app: the sidecar sends each actor call to either of them.
+ * Two long-running workers serving the same app; the sidecar routes each actor call to either one.
  */
 class ActorWorkersTest extends TestCase
 {
@@ -80,7 +80,7 @@ class ActorWorkersTest extends TestCase
         $worker = fn(): DaprAppHandler => $this->worker($sidecar, cacheClass: FileCache::class);
         self::assertSame(1, $this->increment($worker(), $id));
 
-        // The sidecar applies the second increment, but its answer never arrives
+        // The sidecar applies the second increment, but its response is lost
         $sidecar->respondOnce('POST', "/v1.0/actors/Counter/{$id}/state", function (RecordedRequest $request): Throwable {
             $this->stored = $request->json()[0]['request']['value'];
 
@@ -89,7 +89,7 @@ class ActorWorkersTest extends TestCase
         $lost = $worker()->handle(new ServerRequest('PUT', "/actors/Counter/{$id}/method/increment"));
         self::assertSame(500, $lost->getStatusCode());
 
-        self::assertSame(3, $this->increment($worker(), $id), 'the next process reads what the sidecar holds');
+        self::assertSame(3, $this->increment($worker(), $id), 'Next worker should read the state held by the sidecar');
         new FileCache(new ActorReference($id, 'Counter'), '')->clearActor('Counter', $id);
     }
 
@@ -110,7 +110,7 @@ class ActorWorkersTest extends TestCase
         return (int) (string) $response->getBody();
     }
 
-    /** @param mixed ...$config further arguments of the actor configuration */
+    /** @param mixed ...$config additional ActorConfig arguments */
     private function worker(FakeSidecar $sidecar, mixed ...$config): DaprAppHandler
     {
         return new DaprAppBuilder()
@@ -127,7 +127,7 @@ class ActorWorkersTest extends TestCase
         return $sidecar;
     }
 
-    /** Makes the fake keep the state of one actor. */
+    /** Configures the fake sidecar to persist state for one actor. */
     private function share(FakeSidecar $sidecar, string $id): void
     {
         $sidecar

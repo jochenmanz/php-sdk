@@ -20,7 +20,7 @@ enum Retention: int
     // Evict the cache after settlement.
     case Clear = 2;
 
-    /** A sibling turn unwound or exited during nested rollback; never commit, roll back, clear/dirty, and fail. */
+    /** A sibling turn unwound or exited during nested rollback; do not commit; roll back, clear or dirty the state, and fail. */
     case Poison = 3;
 
     public function raise(self $other): self

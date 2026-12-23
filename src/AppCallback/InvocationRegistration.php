@@ -12,11 +12,11 @@ use LogicException;
  */
 final readonly class InvocationRegistration
 {
-    /** @var non-empty-list<string> upper case, as a request carries them */
+    /** @var non-empty-list<string> uppercase HTTP method names */
     public array $httpMethods;
 
     /**
-     * @param non-empty-list<string> $httpMethods in any case
+     * @param non-empty-list<string> $httpMethods case-insensitive
      */
     public function __construct(
         public string $method,

@@ -15,7 +15,7 @@ final class ConfigurationRegistration
     private function __construct() {}
 
     /**
-     * @return ?non-empty-string the `id` of the sidecar's `{"id": "..."}` registration answer
+     * @return ?non-empty-string the `id` from the sidecar's `{"id": "..."}` registration response
      */
     public static function id(mixed $registration): ?string
     {

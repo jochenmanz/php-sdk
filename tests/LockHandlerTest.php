@@ -130,10 +130,10 @@ class LockHandlerTest extends DaprTests
     /** @return iterable<string, array{string, string}> */
     public static function scalarAnswers(): iterable
     {
-        yield 'lock, a string' => ['lock', '"not-an-object"'];
-        yield 'lock, a number' => ['lock', '123'];
-        yield 'unlock, a string' => ['unlock', '"not-an-object"'];
-        yield 'unlock, null' => ['unlock', 'null'];
+        yield 'lock string' => ['lock', '"not-an-object"'];
+        yield 'lock number' => ['lock', '123'];
+        yield 'unlock string' => ['unlock', '"not-an-object"'];
+        yield 'unlock null' => ['unlock', 'null'];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('scalarAnswers')]

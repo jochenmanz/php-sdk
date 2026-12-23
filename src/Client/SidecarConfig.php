@@ -12,11 +12,17 @@ final readonly class SidecarConfig
         public string $httpEndpoint = 'http://localhost:3500',
         #[\SensitiveParameter]
         public ?string $apiToken = null,
+        public string $grpcEndpoint = 'localhost:50001',
     ) {}
 
     public static function fromEnvironment(): self
     {
-        return new self(httpEndpoint: self::httpEndpoint(), apiToken: Environment::get('DAPR_API_TOKEN'));
+        return new self(
+            httpEndpoint: self::httpEndpoint(),
+            apiToken: Environment::get('DAPR_API_TOKEN'),
+            grpcEndpoint: Environment::get('DAPR_GRPC_ENDPOINT')
+            ?? 'localhost:' . (Environment::get('DAPR_GRPC_PORT') ?? '50001'),
+        );
     }
 
     private static function httpEndpoint(): string

@@ -17,24 +17,24 @@ interface Actor
     function onDeactivation(): void;
 
     /**
-     * @throws \Dapr\Exceptions\DaprException unless the sidecar answers 204
+     * @throws \Dapr\Exceptions\DaprException unless the sidecar returns 204
      */
     function deleteTimer(string $name): void;
 
     /**
-     * @throws \Dapr\Exceptions\DaprException unless the sidecar answers 204
+     * @throws \Dapr\Exceptions\DaprException unless the sidecar returns 204
      */
     function createTimer(Timer $timer): void;
 
     /**
-     * @throws \Dapr\Exceptions\DaprException unless the sidecar answers 204
+     * @throws \Dapr\Exceptions\DaprException unless the sidecar returns 204
      */
     function deleteReminder(string $name): void;
 
     function getReminder(string $name): ?Reminder;
 
     /**
-     * @throws \Dapr\Exceptions\DaprException unless the sidecar answers 204
+     * @throws \Dapr\Exceptions\DaprException unless the sidecar returns 204
      */
     function createReminder(Reminder $reminder): void;
 }

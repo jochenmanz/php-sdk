@@ -164,7 +164,7 @@ class BindingJobCallbackTest extends TestCase
         self::assertSame(200, $handler->handle($this->request('OPTIONS', '/bindings/cron'))->getStatusCode());
         self::assertSame(200, $handler->handle($this->request('POST', '/bindings/cron', '{}'))->getStatusCode());
         self::assertCount(1, $binding->events);
-        self::assertSame('cron', $binding->events[0]->name, 'the event carries the binding name, not its route');
+        self::assertSame('cron', $binding->events[0]->name, 'Event should carry the binding name, not its route');
 
         self::assertSame(404, $handler->handle($this->request('OPTIONS', '/cron'))->getStatusCode());
         self::assertSame(404, $handler->handle($this->request('POST', '/cron', '{}'))->getStatusCode());
@@ -227,7 +227,11 @@ class BindingJobCallbackTest extends TestCase
         self::assertSame('3', $event->metadata['partition']);
         self::assertSame('acme', $event->metadata['X-Tenant']);
         self::assertSame('00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01', $event->metadata['traceparent']);
-        self::assertArrayNotHasKey('dapr-api-token', $event->metadata, 'the sidecar token is not handed to app code');
+        self::assertArrayNotHasKey(
+            'dapr-api-token',
+            $event->metadata,
+            'Sidecar API token must not be exposed to app code',
+        );
     }
 
     public function testABodyThatIsNotJsonReachesTheHandlerAsTheRawString(): void
@@ -325,7 +329,11 @@ class BindingJobCallbackTest extends TestCase
 
         $response = $handler->handle($this->request('POST', '/cron', '{}'));
 
-        self::assertSame(500, $response->getStatusCode(), 'a 404 would make the sidecar treat the event as unhandled');
+        self::assertSame(
+            500,
+            $response->getStatusCode(),
+            'Must return 500 rather than 404 so the sidecar treats the event as failed',
+        );
         self::assertSame('ERR_CALLBACK_FAILED', $this->json($response)['errorCode']);
     }
 
@@ -350,7 +358,7 @@ class BindingJobCallbackTest extends TestCase
             ->binding('cron', 'cron.handler'));
 
         $handler->handle($this->request('OPTIONS', '/cron'));
-        self::assertSame([], $resolver->requested, 'the probe does not need the handler');
+        self::assertSame([], $resolver->requested, 'OPTIONS probe must not resolve the handler');
 
         $handler->handle($this->request('POST', '/cron', '{}'));
         $handler->handle($this->request('POST', '/cron', '{}'));
@@ -441,7 +449,7 @@ class BindingJobCallbackTest extends TestCase
         $builder = new DaprAppBuilder()->job('nightly', static fn() => null);
 
         $this->expectException(\Dapr\Exceptions\IllegalStateTransition::class);
-        $this->expectExceptionMessage('callbacks() must come before');
+        $this->expectExceptionMessage('callbacks() must be called before');
         $builder->callbacks(new \Dapr\AppCallback\AppCallbacks());
     }
 
@@ -518,7 +526,11 @@ class BindingJobCallbackTest extends TestCase
             'Content-Type' => 'application/json',
         ]));
 
-        self::assertSame(200, $response->getStatusCode(), 'a 400 would only mark the trigger failed for a body that cannot change');
+        self::assertSame(
+            200,
+            $response->getStatusCode(),
+            'Must return 200 rather than 400 for non-JSON payloads',
+        );
         self::assertSame('rebuild the index', $job->events[0]->data);
         self::assertSame('rebuild the index', $job->events[0]->body);
     }
@@ -563,7 +575,11 @@ class BindingJobCallbackTest extends TestCase
         self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
         self::assertSame('ERR_JOB_HANDLER_NOT_FOUND', $this->json($response)['errorCode']);
         self::assertStringContainsString('weekly', $this->json($response)['message']);
-        self::assertSame(1, $this->logger->errorCount(), 'the scheduler drops the job silently, so the app must say so');
+        self::assertSame(
+            1,
+            $this->logger->errorCount(),
+            'Missing job handler must be logged because the scheduler drops the trigger without retrying',
+        );
     }
 
     public function testJobsAreServedWhenNoHandlerIsRegistered(): void
@@ -594,7 +610,11 @@ class BindingJobCallbackTest extends TestCase
 
         $response = $handler->handle($this->request('POST', '/job/nightly', '{}'));
 
-        self::assertSame(500, $response->getStatusCode(), 'a 404 makes the scheduler drop the trigger without a retry');
+        self::assertSame(
+            500,
+            $response->getStatusCode(),
+            'Must return 500 rather than 404 so the scheduler applies the retry policy',
+        );
         self::assertSame('ERR_CALLBACK_FAILED', $this->json($response)['errorCode']);
     }
 
@@ -627,7 +647,7 @@ class BindingJobCallbackTest extends TestCase
         $handler = $this->handler(static fn(DaprAppBuilder $b) => $b
             ->handlerResolver($resolver)
             ->job('nightly', 'nightly.handler'));
-        self::assertSame([], $resolver->requested, 'nothing resolves at build time');
+        self::assertSame([], $resolver->requested, 'Handler must not resolve at build time');
 
         $handler->handle($this->request('POST', '/job/nightly', '{}'));
         $handler->handle($this->request('POST', '/job/nightly', '{}'));

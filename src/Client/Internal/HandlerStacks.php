@@ -18,7 +18,7 @@ final class HandlerStacks
 {
     private function __construct() {}
 
-    /** Whether the SDK can own a cURL multi handle: `ext-curl` is optional, so Guzzle may have to use streams. */
+    /** Whether `ext-curl` multi handles are available; otherwise Guzzle falls back to blocking streams. */
     public static function curlUsable(): bool
     {
         return function_exists('curl_multi_exec') && function_exists('curl_exec');
@@ -33,7 +33,7 @@ final class HandlerStacks
     }
 
     /**
-     * Guzzle's own handler, for a PHP without cURL; its calls block. The middleware is the same as in
+     * Default Guzzle handler for PHP builds without cURL; calls block. Uses the same middleware stack as
      * {@see polled()}.
      */
     public static function unpolled(?LoggerInterface $logger, int $retries): HandlerStack
@@ -65,7 +65,7 @@ final class HandlerStacks
             $started = hrtime(true);
             $context = static fn(?int $status): array => [
                 'method' => $request->getMethod(),
-                // The path only: query values (state metadata, configuration keys) stay out of the logs
+                // Log only the path; omit query values (state metadata, configuration keys).
                 'uri' => $request->getUri()->getPath(),
                 'status' => $status,
                 'ms' => round((hrtime(true) - $started) / 1e6, 1),

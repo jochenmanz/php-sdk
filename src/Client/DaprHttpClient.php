@@ -15,19 +15,19 @@ class DaprHttpClient
 {
     public const float DEFAULT_CONNECT_TIMEOUT = 5.0;
 
-    /** Seconds a whole call may take by default. Streams (configuration subscriptions) are exempt. */
+    /** Default total call timeout in seconds. Streams (configuration subscriptions) are exempt. */
     public const float DEFAULT_TIMEOUT = 60.0;
 
     /**
-     * Seconds one scheduler poll may block waiting for the network. Guzzle's own default of one second delays a
-     * wake-up and starves a host event loop.
+     * Maximum seconds a scheduler poll waits for network readiness. Guzzle's 1 s default delays wake-ups and starves
+     * host event loops.
      */
     public const float DEFAULT_SELECT_TIMEOUT = 0.02;
 
     /**
-     * @param ?float $timeout seconds a whole call may take; null waits as long as the sidecar needs
-     * @param int $retries retries of an idempotent call that got no response or a `503`, with exponential backoff
-     * @param float $selectTimeout seconds one scheduler poll may block; 0 never blocks (for a host loop's timer)
+     * @param ?float $timeout total call timeout in seconds (`null` for no limit)
+     * @param int $retries retry count for idempotent calls on missing response or `503` with exponential backoff
+     * @param float $selectTimeout max seconds a scheduler poll waits (`0` returns immediately for host-loop timers)
      */
     public static function fromEnvironment(
         ?float $timeout = self::DEFAULT_TIMEOUT,
@@ -42,10 +42,9 @@ class DaprHttpClient
     }
 
     /**
-     * @param string|int|null $httpPort Dapr's default, 3500, when null or empty: an unset `DAPR_HTTP_PORT` arrives as
-     *                                  either
-     * @param ?float $timeout seconds a whole call may take; null for no limit
-     * @param int $retries retries of an idempotent call that got no response or a `503`, with exponential backoff
+     * @param string|int|null $httpPort defaults to `3500` when `null` or empty (unset `DAPR_HTTP_PORT`)
+     * @param ?float $timeout total call timeout in seconds (`null` for no limit)
+     * @param int $retries retry count for idempotent calls on missing response or `503` with exponential backoff
      */
     public static function sidecar(
         string|int|null $httpPort = null,

@@ -1,14 +1,14 @@
 # Hosting the app callbacks
 
 The Dapr sidecar calls your app for actor invocations, actor config, health, pub/sub discovery and delivery, input
-bindings, scheduled jobs and invoked methods. `Dapr\AppCallback\DaprAppHandler` answers all of them. It is a PSR-15
+bindings, scheduled jobs and invoked methods. `Dapr\AppCallback\DaprAppHandler` serves all of them. It is a PSR-15
 `RequestHandlerInterface`, so any host that turns its request into a PSR-7 `ServerRequestInterface` can mount it
 without a container, router or framework.
 
-Unexpected callback exceptions produce HTTP `500` with error code `ERR_CALLBACK_FAILED` and message `Callback failed`.
+Unexpected callback exceptions return HTTP `500` with error code `ERR_CALLBACK_FAILED` and message `Callback failed`.
 The handler logs the original exception through the configured logger and replaces invalid UTF-8 in error responses
-with the Unicode replacement character. A response middleware that throws gives the same `500`; the middleware after it
-still runs.
+with the Unicode replacement character. A response middleware that throws produces the same `500`; subsequent
+middleware still runs.
 
 `DaprAppBuilder` builds a working handler with defaults for everything. The plain-PHP host below is
 [`examples/frameworkless/index.php`](../examples/frameworkless/index.php). Run it from the repository root with
@@ -76,6 +76,7 @@ What the handler serves:
 | Topic delivery, single and bulk | `POST` to the subscription's route (default `/dapr/pubsub/{pubsub}/{topic}`) and each routing rule path |
 | Input binding probe and event | `OPTIONS` and `POST /{binding}` (or the `route` passed to `binding()`) |
 | Jobs | `POST /job/{name}`; `anyJob()` handles names without a handler of their own |
+| Workflow work items | `POST /dapr/workflow/work-item`, after `workflows()`; called by a [workflow worker](workflows.md#where-the-work-runs), not by the sidecar |
 | Service invocation | Registered `/{method}` paths via `invocation()` with their configured HTTP methods |
 
 Topic, binding, job and invocation handlers are closures or `TopicHandler`, `InputBindingHandler`, `JobHandler` and
@@ -83,17 +84,17 @@ Topic, binding, job and invocation handlers are closures or `TopicHandler`, `Inp
 resolver uses `ObjectFactory`). Pass `null` as the topic handler to declare a subscription that your fallback or
 framework serves.
 
-Every event object has `dataAs(Order::class)`, which builds the payload as your class
+Every event object exposes `dataAs(Order::class)`, which hydrates the payload into your class
 ([typed payloads](pubsub.md#typed-payloads)).
 
-Matching is exact: the query string is ignored, there is no trailing-slash normalization, and literal routes win over
-templated ones. Path parameters are percent-decoded once, and literal segments match percent-decoded on both sides. A
-request matching a path with the wrong HTTP method goes to the fallback, or answers `405` with an `Allow` header when
-there is no fallback. `$handler->routes()` exposes the route table for framework bridges.
+Route matching is exact: query strings are ignored, trailing slashes are not normalized, and literal routes take
+precedence over templated ones. Path parameters are percent-decoded once, and literal segments match percent-decoded
+on both sides. A request matching a path with the wrong HTTP method falls through to the fallback, or returns `405`
+with an `Allow` header if no fallback is configured. `$handler->routes()` exposes the route table for framework bridges.
 
-The handler also applies `APP_API_TOKEN` checking, tracing header propagation and actor reentrancy tokens to every
-request, including the fallback's; only `GET /healthz` needs no token, because the sidecar's health probe sends none. A
-handler instance is reusable across requests, so mount one per worker.
+The handler also enforces `APP_API_TOKEN` verification, tracing header propagation, and actor reentrancy tokens on every
+request, including the fallback's. Only `GET /healthz` is exempt from token verification, since the sidecar's health
+probe sends no token. Handler instances are reusable across requests, so construct one per worker.
 
 ## Symfony
 
@@ -134,7 +135,7 @@ dapr:
     - { name: cron, handler: App\Handler\CronHandler }  # route defaults to /cron
   jobs:
     - { name: nightly-report, handler: App\Handler\ReportHandler }
-    - { name: '*', handler: App\Handler\AnyJobHandler } # every job without a handler of its own
+    - { name: '*', handler: App\Handler\AnyJobHandler } # every job without a dedicated handler
   invocations:                                          # methods other apps call through service invocation
     - { method: 'orders/{id}', handler: App\Handler\GetOrder, http_methods: [GET] } # default: every common method
   transports:
@@ -217,7 +218,8 @@ Enable optional Symfony component adapters under `dapr.transports` (or instantia
   conflict with `usleep()`, which would stall the scheduler and the acquisition it waits for) and a `delete()` throws
   `LockReleasingException` instead of acting on a key that is not yet held. This holds across store instances with the
   same configuration, and a release that is still pending confirms only its own record: another release or acquisition
-  on the same `Key` is not undone by its late reply. A lost reply to the lock call can leave a lock held in Dapr until its lease ends.
+  on the same `Key` is not undone by its late reply. A lost response to `lock()` can leave a lock held in Dapr until
+  its lease expires.
 
 ## Laravel
 
@@ -272,7 +274,7 @@ return [
     ],
     'jobs' => [
         ['name' => 'nightly-report', 'handler' => App\Dapr\ReportHandler::class],
-        ['name' => '*', 'handler' => App\Dapr\AnyJobHandler::class],      // every job without a handler of its own
+        ['name' => '*', 'handler' => App\Dapr\AnyJobHandler::class],      // every job without a dedicated handler
     ],
     'invocations' => [                                   // methods other apps call through service invocation
         ['method' => 'orders/{id}', 'handler' => App\Dapr\GetOrder::class, 'http_methods' => ['GET']],
@@ -398,6 +400,6 @@ Contract notes:
 - **Deletions:** `deletedKeys` lists keys whose item arrived as `{}` (how Redis reports deletions—because Dapr omits
   empty fields, a Redis key set to `""` also arrives as `{}` and reads back as absent; an item with a present empty
   string value stays in `items`).
-- **Delivery & errors:** Returning normally answers `200`, throwing answers `500` (and logs), malformed payloads answer
+- **Delivery & errors:** Returning normally yields `200`, throwing yields `500` (and logs), malformed payloads yield
   `400`, and non-POST methods answer `405`. Delivery is best-effort—re-read current values with `configuration->get()`
   right after `register()` and after restarts, and `unsubscribe()` when shutting down.

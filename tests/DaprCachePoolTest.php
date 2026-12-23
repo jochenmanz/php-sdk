@@ -183,10 +183,10 @@ class DaprCachePoolTest extends TestCase
         $this->state->expects($this->never())->method('save');
 
         self::assertFalse($this->pool->saveDeferred(new DaprCacheItem('object')->set(new stdClass())));
-        self::assertTrue($this->pool->commit(), 'nothing unstorable was queued');
+        self::assertTrue($this->pool->commit(), 'Unstorable deferred items must not be queued');
         try {
             $this->pool->save(new DaprCacheItem('../bad')->set('v'));
-            self::fail('an invalid key must be refused');
+            self::fail('Invalid key must be rejected');
         } catch (\InvalidArgumentException) {
         }
         $this->expectException(\InvalidArgumentException::class);
@@ -216,7 +216,7 @@ class DaprCachePoolTest extends TestCase
         $this->pool->save(new DaprCacheItem('k')->set('v2'));
 
         self::assertTrue($this->pool->commit());
-        self::assertSame(['cache:k'], $sent, 'only v2 was sent; the older deferred v1 is not sent after it');
+        self::assertSame(['cache:k'], $sent, 'Only v2 should be sent; superseded deferred v1 must not follow it');
     }
 
     public function testClearReportsFailureWhenPersistedEntriesCannotBeEnumerated(): void

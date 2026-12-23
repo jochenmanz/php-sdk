@@ -12,12 +12,12 @@ interface ObjectFactory
      * @template T of object
      *
      * @param class-string<T> $class
-     * @param array<string, mixed> $parameters constructor arguments by parameter name; names the constructor
-     *                                         does not declare are ignored, all others win over services
+     * @param array<string, mixed> $parameters constructor arguments keyed by parameter name; unknown names are
+     *                                         ignored, and supplied values take precedence over registered services
      *
      * @return T
      *
-     * @throws ObjectCreationFailed when the object cannot be built because a dependency cannot be resolved
+     * @throws ObjectCreationFailed when a required dependency cannot be resolved
      */
     public function make(string $class, array $parameters = []): object;
 }

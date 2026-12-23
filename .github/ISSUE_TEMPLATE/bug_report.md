@@ -16,7 +16,7 @@ assignees: ''
 
 ## Steps to Reproduce the Problem
 
-<!-- How can a maintainer reproduce this issue (be detailed) -->
+<!-- Provide detailed steps for a maintainer to reproduce this issue -->
 
 ## Release Note
 

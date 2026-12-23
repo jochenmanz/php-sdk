@@ -7,21 +7,20 @@ namespace Dapr\Exceptions;
 use Throwable;
 
 /**
- * The deprecated `ConfigurationHandler::subscribe()` got a finite JSON registration instead of a
- * Server-Sent Events stream, which is what Dapr 1.19 sends. The sidecar then delivers changes to the app's
- * `/configuration/{store}/{key}` route, never to the stream, so the SDK unsubscribes the registration it was told about
- * and fails with the migration path: `register()` plus a mounted `Dapr\AppCallback\ConfigurationReceiver`.
+ * Thrown when the deprecated `ConfigurationHandler::subscribe()` receives a finite JSON registration instead of an SSE
+ * stream, which is Dapr 1.19's HTTP behavior. Because the sidecar delivers updates to `/configuration/{store}/{key}`
+ * rather than over the stream, the SDK unsubscribes the registration and directs callers to `register()` with a
+ * mounted `Dapr\AppCallback\ConfigurationReceiver`.
  *
- * {@see $cleanedUp} says whether the sidecar confirmed that the registration is gone. When it is false and
- * {@see $subscriptionId} is known, the unsubscribe either failed (the failure is the previous exception) or got an
- * answer that does not confirm, such as `{"ok":false}` (no previous exception); either way the caller can retry it with that
- * ID. Without an ID, the registration stays on the sidecar until it restarts.
+ * {@see $cleanedUp} indicates whether the sidecar confirmed unsubscription. When `false` and {@see $subscriptionId}
+ * is known, either the unsubscribe failed (exposed via `getPrevious()`) or the response did not confirm removal (such
+ * as `{"ok":false}`); retry `unsubscribe()` with that ID. Without an ID, the registration persists until sidecar restart.
  *
- * {@see getStatusCode()} and {@see getResponseBody()} are those of the registration response, whatever the cleanup got.
+ * {@see getStatusCode()} and {@see getResponseBody()} reflect the registration response regardless of cleanup outcome.
  */
 final class ConfigurationStreamUnsupported extends DaprException
 {
-    // @mago-expect lint:excessive-parameter-list — the registration's context plus its cleanup outcome
+    // @mago-expect lint:excessive-parameter-list — carries registration context alongside cleanup outcome
     public function __construct(
         public readonly string $storeName,
         public readonly ?string $subscriptionId,

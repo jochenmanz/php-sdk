@@ -7,7 +7,7 @@ namespace Dapr\Client;
 use Psr\Http\Message\StreamInterface;
 
 /**
- * A Server-Sent Events stream of configuration changes, from the deprecated
+ * Server-Sent Events stream of configuration updates returned by the deprecated
  * {@see \Dapr\Client\Handlers\ConfigurationHandler::subscribe()}. Dapr 1.19 does not stream over HTTP.
  *
  * @deprecated use {@see \Dapr\Client\Handlers\ConfigurationHandler::register()} with a mounted
@@ -32,11 +32,10 @@ class SubscribeConfigurationStream
     ) {}
 
     /**
-     * Stops reading, unsubscribes on the sidecar once the subscription ID is known, and closes the stream. The stream
-     * is closed even when the sidecar cannot be told: the unsubscribe failure is then thrown after the cleanup, and
-     * the subscription ends on the sidecar when it notices the closed connection.
+     * Stops reading, unsubscribes on the sidecar if the subscription ID is known, and closes the stream.
+     * The stream is always closed even if unsubscribing fails (the failure is rethrown after closing).
      *
-     * @throws \Dapr\Exceptions\DaprException when the sidecar rejects the unsubscribe or cannot be reached
+     * @throws \Dapr\Exceptions\DaprException when the sidecar rejects the unsubscribe or is unreachable
      */
     public function stop(): void
     {

@@ -26,7 +26,7 @@ class BinaryStoreHandler
         bool $overwrite = false,
     ): void {
         $request = $this->setRequest($storeName, $fileName, $data, $overwrite);
-        // A caller's stream is read by the transfer: waiting on it here keeps the caller's task from running meanwhile
+        // Block when sending a caller-owned stream so the calling task cannot resume while cURL reads it.
         $data instanceof StreamInterface ? $request->wait() : Await::on($request, $this->transport);
     }
 
@@ -62,10 +62,10 @@ class BinaryStoreHandler
     }
 
     /**
-     * The caller owns the returned stream and should close it after reading.
+     * Returns a response stream that the caller must close after reading.
      *
-     * Waits for the response to start instead of suspending the task: the caller drains the stream outside the
-     * scheduler, and a sibling task that ran meanwhile could wait for a server still busy writing this body.
+     * Blocks until response headers arrive instead of suspending: callers drain the stream outside the scheduler,
+     * and a sibling task running meanwhile could end up waiting on a server that is still writing this body.
      */
     public function getStream(string $storeName, string $fileName): StreamInterface
     {

@@ -26,10 +26,10 @@ final class IdempotentRetry
     private const string CONFIGURATION_SUBSCRIPTION = '#^/v1\.0(?:-alpha1)?/configuration/[^/]+/(?:subscribe|[^/]+/unsubscribe)$#';
 
     /**
-     * Retries a call that is safe to repeat when no response arrived or the sidecar answered `503`. Service invocation,
-     * actor calls, output bindings and configuration subscribe and unsubscribe calls are never retried: their HTTP
-     * method does not describe their side effects. A conditional write (`If-Match`) is retried only after a
-     * `503`: even a failed connection can follow an attempt that cURL had already sent.
+     * Retries idempotent calls that received no response or `503`. Service invocation, actor calls, output bindings,
+     * and configuration register/unsubscribe calls are excluded because their HTTP method does not reflect their side
+     * effects. Conditional writes (`If-Match`) retry only on `503` because a dropped connection may follow a request
+     * cURL already transmitted.
      */
     public static function middleware(int $retries): callable
     {
@@ -58,7 +58,7 @@ final class IdempotentRetry
         ?ResponseInterface $response,
         ?\Throwable $failure,
     ): bool {
-        // Judge the path the sidecar will route: a dot segment or a doubled slash must not hide an excluded prefix
+        // Evaluate the normalized path the sidecar will route so dot segments or double slashes cannot bypass exclusions.
         $path = UriNormalizer::normalize(
             $request->getUri(),
             UriNormalizer::DECODE_UNRESERVED_CHARACTERS
@@ -69,12 +69,10 @@ final class IdempotentRetry
         return (
             in_array(strtoupper($request->getMethod()), self::IDEMPOTENT, true)
             && !self::isEffectful($request, $path)
-            // No response arrived: a refused, dropped or timed-out connection. A response that timed out while arriving
-            // is a ResponseException, so the sidecar already served the call and it is not repeated.
+            // Retry only on 503 or a pre-response NetworkException; a ResponseException means the sidecar already began responding.
             && (
                 $response?->getStatusCode() === 503
-                // A conditional write that was sent may have succeeded: its repeat would then compare against the
-                // changed key and report a conflict that never was
+                // A transmitted conditional write may have succeeded; retrying could trigger a spurious conflict.
                 || $failure instanceof NetworkException
                 && !$request->hasHeader('If-Match')
             )
@@ -85,13 +83,13 @@ final class IdempotentRetry
     private static function isEffectful(RequestInterface $request, string $path): bool
     {
         return (
-            // Application code may have acted before failing; only the caller knows whether it can repeat
+            // Invoked apps may have caused side effects before failing; only the caller knows if retry is safe.
             preg_match(self::EFFECTFUL_PATH, $path) === 1
-            // HTTP service invocation also selects the target app via the dapr-app-id header or Basic Auth user
+            // HTTP service invocation also selects the target app via the dapr-app-id header or Basic Auth user.
             || $request->hasHeader('dapr-app-id')
             || self::hasBasicAuthAppId($request)
-            // A registration GET creates a sidecar subscription; a lost answer leaves one nobody can unsubscribe.
-            // A repeated unsubscribe answers "does not exist", which would hide whether the first one ended it.
+            // Registration GET creates a sidecar subscription (a lost response leaks it); retrying unsubscribe masks
+            // whether the first attempt succeeded.
             || preg_match(self::CONFIGURATION_SUBSCRIPTION, $path) === 1
         );
     }

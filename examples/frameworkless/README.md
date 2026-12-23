@@ -8,7 +8,7 @@ It registers:
 - a `Counter` actor with its state,
 - two topic subscriptions on the `pubsub` component, `orders` and the bulk-delivered `orders-bulk`,
 - a `cron` input binding and a `nightly-report` job,
-- a fallback handler for the app's own routes, which answers `GET /`.
+- a fallback handler for the app's own routes, which serves `GET /`.
 
 ## Running the example
 
@@ -24,7 +24,7 @@ dapr run --app-id frameworkless --app-port 8080 --dapr-http-port 3500 -- \
 ```
 
 `dapr init` provides the `pubsub` and `statestore` components that the subscriptions and the actor need. The
-sidecar logs show it discovering the subscriptions and the actor type. `curl -s localhost:8080/` answers from the
+sidecar logs show it discovering the subscriptions and the actor type. `curl -s localhost:8080/` responds from the
 fallback handler, and `curl -s localhost:8080/dapr/config` shows the actor configuration the sidecar reads.
 
 Without the Dapr CLI, `php -S 127.0.0.1:8080 examples/frameworkless/index.php` serves the same routes, so you can

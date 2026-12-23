@@ -43,8 +43,8 @@ final class TokenGuard
             #[\SensitiveParameter]
             array $options,
         ) use ($next, $token): PromiseInterface {
-            // Enforce the policy after Guzzle has merged client defaults with the request's options. A per-call header
-            // of any case must not replace the configured token, so the configured one is set again here.
+            // Enforce after Guzzle merges client defaults with per-request options so a per-call header (in any case)
+            // cannot override the configured token.
             if ($token !== null) {
                 $request = $request->withHeader(self::HEADER, $token);
             }

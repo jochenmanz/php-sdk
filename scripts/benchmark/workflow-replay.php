@@ -8,7 +8,7 @@ use Dapr\Workflow\Internal\History\TaskScheduled;
 use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\WorkflowContext;
 
-require __DIR__ . '/../vendor/autoload.php';
+require ($argv[1] ?? dirname(__DIR__, 2)) . '/vendor/autoload.php';
 
 // Measure one replay of a completed fan-out, with results arriving in reverse order.
 foreach ([100, 200, 400, 800, 1600] as $count) {

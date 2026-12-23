@@ -19,7 +19,7 @@ if (PHP_SAPI === 'cli') {
             usleep(10_000);
         }
     };
-    [$web, $sidecar] = [random_int(20_000, 29_999), random_int(30_000, 39_999)];
+    [$web, $sidecar] = [random_int(20_000, 25_999), random_int(26_000, 31_999)];
     putenv("DAPR_HTTP_ENDPOINT=http://127.0.0.1:{$sidecar}");
     putenv('SDK_ROOT=' . realpath($argv[1] ?? dirname(__DIR__, 2)));
     $start(__DIR__ . "/server.php {$sidecar}", $sidecar);

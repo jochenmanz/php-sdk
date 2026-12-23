@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Dapr\Tests\Concurrency;
+
+use Closure;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
@@ -9,9 +12,11 @@ use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\DaprThrowable;
 use Dapr\Exceptions\TaskCancelled;
-use Dapr\Mocks\VirtualSidecar;
 use Dapr\State\StateItem;
+use Dapr\Tests\Mocks\VirtualSidecar;
+use Fiber;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 final class ConcurrentTest extends TestCase
 {
@@ -502,7 +507,7 @@ final class ConcurrentTest extends TestCase
             try {
                 return $state->get('s', 'slow')->key;
             } catch (TaskCancelled) {
-                throw new \RuntimeException('cleanup failed');
+                throw new RuntimeException('cleanup failed');
             }
         });
 

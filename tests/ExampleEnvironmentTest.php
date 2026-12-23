@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/DaprTests.php';
+namespace Dapr\Tests;
 
 use Dapr\AppCallback\DaprAppBuilder;
 use GuzzleHttp\Psr7\Response;

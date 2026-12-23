@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Mocks;
+namespace Dapr\Tests\Mocks;
 
 use Dapr\Workflow\FailureDetails;
 use Dapr\Workflow\Internal\History\ChildWorkflowCreated;

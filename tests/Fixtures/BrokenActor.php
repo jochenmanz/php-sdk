@@ -1,6 +1,6 @@
 <?php
 
-namespace Fixtures;
+namespace Dapr\Tests\Fixtures;
 
 use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorState;

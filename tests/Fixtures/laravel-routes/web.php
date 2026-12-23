@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 
-use Fixtures\Laravel\AppFormController;
-use Fixtures\Laravel\AppPageController;
+use Dapr\Tests\Fixtures\Laravel\AppFormController;
+use Dapr\Tests\Fixtures\Laravel\AppPageController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/app/form', AppFormController::class);

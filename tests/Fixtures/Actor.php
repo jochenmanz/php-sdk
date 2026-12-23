@@ -1,13 +1,13 @@
 <?php
 
-namespace Fixtures;
+namespace Dapr\Tests\Fixtures;
 
 use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorState;
 use Dapr\Deserialization\Attributes\ArrayOf;
 use Dapr\Deserialization\Attributes\AsClass;
 use JetBrains\PhpStorm\Pure;
-use SimpleObject;
+use Dapr\Tests\Fixtures\SimpleObject;
 
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface ITestActor

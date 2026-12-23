@@ -126,6 +126,11 @@ A **Sidecar** registration for changes to configuration keys. It persists until 
 restarts, and can only be terminated using its subscription ID.
 _Avoid_: Watch, stream
 
+**Configuration worker**:
+The long-running process that receives configuration changes from the **Sidecar** over a stream and applies them to
+itself.
+_Avoid_: Watcher, listener
+
 **Workflow**:
 A deterministic function whose execution history the **Sidecar** persists so it can resume after a crash. It
 orchestrates control flow and delegates all side effects to **Activities**.

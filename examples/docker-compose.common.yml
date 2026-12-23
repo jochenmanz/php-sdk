@@ -1,4 +1,0 @@
-services:
-  placement:
-    image: daprio/dapr:${DAPR_VERSION:-1.19.0}
-    command: ["./placement","-port","50006"]

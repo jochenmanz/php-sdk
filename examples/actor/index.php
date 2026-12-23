@@ -1,18 +1,10 @@
 <?php
 
-require_once __DIR__.'/vendor/autoload.php';
+declare(strict_types=1);
 
-use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\SapiEmitter;
-use Dapr\Client\DaprHttpClient;
 use GuzzleHttp\Psr7\ServerRequest;
 
-define('SERVICE', getenv('SERVICE'));
-define('SERVICE_ROOT', __DIR__.'/services/'.SERVICE);
+$handler = require __DIR__ . '/handler.php';
 
-$sidecar = DaprHttpClient::fromEnvironment();
-
-$builder = new DaprAppBuilder();
-include SERVICE_ROOT.'/index.php';
-
-(new SapiEmitter())->emit($builder->build()->handle(ServerRequest::fromGlobals()));
+new SapiEmitter()->emit($handler->handle(ServerRequest::fromGlobals()));

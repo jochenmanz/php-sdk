@@ -301,9 +301,8 @@ final class WorkflowContext
     }
 
     /**
-     * Continue the workflow as a new instance (fan-out pattern).
-     *
-     * @param mixed $newInput Input for the new workflow instance
+     * Ends this run and starts the workflow again with a new input and an empty history, under the same instance ID.
+     * Events that were not consumed are kept. Use it for workflows that run without an end.
      */
     public function continueAsNew(mixed $newInput): never
     {

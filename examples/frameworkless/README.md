@@ -1,31 +1,20 @@
-# Plain-PHP Example
+# Plain PHP
 
-The smallest host for the SDK: [index.php](index.php) builds a `DaprAppHandler` with `DaprAppBuilder` and emits its
-response with `SapiEmitter`. No framework, router or container is involved.
-
-It registers:
-
-- a `Counter` actor with its state,
-- two topic subscriptions on the `pubsub` component, `orders` and the bulk-delivered `orders-bulk`,
-- a `cron` input binding and a `nightly-report` job,
-- a fallback handler for the app's own routes, which serves `GET /`.
-
-## Running the example
-
-Requirements: PHP 8.5, Composer and the [Dapr CLI](https://docs.dapr.io/getting-started/install-dapr-cli/), initialized
-with `dapr init`.
-
-From the repository root:
+[index.php](index.php) receives every kind of callback without a framework: events, bulk events, an input binding, a job and
+actor calls. Requests that are not from Dapr go to a handler of the app.
 
 ```bash
-composer install
-dapr run --app-id frameworkless --app-port 8080 --dapr-http-port 3500 -- \
+PHP_CLI_SERVER_WORKERS=8 dapr run --app-id frameworkless --app-port 8080 --dapr-http-port 3500 -- \
   php -S 127.0.0.1:8080 examples/frameworkless/index.php
 ```
 
-`dapr init` provides the `pubsub` and `statestore` components that the subscriptions and the actor need. The
-sidecar logs show it discovering the subscriptions and the actor type. `curl -s localhost:8080/` responds from the
-fallback handler, and `curl -s localhost:8080/dapr/config` shows the actor configuration the sidecar reads.
+In another terminal, let Dapr call the app:
 
-Without the Dapr CLI, `php -S 127.0.0.1:8080 examples/frameworkless/index.php` serves the same routes, so you can
-inspect them with `curl`.
+```bash
+dapr publish --publish-app-id frameworkless --pubsub pubsub --topic orders --data '{"id": 1}'
+curl -X POST localhost:3500/v1.0/jobs/nightly-report -d '{"dueTime": "1s", "data": {"format": "pdf"}}'
+curl -X POST localhost:3500/v1.0/actors/Counter/a/method/increment
+curl localhost:8080/ # a route of the app itself
+```
+
+The first terminal prints the event and the job. See [Hosting the app callbacks](../../docs/hosting.md).

@@ -8,13 +8,13 @@ use Dapr\Client\SidecarConfig;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\Internal\Channel;
+use Dapr\Helpers\Internal\ErrorLogger;
 use Dapr\PubSub\Internal\TopicStreams;
 use Dapr\Worker\Internal\RemoteApp;
 use Dapr\Worker\Internal\StreamWorker;
 use InvalidArgumentException;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 
 /**
  * Long-running worker process that receives events from the sidecar over streams, so that the app needs no port of its own.
@@ -40,7 +40,7 @@ final readonly class TopicWorker
         RequestHandlerInterface $app,
         int $concurrency = 1,
         ?SidecarConfig $sidecar = null,
-        LoggerInterface $logger = new NullLogger(),
+        LoggerInterface $logger = new ErrorLogger(),
     ): self {
         return self::with($app, $concurrency, $sidecar, $logger);
     }
@@ -56,7 +56,7 @@ final readonly class TopicWorker
         string $url,
         int $concurrency = 8,
         ?SidecarConfig $sidecar = null,
-        LoggerInterface $logger = new NullLogger(),
+        LoggerInterface $logger = new ErrorLogger(),
         float $timeout = 60.0,
     ): self {
         return self::with(new RemoteApp($url, $timeout), $concurrency, $sidecar, $logger);

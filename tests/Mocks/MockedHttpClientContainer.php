@@ -1,6 +1,6 @@
 <?php
 
-namespace Dapr\Mocks;
+namespace Dapr\Tests\Mocks;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;

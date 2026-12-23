@@ -1,0 +1,453 @@
+# State machines
+
+For people who change the SDK: every object whose behavior depends on what happened to it before, with its states, rules
+and transitions. Words in capitals are defined in the [glossary](../GLOSSARY.md). Update this file together with the code.
+
+Each section names what can happen in between, because most mistakes are there:
+
+- a **suspension**: a Task waits for the Sidecar, and its siblings change the same object meanwhile;
+- a **cancellation**: `TaskCancelled` is thrown at the wait, and only `finally` blocks run;
+- a **stop**, a **drain** or a **lost connection** while work is under way;
+- a **retry** or a **redelivery** of something that may have happened already.
+
+Rules for all of them:
+
+1. The object that holds a state guards it. Misuse by the caller throws `IllegalStateTransition` and changes nothing.
+2. Input from the Sidecar never throws it: what does not fit the state is ignored, or ends the connection.
+3. An enum or a set of readonly variants holds the state, not a combination of bools, null and timestamps. Machines that
+   do not follow this yet are marked **implicit**.
+4. An outcome that is not known (sent, but no answer) is a state of its own, not "it did not happen".
+
+[Findings](#findings) lists what the code does against its table.
+
+## Concurrent calls
+
+### Task
+
+One closure on its own fiber. `Concurrency\Internal\Task` guards the phases, `TaskRunner` moves them.
+
+States: `TaskPhase` × `Cancellation`; a suspended Task also knows what it is suspended on (a promise or a Group).
+
+Invariants: only a running Task suspends; `TaskCancelled` is thrown at most once; a finished Task stays finished; a Task
+ends before its Group does.
+
+| From | Trigger | Guard | To | Effect |
+| --- | --- | --- | --- | --- |
+| NotStarted, Suspended | `wake()` | cancellation is not Requested | Running | the fiber starts or goes on |
+| NotStarted, Suspended | `wake()` | Requested | Running, Delivered | `TaskCancelled` is thrown into the fiber |
+| Running | `suspendOn()` | not Requested | Suspended | |
+| Running | `suspendOn()` | Requested | Running, Delivered | throws `TaskCancelled` instead of waiting |
+| NotStarted | cancel | | Finished | never runs |
+| Suspended on a promise | cancel | None | Running, Delivered | the call is aborted, then `wake()` |
+| Suspended on a Group | cancel | None | Suspended, Requested | the nested Group is cancelled first; `wake()` once it has settled |
+| Running | cancel | None | Running, Requested | nothing until the next wait |
+| Running | the fiber ends | | Finished | the Group records the outcome |
+| any | cancel | Requested or Delivered, or Finished | unchanged | cleanup may wait normally |
+
+Not allowed: waking or suspending in any other phase throws `IllegalStateTransition`.
+
+In between: a Task is *running while siblings advance* only if it drives the Scheduler itself, by starting a Group in a
+raw `\Fiber`. A sibling can fail there, so Running + Requested is reachable. A host library's own await inside a Task
+(`Amp\delay()`) suspends the fiber behind the back of the Scheduler, which then never resumes it; the
+[concurrency guide](concurrency.md) forbids it.
+
+### Group
+
+The Tasks of one `all()` or `race()`, in `Concurrency\Internal\Group`.
+
+States: `GroupPhase` says whether the outcome is decided, `remaining` how many Tasks still have to end. The Group is
+settled when none is left (**implicit**: `Running` with nothing left means that all have succeeded).
+
+Invariants: the first failure, or the first success of a race, is the outcome and never changes; nobody reads the outcome
+before the Group has settled; no Task or call outlives its Group.
+
+| From | Trigger | Guard | To | Effect |
+| --- | --- | --- | --- | --- |
+| Running | a Task succeeds | `all()` | Running | its result is kept |
+| Running | a Task succeeds | `race()` | Won | the others are cancelled |
+| Running | a Task fails | not by its own cancellation | Failed | the others are cancelled |
+| Running | a Task ends by its cancellation | | Running | the parent is being cancelled and never reads results |
+| Won, Failed | a Task ends in any way | | unchanged | its outcome is dropped |
+| any | the last Task ends | | settled | the parent goes on, or the Host loop is woken |
+
+Not allowed: reading a failure or results in the wrong phase throws `IllegalStateTransition`.
+
+In between: cleanup of a cancelled Task may suspend, so the Group settles later than it is decided. A top-level Group
+waits through `HostWaiter`. If the Host's waiter throws, the Group is cancelled and driven to its end before the
+exception goes on. A wake that is queued already may still run then; the adapters register one per wait.
+
+### Suspension holds
+
+`SuspensionHolds` counts the open `withoutSuspending()` sections per fiber: held (> 0) or not. While held, `suspendable()`
+is null, calls block, `all()` runs its closures in turn, and `race()` runs only the first one. The count returns to its old value in a `finally` block, so a failure
+cannot leave a fiber held.
+
+### Delay
+
+`DelayClock` keeps a pending promise per delay: pending → fired (deadline, or a blocking wait) or cancelled. Only the
+first of these takes the entry, so a delay is never fulfilled twice.
+
+### Retried call
+
+`Client\Internal\RetryingCall` joins all attempts of a call into one promise (`RetryPhase`).
+
+Invariants: at most one attempt is in flight; after Cancelled or Settled no other one starts.
+
+| From | Trigger | Guard | To | Effect |
+| --- | --- | --- | --- | --- |
+| Attempting | answer or failure | worth another attempt | Attempting | the next one starts after a backoff |
+| Attempting | answer or failure | otherwise | Settled | becomes the result |
+| Attempting | the next attempt cannot start | | Settled | rejected with that failure |
+| Attempting | cancel | | Cancelled | aborts the attempt or the backoff |
+| Cancelled | answer or failure | | Cancelled | ignored |
+| Settled | cancel | | Settled | Guzzle ignores it |
+
+Retries: only idempotent calls. `Transmission` knows whether any attempt may have been sent: nothing attempted,
+certainly not sent, or maybe sent. "Maybe sent" is final and rules out `ConnectionFailed`.
+
+## State
+
+### Transactional state
+
+`State\TransactionalState` stages property writes for one State transaction (`TransactionPhase`).
+
+Invariants: a write after `begin()` is staged or refused, never lost; nothing is staged while the object is loaded or committed; a failed
+`begin()` or `commit()` restores what was there.
+
+| From | Trigger | Guard | To | Effect |
+| --- | --- | --- | --- | --- |
+| New | `begin()` | nothing written yet | Loading | the properties become virtual |
+| New | `begin()` | written before | New | `TransactionNotBegun` |
+| Open, Committed | `begin()` | | Loading | staged changes are dropped once the load succeeds |
+| Loading | the store answers | values fit the types | Hydrating | |
+| Hydrating | all values applied | | Open | empty transaction, new ETags |
+| Loading, Hydrating | a failure or cancellation | | the phase before `begin()` | values and staged changes as before |
+| Open | write, `unset()` | declared property | Open | staged |
+| Open | `commit()` | | Committing | |
+| Committing | the Sidecar confirms, or nothing was staged | | Committed | the ETags are spent if an operation carried one |
+| Committing | a failure or cancellation | | Open | staged changes stay for another `commit()` |
+
+Not allowed: a write is refused with `StateAlreadyCommitted` (Committed) or `IllegalStateTransition` (Loading,
+Committing). Before the first `begin()` a property is plain PHP, so a write is accepted, and `begin()` then throws
+`TransactionNotBegun`; after a failed first `begin()` the write itself does. `IllegalStateTransition` also answers `begin()` while loading or committing, and `saveObject()`/`loadObject()` between `begin()` and the end of `commit()`.
+Reads are allowed in every phase.
+
+In between: both `begin()` and `commit()` suspend. After a lost answer to `commit()` the store may have the values; the
+next `commit()` then ends in `EtagConflict` if an operation carries an ETag, and writes the same values again otherwise.
+
+### ETags of an object
+
+`State\Internal\ObjectEtags`, per object in `StateObjects`: none → loaded (fresh) → spent.
+
+| From | Trigger | Guard | To | Effect |
+| --- | --- | --- | --- | --- |
+| any | `loadObject()`, `begin()` | | fresh | remembers the key prefix |
+| fresh | a write succeeds | same prefix, some ETag was loaded; for a transaction, an operation carried one | spent | |
+| fresh | a write fails | | fresh | |
+| spent | a write with ETags | | spent | `StaleObjectEtags`, nothing is sent |
+| spent | an explicit last-write save, or a save under another prefix | | spent | sent without ETags |
+
+In between: a load during a save replaces the ETags, and the save then does not spend the new ones. If that load was read
+before the write, the next save ends in `EtagConflict` instead of `StaleObjectEtags`; nothing is overwritten.
+
+### Lock lease
+
+`Bridge\Symfony\Lock\DaprLockStore` keeps a `LockLease` in the Symfony key: none, Acquired, or ReleaseUncertain
+(`LockLeasePhase`). `PendingAcquisitions` holds the keys whose acquisition is under way; it is separate because it must
+not be serialized with the key.
+
+Invariants: a lease that the Sidecar may have granted can be released; one key has at most one acquisition under way.
+
+| From | Trigger | Guard | To | Effect |
+| --- | --- | --- | --- | --- |
+| none, expired | `save()` | | pending | a new token is sent |
+| pending | granted | | Acquired | |
+| pending | held by another owner | | none | `LockConflictedException` |
+| pending | `save()`, `delete()` | | pending | `LockAcquiringException`, `LockReleasingException` |
+| pending | no answer, or cancelled | | none | **see finding 4** |
+| Acquired | `save()` | time left | Acquired | nothing is sent |
+| Acquired | `delete()` | | ReleaseUncertain | unlock is sent |
+| ReleaseUncertain | an answer other than an internal error | the lease is still the same one | none | |
+| ReleaseUncertain | a failure or cancellation | | ReleaseUncertain | `delete()` can be repeated with the same token |
+| ReleaseUncertain | `save()` | | ReleaseUncertain | `LockAcquiringException`: release first |
+
+### Cache pool
+
+`Bridge\Symfony\Cache\DaprCachePool` keeps deferred entries with a generation: queued → written. `commit()` removes an
+entry only if its generation is still the one it wrote, so an entry that a sibling queues, replaces or deletes meanwhile
+keeps its own state. A failed write leaves the entry queued. Two writes of one key that are in flight at once reach the
+store in any order, as with any other client.
+
+## Actors
+
+### Key ledger
+
+`Actors\Internal\KeyLedger` decides who may use an Actor. It does no I/O and never suspends. `ActorRuntime`,
+`Activation` and `Settlement` do the work between two transitions while they hold a ticket.
+
+States, one per Actor: vacant, or a `Slot`: `Activating`, `Active` (with the open Turns, and a `Retention` of Keep < Drop
+< Clear < Poison), `RollingBackNested`, `Settling`, `Clearing`, `Evicting`. Beside the slot, a key is *dirty* when its
+Actor cache may be stale.
+
+Invariants: every slot except `Active` is exclusive; `Retention` only rises; only the ticket of a phase finishes it; an
+instance belongs to one Activation; whoever gives a ticket up in any way leaves the key usable: vacant, or open to the
+remaining Turns, and dirty if the cache may be stale; `onDeactivation()` runs at most once per Activation.
+
+| From | Trigger | Guard | To | Effect |
+| --- | --- | --- | --- | --- |
+| vacant | `admitTurn()` | | Activating | clears the cache first if the key is dirty |
+| vacant | deactivate an instance without Activation | | Evicting | |
+| Active, RollingBackNested, Settling, Clearing | deactivate another instance of the Actor | | unchanged | only that instance's hook runs; the cache stays |
+| Activating | cleared, states resolved, instance bound | in this order | Activating | an instance held elsewhere is refused |
+| Activating | deactivate another instance of the Actor | | Activating | clears if the activation fails |
+| Activating | succeed | bound, and cleared if needed | Active, one Turn | clean |
+| Activating | fail | the cache was cleared before and states exist, or another instance was deactivated meanwhile | Clearing | |
+| Activating | fail | otherwise | vacant | dirty if states were resolved, or the clearing it needed failed |
+| Active | `admitTurn()` | idle, the same Reentrancy token, or not a call from the Sidecar (deactivations included) | Active, one Turn more | |
+| Active | deactivate its instance | | Active, one Turn more, at least Clear | |
+| Active | a Nested turn returns | below Poison | Active | |
+| Active | a Nested turn returns | Poison | Active, dirty | the turn fails |
+| Active | a Nested turn throws | | RollingBackNested | at least Drop |
+| Active | the outermost Turn returns | below Poison | Settling, commit | |
+| Active | the outermost Turn throws, or is poisoned | | Settling, roll back | at least Drop |
+| RollingBackNested | an enclosing Turn leaves | | RollingBackNested, Poison, dirty | that turn fails |
+| RollingBackNested | finished | Turns are open | Active | Poison and dirty if it failed |
+| RollingBackNested | finished | no Turn is open | Settling, roll back | |
+| Settling | finished | at least Clear, or the rollback failed | Clearing | |
+| Settling | succeeded | Keep | Active, idle | dirty if the cache could not be flushed |
+| Settling | finished | otherwise | vacant | dirty if anything failed |
+| Clearing, Evicting | finished | | vacant | dirty if clearing failed |
+| any | the holder unwinds | | vacant, or Active with Poison while Turns are open | dirty, unless an activation had not touched the cache yet |
+
+Not allowed: a call to an exclusive slot, or of another call chain, is refused with `ActorBusy` and has no effect. A stale
+ticket throws `IllegalStateTransition`; unwinding with one does nothing, so callers unwind in `finally`.
+
+In between: everything that a ticket covers suspends. The Sidecar may call again after it has given up on a Turn, so a
+Turn nests only with the token of the outermost one. A Turn whose commit got no answer counts as failed: the Actor is
+rolled back and its cache cleared, and the next Activation reads what the store has.
+
+### Actor state
+
+`Actors\ActorState` (`ActorStatePhase`): the pending changes of one state object.
+
+| From | Trigger | Guard | To | Effect |
+| --- | --- | --- | --- | --- |
+| Uninitialized | `init()` | nothing written yet | Ready | |
+| Ready | read | | Ready | blocks instead of suspending |
+| Ready | write, `unset()` | declared property | Ready | pending |
+| Ready | save | one Actor, no key twice | Committing | |
+| Committing | read | | Committing | sees the pending values |
+| Committing | confirmed | | Ready | pending changes are dropped before the cache is flushed |
+| Committing | a failure or cancellation | | Ready | pending changes stay |
+| Ready | `rollBack()` | | Ready | pending changes and cache are dropped |
+
+Not allowed: everything else throws `IllegalStateTransition`. Before `init()` the properties are plain PHP: a write is
+accepted, and `init()` then throws.
+
+In between: a Nested turn that fails while the outer one
+saves cannot roll back, which poisons the Activation. A cache that cannot be flushed is cleared, and the commit counts.
+
+### Callback loan
+
+`Actors\Internal\CallbackLoan` tells a refusal by the Actor runtime from the same exception thrown by the Actor's code:
+Waiting → refused (`ActorBusy` or `NotFound`, the last one counts) or Invoked. Once invoked, no refusal is recorded.
+
+## Connections
+
+### HTTP/2 connection
+
+`Grpc\Internal\Http2\Connection` (`ConnectionPhase`), one per Channel, never reopened.
+
+Invariants: only Open takes calls; `closing()` settles once, at the first transition; when the socket is gone, every
+stream has ended.
+
+| From | Trigger | Guard | To | Effect |
+| --- | --- | --- | --- | --- |
+| Open | GOAWAY | error 0 | Draining | calls that the Sidecar did not take fail with `ConnectionFailed` |
+| Open | stream numbers used up | | Draining | |
+| Open | socket closed, protocol violation, GOAWAY with an error, too few streams, `close()` | | Lost | every stream fails |
+| Draining | the same | | Lost | every stream fails; **see finding 7** |
+| Lost | any | | Lost | |
+
+Not allowed: `call()` throws `ConnectionFailed`, so that the caller knows that nothing was sent.
+
+In between: GOAWAY may arrive several times with a lower last stream each time. `FrameSocket` below it is greeting →
+open → ended with bytes left to read → closed (**implicit**); bytes that arrived before the end are read first, so the
+reason of a shutdown is not lost.
+
+### HTTP/2 stream
+
+`Grpc\Internal\Http2\Stream` (`StreamPhase`). `Multiplexer` holds it back until the server permits one more.
+
+Invariants: `ended()` settles once; messages that arrived are delivered before the failure; no byte follows END_STREAM.
+
+| From | Trigger | Guard | To | Effect |
+| --- | --- | --- | --- | --- |
+| Open | `send()` | | Open | queued within the windows |
+| Open | `finish()` | bytes are queued | Open and finishing (**implicit**) | |
+| Open | `finish()`, or the last byte leaves | nothing is queued, and the server has permitted the stream | Finished | END_STREAM |
+| Open, Finished | the server ends or resets it, deadline, connection lost | | Ended | with the status, or the failure |
+| Open, Finished | `cancel()` | | Ended | reset, unread messages are dropped |
+| Ended | any | | Ended | |
+
+Not allowed: `send()` after `finish()`; **see finding 7**. In between: the server may end a stream while the client still
+sends. A worker therefore asks `MessageQueue::canAnswer()` after each suspension.
+
+## Workers
+
+### Stream worker
+
+`Worker\Internal\StreamWorker` runs every worker (`WorkerPhase`) and is the only one that reconnects.
+
+| From | Trigger | Guard | To | Effect |
+| --- | --- | --- | --- | --- |
+| Idle | `run()` | | Running | |
+| Idle | `stop()` | | StopPending | |
+| StopPending | `run()` | | Idle | returns at once |
+| Running | `stop()`, stop signal | | Stopping | nothing new is taken |
+| Running | the session ends or fails | fewer than 5 failures in a row, not refused | Running | reconnects after a backoff |
+| Running | the session fails | otherwise | Idle | throws the failure |
+| Stopping | the session ends or fails | fewer than 5 failures in a row, not refused | Idle | returns |
+| Stopping | the session fails | otherwise | Idle | throws the failure |
+
+Not allowed: `run()` while running throws `IllegalStateTransition`. `ReconnectBackoff` counts the failures in a row; a
+session that ended normally or lasted a minute starts a new count.
+
+In between: a connection that drained may abort its last calls, which is no failure if it has served anything. What the
+session had not confirmed is redelivered, so handlers and Activities run at least once.
+
+### Stop signals
+
+`StopSignals` shares one handler among the workers of a process (**implicit**: two lists, a pending signal, a timestamp).
+
+| From | Trigger | Guard | To | Effect |
+| --- | --- | --- | --- | --- |
+| not watching | a worker starts | | watching | installs the handlers |
+| watching | signal | | stopping, repeats expected | stops all running workers |
+| stopping, repeats expected | signal, or a worker starts | within 0.5 s | same | belongs to the same request |
+| stopping | all workers drain, 0.5 s have passed | | next signal kills | default handlers, which also work in a system call |
+| stopping | a worker starts | after 0.5 s | watching | this one gets a graceful stop of its own |
+| any | the last worker ends | | not watching | previous handlers come back |
+
+`SignalHandlers` keeps per signal: not installed → installed ⇄ released → restored. A handler that the App has replaced
+meanwhile, and an ignored signal, are left alone. A handler only sets a flag; an interrupted write could corrupt a stream.
+
+### Sessions
+
+What a worker does on one connection. They share `MessageQueue`: open → draining (`canAnswer()`, not `isOpen()`) → ended.
+
+- `WorkItemLoop`: a stop lets the work under way finish and reports it, but gives up waiting for an App that did not
+  answer. A drain or the end of the stream cancels the work, because the Sidecar takes no more results.
+- `TopicStreams`: a drain or stop lets the running Deliveries finish and confirms them; then the streams are half-closed.
+  The end of the stream of any topic cancels the Deliveries of all topics; the new session subscribes to all again.
+- `ActorStream` (**implicit**: a counter and a timestamp): serving → finishing (a stop or drain while Turns run; calls
+  that these Turns may depend on are still served, after a stop for 10 s and then refused with 503) → closing. The end of
+  the stream cancels the Turns. However a session ends, the Actors kept in memory are deactivated afterwards.
+- `ConfigurationStream` (**implicit**: a flag, a timer and a local variable):
+
+| From | Trigger | To | Effect |
+| --- | --- | --- | --- |
+| waiting | the first message confirms the subscription | settling | reads the whole store |
+| settling | 2 s after the confirmation | watching | compares: a Component may have subscribed after it confirmed |
+| settling, watching | a change | same | reads the changed keys |
+| watching | a minute has passed | watching | compares the whole store |
+
+The applied values outlive a connection, so a new one reports what was missed. An update counts as applied only after the
+callback has taken it. See finding 6 for the settling step.
+
+## Workflows
+
+### Recorded history
+
+`Workflow\Internal\Replay\RecordedHistory` folds the events of a Workflow instance (`OrchestrationPhase`) and is then only
+read.
+
+| From | Trigger | To | Effect |
+| --- | --- | --- | --- |
+| Active | suspended | Suspended | |
+| Suspended | suspended | Suspended | nothing: one resume ends any number of suspends, as in Dapr |
+| Suspended | a turn starts | Suspended | its patches and time count at once |
+| Suspended | any other event | Suspended | kept until the resume, in the order of arrival |
+| Suspended | resumed | Active | the kept events take their place in history now |
+| Active, Suspended | terminated | Terminated | kept events are dropped |
+| Active | resumed | Active | ignored |
+| Terminated | any | Terminated | recorded, but nothing reads it; a second termination replaces the output |
+
+Redelivery: Dapr 1.19 drops a second outcome of the same task before it is stored.
+
+### Workflow task
+
+`Workflow\Internal\Task\ResolvableTask`: pending → succeeded or failed, once. A second outcome throws
+`IllegalStateTransition`. The kinds add:
+
+- `RetryingTask`: `AttemptInFlight` → (failed, and the policy allows another attempt) → `RetryTimerInFlight` → (timer
+  fired) → `AttemptInFlight`. It resolves only while an attempt is in flight.
+- `EventWaitTask` (**implicit**: two nullable fields): without a timeout, covered by an event that is there already, or
+  armed with a timer. A covered wait is armed when an earlier wait takes its event.
+- `WhenAllTask`, `WhenAnyTask`: resolve from their children in the order of history, not of the arguments.
+
+Invariants: outcomes apply in the order of history; sequence IDs are allocated in the same order on every replay.
+`tests/Mocks/ReplayHarnessTest.php` replays histories cut at every position.
+
+### End of a workflow turn
+
+`OrchestrationExecutor` (**implicit**: spread over the replay). The first line that applies counts:
+
+| The run | Answer |
+| --- | --- |
+| the instance was terminated | terminated, without running the function |
+| the instance is suspended | nothing but the custom status |
+| a Task differed from history, even if the function caught it | failed as non-deterministic; nothing is started |
+| the function threw | failed; Independent workflows that it started before still start |
+| it ended before all recorded Tasks were reached | failed as non-deterministic |
+| it asked to continue as new, even if it caught the exception | continued as new, after its starts are saved |
+| it returned | completed |
+| it waits | the new Tasks |
+
+### Workflow tester
+
+`Testing\Internal\TestedWorkflow` stands in for the Sidecar: Pending → Running ⇄ Suspended → Completed, Failed or
+Terminated, and beside it *stalled* until the test deploys other code. A terminal instance takes no further Turn. Continue
+as new starts another generation, for which timers and outcomes of the earlier one mean nothing.
+
+## Not state machines
+
+Reviewed, and simple enough as they are: `Workflow\Registry` (frozen by the first worker), `LazyHandler` (resolved once),
+`HeaderBlock` in `ResponseReader`, `EndSignal`, `HttpExecutor` (two counters in one loop), the `HostLoop` bridges (timer
+or none).
+
+## Findings
+
+What the code did against the tables above. Order: by impact. Confirmed means that a script or test against the real
+classes shows it.
+
+### Confirmed
+
+| # | Machine | What happens | Impact | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Task, Group | A Task that is cancelled while it runs, and then makes a call or opens a Group, gets `TaskCancelled`, but the call or the Tasks go on without an owner. | A write that was reported as cancelled reaches the store later, during another Group; Tasks outlive their Group. In 5 % of random trees with a Group in a raw fiber, in none without. | open |
+| 2 | Recorded history | A client suspends a Workflow instance twice and resumes it once. Dapr counts it as running, the replay as suspended. | The instance reports RUNNING and never goes on, until somebody resumes it again. | fixed |
+| 3 | End of a workflow turn | The function catches the mismatch with history and throws an exception of its own. The answer reports that one, and starts its Independent workflows. | Workflows are started that nobody may have asked for; the failure hides that the code has changed. | fixed |
+| 4 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | open |
+| 5 | Transactional state | A read during a reload returns the declared default: neither the value before nor the one in the store. A read after `unset()` of a typed property ends in a `TypeError`. | Decisions based on a value that never existed. | open |
+| 6 | Configuration stream | The 2 s of the settling step start with the connection. When the Sidecar confirms later than that, the step is skipped. | A change of that moment is noticed up to 60 s late. | open |
+| 7 | HTTP/2 connection, stream | A connection that is lost while it drains stays Draining. `send()` after `finish()` is accepted; it is lost once END_STREAM has left. | Wrong report only; no caller sends after `finish()`. | open |
+
+### Latent
+
+- `RecordedHistory` keeps the last of several outcomes of one Task, and prefers a failure whatever its position. A second
+  one would change what earlier turns have decided. Dapr 1.19 and later never store a second one of the same kind.
+- A stop signal that arrives between the last look at it and the end of the last worker is forgotten. It asks for a stop
+  of the workers, and these have ended.
+
+### Not confirmed
+
+- A wake of a Host loop that runs after its wait was given up: the wake and the wait would have to end in one `pump()`.
+- Two writes of one cache key, or a write and a delete, that overtake each other: only the order of the calls decides.
+
+### How this was checked
+
+Random sequences against the real classes: 16,000 trees of Groups, 10,000 sequences of frames and calls on an HTTP/2
+connection, 2,000 runs of topic and actor workers with stops, drains and lost connections, 8,000 runs of two Tasks on one
+Transactional state. `tests/Actors/Internal/ActorScheduleHarnessTest.php` explores the interleavings of the key
+ledger on every test run.

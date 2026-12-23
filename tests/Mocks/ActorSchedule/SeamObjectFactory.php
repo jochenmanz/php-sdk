@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Mocks\ActorSchedule;
+namespace Dapr\Tests\Mocks\ActorSchedule;
 
 use Closure;
 use Dapr\Actors\ActorReference;

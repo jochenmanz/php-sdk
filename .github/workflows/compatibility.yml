@@ -72,6 +72,8 @@ jobs:
     steps:
       - name: Install PHP
         run: |
+          # Leaves a slow mirror for the next one. By default, it accepts 1 kB/s.
+          printf '%s\n' minrate=500k timeout=10 install_weak_deps=False >> /etc/dnf/dnf.conf
           dnf -y -q install epel-release https://rpms.remirepo.net/enterprise/remi-release-9.rpm
           dnf -y -q module enable php:remi-8.5
           dnf -y -q install composer git python3 unzip php-cli php-mbstring php-process php-xml

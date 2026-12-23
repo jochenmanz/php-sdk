@@ -75,6 +75,10 @@ final class ActorConfiguration
             ->validate()
             ->ifTrue(static fn(mixed $class): bool => !is_string($class) || !class_exists($class))
             ->thenInvalid('Cache class %s does not exist.');
+        $children
+            ->booleanNode('keep_active')
+            ->defaultTrue()
+            ->info('Set to false when several long-running workers serve the app');
         $children->append(self::reentrancy());
 
         return $actorsConfig;

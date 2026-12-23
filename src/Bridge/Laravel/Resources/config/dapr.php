@@ -35,6 +35,8 @@ return [
         'drain_enabled' => null,
         'reminders_storage_partitions' => null,
         'cache_class' => Dapr\Actors\Cache\MemoryCache::class,
+        // Set to false when several long-running workers (Octane, FrankenPHP worker mode) serve the app.
+        'keep_active' => true,
         'reentrancy' => ['enabled' => false, 'max_stack_depth' => null],
     ],
     // Handler classes that carry the #[Subscription] attribute, or arrays with pubsub_name, topic, handler, ...

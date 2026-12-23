@@ -148,6 +148,33 @@ class FakeSidecarTest extends TestCase
         }
     }
 
+    public function testAnAnswerCanServeOneCallOnly(): void
+    {
+        $sidecar = new FakeSidecar()
+            ->respondOnce('POST', '/v1.0/state/store', new Response(409))
+            ->respondOnce('POST', '/v1.0/state/store', new SidecarUnavailable('down'));
+        $state = $sidecar->client()->state;
+
+        $failures = [];
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            try {
+                $state->save('store', new StateItem('key', $attempt));
+            } catch (DaprException $failure) {
+                $failures[] = $failure::class;
+            }
+        }
+
+        self::assertSame([EtagConflict::class, SidecarUnavailable::class], $failures);
+        self::assertSame(3, $state->get('store', 'key', as: 'int')->value);
+    }
+
+    public function testAPathNoCallCanHaveIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new FakeSidecar()->respond('GET', 'v1.0/secrets/vault/db?x=1', []);
+    }
+
     public function testOtherApisAnswerWithRespondAndFailLoudlyWithoutIt(): void
     {
         $sidecar = new FakeSidecar()

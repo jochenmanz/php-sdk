@@ -92,7 +92,9 @@ request matching a path with the wrong HTTP method goes to the fallback, or answ
 there is no fallback. `$handler->routes()` exposes the route table for framework bridges.
 
 The handler also applies `APP_API_TOKEN` checking, tracing header propagation and actor reentrancy tokens to every
-request, including the fallback's. A handler instance is reusable across requests, so mount one per worker.
+request, including the fallback's; only `GET /healthz` needs no token, because the sidecar's health probe sends none. A
+handler instance is reusable across requests, so mount one per worker. If several long-running workers host actors, also
+turn off [`keepActive`](deployment.md#web-servers).
 
 ## Symfony
 
@@ -118,6 +120,7 @@ dapr:
     scan_interval: PT30S
     drain_timeout: PT1M
     drain_enabled: true
+    keep_active: true            # false for several long-running workers, see deployment.md
     reminders_storage_partitions: 3
     reentrancy: { enabled: true, max_stack_depth: 8 }
   subscriptions:
@@ -247,6 +250,7 @@ return [
         'scan_interval' => 'PT30S',
         'drain_timeout' => 'PT1M',
         'drain_enabled' => true,
+        'keep_active' => true,                           // false for several long-running workers, see deployment.md
         'reminders_storage_partitions' => 3,
         'reentrancy' => ['enabled' => true, 'max_stack_depth' => 8],
     ],

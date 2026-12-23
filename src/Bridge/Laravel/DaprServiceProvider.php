@@ -202,6 +202,7 @@ class DaprServiceProvider extends ServiceProvider
                     'dapr.actors_config.reminders_storage_partitions',
                 ),
                 cacheClass: ProviderSettings::string($app, 'dapr.actors_config.cache_class', MemoryCache::class),
+                keepActive: ProviderSettings::nullableBool($app, 'dapr.actors_config.keep_active') ?? true,
             );
         });
         // The Laravel container autowires actors and states, so they can type-hint any bound service.

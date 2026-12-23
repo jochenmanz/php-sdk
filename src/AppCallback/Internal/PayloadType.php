@@ -7,6 +7,7 @@ namespace Dapr\AppCallback\Internal;
 use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\Helpers\Hydrator;
 use InvalidArgumentException;
+use ReflectionClass;
 
 /**
  * Builds the object behind the `dataAs()` of the callback events.
@@ -24,7 +25,7 @@ final class PayloadType
      *
      * @return T
      *
-     * @throws InvalidArgumentException when the type names no class: a mistake in the app, not in the payload
+     * @throws InvalidArgumentException when the type names no class that can be built: a mistake in the app, not in the payload
      * @throws MalformedRequest when the payload does not fit the class
      */
     public static function hydrate(string $type, mixed $data): object
@@ -32,12 +33,15 @@ final class PayloadType
         if (!class_exists($type) && !interface_exists($type)) {
             throw new InvalidArgumentException("{$type} is not a class");
         }
+        if (!self::canBeBuilt(new ReflectionClass($type))) {
+            throw new InvalidArgumentException("{$type} cannot be built from a payload; name a concrete class");
+        }
 
         // @mago-expect analysis:avoid-catching-error — a constructor or property of another type raises a TypeError
         try {
             // @mago-expect analysis:mixed-assignment — checked right below
             $object = Hydrator::hydrate($type, $data);
-        } catch (InvalidArgumentException|\TypeError|\DateMalformedStringException $mismatch) {
+        } catch (InvalidArgumentException|\TypeError|\DateException $mismatch) {
             throw new MalformedRequest("The payload is no {$type}: {$mismatch->getMessage()}", previous: $mismatch);
         }
 
@@ -47,5 +51,16 @@ final class PayloadType
 
         // @mago-expect analysis:invalid-return-statement — mago does not narrow by a class-string<T>; checked right above
         return $object;
+    }
+
+    /**
+     * @param ReflectionClass<object> $class
+     */
+    private static function canBeBuilt(ReflectionClass $class): bool
+    {
+        return $class->isInstantiable()
+        || $class->isEnum()
+        || $class->getName() === \DateTimeInterface::class
+        || $class->hasMethod('fromArray');
     }
 }

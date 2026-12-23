@@ -109,10 +109,10 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
   registered for a point in time, it is the time left until then, zero once it has passed. The runtime binds these helpers to the activation's type and ID before
   `onActivation()` runs (unless the actor overrides `init()`).
 - **Actor configuration:** Pass `ActorConfig` to configure the constructor parameters `idleTimeout`, `scanInterval`,
-  `drainTimeout`, `drainEnabled`, `remindersStoragePartitions`, `cacheClass` (`MemoryCache` by default, or `FileCache`
+  `drainTimeout`, `drainEnabled`, `remindersStoragePartitions`, `keepActive`, `cacheClass` (`MemoryCache` by default, or `FileCache`
   with a private `sys_temp_dir`/`TMPDIR`), and `reentrantConfig` (`ReentrantConfig`). The Symfony `actors_config` and
   Laravel `dapr.actors_config` keys are snake_case: `idle_timeout`, `scan_interval`, `drain_timeout`, `drain_enabled`,
-  `reminders_storage_partitions`, `cache_class`, and `reentrancy` (`enabled`, `max_stack_depth`).
+  `reminders_storage_partitions`, `keep_active`, `cache_class`, and `reentrancy` (`enabled`, `max_stack_depth`).
 
 ## Building actors without a container
 
@@ -152,6 +152,8 @@ type-hint services plus runtime arguments, and scalar parameters need default va
 - **Process lifetime:** `ActorRuntime` keeps activated actors and their `MemoryCache` state in memory until deactivation
   or a failed turn. In per-request PHP, each request starts with a fresh runtime and re-activates locally, while Dapr
   retains durable state; keep `onActivation()` and `onDeactivation()` idempotent across process restarts.
+- **Several long-running workers:** Each would keep a copy of the same actor and overwrite the others' state. Pass
+  `keepActive: false` to `ActorConfig` there, and an actor leaves memory after each outermost turn, as in per-request PHP.
 - **One instance per activation:** Each live activation owns a fresh `Actor` instance. Factories must return a fresh
   instance of the registered class (returning an instance already held by another live activation fails activation with
   `404 ERR_ACTOR_NOT_FOUND`).

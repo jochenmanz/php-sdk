@@ -245,7 +245,7 @@ class DaprAppHandlerTest extends DaprTests
             foreach ([[], ['dapr-api-token' => 'wrong']] as $headers) {
                 self::assertSame(
                     401,
-                    $handler->handle($this->request('GET', '/healthz', '', $headers))->getStatusCode(),
+                    $handler->handle($this->request('GET', '/dapr/config', '', $headers))->getStatusCode(),
                 );
             }
             self::assertSame(200, $handler->handle($this->request('GET', '/healthz', '', [
@@ -632,7 +632,7 @@ class DaprAppHandlerTest extends DaprTests
         self::assertSame(['errorCode' => 'ERR_NOT_FOUND', 'message' => 'no such order'], $this->json($response));
     }
 
-    public function testApiTokenIsEnforcedOnEveryRouteIncludingFallbackAndHealth(): void
+    public function testApiTokenIsEnforcedOnEveryRouteIncludingFallbackExceptHealth(): void
     {
         putenv('APP_API_TOKEN=s3cret');
         $fallback = new class implements RequestHandlerInterface {
@@ -644,7 +644,9 @@ class DaprAppHandlerTest extends DaprTests
         };
         $handler = $this->handler(fn(DaprAppBuilder $b) => $b->fallback($fallback));
 
-        foreach (['/healthz', '/dapr/config', '/anything'] as $path) {
+        // The sidecar's app health check sends no token
+        self::assertSame(200, $handler->handle($this->request('GET', '/healthz'))->getStatusCode());
+        foreach (['/dapr/config', '/anything'] as $path) {
             $denied = $handler->handle($this->request('GET', $path));
             self::assertSame(401, $denied->getStatusCode(), $path);
             self::assertSame('ERR_UNAUTHORIZED', $this->json($denied)['errorCode'], $path);
@@ -747,7 +749,7 @@ class DaprAppHandlerTest extends DaprTests
         $handler = $this->handler();
         putenv('APP_API_TOKEN=s3cret');
 
-        $response = $handler->handle($this->request('GET', '/healthz'));
+        $response = $handler->handle($this->request('GET', '/dapr/config'));
 
         self::assertSame(401, $response->getStatusCode());
         self::assertFalse($this->context->hasToken());

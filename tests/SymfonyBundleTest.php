@@ -208,6 +208,14 @@ class SymfonyBundleTest extends TestCase
         self::assertSame(['Foo', 'SymfonyPlainActor'], $actors->getSupportedActors());
     }
 
+    public function testKeepActiveReachesTheActorConfig(): void
+    {
+        self::assertTrue($this->boot([])->get('test.actor_config')->keepsActive());
+        self::assertFalse(
+            $this->boot(['actors_config' => ['keep_active' => false]])->get('test.actor_config')->keepsActive(),
+        );
+    }
+
     public function testDurationsBecomeDateIntervals(): void
     {
         $config = $this->boot([

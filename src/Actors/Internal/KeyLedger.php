@@ -40,8 +40,13 @@ final class KeyLedger
 
     private int $nextStepId = 1;
 
-    public function __construct()
-    {
+    /**
+     * @param Retention $afterTurn what becomes of an activation whose outermost turn committed: `Keep` holds it for
+     *                             the next turn, `Drop` vacates it
+     */
+    public function __construct(
+        private readonly Retention $afterTurn = Retention::Keep,
+    ) {
         $this->byInstance = new WeakMap();
         $this->unheldDeactivating = new WeakMap();
     }
@@ -144,7 +149,7 @@ final class KeyLedger
             actor: $actor,
             states: $states,
             turns: 1,
-            retention: Retention::Keep,
+            retention: $this->afterTurn,
             hookCalled: false,
             openTurns: [$turnId => true],
         );

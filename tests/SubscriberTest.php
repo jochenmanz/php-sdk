@@ -33,6 +33,7 @@ final readonly class SubscriberOrder
         public int $quantity = 1,
         public ?SubscriberOrderStatus $status = null,
         public ?DateTimeImmutable $placedAt = null,
+        public ?DateInterval $within = null,
     ) {}
 }
 
@@ -218,13 +219,45 @@ class SubscriberTest extends TestCase
         yield 'a missing field' => [['quantity' => 1]];
         yield 'a field of another type' => [['id' => ['nested']]];
         yield 'an unknown enum value' => [['id' => '1', 'status' => 'lost']];
+        yield 'a fraction where an integer belongs' => [['id' => '1', 'quantity' => 1.5]];
+        yield 'an unreadable interval' => [['id' => '1', 'within' => 'nope']];
+        yield 'an unknown timezone' => [
+            ['id' => '1', 'placedAt' => ['date' => '2026-01-01', 'timezone' => 'Mars/Base']],
+        ];
         yield 'an unreadable date' => [['id' => '1', 'placedAt' => 'yesterdayish?']];
     }
 
-    public function testAnUnknownTypeIsTheAppsMistakeNotThePayloads(): void
+    #[DataProvider('unbuildableTypes')]
+    public function testATypeThatCannotBeBuiltIsTheAppsMistakeNotThePayloads(string $type): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new JobEvent('job', [], '')->dataAs('App\Missing');
+        new JobEvent('job', [], '')->dataAs($type);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function unbuildableTypes(): iterable
+    {
+        yield 'no class' => ['App\Missing'];
+        yield 'an interface' => [TopicHandler::class];
+        yield 'an abstract class' => [\Dapr\Actors\AbstractActor::class];
+    }
+
+    public function testDatesAndEnumsAreTypesToo(): void
+    {
+        self::assertSame(SubscriberOrderStatus::Paid, new JobEvent('job', 'paid', '')->dataAs(SubscriberOrderStatus::class));
+        self::assertSame(
+            '2026',
+            new JobEvent('job', '2026-01-02T03:04:05Z', '')->dataAs(DateTimeInterface::class)->format('Y'),
+        );
+        self::assertSame(2, new JobEvent('job', ['id' => '1', 'quantity' => 2.0], '')->dataAs(SubscriberOrder::class)->quantity);
+    }
+
+    public function testMetadataReachesTheSidecarAsText(): void
+    {
+        self::assertSame(
+            ['rawPayload' => 'true', 'ttl' => '5'],
+            new Subscription('bus', 'orders', metadata: ['rawPayload' => true, 'ttl' => 5])->jsonSerialize()['metadata'],
+        );
     }
 }

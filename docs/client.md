@@ -69,7 +69,7 @@ wrong shape, is a `MalformedResponse`.
 | Exception | Meaning | What to do |
 | --- | --- | --- |
 | `DaprException` | The sidecar answered with an error status, or with a redirect it did not serve (a 3xx). `getStatusCode()` is the HTTP status, `getDaprErrorCode()` the sidecar's `errorCode`, such as `ERR_STATE_STORE_NOT_FOUND`, and `getResponseBody()` the raw error body with any building-block details. | Check configuration, retry or report. |
-| `SidecarUnavailable` (a `DaprException`) | No response arrived: the sidecar is not running, not reachable or timed out. | Retry later, or wait with `awaitSidecarStarted()`. |
+| `SidecarUnavailable` (a `DaprException`) | No response arrived: the sidecar is not running, not reachable or timed out. | Retry later, or wait with `awaitSidecarStarted()`. After a write or a publish the outcome is unknown: it may have worked before the answer was lost, so do not undo other steps as if it had failed. |
 | `SaveStateFailure`, `DeleteStateFailure`, `StaleObjectEtags` (all `DaprException`) | A state write was rejected, for example by an ETag conflict. | Reload the state and try again. |
 | `ConfigurationStreamUnsupported` (a `DaprException`) | The deprecated `configuration->subscribe()` got Dapr 1.19's finite registration instead of a stream. `cleanedUp` says whether the sidecar confirmed that the SDK unsubscribed it; if not, `subscriptionId` (when known) is the ID to unsubscribe. | Move to `register()` and a mounted `ConfigurationReceiver`. |
 | `EtagConflict` (a `DaprException`) | A state write was refused because the stored ETag no longer matches the one sent. | Read the item again and retry, or give up. |
@@ -156,6 +156,8 @@ A missing key gives `null` whatever the type.
 
 - A class with a static `fromArray()` builds itself. Other classes are filled through their constructor parameters,
   then their remaining public properties, recursively. Implement `JsonSerializable` to control a class's JSON.
+- Scalars follow PHP's own conversion: `"2"` fills an `int` with 2 and `7` a `string` with `"7"`. A fraction for an `int`
+  is refused. Check anything stricter in the constructor or in `fromArray()`, with an `\InvalidArgumentException`.
 - A property declared `array` receives the decoded JSON as is; hydrate its elements yourself.
 - `DateTimeInterface` values travel as ISO-8601 strings with microseconds; `DateInterval` keeps its sign and
   fractions.
@@ -201,6 +203,12 @@ $sidecar
     ->respondToInvoke('billing', 'echo', fn(RecordedRequest $request) => $request->json())
     ->respond('GET', '/v1.0/secrets/vault/db', ['password' => 'x'])                    // any API, by path
     ->respond('POST', '/v1.0/publish/pubsub/orders', new SidecarUnavailable('down'));  // also instead of the simulation
+```
+
+`respondOnce()` sets the answer to the next call only, so a retry can be tested:
+
+```php
+$sidecar->respondOnce('POST', '/v1.0/state/statestore', new Response(409)); // the next save throws EtagConflict
 ```
 
 `$sidecar->requests` lists every call with its method, path, query, headers and body.

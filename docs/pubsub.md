@@ -68,7 +68,7 @@ final class OrderHandler implements TopicHandler
 | Host | Register it |
 | --- | --- |
 | Plain PHP | `->subscriber(OrderHandler::class)` on `DaprAppBuilder` |
-| Symfony | nothing to do for an autoconfigured service |
+| Symfony | nothing to do for an autoconfigured service; do not list it under `dapr.subscriptions` as well |
 | Laravel | `'subscriptions' => [App\Dapr\OrderHandler::class]` in `config/dapr.php` |
 
 ### Typed payloads
@@ -76,7 +76,7 @@ final class OrderHandler implements TopicHandler
 `$event->dataAs(Order::class)` builds the payload as your class, by the rules of
 [typed responses](client.md#serialization-and-typed-responses). `InvocationEvent`, `JobEvent` and `BindingEvent` have it
 too. A payload that does not fit throws `Dapr\Exceptions\Http\MalformedRequest`. Uncaught, that is a `500` like any
-other exception, so the event is delivered again. Catch it and return `DeliveryStatus::DROP` when another delivery cannot
+other exception, so the event counts as failed like with `RETRY`. Catch it and return `DeliveryStatus::DROP` when another delivery cannot
 help.
 
 ### The event and the answer
@@ -88,7 +88,7 @@ What the handler returns tells the sidecar how to acknowledge the event:
 | Return | Sidecar |
 | --- | --- |
 | `DeliveryStatus::SUCCESS`, or nothing | acknowledges the event |
-| `DeliveryStatus::RETRY` | redelivers it, following the component's retry policy |
+| `DeliveryStatus::RETRY` | has it delivered again: by the [retry policy](#dead-letters-raw-payloads-and-bulk-delivery) if there is one, else by the broker. With a dead-letter topic and no policy it goes there after one attempt |
 | `DeliveryStatus::DROP` | discards it, or moves it to the dead-letter topic when configured |
 | the handler throws | answers `500`, so the event is redelivered like `RETRY` |
 
@@ -108,6 +108,28 @@ new Subscription(
     metadata: ['rawPayload' => 'true'], // events published without a CloudEvent envelope
     bulkSubscribe: new BulkSubscribe(maxMessagesCount: 50, maxAwaitDurationMs: 500),
 );
+```
+
+A dead-letter topic alone gives an event a single attempt: Dapr moves it there after the first failure. To retry first, add
+a [resiliency policy](https://docs.dapr.io/operations/resiliency/) next to the components:
+
+```yaml
+apiVersion: dapr.io/v1alpha1
+kind: Resiliency
+metadata:
+  name: redeliver
+spec:
+  policies:
+    retries:
+      redeliver:
+        policy: constant
+        duration: 5s
+        maxRetries: 3      # after the first attempt
+  targets:
+    components:
+      pubsub:              # the component's name
+        inbound:
+          retry: redeliver
 ```
 
 With `bulkSubscribe`, the sidecar sends up to `maxMessagesCount` events in one request. Your handler still runs once per

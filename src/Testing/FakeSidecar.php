@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace Dapr\Testing;
 
-use Closure;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Exceptions\DaprException;
-use Dapr\Helpers\JsonHelper;
+use Dapr\Testing\Internal\FakeAnswers;
 use Dapr\Testing\Internal\FakeStateStore;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Promise\FulfilledPromise;
@@ -17,7 +16,6 @@ use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Response;
 use LogicException;
 use Psr\Http\Message\ResponseInterface;
-use Throwable;
 
 /**
  * An in-memory sidecar for unit tests: `$client = new FakeSidecar()->client()` needs no Dapr and no network.
@@ -34,11 +32,15 @@ final class FakeSidecar implements SidecarTransport
     /** @var list<PublishedEvent> */
     private array $published = [];
 
-    /** @var array<string, mixed> answers by "METHOD path" */
-    private array $answers = [];
-
     /** @var array<string, FakeStateStore> */
     private array $stores = [];
+
+    private readonly FakeAnswers $answers;
+
+    public function __construct()
+    {
+        $this->answers = new FakeAnswers();
+    }
 
     public function client(): DaprClient
     {
@@ -53,10 +55,25 @@ final class FakeSidecar implements SidecarTransport
      * @param mixed $answer a value to send as JSON, `null` for an empty `204`, a PSR-7 response (an error status fails
      *                      the call as it does with a real sidecar), a throwable such as `SidecarUnavailable` to fail
      *                      with, or a closure that takes the {@see RecordedRequest} and returns one of these
+     *
+     * @throws \InvalidArgumentException for a path no call can have
      */
     public function respond(string $method, string $path, mixed $answer): self
     {
-        $this->answers[strtoupper($method) . ' ' . $path] = $answer;
+        $this->answers->always($method, $path, $answer);
+
+        return $this;
+    }
+
+    /**
+     * Sets the answer to the next such call only; see {@see self::respond()}. Several are used up in the order they
+     * were set, before any other answer. So a call can fail once and then work:
+     *
+     *     $sidecar->respondOnce('POST', '/v1.0/state/statestore', new Response(409)); // the next save: EtagConflict
+     */
+    public function respondOnce(string $method, string $path, mixed $answer): self
+    {
+        $this->answers->once($method, $path, $answer);
 
         return $this;
     }
@@ -90,7 +107,11 @@ final class FakeSidecar implements SidecarTransport
         $request = RecordedRequest::fromOptions($method, $path, $options);
         $this->requests[] = $request;
 
-        $answer = $this->answer($request);
+        $answer =
+            $this->answers->for($request) ?? $this->serve($request) ?? throw new LogicException(
+                "FakeSidecar has no answer to {$request->method} {$request->path}: set one with "
+                . "respond('{$request->method}', '{$request->path}', ...)",
+            );
         if ($answer instanceof ResponseInterface) {
             $status = $answer->getStatusCode();
             // As GuzzleTransport does: a 3xx is a failure unless it is the invoked app's own answer
@@ -102,37 +123,6 @@ final class FakeSidecar implements SidecarTransport
 
         // @mago-expect analysis:less-specific-nested-return-statement — a rejected promise has no value type
         return Create::rejectionFor($answer);
-    }
-
-    private function answer(RecordedRequest $request): ResponseInterface|Throwable
-    {
-        $key = "{$request->method} {$request->path}";
-        if (!array_key_exists($key, $this->answers)) {
-            return (
-                $this->serve($request) ?? throw new LogicException(
-                    "FakeSidecar has no answer to {$key}: set one with respond('{$request->method}', '{$request->path}', ...)",
-                )
-            );
-        }
-
-        // @mago-expect analysis:mixed-assignment — an answer is any value the test chose
-        $answer = $this->answers[$key];
-        if ($answer instanceof Closure) {
-            // @mago-expect analysis:mixed-assignment — an answer is any value the test chose
-            $answer = $answer($request);
-        }
-
-        return match (true) {
-            $answer instanceof Throwable => $answer,
-            // A copy with its own body: the same answer can be read by several calls
-            $answer instanceof ResponseInterface => new Response(
-                $answer->getStatusCode(),
-                $answer->getHeaders(),
-                (string) $answer->getBody(),
-            ),
-            $answer === null => new Response(204),
-            default => new Response(200, ['Content-Type' => 'application/json'], JsonHelper::encode($answer)),
-        };
     }
 
     private function serve(RecordedRequest $request): ?ResponseInterface

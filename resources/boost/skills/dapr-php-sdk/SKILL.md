@@ -65,7 +65,15 @@ $password = $client->secret->get('vault', 'db')['password'] ?? null;
 YAML file. Look for the project's files before you choose names.
 
 `as:` builds a class from the JSON through its constructor parameters and public properties: nested classes, backed
-enums and `DateTimeImmutable` included. An `array` property stays decoded JSON.
+enums and `DateTimeImmutable` included. An `array` property stays decoded JSON. Scalars convert as in PHP (`"2"` becomes
+2), so check what matters in the constructor and throw an `\InvalidArgumentException`.
+
+Schedule work. The app's `job()` handler receives it:
+
+```php
+$client->jobs->schedule('nightly-report', schedule: '@daily', overwrite: true);
+$client->jobs->schedule('remind-42', data: ['order' => 42], dueTime: '10m', overwrite: true); // once
+```
 
 Run calls at the same time, on one thread and without promises:
 
@@ -82,6 +90,7 @@ Update a key other processes write too: send the ETag you read, and start over o
 First-write makes the save fail as well when the key was missing and someone else has created it since.
 
 ```php
+use Dapr\Concurrency\Concurrent;
 use Dapr\Consistency\Consistency;
 use Dapr\Exceptions\EtagConflict;
 use Dapr\State\StateItem;
@@ -93,12 +102,15 @@ for ($attempt = 1;; $attempt++) {
         $client->state->save('statestore', $next);
         break;
     } catch (EtagConflict $conflict) {
-        if ($attempt === 5) {
+        if ($attempt === 20) {
             throw $conflict;
         }
+        Concurrent::delay(random_int(5, 50 * $attempt) / 1000); // or competing writers collide again
     }
 }
 ```
+
+If many requests change the same key, use an actor instead: it takes them one at a time.
 
 ## Receive callbacks
 
@@ -109,7 +121,7 @@ use Dapr\AppCallback\TopicHandler;
 use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\PubSub\Subscription;
 
-#[Subscription('pubsub', 'orders', deadLetterTopic: 'orders-dead')] // repeat it for more topics
+#[Subscription('pubsub', 'orders')] // repeat it for more topics
 final class OrderHandler implements TopicHandler
 {
     #[\Override]
@@ -123,10 +135,13 @@ final class OrderHandler implements TopicHandler
 
         // ... must be idempotent: Dapr delivers at least once. $event->event->id identifies the event.
 
-        return DeliveryStatus::SUCCESS; // RETRY, or any exception, has the event delivered again
+        return DeliveryStatus::SUCCESS; // RETRY, or any exception, counts as failed: the event is delivered again
     }
 }
 ```
+
+`deadLetterTopic: 'orders-dead'` keeps failed events, but on its own it allows **one attempt only**. Add a Dapr
+`Resiliency` policy when events should be retried first (`docs/pubsub.md` has one).
 
 **Plain PHP** serves everything from one front controller, `public/index.php`:
 
@@ -136,6 +151,9 @@ use Dapr\AppCallback\InvocationEvent;
 use Dapr\AppCallback\JobEvent;
 use Dapr\AppCallback\SapiEmitter;
 use Dapr\Client\DaprClient;
+use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\State\StateItem;
+use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -143,11 +161,20 @@ require __DIR__ . '/../vendor/autoload.php';
 $client = DaprClient::create();
 $handler = new DaprAppBuilder()
     ->daprClient($client)
-    ->service(DaprClient::class, $client) // handler and actor constructors may type-hint registered services
+    ->service(DaprClient::class, $client) // for constructors of handler and actor classes; register every one they need
     ->subscriber(OrderHandler::class)
-    ->invocation('orders/{id}', static fn(InvocationEvent $call): array => [
-        'id' => $call->parameters['id'],
-    ], httpMethods: ['GET'])
+    ->invocation('orders', static function (InvocationEvent $call) use ($client): mixed {
+        try {
+            $order = $call->dataAs(Order::class); // or $call->data
+        } catch (MalformedRequest) {
+            return new Response(400); // uncaught, it would be a 500
+        }
+        $client->state->save('statestore', new StateItem($order->id, $order));
+
+        return $order; // sent as JSON; null answers an empty 200
+    }, httpMethods: ['POST'])
+    ->invocation('orders/{id}', static fn(InvocationEvent $call): mixed =>
+        $client->state->get('statestore', $call->parameters['id'])->value ?? new Response(404), httpMethods: ['GET'])
     ->job('nightly-report', static function (JobEvent $job): void {
         // $job->data, or $job->dataAs(Report::class)
     })
@@ -157,8 +184,9 @@ $handler = new DaprAppBuilder()
 new SapiEmitter()->emit($handler->handle(ServerRequest::fromGlobals()));
 ```
 
-Your own routes go into a PSR-15 handler passed to `->fallback()`. Pass a PSR-3 logger to `->logger()`: without one,
-a handler's exception is only visible as a `500`.
+`invocation()`, `job()` and `binding()` take a closure, an object or a class name (`InvocationHandler`, `JobHandler`,
+`InputBindingHandler`), so larger handlers get their own class. Your own routes go into a PSR-15 handler passed to `->fallback()`. Pass a PSR-3
+logger, such as Monolog, to `->logger()`: without one, a handler's exception is only visible as a `500`.
 
 **Symfony:** register `Dapr\Bridge\Symfony\DaprBundle` in `config/bundles.php` and import its routes in
 `config/routes/dapr.php` with `$routes->import('.', 'dapr')`. An autoconfigured service with `#[Subscription]` is
@@ -170,8 +198,9 @@ subscribed without further configuration. Actors, jobs and bindings are listed i
 `'subscriptions' => [App\Dapr\OrderHandler::class]`; actors, jobs and bindings have their own keys. Type-hint
 `Dapr\Client\DaprClient`.
 
-In both frameworks serve invoked methods with ordinary routes. Keep Dapr's callback routes outside user authentication
-and CSRF checks, and protect them with `APP_API_TOKEN`.
+In both frameworks keep Dapr's callback routes outside user authentication and CSRF checks, and set `APP_API_TOKEN` to
+protect them. Serve invoked methods with ordinary routes. Those do **not** check the token: call
+`new Dapr\Middleware\Defaults\TokenAuth()->request($psrRequest)` there, as `docs/hosting.md` shows.
 
 ## Actors
 
@@ -230,12 +259,17 @@ $counter->increment(5);
 Assign whole values: `$this->state->items[] = $item` saves nothing. Write
 `$this->state->items = [...$this->state->items, $item]`.
 
+If the app runs in several long-running workers (FrankenPHP worker mode, RoadRunner, Swoole), set
+`new ActorConfig([...], keepActive: false)`, or `actors_config.keep_active: false` in a framework. Otherwise workers
+overwrite each other's actor state. php-fpm needs nothing.
+
 ## Errors
 
 Client calls throw. Catch from specific to general:
 
 - `Dapr\Exceptions\EtagConflict`: the value changed since you read it.
-- `Dapr\Exceptions\SidecarUnavailable`: no answer. The sidecar is down, not ready, or timed out.
+- `Dapr\Exceptions\SidecarUnavailable`: no answer. The sidecar is down, not ready, or timed out. **After a write or
+  `publish()` the outcome is unknown**: the event may still arrive, so do not undo earlier steps as if it had failed.
 - `Dapr\Exceptions\DaprException`: the sidecar refused; see `getStatusCode()` and `getDaprErrorCode()`, such as
   `ERR_STATE_STORE_NOT_FOUND` for a wrong component name.
 
@@ -254,11 +288,16 @@ use Dapr\AppCallback\DeliveryStatus;
 use Dapr\AppCallback\TopicEvent;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Testing\FakeSidecar;
+use GuzzleHttp\Psr7\Response;
+use Psr\Log\NullLogger;
 
 $sidecar = new FakeSidecar()
     ->respondToInvoke('billing', 'total', ['amount' => 5])
     ->respond('GET', '/v1.0/secrets/vault/db', ['password' => 'x'])
-    ->respond('POST', '/v1.0/publish/pubsub/audit', new SidecarUnavailable('down'));
+    ->respond('POST', '/v1.0/publish/pubsub/audit', new SidecarUnavailable('down'))    // fail a publish
+    ->respondOnce('POST', '/v1.0/state/statestore', new Response(409))                 // the next save: EtagConflict
+    ->respond('POST', '/v1.0/actors/Counter/customer-7/method/increment', null);       // an actor call: GET without
+                                                                                       // a parameter, POST with one
 $client = $sidecar->client(); // a real DaprClient
 
 new Checkout($client)->placeOrder('book');
@@ -270,6 +309,11 @@ $event = CloudEvent::fromArray([
     'specversion' => '1.0', 'id' => '1', 'source' => 'test', 'type' => 'order', 'data' => ['id' => 'order-1'],
 ]);
 self::assertSame(DeliveryStatus::SUCCESS, new OrderHandler()->handle(new TopicEvent('pubsub', 'orders', $event)));
+
+// So is an actor; its state is plain memory here:
+$counter = new Counter('customer-7', new CounterState($client->actor, new NullLogger()));
+$counter->increment(5);
+self::assertSame(5, $counter->get());
 ```
 
 To test routing, build the `DaprAppHandler` and call `handle(new ServerRequest('POST', '/dapr/pubsub/pubsub/orders', ...))`.
@@ -277,20 +321,24 @@ To test routing, build the `DaprAppHandler` and call `handle(new ServerRequest('
 ## Run it
 
 ```bash
-PHP_CLI_SERVER_WORKERS=4 dapr run --app-id orders --app-port 8080 --resources-path ./components -- \
-    php -S 127.0.0.1:8080 public/index.php
+PHP_CLI_SERVER_WORKERS=16 dapr run --app-id orders --app-port 8080 --app-max-concurrency 8 \
+    --resources-path ./components -- php -S 127.0.0.1:8080 public/index.php
 ```
 
 `dapr init` sets up Dapr, with a Redis `statestore` and `pubsub` in `~/.dapr/components`. For a throwaway setup use
-`state.in-memory` and `pubsub.in-memory` components.
+`state.in-memory` and `pubsub.in-memory` components. The latter makes a publish wait while the topic's subscriber still
+handles the previous event, so do not judge load behavior by it.
 
-Keep `PHP_CLI_SERVER_WORKERS`: with one worker, a request that waits for the sidecar while the sidecar calls the same
-app (actors, self-invocation) blocks until it times out.
+**Have enough PHP workers.** A request that waits for the sidecar while the sidecar calls back into the same app (actors,
+self-invocation) holds one worker and needs another. You need more workers than such requests at the same time, plus the
+callbacks allowed by `--app-max-concurrency`. With too few, calls time out under load. This applies to php-fpm too.
 
 | Symptom | Cause |
 | --- | --- |
 | `SidecarUnavailable` | not started with `dapr run`, or `DAPR_HTTP_PORT` does not reach PHP (php-fpm `clear_env`) |
+| calls time out under load, but work one by one | every PHP worker waits for a callback; add workers |
 | events never arrive | no `--app-port`, wrong component or topic name; check `curl localhost:8080/dapr/subscribe` |
+| an event goes to the dead-letter topic after one failure | no `Resiliency` retry policy |
 | the same event arrives again and again | the handler throws or returns `RETRY`; read the app log |
 | `ERR_ACTOR_...`, or an actor call that hangs | no `actorStateStore`, type not registered, or a single PHP worker |
 | `404 ERR_ACTOR_NOT_FOUND` for one method | it is not on an interface marked `#[ActorInterface]` |

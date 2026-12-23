@@ -50,6 +50,7 @@ use Symfony\Component\DependencyInjection\Reference;
  *         drain_enabled: bool|null,
  *         reminders_storage_partitions: int|null,
  *         cache_class: class-string,
+ *         keep_active: bool,
  *         reentrancy: array{enabled: bool, max_stack_depth: int|null},
  *     },
  *     subscriptions: list<SubscriptionConfig>,
@@ -101,7 +102,8 @@ class DaprExtension extends Extension
             ->setArgument('$drainEnabled', $actorConfig['drain_enabled'])
             ->setArgument('$reentrantConfig', $this->reentrantConfig($actorConfig['reentrancy']))
             ->setArgument('$remindersStoragePartitions', $actorConfig['reminders_storage_partitions'])
-            ->setArgument('$cacheClass', $actorConfig['cache_class']);
+            ->setArgument('$cacheClass', $actorConfig['cache_class'])
+            ->setArgument('$keepActive', $actorConfig['keep_active']);
 
         // A Symfony service cannot take the runtime arguments of an actor, so the factory builds actors, states
         // and caches itself and takes only their typed dependencies from this locator. The locator also reaches

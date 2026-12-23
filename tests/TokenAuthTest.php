@@ -48,6 +48,23 @@ final class TokenAuthTest extends TestCase
         $middleware->request(new ServerRequest('POST', '/x', ['dapr-api-token' => 'wrong']));
     }
 
+    public function testTheSidecarsHealthProbeNeedsNoToken(): void
+    {
+        $context = new \Dapr\Client\ReentrancyTokenContext();
+        $handler = new \Dapr\AppCallback\DaprAppBuilder()
+            ->reentrancyTokenContext($context)
+            ->middleware(\Dapr\Middleware\HttpMiddlewareConfiguration::defaults(
+                new \Dapr\Middleware\Defaults\ActorToken($context),
+                tokenAuth: new TokenAuth('secret'),
+            ))
+            ->build();
+
+        self::assertSame(200, $handler->handle(new ServerRequest('GET', '/healthz'))->getStatusCode());
+        foreach ([['GET', '/dapr/subscribe'], ['POST', '/healthz'], ['GET', '/healthz/x']] as [$method, $path]) {
+            self::assertSame(401, $handler->handle(new ServerRequest($method, $path))->getStatusCode(), $path);
+        }
+    }
+
     public function testWithoutATokenEveryCallbackIsAccepted(): void
     {
         $request = new ServerRequest('POST', '/x');

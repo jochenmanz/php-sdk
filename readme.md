@@ -64,7 +64,7 @@ It continues [`dapr/php-sdk`](https://github.com/dapr/php-sdk) 1.x under the [Ap
 what to build with this SDK and how. It ships with the package.
 
 - **Laravel Boost** finds it in the installed package: `php artisan boost:install`.
-- **Other agents:** copy the folder into your agent's skill directory, for example
+- **Other agents:** `npx skills add jochenmanz/php-sdk`, or copy the folder into your agent's skill directory, for example
   `cp -r vendor/dapr/php-sdk/resources/boost/skills/dapr-php-sdk .claude/skills/`.
 
 # Where to start
@@ -121,7 +121,7 @@ Every call throws a `Dapr\Exceptions\DaprException` on failure; run several call
 From the repository root, with the Dapr CLI and default components installed (`dapr init`), run:
 
 ```bash
-PHP_CLI_SERVER_WORKERS=4 dapr run --app-id quickstart --app-port 8080 -- php -S 127.0.0.1:8080 examples/quickstart/index.php
+PHP_CLI_SERVER_WORKERS=16 dapr run --app-id quickstart --app-port 8080 -- php -S 127.0.0.1:8080 examples/quickstart/index.php
 ```
 
 In another terminal, try `curl -X POST localhost:8080/order -d '{"item":"book"}'` or

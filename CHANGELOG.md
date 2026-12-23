@@ -16,6 +16,8 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   - `dataAs(Order::class)` on `TopicEvent`, `InvocationEvent`, `JobEvent` and `BindingEvent` builds the payload as a
     class, and throws `MalformedRequest` when it does not fit.
   - `Dapr\Testing\FakeSidecar`, an in-memory sidecar for unit tests.
+  - `ActorConfig(keepActive: false)`, `keep_active` in Symfony and Laravel, for apps that host actors in several
+    long-running workers. Each worker kept its own copy of an actor and could overwrite another worker's changes.
   - A [deployment guide](docs/deployment.md), and a skill for AI coding agents in `resources/boost/skills`.
 - **Client & transport**
   - `DaprClient::create()` builds a complete client without a container, with a 60 s default timeout, 5 s connect
@@ -136,6 +138,10 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Changed
 
+- `GET /healthz` needs no `APP_API_TOKEN`. The sidecar's app health check sends none, so with both enabled the app never
+  became healthy and received nothing.
+- A fraction for an `int` property is refused with an `\InvalidArgumentException` when a class is built from JSON. PHP cut
+  `1.5` down to `1`.
 - `SidecarConfig` finds the `DAPR_*` variables in `$_SERVER` and `$_ENV` as well, after the process environment, as
   `TokenAuth` does for `APP_API_TOKEN`. A `DAPR_API_TOKEN` that only a framework's `.env` loader set was ignored. PHP copies the shell's variables into `$_SERVER`, so `putenv()`
   alone no longer unsets one that the process inherited.

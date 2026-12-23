@@ -131,8 +131,14 @@ class Hydrator
      */
     private static function resolveFromType(?ReflectionType $type, mixed $data): mixed
     {
-        if (!$type instanceof ReflectionNamedType || $type->isBuiltin()) {
+        if (!$type instanceof ReflectionNamedType) {
             return $data;
+        }
+        if ($type->isBuiltin()) {
+            // PHP would cut 1.5 down to 1, with no more than a deprecation notice
+            return $type->getName() === 'int' && is_float($data) && fmod($data, 1.0) !== 0.0
+                ? throw new \InvalidArgumentException("{$data} is not an integer.")
+                : $data;
         }
 
         $className = $type->getName();

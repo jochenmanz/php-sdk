@@ -6,6 +6,7 @@ namespace Dapr\PubSub;
 
 use Attribute;
 use Dapr\AppCallback\TopicHandler;
+use Dapr\Helpers\MetadataValue;
 use InvalidArgumentException;
 use JsonSerializable;
 use ReflectionClass;
@@ -17,13 +18,16 @@ use ReflectionClass;
 #[Attribute(Attribute::TARGET_CLASS | Attribute::IS_REPEATABLE)]
 class Subscription implements JsonSerializable
 {
+    /** @var array<string, string> */
+    public array $metadata;
+
     /** Where the sidecar delivers events; {@see self::defaultRoute()} when the constructor gets none. */
     public string $route;
 
     /**
      * @param string|null $route delivery path; defaults to `/dapr/pubsub/{pubsubname}/{topic}` with both names
      *                           `rawurlencode`d
-     * @param array<string, string> $metadata
+     * @param array<string, string|int|bool> $metadata sent to the sidecar as text, so `true` arrives as `'true'`
      * @param list<RoutingRule> $rules routes for the events that match a rule, tried in order; `$route` receives the
      *                                 rest. The subscription's handler serves every path.
      */
@@ -32,11 +36,12 @@ class Subscription implements JsonSerializable
         public string $pubsubname,
         public string $topic,
         ?string $route = null,
-        public array $metadata = [],
+        array $metadata = [],
         public ?string $deadLetterTopic = null,
         public ?BulkSubscribe $bulkSubscribe = null,
         public array $rules = [],
     ) {
+        $this->metadata = array_map(MetadataValue::toString(...), $metadata);
         $this->route = $route ?? self::defaultRoute($pubsubname, $topic);
     }
 
@@ -44,6 +49,8 @@ class Subscription implements JsonSerializable
      * The subscriptions a handler class declares with this attribute.
      *
      * @return non-empty-list<self>
+     *
+     * @internal use {@see \Dapr\AppCallback\DaprAppBuilder::subscriber()}
      *
      * @throws InvalidArgumentException when the class does not exist, is no topic handler or declares none
      */

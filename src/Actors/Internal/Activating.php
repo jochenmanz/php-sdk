@@ -21,6 +21,7 @@ final readonly class Activating
         public bool $preActivationCleared = false,
         public bool $statesResolved = false,
         public bool $deferredClear = false,
+        public ?string $chain = null,
     ) {}
 
     public function withActor(Actor $actor): self

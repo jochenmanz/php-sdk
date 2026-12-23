@@ -126,6 +126,11 @@ two then compete for the same events. Two sidecars of one app need different app
 its own, which other apps still reach by actor type. State is stored per app ID by default, so the two do not see each other's
 keys.
 
+The web server must then not register the actor types of the worker. Otherwise Dapr places an actor on either sidecar, and
+after a move it seems to have lost its state. In plain PHP, build a handler without `actors()` for the web server. In Symfony
+and Laravel, let an environment variable decide whether the `actors` configuration is filled, and set it only for
+`dapr:actors`.
+
 ## Kubernetes
 
 Annotate the pod, and the Dapr operator adds the sidecar:

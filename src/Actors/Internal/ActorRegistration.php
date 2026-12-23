@@ -35,6 +35,11 @@ final class ActorRegistration
                 statusCode: $response->getStatusCode(),
             );
         }
+        // @mago-expect analysis:mixed-assignment — the app's JSON; checked below
+        $config = JsonHelper::decode($body);
+        if (!is_array($config) || !is_array($config['entities'] ?? null)) {
+            throw new DaprException('The app did not return its actor types: /dapr/config has no list of entities');
+        }
         /** @var array{
          *     entities: list<string>,
          *     actorIdleTimeout?: string,
@@ -43,7 +48,6 @@ final class ActorRegistration
          *     reentrancy?: array{enabled: bool, maxStackDepth?: int},
          * } $config
          */
-        $config = JsonHelper::decode($body);
         if ($config['entities'] === []) {
             throw new DaprException('The app hosts no actors, so there is nothing to serve');
         }

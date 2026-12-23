@@ -16,6 +16,7 @@ final readonly class Active
     /**
      * @param array<string, ActorState> $states
      * @param array<int, true> $openTurns
+     * @param ?string $chain reentrancy token of the outermost turn; null when it did not come from the sidecar
      */
     // @mago-expect lint:excessive-parameter-list — readonly slot snapshot carrying generation, states, and turn accounting
     public function __construct(
@@ -27,6 +28,7 @@ final readonly class Active
         public Retention $retention,
         public bool $hookCalled,
         public array $openTurns = [],
+        public ?string $chain = null,
     ) {}
 
     public function withTurnOpened(int $turnId): self
@@ -47,6 +49,11 @@ final readonly class Active
         return clone($this, ['retention' => $retention]);
     }
 
+    public function withChain(?string $chain): self
+    {
+        return clone($this, ['chain' => $chain]);
+    }
+
     public function withHookCalled(): self
     {
         return clone($this, ['hookCalled' => true]);
@@ -64,6 +71,7 @@ final readonly class Active
             hookCalled: $this->hookCalled,
             openTurns: $this->openTurns,
             stepId: $stepId,
+            chain: $this->chain,
         );
     }
 }

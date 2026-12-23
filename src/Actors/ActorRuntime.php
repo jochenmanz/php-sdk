@@ -57,7 +57,8 @@ class ActorRuntime
 
     /**
      * Executes `$loan` as a turn on the activation for `$reference`, activating the actor first if needed.
-     * Reentrant calls arriving while a turn is active nest within it, and the outermost turn commits.
+     * Reentrant calls arriving while a turn is active nest within it, and the outermost turn commits. A callback nests only
+     * if it carries the reentrancy token of that turn.
      *
      * @param callable(Actor): mixed $loan
      *
@@ -65,7 +66,7 @@ class ActorRuntime
      *                  `$loan` itself propagates unchanged)
      * @throws TaskCancelled when cancelled while `onActivation()` awaits a call (the activation is cleaned up first)
      * @throws ActorBusy while the actor is activating, rolling back a nested turn, committing, clearing cache, or
-     *                   evicting; retry once the transition finishes (an `ActorBusy` thrown by `$loan` propagates)
+     *                   evicting, or runs a turn of another call chain; retry once the transition finishes (an `ActorBusy` thrown by `$loan` propagates)
      */
     public function resolveActor(ActorReference $reference, callable $loan): mixed
     {
@@ -74,7 +75,9 @@ class ActorRuntime
             $key = $this->inboundActivationKey($reference);
             $class = $this->registeredClass($reference);
             $this->checkAdmission($key, $class, $callback);
-            $admitted = $this->ledger->admitTurn($reference);
+            // A deactivation may overlap a turn: it runs as a nested one.
+            $chain = $callback === null || $callback->deactivating ? null : $callback->chain;
+            $admitted = $this->ledger->admitTurn($reference, $chain);
             $turnTicket = $admitted instanceof ActivationTicket ? $this->activate($class, $admitted) : $admitted;
         } catch (ActorBusy $busy) {
             $callback?->refuse($reference, $busy);
@@ -654,6 +657,28 @@ class ActorRuntime
         return $method->invokeArgs($actor, [
             $parameter->getName() => Hydrator::resolveFromParameter($parameter, $arg),
         ]);
+    }
+
+    /**
+     * Deactivates the actors kept in memory, for a sidecar that has forgotten them and will not ask for it. A failure of
+     * one is logged.
+     *
+     * @internal used by the actor worker
+     */
+    public function deactivateIdleActors(): void
+    {
+        foreach ($this->ledger->idleActors() as $actor) {
+            try {
+                $this->deactivateActor($actor);
+            } catch (TaskCancelled $cancelled) {
+                throw $cancelled;
+            } catch (\Throwable $failure) {
+                $this->diagnose('error', 'An actor could not be deactivated: {message}', [
+                    'message' => $failure->getMessage(),
+                    'exception' => $failure,
+                ]);
+            }
+        }
     }
 
     /**

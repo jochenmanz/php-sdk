@@ -285,6 +285,8 @@ class ActorWorkerTest extends TestCase
     {
         yield 'no actors' => [new DaprAppBuilder()->build(), 'hosts no actors'];
         yield 'other app' => [self::fake(static fn(): ResponseInterface => new Response(200, [], '<html>')), 'HTTP 200'];
+        yield 'no list' => [self::fake(static fn(): ResponseInterface => new Response(200, [], '{"error":"x"}')), 'no list of entities'];
+        yield 'no object' => [self::fake(static fn(): ResponseInterface => new Response(200, [], '"ok"')), 'no list of entities'];
         yield 'failing app' => [self::fake(static fn(): ResponseInterface => new Response(500)), 'HTTP 500'];
     }
 
@@ -319,6 +321,84 @@ class ActorWorkerTest extends TestCase
         $this->serve(self::app(), [self::invoke('1', 'double', '4')]);
 
         self::assertLessThan(2, (hrtime(true) - $began) / 1e9);
+    }
+
+    /**
+     * The sidecar sends such a call after it has given up on the running turn, for example because its caller disconnected.
+     */
+    #[TestWith(['a', 'b', false])]
+    #[TestWith(['', '', false])]
+    #[TestWith(['a', 'a', true])]
+    public function testACallNestsOnlyIntoATurnOfItsOwnChain(string $running, string $incoming, bool $nests): void
+    {
+        $with = static fn(array $call, string $token): array => ['invoke_request' => [
+            ...$call['invoke_request'],
+            'metadata' => ['Dapr-Reentrancy-Id' => $token],
+        ]];
+        $this->serve(self::app(), [
+            $with(self::invoke('1', 'nap', '30'), $running),
+            $with(self::invoke('2', 'double', '4'), $incoming),
+        ], concurrency: 2);
+
+        self::assertSame('"rested"', $this->answers['1']['invoke_response']['data']);
+        self::assertSame($nests ? '8' : 14, $this->answers['2']['invoke_response']['data'] ?? $this->answers['2']['request_failed']['code']);
+    }
+
+    public function testACallThatCannotBeHandledConcernsNoOther(): void
+    {
+        $this->serve(self::app(), [
+            self::invoke('0', 'nap', '30'),
+            ['invoke_request' => [...self::invoke('1', 'double', '4', 'x')['invoke_request'], 'metadata' => ['note' => "a\nb", 'my key' => 'c']]],
+            ['reminder_request' => [...self::actor('2', 'y'), 'name' => 'r', 'data' => self::bytes("\"\xE9\"")]],
+        ], concurrency: 3);
+
+        self::assertSame('8', $this->answers['1']['invoke_response']['data']);
+        self::assertSame(13, $this->answers['2']['request_failed']['code']);
+        self::assertSame('"rested"', $this->answers['0']['invoke_response']['data']);
+
+        $this->answers = [];
+        $this->serve(self::fake(static fn(ServerRequestInterface $request): ResponseInterface => self::isConfig($request)
+            ? new Response(200, [], '{"entities":["Streamed"]}')
+            : new Response(500, [], "Fehler \xE9")), [self::invoke('1', 'double')]);
+        self::assertSame('Fehler ?', $this->answers['1']['request_failed']['message']);
+    }
+
+    public function testAStopStillServesTheCallARunningTurnDependsOn(): void
+    {
+        StreamedActorHost::$onNap = function (): void {
+            $this->worker?->stop();
+            Concurrent::delay(0.01);
+            $this->sidecars[0]->message(1, new Codec()->encode(
+                'SubscribeActorEventsResponseAlpha1',
+                self::invoke('nested', 'double', '4', 'other'),
+            ));
+        };
+        $this->serve(self::app(), [self::invoke('outer', 'nap', '50')], concurrency: 2);
+
+        self::assertSame(['nested', 'outer'], array_keys($this->answers));
+        self::assertSame('8', $this->answers['nested']['invoke_response']['data']);
+    }
+
+    public function testADrainingSidecarStillGetsTheAnswer(): void
+    {
+        StreamedActorHost::$onNap = function (): void {
+            $this->sidecars[0]->write(\Dapr\Grpc\Internal\Http2\Frame::GOAWAY, 0, 0, pack('NN', 1, 0));
+        };
+        $calls = [self::invoke('2', 'double', '4'), self::invoke('3', 'double', '4')]; // stops after two answers in total
+        $this->serve(self::app(), $calls, before: [
+            $this->sidecar([self::invoke('1', 'nap', '20'), self::invoke('never', 'nap')]),
+        ]);
+
+        self::assertSame('"rested"', $this->answers['1']['invoke_response']['data']);
+        self::assertArrayNotHasKey('never', $this->answers);
+    }
+
+    public function testActorsKeptInMemoryAreDeactivatedWithTheStream(): void
+    {
+        $app = self::app(new ActorConfig(['Streamed' => StreamedActorHost::class], keepActive: true));
+        $this->serve($app, [self::invoke('1', 'double', '1')]);
+
+        self::assertSame(['double one', 'deactivated one'], StreamedActorHost::$log);
     }
 
     public function testALostConnectionIsReplaced(): void

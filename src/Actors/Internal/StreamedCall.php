@@ -15,6 +15,19 @@ use Psr\Http\Message\ServerRequestInterface;
 /**
  * One call of an actor stream, translated into the HTTP callback that the app handler expects, and its response back.
  *
+ * @phpstan-type Call array{
+ *     id: string,
+ *     actor_type: string,
+ *     actor_id: string,
+ *     method?: string,
+ *     name?: string,
+ *     due_time?: string,
+ *     period?: string,
+ *     callback?: string,
+ *     data?: string|array{type_url: string, value: string},
+ *     metadata?: array<string, string>,
+ * }
+ *
  * @internal
  */
 // @mago-expect lint:cyclomatic-complexity — one small branch per kind of call
@@ -28,10 +41,12 @@ final readonly class StreamedCall
         'deactivate_request' => 'deactivate_response',
     ];
 
+    /**
+     * @param Call $call
+     */
     private function __construct(
-        private string $id,
         private string $kind,
-        public ServerRequestInterface $request,
+        private array $call,
     ) {}
 
     /**
@@ -48,37 +63,55 @@ final readonly class StreamedCall
         if ($kind === null) {
             return null;
         }
-        /** @var array{
-         *     id: string,
-         *     actor_type: string,
-         *     actor_id: string,
-         *     method?: string,
-         *     name?: string,
-         *     due_time?: string,
-         *     period?: string,
-         *     callback?: string,
-         *     data?: string|array{type_url: string, value: string},
-         *     metadata?: array<string, string>,
-         * } $call
-         */
+        /** @var Call $call */
         $call = $message[$kind];
-        $actor = '/actors/' . rawurlencode($call['actor_type']) . '/' . rawurlencode($call['actor_id']);
-        $name = rawurlencode($call['method'] ?? $call['name'] ?? '');
-        $data = $call['data'] ?? '';
 
-        return new self($call['id'], $kind, AppRequest::create(
-            $kind === 'deactivate_request' ? 'DELETE' : 'PUT',
-            $actor . match ($kind) {
+        return new self($kind, $call);
+    }
+
+    public function describe(): string
+    {
+        return "{$this->kind} for {$this->call['actor_type']} {$this->call['actor_id']}";
+    }
+
+    public function toRequest(): ServerRequestInterface
+    {
+        $actor = '/actors/' . rawurlencode($this->call['actor_type']) . '/' . rawurlencode($this->call['actor_id']);
+        $name = rawurlencode($this->call['method'] ?? $this->call['name'] ?? '');
+        $data = $this->call['data'] ?? '';
+
+        return AppRequest::create(
+            $this->kind === 'deactivate_request' ? 'DELETE' : 'PUT',
+            $actor . match ($this->kind) {
                 'invoke_request' => "/method/{$name}",
                 'reminder_request' => "/method/remind/{$name}",
                 'timer_request' => "/method/timer/{$name}",
                 default => '',
             },
-            ['content-type' => 'application/json', ...array_change_key_case($call['metadata'] ?? [])],
-            match ($kind) {
-                'reminder_request', 'timer_request' => self::schedule($call, $data),
+            ['content-type' => 'application/json', ...self::headers($this->call['metadata'] ?? [])],
+            match ($this->kind) {
+                'reminder_request', 'timer_request' => self::schedule($this->call, $data),
                 default => is_string($data) ? $data : '',
             },
+        );
+    }
+
+    /**
+     * Callers over gRPC may pass metadata that is not allowed in an HTTP header. It is left out.
+     *
+     * @param array<string, string> $metadata
+     *
+     * @return array<string, string>
+     */
+    private static function headers(array $metadata): array
+    {
+        return array_change_key_case(array_filter(
+            $metadata,
+            static fn(string $value, int|string $name): bool => (
+                preg_match('/^[a-z0-9!#$%&\'*+.^_`|~-]+$/iD', (string) $name) === 1
+                && preg_match('/^[\x20-\x7E\x80-\xFF\t]*$/D', $value) === 1
+            ),
+            ARRAY_FILTER_USE_BOTH,
         ));
     }
 
@@ -91,18 +124,24 @@ final readonly class StreamedCall
         $body = (string) $response->getBody();
         if ($status < 200 || $status >= 300) {
             return ['request_failed' => [
-                'id' => $this->id,
+                'id' => $this->call['id'],
                 'code' => self::codeOf($status)->value,
-                'message' => $body,
+                'message' => mb_scrub($body, 'UTF-8'),
             ]];
         }
 
         return [
             self::ANSWERS[$this->kind] => [
-                'id' => $this->id,
+                'id' => $this->call['id'],
                 ...(
                     $this->kind === 'invoke_request'
-                        ? ['data' => $body, 'metadata' => ['content-type' => $response->getHeaderLine('Content-Type')]]
+                        ? [
+                            'data' => $body,
+                            'metadata' => ['content-type' => mb_scrub(
+                                $response->getHeaderLine('Content-Type'),
+                                'UTF-8',
+                            )],
+                        ]
                         : []
                 ),
             ],

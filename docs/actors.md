@@ -139,8 +139,10 @@ php bin/console dapr:actors               # Symfony
 php artisan dapr:actors --concurrency=100 # Laravel
 ```
 
-It connects to the sidecar's gRPC port (`DAPR_GRPC_ENDPOINT`, or `DAPR_GRPC_PORT` on localhost) and needs no PHP
-extension.
+It connects to the sidecar's gRPC port (`DAPR_GRPC_ENDPOINT`, or `DAPR_GRPC_PORT` on localhost). The stream needs no PHP
+extension, but turns can only overlap in one process if their SDK calls do not block, which needs `ext-curl` and the client
+that the SDK builds (see [what still blocks](concurrency.md#what-still-blocks)). Without that, an actor cannot call another
+actor of the same in-process worker: the call waits for a process that is waiting itself.
 
 - **No app port:** start the sidecar of a worker without `--app-port`. Dapr refuses the stream on a sidecar that calls the
   app over HTTP, with `actor callback streaming requires a gRPC app channel`.
@@ -149,8 +151,10 @@ extension.
   nested calls blocks them until they time out.
 - **Blocking code:** in-process, another turn proceeds only while an actor waits for an SDK call. For actors that block or
   compute, use `ActorWorker::dispatchingTo('http://127.0.0.1:8080')` or `--dispatch=URL`: the worker then passes each call
-  to the app's web server. The sidecar still needs no app port.
-- **Stopping:** the worker answers the turns in progress before it exits. While no worker is connected, calls to its actors
+  to the app's web server. The sidecar still needs no app port. A dispatched turn may take 60 seconds (`timeout: 60.0`).
+  After that, the caller gets an error and Dapr admits the next call, although the web server may still be finishing the turn.
+- **Stopping:** the worker answers the turns in progress before it exits, and for up to ten seconds also the calls that they
+  may be waiting for. While no worker is connected, calls to its actors
   wait or fail, so run at least two instances, each with its own sidecar, if callers cannot tolerate a restart.
 - **Status:** actor streams are an alpha API of Dapr.
 
@@ -205,9 +209,10 @@ type-hint services plus runtime arguments, and scalar parameters need default va
   instance of the registered class (returning an instance already held by another live activation fails activation with
   `404 ERR_ACTOR_NOT_FOUND`).
 - **Reentrancy and busy turns:** Reentrant turns on the same activation nest and commit when the outermost turn
-  finishes. Concurrent turns or deactivations arriving while the key is in an exclusive transition (activating,
-  committing, rolling back, clearing cache, or evicting) are rejected before running with `ActorBusy` (`503
-  ERR_ACTOR_BUSY`) so the sidecar can retry cleanly.
+  finishes. A call is reentrant if it carries the reentrancy token of the running turn. Any other call that arrives during a
+  turn, or while the actor is activating, committing, rolling back, clearing its cache or being evicted, is rejected before
+  it runs with `ActorBusy` (`503 ERR_ACTOR_BUSY`). Usually Dapr holds such calls back itself, but not after it has given up
+  on the running turn, for example because its caller disconnected.
 - **Error attribution:** `404 ERR_ACTOR_NOT_FOUND` and `503 ERR_ACTOR_BUSY` are returned only when the incoming callback
   itself could not be resolved or admitted before running. Uncaught exceptions escaping a running turn (including
   `ActorBusy`, `NotFound` or any other `HttpException` of the actor's own) return `500 ERR_CALLBACK_FAILED`. If a commit or post-commit

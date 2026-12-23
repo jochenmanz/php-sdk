@@ -49,7 +49,7 @@ class DaprAppHandler implements RequestHandlerInterface
      */
     // @mago-expect lint:excessive-parameter-list — the handler's collaborators; DaprAppBuilder is the intended entry point
     public function __construct(
-        ActorRuntime $runtime,
+        private readonly ActorRuntime $runtime,
         ActorConfig $actorConfig,
         HealthCheck $healthCheck,
         ResponseFactoryInterface $responseFactory,
@@ -110,6 +110,14 @@ class DaprAppHandler implements RequestHandlerInterface
     public function routes(): array
     {
         return $this->routes->routes();
+    }
+
+    /**
+     * @internal used by the actor worker when it has lost the sidecar's view of the actors
+     */
+    public function deactivateActors(): void
+    {
+        $this->runtime->deactivateIdleActors();
     }
 
     /**

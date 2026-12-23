@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 /**
- * Monotone retention lattice for an active actor generation. Retention only rises within a generation:
+ * Monotone retention lattice for an activation. Retention only rises within an activation:
  * `Keep < Drop < Clear < Poison`.
  *
  * @internal

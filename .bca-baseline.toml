@@ -13,28 +13,10 @@ mi_charges_docs = false
 mi_formula = 2
 
 [[entry]]
-path = "src/Actors/ActorRuntime.php"
-qualified = "ActorRuntime"
-metric = "nom"
-value = 34.0
-
-[[entry]]
-path = "src/Actors/ActorRuntime.php"
-qualified = "ActorRuntime"
-metric = "wmc"
-value = 125.0
-
-[[entry]]
-path = "src/Actors/Internal/KeyLedger.php"
-qualified = "KeyLedger"
-metric = "nom"
-value = 55.0
-
-[[entry]]
 path = "src/Actors/Internal/KeyLedger.php"
 qualified = "KeyLedger"
 metric = "wmc"
-value = 170.0
+value = 92.0
 
 [[entry]]
 path = "src/Client/Handlers/ActorHandler.php"

@@ -35,7 +35,7 @@ final readonly class RemoteApp implements RequestHandlerInterface
         try {
             return Await::on($this->app->request($request->getMethod(), $request->getUri()->getPath(), [
                 'body' => (string) $request->getBody(),
-                'headers' => array_diff_key($request->getHeaders(), ['Host' => true]),
+                'headers' => $request->withoutHeader('Host')->getHeaders(),
             ]), $this->app);
         } catch (DaprException $failure) {
             $status = $failure->getStatusCode();

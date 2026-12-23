@@ -212,8 +212,10 @@ and needs no PHP extension.
   reloaded. The worker therefore compares the store with the values your callback has applied, right after connecting and then
   every 60 seconds (`compareEvery: 60.0`), and passes on the differences. A missed change arrives that much later.
 - **Failures:** an exception in the callback is logged, and the next comparison repeats the update.
-- **Deletions:** the Redis store reports them at once. With other stores, `$update->deletedKeys` is filled by the next
-  comparison, and until then a deleted key may arrive once more with its old value (Postgres) or not at all (Azure).
+- **Values:** Dapr's message only tells which key has changed. The worker then reads the key from the store, so the callback
+  always gets the current value and may skip one that was replaced right away.
+- **Deletions:** `$update->deletedKeys` names them. The Azure store does not report deletions, so they arrive with the next
+  comparison.
 - **Postgres:** pass the channel of your trigger as `metadata: ['pgNotifyChannel' => 'config']`.
 
 An app with a web server can receive changes as callbacks instead. `register()` instructs the sidecar to POST changes for the specified keys (or the entire store when no keys are given)

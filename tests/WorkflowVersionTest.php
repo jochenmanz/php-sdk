@@ -118,6 +118,18 @@ class WorkflowVersionTest extends TestCase
         self::assertSame(['workflowVersionNotAvailable'], $this->turn(new Registry(), [self::completed(1)]));
     }
 
+    public function testOnlyAnInstanceWithPatchesWaitsForAWorkflowWithoutVersions(): void
+    {
+        $this->turn(new Registry()->workflow('W', static function (WorkflowContext $context): Generator {
+            $context->isPatched('one');
+            yield $context->callActivity('A');
+        }));
+        self::assertSame(['workflowVersionNotAvailable'], $this->turn(new Registry(), [self::completed(1)]));
+
+        $this->history = [];
+        self::assertSame(['completed'], $this->turn(new Registry()), 'A start of an unknown workflow fails');
+    }
+
     public function testASuspendedWorkflowReportsItsPatches(): void
     {
         $this->turn(self::patched());

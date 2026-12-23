@@ -7,6 +7,7 @@ use Dapr\Client\ConfigurationItem;
 use Dapr\Configuration\ConfigurationWorker;
 use Dapr\Configuration\Internal\ConfigurationStream;
 use Dapr\Exceptions\GrpcException;
+use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Mocks\GrpcServer;
@@ -30,15 +31,21 @@ class ConfigurationWorkerTest extends TestCase
 
     private ?StreamWorker $worker = null;
 
+    private FakeSidecar $store;
+
     /** @var list<GrpcServer> kept alive, because the scheduler holds its tickers weakly */
     private array $sidecars = [];
 
     public function testTheCurrentValuesComeFirstAndThenEveryChange(): void
     {
         $this->receive([[
-            ['beta' => ['value' => 'off', 'version' => '2', 'metadata' => ['by' => 'ada']]],
+            ['beta' => ['value' => 'off', 'version' => '2']],
             ['gone' => [], 'empty' => ['value' => '', 'version' => '3']],
-        ]], [['beta' => ['value' => 'on', 'version' => '1'], 'gone' => ['value' => 'x', 'version' => '1']]], stopAfter: 3);
+        ]], [
+            ['beta' => ['value' => 'on', 'version' => '1'], 'gone' => ['value' => 'x', 'version' => '1']],
+            ['beta' => ['value' => 'off', 'version' => '2', 'metadata' => ['by' => 'ada']]],
+            ['empty' => ['value' => '', 'version' => '3']],
+        ], stopAfter: 3);
 
         self::assertEquals([
             new ConfigurationUpdate('flags', 'sub-1', [
@@ -49,6 +56,36 @@ class ConfigurationWorkerTest extends TestCase
             new ConfigurationUpdate('flags', 'sub-1', ['empty' => new ConfigurationItem('', '3')], ['gone']),
         ], $this->updates);
         self::assertSame([['store_name' => 'flags', 'keys' => ['beta'], 'metadata' => ['x' => 'y', 'pgNotifyChannel' => 'changes']]], $this->requests);
+        self::assertSame(
+            [['beta'], ['beta'], ['gone', 'empty']],
+            array_map(static fn(array $query): array => (array) $query['key'], array_column($this->store->requests, 'query')),
+        );
+    }
+
+    public function testAChangeThatWasOvertakenIsNotApplied(): void
+    {
+        $newest = ['beta' => ['value' => '3', 'version' => '3']];
+        $this->receive([[
+            ['beta' => ['value' => '2', 'version' => '2']], // waited while the values were read
+            ['other' => ['value' => 'x', 'version' => '1']],
+        ]], [$newest, $newest, ['other' => ['value' => 'x', 'version' => '1']]], stopAfter: 2);
+
+        self::assertSame(
+            [['beta' => '3'], ['other' => 'x']],
+            array_map(static fn(ConfigurationUpdate $update): array => array_map(
+                static fn(ConfigurationItem $item): string => $item->value,
+                $update->items,
+            ), $this->updates),
+        );
+    }
+
+    public function testASidecarThatDrainsWithoutAnAnswerEndsTheWorker(): void
+    {
+        $this->sidecars = array_map(static fn(): GrpcServer => GrpcServer::drainingSilently(), range(1, 5));
+
+        $this->expectException(SidecarUnavailable::class);
+        $this->expectExceptionMessage('before it had served anything');
+        $this->serve(new FakeSidecar()->client()->configuration, null, static function (): void {});
     }
 
     public function testAReconnectReportsWhatWasMissed(): void
@@ -73,7 +110,7 @@ class ConfigurationWorkerTest extends TestCase
     {
         $this->receive(
             [[['beta' => ['value' => 'off', 'version' => '2']]]],
-            [[]],
+            [[], []],
             stopAfter: 2,
             onUpdate: static fn(): never => throw new RuntimeException('cannot apply'),
         );
@@ -88,6 +125,7 @@ class ConfigurationWorkerTest extends TestCase
             [[]],
             [['a' => $item('1'), 'b' => $item('1')], ['a' => $item('1'), 'b' => $item('1')], ['a' => $item('2')]],
             stopAfter: 2,
+            compareEvery: 0.05,
         );
 
         self::assertEquals(
@@ -101,7 +139,7 @@ class ConfigurationWorkerTest extends TestCase
         $values = ['a' => ['value' => '1', 'version' => '1']];
         $this->receive([[]], [$values, $values], stopAfter: 2, onUpdate: function (): void {
             count($this->updates) === 1 && throw new RuntimeException('cannot apply');
-        });
+        }, compareEvery: 0.05);
 
         self::assertEquals($this->updates[0], $this->updates[1]);
     }
@@ -111,7 +149,7 @@ class ConfigurationWorkerTest extends TestCase
         $finished = [];
         $this->receive(
             [[['beta' => []]], []],
-            [['beta' => ['value' => 'on', 'version' => '1']], []],
+            [['beta' => ['value' => 'on', 'version' => '1']], [], []],
             stopAfter: null,
             onUpdate: function (ConfigurationUpdate $update) use (&$finished): void {
                 if ($update->deletedKeys !== []) {
@@ -181,21 +219,21 @@ class ConfigurationWorkerTest extends TestCase
 
     /**
      * @param list<list<array<string, array<string, mixed>>|null>> $changes by connection; null breaks the first one
-     * @param list<array<string, array<string, string>>> $current values in the store at each connection
+     * @param list<array<string, array<string, mixed>>> $current what the store answers to one read after the other
      */
-    private function receive(array $changes, array $current, ?int $stopAfter, ?Closure $onUpdate = null): void
+    private function receive(array $changes, array $current, ?int $stopAfter, ?Closure $onUpdate = null, float $compareEvery = 60.0): void
     {
-        $http = new FakeSidecar();
+        $http = $this->store = new FakeSidecar();
         foreach ($current as $values) {
             $http->respondOnce('GET', '/v1.0/configuration/flags', $values);
         }
         $this->sidecars = array_map($this->sidecar(...), $changes);
         $this->serve($http->client()->configuration, $stopAfter, $onUpdate ?? static fn(): null => null, [
             in_array(null, $changes[0], true),
-        ]);
+        ], $compareEvery);
     }
 
-    private function serve(\Dapr\Client\Handlers\ConfigurationHandler $http, ?int $stopAfter, Closure $onUpdate, array $closing = []): void
+    private function serve(\Dapr\Client\Handlers\ConfigurationHandler $http, ?int $stopAfter, Closure $onUpdate, array $closing = [], float $compareEvery = 60.0): void
     {
         $next = 0;
         $stream = new ConfigurationStream(
@@ -212,7 +250,7 @@ class ConfigurationWorkerTest extends TestCase
             },
             $http,
             new NullLogger(),
-            compareEvery: 0.05,
+            compareEvery: $compareEvery,
         );
         $this->worker = new StreamWorker('configuration', function () use (&$next): Channel {
             return new Channel($this->sidecars[$next++]->client);

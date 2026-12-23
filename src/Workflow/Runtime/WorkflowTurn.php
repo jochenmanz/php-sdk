@@ -65,7 +65,10 @@ final readonly class WorkflowTurn
             return $this->answer($address, $result, $executor->version());
         } catch (TaskCancelled $cancelled) {
             throw $cancelled;
-        } catch (VersionNotAvailable $missing) {
+        } catch (RegistryException $missing) {
+            if (!$missing instanceof VersionNotAvailable && $recorded->patches === []) {
+                return $this->failure($address, $executor, $missing);
+            }
             $this->logger->warning('{work} waits for a worker with its version: {message}', [
                 'work' => $title,
                 'message' => $missing->getMessage(),

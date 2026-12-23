@@ -226,7 +226,7 @@ final class Connection implements Ticker
     }
 
     /**
-     * Whether the sidecar has answered any call on this connection.
+     * Whether the sidecar has served any call on this connection. One that it only ended does not count.
      */
     public function hasAnswered(): bool
     {
@@ -412,7 +412,7 @@ final class Connection implements Ticker
             return;
         }
         $this->block = null;
-        $this->hasAnswered = true;
+        $this->hasAnswered = $this->hasAnswered || !$block->endsStream();
         // Decode even for closed streams so the HPACK dynamic table stays synchronized.
         $headers = $this->headers->decode($block->bytes);
         $stream = $this->streams[$block->stream] ?? null;

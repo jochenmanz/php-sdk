@@ -770,7 +770,7 @@ class WorkflowWorkerTest extends TestCase
     #[\PHPUnit\Framework\Attributes\TestWith(['hanging', ''])]
     #[\PHPUnit\Framework\Attributes\TestWith(['hanging with a previous handler', ''])]
     #[\PHPUnit\Framework\Attributes\TestWith(['overlapping', '[true,false]'])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['overlapping at once', 'Running[true,false]'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['overlapping at once', '[true,false]'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['hanging after an overlap', ''])]
     public function testALaterSignalEndsTheProcess(string $case, string $output): void
     {

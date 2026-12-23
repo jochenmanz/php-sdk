@@ -19,8 +19,8 @@ final readonly class StreamedEvent
 {
     private const array TRACE_HEADERS = ['traceparent' => true, 'tracestate' => true];
 
-    /** Payloads that the sidecar puts into a stream. It leaves those of other content types out. */
-    private const string STREAMED = '#^(text/|application/(xml|json|cloudevents\+json|octet-stream)\b|$)#i';
+    /** Content types whose payload the sidecar puts into a stream. It leaves other payloads out. */
+    private const string STREAMED = '#^(text/|application/(xml|json|cloudevents\+json|octet-stream)\s*(;|$))#i';
 
     /**
      * @param array<string, mixed> $message a decoded `TopicEventRequest`
@@ -38,7 +38,9 @@ final readonly class StreamedEvent
         $type = (string) $this->message['data_content_type'];
         if ($this->message['data'] === '' && preg_match(self::STREAMED, $type) !== 1) {
             throw new DaprException(
-                "Dapr does not stream payloads of the content type {$type}. Receive this topic over HTTP instead.",
+                $type === ''
+                    ? 'The event has no content type, so Dapr may have left out its payload'
+                    : "Dapr does not stream payloads of the content type {$type}. Receive this topic over HTTP instead.",
             );
         }
         $attributes = $this->attributes();
@@ -93,7 +95,7 @@ final readonly class StreamedEvent
      */
     private static function withData(array $attributes, string $data, string $contentType): string
     {
-        $isJson = preg_match('#^application/(?:[^;]+\+)?json\b#i', $contentType) === 1;
+        $isJson = preg_match('#^application/(?:[^;]+\+)?json\s*(;|$)#i', $contentType) === 1;
         $data = $isJson && $data === '' ? 'null' : $data; // the sidecar sends nothing for a JSON null
         $isJson = $isJson && json_validate($data);
         [$name, $value] = match (true) {

@@ -33,6 +33,23 @@ use Psr\Http\Message\ServerRequestInterface;
 // @mago-expect lint:cyclomatic-complexity — one small branch per kind of call
 final readonly class StreamedCall
 {
+    /** Metadata that the caller must not decide: where and how the request is sent, and who sends it. */
+    private const array REFUSED_HEADERS = [
+        'connection',
+        'content-length',
+        'dapr-api-token',
+        'expect',
+        'host',
+        'keep-alive',
+        'proxy-authenticate',
+        'proxy-authorization',
+        'proxy-connection',
+        'te',
+        'trailer',
+        'transfer-encoding',
+        'upgrade',
+    ];
+
     /** Response field for each kind of call. */
     private const array ANSWERS = [
         'invoke_request' => 'invoke_response',
@@ -97,7 +114,7 @@ final readonly class StreamedCall
     }
 
     /**
-     * Callers over gRPC may pass metadata that is not allowed in an HTTP header. It is left out.
+     * Callers over gRPC may pass metadata that is not allowed in an HTTP header, or not theirs to set. It is left out.
      *
      * @param array<string, string> $metadata
      *
@@ -108,7 +125,8 @@ final readonly class StreamedCall
         return array_change_key_case(array_filter(
             $metadata,
             static fn(string $value, int|string $name): bool => (
-                preg_match('/^[a-z0-9!#$%&\'*+.^_`|~-]+$/iD', (string) $name) === 1
+                !in_array(strtolower((string) $name), self::REFUSED_HEADERS, true)
+                && preg_match('/^[a-z0-9!#$%&\'*+.^_`|~-]+$/iD', (string) $name) === 1
                 && preg_match('/^[\x20-\x7E\x80-\xFF\t]*$/D', $value) === 1
             ),
             ARRAY_FILTER_USE_BOTH,

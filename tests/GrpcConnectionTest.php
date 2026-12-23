@@ -96,6 +96,20 @@ class GrpcConnectionTest extends TestCase
         $this->inTask(static fn(): ?string => Await::polled($call->next()));
     }
 
+    public function testReadersThatWereReleasedAreForgotten(): void
+    {
+        $server = new GrpcServer();
+        $call = $server->client->call('/Service/Watch', []);
+        for ($read = 0; $read < 100; $read++) {
+            $call->next()->resolve(null);
+        }
+        $waiting = $call->next();
+
+        self::assertCount(1, new ReflectionProperty($call, 'readers')->getValue($call));
+        $server->respond(1, 'one');
+        self::assertSame('one', $this->inTask(static fn(): ?string => Await::polled($waiting)));
+    }
+
     public function testCallsShareTheConnection(): void
     {
         $waiting = null;

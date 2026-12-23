@@ -38,6 +38,13 @@ final class StopSignals
     public static function watch(StreamWorker $loop): void
     {
         self::dispatch();
+        // A worker that starts together with others may get here only after the signal that has stopped them.
+        if (self::expectsRepeats()) {
+            self::$draining[spl_object_id($loop)] = $loop;
+            $loop->stop();
+
+            return;
+        }
         // Register before installing signal handlers so an immediate signal sees this loop.
         self::$running[spl_object_id($loop)] = $loop;
         self::$handlers ??= new SignalHandlers(static function (int $signal): void {

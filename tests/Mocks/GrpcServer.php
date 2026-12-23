@@ -129,6 +129,14 @@ final class GrpcServer implements Ticker
     }
 
     /**
+     * A sidecar that shuts down after it has taken the first call, and answers nothing.
+     */
+    public static function drainingSilently(): self
+    {
+        return new self(static fn(self $server, int $stream) => $server->write(Frame::GOAWAY, 0, 0, pack('NN', $stream, 0)));
+    }
+
+    /**
      * @param string $lastBytes trailing bytes sent right before closing the connection
      */
     public function close(string $lastBytes = ''): void

@@ -12,6 +12,7 @@ use Dapr\Actors\Reminder;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Mocks\CleanDaprEnvironment;
@@ -222,7 +223,7 @@ class ActorWorkerTest extends TestCase
                 }
                 $headers[] = array_map(
                     $request->getHeaderLine(...),
-                    ['content-type', 'dapr-reentrancy-id', 'dapr-api-token'],
+                    ['content-type', 'dapr-reentrancy-id', 'dapr-api-token', 'traceparent', 'host', 'transfer-encoding'],
                 );
 
                 return new Response();
@@ -231,12 +232,19 @@ class ActorWorkerTest extends TestCase
                 ['invoke_request' => [...self::actor('1'), 'method' => 'double', 'metadata' => [
                     'Content-Type' => 'text/plain',
                     'Dapr-Reentrancy-Id' => 'r1',
+                    'traceparent' => '00-a',
+                    'host' => 'other-site',
+                    'Dapr-Api-Token' => 'forged',
+                    'Transfer-Encoding' => 'chunked',
                 ]]],
                 ['timer_request' => [...self::actor('2'), 'name' => 'bell', 'metadata' => ['Dapr-Reentrancy-Id' => 'r2']]],
             ],
         );
 
-        self::assertSame([['text/plain', 'r1', 'secret'], ['application/json', 'r2', 'secret']], $headers);
+        self::assertSame([
+            ['text/plain', 'r1', 'secret', '00-a', '', ''],
+            ['application/json', 'r2', 'secret', '', '', ''],
+        ], $headers);
     }
 
     public function testTheRegistrationCarriesTheActorConfiguration(): void
@@ -407,6 +415,29 @@ class ActorWorkerTest extends TestCase
         $this->serve(self::app(), [self::invoke('1', 'double', '4')], before: [$lost]);
 
         self::assertSame('8', $this->answers['1']['invoke_response']['data']);
+    }
+
+    public function testASidecarThatDrainsWithoutAnAnswerEndsTheWorker(): void
+    {
+        $this->expectException(SidecarUnavailable::class);
+        $this->expectExceptionMessage('before it had served anything');
+        $this->serve(self::app(), [], before: array_map(static fn(): GrpcServer => GrpcServer::drainingSilently(), range(1, 5)));
+    }
+
+    public function testTheTimeForNestedCallsBeginsWithTheStop(): void
+    {
+        $stream = new ActorStream(self::app(), 1, new NullLogger());
+        $isTooLate = new ReflectionMethod($stream, 'isTooLate');
+        $stream->release();
+        $stoppedAt = new ReflectionProperty($stream, 'stoppedAt');
+        $first = $stoppedAt->getValue($stream);
+        self::assertIsFloat($first, 'The time must not begin with the next call');
+        $stream->release();
+        self::assertSame($first, $stoppedAt->getValue($stream));
+        self::assertFalse($isTooLate->invoke($stream));
+
+        $stoppedAt->setValue($stream, $first - 11);
+        self::assertTrue($isTooLate->invoke($stream));
     }
 
     public function testADispatchingWorkerPassesCallsToTheWebServer(): void

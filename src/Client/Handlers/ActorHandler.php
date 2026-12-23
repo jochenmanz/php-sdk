@@ -290,7 +290,8 @@ class ActorHandler
     }
 
     /**
-     * Deletes all reminders of an actor type, or of a single actor.
+     * Deletes all reminders of an actor type, or of a single actor. Those of a single actor are deleted one by one, so a
+     * failure may leave some of them.
      *
      * @throws \InvalidArgumentException when `$actorType` is empty
      * @throws DaprException when this app does not host the actor type, or the sidecar cannot be reached
@@ -300,10 +301,17 @@ class ActorHandler
         if ($actorType === '' || $actorId === '') {
             throw new \InvalidArgumentException('The actor type and ID must not be empty');
         }
-        $this->rpc->call('dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType', [
-            'actor_type' => $actorType,
-            'actor_id' => $actorId,
-        ]);
+        if ($actorId === null) {
+            $this->rpc->call('dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType', ['actor_type' => $actorType]);
+
+            return;
+        }
+        // Dapr can do this in one call too, but looks the reminders up by a prefix: for the actor `a`, it would also delete
+        // those of `a||b`.
+        $actor = new ActorReference($actorId, $actorType);
+        foreach ($this->listActorReminders($actor) as $reminder) {
+            $this->deleteActorReminder($actor, $reminder->name);
+        }
     }
 
     /**

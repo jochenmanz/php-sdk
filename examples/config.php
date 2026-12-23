@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
-use Dapr\Actors\Internal\ActorRuntime;
-use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Bridge\PhpDi\PhpDiObjectFactory;
@@ -104,8 +102,6 @@ return [
         keepActive: get('dapr.actors.keep_active'),
     ),
     ObjectFactory::class => autowire(PhpDiObjectFactory::class),
-    ActorStateManager::class => autowire(),
-    ActorRuntime::class => autowire(),
     ActorProxy::class => autowire(),
     ApplicationJson::class => autowire(),
     HttpFactory::class => autowire(),

@@ -27,6 +27,7 @@ final class Schema
             'RerunWorkflowFromEventRequest',
             'RerunWorkflowFromEventResponse',
         ],
+        '/dapr.proto.runtime.v1.Dapr/StartWorkflowBeta1' => ['StartWorkflowRequest', 'StartWorkflowResponse'],
         '/dapr.proto.runtime.v1.Dapr/ListJobs' => ['ListJobsRequest', 'ListJobsResponse'],
         '/dapr.proto.runtime.v1.Dapr/DeleteJobsByPrefix' => ['DeleteJobsByPrefixRequest', 'DeleteJobsByPrefixResponse'],
         '/dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType' => [
@@ -69,9 +70,7 @@ final class Schema
             4 => ['failureDetails', '@TaskFailureDetails', 'optional'],
             5 => ['completionToken', 'string', ''],
         ],
-        'CachedHistory' => [
-            1 => ['eventCount', 'int', ''],
-        ],
+        'CachedHistory' => [1 => ['eventCount', 'int', '']],
         'ChildCompletionAttestation' => [
             1 => ['payload', 'bytes', ''],
             2 => ['signature', 'bytes', ''],
@@ -107,9 +106,7 @@ final class Schema
             5 => ['carryoverEvents', '@HistoryEvent', 'list'],
             6 => ['failureDetails', '@TaskFailureDetails', 'optional'],
         ],
-        'ContinueAsNewEvent' => [
-            1 => ['input', '@StringValue', 'optional'],
-        ],
+        'ContinueAsNewEvent' => [1 => ['input', '@StringValue', 'optional']],
         'CreateChildWorkflowAction' => [
             1 => ['instanceId', 'string', ''],
             2 => ['name', 'string', ''],
@@ -136,9 +133,7 @@ final class Schema
             5 => ['activityRetry', '@TimerOriginActivityRetry', 'optional', 0],
             6 => ['childWorkflowRetry', '@TimerOriginChildWorkflowRetry', 'optional', 0],
         ],
-        'DetachedWorkflowInstanceCreatedEvent' => [
-            1 => ['instanceId', 'string', ''],
-        ],
+        'DetachedWorkflowInstanceCreatedEvent' => [1 => ['instanceId', 'string', '']],
         'EventRaisedEvent' => [
             1 => ['name', 'string', ''],
             2 => ['input', '@StringValue', 'optional'],
@@ -153,9 +148,7 @@ final class Schema
             2 => ['result', '@StringValue', 'optional'],
             3 => ['failureDetails', '@TaskFailureDetails', 'optional'],
         ],
-        'ExecutionResumedEvent' => [
-            1 => ['input', '@StringValue', 'optional'],
-        ],
+        'ExecutionResumedEvent' => [1 => ['input', '@StringValue', 'optional']],
         'ExecutionStalledEvent' => [
             1 => ['reason', 'int', ''],
             2 => ['description', 'string', 'optional', 0],
@@ -171,22 +164,14 @@ final class Schema
             8 => ['workflowSpanID', '@StringValue', 'optional'],
             9 => ['tags', 'string', 'string'],
         ],
-        'ExecutionSuspendedEvent' => [
-            1 => ['input', '@StringValue', 'optional'],
-        ],
+        'ExecutionSuspendedEvent' => [1 => ['input', '@StringValue', 'optional']],
         'ExecutionTerminatedEvent' => [
             1 => ['input', '@StringValue', 'optional'],
             2 => ['recurse', 'bool', ''],
         ],
-        'GetInstanceHistoryRequest' => [
-            1 => ['instanceId', 'string', ''],
-        ],
-        'GetInstanceHistoryResponse' => [
-            1 => ['events', '@HistoryEvent', 'list'],
-        ],
-        'GetWorkItemsRequest' => [
-            4 => ['capabilities', 'int', 'list'],
-        ],
+        'GetInstanceHistoryRequest' => [1 => ['instanceId', 'string', '']],
+        'GetInstanceHistoryResponse' => [1 => ['events', '@HistoryEvent', 'list']],
+        'GetWorkItemsRequest' => [4 => ['capabilities', 'int', 'list']],
         'HealthPing' => [],
         'HistoryEvent' => [
             1 => ['eventId', 'int', ''],
@@ -242,9 +227,7 @@ final class Schema
             5 => ['rawSignatures', 'bytes', 'list'],
             6 => ['signingCertChains', 'bytes', 'list'],
         ],
-        'RerunParentInstanceInfo' => [
-            1 => ['instanceID', 'string', ''],
-        ],
+        'RerunParentInstanceInfo' => [1 => ['instanceID', 'string', '']],
         'RerunWorkflowFromEventRequest' => [
             1 => ['sourceInstanceID', 'string', ''],
             2 => ['eventID', 'int', ''],
@@ -258,9 +241,7 @@ final class Schema
             1 => ['newInstanceID', 'string', ''],
             2 => ['staged', 'bool', ''],
         ],
-        'RetryParentInstanceInfo' => [
-            1 => ['instanceID', 'string', ''],
-        ],
+        'RetryParentInstanceInfo' => [1 => ['instanceID', 'string', '']],
         'ScheduleTaskAction' => [
             1 => ['name', 'string', ''],
             2 => ['version', '@StringValue', 'optional'],
@@ -326,16 +307,10 @@ final class Schema
             1 => ['fireAt', '@Timestamp', 'optional'],
             2 => ['timerId', 'int', ''],
         ],
-        'TimerOriginActivityRetry' => [
-            1 => ['taskExecutionId', 'string', ''],
-        ],
-        'TimerOriginChildWorkflowRetry' => [
-            1 => ['instanceId', 'string', ''],
-        ],
+        'TimerOriginActivityRetry' => [1 => ['taskExecutionId', 'string', '']],
+        'TimerOriginChildWorkflowRetry' => [1 => ['instanceId', 'string', '']],
         'TimerOriginCreateTimer' => [],
-        'TimerOriginExternalEvent' => [
-            1 => ['name', 'string', ''],
-        ],
+        'TimerOriginExternalEvent' => [1 => ['name', 'string', '']],
         'TraceContext' => [
             1 => ['traceParent', 'string', ''],
             2 => ['spanID', 'string', ''],
@@ -382,9 +357,7 @@ final class Schema
             5 => ['numEventsProcessed', '@Int32Value', 'optional'],
             6 => ['version', '@WorkflowVersion', 'optional', 0],
         ],
-        'WorkflowStartedEvent' => [
-            1 => ['version', '@WorkflowVersion', 'optional', 0],
-        ],
+        'WorkflowStartedEvent' => [1 => ['version', '@WorkflowVersion', 'optional', 0]],
         'WorkflowVersion' => [
             1 => ['patches', 'string', 'list'],
             2 => ['name', 'string', 'optional', 0],
@@ -415,9 +388,7 @@ final class Schema
             1 => ['enabled', 'bool', ''],
             2 => ['max_stack_depth', 'int', 'optional', 0],
         ],
-        'DeleteJobsByPrefixRequest' => [
-            1 => ['name_prefix', 'string', 'optional', 0],
-        ],
+        'DeleteJobsByPrefixRequest' => [1 => ['name_prefix', 'string', 'optional', 0]],
         'DeleteJobsByPrefixResponse' => [],
         'Job' => [
             1 => ['name', 'string', ''],
@@ -429,9 +400,16 @@ final class Schema
             7 => ['failure_policy', '@JobFailurePolicy', 'optional', 5],
         ],
         'ListJobsRequest' => [],
-        'ListJobsResponse' => [
-            1 => ['jobs', '@Job', 'list'],
+        'ListJobsResponse' => [1 => ['jobs', '@Job', 'list']],
+        'StartWorkflowRequest' => [
+            1 => ['instance_id', 'string', ''],
+            2 => ['workflow_component', 'string', ''],
+            3 => ['workflow_name', 'string', ''],
+            4 => ['options', 'string', 'string'],
+            5 => ['input', 'bytes', ''],
+            6 => ['app_id', 'string', 'optional', 0],
         ],
+        'StartWorkflowResponse' => [1 => ['instance_id', 'string', '']],
         'SubscribeActorEventsRequestAlpha1' => [
             1 => ['initial_request', '@SubscribeActorEventsRequestInitialAlpha1', 'optional', 0],
             2 => ['invoke_response', '@SubscribeActorEventsRequestInvokeResponseAlpha1', 'optional', 0],
@@ -440,9 +418,7 @@ final class Schema
             5 => ['deactivate_response', '@SubscribeActorEventsRequestDeactivateResponseAlpha1', 'optional', 0],
             6 => ['request_failed', '@SubscribeActorEventsRequestFailedAlpha1', 'optional', 0],
         ],
-        'SubscribeActorEventsRequestDeactivateResponseAlpha1' => [
-            1 => ['id', 'string', ''],
-        ],
+        'SubscribeActorEventsRequestDeactivateResponseAlpha1' => [1 => ['id', 'string', '']],
         'SubscribeActorEventsRequestFailedAlpha1' => [
             1 => ['id', 'string', ''],
             2 => ['code', 'int', ''],
@@ -548,9 +524,7 @@ final class Schema
             9 => ['path', 'string', ''],
             10 => ['extensions', '@Struct', 'optional'],
         ],
-        'TopicEventResponse' => [
-            1 => ['status', 'int', ''],
-        ],
+        'TopicEventResponse' => [1 => ['status', 'int', '']],
         'UnregisterActorRemindersByTypeRequest' => [
             1 => ['actor_type', 'string', ''],
             2 => ['actor_id', 'string', 'optional', 0],
@@ -560,48 +534,26 @@ final class Schema
             1 => ['type_url', 'string', ''],
             2 => ['value', 'bytes', ''],
         ],
-        'BoolValue' => [
-            1 => ['value', 'bool', ''],
-        ],
-        'BytesValue' => [
-            1 => ['value', 'bytes', ''],
-        ],
-        'DoubleValue' => [
-            1 => ['value', 'double', ''],
-        ],
+        'BoolValue' => [1 => ['value', 'bool', '']],
+        'BytesValue' => [1 => ['value', 'bytes', '']],
+        'DoubleValue' => [1 => ['value', 'double', '']],
         'Duration' => [
             1 => ['seconds', 'int', ''],
             2 => ['nanos', 'int', ''],
         ],
         'Empty' => [],
-        'FloatValue' => [
-            1 => ['value', 'float', ''],
-        ],
-        'Int32Value' => [
-            1 => ['value', 'int', ''],
-        ],
-        'Int64Value' => [
-            1 => ['value', 'int', ''],
-        ],
-        'ListValue' => [
-            1 => ['values', '@Value', 'list'],
-        ],
-        'StringValue' => [
-            1 => ['value', 'string', ''],
-        ],
-        'Struct' => [
-            1 => ['fields', '@Value', 'string'],
-        ],
+        'FloatValue' => [1 => ['value', 'float', '']],
+        'Int32Value' => [1 => ['value', 'int', '']],
+        'Int64Value' => [1 => ['value', 'int', '']],
+        'ListValue' => [1 => ['values', '@Value', 'list']],
+        'StringValue' => [1 => ['value', 'string', '']],
+        'Struct' => [1 => ['fields', '@Value', 'string']],
         'Timestamp' => [
             1 => ['seconds', 'int', ''],
             2 => ['nanos', 'int', ''],
         ],
-        'UInt32Value' => [
-            1 => ['value', 'int', ''],
-        ],
-        'UInt64Value' => [
-            1 => ['value', 'int', ''],
-        ],
+        'UInt32Value' => [1 => ['value', 'int', '']],
+        'UInt64Value' => [1 => ['value', 'int', '']],
         'Value' => [
             1 => ['null_value', 'int', 'optional', 0],
             2 => ['number_value', 'double', 'optional', 0],

@@ -30,6 +30,8 @@ class ConversationHandler
      *        the model may call; `parameters` is their JSON schema
      * @param array<string, mixed> $parameters of the model
      * @param array<string, string|int|float|bool> $metadata
+     * @param ?int $maxTokens limit for the answer; it then ends with the finish reason `length`
+     * @param ?array<string, mixed> $responseFormat JSON schema that the answer has to follow. Not every component can do this.
      */
     public function converse(
         string $componentName,
@@ -41,6 +43,8 @@ class ConversationHandler
         array $metadata = [],
         ?array $tools = null,
         ?string $toolChoice = null,
+        ?int $maxTokens = null,
+        ?array $responseFormat = null,
     ): ConversationResponse {
         $messages = array_values(array_filter(
             $inputs,
@@ -61,6 +65,8 @@ class ConversationHandler
             ...($metadata === [] ? [] : ['metadata' => MetadataValue::map($metadata)]),
             ...RequestFields::optional('tools', $tools),
             ...RequestFields::optional('toolChoice', $toolChoice),
+            ...RequestFields::optional('maxTokens', $maxTokens),
+            ...RequestFields::optional('responseFormat', $responseFormat),
         ];
 
         $response = Await::response(

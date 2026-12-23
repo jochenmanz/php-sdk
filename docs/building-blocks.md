@@ -326,7 +326,36 @@ $reply = $client->conversation->converse('openai', [
     ConversationMessage::system('Answer in one sentence.'),
     ConversationMessage::user('What is Dapr?'),
 ]);
-echo $reply->text(); // $reply->toolCalls(), $reply->choices, $reply->raw['usage']
+echo $reply->text();
+```
+
+Two arguments shape the answer: `maxTokens: 200` limits its length, and `responseFormat: $jsonSchema` makes the model answer
+with JSON of that form, if the component supports it. `$reply->choices` tells why the model stopped, and
+`$reply->raw['outputs'][0]['usage']` how many tokens it took.
+
+To let the model use your code, describe functions with `tools`. The model does not run them: it answers with the calls it
+wants, and you send back the results:
+
+```php
+use Dapr\Client\Conversation\ConversationMessage;
+
+$tools = [['function' => [
+    'name' => 'weather',
+    'description' => 'Current weather in a city',
+    'parameters' => ['type' => 'object', 'properties' => ['city' => ['type' => 'string']], 'required' => ['city']],
+]]];
+$messages = [ConversationMessage::user('Do I need an umbrella in Berlin?')];
+$reply = $client->conversation->converse('openai', $messages, tools: $tools);
+
+while ($reply->toolCalls() !== []) {
+    $messages[] = ConversationMessage::assistant($reply->text() ?? '', toolCalls: $reply->toolCalls());
+    foreach ($reply->toolCalls() as $call) {
+        $arguments = json_decode($call['function']['arguments'], true); // written by the model: check them
+        $messages[] = ConversationMessage::tool($call['id'], $call['function']['name'], $weather->in($arguments['city'] ?? ''));
+    }
+    $reply = $client->conversation->converse('openai', $messages, tools: $tools);
+}
+echo $reply->text();
 ```
 
 This is an alpha API of Dapr.

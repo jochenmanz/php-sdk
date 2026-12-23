@@ -224,7 +224,8 @@ instead of adding it to the baseline.
 ## Key Dependencies
 
 Runtime (`require`): `guzzlehttp/guzzle`, `guzzlehttp/psr7`, `guzzlehttp/promises`, `psr/http-factory`,
-`psr/http-message`, `psr/http-server-handler`, `psr/log`, and the extensions `ctype`, `json` and `mbstring`.
+`psr/http-message`, `psr/http-server-handler`, `psr/log`, and the extensions `ctype`, `filter`, `json` and
+`mbstring`.
 
 Optional, listed under `suggest` and installed through `require-dev` for tests:
 - `php-di/php-di`, `psr/container`: `src/Bridge/PhpDi`, `src/Bridge/Psr11`

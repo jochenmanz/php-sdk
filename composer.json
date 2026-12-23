@@ -42,6 +42,7 @@
   "require": {
     "php": "^8.5",
     "ext-ctype": "*",
+    "ext-filter": "*",
     "ext-json": "*",
     "ext-mbstring": "*",
     "guzzlehttp/guzzle": "^8.8.1",

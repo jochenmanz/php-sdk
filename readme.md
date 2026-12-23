@@ -29,7 +29,8 @@ final class OrderHandler implements TopicHandler
 - **Typed.** Payloads, state, and actor calls hydrate into your own classes, enums, and date objects.
 - **Concurrent without promises.** `Concurrent::all()` runs blocking-style calls concurrently on a single thread.
 - **Framework-friendly.** Ships a Symfony bundle, a Laravel provider, and a container-free plain-PHP host. The only
-  runtime dependencies are Guzzle, PSR interfaces and the common PHP extensions `ctype`, `json` and `mbstring`.
+  runtime dependencies are Guzzle, PSR interfaces and the common PHP extensions `ctype`, `filter`, `json` and
+  `mbstring`.
 - **Workflows in PHP.** Author durable workflows as generator functions and run them from a worker.
 - **Testable.** `FakeSidecar` stores state and records published events in memory, and `WorkflowTester` runs workflows with
   fake activities and time, so unit tests run without Dapr.

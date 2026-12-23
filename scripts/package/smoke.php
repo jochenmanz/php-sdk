@@ -67,6 +67,9 @@ if (PHP_SAPI === 'cli-server') {
 
 require __DIR__ . '/../../tests/Mocks/GrpcServer.php';
 
+// gRPC works without the official packages, see docs/adr/0001-http-only.md.
+check(!class_exists('Grpc\BaseStub') && !class_exists('Google\Protobuf\Internal\Message'), 'no gRPC package is installed');
+
 // The client and the app
 $probe = stream_socket_server('tcp://127.0.0.1:0');
 $address = stream_socket_get_name($probe, false);
@@ -131,14 +134,19 @@ $sidecar = new class($listener, static function (GrpcServer $server, int $stream
 }) implements Ticker {
     private ?GrpcServer $connection = null;
 
+    private readonly float $deadline;
+
     public function __construct(
         private mixed $listener,
         private Closure $onMessage,
-    ) {}
+    ) {
+        $this->deadline = microtime(true) + 20.0;
+    }
 
     #[\Override]
     public function tick(): void
     {
+        check(microtime(true) < $this->deadline, 'the worker finishes within 20 seconds');
         if ($this->connection === null && ($socket = @stream_socket_accept($this->listener, 0))) {
             $this->connection = new GrpcServer($this->onMessage, accepted: $socket);
         }

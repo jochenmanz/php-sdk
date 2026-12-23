@@ -61,10 +61,10 @@ The script uses these local ports, and cleans up its containers and PHP workers 
 
 | Ports | Used by |
 |---|---|
-| 3500 to 3502 | HTTP API of the three sidecars |
-| 3510 to 3512 | gRPC API of the sidecars |
-| 3520 to 3522 | internal gRPC of the sidecars |
-| 3530 to 3532 | metrics of the sidecars |
+| 3500 to 3503 | HTTP API of the four sidecars |
+| 3510 to 3513 | gRPC API of the sidecars |
+| 3520 to 3523 | internal gRPC of the sidecars |
+| 3530 to 3533 | metrics of the sidecars |
 | 3540, 3541 | placement, scheduler |
 | 6379, 7700 | Redis, Meilisearch |
 | 9502 to 9504 | test app, app of the workflow tests, MCP server of the tests |

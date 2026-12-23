@@ -14,6 +14,7 @@ $result = match ($call['method'] ?? '') {
         'capabilities' => ['tools' => new stdClass()],
         'serverInfo' => ['name' => 'weather', 'version' => '1'],
     ],
+    'ping' => new stdClass(),
     'tools/list' => ['tools' => [[
         'name' => 'forecast',
         'description' => 'Weather in a city',

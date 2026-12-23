@@ -444,9 +444,9 @@ To send an event to another running workflow, call `$client->workflow->raiseEven
 
 ## Tools of an MCP server
 
-[MCP](https://modelcontextprotocol.io/) servers offer tools to language models. Describe such a server to Dapr, and its tools
-become workflows that you call like any other. Dapr keeps the connection and the credentials, and repeats a call that was
-interrupted:
+An [MCP](https://modelcontextprotocol.io/) server offers tools: functions with a name and a schema for their arguments, usually
+meant for language models. Describe such a server to Dapr, and each tool becomes a workflow that you call like any other. Dapr
+keeps the connection and the credentials:
 
 ```yaml
 # next to your components
@@ -460,25 +460,41 @@ spec:
       url: https://mcp.example.com/weather
 ```
 
+The name of the workflow contains the name of the server, `weather`, and that of the tool, `forecast`:
+
 ```php
 use Dapr\Workflow\WorkflowContext;
 
 $registry->workflow('Forecast', static function (WorkflowContext $ctx, string $city): \Generator {
-    $result = yield $ctx->callChildWorkflow('dapr.internal.mcp.weather.CallTool.forecast', [
-        'mcpServerName' => 'weather',
-        'toolName' => 'forecast',
-        'arguments' => ['city' => $city],
-    ]);
+    $result = yield $ctx->callChildWorkflow('dapr.internal.mcp.weather.CallTool.forecast', ['arguments' => ['city' => $city]]);
+    if ($result['isError'] ?? false) {
+        throw new \RuntimeException($result['content'][0]['text'] ?? 'The tool failed.');
+    }
 
     return $result['content'][0]['text'];
 });
 ```
 
-`dapr.internal.mcp.weather.ListTools` with the input `['mcpServerName' => 'weather']` returns the names, descriptions and schemas
-of all tools, in the form that a [language model](building-blocks.md#conversation) needs. Outside a workflow, start either one
-with `$client->workflow->schedule()`. The sidecar connects to the MCP server when it starts, and does not start if it
-cannot. For authentication, see
-[Dapr's guide](https://docs.dapr.io/developing-ai/mcp/).
+- **Errors:** a failure of the tool, also a timeout, is a normal result with `isError`. The workflow does not fail by itself. Like an
+  activity, a tool may run more than once.
+- **Without a workflow of your own:** start the same name with `$client->workflow->schedule()`. That needs no workflow worker.
+- **For a language model:** the workflow `dapr.internal.mcp.weather.ListTools` returns all tools. Bring them into the form that
+  [`converse()`](building-blocks.md#conversation) expects:
+
+  ```php
+  $tools = array_map(static fn(array $tool): array => ['function' => [
+      'name' => $tool['name'],
+      'description' => $tool['description'] ?? '',
+      'parameters' => $tool['inputSchema'],
+  ]], $result['tools']);
+  ```
+
+- **Startup:** the sidecar reads the tools once, when it starts, and does not start if it cannot. With `ignoreErrors: true` under
+  `spec` it does, but without these workflows.
+- **Stalled workflows:** in Dapr 1.19 they do [not continue](#changing-a-workflow) after a change of the workers while the sidecar has
+  an MCP server. Restart the sidecar as well, or give the MCP server to the sidecar of another app with `scopes`.
+
+For authentication, see [Dapr's guide](https://docs.dapr.io/developing-ai/mcp/).
 
 ## Long-running workflows
 

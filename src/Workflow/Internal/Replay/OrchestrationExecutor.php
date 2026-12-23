@@ -90,6 +90,7 @@ class OrchestrationExecutor
                 throw $failure;
             }
         }
+        $this->replay->clock->stopReplaying();
 
         return $this->answer($completion);
     }

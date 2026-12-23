@@ -15,7 +15,7 @@ final class TestedWorkflow
 {
     private const array EXTERNAL = ['eventRaised', 'executionSuspended', 'executionResumed', 'executionTerminated'];
 
-    public WorkflowStatus $status = WorkflowStatus::PENDING;
+    public WorkflowStatus $status = WorkflowStatus::Pending;
 
     /** Whether the deployed code lacks the version or a patch of this instance. It keeps the status it had before. */
     public bool $isStalled = false;
@@ -80,7 +80,7 @@ final class TestedWorkflow
     public function record(array $turn, array $events): void
     {
         $this->history = [...$this->history, $turn, ...$events];
-        $isSuspended = $this->status === WorkflowStatus::SUSPENDED;
+        $isSuspended = $this->status === WorkflowStatus::Suspended;
         foreach ($events as $event) {
             $isSuspended = match (true) {
                 array_key_exists('executionSuspended', $event) => true,
@@ -88,7 +88,7 @@ final class TestedWorkflow
                 default => $isSuspended,
             };
         }
-        $this->status = $isSuspended ? WorkflowStatus::SUSPENDED : WorkflowStatus::RUNNING;
+        $this->status = $isSuspended ? WorkflowStatus::Suspended : WorkflowStatus::Running;
     }
 
     /**

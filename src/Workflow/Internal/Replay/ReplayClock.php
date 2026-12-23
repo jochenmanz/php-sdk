@@ -47,4 +47,12 @@ final class ReplayClock
         $this->now = max($this->now, $at->time); // null counts as earlier than any time
         $this->isReplaying = $at->replay;
     }
+
+    /**
+     * The workflow has ended or waits, so whatever still asks (such as its output while it is encoded) is new.
+     */
+    public function stopReplaying(): void
+    {
+        $this->isReplaying = false;
+    }
 }

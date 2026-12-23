@@ -120,9 +120,7 @@ final class WorkflowTester
     public function deploy(Registry $registry): self
     {
         $this->app->deploy($registry);
-        foreach ($this->workflows->all as $workflow) {
-            $workflow->isStalled = false;
-        }
+        $this->workflows->wakeStalled();
         $this->engine->run();
 
         return $this;

@@ -159,9 +159,9 @@ final class WorkflowActions
             return;
         }
         $workflow->status = match ($fields['workflowStatus']) {
-            WorkflowActionMapper::COMPLETED => WorkflowStatus::COMPLETED,
-            WorkflowActionMapper::TERMINATED => WorkflowStatus::TERMINATED,
-            default => WorkflowStatus::FAILED,
+            WorkflowActionMapper::COMPLETED => WorkflowStatus::Completed,
+            WorkflowActionMapper::TERMINATED => WorkflowStatus::Terminated,
+            default => WorkflowStatus::Failed,
         };
         $workflow->result = $fields['result']['value'] ?? null;
         $workflow->failure = $fields['failureDetails'] ?? null;
@@ -172,7 +172,7 @@ final class WorkflowActions
                 $workflow->parentTaskId,
                 $fields['result'] ?? null,
                 $workflow->failure,
-                hasFailed: $workflow->status !== WorkflowStatus::COMPLETED,
+                hasFailed: $workflow->status !== WorkflowStatus::Completed,
             );
         }
     }

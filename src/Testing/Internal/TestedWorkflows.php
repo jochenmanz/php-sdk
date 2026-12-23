@@ -71,7 +71,7 @@ final class TestedWorkflows
     public function deliver(TestedWorkflow $workflow, array $event): void
     {
         // An event wakes a workflow whose start was scheduled for later.
-        $start = $workflow->status === WorkflowStatus::PENDING ? $this->clock->withdraw($workflow) : [];
+        $start = $workflow->status === WorkflowStatus::Pending ? $this->clock->withdraw($workflow) : [];
         $workflow->inbox = [...$workflow->inbox, ...$start, $event];
         if (!array_key_exists('executionTerminated', $event)) {
             return;
@@ -81,6 +81,16 @@ final class TestedWorkflows
                 continue;
             }
             $this->deliver($child, $event);
+        }
+    }
+
+    /**
+     * Gives stalled workflows another chance.
+     */
+    public function wakeStalled(): void
+    {
+        foreach ($this->all as $workflow) {
+            $workflow->isStalled = false;
         }
     }
 

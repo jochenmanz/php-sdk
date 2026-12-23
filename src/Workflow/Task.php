@@ -27,7 +27,7 @@ class Task
     public readonly string $type;
 
     /**
-     * @internal created by the {@see WorkflowContext}
+     * @internal created when the workflow calls its {@see WorkflowContext}
      */
     public function __construct(
         public readonly int $taskId,

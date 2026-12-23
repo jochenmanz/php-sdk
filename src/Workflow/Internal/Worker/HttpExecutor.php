@@ -108,7 +108,8 @@ final readonly class HttpExecutor implements WorkItemExecutor
     }
 
     /**
-     * What is left to do after the last attempt: an activity that has crashed every time fails.
+     * What is left to do after the last attempt: an activity has crashed, and so fails, if the app answered
+     * every attempt with HTTP 500.
      *
      * @throws DispatchFailure in all other cases
      */

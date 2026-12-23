@@ -99,7 +99,7 @@ class StateManager
         // An explicit last-write save sends no ETags. Every other one must not reuse spent ones.
         $sent = $consistency?->isFirstWrite() === false ? null : $loaded;
         $sent?->assertFresh($item::class);
-        $consistency ??= $store->defaultConsistency();
+        $consistency ??= $store->consistency;
 
         $items = [];
         foreach (DeclaredProperties::of($reflection) as $property) {

@@ -193,7 +193,7 @@ abstract class TransactionalState
                 $this->transaction,
                 $this->prefix,
                 $this->stateManager->getEtagsForObject($this),
-                $store->defaultConsistency(),
+                $store->consistency,
             );
             if ($operations !== []) {
                 $this->stateManager->executeObjectTransaction($this, $store->name, $operations, $metadata ?? []);

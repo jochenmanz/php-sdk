@@ -159,6 +159,9 @@ final class Scheduler
         $this->tasks->launch($group, $closures);
         $parent = $group->isSettled() ? null : $this->suspendable();
         if ($parent !== null) {
+            if ($parent->cancellation() === Cancellation::Requested) {
+                $this->tasks->cancelGroup($group);
+            }
             $parent->suspendOn($group);
             Fiber::suspend();
         }

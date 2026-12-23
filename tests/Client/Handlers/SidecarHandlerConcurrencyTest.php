@@ -19,7 +19,7 @@ final class SidecarHandlerConcurrencyTest extends TestCase
 {
     public function testACancelledHealthCheckIsNotReportedAsUnhealthy(): void
     {
-        $sidecar = new VirtualSidecar(['bad' => 1, 'healthz' => 9], ['bad'], defaultLatency: 9);
+        $sidecar = new VirtualSidecar(['bad' => 1, 'outbound' => 9], ['bad'], defaultLatency: 9);
         Scheduler::get()->attach($sidecar);
         $reachedTheEnd = false;
         $cancelled = false;
@@ -55,7 +55,7 @@ final class SidecarHandlerConcurrencyTest extends TestCase
 
     public function testAwaitSidecarStartedNamesTheLastCauseAsPrevious(): void
     {
-        $sidecar = new VirtualSidecar(failing: ['healthz']);
+        $sidecar = new VirtualSidecar(failing: ['outbound']);
         Scheduler::get()->attach($sidecar);
 
         try {
@@ -63,7 +63,7 @@ final class SidecarHandlerConcurrencyTest extends TestCase
             self::fail('Expected SidecarUnavailable when sidecar never becomes healthy');
         } catch (SidecarUnavailable $failure) {
             self::assertInstanceOf(DaprException::class, $failure->getPrevious());
-            self::assertStringContainsString('healthz', $failure->getPrevious()->getMessage());
+            self::assertStringContainsString('outbound', $failure->getPrevious()->getMessage());
         }
     }
 
@@ -75,7 +75,7 @@ final class SidecarHandlerConcurrencyTest extends TestCase
             &$events,
             &$polls,
         ): ?array {
-            if (!str_ends_with($path, '/healthz')) {
+            if (!str_ends_with($path, '/healthz/outbound')) {
                 return null;
             }
             $events[] = 'poll';
@@ -107,7 +107,7 @@ final class SidecarHandlerConcurrencyTest extends TestCase
             public int $probes = 0;
 
             #[\Override]
-            protected function probeHealth(): bool
+            protected function probeHealth(string $path): bool
             {
                 if (++$this->probes < 3) {
                     throw new SidecarUnavailable('probe ' . $this->probes);
@@ -124,7 +124,7 @@ final class SidecarHandlerConcurrencyTest extends TestCase
 
         $never = new class($sidecar) extends SidecarHandler {
             #[\Override]
-            protected function probeHealth(): bool
+            protected function probeHealth(string $path): bool
             {
                 throw new SidecarUnavailable('still down');
             }
@@ -139,7 +139,7 @@ final class SidecarHandlerConcurrencyTest extends TestCase
 
     public function testAFailureElsewhereInterruptsTheReadinessPollPromptly(): void
     {
-        $sidecar = new VirtualSidecar(['bad' => 1], ['bad', 'healthz']);
+        $sidecar = new VirtualSidecar(['bad' => 1], ['bad', 'outbound']);
         Scheduler::get()->attach($sidecar);
         $started = hrtime(true);
 

@@ -33,12 +33,15 @@ class StateTransactionBodyTest extends DaprTests
         $options = ['consistency' => 'strong', 'concurrency' => 'first-write'];
 
         yield 'an event for the outbox' => [
-            [StateTransactionRequest::outboxEvent('k', ['id' => 1])],
-            [['operation' => 'upsert', 'request' => [
-                'key' => 'k',
-                'value' => ['id' => 1],
-                'metadata' => ['outbox.projection' => 'true', 'contentType' => 'application/json'],
-            ]]],
+            [StateTransactionRequest::upsert('k', 'secret'), StateTransactionRequest::outboxEvent('k', ['id' => 1])],
+            [
+                ['operation' => 'upsert', 'request' => [
+                    'key' => 'k',
+                    'value' => ['id' => 1],
+                    'metadata' => ['outbox.projection' => 'true', 'contentType' => 'application/json'],
+                ]],
+                ['operation' => 'upsert', 'request' => ['key' => 'k', 'value' => 'secret']],
+            ],
         ];
         yield 'delete by key' => [
             [StateTransactionRequest::delete('k')],

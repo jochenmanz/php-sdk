@@ -220,9 +220,16 @@ $client->state->transaction('statestore', [
 ]);
 ```
 
-The first operation is stored, the second one is published. Subscribe to the topic [as usual](pubsub.md#subscribing). Every
-upsert of such a store publishes an event, so give each one its `outboxEvent()`: without it, the event holds the stored value in a
-text form that is not JSON.
+The first operation is stored, the second one is published. Subscribe to the topic [as usual](pubsub.md#subscribing).
+
+- Every upsert in a `transaction()` with such a store publishes an event. Give each one its `outboxEvent()`: without it, the event
+  holds the whole stored value, in a text form that is not JSON. For the same reason, do not use
+  [`TransactionalState`](#transactional-state) with this store.
+- `save()`, `saveObject()` and deletes publish nothing.
+- Do not combine the outbox with Dapr's [state encryption](https://docs.dapr.io/developing-applications/building-blocks/state-management/howto-encrypt-state/):
+  the events would be encrypted too.
+- Use a real broker, also for development. With `pubsub.in-memory`, a transaction with two events blocks.
+- Without the two settings, Dapr publishes nothing and reports no error. So check once that your events arrive.
 
 ## Secrets
 

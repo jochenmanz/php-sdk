@@ -44,9 +44,9 @@ abstract class StateTransactionRequest
     }
 
     /**
-     * The event that Dapr's outbox publishes once the transaction has written `$key`. Add an upsert of the same key to the
-     * transaction. The store needs the metadata `outboxPublishPubsub` and `outboxPublishTopic`; without them, `$data` is
-     * stored under the key instead.
+     * The event that Dapr's outbox publishes once the transaction has written `$key`, instead of the stored value. The
+     * transaction needs an upsert of the same key. The store needs the metadata `outboxPublishPubsub` and
+     * `outboxPublishTopic`; without them, Dapr publishes nothing and reports no error.
      *
      * @param mixed $data JSON-encodable
      */

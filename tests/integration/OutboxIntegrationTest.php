@@ -32,14 +32,19 @@ class OutboxIntegrationTest extends TestCase
             $key = 'order-' . bin2hex(random_bytes(4));
             $client->state->transaction('outbox-store', [
                 StateTransactionRequest::upsert($key, ['id' => $key, 'card' => 'secret']),
+                StateTransactionRequest::upsert("{$key}-b", ['card' => 'secret']),
                 StateTransactionRequest::outboxEvent($key, ['id' => $key]),
+                StateTransactionRequest::outboxEvent("{$key}-b", ['id' => "{$key}-b"]),
             ]);
 
             self::assertEquals(['id' => $key, 'card' => 'secret'], $client->state->get('outbox-store', $key)->value);
-            for ($try = 0; ($lines = file($seen, FILE_IGNORE_NEW_LINES)) === [] && $try < 400; $try++) {
+            for ($try = 0; count($lines = file($seen, FILE_IGNORE_NEW_LINES)) < 2 && $try < 400; $try++) {
                 usleep(50_000);
             }
-            self::assertSame(["outbox-events {\"id\":\"{$key}\"}"], $lines);
+            self::assertEqualsCanonicalizing([
+                "outbox-events {\"id\":\"{$key}\"}",
+                "outbox-events {\"id\":\"{$key}-b\"}",
+            ], $lines);
         } finally {
             proc_terminate($worker);
             proc_close($worker);

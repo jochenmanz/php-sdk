@@ -85,8 +85,8 @@ jobs:
             exit(version_compare($v, "7.80", "<") && !defined("CURLOPT_PREREQFUNCTION") ? 0 : 1);'
       - name: Install dependencies
         run: composer install --no-interaction --no-progress
-      - name: Run the tests of the client
-        run: vendor/bin/phpunit -c phpunit.xml tests/Client
+      - name: Run the tests that use cURL
+        run: vendor/bin/phpunit -c phpunit.xml tests/Client/Transport
 
   package:
     runs-on: ubuntu-latest

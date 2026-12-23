@@ -105,7 +105,8 @@ Invariants: at most one attempt is in flight; after Cancelled or Settled no othe
 | Settled | cancel | | Settled | Guzzle ignores it |
 
 Retries: only idempotent calls. `Transmission` knows whether any attempt may have been sent
-(`TransmissionPhase`): unknown, not sent, or maybe sent. Maybe sent is final and rules out `ConnectionFailed`.
+(`TransmissionPhase`): unknown, not sent, maybe sent, or repetition refused. The last two are final and rule out
+`ConnectionFailed`. A repetition is refused when cURL itself would send a call with effects again.
 
 ## State
 

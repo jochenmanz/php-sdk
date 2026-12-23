@@ -17,4 +17,7 @@ enum TransmissionPhase
 
     /** Final: some attempt may have reached the sidecar. */
     case MaybeSent;
+
+    /** Final: the request was sent, the connection was lost, and {@see CurlTicker} kept cURL from sending it again. */
+    case RepetitionRefused;
 }

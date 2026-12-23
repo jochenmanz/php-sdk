@@ -40,7 +40,7 @@ final class CurlTicker implements Ticker
     {
         /** @var callable(RequestInterface, array<array-key, mixed>): PromiseInterface<ResponseInterface, mixed> $counted */
         $counted = function (RequestInterface $request, array $options): PromiseInterface {
-            $promise = ($this->multi)($request, $options);
+            $promise = ($this->multi)($request, self::sentOnce($request, $options));
             ++$this->inFlight;
             $settled = function (): void {
                 --$this->inFlight;
@@ -51,6 +51,32 @@ final class CurlTicker implements Ticker
         };
 
         return Proxy::wrapStreaming($counted, new StreamHandler());
+    }
+
+    /**
+     * Keeps cURL from repeating a call that must not run twice. If a connection that was used before ends without a response,
+     * cURL sends the request again over a new one and does not report it. Before version 7.80, this cannot be prevented.
+     *
+     * @param array<array-key, mixed> $options
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function sentOnce(RequestInterface $request, array $options): array
+    {
+        if (!defined('CURLOPT_PREREQFUNCTION') || IdempotentRetry::mayArriveTwice($request)) {
+            return $options;
+        }
+        $isSent = false;
+        // cURL calls this before each time that it sends the request.
+        $once = static function () use (&$isSent): int {
+            $result = $isSent ? CURL_PREREQFUNC_ABORT : CURL_PREREQFUNC_OK;
+            $isSent = true;
+
+            return $result;
+        };
+        $curl = $options['curl'] ?? [];
+
+        return [...$options, 'curl' => [CURLOPT_PREREQFUNCTION => $once] + (is_array($curl) ? $curl : [])];
     }
 
     #[\Override]

@@ -17,7 +17,8 @@ final class IdempotentRetry
 {
     private const array IDEMPOTENT = ['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS'];
 
-    private const string EFFECTFUL_PATH = '#^/v1\.0/(?:invoke|actors|bindings)/#';
+    /** Paths of the sidecar, and without the version those of an app that hosts actors. */
+    private const string EFFECTFUL_PATH = '#^/(?:v1\.0/)?(?:invoke|actors|bindings)/#';
 
     /**
      * Configuration registration and unsubscribe. Store names and IDs arrive percent-encoded, so an encoded slash stays
@@ -58,6 +59,32 @@ final class IdempotentRetry
         ?ResponseInterface $response,
         ?\Throwable $failure,
     ): bool {
+        return (
+            self::isIdempotent($request)
+            // Retry only on 503 or a pre-response NetworkException; a ResponseException means the sidecar already began responding.
+            && (
+                $response?->getStatusCode() === 503
+                || $failure instanceof NetworkException
+                && self::mayArriveTwice($request)
+            )
+            && self::rewindBody($request)
+        );
+    }
+
+    /**
+     * Whether the sidecar may receive the request a second time after it may have executed it.
+     */
+    public static function mayArriveTwice(RequestInterface $request): bool
+    {
+        // A transmitted conditional write may have succeeded; repeating it could trigger a spurious conflict.
+        return self::isIdempotent($request) && !$request->hasHeader('If-Match');
+    }
+
+    private static function isIdempotent(RequestInterface $request): bool
+    {
+        if (!in_array(strtoupper($request->getMethod()), self::IDEMPOTENT, true)) {
+            return false;
+        }
         // Evaluate the normalized path the sidecar will route so dot segments or double slashes cannot bypass exclusions.
         $path = UriNormalizer::normalize(
             $request->getUri(),
@@ -66,18 +93,7 @@ final class IdempotentRetry
             | UriNormalizer::REMOVE_DUPLICATE_SLASHES,
         )->getPath();
 
-        return (
-            in_array(strtoupper($request->getMethod()), self::IDEMPOTENT, true)
-            && !self::isEffectful($request, $path)
-            // Retry only on 503 or a pre-response NetworkException; a ResponseException means the sidecar already began responding.
-            && (
-                $response?->getStatusCode() === 503
-                // A transmitted conditional write may have succeeded; retrying could trigger a spurious conflict.
-                || $failure instanceof NetworkException
-                && !$request->hasHeader('If-Match')
-            )
-            && self::rewindBody($request)
-        );
+        return !self::isEffectful($request, $path);
     }
 
     private static function isEffectful(RequestInterface $request, string $path): bool

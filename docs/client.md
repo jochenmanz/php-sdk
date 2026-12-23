@@ -43,7 +43,8 @@ $client = \Dapr\Client\DaprClient::create(timeout: 10.0, retries: 3, logger: $lo
 `retries` repeats a call that got no response or a `503`, with increasing pauses. It applies to calls that are safe to repeat,
 such as `state->get()` and `state->delete()`. It never repeats a `POST`, such as `state->save()`, `publish()` or `lock()`, nor
 an `invoke`, an actor call or an output binding, because the first attempt may have worked. A delete with an ETag is repeated only after a `503`, for the same reason. Neither
-retries nor logging apply to operations over gRPC.
+retries nor logging apply to operations over gRPC. With a Guzzle client of your own, or with libcurl before 7.80, cURL itself may
+send a call twice when the sidecar closes a connection that was used before.
 
 These settings cover the way to the sidecar. How the sidecar repeats its own calls to other apps, brokers and stores is
 configured in Dapr, with a [resiliency policy](https://docs.dapr.io/operations/resiliency/).

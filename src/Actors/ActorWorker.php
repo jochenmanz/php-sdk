@@ -55,7 +55,7 @@ final readonly class ActorWorker
      * @param string $url app base URL (e.g., `http://127.0.0.1:8080`)
      * @param int $concurrency max concurrent requests. Keep it above the app's PHP worker count: a turn that waits for
      *                         another actor of the app counts too, and the web server queues what it cannot start yet.
-     * @param float $timeout seconds one turn may take
+     * @param float $timeout seconds one turn may take. For as long, a call waits for a web server that is down.
      */
     public static function dispatchingTo(
         string $url,
@@ -64,7 +64,7 @@ final readonly class ActorWorker
         LoggerInterface $logger = new ErrorLogger(),
         float $timeout = 60.0,
     ): self {
-        return self::with(new RemoteApp($url, $timeout), $concurrency, $sidecar, $logger);
+        return self::with(new RemoteApp($url, $timeout, $logger), $concurrency, $sidecar, $logger);
     }
 
     /**

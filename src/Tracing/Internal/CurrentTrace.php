@@ -22,6 +22,9 @@ final class CurrentTrace
     /** @var FiberLocal<array<string, string>>|null */
     private static ?FiberLocal $ofWork = null;
 
+    /** Pieces of work that run outside any fiber */
+    private static int $outsideFibers = 0;
+
     private function __construct() {}
 
     /**
@@ -39,10 +42,14 @@ final class CurrentTrace
         $trace = self::ofWork();
         $outer = $trace->get();
         $trace->set(self::headers($parent, $state));
+        $isOutsideFibers = \Fiber::getCurrent() === null;
+        self::$outsideFibers += $isOutsideFibers ? 1 : 0;
         try {
             return $work();
         } finally {
-            $trace->set($outer);
+            self::$outsideFibers -= $isOutsideFibers ? 1 : 0;
+            // Coroutines of Swoole share one value and end in any order, so the last one must leave nothing behind.
+            $trace->set($isOutsideFibers && self::$outsideFibers === 0 ? [] : $outer);
         }
     }
 
@@ -67,7 +74,7 @@ final class CurrentTrace
             return $options;
         }
 
-        return ['headers' => [...$headers, ...$trace]] + $options;
+        return ['headers' => $trace + $headers] + $options;
     }
 
     /**

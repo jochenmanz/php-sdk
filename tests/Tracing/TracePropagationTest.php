@@ -6,15 +6,21 @@ namespace Dapr\Tests\Tracing;
 
 use Closure;
 use Dapr\AppCallback\DaprAppBuilder;
+use Dapr\Client\Handlers\BinaryStoreHandler;
+use Dapr\Client\Handlers\CryptoHandler;
+use Dapr\Client\Handlers\StateHandler;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprThrowable;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Tests\Client\Handlers\HandlerSuspensionTest;
 use Dapr\Tests\Mocks\VirtualSidecar;
+use Dapr\Tracing\Internal\CurrentTrace;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Registry;
 use GuzzleHttp\Psr7\ServerRequest;
+use GuzzleHttp\Psr7\Utils;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -37,7 +43,7 @@ class TracePropagationTest extends TestCase
     #[\Override]
     protected function tearDown(): void
     {
-        unset($_SERVER['HTTP_TRACEPARENT']);
+        unset($_SERVER['HTTP_TRACEPARENT'], $_SERVER['HTTP_TRACESTATE']);
     }
 
     public function testACallbackHandsItsTraceOnToEveryCall(): void
@@ -63,9 +69,10 @@ class TracePropagationTest extends TestCase
     public function testAControllerOfAFrameworkUsesTheTraceOfItsRequest(): void
     {
         $_SERVER['HTTP_TRACEPARENT'] = self::PARENT;
+        $_SERVER['HTTP_TRACESTATE'] = 'vendor=1';
         $this->publish();
 
-        self::assertSame([['traceparent' => self::PARENT]], $this->sentTraces());
+        self::assertSame([['traceparent' => self::PARENT, 'tracestate' => 'vendor=1']], $this->sentTraces());
     }
 
     public function testAnActivityContinuesTheTraceOfItsWorkflow(): void
@@ -73,10 +80,13 @@ class TracePropagationTest extends TestCase
         $codec = new Codec();
         new LocalExecutor(new Registry()->activity('A', $this->publish(...)), new NullLogger())->execute($codec->encode(
             'WorkItem',
-            ['activityRequest' => ['name' => 'A', 'parentTraceContext' => ['traceParent' => self::PARENT]]],
+            ['activityRequest' => ['name' => 'A', 'parentTraceContext' => [
+                'traceParent' => self::PARENT,
+                'traceState' => ['value' => 'vendor=1'],
+            ]]],
         ));
 
-        self::assertSame([['traceparent' => self::PARENT]], $this->sentTraces());
+        self::assertSame([['traceparent' => self::PARENT, 'tracestate' => 'vendor=1']], $this->sentTraces());
     }
 
     public function testAnOwnTraceOfTheCallerWins(): void
@@ -86,6 +96,17 @@ class TracePropagationTest extends TestCase
         $this->serve(self::PARENT, fn() => $this->sidecar->client()->invoke->invoke('billing', 'total', headers: ['TraceParent' => $own]));
 
         self::assertSame([['traceparent' => $own]], $this->sentTraces());
+    }
+
+    public function testOtherHeadersStayAsTheyAre(): void
+    {
+        self::assertSame(
+            ['headers' => ['traceparent' => self::PARENT, 7 => 'x', 'A' => 'y'], 'body' => 'b'],
+            CurrentTrace::during(self::PARENT, null, static fn(): array => CurrentTrace::onto([
+                'headers' => [7 => 'x', 'A' => 'y'],
+                'body' => 'b',
+            ])),
+        );
     }
 
     public function testAMalformedTraceIsNotPassedOn(): void
@@ -99,6 +120,7 @@ class TracePropagationTest extends TestCase
      * @param Closure(VirtualSidecar): Closure $call
      */
     #[DataProviderExternal(HandlerSuspensionTest::class, 'calls')]
+    #[DataProvider('blockingCalls')]
     public function testEveryOperationOfTheClientCarriesTheTrace(Closure $call): void
     {
         $transport = new VirtualSidecar();
@@ -112,6 +134,24 @@ class TracePropagationTest extends TestCase
         foreach ($transport->headers as $headers) {
             self::assertSame(self::PARENT, $headers['traceparent'] ?? null);
         }
+    }
+
+    /**
+     * Calls that send a request without waiting for it in a task.
+     *
+     * @return iterable<string, array{Closure(VirtualSidecar): Closure}>
+     */
+    public static function blockingCalls(): iterable
+    {
+        yield 'state delete' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new StateHandler($sidecar)->delete('store', 'a', 'b'),
+        ];
+        yield 'binary store stream' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new BinaryStoreHandler($sidecar)->getStream('files', 'a'),
+        ];
+        yield 'crypto stream' => [
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new CryptoHandler($sidecar)->decryptStream('vault', 'key', Utils::streamFor('x')),
+        ];
     }
 
     private function publish(): void

@@ -415,15 +415,20 @@ $this->app->singleton(ConfigurationReceiver::class, static fn(Application $app):
 
 Dapr can record how a request travels through your apps
 ([its guide](https://docs.dapr.io/operations/observability/tracing/) shows how to turn this on). The SDK needs no setting: what a
-callback, a controller or an activity calls through the client belongs to the same trace as the request, event or workflow that
-started it. Services, topics and stores then appear in one picture.
+callback or an activity calls through the client belongs to the same trace as the request, event or workflow that started it.
+Services, topics and stores then appear in one picture. The same goes for your other controllers on servers that fill `$_SERVER`
+for every request, such as php-fpm and FrankenPHP.
 
 To use a trace of your own for a call to another app, pass its header:
 `$client->invoke->invoke('billing', 'total', headers: ['traceparent' => $traceParent])`.
 
 - A script or command without an incoming request starts a new trace with each call.
-- In a bulk subscription, the calls belong to the trace of the delivery, not of the single event.
+- Bulk deliveries over HTTP arrive without a trace. A [`TopicWorker`](pubsub.md#receiving-events-without-a-web-server) has the
+  trace of each event.
+- A fiber that you start yourself inside a callback has no trace. Run its work through
+  `Concurrent::capture()`, see [Concurrency](concurrency.md).
 - On Swoole without fibers, coroutines that run at the same time share one trace.
+- The few operations that use the gRPC port, such as listing jobs, are not part of the trace.
 
 ## Reference
 

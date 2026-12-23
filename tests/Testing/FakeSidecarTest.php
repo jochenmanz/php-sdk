@@ -239,4 +239,15 @@ class FakeSidecarTest extends TestCase
 
         self::assertSame([1, null], [$first, $second]);
     }
+
+    public function testTheEventOfAnOutboxIsNotStored(): void
+    {
+        $state = new FakeSidecar()->client()->state;
+        $state->transaction('store', [
+            StateTransactionRequest::upsert('order-1', ['id' => 1, 'card' => 'secret']),
+            StateTransactionRequest::outboxEvent('order-1', ['id' => 1]),
+        ]);
+
+        self::assertSame(['id' => 1, 'card' => 'secret'], $state->get('store', 'order-1')->value);
+    }
 }

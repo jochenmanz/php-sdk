@@ -14,8 +14,10 @@ use Dapr\Workflow\Internal\Action\PostponeContinueAsNew;
 use Dapr\Workflow\Internal\Action\TerminateOrchestration;
 use Dapr\Workflow\Internal\History\HistoryEvent;
 use Dapr\Workflow\Internal\Task\ResolvableTask;
+use Dapr\Workflow\Internal\Worker\PropagatedHistories;
 use Dapr\Workflow\Internal\Worker\WorkflowVersion;
 use Dapr\Workflow\NonDeterministicWorkflowException;
+use Dapr\Workflow\PropagatedHistory;
 use Dapr\Workflow\WorkflowContext;
 use Generator;
 use LogicException;
@@ -27,6 +29,8 @@ use Throwable;
  * Every turn executes the function from the start. Tasks that history has the outcome of resolve at once, so the
  * function's generator advances past them; the first one without an outcome ends the turn.
  *
+ * @phpstan-import-type PropagatedChunk from PropagatedHistories
+ *
  * @internal
  */
 // @mago-expect lint:cyclomatic-complexity — a turn can end in many ways
@@ -35,15 +39,20 @@ class OrchestrationExecutor
     /** The latest run of the workflow function, which its `WorkflowContext` talks to. */
     public private(set) Replay $replay;
 
+    /** @var list<PropagatedHistory>|null */
+    private ?array $decodedHistory = null;
+
     /**
      * @param string $executionId `WorkflowRequest.executionId`, which changes on each continue-as-new
      *                            generation to keep generations' task execution IDs distinct.
      * @param ?string $version the named version that the orchestrator implements
+     * @param ?array{chunks: list<PropagatedChunk>} $propagatedHistory message with what the caller of the workflow has shared
      */
     public function __construct(
         private readonly string $instanceId,
         private readonly string $executionId = '',
         private readonly ?string $version = null,
+        private readonly ?array $propagatedHistory = null,
     ) {
         $this->replay = $this->emptyReplay();
     }
@@ -109,6 +118,16 @@ class OrchestrationExecutor
         return new OrchestrationResult(
             $starts + [$id => new FailOrchestration(FailureDetails::fromThrowable($failure))],
         );
+    }
+
+    /**
+     * Decoded only when the workflow asks for it, because it can be large and arrives with every turn.
+     *
+     * @return list<PropagatedHistory>
+     */
+    public function propagatedHistory(): array
+    {
+        return $this->decodedHistory ??= PropagatedHistories::fromMessage($this->propagatedHistory);
     }
 
     /**

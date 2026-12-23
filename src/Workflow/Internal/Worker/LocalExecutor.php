@@ -64,6 +64,7 @@ final readonly class LocalExecutor implements WorkItemExecutor
                     taskId: $request['taskId'],
                     input: JsonPayload::decode($request['input']['value'] ?? null),
                     taskExecutionId: $request['taskExecutionId'],
+                    propagatedHistory: PropagatedHistories::fromMessage($request['propagatedHistory'] ?? null),
                 )),
             );
         }

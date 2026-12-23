@@ -62,6 +62,7 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()
 | Read and write keys | `$client->state` |
 | Read and write an object whose properties are keys | [`StateManager`](#state-objects-statemanager) |
 | Change several keys together or not at all | [`transaction()` or `TransactionalState`](#transactional-state) |
+| Save data and publish an event about it, without losing either | [`outboxEvent()`](#data-and-event-together-outbox) |
 
 ### Key-value operations
 
@@ -196,6 +197,40 @@ $state->commit();      // writes both, or neither
 Assign whole values: `$state->items = [...$state->items, $item]`. A change inside an array or object, such as
 `$state->items[] = $item`, is not noticed.
 
+### Data and event together (outbox)
+
+Saving an order and publishing `order placed` are two calls, and a crash in between loses the event. With Dapr's
+[outbox](https://docs.dapr.io/developing-applications/building-blocks/state-management/howto-outbox/) the store publishes the
+event itself, once the transaction is written:
+
+```yaml
+# metadata of the state store component
+- name: outboxPublishPubsub
+  value: pubsub
+- name: outboxPublishTopic
+  value: orders
+```
+
+```php
+use Dapr\Client\StateTransactionRequest;
+
+$client->state->transaction('statestore', [
+    StateTransactionRequest::upsert(key: 'order-1', value: $order),
+    StateTransactionRequest::outboxEvent(key: 'order-1', data: ['id' => 'order-1', 'status' => 'placed']),
+]);
+```
+
+The first operation is stored, the second one is published. Subscribe to the topic [as usual](pubsub.md#subscribing).
+
+- Every upsert in a `transaction()` with such a store publishes an event. Give each one its `outboxEvent()`: without it, the event
+  holds the whole stored value, in a text form that is not JSON. For the same reason, do not use
+  [`TransactionalState`](#transactional-state) with this store.
+- `save()`, `saveObject()` and deletes publish nothing.
+- Do not combine the outbox with Dapr's [state encryption](https://docs.dapr.io/developing-applications/building-blocks/state-management/howto-encrypt-state/):
+  the events would be encrypted too.
+- Use a real broker, also for development. With `pubsub.in-memory`, a transaction with two events blocks.
+- Without the two settings, Dapr publishes nothing and reports no error. So check once that your events arrive.
+
 ## Secrets
 
 ```php
@@ -326,7 +361,42 @@ $reply = $client->conversation->converse('openai', [
     ConversationMessage::system('Answer in one sentence.'),
     ConversationMessage::user('What is Dapr?'),
 ]);
-echo $reply->text(); // $reply->toolCalls(), $reply->choices, $reply->raw['usage']
+echo $reply->text();
+```
+
+Two arguments shape the answer. What they do depends on the component:
+
+- `maxTokens: 200` limits its length. `$reply->choices[0]->finishReason` tells whether it was cut off: `length` with OpenAI,
+  `max_tokens` with Anthropic.
+- `responseFormat: $jsonSchema` makes the model answer with JSON of that form. Give every level of the schema a `type`, or Dapr
+  ignores the whole schema. With Anthropic, do not combine it with `tools`, which would then never be called.
+
+`$reply->raw['outputs'][0]['usage'] ?? null` holds the number of tokens as strings, if the component reports them.
+
+To let the model use your code, describe functions with `tools`. The model does not run them: it answers with the calls it
+wants, and you send back the results. Limit the rounds, because each one costs money:
+
+```php
+use Dapr\Client\Conversation\ConversationMessage;
+
+$tools = [['function' => [
+    'name' => 'weather',
+    'description' => 'Current weather in a city',
+    'parameters' => ['type' => 'object', 'properties' => ['city' => ['type' => 'string']], 'required' => ['city']],
+]]];
+$messages = [ConversationMessage::user('Do I need an umbrella in Berlin?')];
+$reply = $client->conversation->converse('openai', $messages, tools: $tools);
+
+for ($round = 0; $round < 5 && $reply->toolCalls() !== []; $round++) {
+    $messages[] = ConversationMessage::assistant($reply->text() ?? '', toolCalls: $reply->toolCalls());
+    foreach ($reply->toolCalls() as $call) {
+        $arguments = json_decode($call['function']['arguments'] ?? '{}', true); // written by the model: check them
+        $result = $weather->in($arguments['city'] ?? '');
+        $messages[] = ConversationMessage::tool($call['id'] ?? '', $call['function']['name'], $result);
+    }
+    $reply = $client->conversation->converse('openai', $messages, tools: $tools);
+}
+echo $reply->text() ?? 'No answer'; // it may still ask for tools after the last round
 ```
 
 This is an alpha API of Dapr.

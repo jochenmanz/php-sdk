@@ -198,7 +198,7 @@ if ($state->runtimeStatus === WorkflowStatus::Failed) {
 
 | Method | Use |
 | --- | --- |
-| `schedule($name, $input, $instanceId)` | Starts an instance and returns its ID. Dapr chooses the ID if you pass none. |
+| `schedule($name, $input, $instanceId, $startAt)` | Starts an instance and returns its ID. Dapr chooses the ID if you pass none. With `$startAt` it [starts later](#starting-later). |
 | `getState($id)` | Status, output (`getOutput()`), failure and custom status |
 | `waitForStart($id)`, `waitForCompletion($id)` | Ask repeatedly until the status is reached. Throw `WaitTimedOut` after `timeoutSeconds` (60 and 300 by default) |
 | `raiseEvent($id, $name, $data)` | Sends an [event](#waiting-for-an-event) |
@@ -207,6 +207,31 @@ if ($state->runtimeStatus === WorkflowStatus::Failed) {
 | `purge($id)` | Deletes a finished instance with its history |
 
 The status `Stalled` means that the workers lack the code of this instance, see [Changing a workflow](#changing-a-workflow).
+
+### Starting later
+
+```php
+$id = $client->workflow->schedule('SendReminder', ['order' => 7], startAt: new DateTimeImmutable('+1 day'));
+```
+
+Until then the instance has the status `Pending`. An event that you send it, or `suspend()` and `resume()`, start it early. If
+it must not run before its time, let the workflow itself wait with `createTimer()`. `waitForStart()` gives up after 60 seconds,
+so pass a longer `timeoutSeconds`. `startAt` uses the gRPC port of the sidecar.
+
+### Workflows of another app
+
+`forApp()` gives you the same methods for the workflows of another app, for example in an admin tool:
+
+```php
+$orders = $client->workflow->forApp('orders');
+$id = $orders->schedule('Checkout', ['item' => 'book']);
+$orders->raiseEvent($id, 'approved');
+$state = $orders->waitForCompletion($id);
+```
+
+Both apps must be in the same namespace, and a worker of the other app must be connected. Once the other app has a
+[`WorkflowAccessPolicy`](https://docs.dapr.io/operations/security/workflow-access-policy/), it decides who may do what. Listing
+instances and reading their history works only in the app that owns them.
 
 ### History and rerun
 
@@ -364,6 +389,42 @@ Dapr placement service (the part of Dapr that knows where actors run) and the sa
 
 If the other app has no connected worker, Dapr cannot hand the call over and holds back the whole workflow, including its
 timers and everything else it does in that turn. It continues once the other app is available.
+
+### Sharing the history
+
+An activity or child workflow sees only its input. With `propagateHistory` it can also read which steps led to the call, for
+example to ship only what was really checked:
+
+```php
+use Dapr\Workflow\HistoryPropagation;
+
+$registry->workflow('Checkout', static function (WorkflowContext $ctx, array $order): \Generator {
+    yield $ctx->callActivity('CheckFraud', $order);
+
+    return yield $ctx->callChildWorkflow('Ship', $order, propagateHistory: HistoryPropagation::OwnHistory);
+});
+
+$registry->workflow('Ship', static function (WorkflowContext $ctx, array $order): \Generator {
+    $caller = array_last($ctx->getPropagatedHistory()); // null when the caller shares nothing
+    if ($caller?->workflowName !== 'Checkout' || $caller->completionOf('CheckFraud')?->getResult() !== 'passed') {
+        throw new \RuntimeException('This order was not checked.');
+    }
+
+    return yield $ctx->callActivity('Pack', $order);
+});
+```
+
+- `OwnHistory` shares the steps of the calling workflow. `Lineage` adds what that workflow has received from its own caller,
+  so the list holds one entry per workflow, the caller last.
+- An entry has `appId`, `instanceId`, `workflowName` and [`events`](#history-and-rerun). `completionOf()` finds the last call
+  of an activity or child workflow, and returns `null` unless it succeeded.
+- `ActivityContext` has the same method. Every [retry](#retry-policies) gets the history too.
+- After `continueAsNew()`, the last entry is the workflow's own previous run. With `OwnHistory` the caller is no longer in the
+  list, and with `Lineage` the list grows by an entry per run. So read what you need in the first run, and pass it on in the
+  new input.
+- Dapr vouches for the history only when
+  [history signing](https://docs.dapr.io/developing-applications/building-blocks/workflow/workflow-history-signing/) is on.
+- The shared history counts toward the [size limit](#limits).
 
 ### Without waiting for it
 

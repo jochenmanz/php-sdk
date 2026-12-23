@@ -634,7 +634,7 @@ class TransactionalStateTest extends DaprTests
         $this->assertRequestQueryString('metadata.partitionKey=p1', $stack->history[0]['request']);
     }
 
-    public function testNothingCanBeCommittedOrUnsetBeforeBegin(): void
+    public function testNothingCanBeCommittedBeforeBegin(): void
     {
         $stack = $this->setupInitialLoad([]);
         $state = $this->resolve(TestState::class);

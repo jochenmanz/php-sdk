@@ -153,7 +153,7 @@ function runHostSuite(string $casesFile, string $runtimeSummary, array $argv = [
         }
 
         if ($rows === []) {
-            fwrite(STDERR, "no case ran (--only matched nothing?)\n");
+            fwrite(STDERR, "no cases ran (check --only filter)\n");
             $failed = true;
         }
     } finally {

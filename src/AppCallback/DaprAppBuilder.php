@@ -102,7 +102,7 @@ class DaprAppBuilder
     }
 
     /**
-     * Replaces the default factory that builds actors, their states and the state cache. Services added with
+     * Replaces the default factory used to create actors, actor state objects, and state caches. Services added with
      * {@see self::service()} are then ignored.
      */
     public function objectFactory(ObjectFactory $factory): static
@@ -251,7 +251,7 @@ class DaprAppBuilder
     }
 
     /**
-     * Runs the workflows and activities that a worker passes on; see {@see AppCallbacks::workflows()}.
+     * Registers workflows and activities dispatched by a worker; see {@see AppCallbacks::workflows()}.
      */
     public function workflows(Registry $registry, #[\SensitiveParameter] ?string $secret = null): static
     {

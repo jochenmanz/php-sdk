@@ -139,7 +139,7 @@ class StateManager
     }
 
     /**
-     * Async read phase of {@see loadObject()}: fetches keys without mutating `$into`. Because the calling task may
+     * Read phase of {@see loadObject()}: fetches keys without mutating `$into`. Because the calling task may
      * suspend here, callers guarding object state must reject writes until {@see applyObject()} completes.
      *
      * @param array<array-key, mixed> $metadata

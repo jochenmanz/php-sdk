@@ -96,7 +96,7 @@ $reach = static function (string $name) use (&$reach, &$reached, $messages): voi
     }
 };
 foreach (RPCS as $rpc) {
-    $method = $rpcs[$rpc] ?? throw new RuntimeException("The descriptors have no RPC {$rpc}");
+    $method = $rpcs[$rpc] ?? throw new RuntimeException("Descriptor set is missing RPC {$rpc}");
     $reach($method['input']);
     $reach($method['output']);
 }
@@ -106,13 +106,13 @@ $isMap = static fn(array $message): bool => $message['options']['map_entry'] ?? 
 $plain = array_filter($reached, static fn(array $message): bool => !$isMap($message));
 $names = array_count_values(array_map($short, array_keys($plain)));
 foreach ($names as $name => $count) {
-    $count === 1 || throw new RuntimeException("Two messages are called {$name}");
+    $count === 1 || throw new RuntimeException("Duplicate message name: {$name}");
 }
 ksort($plain);
 
 $type = static fn(array $field): string => $field['type'] === TYPE_MESSAGE
     ? '@' . $short($field['type_name'])
-    : KINDS[$field['type']] ?? throw new RuntimeException("{$field['name']} has an unsupported type");
+    : KINDS[$field['type']] ?? throw new RuntimeException("Field '{$field['name']}' has an unsupported type");
 
 $lines = [];
 foreach ($plain as $name => $message) {

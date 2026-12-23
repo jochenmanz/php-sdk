@@ -29,8 +29,8 @@ final readonly class JobCallbacks
     /**
      * @param list<JobRegistration> $jobs
      *
-     * @throws InvalidArgumentException when two handlers are registered for one job name, or two for every job, or a
-     *                                  name cannot arrive as one path segment
+     * @throws InvalidArgumentException when duplicate handlers are registered for a job name, multiple catch-all
+     *                                  handlers are registered, or a job name is not a valid single path segment
      */
     public function __construct(
         array $jobs,
@@ -71,7 +71,7 @@ final readonly class JobCallbacks
     /**
      * @param array<string, string> $parameters the matched route's parameters; `name` is the percent-decoded job name
      *
-     * @throws CallbackFailed when the handler throws or resolves to something that cannot handle the job
+     * @throws CallbackFailed when the handler throws or resolves to an invalid handler
      */
     public function trigger(ServerRequestInterface $request, array $parameters): ResponseInterface
     {

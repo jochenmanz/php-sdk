@@ -67,7 +67,9 @@ class Subscription implements JsonSerializable
 
         return $subscriptions !== []
             ? $subscriptions
-            : throw new InvalidArgumentException("{$class} declares no topic: add #[Subscription('pubsub', 'topic')]");
+            : throw new InvalidArgumentException(
+                "{$class} does not declare a topic: add #[Subscription('pubsub', 'topic')]",
+            );
     }
 
     /**

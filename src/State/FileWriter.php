@@ -16,7 +16,7 @@ class FileWriter
         $directory = dirname($filename);
         $temporary = tempnam($directory, '.dapr-');
         if ($temporary === false) {
-            throw new CacheFailure('Unable to open ' . $filename . ' for writing!');
+            throw new CacheFailure('Unable to create a temporary file for ' . $filename);
         }
         try {
             if (

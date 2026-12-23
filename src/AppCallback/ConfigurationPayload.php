@@ -18,7 +18,7 @@ use stdClass;
 final class ConfigurationPayload
 {
     /**
-     * @throws MalformedRequest when the body is not that shape
+     * @throws MalformedRequest when the body does not match the expected structure
      */
     public static function update(string $storeName, string $body): ConfigurationUpdate
     {

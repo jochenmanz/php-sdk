@@ -44,8 +44,8 @@ final readonly class InvocationCallbacks
     /**
      * @param array<string, string> $parameters
      *
-     * @throws MalformedRequest when the body does not fit the class the handler reads it as
-     * @throws CallbackFailed when the handler throws or resolves to something that cannot handle the call
+     * @throws MalformedRequest when the body cannot be hydrated into the requested class
+     * @throws CallbackFailed when the handler throws or resolves to an invalid handler
      */
     private function deliver(
         ServerRequestInterface $request,
@@ -72,12 +72,12 @@ final readonly class InvocationCallbacks
             throw $cancelled;
         } catch (MalformedPayload $malformed) {
             // Log hydration details rather than returning them to the caller, since they expose internal class names.
-            $this->logger->warning('Refusing a call of {method}: {message}', [
+            $this->logger->warning('Rejecting call to {method}: {message}', [
                 'method' => $invocation->method,
                 'message' => $malformed->getMessage(),
                 'exception' => $malformed,
             ]);
-            throw new MalformedRequest('The request body does not have the expected form', previous: $malformed);
+            throw new MalformedRequest('The request body does not match the expected structure', previous: $malformed);
         } catch (Throwable $exception) {
             throw new CallbackFailed($exception);
         }

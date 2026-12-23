@@ -11,8 +11,8 @@ use ReflectionType;
 use ReflectionUnionType;
 
 /**
- * Renders a reflected type as source that means the same thing in another class: class names are fully qualified and
- * `self` names the class that declared it.
+ * Renders a reflected type as PHP source valid in another class: class names are fully qualified, and `self` is
+ * resolved to the declaring class.
  *
  * @internal
  */

@@ -66,8 +66,8 @@ final readonly class TopicCallbacks
     }
 
     /**
-     * @throws CallbackFailed when the handler throws, resolves to nothing usable or returns something else than a status
-     * @throws MalformedRequest when a bulk envelope cannot be answered entry by entry
+     * @throws CallbackFailed when the handler throws, resolves to an invalid handler, or returns an unexpected type
+     * @throws MalformedRequest when a bulk delivery envelope is malformed and cannot be processed per entry
      */
     public function deliver(ServerRequestInterface $request, TopicRegistration $topic): ResponseInterface
     {
@@ -169,7 +169,7 @@ final readonly class TopicCallbacks
 
     private function logUndecodable(TopicRegistration $topic, Throwable $exception, ?string $entryId = null): void
     {
-        $this->logger->error('Dropping an undecodable event of {pubsub}/{topic}: {message}', [
+        $this->logger->error('Dropping an undecodable event on {pubsub}/{topic}: {message}', [
             'pubsub' => $topic->subscription->pubsubname,
             'topic' => $topic->subscription->topic,
             'entryId' => $entryId,

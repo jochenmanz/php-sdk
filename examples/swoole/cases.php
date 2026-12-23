@@ -406,7 +406,7 @@ function blockingStallsLoop(string $base): array
             $wg = new WaitGroup();
             $start = microtime(true);
             try {
-                // Outside Concurrent::all(), $client->state->get() waits blockingly and stalls the whole Swoole worker.
+                // Outside Concurrent::all(), $client->state->get() blocks and stalls the whole Swoole worker.
                 foreach (range(1, 5) as $i) {
                     $wg->add();
                     spawn(static function () use ($client, $i, $wg): void {

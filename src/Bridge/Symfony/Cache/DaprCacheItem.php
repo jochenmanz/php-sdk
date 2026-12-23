@@ -9,7 +9,7 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use Psr\Cache\CacheItemInterface;
 
-class DaprCacheItem implements CacheItemInterface
+final class DaprCacheItem implements CacheItemInterface
 {
     private mixed $value = null;
     private bool $isHit = false;

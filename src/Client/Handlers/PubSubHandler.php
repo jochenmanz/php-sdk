@@ -10,11 +10,11 @@ use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
-use Dapr\Concurrency\Await;
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
-use Dapr\Helpers\JsonHelper;
-use Dapr\Helpers\MetadataQuery;
-use Dapr\Helpers\MetadataValue;
+use Dapr\Helpers\Internal\JsonHelper;
+use Dapr\Helpers\Internal\MetadataQuery;
+use Dapr\Helpers\Internal\MetadataValue;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 

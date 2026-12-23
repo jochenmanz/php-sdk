@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 use Dapr\Exceptions\DaprException;
-use Dapr\Helpers\IntervalHelper;
-use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Internal\IntervalHelper;
+use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\Worker\Internal\AppRequest;
 use DateInterval;
 use Psr\Http\Server\RequestHandlerInterface;

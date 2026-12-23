@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Mocks\ActorSchedule;
 
 use Dapr\Client\Transport\SidecarTransport;
-use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Internal\JsonHelper;
 use GuzzleHttp\Promise\FulfilledPromise;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Response;

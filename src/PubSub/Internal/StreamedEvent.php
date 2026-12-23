@@ -6,7 +6,7 @@ namespace Dapr\PubSub\Internal;
 
 use Dapr\Exceptions\DaprException;
 use Dapr\Grpc\Internal\JsonValue;
-use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\Worker\Internal\AppRequest;
 use Psr\Http\Message\ServerRequestInterface;
 

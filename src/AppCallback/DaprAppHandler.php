@@ -7,6 +7,15 @@ namespace Dapr\AppCallback;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\HealthCheck;
+use Dapr\AppCallback\Internal\ActorCallbacks;
+use Dapr\AppCallback\Internal\BindingCallbacks;
+use Dapr\AppCallback\Internal\CallbackFailed;
+use Dapr\AppCallback\Internal\InvocationCallbacks;
+use Dapr\AppCallback\Internal\JobCallbacks;
+use Dapr\AppCallback\Internal\JsonResponses;
+use Dapr\AppCallback\Internal\RouteTable;
+use Dapr\AppCallback\Internal\TopicCallbacks;
+use Dapr\AppCallback\Internal\WorkflowCallbacks;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\Exceptions\Http\NotFound;
@@ -16,8 +25,8 @@ use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\Middleware\RequestMiddleware;
 use Dapr\Middleware\ResponseMiddleware;
-use Dapr\Workflow\Runtime\HttpExecutor;
-use Dapr\Workflow\Runtime\LocalExecutor;
+use Dapr\Workflow\Internal\Worker\HttpExecutor;
+use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use LogicException;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -37,7 +46,7 @@ use Throwable;
  *
  * Use {@see DaprAppBuilder} to construct one without a container.
  */
-class DaprAppHandler implements RequestHandlerInterface
+final class DaprAppHandler implements RequestHandlerInterface
 {
     private readonly RouteTable $routes;
 

@@ -15,11 +15,11 @@ use Dapr\Client\SidecarConfig;
 use Dapr\Client\Transport\GrpcTransport;
 use Dapr\Client\Transport\RpcTransport;
 use Dapr\Client\Transport\SidecarTransport;
-use Dapr\Concurrency\Await;
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\MalformedResponse;
 use Dapr\Grpc\Internal\AnyValue;
-use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Internal\JsonHelper;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 

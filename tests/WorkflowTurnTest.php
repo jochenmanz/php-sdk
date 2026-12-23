@@ -3,10 +3,10 @@
 declare(strict_types=1);
 
 use Dapr\Mocks\ReplayHarness;
-use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
-use Dapr\Workflow\Runtime\ExternalEventTimeoutException;
-use Dapr\Workflow\Runtime\NonDeterministicWorkflowException;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\ExternalEventTimeoutException;
+use Dapr\Workflow\Internal\Action\CompleteOrchestration;
+use Dapr\Workflow\NonDeterministicWorkflowException;
+use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\TestCase;
 
 final class WorkflowTurnTest extends TestCase

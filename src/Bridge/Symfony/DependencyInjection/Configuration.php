@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Symfony\DependencyInjection;
 
 use Dapr\AppCallback\AppCallbacks;
+use Dapr\Bridge\Symfony\DependencyInjection\Internal\ActorConfiguration;
+use Dapr\Bridge\Symfony\DependencyInjection\Internal\WorkflowConfiguration;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\NodeBuilder;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 
-class Configuration implements ConfigurationInterface
+final class Configuration implements ConfigurationInterface
 {
     #[\Override]
     public function getConfigTreeBuilder(): TreeBuilder

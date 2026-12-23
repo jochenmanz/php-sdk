@@ -10,7 +10,7 @@ use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use InvalidArgumentException;
 
-class HttpMiddlewareConfiguration
+final class HttpMiddlewareConfiguration
 {
     /**
      * @param array<array-key, mixed> $requestMiddleware

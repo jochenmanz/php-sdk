@@ -6,10 +6,10 @@ namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Transport\SidecarTransport;
-use Dapr\Concurrency\Await;
-use Dapr\Helpers\Hydrator;
-use Dapr\Helpers\JsonHelper;
-use Dapr\Helpers\MetadataValue;
+use Dapr\Concurrency\Internal\Await;
+use Dapr\Helpers\Internal\Hydrator;
+use Dapr\Helpers\Internal\JsonHelper;
+use Dapr\Helpers\Internal\MetadataValue;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 

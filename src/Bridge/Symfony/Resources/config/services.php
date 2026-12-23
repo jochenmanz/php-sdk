@@ -44,7 +44,7 @@ use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\State\StateManager;
-use Dapr\Workflow\Runtime\Registry;
+use Dapr\Workflow\Registry;
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\HttpFactory;
 use Symfony\Component\Console\Command\Command;

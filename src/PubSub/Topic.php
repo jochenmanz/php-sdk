@@ -8,7 +8,7 @@ use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Exceptions\DaprException;
 use Psr\Log\LoggerInterface;
 
-class Topic
+final class Topic
 {
     public function __construct(
         private readonly string $pubsub,

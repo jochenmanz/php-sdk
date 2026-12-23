@@ -60,7 +60,7 @@ class DaprClient
      * @param ?ClientInterface $httpClient custom Guzzle client to use instead of the default; configure its timeouts,
      *                                     retries, and logging yourself (combining with those options throws)
      * @param ?LoggerInterface $logger also logs every HTTP call to the sidecar at debug level when using the default client
-     * @param ?float $timeout total call timeout in seconds (`null` for no limit); configuration streams are exempt
+     * @param ?float $timeout total call timeout in seconds (`null` for no limit)
      * @param int $retries retry count for idempotent calls (GET, PUT, DELETE, HEAD, OPTIONS) on missing response or
      *                     `503` with exponential backoff. POST and PATCH are never retried. Deletes carrying an
      *                     ETag are retried only on `503`

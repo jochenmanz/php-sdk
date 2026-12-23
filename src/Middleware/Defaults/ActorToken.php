@@ -10,7 +10,7 @@ use Dapr\Middleware\ResponseMiddleware;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
-class ActorToken implements RequestMiddleware, ResponseMiddleware
+final class ActorToken implements RequestMiddleware, ResponseMiddleware
 {
     public function __construct(
         public readonly ReentrancyTokenContext $tokenContext,

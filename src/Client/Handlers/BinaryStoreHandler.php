@@ -7,7 +7,7 @@ namespace Dapr\Client\Handlers;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
-use Dapr\Concurrency\Await;
+use Dapr\Concurrency\Internal\Await;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;

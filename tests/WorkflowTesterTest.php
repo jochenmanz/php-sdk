@@ -3,12 +3,12 @@
 declare(strict_types=1);
 
 use Dapr\Testing\WorkflowTester;
-use Dapr\Workflow\Runtime\ActivityContext;
-use Dapr\Workflow\Runtime\ExternalEventTimeoutException;
-use Dapr\Workflow\Runtime\Registry;
-use Dapr\Workflow\Runtime\RetryPolicy;
-use Dapr\Workflow\Runtime\TaskFailedException;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\ActivityContext;
+use Dapr\Workflow\ExternalEventTimeoutException;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\RetryPolicy;
+use Dapr\Workflow\TaskFailedException;
+use Dapr\Workflow\WorkflowContext;
 use Dapr\Workflow\WorkflowStatus;
 use PHPUnit\Framework\TestCase;
 

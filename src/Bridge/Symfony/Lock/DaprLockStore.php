@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\Lock;
 
+use Dapr\Bridge\Symfony\Lock\Internal\LockLease;
+use Dapr\Bridge\Symfony\Lock\Internal\PendingAcquisitions;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\UnlockStatus;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
@@ -12,7 +14,7 @@ use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\PersistingStoreInterface;
 
-class DaprLockStore implements PersistingStoreInterface
+final class DaprLockStore implements PersistingStoreInterface
 {
     private string $owner;
     private string $leaseSlot;

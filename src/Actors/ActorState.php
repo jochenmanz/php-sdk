@@ -11,7 +11,7 @@ use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\KeyNotFound;
-use Dapr\Helpers\Hydrator;
+use Dapr\Helpers\Internal\Hydrator;
 use Dapr\State\Internal\DeclaredProperties;
 use Dapr\State\Transaction;
 use InvalidArgumentException;

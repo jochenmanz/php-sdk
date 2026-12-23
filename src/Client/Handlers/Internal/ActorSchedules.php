@@ -11,7 +11,7 @@ use Dapr\Actors\Timer;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\MalformedResponse;
-use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Internal\JsonHelper;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
 use Throwable;

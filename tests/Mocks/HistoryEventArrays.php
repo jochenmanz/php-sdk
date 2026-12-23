@@ -4,22 +4,21 @@ declare(strict_types=1);
 
 namespace Dapr\Mocks;
 
-use Dapr\Workflow\Runtime\FailureDetails;
-
-use Dapr\Workflow\Runtime\History\ChildWorkflowCreated;
-use Dapr\Workflow\Runtime\History\Completed;
-use Dapr\Workflow\Runtime\History\EventRaised;
-use Dapr\Workflow\Runtime\History\ExecutionResumed;
-use Dapr\Workflow\Runtime\History\ExecutionStarted;
-use Dapr\Workflow\Runtime\History\ExecutionSuspended;
-use Dapr\Workflow\Runtime\History\ExecutionTerminated;
-use Dapr\Workflow\Runtime\History\Failed;
-use Dapr\Workflow\Runtime\History\HistoryEvent;
-use Dapr\Workflow\Runtime\History\HistoryEventData;
-use Dapr\Workflow\Runtime\History\TaskScheduled;
-use Dapr\Workflow\Runtime\History\TimerCreated;
-use Dapr\Workflow\Runtime\History\Unrecognized;
-use Dapr\Workflow\Runtime\History\WorkflowStarted;
+use Dapr\Workflow\FailureDetails;
+use Dapr\Workflow\Internal\History\ChildWorkflowCreated;
+use Dapr\Workflow\Internal\History\Completed;
+use Dapr\Workflow\Internal\History\EventRaised;
+use Dapr\Workflow\Internal\History\ExecutionResumed;
+use Dapr\Workflow\Internal\History\ExecutionStarted;
+use Dapr\Workflow\Internal\History\ExecutionSuspended;
+use Dapr\Workflow\Internal\History\ExecutionTerminated;
+use Dapr\Workflow\Internal\History\Failed;
+use Dapr\Workflow\Internal\History\HistoryEvent;
+use Dapr\Workflow\Internal\History\HistoryEventData;
+use Dapr\Workflow\Internal\History\TaskScheduled;
+use Dapr\Workflow\Internal\History\TimerCreated;
+use Dapr\Workflow\Internal\History\Unrecognized;
+use Dapr\Workflow\Internal\History\WorkflowStarted;
 
 /**
  * Reads the array history format that `OrchestrationExecutor::execute()` accepted before events were typed, so
@@ -86,7 +85,7 @@ final class HistoryEventArrays
                 self::taskId($event, $type),
                 self::string($event, 'name'),
             ),
-            'detachedWorkflowInstanceCreated' => new \Dapr\Workflow\Runtime\History\IndependentWorkflowStarted(
+            'detachedWorkflowInstanceCreated' => new \Dapr\Workflow\Internal\History\IndependentWorkflowStarted(
                 self::taskId($event, $type),
                 self::string($event, 'instanceId'),
             ),

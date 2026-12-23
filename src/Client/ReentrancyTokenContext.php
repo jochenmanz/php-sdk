@@ -15,7 +15,7 @@ use Dapr\Concurrency\Internal\ContextRegistry;
  *
  * @implements ContextCarrier<array<string>>
  */
-class ReentrancyTokenContext implements ContextCarrier
+final class ReentrancyTokenContext implements ContextCarrier
 {
     /** @var \WeakMap<\Fiber, array<string>> */
     private \WeakMap $fiberTokens;

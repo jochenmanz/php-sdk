@@ -1,6 +1,6 @@
 <?php
 
-use Dapr\Helpers\IntervalHelper;
+use Dapr\Helpers\Internal\IntervalHelper;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

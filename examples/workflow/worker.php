@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use Dapr\Workflow\Runtime\ActivityContext;
-use Dapr\Workflow\Runtime\Registry;
-use Dapr\Workflow\Runtime\WorkflowContext;
-use Dapr\Workflow\Runtime\WorkflowWorker;
+use Dapr\Workflow\ActivityContext;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\WorkflowContext;
+use Dapr\Workflow\WorkflowWorker;
 
 $registry = new Registry()
     ->workflow('ApprovalWorkflow', static function (WorkflowContext $context, array $document): Generator {

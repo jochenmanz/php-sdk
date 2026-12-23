@@ -9,7 +9,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 
-class DaprPubSubTransport implements TransportInterface
+final class DaprPubSubTransport implements TransportInterface
 {
     public function __construct(
         private PubSubHandler $pubsub,

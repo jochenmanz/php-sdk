@@ -9,7 +9,7 @@ use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\MetadataResponse;
 use Dapr\Client\Transport\SidecarTransport;
-use Dapr\Concurrency\Await;
+use Dapr\Concurrency\Internal\Await;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 

@@ -10,7 +10,7 @@ use Dapr\Exceptions\ObjectCreationFailed;
 use Dapr\Exceptions\SaveStateFailure;
 use Psr\Log\LoggerInterface;
 
-class ActorStateManager
+final class ActorStateManager
 {
     public function __construct(
         private ActorConfig $actorConfig,

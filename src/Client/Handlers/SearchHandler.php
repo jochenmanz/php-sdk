@@ -14,7 +14,7 @@ use Dapr\Client\Search\IndexWriteResult;
 use Dapr\Client\Search\SearchDocument;
 use Dapr\Client\Search\SearchResult;
 use Dapr\Client\Transport\SidecarTransport;
-use Dapr\Concurrency\Await;
+use Dapr\Concurrency\Internal\Await;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 

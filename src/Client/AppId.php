@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-class AppId
+final readonly class AppId
 {
     public function __construct(
         public string $id,

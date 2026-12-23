@@ -7,7 +7,7 @@ namespace Dapr\Actors;
 use Dapr\Actors\Cache\FileCache;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\Internal\RemoteApi;
-use Dapr\Helpers\IntervalHelper;
+use Dapr\Helpers\Internal\IntervalHelper;
 use DateInterval;
 use InvalidArgumentException;
 use JetBrains\PhpStorm\ArrayShape;

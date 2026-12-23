@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
-use Dapr\Workflow\Runtime\Action\ScheduleTask;
-use Dapr\Workflow\Runtime\OrchestrationExecutor;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\Internal\Action\CompleteOrchestration;
+use Dapr\Workflow\Internal\Action\ScheduleTask;
+use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
+use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\TestCase;
 
 /**

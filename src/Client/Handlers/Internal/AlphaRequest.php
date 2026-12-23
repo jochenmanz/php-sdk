@@ -6,8 +6,8 @@ namespace Dapr\Client\Handlers\Internal;
 
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Transport\SidecarTransport;
-use Dapr\Helpers\JsonHelper;
-use Dapr\Helpers\MetadataQuery;
+use Dapr\Helpers\Internal\JsonHelper;
+use Dapr\Helpers\Internal\MetadataQuery;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 

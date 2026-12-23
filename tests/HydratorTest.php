@@ -1,7 +1,7 @@
 <?php
 
-use Dapr\Helpers\Hydrator;
-use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Internal\Hydrator;
+use Dapr\Helpers\Internal\JsonHelper;
 use PHPUnit\Framework\TestCase;
 
 class HydratorTest extends TestCase
@@ -270,8 +270,8 @@ class HydratorTest extends TestCase
 
     public function testAWholeNumberHydratesToAFloatWhenAFloatIsAskedFor(): void
     {
-        self::assertSame(10.0, \Dapr\Helpers\Hydrator::hydrate('float', 10));
-        self::assertSame(10, \Dapr\Helpers\Hydrator::hydrate('int', 10));
+        self::assertSame(10.0, \Dapr\Helpers\Internal\Hydrator::hydrate('float', 10));
+        self::assertSame(10, \Dapr\Helpers\Internal\Hydrator::hydrate('int', 10));
     }
 }
 

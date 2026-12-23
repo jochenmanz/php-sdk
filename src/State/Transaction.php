@@ -6,7 +6,7 @@ namespace Dapr\State;
 
 use InvalidArgumentException;
 
-class Transaction
+final class Transaction
 {
     /**
      * @var array<string, array{

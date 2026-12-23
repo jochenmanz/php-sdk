@@ -3,19 +3,19 @@
 declare(strict_types=1);
 
 use Dapr\Mocks\ReplayHarness;
-use Dapr\Workflow\Runtime\Action\ContinueAsNew;
-use Dapr\Workflow\Runtime\ExternalEventTimeoutException;
-use Dapr\Workflow\Runtime\OrchestrationExecutor;
-use Dapr\Workflow\Runtime\OrchestrationResult;
-use Dapr\Workflow\Runtime\TaskFailedException;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\ExternalEventTimeoutException;
+use Dapr\Workflow\Internal\Action\CompleteOrchestration;
+use Dapr\Workflow\Internal\Action\ContinueAsNew;
+use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
+use Dapr\Workflow\Internal\Action\CreateEventTimeout;
+use Dapr\Workflow\Internal\Action\CreateTimer;
+use Dapr\Workflow\Internal\Action\OrchestrationAction;
+use Dapr\Workflow\Internal\Action\ScheduleTask;
+use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
+use Dapr\Workflow\Internal\Replay\OrchestrationResult;
+use Dapr\Workflow\TaskFailedException;
+use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\TestCase;
-use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
-use Dapr\Workflow\Runtime\Action\OrchestrationAction;
-use Dapr\Workflow\Runtime\Action\CreateEventTimeout;
-use Dapr\Workflow\Runtime\Action\CreateTimer;
-use Dapr\Workflow\Runtime\Action\ScheduleTask;
-use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
 
 require_once __DIR__ . '/Mocks/ReplayHarness.php';
 

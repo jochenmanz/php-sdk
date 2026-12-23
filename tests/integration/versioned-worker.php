@@ -8,10 +8,10 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use Dapr\Workflow\Runtime\ActivityContext;
-use Dapr\Workflow\Runtime\Registry;
-use Dapr\Workflow\Runtime\WorkflowContext;
-use Dapr\Workflow\Runtime\WorkflowWorker;
+use Dapr\Workflow\ActivityContext;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\WorkflowContext;
+use Dapr\Workflow\WorkflowWorker;
 
 $isSecond = $argv[1] === 'second';
 $version = static fn(string $version): Closure => static function (WorkflowContext $context) use ($version): Generator {

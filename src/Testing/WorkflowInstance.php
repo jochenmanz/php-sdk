@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Dapr\Testing;
 
 use Closure;
-use Dapr\Helpers\Hydrator;
+use Dapr\Helpers\Internal\Hydrator;
 use Dapr\Testing\Internal\TestedWorkflow;
-use Dapr\Workflow\Runtime\FailureDetails;
-use Dapr\Workflow\Runtime\FailureDetailsMapper;
-use Dapr\Workflow\Runtime\JsonPayload;
+use Dapr\Workflow\FailureDetails;
+use Dapr\Workflow\Internal\Worker\FailureDetailsMapper;
+use Dapr\Workflow\Internal\Worker\JsonPayload;
 use Dapr\Workflow\WorkflowStatus;
 use LogicException;
 

@@ -10,7 +10,7 @@ use LogicException;
 
 // @mago-expect lint:cyclomatic-complexity — CloudEvent spec has many fields
 // @mago-expect lint:too-many-properties — CloudEvent spec has many fields
-class CloudEvent implements \JsonSerializable
+final class CloudEvent implements \JsonSerializable
 {
     public string $id;
     public string $source;

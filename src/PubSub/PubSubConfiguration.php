@@ -6,7 +6,7 @@ namespace Dapr\PubSub;
 
 use InvalidArgumentException;
 
-class PubSubConfiguration
+final readonly class PubSubConfiguration
 {
     /**
      * @param array<array-key, mixed> $subscriptions
@@ -14,8 +14,8 @@ class PubSubConfiguration
      * @throws InvalidArgumentException If validation fails
      */
     public function __construct(
-        public readonly string $default = 'pubsub',
-        public readonly array $subscriptions = [],
+        public string $default = 'pubsub',
+        public array $subscriptions = [],
     ) {
         $this->validate();
     }

@@ -12,14 +12,14 @@ use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Mocks\GrpcServer;
-use Dapr\Workflow\Runtime\HttpExecutor;
-use Dapr\Workflow\Runtime\LocalExecutor;
-use Dapr\Workflow\Runtime\Registry;
-use Dapr\Workflow\Runtime\WorkflowWorker;
-use Dapr\Workflow\Runtime\WorkItemExecutor;
-use Dapr\Workflow\Runtime\WorkItemKind;
-use Dapr\Workflow\Runtime\WorkItemLoop;
-use Dapr\Workflow\Runtime\WorkItemSignature;
+use Dapr\Workflow\Internal\Worker\HttpExecutor;
+use Dapr\Workflow\Internal\Worker\LocalExecutor;
+use Dapr\Workflow\Internal\Worker\WorkItemExecutor;
+use Dapr\Workflow\Internal\Worker\WorkItemKind;
+use Dapr\Workflow\Internal\Worker\WorkItemLoop;
+use Dapr\Workflow\Internal\Worker\WorkItemSignature;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\WorkflowWorker;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -284,7 +284,7 @@ class WorkflowWorkerTest extends TestCase
 
     public function testTheWorkflowRouteRemainsAvailableToAppsWithoutWorkflows(): void
     {
-        $callbacks = new \Dapr\Bridge\Laravel\CallbackSettingsReader([])->callbacks();
+        $callbacks = new \Dapr\Bridge\Laravel\Internal\CallbackSettingsReader([])->callbacks();
         $app = new DaprAppBuilder()->callbacks($callbacks)->invocation('dapr/workflow/work-item', static fn() => 1)->build();
         self::assertContains(HttpExecutor::PATH, array_column($app->routes(), 'path'));
         $this->expectException(InvalidArgumentException::class);
@@ -373,7 +373,7 @@ class WorkflowWorkerTest extends TestCase
             ) {}
 
             #[\Override]
-            public function execute(string $workItem, Closure $isWanted): ?\Dapr\Workflow\Runtime\WorkItemResult
+            public function execute(string $workItem, Closure $isWanted): ?\Dapr\Workflow\Internal\Worker\WorkItemResult
             {
                 return str_contains($workItem, 'Bad')
                     ? throw new DaprException('cannot be executed')
@@ -450,7 +450,7 @@ class WorkflowWorkerTest extends TestCase
         try {
             self::dispatcher($mock)->execute(self::activity('Charge', 1), static fn() => true);
             self::fail('The item cannot be completed');
-        } catch (\Dapr\Workflow\Runtime\DispatchFailure $failure) {
+        } catch (\Dapr\Workflow\Internal\Worker\DispatchFailure $failure) {
             self::assertSame($permanent, $failure->permanent);
         }
         self::assertCount(0, $mock);
@@ -618,7 +618,7 @@ class WorkflowWorkerTest extends TestCase
     public function testAnItemThatArrivesWithAStopIsLeftToTheNextWorker(): void
     {
         $ran = [];
-        $registry = new Registry()->activity('Stop', function (int|\Dapr\Workflow\Runtime\ActivityContext $_, int $number) use (&$ran): void {
+        $registry = new Registry()->activity('Stop', function (int|\Dapr\Workflow\ActivityContext $_, int $number) use (&$ran): void {
             $ran[] = $number;
             Concurrent::delay(0.02);
             // Not read before the round in which this slot resumes

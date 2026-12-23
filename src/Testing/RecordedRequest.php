@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Testing;
 
-use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Internal\JsonHelper;
 use GuzzleHttp\Psr7\Query;
 use Psr\Http\Message\StreamInterface;
 
@@ -32,7 +32,6 @@ final readonly class RecordedRequest
      *     query?: string|array<array-key, mixed>,
      *     headers?: array<array-key, mixed>,
      *     stream?: bool,
-     *     unbounded?: bool,
      *     forwarded?: bool,
      * } $options transport options from {@see \Dapr\Client\Transport\SidecarTransport::request()}
      *

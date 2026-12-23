@@ -8,7 +8,7 @@ use Attribute;
 use Dapr\Consistency\Consistency;
 
 #[Attribute(Attribute::TARGET_CLASS)]
-class StateStore
+final readonly class StateStore
 {
     public function __construct(
         public string $name,

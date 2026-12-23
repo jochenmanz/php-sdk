@@ -12,7 +12,7 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\DeleteStateFailure;
 use Dapr\Exceptions\EtagConflict;
 use Dapr\Exceptions\SaveStateFailure;
-use Dapr\Helpers\Hydrator;
+use Dapr\Helpers\Internal\Hydrator;
 use Dapr\State\Internal\DeclaredProperties;
 use Dapr\State\Internal\LoadedObject;
 use Dapr\State\Internal\ObjectEtags;

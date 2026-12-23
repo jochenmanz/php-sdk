@@ -3,12 +3,12 @@
 declare(strict_types=1);
 
 use Dapr\Mocks\ReplayHarness;
-use Dapr\Workflow\Runtime\NonDeterministicWorkflowException;
-use Dapr\Workflow\Runtime\OrchestrationExecutor;
-use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\Internal\Action\CreateTimer;
+use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
+use Dapr\Workflow\NonDeterministicWorkflowException;
+use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Dapr\Workflow\Runtime\Action\CreateTimer;
 
 /**
  * Replay mismatch detection: when the orchestrator code allocates a sequence ID that history
@@ -234,7 +234,7 @@ class WorkflowReplayMismatchTest extends TestCase
             ['type' => 'taskScheduled', 'taskId' => 1, 'name' => 'FirstGenerationWork'],
         ]);
         // The next generation's history starts empty and reuses sequence ID 1 for a timer.
-        $this->assertSame([\Dapr\Workflow\Runtime\Action\ContinueAsNew::class], ReplayHarness::actionClasses($first->actions));
+        $this->assertSame([\Dapr\Workflow\Internal\Action\ContinueAsNew::class], ReplayHarness::actionClasses($first->actions));
 
         $result = $executor->execute($orchestrator, ['generation' => 1]);
 
@@ -245,7 +245,7 @@ class WorkflowReplayMismatchTest extends TestCase
     /**
      * @param list<array<string, mixed>> $history
      */
-    private function replay(callable $orchestrator, array $history): \Dapr\Workflow\Runtime\OrchestrationResult
+    private function replay(callable $orchestrator, array $history): \Dapr\Workflow\Internal\Replay\OrchestrationResult
     {
         return new \Dapr\Mocks\ArrayHistoryExecutor('mismatch-1')->execute($orchestrator, null, $history, []);
     }

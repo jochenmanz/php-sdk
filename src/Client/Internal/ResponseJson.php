@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client\Internal;
 
 use Dapr\Exceptions\MalformedResponse;
-use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Internal\JsonHelper;
 use Psr\Http\Message\ResponseInterface;
 
 /**

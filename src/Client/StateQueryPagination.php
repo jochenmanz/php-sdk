@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-readonly class StateQueryPagination implements \JsonSerializable
+final readonly class StateQueryPagination implements \JsonSerializable
 {
     public function __construct(
         public int $limit,

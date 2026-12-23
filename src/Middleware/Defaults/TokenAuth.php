@@ -18,7 +18,7 @@ use Psr\Http\Message\RequestInterface;
  * Reads `getenv()`, `$_SERVER`, and `$_ENV` so tokens populated by php-fpm (`clear_env = yes`) or a framework's
  * `.env` loader are still discovered.
  */
-class TokenAuth implements RequestMiddleware
+final class TokenAuth implements RequestMiddleware
 {
     public function __construct(
         #[\SensitiveParameter]

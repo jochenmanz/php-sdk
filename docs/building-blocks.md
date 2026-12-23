@@ -229,10 +229,6 @@ channel (`--app-port`); without one, registration fails with `ERR_APP_CHANNEL_NI
   response (`SidecarUnavailable`), treat the outcome as unknown.
 - `unsubscribe()` returns `true` only for an HTTP 2xx response with JSON `{"ok":true}`, `false` for a 2xx without that
   confirmation, and throws a `DaprException` for an error status.
-- `subscribe()` and `SubscribeConfigurationStream` are deprecated: Dapr 1.19 returns a finite JSON
-  registration instead of an SSE stream over HTTP, so they immediately unsubscribe it and throw
-  `Dapr\Exceptions\ConfigurationStreamUnsupported` (`cleanedUp` reports whether the sidecar confirmed cleanup, and
-  `subscriptionId` gives the ID to unsubscribe if not).
 
 ## Distributed lock
 

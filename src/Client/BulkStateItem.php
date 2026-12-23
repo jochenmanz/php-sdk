@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
-use Dapr\Helpers\Hydrator;
+use Dapr\Helpers\Internal\Hydrator;
 
 /**
  * Single entry from a bulk state read. Missing keys have `$found === false`; keys that failed to load populate

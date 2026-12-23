@@ -341,7 +341,7 @@ class DaprHttpClientTest extends TestCase
         );
 
         try {
-            $configuration->subscribe('team/config', static function (): void {}, ['key1']);
+            $configuration->register('team/config', ['key1']);
             self::fail('Expected HTTP 503 to throw');
         } catch (\Dapr\Exceptions\DaprException $e) {
             self::assertSame(503, $e->getStatusCode());

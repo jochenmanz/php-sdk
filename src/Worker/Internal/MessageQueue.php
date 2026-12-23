@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Worker\Internal;
 
 use Closure;
-use Dapr\Concurrency\Await;
 use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Http2\Stream;

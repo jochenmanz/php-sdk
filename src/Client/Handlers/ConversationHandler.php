@@ -11,9 +11,9 @@ use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
-use Dapr\Concurrency\Await;
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\MalformedResponse;
-use Dapr\Helpers\JsonHelper;
+use Dapr\Helpers\Internal\JsonHelper;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -93,7 +93,7 @@ class ConversationHandler
             ...RequestFields::optional('contextId', $contextId),
             ...RequestFields::optional('temperature', $temperature),
             ...RequestFields::nonEmpty('parameters', $parameters),
-            ...($metadata === [] ? [] : ['metadata' => \Dapr\Helpers\MetadataValue::map($metadata)]),
+            ...($metadata === [] ? [] : ['metadata' => \Dapr\Helpers\Internal\MetadataValue::map($metadata)]),
             ...RequestFields::optional('tools', $tools),
             ...RequestFields::optional('toolChoice', $toolChoice),
         ];

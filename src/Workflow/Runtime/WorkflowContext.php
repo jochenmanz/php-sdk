@@ -39,6 +39,9 @@ namespace Dapr\Workflow\Runtime;
 // @mago-expect lint:too-many-methods — workflow authoring APIs are exposed through this context
 class WorkflowContext
 {
+    /**
+     * @internal the worker creates it
+     */
     public function __construct(
         private readonly string $instanceId,
         private readonly OrchestrationExecutor $executor,

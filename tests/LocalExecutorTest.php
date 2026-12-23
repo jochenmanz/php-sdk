@@ -310,6 +310,43 @@ class LocalExecutorTest extends TestCase
         self::assertSame('2', $resumed['actions'][0]['completeWorkflow']['result']['value']);
     }
 
+    /**
+     * Otherwise the second wait would have neither an event nor a timer, and wait forever.
+     */
+    public function testAnEventThatAnEarlierWaitWillTakeDoesNotSpareTheNextWaitItsTimer(): void
+    {
+        $raised = $this->event(-1, 1, 'eventRaised', ['name' => 'approved']);
+        $untimed = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => yield $context->whenAll([
+            $context->waitForExternalEvent('approved'),
+            $context->waitForExternalEvent('Approved', 30),
+        ]));
+        $answer = $this->turn($untimed, [], [$this->started(), $raised]);
+        self::assertSame([['name' => 'Approved']], array_column(array_column($answer['actions'], 'createTimer'), 'externalEvent'));
+
+        $timed = new Registry()->workflow('Checkout', static function (WorkflowContext $context) {
+            $charge = $context->callActivity('Charge');
+            $first = $context->waitForExternalEvent('approved', 60);
+            yield $charge;
+            yield $context->whenAll([$first, $context->waitForExternalEvent('approved', 60)]);
+        });
+        $answer = $this->turn($timed, [
+            $this->started(),
+            $this->event(1, 0, 'taskScheduled', ['name' => 'Charge']),
+            $this->event(2, 0, 'timerCreated', []),
+        ], [$this->event(-1, 1, 'taskCompleted', ['taskScheduledId' => 1]), $raised]);
+        self::assertSame([3], array_column($answer['actions'], 'id'));
+    }
+
+    public function testASuspendedWorkflowFailsOnlyAfterItsResume(): void
+    {
+        $registry = new Registry()->workflow('Checkout', static fn(): never => throw new DomainException('no'));
+        $suspended = [$this->started(), $this->event(-1, 1, 'executionSuspended', [])];
+
+        self::assertSame([], $this->turn($registry, [], $suspended)['actions'] ?? []);
+        $resumed = $this->turn($registry, $suspended, [$this->event(-1, 2, 'executionResumed', [])]);
+        self::assertSame(DomainException::class, $resumed['actions'][0]['completeWorkflow']['failureDetails']['errorType']);
+    }
+
     public function testANameThatCannotBeSentFailsTheWorkflow(): void
     {
         $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => yield $context->callActivity("\xFF"));

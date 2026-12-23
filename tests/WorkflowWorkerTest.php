@@ -369,6 +369,33 @@ class WorkflowWorkerTest extends TestCase
         self::assertCount(1, $this->reported);
     }
 
+    /**
+     * More often than the worker accepts failures, and with work whose result cannot be reported any more.
+     */
+    public function testConnectionsThatCloseInGoodOrderAreNoFailures(): void
+    {
+        $draining = fn(): GrpcServer => new GrpcServer(static function (GrpcServer $server, int $stream, string $path): void {
+            if ($path === self::HELLO) {
+                self::answer($server, $stream);
+
+                return;
+            }
+            $server->respond($stream, self::activity('Short', 1), self::activity('Long', 2));
+            $server->write(\Dapr\Grpc\Internal\Http2\Frame::GOAWAY, 0, 0, pack('NN', $stream, 0));
+        });
+        $registry = new Registry()
+            ->activity('Short', static fn() => Concurrent::delay(0.01))
+            ->activity('Long', static fn() => Concurrent::delay(20))
+            ->activity('Last', static fn(): null => null);
+        $sidecars = array_map($draining, range(1, 6));
+        $began = hrtime(true);
+
+        $this->serve($registry, [...$sidecars, $this->sidecar([self::activity('Last', 3)])], stopAfter: 1, concurrency: 2);
+
+        self::assertSame([3], array_column($this->reported, 'taskId'));
+        self::assertLessThan(5, (hrtime(true) - $began) / 1e9, 'a long item must not hold up the next connection');
+    }
+
     #[\PHPUnit\Framework\Attributes\RequiresPhpExtension('pcntl')]
     public function testOneSignalStopsAllWorkersOfTheProcess(): void
     {

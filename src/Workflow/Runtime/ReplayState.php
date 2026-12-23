@@ -58,8 +58,8 @@ final class ReplayState
     }
     public private(set) mixed $terminationOutput = null;
 
-    /** @var list<Task> Event waits that skipped their timeout timer because the event was already there */
-    public array $earlyEventWaits = [];
+    /** @var list<EventWaitTask> in the order the workflow created them */
+    public array $eventWaits = [];
 
     /** @var array<int, OrchestrationAction> By sequence ID */
     public array $pendingActions = [];

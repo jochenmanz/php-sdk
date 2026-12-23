@@ -20,6 +20,9 @@ use Throwable;
 final class Stream
 {
     /** Before each message: whether it is compressed, and its length. */
+    /** Stands for the length of a message that cannot be read, since no compression was offered. */
+    private const int COMPRESSED = PHP_INT_MAX;
+
     private const int PREFIX_BYTES = 5;
 
     private const int LARGEST_MESSAGE = 128 * 1024 * 1024;
@@ -153,10 +156,14 @@ final class Stream
         while (($length = $this->nextLength()) !== null) {
             if ($length > self::LARGEST_MESSAGE) {
                 ($this->reset)($this);
-                $this->end(new GrpcException(
-                    GrpcStatus::RESOURCE_EXHAUSTED,
-                    'The sidecar sent a message that is compressed or too large',
-                ));
+                $this->end(
+                    $length === self::COMPRESSED
+                        ? new GrpcException(GrpcStatus::INTERNAL, 'The sidecar sent a compressed message')
+                        : new GrpcException(
+                            GrpcStatus::RESOURCE_EXHAUSTED,
+                            'The sidecar sent a message that is too large',
+                        ),
+                );
 
                 return;
             }
@@ -203,7 +210,7 @@ final class Stream
         /** @var array{compressed: int, length: int} $prefix */
         $prefix = unpack('Ccompressed/Nlength', $this->partial);
         if ($prefix['compressed'] !== 0) {
-            return PHP_INT_MAX;
+            return self::COMPRESSED;
         }
         $complete = strlen($this->partial) >= (self::PREFIX_BYTES + $prefix['length']);
 

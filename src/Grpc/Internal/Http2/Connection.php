@@ -29,6 +29,9 @@ use Throwable;
 // @mago-expect lint:too-many-methods,too-many-properties — one method per frame type, and the state HTTP/2 defines
 final class Connection implements Ticker
 {
+    /** HTTP/2 numbers the calls of a connection up to here; then it takes a new connection. */
+    private const int LAST_STREAM = 0x7FFF_FFFF;
+
     private const string PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 
     /** The window HTTP/2 starts with, and the largest frame either side may send by default. */
@@ -196,7 +199,7 @@ final class Connection implements Ticker
      */
     public function acceptsCalls(): bool
     {
-        return $this->socket !== null && $this->acceptsStreams;
+        return $this->socket !== null && $this->acceptsStreams && $this->nextId <= self::LAST_STREAM;
     }
 
     public function close(): void
@@ -287,6 +290,11 @@ final class Connection implements Ticker
     private function handle(Frame $frame): void
     {
         $stream = $this->streams[$frame->stream] ?? null;
+        // Nothing may come between the frames of a header block
+        $continues = $frame->type === Frame::CONTINUATION ? $frame->stream : null;
+        if ($continues !== $this->block?->stream) {
+            throw new MalformedMessage('The sidecar sent a header block in the wrong order');
+        }
         match ($frame->type) {
             Frame::DATA => $this->onData($frame, $stream),
             Frame::HEADERS => $this->onHeaders(
@@ -346,18 +354,51 @@ final class Connection implements Ticker
         $this->block = null;
         // Decoded even for a call that is over, because the blocks build on each other
         $headers = $this->headers->decode($block->bytes);
-        if (!$block->endsStream()) {
+        $stream = $this->streams[$block->stream] ?? null;
+        if ($stream === null || !$block->endsStream() && !self::isForeign($headers)) {
             return;
         }
+        if (!$block->endsStream()) {
+            // A proxy answers itself; its page must not be read as messages
+            $this->reset($stream);
+        }
+        $this->finish($stream, self::failureOf($headers));
+    }
+
+    /**
+     * Whether an answer begins that is no gRPC. Interim answers (1xx) say nothing yet.
+     *
+     * @param array<string, string> $headers
+     */
+    private static function isForeign(array $headers): bool
+    {
+        $http = $headers[':status'] ?? '';
+
+        return match (true) {
+            $http === '', str_starts_with($http, '1') => false,
+            $http === '200' => !str_starts_with($headers['content-type'] ?? 'application/grpc', 'application/grpc'),
+            default => true,
+        };
+    }
+
+    /**
+     * The failure that the last headers of a call report, or null when it succeeded.
+     *
+     * @param array<string, string> $headers
+     */
+    private static function failureOf(array $headers): ?GrpcException
+    {
         $code = $headers['grpc-status'] ?? null;
-        $http = $headers[':status'] ?? 'unknown';
-        [$status, $message] = $code === null
-            ? [self::statusOf($http), "The answer is no gRPC (HTTP status {$http})"]
-            : [GrpcStatus::tryFrom((int) $code) ?? GrpcStatus::UNKNOWN, rawurldecode($headers['grpc-message'] ?? '')];
-        $this->finish(
-            $this->streams[$block->stream] ?? null,
-            $status === GrpcStatus::OK ? null : new GrpcException($status, $message),
-        );
+        if ($code === null) {
+            $http = $headers[':status'] ?? 'unknown';
+
+            return new GrpcException(self::statusOf($http), "The answer is no gRPC (HTTP status {$http})");
+        }
+        $status = ctype_digit($code) ? GrpcStatus::tryFrom((int) $code) : null;
+
+        return $status === GrpcStatus::OK
+            ? null
+            : new GrpcException($status ?? GrpcStatus::UNKNOWN, rawurldecode($headers['grpc-message'] ?? ''));
     }
 
     /**

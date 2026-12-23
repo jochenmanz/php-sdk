@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+use Dapr\Exceptions\TaskCancelled;
 use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
 use Dapr\Workflow\Runtime\Action\CreateActivityRetryTimer;
 use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
@@ -89,6 +90,11 @@ class OrchestrationExecutor
         } catch (ContinueAsNewException) {
             // Recorded in the state when it was thrown; the check below decides, so a swallowed one counts too
             [$completed, $output] = [false, null];
+        } catch (TaskCancelled $cancelled) {
+            throw $cancelled;
+        } catch (\Throwable $failure) {
+            // Suspended, the workflow may not end yet; the failure comes up again after the resume
+            [$completed, $output] = $this->state->isSuspended ? [false, null] : throw $failure;
         }
         $this->state->isReplaying = false;
 
@@ -701,32 +707,28 @@ class OrchestrationExecutor
      */
     public function waitForEvent(string $eventName, ?int $timeoutSeconds = null): Task
     {
-        if ($timeoutSeconds === null) {
-            return new EventWaitTask($eventName, timeoutTaskId: null);
-        }
-        if ($timeoutSeconds < 0) {
+        if ($timeoutSeconds !== null && $timeoutSeconds < 0) {
             throw new \InvalidArgumentException('Event timeout must be a non-negative number of seconds.');
         }
 
-        if ($this->hasEarlyEvent($eventName)) {
-            return $this->state->earlyEventWaits[] = new EventWaitTask($eventName, timeoutTaskId: null);
-        }
+        $taskId = $timeoutSeconds === null || $this->hasEarlyEvent($eventName)
+            ? null
+            : $this->allocate(
+                TaskKind::Timer,
+                null,
+                fn(): OrchestrationAction => new CreateEventTimeout(
+                    $this->getCurrentDateTime()->modify("+{$timeoutSeconds} seconds"),
+                    $eventName,
+                ),
+            );
 
-        $taskId = $this->allocate(
-            TaskKind::Timer,
-            null,
-            fn(): OrchestrationAction => new CreateEventTimeout(
-                $this->getCurrentDateTime()->modify("+{$timeoutSeconds} seconds"),
-                $eventName,
-            ),
-        );
-
-        return new EventWaitTask($eventName, timeoutTaskId: $taskId);
+        return $this->state->eventWaits[] = new EventWaitTask($eventName, timeoutTaskId: $taskId);
     }
 
     /**
      * Whether an unclaimed event is already in history at the point where the orchestrator reaches
-     * the wait, so the wait needs no timeout timer.
+     * the wait, so the wait needs no timeout timer. Every earlier wait for the same event that is still pending
+     * claims one, whether it has a timer or not.
      *
      * The decision rests on history order alone, so it is the same on the first run and on every
      * later replay, with or without delivery markers. The first run decides when nothing is recorded
@@ -740,7 +742,7 @@ class OrchestrationExecutor
     {
         $key = ReplayState::eventKey($eventName);
         $claimed = count(array_filter(
-            $this->state->earlyEventWaits,
+            $this->state->eventWaits,
             static fn(Task $wait): bool => ReplayState::eventKey($wait->name) === $key && !$wait->isCompleted(),
         ));
         $candidate = $this->state->receivedEvents[$key][$claimed] ?? null;

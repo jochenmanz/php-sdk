@@ -24,7 +24,10 @@ final class StopSignals
 
     public static function watch(WorkItemLoop $loop): void
     {
-        if (self::$loops === [] && function_exists('pcntl_async_signals')) {
+        // Registered before the handlers, so that a signal in between finds it
+        $isFirst = self::$loops === [];
+        self::$loops[spl_object_id($loop)] = $loop;
+        if ($isFirst && function_exists('pcntl_async_signals')) {
             self::$wasAsync = pcntl_async_signals(true);
             foreach ([SIGTERM, SIGINT] as $signal) {
                 /** @var callable|int $handler */
@@ -33,7 +36,6 @@ final class StopSignals
                 pcntl_signal($signal, self::stop(...));
             }
         }
-        self::$loops[spl_object_id($loop)] = $loop;
     }
 
     public static function unwatch(WorkItemLoop $loop): void

@@ -116,7 +116,7 @@ final class WorkItemLoop implements Ticker
     #[\Override]
     public function tick(): void
     {
-        // A connection that takes no new calls cannot carry results either: a new session begins instead
+        // A connection that takes no new calls cannot carry results either
         if ($this->phase === WorkerPhase::Stopping || $this->channel?->acceptsCalls() === false) {
             $this->workItems?->cancel();
         }
@@ -133,7 +133,11 @@ final class WorkItemLoop implements Ticker
         while ($this->isRunning()) {
             $began = self::now();
             try {
-                $this->session();
+                try {
+                    $this->session();
+                } catch (SessionDrained $drained) {
+                    $this->logger->info($drained->getMessage());
+                }
                 $backoff->succeeded();
                 $delay = $this->firstDelayMs;
             } catch (DaprException $failure) {
@@ -179,23 +183,30 @@ final class WorkItemLoop implements Ticker
      * One item that cannot be executed must not disturb the others, so only the connection's failures end the session.
      *
      * @throws DaprException when the connection fails
+     * @throws SessionDrained when it takes no new calls
      */
     private function work(Channel $channel, Stream $stream): void
     {
         $isWanted = fn(): bool => $this->isRunning() && $channel->acceptsCalls();
-        while ($isWanted() && ($item = Await::polled($stream->next())) !== null) {
+        while ($this->isRunning() && ($item = Await::polled($stream->next())) !== null) {
             try {
                 $result = $this->executor->execute($item, $isWanted);
             } catch (DaprException $failure) {
-                $this->logger->error('A workflow item could not be executed: {message}', [
-                    'message' => $failure->getMessage(),
-                    'exception' => $failure,
-                ]);
+                if ($isWanted()) {
+                    $this->logger->error('A workflow item could not be executed: {message}', [
+                        'message' => $failure->getMessage(),
+                        'exception' => $failure,
+                    ]);
+                }
                 continue;
             }
-            if ($result !== null) {
+            if ($result !== null && $channel->acceptsCalls()) {
                 $this->report($channel, $result);
             }
+        }
+        // Thrown, so that it also ends the other items: they may take long, and their results would be lost
+        if ($this->isRunning() && !$channel->acceptsCalls()) {
+            throw new SessionDrained('The sidecar is closing the workflow connection; a new one is opened');
         }
     }
 

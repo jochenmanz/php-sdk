@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow;
 
+use Dapr\Helpers\Internal\Hydrator;
 use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\Internal\Replay\Replay;
 use Dapr\Workflow\Internal\Replay\TimerRange;
@@ -158,6 +159,8 @@ final class WorkflowContext
         ?string $appId = null,
         string $as = 'mixed',
     ): Task {
+        self::assertType($as);
+
         return $this->replay->scheduleActivity($name, $input, $retryPolicy, self::checked('app', $appId))->as($as);
     }
 
@@ -193,6 +196,8 @@ final class WorkflowContext
         ?string $appId = null,
         string $as = 'mixed',
     ): Task {
+        self::assertType($as);
+
         return $this->replay->scheduleChildWorkflow(
             $name,
             $input,
@@ -270,7 +275,7 @@ final class WorkflowContext
      *
      * @param array<K, Task<V>> $tasks
      *
-     * @return Task<array<K, V>>
+     * @return Task<($tasks is list ? list<V> : array<K, V>)>
      *
      * @throws \InvalidArgumentException When an element is not a Task or the same Task appears twice
      */
@@ -286,7 +291,7 @@ final class WorkflowContext
      *
      * @template V
      *
-     * @param non-empty-array<array-key, Task<V>> $tasks
+     * @param array<array-key, Task<V>> $tasks at least one
      *
      * @return Task<Task<V>>
      *
@@ -315,6 +320,8 @@ final class WorkflowContext
      */
     public function waitForExternalEvent(string $eventName, ?int $timeoutSeconds = null, string $as = 'mixed'): Task
     {
+        self::assertType($as);
+
         return $this->replay->events->waitForEvent($eventName, $timeoutSeconds)->as($as);
     }
 
@@ -349,5 +356,15 @@ final class WorkflowContext
     private static function checked(string $kind, ?string $id): ?string
     {
         return $id === '' ? throw new \InvalidArgumentException("The {$kind} ID must not be empty.") : $id;
+    }
+
+    /**
+     * Checked before anything is scheduled, so that a call that throws leaves nothing behind.
+     *
+     * @throws \InvalidArgumentException when there is no such type
+     */
+    private static function assertType(string $as): void
+    {
+        Hydrator::hydrate($as, null);
     }
 }

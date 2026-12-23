@@ -120,6 +120,21 @@ class WorkflowTesterTest extends TestCase
         self::assertCount(1, $tester->activityCalls(), 'The activity succeeded, so it is not repeated');
     }
 
+    public function testAnUnknownTypeSchedulesNothing(): void
+    {
+        $workflow = static function (WorkflowContext $context): Generator {
+            try {
+                yield $context->callActivity('Echo', 1, as: 'Mistyped');
+            } catch (InvalidArgumentException) {
+                return yield $context->callActivity('Echo', 2);
+            }
+        };
+        $tester = new WorkflowTester(self::registry($workflow));
+
+        self::assertSame(2, $tester->start('W')->output());
+        self::assertCount(1, $tester->activityCalls());
+    }
+
     public function testRetriesWaitForTheirTimers(): void
     {
         $attempts = 0;

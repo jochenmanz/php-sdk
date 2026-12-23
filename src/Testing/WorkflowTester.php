@@ -58,7 +58,7 @@ final class WorkflowTester
     /**
      * Replaces an activity, or stands in for one of another app.
      *
-     * @template TInput
+     * @template TInput of array<array-key, mixed>|scalar|null decoded JSON, never an object
      *
      * @param Closure(ActivityContext, TInput): mixed $activity throw to let the call fail
      */
@@ -72,7 +72,7 @@ final class WorkflowTester
     /**
      * Replaces a workflow, such as a child workflow with tests of its own or one of another app.
      *
-     * @template TInput
+     * @template TInput of array<array-key, mixed>|scalar|null decoded JSON, never an object
      *
      * @param Closure(WorkflowContext, TInput): mixed $workflow
      */

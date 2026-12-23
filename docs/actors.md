@@ -164,6 +164,9 @@ actor of the same in-process worker: the call waits for a process that is waitin
 - **Stopping:** the worker answers the turns in progress before it exits, and for up to ten seconds also the calls that they
   may be waiting for. While no worker is connected, calls to its actors
   wait or fail, so run at least two instances, each with its own sidecar, if callers cannot tolerate a restart.
+- **Shared sidecar:** once an actor worker has disconnected, Dapr 1.19 holds back every actor and workflow request to its
+  sidecar until an actor worker connects again. A restart only delays them. If you remove the actor worker for good, restart
+  the sidecar too.
 - **Status:** actor streams are an alpha API of Dapr.
 
 ## Building actors without a container

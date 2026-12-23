@@ -60,20 +60,28 @@ final class KeyLedger
     }
 
     /**
+     * A call from the sidecar nests into a running turn only if both belong to the same call chain. Usually the sidecar
+     * holds other calls back, but not after it has given up on the running one, for example because its caller
+     * disconnected.
+     *
+     * @param ?string $chain reentrancy token of a call from the sidecar, empty without one; null for a turn that may nest
+     *                       in any case
+     *
      * @throws JsonException When `$reference` cannot be encoded as a canonical key
-     * @throws ActorBusy When the key is in an exclusive phase
+     * @throws ActorBusy When the key is in an exclusive phase, or runs a turn of another call chain
      */
-    public function admitTurn(ActorReference $reference): ActivationTicket|TurnTicket
+    public function admitTurn(ActorReference $reference, ?string $chain = null): ActivationTicket|TurnTicket
     {
         $key = self::keyOf($reference);
         $slot = $this->slots[$key] ?? null;
 
         if ($slot === null) {
-            return $this->startActivation($key, $reference);
+            return $this->startActivation($key, $reference, $chain);
         }
 
-        if ($slot instanceof Active) {
-            return $this->enterTurn($key, $slot, Retention::Keep);
+        $isIdle = $slot instanceof Active && $slot->turns === 0;
+        if ($slot instanceof Active && ($isIdle || $chain === null || $chain !== '' && $chain === $slot->chain)) {
+            return $this->enterTurn($key, $isIdle ? $slot->withChain($chain) : $slot, Retention::Keep);
         }
 
         throw new ActorBusy($reference);
@@ -152,6 +160,7 @@ final class KeyLedger
             retention: $this->afterTurn,
             hookCalled: false,
             openTurns: [$turnId => true],
+            chain: $slot->chain,
         );
 
         return new TurnTicket(
@@ -498,6 +507,20 @@ final class KeyLedger
         return array_key_exists($key, $this->dirty);
     }
 
+    /**
+     * @return list<Actor> actors kept in memory that run no turn
+     */
+    public function idleActors(): array
+    {
+        $idle = array_filter(
+            $this->slots,
+            static fn(object $slot): bool => $slot instanceof Active && $slot->turns === 0,
+        );
+
+        /** @var array<string, Active> $idle */
+        return array_values(array_map(static fn(Active $slot): Actor => $slot->actor, $idle));
+    }
+
     public function heldInstanceCount(): int
     {
         return count($this->byInstance);
@@ -535,11 +558,11 @@ final class KeyLedger
         return count($this->slots);
     }
 
-    private function startActivation(string $key, ActorReference $reference): ActivationTicket
+    private function startActivation(string $key, ActorReference $reference, ?string $chain): ActivationTicket
     {
         $gen = $this->nextGen++;
         $clearFirst = array_key_exists($key, $this->dirty);
-        $this->slots[$key] = new Activating(gen: $gen, reference: $reference, clearFirst: $clearFirst);
+        $this->slots[$key] = new Activating(gen: $gen, reference: $reference, clearFirst: $clearFirst, chain: $chain);
 
         return new ActivationTicket(key: $key, gen: $gen, reference: $reference, clearFirst: $clearFirst);
     }

@@ -33,6 +33,7 @@ final readonly class RollingBackNested
         public bool $hookCalled,
         public array $openTurns = [],
         public int $stepId = 0,
+        public ?string $chain = null,
     ) {}
 
     public function withoutTurn(int $turnId): self
@@ -59,6 +60,7 @@ final readonly class RollingBackNested
             retention: $retention,
             hookCalled: $this->hookCalled,
             openTurns: $this->openTurns,
+            chain: $this->chain,
         );
     }
 }

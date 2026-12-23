@@ -51,7 +51,7 @@ final readonly class ActorCallbacks
      */
     public function method(ServerRequestInterface $request, array $parameters): ResponseInterface
     {
-        return $this->invoke($parameters, $parameters['method'], RequestBody::json($request));
+        return $this->invoke($request, $parameters, $parameters['method'], RequestBody::json($request));
     }
 
     /**
@@ -66,7 +66,7 @@ final readonly class ActorCallbacks
             throw new MalformedRequest("Timer '{$parameters['name']}' has no callback method");
         }
 
-        return $this->invoke($parameters, $callback, $body['data'] ?? null);
+        return $this->invoke($request, $parameters, $callback, $body['data'] ?? null);
     }
 
     /**
@@ -105,7 +105,7 @@ final readonly class ActorCallbacks
             throw new MalformedRequest("Reminder '{$name}' has an unreadable dueTime or period", previous: $unreadable);
         }
 
-        return $this->turn($parameters, function (Actor $actor) use ($name, $reminder): ResponseInterface {
+        return $this->turn($request, $parameters, function (Actor $actor) use ($name, $reminder): ResponseInterface {
             $actor->remind($name, $reminder);
 
             return $this->responses->empty();
@@ -118,6 +118,7 @@ final readonly class ActorCallbacks
     public function deactivate(ServerRequestInterface $request, array $parameters): ResponseInterface
     {
         return $this->turn(
+            $request,
             $parameters,
             function (Actor $actor) use ($parameters): ResponseInterface {
                 $this->runtime->deactivateActor($actor, $parameters['actorType']);
@@ -131,9 +132,14 @@ final readonly class ActorCallbacks
     /**
      * @param array<string, string> $parameters
      */
-    private function invoke(array $parameters, string $method, mixed $argument): ResponseInterface
-    {
+    private function invoke(
+        ServerRequestInterface $request,
+        array $parameters,
+        string $method,
+        mixed $argument,
+    ): ResponseInterface {
         return $this->turn(
+            $request,
             $parameters,
             fn(Actor $actor): ResponseInterface => $this->responses->json($this->runtime->doMethod(
                 $actor,
@@ -149,13 +155,20 @@ final readonly class ActorCallbacks
      * @param callable(Actor): ResponseInterface $loan
      */
     private function turn(
+        ServerRequestInterface $request,
         array $parameters,
         callable $loan,
         ?string $method = null,
         bool $deactivating = false,
     ): ResponseInterface {
         $type = $parameters['actorType'];
-        $run = new CallbackLoan(new ActorReference($parameters['actorId'], $type), $loan(...), $method, $deactivating);
+        $run = new CallbackLoan(
+            new ActorReference($parameters['actorId'], $type),
+            $loan(...),
+            $method,
+            $deactivating,
+            $request->getHeaderLine('Dapr-Reentrancy-Id'),
+        );
 
         try {
             // @mago-expect analysis:mixed-assignment — resolveActor returns whatever the loan returns; checked below

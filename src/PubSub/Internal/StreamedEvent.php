@@ -7,6 +7,7 @@ namespace Dapr\PubSub\Internal;
 use Dapr\Exceptions\DaprException;
 use Dapr\Grpc\Internal\JsonValue;
 use Dapr\Helpers\JsonHelper;
+use Dapr\Worker\Internal\AppRequest;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
@@ -49,7 +50,7 @@ final readonly class StreamedEvent
             static fn(mixed $value): bool => is_string($value) && preg_match('/^[\x21-\x7E\t ]+$/D', $value) === 1,
         );
 
-        return TopicRoute::request(
+        return AppRequest::create(
             'POST',
             $this->route->route,
             [

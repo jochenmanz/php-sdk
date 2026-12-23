@@ -102,6 +102,7 @@ build applications with this SDK and ships with the package.
 | Jobs (schedule, get, list, delete, callbacks) | Supported | |
 | Conversation (LLM) | Supported | Dapr alpha API (`/v1.0-alpha2/conversation`) |
 | Actors: host and typed client proxies | Supported | |
+| Actors: host over a stream | Supported | A worker without a web server; Dapr alpha API over gRPC, without a PHP extension |
 | Workflows: write and run them, manage instances | Supported | Workers use gRPC and need no PHP extension |
 | Workflow history, listing and rerun | Supported | Over gRPC, without a PHP extension |
 | Workflow schedules | Not supported | Dapr 1.19.0 defines but does not serve them |

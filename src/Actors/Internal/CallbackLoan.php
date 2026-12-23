@@ -21,12 +21,16 @@ final class CallbackLoan
 {
     private LoanPhase|ActorBusy|NotFound $phase = LoanPhase::Waiting;
 
-    /** @param Closure(Actor): mixed $loan */
+    /**
+     * @param Closure(Actor): mixed $loan
+     * @param string $chain reentrancy token of the call, empty without one
+     */
     public function __construct(
         public readonly ActorReference $reference,
         private readonly Closure $loan,
         public readonly ?string $method = null,
         public readonly bool $deactivating = false,
+        public readonly string $chain = '',
     ) {}
 
     public function __invoke(Actor $actor): mixed

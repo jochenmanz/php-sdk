@@ -37,3 +37,21 @@ Stop and remove the containers:
 ```bash
 docker compose -f docker-compose.yml -f ../docker-compose.common.yml down -v
 ```
+
+## Without a web server
+
+[worker.php](worker.php) hosts the same actor in a long-running process that receives its calls over a stream. With the
+Dapr CLI installed (`dapr init`) and the dependencies from above, run it from the repository root. Its sidecar must not
+have an `--app-port`:
+
+```bash
+dapr run --app-id counter --dapr-http-port 3500 -- php examples/actor/worker.php
+```
+
+In another terminal:
+
+```bash
+curl -X POST localhost:3500/v1.0/actors/Counter/hello_world/method/increment_and_get
+```
+
+See [Hosting actors without a web server](../../docs/actors.md#hosting-actors-without-a-web-server).

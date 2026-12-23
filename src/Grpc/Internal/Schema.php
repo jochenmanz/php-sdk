@@ -41,6 +41,10 @@ final class Schema
             'SubscribeConfigurationRequest',
             'SubscribeConfigurationResponse',
         ],
+        '/dapr.proto.runtime.v1.Dapr/SubscribeActorEventsAlpha1' => [
+            'SubscribeActorEventsRequestAlpha1',
+            'SubscribeActorEventsResponseAlpha1',
+        ],
     ];
 
     public const array MESSAGES = [
@@ -400,6 +404,17 @@ final class Schema
             2 => ['max_retries', 'int', 'optional', 0],
         ],
         'JobFailurePolicyDrop' => [],
+        'ActorEntityConfig' => [
+            1 => ['entities', 'string', 'list'],
+            2 => ['actor_idle_timeout', '@Duration', 'optional', 0],
+            3 => ['drain_ongoing_call_timeout', '@Duration', 'optional', 1],
+            4 => ['drain_rebalanced_actors', 'bool', 'optional', 2],
+            5 => ['reentrancy', '@ActorReentrancyConfig', 'optional', 3],
+        ],
+        'ActorReentrancyConfig' => [
+            1 => ['enabled', 'bool', ''],
+            2 => ['max_stack_depth', 'int', 'optional', 0],
+        ],
         'DeleteJobsByPrefixRequest' => [
             1 => ['name_prefix', 'string', 'optional', 0],
         ],
@@ -416,6 +431,82 @@ final class Schema
         'ListJobsRequest' => [],
         'ListJobsResponse' => [
             1 => ['jobs', '@Job', 'list'],
+        ],
+        'SubscribeActorEventsRequestAlpha1' => [
+            1 => ['initial_request', '@SubscribeActorEventsRequestInitialAlpha1', 'optional', 0],
+            2 => ['invoke_response', '@SubscribeActorEventsRequestInvokeResponseAlpha1', 'optional', 0],
+            3 => ['reminder_response', '@SubscribeActorEventsRequestReminderResponseAlpha1', 'optional', 0],
+            4 => ['timer_response', '@SubscribeActorEventsRequestReminderResponseAlpha1', 'optional', 0],
+            5 => ['deactivate_response', '@SubscribeActorEventsRequestDeactivateResponseAlpha1', 'optional', 0],
+            6 => ['request_failed', '@SubscribeActorEventsRequestFailedAlpha1', 'optional', 0],
+        ],
+        'SubscribeActorEventsRequestDeactivateResponseAlpha1' => [
+            1 => ['id', 'string', ''],
+        ],
+        'SubscribeActorEventsRequestFailedAlpha1' => [
+            1 => ['id', 'string', ''],
+            2 => ['code', 'int', ''],
+            3 => ['message', 'string', ''],
+        ],
+        'SubscribeActorEventsRequestInitialAlpha1' => [
+            1 => ['entities', 'string', 'list'],
+            2 => ['actor_idle_timeout', '@Duration', 'optional', 0],
+            3 => ['drain_ongoing_call_timeout', '@Duration', 'optional', 1],
+            4 => ['drain_rebalanced_actors', 'bool', 'optional', 2],
+            5 => ['reentrancy', '@ActorReentrancyConfig', 'optional', 3],
+            6 => ['entities_config', '@ActorEntityConfig', 'list'],
+        ],
+        'SubscribeActorEventsRequestInvokeResponseAlpha1' => [
+            1 => ['id', 'string', ''],
+            2 => ['data', 'bytes', ''],
+            3 => ['metadata', 'string', 'string'],
+            4 => ['error', 'bool', ''],
+        ],
+        'SubscribeActorEventsRequestReminderResponseAlpha1' => [
+            1 => ['id', 'string', ''],
+            2 => ['cancel', 'bool', ''],
+        ],
+        'SubscribeActorEventsResponseAlpha1' => [
+            1 => ['initial_response', '@SubscribeActorEventsResponseInitialAlpha1', 'optional', 0],
+            2 => ['invoke_request', '@SubscribeActorEventsResponseInvokeRequestAlpha1', 'optional', 0],
+            3 => ['reminder_request', '@SubscribeActorEventsResponseReminderRequestAlpha1', 'optional', 0],
+            4 => ['timer_request', '@SubscribeActorEventsResponseTimerRequestAlpha1', 'optional', 0],
+            5 => ['deactivate_request', '@SubscribeActorEventsResponseDeactivateRequestAlpha1', 'optional', 0],
+        ],
+        'SubscribeActorEventsResponseDeactivateRequestAlpha1' => [
+            1 => ['id', 'string', ''],
+            2 => ['actor_type', 'string', ''],
+            3 => ['actor_id', 'string', ''],
+        ],
+        'SubscribeActorEventsResponseInitialAlpha1' => [],
+        'SubscribeActorEventsResponseInvokeRequestAlpha1' => [
+            1 => ['id', 'string', ''],
+            2 => ['actor_type', 'string', ''],
+            3 => ['actor_id', 'string', ''],
+            4 => ['method', 'string', ''],
+            5 => ['data', 'bytes', ''],
+            6 => ['metadata', 'string', 'string'],
+        ],
+        'SubscribeActorEventsResponseReminderRequestAlpha1' => [
+            1 => ['id', 'string', ''],
+            2 => ['actor_type', 'string', ''],
+            3 => ['actor_id', 'string', ''],
+            4 => ['name', 'string', ''],
+            5 => ['due_time', 'string', ''],
+            6 => ['period', 'string', ''],
+            7 => ['data', '@Any', 'optional'],
+            8 => ['metadata', 'string', 'string'],
+        ],
+        'SubscribeActorEventsResponseTimerRequestAlpha1' => [
+            1 => ['id', 'string', ''],
+            2 => ['actor_type', 'string', ''],
+            3 => ['actor_id', 'string', ''],
+            4 => ['name', 'string', ''],
+            5 => ['due_time', 'string', ''],
+            6 => ['period', 'string', ''],
+            7 => ['callback', 'string', ''],
+            8 => ['data', '@Any', 'optional'],
+            9 => ['metadata', 'string', 'string'],
         ],
         'SubscribeConfigurationRequest' => [
             1 => ['store_name', 'string', ''],

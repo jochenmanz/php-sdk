@@ -368,7 +368,7 @@ read.
 | From | Trigger | To | Effect |
 | --- | --- | --- | --- |
 | Active | suspended | Suspended | |
-| Suspended | suspended | Suspended | **see finding 2** |
+| Suspended | suspended | Suspended | nothing: one resume ends any number of suspends, as in Dapr |
 | Suspended | a turn starts | Suspended | its patches and time count at once |
 | Suspended | any other event | Suspended | kept until the resume, in the order of arrival |
 | Suspended | resumed | Active | the kept events take their place in history now |
@@ -376,7 +376,7 @@ read.
 | Active | resumed | Active | ignored |
 | Terminated | any | Terminated | recorded, but nothing reads it; a second termination replaces the output |
 
-Redelivery: Dapr 1.19 drops a second outcome of the same Task before it is stored.
+Redelivery: Dapr 1.19 drops a second outcome of the same task before it is stored.
 
 ### Workflow task
 
@@ -400,7 +400,7 @@ Invariants: outcomes apply in the order of history; sequence IDs are allocated i
 | --- | --- |
 | the instance was terminated | terminated, without running the function |
 | the instance is suspended | nothing but the custom status |
-| a Task differed from history, even if the function caught it | failed as non-deterministic; nothing is started; **see finding 3** |
+| a Task differed from history, even if the function caught it | failed as non-deterministic; nothing is started |
 | the function threw | failed; Independent workflows that it started before still start |
 | it ended before all recorded Tasks were reached | failed as non-deterministic |
 | it asked to continue as new, even if it caught the exception | continued as new, after its starts are saved |
@@ -429,9 +429,9 @@ classes shows it.
 | # | Machine | What happens | Impact | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Task, Group | A Task that is cancelled while it runs, and then makes a call or opens a Group, gets `TaskCancelled`, but the call or the Tasks go on without an owner. | A write that was reported as cancelled reaches the store later, during another Group; Tasks outlive their Group. In 5 % of random trees with a Group in a raw fiber, in none without. | open |
-| 2 | Recorded history | A client suspends a Workflow instance twice and resumes it once. Dapr counts it as running, the replay as suspended. | The instance reports RUNNING and never goes on, until somebody resumes it again. | open |
-| 3 | End of a workflow turn | The function catches the mismatch with history and throws an exception of its own. The answer reports that one, and starts its Independent workflows. | Workflows are started that nobody may have asked for; the failure hides that the code has changed. | open |
-| 4 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | fixed |
+| 2 | Recorded history | A client suspends a Workflow instance twice and resumes it once. Dapr counts it as running, the replay as suspended. | The instance reports RUNNING and never goes on, until somebody resumes it again. | fixed |
+| 3 | End of a workflow turn | The function catches the mismatch with history and throws an exception of its own. The answer reports that one, and starts its Independent workflows. | Workflows are started that nobody may have asked for; the failure hides that the code has changed. | fixed |
+| 4 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | open |
 | 5 | Transactional state | A read during a reload returns the declared default: neither the value before nor the one in the store. A read after `unset()` of a typed property ends in a `TypeError`. | Decisions based on a value that never existed. | open |
 | 6 | Configuration stream | The 2 s of the settling step start with the connection. When the Sidecar confirms later than that, the step is skipped. | A change of that moment is noticed up to 60 s late. | open |
 | 7 | HTTP/2 connection, stream | A connection that is lost while it drains stays Draining. `send()` after `finish()` is accepted; it is lost once END_STREAM has left. | Wrong report only; no caller sends after `finish()`. | open |
@@ -439,7 +439,7 @@ classes shows it.
 ### Latent
 
 - `RecordedHistory` keeps the last of several outcomes of one Task, and prefers a failure whatever its position. A second
-  one would change what earlier turns have decided. Dapr 1.19 and later never store a second one.
+  one would change what earlier turns have decided. Dapr 1.19 and later never store a second one of the same kind.
 - A stop signal that arrives between the last look at it and the end of the last worker is forgotten. It asks for a stop
   of the workers, and these have ended.
 

@@ -22,6 +22,9 @@ final class RegisteredClasses
     /** @var WeakMap<Actor, class-string<Actor>> */
     private WeakMap $byActor;
 
+    /** @var array<class-string, array<string, string>> declared names by class and lower-cased name */
+    private array $remoteMethods = [];
+
     public function __construct(
         private readonly ActorConfig $config,
         private readonly RuntimeLog $log,
@@ -94,10 +97,18 @@ final class RegisteredClasses
     {
         $class = $this->byActor[$actor] ?? $actor::class;
 
-        return (
-            $this->config->remoteMethod($class, $method) ?? throw new NotFound(
-                "Actor '{$class}' has no method '{$method}'",
-            )
-        );
+        return $this->remoteMethod($class, $method) ?? throw new NotFound("Actor '{$class}' has no method '{$method}'");
+    }
+
+    /**
+     * @param class-string $class
+     *
+     * @return ?string the declared name of the method, or null when it is not declared on a marked remote interface
+     */
+    public function remoteMethod(string $class, string $method): ?string
+    {
+        $this->remoteMethods[$class] ??= RemoteApi::forClass($class);
+
+        return $this->remoteMethods[$class][strtolower($method)] ?? null;
     }
 }

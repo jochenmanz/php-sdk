@@ -6,10 +6,10 @@ namespace Dapr\AppCallback;
 
 use Closure;
 use Dapr\Actors\ActorConfig;
-use Dapr\Actors\ActorRuntime;
-use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Actors\HealthCheck;
+use Dapr\Actors\Internal\ActorRuntime;
+use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\Internal\ObjectFactoryHandlerResolver;

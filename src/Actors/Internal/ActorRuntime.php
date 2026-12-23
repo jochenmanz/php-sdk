@@ -2,19 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Actors;
+namespace Dapr\Actors\Internal;
 
-use Dapr\Actors\Internal\Activation;
-use Dapr\Actors\Internal\ActivationTicket;
-use Dapr\Actors\Internal\Active;
-use Dapr\Actors\Internal\CallbackLoan;
-use Dapr\Actors\Internal\EvictTicket;
-use Dapr\Actors\Internal\KeyLedger;
-use Dapr\Actors\Internal\RegisteredClasses;
-use Dapr\Actors\Internal\Retention;
-use Dapr\Actors\Internal\RuntimeLog;
-use Dapr\Actors\Internal\Settlement;
-use Dapr\Actors\Internal\TurnTicket;
+use Dapr\Actors\Actor;
+use Dapr\Actors\ActorConfig;
+use Dapr\Actors\ActorReference;
+use Dapr\Actors\ActorTrait;
+use Dapr\Actors\ObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Http\ActorBusy;
 use Dapr\Exceptions\Http\NotFound;
@@ -27,6 +21,8 @@ use ReflectionMethod;
 
 /**
  * Admits calls to actors, runs them as turns and deactivates actors.
+ *
+ * @internal
  */
 // @mago-expect lint:cyclomatic-complexity — one branch per kind of admission, deactivation and method argument
 class ActorRuntime
@@ -43,7 +39,7 @@ class ActorRuntime
      *                                        address the reference passed by the sidecar.
      */
     public function __construct(
-        private ActorConfig $actorConfig,
+        ActorConfig $actorConfig,
         private ActorStateManager $stateManager,
         ObjectFactory $factory,
         LoggerInterface $logger,
@@ -116,7 +112,7 @@ class ActorRuntime
         if (
             $callback !== null
             && $callback->method !== null
-            && $this->actorConfig->remoteMethod($class, $callback->method) === null
+            && $this->classes->remoteMethod($class, $callback->method) === null
         ) {
             throw new NotFound("Actor '{$callback->reference->getActorType()}' has no method '{$callback->method}'");
         }
@@ -218,8 +214,6 @@ class ActorRuntime
     /**
      * Deactivates the actors kept in memory, for a sidecar that has forgotten them and will not ask for it. A failure of
      * one is logged.
-     *
-     * @internal used by the actor worker
      */
     public function deactivateIdleActors(): void
     {

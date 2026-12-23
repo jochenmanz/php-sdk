@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\Internal\Scheduler;
 use PHPUnit\Framework\TestCase;
 
 final class WithoutSuspendingTest extends TestCase

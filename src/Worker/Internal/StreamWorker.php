@@ -6,8 +6,8 @@ namespace Dapr\Worker\Internal;
 
 use Closure;
 use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Concurrency\Internal\Ticker;
-use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\IllegalStateTransition;

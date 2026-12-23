@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Mocks\ActorSchedule;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorRuntime;
+use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\KeyLedger;
 use Dapr\Actors\Internal\SettleOp;
 use Dapr\Actors\Internal\Settling;

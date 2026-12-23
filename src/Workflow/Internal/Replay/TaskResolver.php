@@ -6,9 +6,9 @@ namespace Dapr\Workflow\Internal\Replay;
 
 use Dapr\Workflow\Internal\Task\CompositeTask;
 use Dapr\Workflow\Internal\Task\EventWaitTask;
+use Dapr\Workflow\Internal\Task\ResolvableTask;
 use Dapr\Workflow\Internal\Task\RetryingTask;
 use Dapr\Workflow\Internal\Task\WhenAnyTask;
-use Dapr\Workflow\Task;
 use Dapr\Workflow\TaskFailedException;
 
 /**
@@ -34,13 +34,13 @@ final readonly class TaskResolver
      * order rather than array order guarantees identical sequence IDs (such as retry timers and next
      * attempts) on every replay.
      */
-    public function resolve(Task $root): bool
+    public function resolve(ResolvableTask $root): bool
     {
         if (
             $root instanceof CompositeTask
             && array_all(
                 $root->getChildren(),
-                static fn(Task $task): bool => (
+                static fn(ResolvableTask $task): bool => (
                     !$task instanceof CompositeTask
                     && !$task instanceof RetryingTask
                     && !$task instanceof EventWaitTask
@@ -77,7 +77,7 @@ final readonly class TaskResolver
      * A settled leaf positioned past `$cursor` emits a no-op transition that advances the cursor
      * so composites observe it at its actual position in history.
      */
-    private function nextTransition(Task $root, int $cursor): ?Transition
+    private function nextTransition(ResolvableTask $root, int $cursor): ?Transition
     {
         $next = null;
         $waitingForEvent = [];
@@ -96,11 +96,11 @@ final readonly class TaskResolver
      * The tasks under $root that resolve on their own, in depth-first child order. Resolved
      * composites count as leaves, and a task reachable twice appears once.
      *
-     * @return list<Task>
+     * @return list<ResolvableTask>
      */
-    private function leavesOf(Task $root): array
+    private function leavesOf(ResolvableTask $root): array
     {
-        /** @var \SplObjectStorage<Task, null> $leaves */
+        /** @var \SplObjectStorage<ResolvableTask, null> $leaves */
         $leaves = new \SplObjectStorage();
         self::collectLeaves($root, $leaves);
 
@@ -108,9 +108,9 @@ final readonly class TaskResolver
     }
 
     /**
-     * @param \SplObjectStorage<Task, null> $leaves
+     * @param \SplObjectStorage<ResolvableTask, null> $leaves
      */
-    private static function collectLeaves(Task $task, \SplObjectStorage $leaves): void
+    private static function collectLeaves(ResolvableTask $task, \SplObjectStorage $leaves): void
     {
         if (!$task instanceof CompositeTask || $task->isCompleted()) {
             $leaves->offsetSet($task);
@@ -125,7 +125,7 @@ final readonly class TaskResolver
     /**
      * @param array<string, true> $waitingForEvent Event names whose first pending wait was already visited
      */
-    private function transitionOf(Task $leaf, int $cursor, array &$waitingForEvent): ?Transition
+    private function transitionOf(ResolvableTask $leaf, int $cursor, array &$waitingForEvent): ?Transition
     {
         if ($leaf->isCompleted()) {
             $order = $leaf->getResolution()->order ?? -1;

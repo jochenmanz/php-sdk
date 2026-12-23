@@ -9,7 +9,7 @@ use Amp\Future;
 use Dapr\Bridge\Amp\HostLoop;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\HostDriver;
 use Revolt\EventLoop;
 
 use function Amp\async;
@@ -375,7 +375,7 @@ try {
 } catch (\Throwable $e) {
     $result = ['ok' => false, 'error' => $e::class . ': ' . $e->getMessage()];
 } finally {
-    Scheduler::get()->setWaiter(null);
+    HostDriver::setWaiter(null);
 }
 echo 'RESULT ', json_encode($result === [] ? ['ok' => false] : $result), "\n";
 // Cancel any leftover timers so the Revolt loop does not keep the process alive at shutdown.

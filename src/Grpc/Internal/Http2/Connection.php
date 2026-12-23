@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Grpc\Internal\Http2;
 
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Concurrency\Internal\Ticker;
-use Dapr\Concurrency\Scheduler;
 use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\Internal\Endpoint;

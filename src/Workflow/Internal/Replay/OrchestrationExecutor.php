@@ -13,9 +13,9 @@ use Dapr\Workflow\Internal\Action\FailOrchestration;
 use Dapr\Workflow\Internal\Action\PostponeContinueAsNew;
 use Dapr\Workflow\Internal\Action\TerminateOrchestration;
 use Dapr\Workflow\Internal\History\HistoryEvent;
+use Dapr\Workflow\Internal\Task\ResolvableTask;
 use Dapr\Workflow\Internal\Worker\WorkflowVersion;
 use Dapr\Workflow\NonDeterministicWorkflowException;
-use Dapr\Workflow\Task;
 use Dapr\Workflow\WorkflowContext;
 use Generator;
 use LogicException;
@@ -135,7 +135,7 @@ class OrchestrationExecutor
         while ($generator->valid()) {
             // @mago-expect analysis:mixed-assignment — generator yields are validated as Task immediately below
             $task = $generator->current();
-            if (!$task instanceof Task) {
+            if (!$task instanceof ResolvableTask) {
                 throw new LogicException('Orchestrators must only yield tasks returned by the WorkflowContext.');
             }
 

@@ -6,7 +6,7 @@ namespace Dapr\Mocks;
 
 use Closure;
 use Dapr\Concurrency\Internal\Ticker;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Grpc\Internal\Endpoint;
 use Dapr\Grpc\Internal\Http2\Connection;
 use Dapr\Grpc\Internal\Http2\Frame;

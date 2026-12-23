@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Internal\Task;
 
-use Dapr\Workflow\Task;
 use Dapr\Workflow\TaskKind;
 
 /**
@@ -15,7 +14,7 @@ use Dapr\Workflow\TaskKind;
  *
  * @internal
  */
-final class EventWaitTask extends Task
+final class EventWaitTask extends ResolvableTask
 {
     /**
      * @param ?int $timeoutTaskId Sequence ID of the timeout timer, or null for a wait with no timeout

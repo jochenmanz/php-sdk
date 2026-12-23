@@ -78,13 +78,13 @@ class WorkflowBridgeTest extends TestCase
         try {
             $kernel->boot();
             $registry = $kernel->getContainer()->get('test.registry');
-            self::assertSame(['v-2', null], [$registry->currentVersion('check-out'), $registry->currentVersion('plain')]);
-            self::assertIsCallable($registry->getWorkflow('check-out', 'v1'));
+            self::assertSame(['v-2', null], [$registry->handlers()->currentVersion('check-out'), $registry->handlers()->currentVersion('plain')]);
+            self::assertIsCallable($registry->handlers()->workflow('check-out', 'v1'));
         } finally {
             $kernel->cleanUp();
         }
         $registry = $this->laravel(['workflows' => $workflows])->make(Registry::class);
-        self::assertSame(['v-2', null], [$registry->currentVersion('check-out'), $registry->currentVersion('plain')]);
+        self::assertSame(['v-2', null], [$registry->handlers()->currentVersion('check-out'), $registry->handlers()->currentVersion('plain')]);
     }
 
     #[DataProvider('invalidHandlers')]

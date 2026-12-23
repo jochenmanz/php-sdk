@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorRuntime;
-use Dapr\Actors\ActorStateManager;
+use Dapr\Actors\Internal\ActorRuntime;
+use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\ConstructorObjectFactory;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Client\Handlers\ActorHandler;

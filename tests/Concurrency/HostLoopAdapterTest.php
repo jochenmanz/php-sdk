@@ -7,7 +7,7 @@ use Dapr\Bridge\React\HostLoop as ReactHostLoop;
 use Dapr\Bridge\Swoole\HostLoop as SwooleHostLoop;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Mocks\VirtualSidecar;
 use PHPUnit\Framework\TestCase;
 

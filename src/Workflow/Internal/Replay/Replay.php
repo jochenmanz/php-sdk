@@ -12,11 +12,11 @@ use Dapr\Workflow\Internal\Action\OrchestrationAction;
 use Dapr\Workflow\Internal\Action\PostponeContinueAsNew;
 use Dapr\Workflow\Internal\Action\ScheduleTask;
 use Dapr\Workflow\Internal\Action\StartIndependentWorkflow;
+use Dapr\Workflow\Internal\Task\ResolvableTask;
 use Dapr\Workflow\Internal\Task\RetryingTask;
 use Dapr\Workflow\Internal\Worker\WorkflowVersion;
 use Dapr\Workflow\NonDeterministicWorkflowException;
 use Dapr\Workflow\RetryPolicy;
-use Dapr\Workflow\Task;
 use Dapr\Workflow\TaskKind;
 
 /**
@@ -67,8 +67,12 @@ final class Replay
      * scheduled here, and {@see RetryChains} adds the retry timers and later attempts as it reaches the failures in
      * history.
      */
-    public function scheduleActivity(string $name, mixed $input, ?RetryPolicy $retryPolicy, ?string $appId): Task
-    {
+    public function scheduleActivity(
+        string $name,
+        mixed $input,
+        ?RetryPolicy $retryPolicy,
+        ?string $appId,
+    ): ResolvableTask {
         $taskId = $this->schedule->allocate(
             TaskKind::Activity,
             $name,
@@ -81,7 +85,7 @@ final class Replay
         );
 
         return $retryPolicy === null
-            ? new Task($taskId, TaskKind::Activity, $name)
+            ? new ResolvableTask($taskId, TaskKind::Activity, $name)
             : new RetryingTask(
                 $taskId,
                 TaskKind::Activity,
@@ -105,7 +109,7 @@ final class Replay
         ?string $instanceId,
         ?RetryPolicy $retryPolicy,
         ?string $appId,
-    ): Task {
+    ): ResolvableTask {
         $taskId = $this->schedule->allocate(
             TaskKind::ChildWorkflow,
             $name,
@@ -118,7 +122,7 @@ final class Replay
         );
 
         return $retryPolicy === null
-            ? new Task($taskId, TaskKind::ChildWorkflow, $name)
+            ? new ResolvableTask($taskId, TaskKind::ChildWorkflow, $name)
             : new RetryingTask(
                 $taskId,
                 TaskKind::ChildWorkflow,
@@ -162,7 +166,7 @@ final class Replay
     /**
      * A timer that fires at `$fireAt`; a time in the past fires on the next turn.
      */
-    public function createTimer(\DateTimeImmutable $fireAt): Task
+    public function createTimer(\DateTimeImmutable $fireAt): ResolvableTask
     {
         TimerRange::assertContains($fireAt);
         $taskId = $this->schedule->allocate(
@@ -171,7 +175,7 @@ final class Replay
             static fn(): OrchestrationAction => new CreateTimer($fireAt),
         );
 
-        return new Task($taskId, TaskKind::Timer, 'timer');
+        return new ResolvableTask($taskId, TaskKind::Timer, 'timer');
     }
 
     /**

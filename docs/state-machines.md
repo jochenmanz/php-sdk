@@ -343,7 +343,7 @@ What a worker does on one connection. They share `MessageQueue`: open → draini
 - `ActorStream` (**implicit**: a counter and a timestamp): serving → finishing (a stop or drain while Turns run; calls
   that these Turns may depend on are still served, after a stop for 10 s and then refused with 503) → closing. The end of
   the stream cancels the Turns. However a session ends, the Actors kept in memory are deactivated afterwards.
-- `ConfigurationStream` (**implicit**: a flag, a timer and a local variable):
+- `ConfigurationStream`, whose `ComparisonTimer` starts with the confirmation:
 
 | From | Trigger | To | Effect |
 | --- | --- | --- | --- |
@@ -353,7 +353,7 @@ What a worker does on one connection. They share `MessageQueue`: open → draini
 | watching | a minute has passed | watching | compares the whole store |
 
 The applied values outlive a connection, so a new one reports what was missed. An update counts as applied only after the
-callback has taken it. See finding 6 for the settling step.
+callback has taken it.
 
 ## Workflows
 
@@ -430,7 +430,7 @@ classes shows it.
 | 3 | End of a workflow turn | The function catches the mismatch with history and throws an exception of its own. The answer reports that one, and starts its Independent workflows. | Workflows are started that nobody may have asked for; the failure hides that the code has changed. | open |
 | 4 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | open |
 | 5 | Transactional state | A read during a reload returns the declared default: neither the value before nor the one in the store. A read after `unset()` of a typed property ends in a `TypeError`. | Decisions based on a value that never existed. | open |
-| 6 | Configuration stream | The 2 s of the settling step start with the connection. When the Sidecar confirms later than that, the step is skipped. | A change of that moment is noticed up to 60 s late. | open |
+| 6 | Configuration stream | The 2 s of the settling step start with the connection. When the Sidecar confirms later than that, the step is skipped. | A change of that moment is noticed up to 60 s late. | fixed |
 | 7 | HTTP/2 connection, stream | A connection that is lost while it drains stays Draining. `send()` after `finish()` is accepted; it is lost once END_STREAM has left. | Wrong report only; no caller sends after `finish()`. | open |
 
 ### Latent

@@ -3,9 +3,8 @@
 declare(strict_types=1);
 
 use Dapr\Actors\ActorConfig;
-use Dapr\AppCallback\AppCallbacks;
+use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
-use Dapr\PubSub\PubSubConfiguration;
 use Fixtures\Laravel\Application;
 use Fixtures\Laravel\Cart;
 use Fixtures\Laravel\Counter;
@@ -325,7 +324,10 @@ class LaravelProviderTest extends TestCase
             ],
         ]);
 
-        $subscriptions = $app->make(PubSubConfiguration::class)->subscriptions;
+        $subscriptions = array_map(
+            static fn($topic): \Dapr\PubSub\Subscription => $topic->subscription,
+            $app->make(AppCallbacks::class)->topics(),
+        );
 
         self::assertSame(
             [

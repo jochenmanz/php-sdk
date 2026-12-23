@@ -14,9 +14,6 @@ return static function (ContainerConfigurator $configurator): void {
             'idle_timeout' => 3600,
             'reentrancy' => ['enabled' => true, 'max_stack_depth' => 8],
         ],
-        'pubsub' => [
-            'default' => 'pubsub',
-        ],
         'subscriptions' => [
             // No handler here: this only declares the subscription; DaprDemoController serves its route.
             [

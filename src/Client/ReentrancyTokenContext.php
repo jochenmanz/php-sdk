@@ -8,10 +8,10 @@ use Dapr\Concurrency\Internal\ContextCarrier;
 use Dapr\Concurrency\Internal\ContextRegistry;
 
 /**
- * Request-scoped context for actor reentrancy tokens.
+ * Holds the reentrancy token of the actor call being served, so that the calls it makes carry it on.
  *
- * Replaces the static mutable state in ActorToken with a container-managed service. The token is kept per Fiber, and
- * the tasks of `Concurrent::all()` inherit their creator's token.
+ * The incoming `ActorToken` middleware and the outbound `ActorHandler` must share one instance. The token is kept per
+ * Fiber, and the tasks of `Concurrent::all()` inherit their creator's token.
  *
  * @implements ContextCarrier<array<string>>
  */

@@ -2,11 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Laravel\Routing;
+namespace Dapr\Bridge\Laravel\Internal;
 
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\Internal\RouteTable;
-use Dapr\Bridge\Laravel\Controller\DaprCallbackController;
 use Illuminate\Routing\Router;
 
 /**
@@ -23,6 +22,8 @@ use Illuminate\Routing\Router;
  * application-defined routes keep Laravel's default, so such a route cannot swallow an application route that shares
  * its prefix. The literal segments are registered decoded for the same reason: the default route of a subscription
  * holds the `rawurlencode`d pubsub and topic names.
+ *
+ * @internal
  */
 final readonly class DaprRouteRegistrar
 {

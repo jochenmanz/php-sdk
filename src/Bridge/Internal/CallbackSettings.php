@@ -2,23 +2,26 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Laravel\Internal;
+namespace Dapr\Bridge\Internal;
 
-use Dapr\AppCallback\AppCallbacks;
 use Dapr\AppCallback\HandlerResolver;
+use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Subscription;
 use Dapr\Workflow\Registry;
 use InvalidArgumentException;
 
 /**
- * Reads the callback part of `config/dapr.php` (`subscriptions`, `bindings`, `jobs`, `invocations`, `workflows` and `activities`), with the same semantics as
- * the Symfony bundle's configuration. An invalid entry fails with an {@see InvalidArgumentException} that names the
- * key, when the callback registry is first resolved.
+ * Registers the callbacks that the settings of the Symfony bundle or the Laravel provider name: `subscriptions`,
+ * `bindings`, `jobs`, `invocations`, `workflows` and `activities`. An invalid entry fails with an
+ * {@see InvalidArgumentException} that names the key. Symfony has checked its settings against its schema already;
+ * Laravel has none.
+ *
+ * @internal
  */
 // @mago-expect lint:cyclomatic-complexity — one validator for the three callback blocks; splitting it would scatter the rules
 // @mago-expect lint:kan-defect — the same branches: each block checks its entries, and the pragma is for the whole class
-final readonly class CallbackSettingsReader
+final readonly class CallbackSettings
 {
     /**
      * @param array<array-key, mixed> $config
@@ -27,12 +30,12 @@ final readonly class CallbackSettingsReader
         private array $config,
     ) {}
 
-    public function callbacks(?Registry $workflows = null): AppCallbacks
+    public function callbacks(Registry $workflows): AppCallbacks
     {
         $callbacks = new AppCallbacks();
         // Only an app that has workflows gets the route a dispatching worker calls
         if (($this->config['workflows'] ?? []) !== [] || ($this->config['activities'] ?? []) !== []) {
-            $callbacks->workflows($workflows ?? $this->workflows());
+            $callbacks->workflows($workflows);
         }
         $this->registerSubscriptions($callbacks);
         foreach ($this->bindings() as $binding) {
@@ -48,14 +51,14 @@ final readonly class CallbackSettingsReader
         return $callbacks;
     }
 
-    public function workflows(?HandlerResolver $resolver = null): Registry
+    public function workflows(HandlerResolver $resolver): Registry
     {
         $registry = new Registry($resolver);
         foreach (WorkflowSettings::workflows($this->config['workflows'] ?? []) as $name => $versions) {
-            $registry->versionedWorkflow($name, $versions);
+            $registry->versionedWorkflow((string) $name, $versions);
         }
         foreach (WorkflowSettings::activities($this->config['activities'] ?? []) as $name => $handler) {
-            $registry->activity($name, $handler);
+            $registry->activity((string) $name, $handler);
         }
 
         return $registry;
@@ -73,7 +76,7 @@ final readonly class CallbackSettingsReader
             $path = "dapr.subscriptions[{$index}]";
             $callbacks->topic(
                 new Subscription(
-                    pubsubname: ConfigValue::requiredString($entry, 'pubsub_name', $path),
+                    pubsubName: ConfigValue::requiredString($entry, 'pubsub_name', $path),
                     topic: ConfigValue::requiredString($entry, 'topic', $path),
                     route: ConfigValue::optionalString($entry, 'route', $path),
                     metadata: self::metadata($entry['metadata'] ?? [], $path),
@@ -128,7 +131,7 @@ final readonly class CallbackSettingsReader
         $invocations = [];
         foreach (ConfigValue::entries('invocations', $this->config['invocations'] ?? []) as $index => $entry) {
             $path = "dapr.invocations[{$index}]";
-            // @mago-expect analysis:mixed-assignment — Laravel config; checked right below
+            // @mago-expect analysis:mixed-assignment — an untyped setting; checked right below
             $httpMethods = $entry['http_methods'] ?? AppCallbacks::HTTP_METHODS;
             if (
                 !is_array($httpMethods)
@@ -150,7 +153,7 @@ final readonly class CallbackSettingsReader
 
     /**
      * `bulk` is a block, or `true` for the sidecar's defaults. A block enables bulk delivery unless it says
-     * `'enabled' => false`, as in the Symfony bundle.
+     * `'enabled' => false`.
      */
     private static function bulk(mixed $bulk, string $path): ?BulkSubscribe
     {
@@ -171,36 +174,27 @@ final readonly class CallbackSettingsReader
         }
 
         return new BulkSubscribe(
-            enabled: true,
             maxMessagesCount: ConfigValue::optionalInt($bulk, 'max_messages_count', "{$path}.bulk"),
             maxAwaitDurationMs: ConfigValue::optionalInt($bulk, 'max_await_duration_ms', "{$path}.bulk"),
         );
     }
 
     /**
-     * The sidecar reads component metadata as strings, so `rawPayload => true` has to arrive as `'true'`.
-     *
-     * @return array<string, string>
+     * @return array<string, string|int|bool>
      */
     private static function metadata(mixed $metadata, string $path): array
     {
         if (!is_array($metadata)) {
             throw new InvalidArgumentException("{$path}.metadata must be an array");
         }
-
-        $strings = [];
-        // @mago-expect analysis:mixed-assignment — Laravel config metadata crosses an unvalidated config boundary; each value is checked below.
+        $values = [];
+        // @mago-expect analysis:mixed-assignment — an untyped setting; each value is checked below
         foreach ($metadata as $name => $value) {
-            $strings[(string) $name] = match (true) {
-                is_bool($value), is_int($value), is_string($value) => \Dapr\Helpers\Internal\MetadataValue::toString(
-                    $value,
-                ),
-                default => throw new InvalidArgumentException(
-                    "{$path}.metadata.{$name} must be a string, integer or boolean",
-                ),
-            };
+            $values[(string) $name] = is_string($value) || is_int($value) || is_bool($value)
+                ? $value
+                : throw new InvalidArgumentException("{$path}.metadata.{$name} must be a string, integer or boolean");
         }
 
-        return $strings;
+        return $values;
     }
 }

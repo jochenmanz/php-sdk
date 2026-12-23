@@ -9,8 +9,11 @@ namespace Dapr\Exceptions;
  *
  * Reload the item and retry, or abort: the value changed concurrently after it was read.
  */
-class EtagConflict extends DaprException
+final class EtagConflict extends DaprException
 {
+    /**
+     * @internal
+     */
     public static function from(DaprException $failure): self
     {
         return new self(

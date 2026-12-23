@@ -2,11 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Symfony\Routing;
+namespace Dapr\Bridge\Symfony\Internal;
 
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\Internal\RouteTable;
-use Dapr\Bridge\Symfony\Controller\DaprCallbackController;
 use Symfony\Component\Config\Loader\Loader;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
@@ -24,6 +23,8 @@ use Symfony\Component\Routing\RouteCollection;
  * Literal segments containing braces, slashes, `%` pairs, or trailing whitespace are converted to regex-constrained
  * placeholders so Symfony neither treats them as placeholders/container parameters nor trims them. Names containing
  * `%2F` are still routed to the handler, which rejects split paths with `404`.
+ *
+ * @internal
  */
 final class DaprRouteLoader extends Loader
 {

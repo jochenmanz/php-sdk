@@ -12,7 +12,7 @@ namespace Dapr\AppCallback;
 interface TopicHandler
 {
     /**
-     * @return DeliveryStatus|null `null` counts as {@see DeliveryStatus::SUCCESS}. Throwing makes the sidecar
+     * @return DeliveryStatus|null `null` counts as {@see DeliveryStatus::Success}. Throwing makes the sidecar
      *                             redeliver the event: the callback returns 500 (or `RETRY` for a bulk entry).
      */
     public function handle(TopicEvent $event): ?DeliveryStatus;

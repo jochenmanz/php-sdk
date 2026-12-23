@@ -4,4 +4,4 @@ declare(strict_types=1);
 
 namespace Dapr\Exceptions\Http;
 
-class NotFound extends HttpException {}
+final class NotFound extends HttpException {}

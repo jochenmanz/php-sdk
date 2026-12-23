@@ -13,6 +13,9 @@ use UnitEnum;
  */
 class IllegalStateTransition extends LogicException implements DaprThrowable
 {
+    /**
+     * @internal
+     */
     public static function of(object $subject, UnitEnum|string $from, string $trigger): self
     {
         $state = $from instanceof UnitEnum ? $from->name : $from;

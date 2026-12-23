@@ -31,10 +31,8 @@ use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
-use Dapr\PubSub\PubSubConfiguration;
 use Dapr\State\StateManager;
 use GuzzleHttp\Client;
-use GuzzleHttp\Psr7\HttpFactory;
 use Monolog\Handler\ErrorLogHandler;
 use Monolog\Logger;
 use Monolog\Processor\PsrLogMessageProcessor;
@@ -88,10 +86,6 @@ return [
         'reentrancy',
         get(ActorToken::class),
     ),
-    PubSubConfiguration::class => create(PubSubConfiguration::class)->constructor(
-        default: get('dapr.pubsub.default'),
-        subscriptions: get('dapr.subscriptions'),
-    ),
     ActorConfig::class => create(ActorConfig::class)->constructor(
         actors: get('dapr.actors'),
         idleTimeout: get('dapr.actors.idle_timeout'),
@@ -108,13 +102,10 @@ return [
     ActorRuntime::class => autowire(),
     ActorProxy::class => autowire(),
     ApplicationJson::class => autowire(),
-    HttpFactory::class => autowire(),
     ReentrancyTokenContext::class => autowire(),
     TokenAuth::class => autowire(),
     ActorToken::class => autowire(),
     Tracing::class => autowire(),
-    'dapr.pubsub.default' => 'pubsub',
-    'dapr.subscriptions' => [],
     'dapr.actors' => [],
     'dapr.actors.idle_timeout' => null,
     'dapr.actors.scan_interval' => null,

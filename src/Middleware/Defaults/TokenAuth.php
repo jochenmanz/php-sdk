@@ -7,7 +7,7 @@ namespace Dapr\Middleware\Defaults;
 use Dapr\Exceptions\Http\Unauthorized;
 use Dapr\Helpers\Internal\Environment;
 use Dapr\Middleware\RequestMiddleware;
-use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ServerRequestInterface;
 
 /**
  * Validates the sidecar's `dapr-api-token` header on every callback against the configured token, or `APP_API_TOKEN`
@@ -26,7 +26,7 @@ final class TokenAuth implements RequestMiddleware
     ) {}
 
     #[\Override]
-    public function request(RequestInterface $request): RequestInterface
+    public function request(ServerRequestInterface $request): ServerRequestInterface
     {
         $token = $this->token ?? Environment::get('APP_API_TOKEN');
         if ($token === null || $token === '' || self::isHealthCheck($request)) {
@@ -44,7 +44,7 @@ final class TokenAuth implements RequestMiddleware
         return $request;
     }
 
-    private static function isHealthCheck(RequestInterface $request): bool
+    private static function isHealthCheck(ServerRequestInterface $request): bool
     {
         return $request->getMethod() === 'GET' && $request->getUri()->getPath() === '/healthz';
     }

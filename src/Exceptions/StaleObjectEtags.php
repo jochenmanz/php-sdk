@@ -8,7 +8,7 @@ namespace Dapr\Exceptions;
  * Attempted a first-write save on an object whose loaded ETags were already spent by a previous save.
  * Dapr does not return new ETags on write, so the store would reject the save as a conflict.
  */
-class StaleObjectEtags extends SaveStateFailure
+final class StaleObjectEtags extends SaveStateFailure
 {
     public function __construct(string $class)
     {

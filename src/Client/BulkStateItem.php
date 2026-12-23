@@ -12,6 +12,9 @@ use Dapr\Helpers\Internal\Hydrator;
  */
 final readonly class BulkStateItem
 {
+    /**
+     * @param mixed $value the value decoded from JSON
+     */
     public function __construct(
         public string $key,
         public mixed $value = null,
@@ -20,8 +23,11 @@ final readonly class BulkStateItem
         public ?string $error = null,
     ) {}
 
-    public function getValue(string $as = 'mixed'): mixed
+    /**
+     * Hydrates the value into a class or a raw type such as `int`, like the `$as` parameter of client read methods.
+     */
+    public function valueAs(string $type): mixed
     {
-        return Hydrator::hydrate($as, $this->value);
+        return Hydrator::hydrate($type, $this->value);
     }
 }

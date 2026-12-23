@@ -12,7 +12,7 @@ use Dapr\Actors\ActorReference;
  * existing activation, or on a fresh one if the turn deactivated the actor or failed). The callback handler responds
  * with `503 ERR_ACTOR_BUSY`.
  */
-class ActorBusy extends HttpException
+final class ActorBusy extends HttpException
 {
     public function __construct(
         public readonly ActorReference $reference,

@@ -9,7 +9,6 @@ use Dapr\AppCallback\Internal\ConfigurationPayload;
 use Dapr\AppCallback\Internal\JsonResponses;
 use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\Exceptions\TaskCancelled;
-use GuzzleHttp\Psr7\HttpFactory;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -36,8 +35,6 @@ final class ConfigurationReceiver implements RequestHandlerInterface
     /** @var Closure(ConfigurationUpdate): mixed */
     private readonly Closure $onUpdate;
 
-    private readonly JsonResponses $responses;
-
     private readonly LoggerInterface $logger;
 
     /**
@@ -55,8 +52,6 @@ final class ConfigurationReceiver implements RequestHandlerInterface
 
         $this->onUpdate = $onUpdate(...);
         $this->logger = $logger ?? new NullLogger();
-        $factory = new HttpFactory();
-        $this->responses = new JsonResponses($factory, $factory);
     }
 
     #[\Override]
@@ -68,11 +63,11 @@ final class ConfigurationReceiver implements RequestHandlerInterface
                 return $this->fallback->handle($request);
             }
 
-            return $this->responses->error(404, 'ERR_NOT_FOUND', "No route for {$path}");
+            return JsonResponses::error(404, 'ERR_NOT_FOUND', "No route for {$path}");
         }
 
         if (strtoupper($request->getMethod()) !== 'POST') {
-            return $this->responses->error(
+            return JsonResponses::error(
                 405,
                 'ERR_METHOD_NOT_ALLOWED',
                 "{$request->getMethod()} is not allowed for {$path}",
@@ -83,7 +78,7 @@ final class ConfigurationReceiver implements RequestHandlerInterface
         try {
             $update = ConfigurationPayload::update($this->storeName, (string) $request->getBody());
         } catch (MalformedRequest $malformed) {
-            return $this->responses->error(400, 'ERR_MALFORMED_REQUEST', $malformed->getMessage());
+            return JsonResponses::error(400, 'ERR_MALFORMED_REQUEST', $malformed->getMessage());
         }
 
         try {
@@ -98,10 +93,10 @@ final class ConfigurationReceiver implements RequestHandlerInterface
             ]);
 
             // Keep app exception messages in logs only, since they may contain configuration values.
-            return $this->responses->error(500, 'ERR_CALLBACK_FAILED', 'Callback failed');
+            return JsonResponses::error(500, 'ERR_CALLBACK_FAILED', 'Callback failed');
         }
 
-        return $this->responses->empty();
+        return JsonResponses::empty();
     }
 
     /**

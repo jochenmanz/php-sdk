@@ -29,7 +29,6 @@ final readonly class BindingCallbacks
     public function __construct(
         private array $bindings,
         private HandlerResolver $resolver,
-        private JsonResponses $responses,
     ) {}
 
     /**
@@ -51,7 +50,7 @@ final readonly class BindingCallbacks
      */
     private function probe(): ResponseInterface
     {
-        return $this->responses->empty();
+        return JsonResponses::empty();
     }
 
     /**
@@ -78,6 +77,6 @@ final readonly class BindingCallbacks
             throw new CallbackFailed($exception);
         }
 
-        return $result === null ? $this->responses->empty() : $this->responses->json($result);
+        return $result === null ? JsonResponses::empty() : JsonResponses::json($result);
     }
 }

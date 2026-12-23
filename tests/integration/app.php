@@ -201,7 +201,7 @@ function topic_recorder(string $source): Closure
             'topic' => $event->topic,
             'entryId' => $event->entryId,
             'eventId' => $event->event->id,
-            'contentType' => $event->event->data_content_type,
+            'contentType' => $event->event->dataContentType,
             'data' => $event->event->data,
         ]);
     };
@@ -219,7 +219,7 @@ $invokeHandler = new InvokeHandler($transport);
 $jobsHandler = new JobsHandler($transport);
 $configurationHandler = new ConfigurationHandler($transport);
 
-$bulk = new BulkSubscribe(true, 10, 500);
+$bulk = new BulkSubscribe(10, 500);
 
 $routes = [
     // Bounded, so a stalled sidecar answers "not healthy" instead of holding a PHP-FPM worker.

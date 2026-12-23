@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Laravel\Console;
+namespace Dapr\Bridge\Laravel\Internal\Console;
 
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\WorkflowWorker;
@@ -11,6 +11,8 @@ use Psr\Log\LoggerInterface;
 
 /**
  * Runs the workflows and activities configured in `config/dapr.php` until stopped.
+ *
+ * @internal
  */
 final class RunWorkflows extends Command
 {

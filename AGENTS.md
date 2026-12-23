@@ -8,7 +8,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 ### Core Components
 
-- **`DaprAppHandler`** (`src/AppCallback/DaprAppHandler.php`): PSR-15 `RequestHandlerInterface` that serves every sidecar-to-app call: actor config/methods/timers/reminders/deactivate, health, pub/sub discovery and single/bulk delivery (including routing-rule paths), input bindings, jobs and invoked methods. The topic, binding and invocation callbacks (`TopicCallbacks`, `BindingCallbacks`, `InvocationCallbacks`) register their own routes. It has its own route table (`routes()`), no router or container dependency, and passes unmatched requests to an optional fallback handler.
+- **`DaprAppHandler`** (`src/AppCallback/DaprAppHandler.php`): PSR-15 `RequestHandlerInterface` that serves every sidecar-to-app call: actor config/methods/timers/reminders/deactivate, health, pub/sub discovery and single/bulk delivery (including routing-rule paths), input bindings, jobs and invoked methods. The topic, binding and invocation callbacks (`TopicCallbacks`, `BindingCallbacks`, `InvocationCallbacks`) register their own routes. Its constructor is internal: applications use the builder, the bridges wire it as a service. It has its own route table (`routes()`), no router or container dependency, and passes unmatched requests to an optional fallback handler.
 - **`DaprAppBuilder`** (`src/AppCallback/DaprAppBuilder.php`): Builds a working `DaprAppHandler` with defaults for every collaborator and registers actors, topics, bindings and jobs. `examples/frameworkless/index.php` is the plain-PHP host; `SapiEmitter` writes the response.
 - **`DaprClient`** (`src/Client/DaprClient.php`): Facade that holds one handler per building block (`state`, `actor`, `pubsub`, ...).
 - **`DaprHttpClient`** (`src/Client/DaprHttpClient.php`): Builds the Guzzle client behind `GuzzleTransport`, with the
@@ -111,6 +111,8 @@ field: `TransactionPhase` (`TransactionalState`), `ActorStatePhase`, the `Slot` 
 tolerated, never rejected.
 
 ### Dependency Injection
+
+`Dapr\Bridge\Internal` holds the rules that the Symfony bundle and the Laravel provider share: `CallbackSettings` registers the configured callbacks in `AppCallbacks`, and `ActorSettings` reads durations and default actor types. Change a rule there, not in one bridge.
 
 The core needs no container. `DaprAppBuilder` wires the handler directly, and actors, their states and the state cache are built through `Dapr\Actors\ObjectFactory` (default `ConstructorObjectFactory`; handler classes registered by string go through `HandlerResolver`). Containers plug in through adapters: `Dapr\Bridge\PhpDi\PhpDiObjectFactory`, `Dapr\Bridge\Psr11\Psr11ObjectFactory` (Symfony) and `Dapr\Bridge\Laravel\LaravelObjectFactory`.
 

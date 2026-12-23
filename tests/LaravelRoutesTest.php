@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Dapr\AppCallback\DaprAppHandler;
-use Dapr\Bridge\Laravel\Controller\DaprCallbackController;
+use Dapr\Bridge\Laravel\Internal\DaprCallbackController;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Fixtures\Laravel\Application;
 use Fixtures\Laravel\AppPageController;

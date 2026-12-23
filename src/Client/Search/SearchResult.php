@@ -8,7 +8,10 @@ use Dapr\Client\Internal\AlphaResponse;
 
 final readonly class SearchResult
 {
-    /** @param list<SearchHit> $hits */
+    /**
+     * @param list<SearchHit> $hits
+     * @param string|null $totalHits a decimal string, because the 64-bit unsigned count may not fit a PHP integer
+     */
     public function __construct(
         public array $hits,
         public ?string $totalHits = null,
@@ -17,7 +20,11 @@ final readonly class SearchResult
         public string $totalHitsRelation = 'TOTAL_HITS_RELATION_UNSPECIFIED',
     ) {}
 
-    /** @param array<array-key, mixed> $value */
+    /**
+     * @param array<array-key, mixed> $value
+     *
+     * @internal reads the sidecar's answer
+     */
     public static function fromArray(array $value): self
     {
         return new self(

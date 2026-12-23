@@ -7,8 +7,8 @@ namespace Dapr\Middleware\Defaults;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Middleware\RequestMiddleware;
 use Dapr\Middleware\ResponseMiddleware;
-use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
 
 final class ActorToken implements RequestMiddleware, ResponseMiddleware
 {
@@ -17,7 +17,7 @@ final class ActorToken implements RequestMiddleware, ResponseMiddleware
     ) {}
 
     #[\Override]
-    public function request(RequestInterface $request): RequestInterface
+    public function request(ServerRequestInterface $request): ServerRequestInterface
     {
         if ($request->hasHeader('Dapr-Reentrancy-Id')) {
             $this->tokenContext->setToken($request->getHeader('Dapr-Reentrancy-Id'));

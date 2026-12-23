@@ -15,6 +15,8 @@ use Symfony\Component\DependencyInjection\Reference;
  *
  * The runtime builds actors, state objects and caches itself, so Symfony never autowires them. Their service
  * dependencies are exposed through a locator instead.
+ *
+ * @internal
  */
 final class ActorDependencyReferences
 {

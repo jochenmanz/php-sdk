@@ -14,9 +14,6 @@ return [
         'retries' => 0,
         'log_calls' => false,
     ],
-    'pubsub' => [
-        'default' => env('DAPR_PUBSUB_NAME', 'pubsub'),
-    ],
     'routes' => [
         // Registers sidecar callback routes (actors, subscriptions, bindings, jobs, health) outside the `web` group
         // so CSRF verification does not reject sidecar POSTs.

@@ -34,12 +34,12 @@ $handler = new DaprAppBuilder()
         $id = $event->event->data['id'] ?? null;
         if (!is_string($id) || $id === '') {
             // Retrying cannot fix an event without an order ID; drop it to avoid endless redelivery.
-            return DeliveryStatus::DROP;
+            return DeliveryStatus::Drop;
         }
         $saved = $client->state->get('statestore', $id);
         error_log('received order ' . json_encode($saved->value));
 
-        return DeliveryStatus::SUCCESS;
+        return DeliveryStatus::Success;
     })
     ->build();
 

@@ -8,4 +8,4 @@ namespace Dapr\Exceptions;
  * A transactional state object was used or mutated before `begin()` opened a transaction (writes made before `begin()`
  * bypass change tracking and would never be persisted).
  */
-class TransactionNotBegun extends IllegalStateTransition {}
+final class TransactionNotBegun extends IllegalStateTransition {}

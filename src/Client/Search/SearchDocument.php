@@ -6,7 +6,9 @@ namespace Dapr\Client\Search;
 
 use Dapr\Client\Internal\AlphaResponse;
 
-/** Content is a raw UTF-8 JSON object string; HTTP base64 encoding is handled by the SDK. */
+/**
+ * A document of a search index. Its content is the text of a JSON object; the SDK encodes it as base64.
+ */
 final readonly class SearchDocument implements \JsonSerializable
 {
     /** @param array<string, string> $metadata */
@@ -16,7 +18,11 @@ final readonly class SearchDocument implements \JsonSerializable
         public array $metadata = [],
     ) {}
 
-    /** @param array<array-key, mixed> $value */
+    /**
+     * @param array<array-key, mixed> $value
+     *
+     * @internal reads the sidecar's answer
+     */
     public static function fromArray(array $value): self
     {
         return new self(
@@ -26,7 +32,10 @@ final readonly class SearchDocument implements \JsonSerializable
         );
     }
 
-    /** @return array{id: string, content: string, metadata: object} */
+    /**
+     * @return array{id: string, content: string, metadata: object}
+     */
+    #[\Override]
     public function jsonSerialize(): array
     {
         return ['id' => $this->id, 'content' => base64_encode($this->content), 'metadata' => (object) $this->metadata];

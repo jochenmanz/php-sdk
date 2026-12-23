@@ -37,6 +37,6 @@ final readonly class TopicEvent
      */
     public function dataAs(string $type): object
     {
-        return PayloadType::hydrate($type, $this->event->data ?? null);
+        return PayloadType::hydrate($type, $this->event->data);
     }
 }

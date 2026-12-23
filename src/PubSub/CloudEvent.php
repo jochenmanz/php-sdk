@@ -8,23 +8,42 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use LogicException;
 
-// @mago-expect lint:cyclomatic-complexity — CloudEvent spec has many fields
-// @mago-expect lint:too-many-properties — CloudEvent spec has many fields
-final class CloudEvent implements \JsonSerializable
+/**
+ * A CloudEvent 1.0. Pass one to {@see Topic::publish()} to choose its attributes; otherwise the sidecar wraps the
+ * payload in an event of its own.
+ */
+// @mago-expect lint:cyclomatic-complexity — one check per attribute of untyped JSON
+final readonly class CloudEvent implements \JsonSerializable
 {
-    public string $id;
-    public string $source;
-    public string $type;
-    public ?string $data_content_type = null;
-    public ?string $subject = null;
-    public ?DateTimeImmutable $time = null;
-    public string $spec_version = '1.0';
-    public mixed $data;
-    public ?string $trace_id = null;
-    public ?string $topic = null;
-    public ?string $pubsub_name = null;
+    private const string SPEC_VERSION = '1.0';
 
-    public function __construct() {}
+    /**
+     * @param string $id identifies the event together with `$source`
+     * @param string|null $traceId sent and received as the `traceid` attribute
+     * @param string|null $topic set by the sidecar on delivery and never sent
+     * @param string|null $pubsubName set by the sidecar on delivery and never sent
+     *
+     * @throws InvalidArgumentException when `$id`, `$source` or `$type` is empty
+     */
+    // @mago-expect lint:excessive-parameter-list — the attributes of the CloudEvents specification
+    public function __construct(
+        public string $id,
+        public string $source,
+        public string $type,
+        public mixed $data = null,
+        public ?string $dataContentType = null,
+        public ?string $subject = null,
+        public ?DateTimeImmutable $time = null,
+        public ?string $traceId = null,
+        public ?string $topic = null,
+        public ?string $pubsubName = null,
+    ) {
+        foreach (['id' => $id, 'source' => $source, 'type' => $type] as $name => $value) {
+            if ($value === '') {
+                throw new InvalidArgumentException("Cloud Event has an empty '{$name}' attribute");
+            }
+        }
+    }
 
     public static function parse(string $json): CloudEvent
     {
@@ -51,35 +70,39 @@ final class CloudEvent implements \JsonSerializable
      */
     public static function fromArray(array $raw): CloudEvent
     {
-        if (($raw['specversion'] ?? '') !== '1.0') {
+        if (($raw['specversion'] ?? '') !== self::SPEC_VERSION) {
             throw new InvalidArgumentException('Cloud Event must be spec version 1.0');
         }
 
-        $event = new CloudEvent();
-        $event->id = self::requiredAttribute($raw, 'id');
-        $event->source = self::requiredAttribute($raw, 'source');
-        $event->type = self::requiredAttribute($raw, 'type');
-        $event->data_content_type = self::optionalAttribute($raw, 'datacontenttype');
-        $event->subject = self::optionalAttribute($raw, 'subject');
-        $event->pubsub_name = self::optionalAttribute($raw, 'pubsubname');
-        $event->topic = self::optionalAttribute($raw, 'topic');
-        $event->trace_id = self::optionalAttribute($raw, 'traceid');
-        $event->time = self::parseTime($raw['time'] ?? null);
+        return new CloudEvent(
+            id: self::requiredAttribute($raw, 'id'),
+            source: self::requiredAttribute($raw, 'source'),
+            type: self::requiredAttribute($raw, 'type'),
+            data: self::data($raw),
+            dataContentType: self::optionalAttribute($raw, 'datacontenttype'),
+            subject: self::optionalAttribute($raw, 'subject'),
+            time: self::parseTime($raw['time'] ?? null),
+            traceId: self::optionalAttribute($raw, 'traceid'),
+            topic: self::optionalAttribute($raw, 'topic'),
+            pubsubName: self::optionalAttribute($raw, 'pubsubname'),
+        );
+    }
 
-        if (array_key_exists('data_base64', $raw)) {
-            // @mago-expect analysis:mixed-assignment — event JSON has no static type; it is checked below
-            $encoded = $raw['data_base64'];
-            $decoded = is_string($encoded) ? base64_decode($encoded, strict: true) : false;
-            $event->data = $decoded === false
-                ? throw new InvalidArgumentException('Cloud Event data_base64 is not valid base64')
-                : $decoded;
-
-            return $event;
+    /**
+     * @param array<array-key, mixed> $raw
+     */
+    private static function data(array $raw): mixed
+    {
+        if (!array_key_exists('data_base64', $raw)) {
+            return $raw['data'] ?? null;
         }
+        // @mago-expect analysis:mixed-assignment — event JSON has no static type; it is checked below
+        $encoded = $raw['data_base64'];
+        $decoded = is_string($encoded) ? base64_decode($encoded, strict: true) : false;
 
-        $event->data = $raw['data'] ?? null;
-
-        return $event;
+        return $decoded === false
+            ? throw new InvalidArgumentException('Cloud Event data_base64 is not valid base64')
+            : $decoded;
     }
 
     /**
@@ -87,16 +110,11 @@ final class CloudEvent implements \JsonSerializable
      */
     private static function requiredAttribute(array $raw, string $name): string
     {
-        $value = self::optionalAttribute($raw, $name);
-
-        if ($value === null) {
-            throw new InvalidArgumentException("Cloud Event has no '{$name}' attribute");
-        }
-        if ($value === '') {
-            throw new InvalidArgumentException("Cloud Event has an empty '{$name}' attribute");
-        }
-
-        return $value;
+        return (
+            self::optionalAttribute($raw, $name) ?? throw new InvalidArgumentException(
+                "Cloud Event has no '{$name}' attribute",
+            )
+        );
     }
 
     /**
@@ -143,49 +161,31 @@ final class CloudEvent implements \JsonSerializable
         return $timestamp . ($time->getOffset() === 0 ? 'Z' : $time->format('P'));
     }
 
+    /**
+     * @return array<string, mixed>
+     *
+     * @throws LogicException when the content type or the subject is an empty string
+     */
+    #[\Override]
     public function jsonSerialize(): array
     {
-        if (!$this->validate()) {
-            throw new LogicException('Cloud event is not valid!');
+        if ($this->dataContentType === '' || $this->subject === '') {
+            throw new LogicException('Cloud Event has an empty content type or subject');
         }
 
-        $json = [
-            'id' => $this->id,
-            'source' => $this->source,
-            'specversion' => $this->spec_version,
-            'type' => $this->type,
-        ];
-
-        if ($this->data_content_type !== null) {
-            $json['datacontenttype'] = $this->data_content_type;
-        }
-        if ($this->subject !== null) {
-            $json['subject'] = $this->subject;
-        }
-        if ($this->time !== null) {
-            $json['time'] = self::formatTime($this->time);
-        }
-        // @mago-expect lint:no-isset — data may be uninitialized; isset also preserves null omission in serialization.
-        if (isset($this->data)) {
-            $json['data'] = $this->data;
-        }
-        if ($this->trace_id !== null) {
-            $json['traceid'] = $this->trace_id;
-        }
-
-        return $json;
-    }
-
-    public function validate(): bool
-    {
-        return (
-            $this->spec_version === '1.0'
-            // Uninitialized until populated by the caller or fromArray().
-            && ($this->id ?? '') !== ''
-            && ($this->source ?? '') !== ''
-            && ($this->type ?? '') !== ''
-            && $this->data_content_type !== ''
-            && $this->subject !== ''
+        return array_filter(
+            [
+                'id' => $this->id,
+                'source' => $this->source,
+                'specversion' => self::SPEC_VERSION,
+                'type' => $this->type,
+                'datacontenttype' => $this->dataContentType,
+                'subject' => $this->subject,
+                'time' => $this->time === null ? null : self::formatTime($this->time),
+                'data' => $this->data,
+                'traceid' => $this->traceId,
+            ],
+            static fn(mixed $value): bool => $value !== null,
         );
     }
 }

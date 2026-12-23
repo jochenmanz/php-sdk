@@ -2,10 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Dapr\AppCallback;
+namespace Dapr\AppCallback\Internal;
 
 use Dapr\Actors\ObjectFactory;
+use Dapr\AppCallback\HandlerResolver;
 
+/**
+ * @internal
+ */
 final readonly class ObjectFactoryHandlerResolver implements HandlerResolver
 {
     public function __construct(

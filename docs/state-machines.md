@@ -105,7 +105,8 @@ Invariants: at most one attempt is in flight; a call that has left the list neve
 | Ended | cancel | | Ended | ignored by the promise |
 
 Retries: only idempotent calls (`IdempotentRetry`). Once an attempt may have been sent, the call never ends with
-`ConnectionFailed`.
+`ConnectionFailed`. cURL itself sends a request again when a kept connection dies without an answer;
+`CurlAttempt` refuses that for a call with effects, and the call ends with a `SidecarUnavailable`.
 
 ## State
 

@@ -17,7 +17,8 @@ final class IdempotentRetry
 {
     private const array IDEMPOTENT = ['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS'];
 
-    private const string EFFECTFUL_PATH = '#^/v1\.0/(?:invoke|actors|bindings)/#';
+    /** Paths of the sidecar, and without the version those of an app that hosts actors. */
+    private const string EFFECTFUL_PATH = '#^/(?:v1\.0/)?(?:invoke|actors|bindings)/#';
 
     /**
      * Configuration registration and unsubscribe. Store names and IDs arrive percent-encoded, so an encoded slash stays
@@ -37,16 +38,24 @@ final class IdempotentRetry
     {
         $hasNotServed = $outcome instanceof ResponseInterface
             ? $outcome->getStatusCode() === 503
-            // Any other failure means that the sidecar had begun to answer. A transmitted conditional write may have
-            // succeeded; repeating it could trigger a spurious conflict.
-            : $outcome instanceof SidecarUnavailable && $request->headers->get('if-match') === [];
+            // Any other failure means that the sidecar had begun to answer.
+            : $outcome instanceof SidecarUnavailable && self::mayArriveTwice($request);
 
-        return (
-            $hasNotServed
-            && in_array($request->method, self::IDEMPOTENT, true)
-            && $request->isRepeatable()
-            && !self::isEffectful($request)
-        );
+        return $hasNotServed && $request->isRepeatable() && self::isIdempotent($request);
+    }
+
+    /**
+     * Whether the sidecar may receive the request a second time after it may have executed it.
+     */
+    public static function mayArriveTwice(CurlRequest $request): bool
+    {
+        // A transmitted conditional write may have succeeded; repeating it could trigger a spurious conflict.
+        return $request->headers->get('if-match') === [] && self::isIdempotent($request);
+    }
+
+    private static function isIdempotent(CurlRequest $request): bool
+    {
+        return in_array($request->method, self::IDEMPOTENT, true) && !self::isEffectful($request);
     }
 
     private static function isEffectful(CurlRequest $request): bool

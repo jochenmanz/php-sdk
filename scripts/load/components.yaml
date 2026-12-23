@@ -1,0 +1,36 @@
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata: {name: statestore}
+spec:
+  type: state.redis
+  version: v1
+  metadata: [{name: redisHost, value: "localhost:REDIS_PORT"}, {name: actorStateStore, value: "true"}]
+---
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata: {name: pubsub}
+spec:
+  type: pubsub.redis
+  version: v1
+  metadata:
+    - {name: redisHost, value: "localhost:REDIS_PORT"}
+    - {name: processingTimeout, value: "15s"}
+    - {name: redeliverInterval, value: "5s"}
+    - {name: concurrency, value: "64"}
+    - {name: queueDepth, value: "200"}
+---
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata: {name: configstore}
+spec:
+  type: configuration.redis
+  version: v1
+  metadata: [{name: redisHost, value: "localhost:REDIS_PORT"}]
+---
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata: {name: pubsub-defaults}
+spec:
+  type: pubsub.redis
+  version: v1
+  metadata: [{name: redisHost, value: "localhost:REDIS_PORT"}]

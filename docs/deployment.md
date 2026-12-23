@@ -192,3 +192,5 @@ Only `GET /healthz` works without a token, because health probes send none.
   timeout shorter than the request timeout of your web server. The default is 60 seconds.
 - Between the sidecar and other apps, brokers and stores, a Dapr
   [resiliency policy](https://docs.dapr.io/operations/resiliency/) applies. Prefer it to loops in PHP.
+- With Redis as the broker, set a [retry policy, a dead-letter topic or both](pubsub.md#dead-letters-and-retries). Without them, one
+  exception in a handler loses the event.

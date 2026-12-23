@@ -31,6 +31,9 @@ final class CurlAttempt
     private string $head = '';
     private bool $isHeadComplete = false;
 
+    private bool $isSent = false;
+    private bool $isRepetitionRefused = false;
+
     /** Bytes of the body of the request that cURL has yet to take. */
     private int|float $unread = 0;
 
@@ -59,11 +62,26 @@ final class CurlAttempt
             CURLOPT_HEADERFUNCTION => $this->receiveHeader(...),
             CURLOPT_WRITEFUNCTION => static fn(\CurlHandle $_, string $bytes): int => $receiveBody($bytes),
         ] + $options);
+        if (defined('CURLOPT_PREREQFUNCTION')) { // since libcurl 7.80
+            curl_setopt($this->handle, CURLOPT_PREREQFUNCTION, $this->allowSending(...));
+        }
         if ($request->body instanceof StreamInterface) {
             $size = $request->body->getSize();
             $this->unread = $size === null ? INF : $size - $request->body->tell();
             curl_setopt($this->handle, CURLOPT_READFUNCTION, $this->readBody(...));
         }
+    }
+
+    /**
+     * cURL asks before each time that it sends the request. When a connection that was used before ends without a response,
+     * it sends the request again over a new one and does not report it, which must not happen to a call with effects.
+     */
+    private function allowSending(): int
+    {
+        $this->isRepetitionRefused = $this->isSent && !IdempotentRetry::mayArriveTwice($this->request);
+        $this->isSent = true;
+
+        return $this->isRepetitionRefused ? CURL_PREREQFUNC_ABORT : CURL_PREREQFUNC_OK;
     }
 
     private function readBody(\CurlHandle $_, mixed $__, int $length): string|int
@@ -156,6 +174,11 @@ final class CurlAttempt
      */
     public function failure(int $error, bool $maybeSent): DaprException
     {
+        if ($this->isRepetitionRefused) {
+            return new SidecarUnavailable(
+                'The connection was lost before an answer arrived. Whether the call was executed is unknown.',
+            );
+        }
         $reason = curl_error($this->handle);
         if ($this->unreadable !== null) {
             $reason = "The body of the request could not be read: {$this->unreadable->getMessage()}";
@@ -205,7 +228,7 @@ final class CurlAttempt
     /** Whether the sidecar may have received any of it. */
     public function maybeSent(): bool
     {
-        return curl_getinfo($this->handle, CURLINFO_REQUEST_SIZE) !== 0;
+        return $this->isRepetitionRefused || curl_getinfo($this->handle, CURLINFO_REQUEST_SIZE) !== 0;
     }
 
     /** Takes the callbacks from the handle, which would otherwise keep this object until the next garbage collection. */
@@ -216,5 +239,8 @@ final class CurlAttempt
             CURLOPT_WRITEFUNCTION => null,
             CURLOPT_READFUNCTION => null,
         ]);
+        if (defined('CURLOPT_PREREQFUNCTION')) {
+            curl_setopt($this->handle, CURLOPT_PREREQFUNCTION, null);
+        }
     }
 }

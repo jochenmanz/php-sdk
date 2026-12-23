@@ -22,7 +22,7 @@ final readonly class Topic
     ) {}
 
     /**
-     * @param array<string, string|int|bool> $metadata request metadata, such as `ttlInSeconds`
+     * @param array<string, string|int|float|bool> $metadata request metadata, such as `ttlInSeconds`
      * @param string $contentType content type of `$event`; a {@see CloudEvent} is always sent as
      *                            `application/cloudevents+json`
      *

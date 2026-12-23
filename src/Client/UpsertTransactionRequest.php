@@ -17,7 +17,7 @@ final class UpsertTransactionRequest extends StateTransactionRequest
 
     /**
      * @param string|null $etag applies the operation only while the stored value still has this ETag
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      */
     public function __construct(
         public readonly string $key,

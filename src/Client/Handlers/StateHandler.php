@@ -40,7 +40,7 @@ class StateHandler
      * @template T of object
      *
      * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the value; a missing key gives `null`
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      *
      * @return StateItem<($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))>
      *
@@ -74,7 +74,7 @@ class StateHandler
      * the store's error message for keys that failed to load.
      *
      * @param list<string> $keys
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      *
      * @return array<string, BulkStateItem> items keyed by state key
      */
@@ -160,7 +160,7 @@ class StateHandler
      * Runs all operations in one transaction.
      *
      * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      *
      * @throws EtagConflict when the sidecar returns `409 Conflict` for a stale ETag
      * @throws DaprException when the store rejects the transaction
@@ -188,7 +188,7 @@ class StateHandler
      * Queries the values in a store that supports it (alpha API).
      *
      * @param array<array-key, mixed>|StateQuery $query
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      *
      * @throws DaprException when the store cannot run the query
      */

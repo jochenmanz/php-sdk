@@ -38,6 +38,8 @@ abstract class TransactionalState
      *
      * @throws TransactionNotBegun if a property was assigned before the first `begin()` (such writes bypass change
      *                             tracking and would never be persisted)
+     *
+     * @param array<string, string|int|float|bool>|null $metadata
      */
     public function begin(int $parallelism = 10, ?array $metadata = null, string $prefix = ''): void
     {
@@ -186,6 +188,9 @@ abstract class TransactionalState
         unset($this->values[$key]);
     }
 
+    /**
+     * @param array<string, string|int|float|bool>|null $metadata
+     */
     public function commit(?array $metadata = null): void
     {
         $this->assertWritable('commit');

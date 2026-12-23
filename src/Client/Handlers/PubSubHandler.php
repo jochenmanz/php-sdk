@@ -30,7 +30,7 @@ class PubSubHandler
     /**
      * Publishes one event. A string with a non-JSON `$contentType` is sent as is; everything else is JSON-encoded.
      *
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      * @param string $contentType ignored for a {@see CloudEvent}, which is always sent as `application/cloudevents+json`
      *
      * @throws DaprException when the sidecar rejects the event or cannot be reached
@@ -68,7 +68,7 @@ class PubSubHandler
      * error body) throw {@see DaprException}.
      *
      * @param array<array-key, array<array-key, mixed>|CloudEvent> $messages
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      *
      * @throws DaprException when the request fails without reporting failed entries
      */

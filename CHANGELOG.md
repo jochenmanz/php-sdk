@@ -182,6 +182,7 @@ See [Workflows](docs/workflows.md).
 
 - Write workflows and activities in PHP, with retries, timers, child workflows, external events and parallel activities.
   `WorkflowWorker` runs them in its own process or in your web server.
+- In its own process, the worker remembers the history of an instance, so that long workflows stay fast.
 - Change a workflow while instances are running, with `isPatched()` or several registered versions.
 - Call activities and child workflows of other apps, and start independent workflows. Share the history of a workflow with what it
   calls.

@@ -2,9 +2,12 @@
 
 declare(strict_types=1);
 
+namespace Dapr\Tests\Fixtures;
+
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorTrait;
 use Dapr\Actors\Reminder;
+use DateInterval;
 
 /**
  * Uses `ActorTrait` and declares a property with a name the SDK previously used inside the trait, with a different

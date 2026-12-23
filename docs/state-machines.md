@@ -390,7 +390,7 @@ Redelivery: Dapr 1.19 drops a second outcome of the same Task before it is store
 - `WhenAllTask`, `WhenAnyTask`: resolve from their children in the order of history, not of the arguments.
 
 Invariants: outcomes apply in the order of history; sequence IDs are allocated in the same order on every replay.
-`tests/ReplayHarnessTest.php` replays histories cut at every position.
+`tests/Mocks/ReplayHarnessTest.php` replays histories cut at every position.
 
 ### End of a workflow turn
 
@@ -452,4 +452,5 @@ classes shows it.
 
 Random sequences against the real classes: 16,000 trees of Groups, 10,000 sequences of frames and calls on an HTTP/2
 connection, 2,000 runs of topic and actor workers with stops, drains and lost connections, 8,000 runs of two Tasks on one
-Transactional state. `tests/ActorScheduleHarnessTest.php` explores the interleavings of the key ledger on every test run.
+Transactional state. `tests/Actors/Internal/ActorScheduleHarnessTest.php` explores the interleavings of the key
+ledger on every test run.

@@ -2,9 +2,14 @@
 
 declare(strict_types=1);
 
+namespace Dapr\Tests\Concurrency;
+
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
+use Fiber;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Throwable;
 
 final class WithoutSuspendingTest extends TestCase
 {

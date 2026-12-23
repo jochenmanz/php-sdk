@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Fixtures\Laravel;
+namespace Dapr\Tests\Fixtures\Laravel;
 
 use Closure;
 use Dapr\Actors\AbstractActor;

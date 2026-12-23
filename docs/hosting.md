@@ -419,8 +419,48 @@ callback or an activity calls through the client belongs to the same trace as th
 Services, topics and stores then appear in one picture. The same goes for your other controllers on servers that fill `$_SERVER`
 for every request, such as php-fpm and FrankenPHP.
 
-If your app records spans with [OpenTelemetry](https://opentelemetry.io/docs/languages/php/), the calls appear below the span that is
-active.
+### See where your app spends the time
+
+Dapr's own trace shows how long each call took. To see your code between them too, let the app record its part with
+[OpenTelemetry](https://opentelemetry.io/docs/languages/php/). Install its SDK and an exporter:
+
+```bash
+composer config allow-plugins.tbachert/spi true
+composer require open-telemetry/sdk open-telemetry/exporter-otlp guzzlehttp/guzzle
+```
+
+Then switch it on in the environment of the app:
+
+```bash
+OTEL_PHP_AUTOLOAD_ENABLED=true
+OTEL_SERVICE_NAME=shop
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+```
+
+There is nothing to set in the Dapr SDK. It now records a span for every callback, every activity and every call to the sidecar, in
+the same trace as Dapr's. Spans that you create in a handler appear below the one of the callback. The
+[tracing example](https://github.com/jochenmanz/php-sdk/tree/main/examples/tracing) shows two apps in one picture:
+
+```text
+  0 ms   77 ms  POST /order                          your app "shop"
+  2 ms   59 ms    POST invoke/billing                  calls the sidecar
+ 11 ms   50 ms      calllocal/billing/charge             Dapr
+ 24 ms   31 ms        POST /charge                         your app "billing"
+ 25 ms   30 ms          calculate the price                  a span of your own
+ 65 ms    2 ms    POST state/statestore
+ 66 ms    2 ms    POST publish/pubsub
+```
+
+- Without these variables nothing is recorded, and calls are as fast as without OpenTelemetry.
+- `url.path` of a span holds what is in the address of the call, such as state keys and actor IDs, but no values.
+- Health checks and the turns of a workflow have no span of the SDK. Dapr records the workflow itself.
+- OpenTelemetry sends the spans when a request ends, and in between from a long-running worker. The process waits meanwhile, so
+  send them to a collector nearby.
+- On Swoole, also install `open-telemetry/context-swoole`, which keeps the spans of simultaneous requests apart.
+- Spans cannot show which PHP function uses the CPU. A profiler such as
+  [Excimer](https://github.com/wikimedia/mediawiki-php-excimer) can.
+
+### Good to know
 
 To use a trace of your own for a call to another app, pass its header:
 `$client->invoke->invoke('billing', 'total', headers: ['traceparent' => $traceParent])`.

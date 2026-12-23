@@ -63,7 +63,7 @@
     "illuminate/http": "For Dapr\\Bridge\\Laravel (Laravel 13)",
     "illuminate/routing": "For Dapr\\Bridge\\Laravel (Laravel 13)",
     "illuminate/support": "For Dapr\\Bridge\\Laravel (Laravel 13)",
-    "open-telemetry/api": "Calls to the sidecar join the active span of an app that uses OpenTelemetry",
+    "open-telemetry/api": "Calls and callbacks join the traces of an app that uses OpenTelemetry, and get spans of their own",
     "php-di/php-di": "For Dapr\\Bridge\\PhpDi (PHP-DI 7.1 or later)",
     "psr/cache": "For Dapr\\Bridge\\Symfony\\Cache, a PSR-6 cache pool in a Dapr state store",
     "psr/container": "For Dapr\\Bridge\\Psr11 and Dapr\\Bridge\\PhpDi; every PSR-11 container brings it",
@@ -103,7 +103,8 @@
     "symfony/http-kernel": "^8.1",
     "symfony/lock": "^8.1",
     "symfony/messenger": "^8.1",
-    "symfony/routing": "^8.1"
+    "symfony/routing": "^8.1",
+    "open-telemetry/sdk": "^1.6"
   },
   "autoload": {
     "psr-4": {
@@ -138,5 +139,11 @@
     "format": "mago fmt",
     "analyze": "mago analyze",
     "types": "phpstan analyse --no-progress"
+  },
+  "config": {
+    "allow-plugins": {
+      "php-http/discovery": false,
+      "tbachert/spi": false
+    }
   }
 }

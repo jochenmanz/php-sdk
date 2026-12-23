@@ -18,7 +18,6 @@ use Dapr\Testing\FakeSidecar;
 use Dapr\Tests\Client\Handlers\HandlerSuspensionTest;
 use Dapr\Tests\Mocks\GrpcListener;
 use Dapr\Tests\Mocks\VirtualSidecar;
-use Dapr\Tracing\Internal\CurrentTrace;
 use Dapr\Tracing\Internal\UnknownFiber;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Registry;
@@ -119,13 +118,11 @@ class TracePropagationTest extends TestCase
 
     public function testOtherHeadersStayAsTheyAre(): void
     {
-        self::assertSame(
-            ['headers' => ['traceparent' => self::PARENT, 7 => 'x', 'A' => 'y'], 'body' => 'b'],
-            CurrentTrace::during(self::PARENT, null, static fn(): array => CurrentTrace::onto([
-                'headers' => [7 => 'x', 'A' => 'y'],
-                'body' => 'b',
-            ])),
-        );
+        $this->sidecar->respondToInvoke('billing', 'total', 1);
+        $this->serve(self::PARENT, fn() => $this->sidecar->client()->invoke->invoke('billing', 'total', headers: ['A' => 'y']));
+
+        self::assertSame('y', $this->sidecar->requests[0]->headers['a'] ?? null);
+        self::assertSame(self::PARENT, $this->sentTraces()[0]['traceparent'] ?? null);
     }
 
     #[WithoutErrorHandler]

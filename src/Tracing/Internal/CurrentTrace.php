@@ -15,8 +15,6 @@ use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
  * It comes from the active span of OpenTelemetry, or else from the callback or activity that runs in this fiber, or from the
  * request that PHP serves.
  *
- * @phpstan-import-type RequestOptions from \Dapr\Client\Transport\SidecarTransport
- *
  * @internal
  */
 // @mago-expect lint:cyclomatic-complexity — one small method per source of the trace
@@ -35,16 +33,16 @@ final class CurrentTrace
      *
      * @template T
      *
-     * @param ?string $parent the `traceparent` that arrived with the work; null when it has no trace
+     * @param array<string, string> $headers of the trace, see {@see of()}
      * @param Closure(): T $work
      *
      * @return T
      */
-    public static function during(?string $parent, ?string $state, Closure $work): mixed
+    public static function during(array $headers, Closure $work): mixed
     {
         $trace = self::ofWork();
         $outer = $trace->get();
-        $trace->set(self::wellFormed($parent, $state));
+        $trace->set($headers);
         $isOutsideFibers = \Fiber::getCurrent() === null;
         self::$outsideFibers += $isOutsideFibers ? 1 : 0;
         try {
@@ -54,30 +52,6 @@ final class CurrentTrace
             // Coroutines of Swoole share one value and end in any order, so the last one must leave nothing behind.
             $trace->set($isOutsideFibers && self::$outsideFibers === 0 ? [] : $outer);
         }
-    }
-
-    /**
-     * Adds the trace to the headers of a request, unless the caller has set one.
-     *
-     * @param RequestOptions $options
-     *
-     * @return RequestOptions
-     */
-    public static function onto(array $options): array
-    {
-        $trace = self::headers();
-        if ($trace === []) {
-            return $options;
-        }
-        $headers = $options['headers'] ?? [];
-        if (array_any(
-            $headers,
-            static fn(mixed $_, int|string $name): bool => strcasecmp((string) $name, 'traceparent') === 0,
-        )) {
-            return $options;
-        }
-
-        return ['headers' => $trace + $headers] + $options;
     }
 
     /**
@@ -124,7 +98,7 @@ final class CurrentTrace
     {
         [$parent, $state] = [$_SERVER['HTTP_TRACEPARENT'] ?? null, $_SERVER['HTTP_TRACESTATE'] ?? null];
 
-        return self::wellFormed(is_string($parent) ? $parent : null, is_string($state) ? $state : null);
+        return self::of(is_string($parent) ? $parent : null, is_string($state) ? $state : null);
     }
 
     /**
@@ -132,7 +106,7 @@ final class CurrentTrace
      *
      * @return array<string, string>
      */
-    private static function wellFormed(?string $parent, ?string $state): array
+    public static function of(?string $parent, ?string $state): array
     {
         if ($parent === null || preg_match('/^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/D', $parent) !== 1) {
             return [];

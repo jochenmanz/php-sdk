@@ -9,7 +9,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Client\Handlers\ConversationHandler;
 use Dapr\Client\Handlers\JobsHandler;
 use Dapr\Client\Handlers\SearchHandler;
-use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\DaprThrowable;
 use Dapr\Exceptions\MalformedResponse;
@@ -21,131 +21,131 @@ use GuzzleHttp\Psr7\Utils;
 class MalformedResponseTest extends DaprTests
 {
     /**
-     * @return iterable<string, array{Closure(\GuzzleHttp\Client): mixed, string}>
+     * @return iterable<string, array{Closure(SidecarTransport): mixed, string}>
      */
     public static function malformedCalls(): iterable
     {
         yield 'configuration' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\ConfigurationHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\ConfigurationHandler(
+                $client,
             )->get('store', ['key']),
             '5',
         ];
         yield 'actor reminder' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
+                $client,
                 new \Dapr\Client\ReentrancyTokenContext(),
             )->getReminder(new ActorReference('1', 'Type'), 'reminder'),
             '5',
         ];
         yield 'secret' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\SecretsHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\SecretsHandler(
+                $client,
             )->get('store', 'key'),
             '5',
         ];
         yield 'bulk secrets' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\SecretsHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\SecretsHandler(
+                $client,
             )->getBulk('store'),
             '"text"',
         ];
         yield 'lock' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\LockHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\LockHandler(
+                $client,
             )->lock('store', 'resource', 'owner', 60),
             '{"success":"true"}',
         ];
         yield 'job' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new JobsHandler(new GuzzleTransport($client))->get('job'),
+            static fn(SidecarTransport $client): mixed => new JobsHandler($client)->get('job'),
             '5',
         ];
         yield 'conversation' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new ConversationHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new ConversationHandler(
+                $client,
             )->converse('llm', [['content' => 'hi']]),
             '5',
         ];
         yield 'bulk state non-object item or missing key' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\StateHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\StateHandler(
+                $client,
             )->getBulk('store', ['a']),
             '[{"data":1}]',
         ];
         yield 'state get, not JSON' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\StateHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\StateHandler(
+                $client,
             )->get('store', 'a'),
             'not json',
         ];
         yield 'bulk state non-string ETag' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\StateHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\StateHandler(
+                $client,
             )->getBulk('store', ['a']),
             '[{"key":"a","data":1,"etag":{"v":1}}]',
         ];
         yield 'state query, results not a list' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\StateHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\StateHandler(
+                $client,
             )->query('store', []),
             '{"results":"none"}',
         ];
         yield 'metadata actor missing type' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\MetadataHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\MetadataHandler(
+                $client,
             )->get(),
             '{"id":"app","actors":[{"count":1}]}',
         ];
         yield 'metadata, not JSON' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\MetadataHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\MetadataHandler(
+                $client,
             )->get(),
             'not json',
         ];
         yield 'workflow start missing instance ID' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\WorkflowHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\WorkflowHandler(
+                $client,
             )->schedule('wf'),
             '{}',
         ];
         yield 'workflow state missing runtimeStatus' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\WorkflowHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\WorkflowHandler(
+                $client,
             )->getState('id'),
             '{"instanceID":"id"}',
         ];
         yield 'secret, not JSON' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\SecretsHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\SecretsHandler(
+                $client,
             )->get('store', 'key'),
             'not json at all',
         ];
         yield 'job, not JSON' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new JobsHandler(new GuzzleTransport($client))->get('job'),
+            static fn(SidecarTransport $client): mixed => new JobsHandler($client)->get('job'),
             'not json at all',
         ];
         yield 'conversation, not JSON' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new ConversationHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new ConversationHandler(
+                $client,
             )->converse('llm', [['content' => 'hi']]),
             'not json at all',
         ];
         yield 'actor state, not JSON' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
+                $client,
                 new \Dapr\Client\ReentrancyTokenContext(),
             )->getState(new ActorReference('1', 'Type'), 'key'),
             'not json at all',
         ];
         yield 'actor method, not JSON' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
-                new GuzzleTransport($client),
+            static fn(SidecarTransport $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
+                $client,
                 new \Dapr\Client\ReentrancyTokenContext(),
             )->invoke('GET', new ActorReference('1', 'Type'), 'm'),
             'not json at all',
         ];
         yield 'alpha search response' => [
-            static fn(\GuzzleHttp\Client $client): mixed => new SearchHandler(new GuzzleTransport($client))->getIndex(
+            static fn(SidecarTransport $client): mixed => new SearchHandler($client)->getIndex(
                 'store',
                 'index',
             ),
@@ -154,7 +154,7 @@ class MalformedResponseTest extends DaprTests
     }
 
     /**
-     * @param Closure(\GuzzleHttp\Client): mixed $call
+     * @param Closure(SidecarTransport): mixed $call
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('malformedCalls')]
     public function testAResponseOfTheWrongShapeIsADaprThrowable(Closure $call, string $body): void
@@ -173,7 +173,7 @@ class MalformedResponseTest extends DaprTests
     }
 
     /**
-     * @param Closure(\GuzzleHttp\Client): mixed $call
+     * @param Closure(SidecarTransport): mixed $call
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('malformedCalls')]
     public function testNonSeekableResponseStreamRetainsItsBodyOnMalformedResponse(Closure $call, string $body): void

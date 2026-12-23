@@ -25,9 +25,15 @@ final readonly class ConversationMessage implements JsonSerializable
         return self::of('ofSystem', $text, $name);
     }
 
-    public static function assistant(string $text, ?string $name = null): self
+    /**
+     * An earlier answer of the model.
+     *
+     * @param list<array<array-key, mixed>> $toolCalls the functions it asked for, from {@see ConversationResponse::toolCalls()};
+     *        send a {@see tool()} message with the result of each one after it
+     */
+    public static function assistant(string $text, ?string $name = null, array $toolCalls = []): self
     {
-        return self::of('ofAssistant', $text, $name);
+        return self::of('ofAssistant', $text, $name, $toolCalls === [] ? [] : ['toolCalls' => $toolCalls]);
     }
 
     public static function tool(string $toolCallId, string $name, string $text): self
@@ -44,9 +50,12 @@ final readonly class ConversationMessage implements JsonSerializable
         return $this->message;
     }
 
-    private static function of(string $role, string $text, ?string $name): self
+    /**
+     * @param array<string, mixed> $more further fields of the message
+     */
+    private static function of(string $role, string $text, ?string $name, array $more = []): self
     {
-        $body = ['content' => [['text' => $text]]];
+        $body = ['content' => $text === '' && $more !== [] ? [] : [['text' => $text]], ...$more];
         if ($name !== null) {
             $body['name'] = $name;
         }

@@ -22,8 +22,8 @@ use Dapr\Bridge\Laravel\Internal\Console\RunActors;
 use Dapr\Bridge\Laravel\Internal\Console\RunTopics;
 use Dapr\Bridge\Laravel\Internal\Console\RunWorkflows;
 use Dapr\Bridge\Laravel\Internal\DaprRouteRegistrar;
-use Dapr\Bridge\Laravel\Internal\HttpClientFactory;
 use Dapr\Bridge\Laravel\Internal\ProviderSettings;
+use Dapr\Bridge\Laravel\Internal\TransportFactory;
 use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
@@ -40,8 +40,8 @@ use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
+use Dapr\Client\Internal\LazyClient;
 use Dapr\Client\ReentrancyTokenContext;
-use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Client\Transport\RpcTransport;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Middleware\Defaults\ActorToken;
@@ -59,8 +59,6 @@ use Psr\Log\LoggerInterface;
 
 final class DaprServiceProvider extends ServiceProvider
 {
-    public const string HTTP_CLIENT = 'dapr.http_client';
-
     /**
      * Services the container builds with no arguments of their own, so a plain self-binding is enough.
      *
@@ -83,7 +81,6 @@ final class DaprServiceProvider extends ServiceProvider
         \Dapr\Client\Handlers\BinaryStoreHandler::class,
         \Dapr\Client\Handlers\SearchHandler::class,
         \Dapr\Client\Handlers\VectorHandler::class,
-        DaprClient::class,
         ActorStateManager::class,
         ActorRuntime::class,
         HealthCheck::class,
@@ -114,7 +111,7 @@ final class DaprServiceProvider extends ServiceProvider
     {
         $this->mergeConfigFrom(__DIR__ . '/Resources/config/dapr.php', 'dapr');
 
-        $this->registerHttpClient();
+        $this->registerTransports();
         $this->registerSingletons();
         $this->registerActors();
         $this->registerCallbacks();
@@ -149,20 +146,10 @@ final class DaprServiceProvider extends ServiceProvider
         )->register($this->app->make(Router::class));
     }
 
-    private function registerHttpClient(): void
+    private function registerTransports(): void
     {
-        // The sidecar client carries the Dapr API token, so it has its own key: an app that resolves a Guzzle client for
-        // other services must never receive it.
-        $this->app->singleton(self::HTTP_CLIENT, HttpClientFactory::create(...));
-        $this->app->singleton(SidecarTransport::class, static function (Container $app): SidecarTransport {
-            $client = $app->make(self::HTTP_CLIENT);
-            if (!$client instanceof \GuzzleHttp\ClientInterface) {
-                throw new \UnexpectedValueException(self::HTTP_CLIENT . ' must resolve to a Guzzle client');
-            }
-
-            return new GuzzleTransport($client);
-        });
-        $this->app->singleton(RpcTransport::class, HttpClientFactory::rpc(...));
+        $this->app->singleton(SidecarTransport::class, TransportFactory::http(...));
+        $this->app->singleton(RpcTransport::class, TransportFactory::rpc(...));
     }
 
     private function registerSingletons(): void
@@ -171,6 +158,13 @@ final class DaprServiceProvider extends ServiceProvider
             $this->app->singleton($service);
         }
 
+        $this->app->singleton(
+            DaprClient::class,
+            static fn(Container $app): DaprClient => new LazyClient(
+                // @mago-expect lint:prefer-first-class-callable — make() takes a second parameter
+                static fn(string $handler): object => $app->make($handler),
+            ),
+        );
         $this->app->singleton(
             ActorHandler::class,
             static fn(Container $app): ActorHandler => new ActorHandler(

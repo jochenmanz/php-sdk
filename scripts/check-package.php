@@ -135,10 +135,8 @@ foreach ($projects as $name => [$packages, $parts, $script]) {
         "cd '$dir'",
         'composer update --no-interaction --no-progress --quiet' . ($lowest ? ' --prefer-lowest' : ''),
         "php '$root/scripts/package/load.php' '$dir' " . implode(' ', $parts),
-        // ext-curl is optional.
         ...$script === null ? [] : [
             "php '$root/scripts/package/$script' '$dir'",
-            "php -d disable_functions=curl_exec,curl_multi_exec '$root/scripts/package/$script' '$dir'",
         ],
     ]);
 }

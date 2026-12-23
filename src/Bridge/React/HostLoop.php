@@ -11,8 +11,7 @@ use React\Promise\Deferred;
 
 /**
  * Falls back to the scheduler's pump loop only when no PHP Fiber is active. Raw `new \Fiber` instances are suspended on
- * React's event loop and resume only while it runs. Use `DaprHttpClient::fromEnvironment(selectTimeout: 0.0)` so
- * pumping never blocks the loop.
+ * React's event loop and resume only while it runs.
  */
 final class HostLoop
 {

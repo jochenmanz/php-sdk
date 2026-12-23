@@ -6,25 +6,24 @@ declare(strict_types=1);
 namespace Dapr\Tests\HostLoops;
 
 use Dapr\Client\DaprClient;
-use Dapr\Client\DaprHttpClient;
-use Dapr\Client\Internal\CurlTicker;
+use Dapr\Client\Internal\CurlCalls;
 use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\SidecarConfig;
+use Dapr\Client\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
-use GuzzleHttp\Handler\CurlMultiHandler;
 
 const LIMIT = 0.8; // seconds for 5 concurrent 0.3 s calls
 
 const LATENCY = 0.3;
 
-function makeClient(string $base, float $selectTimeout = 0.0, ?ReentrancyTokenContext $tokens = null): DaprClient
+function makeClient(string $base, ?ReentrancyTokenContext $tokens = null): DaprClient
 {
     putenv('DAPR_HTTP_ENDPOINT=' . $base);
 
     return DaprClient::create(
-        httpClient: DaprHttpClient::fromEnvironment(selectTimeout: $selectTimeout),
         reentrancyTokenContext: $tokens,
     );
 }
@@ -32,14 +31,10 @@ function makeClient(string $base, float $selectTimeout = 0.0, ?ReentrancyTokenCo
 function openCurlHandles(): int
 {
     $open = 0;
-    $tickers = new \ReflectionProperty(Scheduler::class, 'tickers')->getValue(Scheduler::get());
-    foreach ($tickers as $ticker => $_) {
-        if (!$ticker instanceof CurlTicker) {
-            continue;
-        }
-        $multi = new \ReflectionProperty($ticker, 'multi')->getValue($ticker);
-        if ($multi instanceof CurlMultiHandler) {
-            $open += count(new \ReflectionProperty(CurlMultiHandler::class, 'handles')->getValue($multi));
+    foreach (new \ReflectionProperty(Scheduler::class, 'tickers')->getValue(Scheduler::get()) as $ticker => $_) {
+        if ($ticker instanceof CurlCalls) {
+            $loop = new \ReflectionProperty($ticker, 'curl')->getValue($ticker);
+            $open += count(new \ReflectionProperty($loop, 'listeners')->getValue($loop));
         }
     }
 
@@ -57,7 +52,7 @@ function leakedCount(): int
 function baselineCase(string $base): array
 {
     $port = parse_url($base, PHP_URL_PORT);
-    $client = DaprClient::create(httpClient: DaprHttpClient::sidecar($port));
+    $client = DaprClient::create(transport: new CurlTransport(SidecarConfig::fromEnvironment($port)));
 
     $start = microtime(true);
     $items = Concurrent::all(...array_map(

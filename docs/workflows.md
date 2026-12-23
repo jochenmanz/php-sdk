@@ -198,7 +198,7 @@ if ($state->runtimeStatus === WorkflowStatus::Failed) {
 
 | Method | Use |
 | --- | --- |
-| `schedule($name, $input, $instanceId)` | Starts an instance and returns its ID. Dapr chooses the ID if you pass none. |
+| `schedule($name, $input, $instanceId, $startAt)` | Starts an instance and returns its ID. Dapr chooses the ID if you pass none. With `$startAt` it [starts later](#starting-later). |
 | `getState($id)` | Status, output (`getOutput()`), failure and custom status |
 | `waitForStart($id)`, `waitForCompletion($id)` | Ask repeatedly until the status is reached. Throw `WaitTimedOut` after `timeoutSeconds` (60 and 300 by default) |
 | `raiseEvent($id, $name, $data)` | Sends an [event](#waiting-for-an-event) |
@@ -207,6 +207,31 @@ if ($state->runtimeStatus === WorkflowStatus::Failed) {
 | `purge($id)` | Deletes a finished instance with its history |
 
 The status `Stalled` means that the workers lack the code of this instance, see [Changing a workflow](#changing-a-workflow).
+
+### Starting later
+
+```php
+$id = $client->workflow->schedule('SendReminder', ['order' => 7], startAt: new DateTimeImmutable('+1 day'));
+```
+
+Until then the instance has the status `Pending`. An event that you send it, or `suspend()` and `resume()`, start it early. If
+it must not run before its time, let the workflow itself wait with `createTimer()`. `waitForStart()` gives up after 60 seconds,
+so pass a longer `timeoutSeconds`. `startAt` uses the gRPC port of the sidecar.
+
+### Workflows of another app
+
+`forApp()` gives you the same methods for the workflows of another app, for example in an admin tool:
+
+```php
+$orders = $client->workflow->forApp('orders');
+$id = $orders->schedule('Checkout', ['item' => 'book']);
+$orders->raiseEvent($id, 'approved');
+$state = $orders->waitForCompletion($id);
+```
+
+Both apps must be in the same namespace, and a worker of the other app must be connected. Once the other app has a
+[`WorkflowAccessPolicy`](https://docs.dapr.io/operations/security/workflow-access-policy/), it decides who may do what. Listing
+instances and reading their history works only in the app that owns them.
 
 ### History and rerun
 
@@ -365,6 +390,42 @@ Dapr placement service (the part of Dapr that knows where actors run) and the sa
 If the other app has no connected worker, Dapr cannot hand the call over and holds back the whole workflow, including its
 timers and everything else it does in that turn. It continues once the other app is available.
 
+### Sharing the history
+
+An activity or child workflow sees only its input. With `propagateHistory` it can also read which steps led to the call, for
+example to ship only what was really checked:
+
+```php
+use Dapr\Workflow\HistoryPropagation;
+
+$registry->workflow('Checkout', static function (WorkflowContext $ctx, array $order): \Generator {
+    yield $ctx->callActivity('CheckFraud', $order);
+
+    return yield $ctx->callChildWorkflow('Ship', $order, propagateHistory: HistoryPropagation::OwnHistory);
+});
+
+$registry->workflow('Ship', static function (WorkflowContext $ctx, array $order): \Generator {
+    $caller = array_last($ctx->getPropagatedHistory()); // null when the caller shares nothing
+    if ($caller?->workflowName !== 'Checkout' || $caller->completionOf('CheckFraud')?->getResult() !== 'passed') {
+        throw new \RuntimeException('This order was not checked.');
+    }
+
+    return yield $ctx->callActivity('Pack', $order);
+});
+```
+
+- `OwnHistory` shares the steps of the calling workflow. `Lineage` adds what that workflow has received from its own caller,
+  so the list holds one entry per workflow, the caller last.
+- An entry has `appId`, `instanceId`, `workflowName` and [`events`](#history-and-rerun). `completionOf()` finds the last call
+  of an activity or child workflow, and returns `null` unless it succeeded.
+- `ActivityContext` has the same method. Every [retry](#retry-policies) gets the history too.
+- After `continueAsNew()`, the last entry is the workflow's own previous run. With `OwnHistory` the caller is no longer in the
+  list, and with `Lineage` the list grows by an entry per run. So read what you need in the first run, and pass it on in the
+  new input.
+- Dapr vouches for the history only when
+  [history signing](https://docs.dapr.io/developing-applications/building-blocks/workflow/workflow-history-signing/) is on.
+- The shared history counts toward the [size limit](#limits).
+
 ### Without waiting for it
 
 `scheduleNewWorkflow()` starts an independent workflow:
@@ -380,6 +441,60 @@ In rare cases, such as a crash at the wrong moment, the workflow starts twice. I
 Dapr drops the start of an instance that is still running, and replaces one that has finished.
 
 To send an event to another running workflow, call `$client->workflow->raiseEvent()` in an activity.
+
+## Tools of an MCP server
+
+An [MCP](https://modelcontextprotocol.io/) server offers tools: functions with a name and a schema for their arguments, usually
+meant for language models. Describe such a server to Dapr, and each tool becomes a workflow that you call like any other. Dapr
+keeps the connection and the credentials:
+
+```yaml
+# next to your components
+apiVersion: dapr.io/v1alpha1
+kind: MCPServer
+metadata:
+  name: weather
+spec:
+  endpoint:
+    streamableHTTP:
+      url: https://mcp.example.com/weather
+```
+
+The name of the workflow contains the name of the server, `weather`, and that of the tool, `forecast`:
+
+```php
+use Dapr\Workflow\WorkflowContext;
+
+$registry->workflow('Forecast', static function (WorkflowContext $ctx, string $city): \Generator {
+    $result = yield $ctx->callChildWorkflow('dapr.internal.mcp.weather.CallTool.forecast', ['arguments' => ['city' => $city]]);
+    if ($result['isError'] ?? false) {
+        throw new \RuntimeException($result['content'][0]['text'] ?? 'The tool failed.');
+    }
+
+    return $result['content'][0]['text'];
+});
+```
+
+- **Errors:** a failure of the tool, also a timeout, is a normal result with `isError`. The workflow does not fail by itself. Like an
+  activity, a tool may run more than once.
+- **Without a workflow of your own:** start the same name with `$client->workflow->schedule()`. That needs no workflow worker.
+- **For a language model:** the workflow `dapr.internal.mcp.weather.ListTools` returns all tools. Bring them into the form that
+  [`converse()`](building-blocks.md#conversation) expects:
+
+  ```php
+  $tools = array_map(static fn(array $tool): array => ['function' => [
+      'name' => $tool['name'],
+      'description' => $tool['description'] ?? '',
+      'parameters' => $tool['inputSchema'],
+  ]], $result['tools']);
+  ```
+
+- **Startup:** the sidecar reads the tools once, when it starts, and does not start if it cannot. With `ignoreErrors: true` under
+  `spec` it does, but without these workflows.
+- **Stalled workflows:** in Dapr 1.19 they do [not continue](#changing-a-workflow) after a change of the workers while the sidecar has
+  an MCP server. Restart the sidecar as well, or give the MCP server to the sidecar of another app with `scopes`.
+
+For authentication, see [Dapr's guide](https://docs.dapr.io/developing-ai/mcp/).
 
 ## Long-running workflows
 

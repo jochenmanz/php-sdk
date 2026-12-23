@@ -44,6 +44,23 @@ abstract class StateTransactionRequest
     }
 
     /**
+     * The event that Dapr's outbox publishes once the transaction has written `$key`, instead of the stored value. The
+     * transaction needs an upsert of the same key. The store needs the metadata `outboxPublishPubsub` and
+     * `outboxPublishTopic`; without them, Dapr publishes nothing and reports no error.
+     *
+     * @param mixed $data JSON-encodable
+     */
+    public static function outboxEvent(string $key, mixed $data): UpsertTransactionRequest
+    {
+        return new UpsertTransactionRequest(
+            key: $key,
+            value: $data,
+            // Without the content type, Dapr publishes its own text form of the data instead of JSON.
+            metadata: ['outbox.projection' => 'true', 'contentType' => 'application/json'],
+        );
+    }
+
+    /**
      * Optional request fields omitted when unset. An ETag enforces `first-write`; without one, any requested
      * consistency is sent with `last-write` because some stores treat `first-write` without an ETag as insert-only.
      *

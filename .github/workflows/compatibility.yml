@@ -42,6 +42,27 @@ jobs:
       - name: Run test suite
         run: composer test
 
+  # Ubuntu 22.04 has libcurl 7.81. PHP then lacks constants that newer versions of cURL bring.
+  old-curl:
+    name: PHP 8.5, libcurl 7.81
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: composer
+      - name: Check that libcurl is older than 7.85
+        run: |
+          php -r 'echo "libcurl ", $v = curl_version()["version"], PHP_EOL;
+            exit(version_compare($v, "7.85", "<") && !defined("CURLOPT_PROTOCOLS_STR") ? 0 : 1);'
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress
+      - name: Run test suite
+        run: composer test
+
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 10

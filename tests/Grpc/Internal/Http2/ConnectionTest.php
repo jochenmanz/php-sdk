@@ -218,29 +218,22 @@ final class ConnectionTest extends ConnectionTestCase
         yield '302 other status' => ['302', GrpcStatus::UNKNOWN];
     }
 
-    public function testAHostEventLoopIsNotHeldUp(): void
+    public function testATickNeverHoldsUpItsCallerAndAWaitDoesNotSpin(): void
     {
         $server = new GrpcServer();
         $call = $server->client->call('/Service/Watch', []);
         $this->settle();
-        $round = static function () use ($server): float {
+        $seconds = static function (\Closure $round): float {
             $began = hrtime(true);
-            for ($tick = 0; $tick < 10; $tick++) {
-                $server->client->tick();
+            for ($i = 0; $i < 10; $i++) {
+                $round();
             }
 
             return (hrtime(true) - $began) / 1e9;
         };
-        $scheduler = \Dapr\Concurrency\Internal\Scheduler::get();
-        $scheduler->setWaiter(static function (): void {});
-        try {
-            $hosted = $round();
-        } finally {
-            $scheduler->setWaiter(null);
-        }
 
-        self::assertGreaterThan(0.15, $round(), 'on its own, a quiet connection waits instead of spinning');
-        self::assertLessThan(0.05, $hosted);
+        self::assertLessThan(0.05, $seconds($server->client->tick(...)));
+        self::assertGreaterThan(0.15, $seconds(static fn() => $server->client->wait(0.02)));
         $call->cancel();
     }
 

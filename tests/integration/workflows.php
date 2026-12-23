@@ -9,6 +9,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Workflow\ActivityContext;
+use Dapr\Workflow\HistoryPropagation;
+use Dapr\Workflow\PropagatedHistory;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\RetryPolicy;
 use Dapr\Workflow\WorkflowContext;
@@ -58,6 +60,28 @@ return new Registry()
         }
 
         return 'done';
+    })
+    ->activity('ReadHistory', static fn(ActivityContext $context): array => array_map(
+        static fn(PropagatedHistory $history): array => [
+            'app' => $history->appId,
+            'instance' => $history->instanceId,
+            'workflow' => $history->workflowName,
+            'doubled' => $history->completionOf('Double')?->getResult(),
+        ],
+        $context->getPropagatedHistory(),
+    ))
+    ->workflow('ReadsHistory', static fn(WorkflowContext $context) => yield $context->callActivity(
+        'ReadHistory',
+        propagateHistory: HistoryPropagation::Lineage,
+    ))
+    ->workflow('SharesHistory', static function (WorkflowContext $context, string $app): Generator {
+        yield $context->callActivity('Double', 21);
+
+        return yield $context->callChildWorkflow(
+            'ReadsHistory',
+            appId: $app,
+            propagateHistory: HistoryPropagation::Lineage,
+        );
     })
     ->workflow('Child', static fn(WorkflowContext $context, int $number) => yield $context->callActivity('Double', $number))
     ->workflow('Where', static fn(WorkflowContext $context) => yield $context->callActivity('Where'))

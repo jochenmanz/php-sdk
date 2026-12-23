@@ -14,7 +14,7 @@ class InvokeHandlerTest extends DaprTests
     public function testInvokeMethodGet(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, [], json_encode('ok'))]);
-        $handler = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new InvokeHandler($stack->client);
         $appId = new AppId('my-app');
         $response = $handler->invokeMethod('GET', $appId, 'status');
 
@@ -29,7 +29,7 @@ class InvokeHandlerTest extends DaprTests
     public function testInvokeMethodPostWithData(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, [], json_encode(['received' => true]))]);
-        $handler = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new InvokeHandler($stack->client);
         $appId = new AppId('my-app', 'namespace');
         $response = $handler->invokeMethod('POST', $appId, 'submit', ['item' => 'test']);
 
@@ -44,7 +44,7 @@ class InvokeHandlerTest extends DaprTests
     public function testInvokeMethodWithMetadata(): void
     {
         $stack = $this->getHttpClientStack([new Response(200)]);
-        $handler = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new InvokeHandler($stack->client);
         $appId = new AppId('my-app');
         $handler->invokeMethod('GET', $appId, 'check', headers: ['X-Trace' => 'abc']);
 
@@ -55,7 +55,7 @@ class InvokeHandlerTest extends DaprTests
     public function testInvokeMethodWithEncodedMethodName(): void
     {
         $stack = $this->getHttpClientStack([new Response(200)]);
-        $handler = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new InvokeHandler($stack->client);
         $appId = new AppId('my-app');
         $handler->invokeMethod('GET', $appId, 'users/123');
 
@@ -67,7 +67,7 @@ class InvokeHandlerTest extends DaprTests
     {
         foreach ([false, '', null] as $value) {
             $stack = $this->getHttpClientStack([new Response(200)]);
-            new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))
+            new InvokeHandler($stack->client)
                 ->invokeMethod('POST', new AppId('app'), 'method', $value);
             self::assertSame(
                 $value === null ? '' : json_encode($value),
@@ -79,7 +79,7 @@ class InvokeHandlerTest extends DaprTests
     public function testQueryParametersAndRawBodiesReachTheCalledApp(): void
     {
         $stack = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(200)]);
-        $handler = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new InvokeHandler($stack->client);
 
         $handler->invokeMethod('PUT', new AppId('files'), 'upload', 'a,b;1,2', query: ['page' => '2'], contentType: 'text/csv');
 
@@ -92,7 +92,7 @@ class InvokeHandlerTest extends DaprTests
     public function testContentTypeHeaderControlsStringEncodingUnlessExplicitlyOverridden(): void
     {
         $stack = $this->getHttpClientStack([new Response(200), new Response(200)]);
-        $handler = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new InvokeHandler($stack->client);
         $app = new AppId('files');
         $headers = ['CONTENT-TYPE' => ['text/csv']];
 
@@ -111,7 +111,7 @@ class InvokeHandlerTest extends DaprTests
             new \GuzzleHttp\Psr7\Response(200, ['Content-Type' => 'text/plain; charset=utf-8'], 'plain text'),
             new \GuzzleHttp\Psr7\Response(204),
         ]);
-        $handler = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new InvokeHandler($stack->client);
 
         self::assertSame(['id' => 7], $handler->invoke('orders', 'create', ['item' => 'x']));
         self::assertSame('plain text', $handler->invoke('orders', 'ping', httpMethod: 'GET'));
@@ -125,14 +125,14 @@ class InvokeHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(200, ['Content-Type' => 'application/json'], '{oops')]);
 
         $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
-        new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->invoke('orders', 'create');
+        new InvokeHandler($stack->client)->invoke('orders', 'create');
     }
 
     public function testATextResponseIsNoObject(): void
     {
         $text = new Response(200, ['Content-Type' => 'text/html'], '<h1>Sign in</h1>');
         $stack = $this->getHttpClientStack([$text, $text]);
-        $handler = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+        $handler = new InvokeHandler($stack->client);
 
         self::assertSame('<h1>Sign in</h1>', $handler->invoke('orders', 'get', as: 'string'));
         $this->expectException(\InvalidArgumentException::class);
@@ -142,7 +142,7 @@ class InvokeHandlerTest extends DaprTests
     public function testInvokeReturnsTheDecodedBody(): void
     {
         $stack = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(200, body: '{"id":7}')]);
-        $body = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))
+        $body = new InvokeHandler($stack->client)
             ->invoke('orders', 'create', ['item' => 'x']);
 
         self::assertSame(['id' => 7], $body);

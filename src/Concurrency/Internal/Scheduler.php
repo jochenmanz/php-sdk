@@ -18,7 +18,7 @@ use GuzzleHttp\Promise\Utils;
  * polls in a loop until its group settles; host event loops (Revolt, ReactPHP, Swoole) call {@see pump()} from a
  * periodic timer instead, through {@see HostDriver}.
  *
- * Limits: non-polled transports (custom Guzzle clients or PHP builds without `ext-curl`) block all tasks; blocking
+ * Limits: transports that are not a `PollableTransport` block all tasks; blocking
  * calls inside a host loop stall that loop; cancellation cannot interrupt waits inside foreign fibers (`async()`,
  * `new Fiber`); and the scheduler shares Guzzle's process-wide promise queue.
  *
@@ -29,13 +29,14 @@ final class Scheduler
 {
     private static ?self $instance = null;
 
-    /** @var \WeakMap<Ticker, true> */
+    /** @var \WeakMap<Ticker, true> all but the delays */
     private \WeakMap $tickers;
     private TaskRegistry $registry;
     private HostWaiter $waiter;
     private TaskRunner $tasks;
     private DelayClock $delays;
     private SuspensionHolds $holds;
+    private IdleWait $idle;
 
     private function __construct()
     {
@@ -45,7 +46,7 @@ final class Scheduler
         $this->waiter = new HostWaiter();
         $this->tasks = new TaskRunner($this->registry, $this->waiter);
         $this->delays = new DelayClock();
-        $this->tickers[$this->delays] = true;
+        $this->idle = new IdleWait();
     }
 
     public static function get(): self
@@ -100,6 +101,7 @@ final class Scheduler
         foreach ($this->tickers as $ticker => $_) {
             $ticker->tick();
         }
+        $this->delays->tick();
         Utils::queue()->run();
 
         // Completed tasks can unblock their parents and settled promises can trigger follow-up work; drain until idle.
@@ -112,6 +114,16 @@ final class Scheduler
         $this->waiter->notifyAll();
 
         return $advanced;
+    }
+
+    private function pumpOrWait(): void
+    {
+        if ($this->pump() > 0) {
+            $this->idle->reset();
+
+            return;
+        }
+        $this->idle->wait($this->tickers, $this->delays->untilNext());
     }
 
     /**
@@ -166,7 +178,7 @@ final class Scheduler
             Fiber::suspend();
         }
         if (!$group->isSettled()) {
-            $this->waiter->await($group, $this->pump(...), $this->tasks->cancelGroup(...));
+            $this->waiter->await($group, $this->pumpOrWait(...), $this->tasks->cancelGroup(...));
         }
 
         return $group;
@@ -180,18 +192,9 @@ final class Scheduler
         $this->waiter->set($waiter);
     }
 
-    /**
-     * Returns whether a host event loop is driving {@see pump()}. Tickers must not block on network I/O when hosted,
-     * or they would stall the event loop.
-     */
-    public function isHosted(): bool
-    {
-        return $this->waiter->isInstalled();
-    }
-
     public function inFlight(): int
     {
-        $total = 0;
+        $total = $this->delays->inFlight();
         foreach ($this->tickers as $ticker => $_) {
             $total += $ticker->inFlight();
         }

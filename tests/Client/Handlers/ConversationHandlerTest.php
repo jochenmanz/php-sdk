@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\Handlers\ConversationHandler;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
+use Dapr\Tests\Mocks\MockTransport;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 
@@ -17,12 +15,10 @@ class ConversationHandlerTest extends TestCase
 
     private function createHandler(array $responses): ConversationHandler
     {
-        $mock = new MockHandler($responses);
-        $stack = HandlerStack::create($mock);
-        $stack->push(\GuzzleHttp\Middleware::history($this->history));
-        $client = new Client(['handler' => $stack]);
+        $client = new MockTransport($responses);
+        $this->history = &$client->history;
 
-        return new ConversationHandler(new \Dapr\Client\Transport\GuzzleTransport($client));
+        return new ConversationHandler($client);
     }
 
     public function testConverse(): void
@@ -87,15 +83,15 @@ class ConversationHandlerTest extends TestCase
     public function testMessagesAreSentAsOneInputAndToolCallsComeBackTyped(): void
     {
         $history = [];
-        $stack = HandlerStack::create(new MockHandler([new Response(200, [], json_encode([
+        $client = new MockTransport([new Response(200, [], json_encode([
             'contextId' => 'c1',
             'outputs' => [['choices' => [[
                 'finishReason' => 'tool_calls',
                 'message' => ['toolCalls' => [['id' => 't1', 'function' => ['name' => 'weather', 'arguments' => '{}']]]],
             ]]]],
-        ]))]));
-        $stack->push(\GuzzleHttp\Middleware::history($history));
-        $handler = new ConversationHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => $stack])));
+        ]))]);
+        $history = &$client->history;
+        $handler = new ConversationHandler($client);
 
         $result = $handler->converse('openai', [
             \Dapr\Client\Conversation\ConversationMessage::system('Be brief.'),

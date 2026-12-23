@@ -4,19 +4,17 @@ declare(strict_types=1);
 
 namespace Dapr\Tests;
 
+use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Tests\Mocks\MockedHttpClientContainer;
 use DI\Container;
 use DI\ContainerBuilder;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Middleware;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
 use WeakMap;
@@ -82,11 +80,7 @@ abstract class DaprTests extends TestCase
         array|null &$history = null,
     ): MockedHttpClientContainer {
         $container = new MockedHttpClientContainer();
-        $container->mock = new MockHandler($responseQueue);
-        $history = Middleware::history($container->history);
-        $container->handlerStack = HandlerStack::create($container->mock);
-        $container->handlerStack->push($history);
-        $container->client = new Client(['handler' => $container->handlerStack]);
+        $container->client = new MockTransport($responseQueue, $container->history);
         $history = &$container->history;
 
         return $container;
@@ -105,49 +99,49 @@ abstract class DaprTests extends TestCase
         return $request;
     }
 
-    protected function getNewActorHandler(Client $httpClient): ActorHandler
+    protected function getNewActorHandler(SidecarTransport $httpClient): ActorHandler
     {
-        return new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient), new ReentrancyTokenContext());
+        return new ActorHandler($httpClient, new ReentrancyTokenContext());
     }
 
-    protected function getNewStateHandler(Client $httpClient): StateHandler
+    protected function getNewStateHandler(SidecarTransport $httpClient): StateHandler
     {
-        return new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+        return new StateHandler($httpClient);
     }
 
-    protected function getNewPubSubHandler(Client $httpClient): \Dapr\Client\Handlers\PubSubHandler
+    protected function getNewPubSubHandler(SidecarTransport $httpClient): \Dapr\Client\Handlers\PubSubHandler
     {
-        return new \Dapr\Client\Handlers\PubSubHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+        return new \Dapr\Client\Handlers\PubSubHandler($httpClient);
     }
 
-    protected function getNewSecretsHandler(Client $httpClient): \Dapr\Client\Handlers\SecretsHandler
+    protected function getNewSecretsHandler(SidecarTransport $httpClient): \Dapr\Client\Handlers\SecretsHandler
     {
-        return new \Dapr\Client\Handlers\SecretsHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+        return new \Dapr\Client\Handlers\SecretsHandler($httpClient);
     }
 
-    protected function getNewWorkflowHandler(Client $httpClient): \Dapr\Client\Handlers\WorkflowHandler
+    protected function getNewWorkflowHandler(SidecarTransport $httpClient): \Dapr\Client\Handlers\WorkflowHandler
     {
-        return new \Dapr\Client\Handlers\WorkflowHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+        return new \Dapr\Client\Handlers\WorkflowHandler($httpClient);
     }
 
-    protected function getNewSidecarHandler(Client $httpClient): \Dapr\Client\Handlers\SidecarHandler
+    protected function getNewSidecarHandler(SidecarTransport $httpClient): \Dapr\Client\Handlers\SidecarHandler
     {
-        return new \Dapr\Client\Handlers\SidecarHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+        return new \Dapr\Client\Handlers\SidecarHandler($httpClient);
     }
 
-    protected function getNewConfigurationHandler(Client $httpClient): ConfigurationHandler
+    protected function getNewConfigurationHandler(SidecarTransport $httpClient): ConfigurationHandler
     {
-        return new ConfigurationHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+        return new ConfigurationHandler($httpClient);
     }
 
-    protected function getNewLockHandler(Client $httpClient): LockHandler
+    protected function getNewLockHandler(SidecarTransport $httpClient): LockHandler
     {
-        return new LockHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+        return new LockHandler($httpClient);
     }
 
-    protected function getNewMetadataHandler(Client $httpClient): MetadataHandler
+    protected function getNewMetadataHandler(SidecarTransport $httpClient): MetadataHandler
     {
-        return new MetadataHandler(new \Dapr\Client\Transport\GuzzleTransport($httpClient));
+        return new MetadataHandler($httpClient);
     }
 
     /**

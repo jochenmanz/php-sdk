@@ -18,7 +18,7 @@ These words carry multiple meanings here. Qualify them whenever context does not
 | concurrency | **Write concurrency** (ETags) or **Task** concurrency (fibers) |
 | metadata | **Request metadata**, event metadata (headers arriving with a callback), or sidecar metadata (runtime info reported by the sidecar) |
 | binding | **Input binding** or **Output binding** |
-| client | the **Client** (this SDK's facade) or the Guzzle client under its **Transport** |
+| client | the **Client** (this SDK's facade) or its **Transport**, which sends the requests |
 
 ## The two directions
 

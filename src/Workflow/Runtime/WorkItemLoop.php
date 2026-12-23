@@ -114,6 +114,7 @@ final class WorkItemLoop implements Ticker
     {
         if ($this->phase === WorkerPhase::Stopping) {
             $this->queue?->release();
+            StopSignals::release();
         }
     }
 

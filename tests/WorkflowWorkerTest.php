@@ -586,6 +586,25 @@ class WorkflowWorkerTest extends TestCase
         }
     }
 
+    /**
+     * Repeated signals do not end the process while it stops, and a later one always does.
+     */
+    #[\PHPUnit\Framework\Attributes\RequiresPhpExtension('pcntl')]
+    #[\PHPUnit\Framework\Attributes\TestWith(['again', 'stopped,'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['hanging', ''])]
+    public function testALaterSignalEndsTheProcess(string $case, string $output): void
+    {
+        $process = proc_open(
+            ['timeout', '-s', 'KILL', '5', PHP_BINARY, __DIR__ . '/Fixtures/signalled-worker.php', $case],
+            [1 => ['pipe', 'w']],
+            $pipes,
+        );
+        self::assertIsResource($process);
+
+        self::assertSame($output, stream_get_contents($pipes[1]));
+        self::assertNotSame(137, proc_close($process), 'it had to be killed');
+    }
+
     public function testTheNumberOfWorkItemsAtATimeMustBePositive(): void
     {
         $this->expectException(InvalidArgumentException::class);

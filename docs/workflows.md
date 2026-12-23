@@ -198,7 +198,7 @@ if ($state->runtimeStatus === WorkflowStatus::Failed) {
 
 | Method | Use |
 | --- | --- |
-| `schedule($name, $input, $instanceId)` | Starts an instance and returns its ID. Dapr chooses the ID if you pass none. |
+| `schedule($name, $input, $instanceId, $startAt)` | Starts an instance and returns its ID. Dapr chooses the ID if you pass none. With `$startAt` it [starts later](#starting-later). |
 | `getState($id)` | Status, output (`getOutput()`), failure and custom status |
 | `waitForStart($id)`, `waitForCompletion($id)` | Ask repeatedly until the status is reached. Throw `WaitTimedOut` after `timeoutSeconds` (60 and 300 by default) |
 | `raiseEvent($id, $name, $data)` | Sends an [event](#waiting-for-an-event) |
@@ -207,6 +207,31 @@ if ($state->runtimeStatus === WorkflowStatus::Failed) {
 | `purge($id)` | Deletes a finished instance with its history |
 
 The status `Stalled` means that the workers lack the code of this instance, see [Changing a workflow](#changing-a-workflow).
+
+### Starting later
+
+```php
+$id = $client->workflow->schedule('SendReminder', ['order' => 7], startAt: new DateTimeImmutable('+1 day'));
+```
+
+Until then the instance has the status `Pending`. An event that you send it, or `suspend()` and `resume()`, start it early. If
+it must not run before its time, let the workflow itself wait with `createTimer()`. `waitForStart()` gives up after 60 seconds,
+so pass a longer `timeoutSeconds`. `startAt` uses the gRPC port of the sidecar.
+
+### Workflows of another app
+
+`forApp()` gives you the same methods for the workflows of another app, for example in an admin tool:
+
+```php
+$orders = $client->workflow->forApp('orders');
+$id = $orders->schedule('Checkout', ['item' => 'book']);
+$orders->raiseEvent($id, 'approved');
+$state = $orders->waitForCompletion($id);
+```
+
+Both apps must be in the same namespace, and a worker of the other app must be connected. Once the other app has a
+[`WorkflowAccessPolicy`](https://docs.dapr.io/operations/security/workflow-access-policy/), it decides who may do what. Listing
+instances and reading their history works only in the app that owns them.
 
 ### History and rerun
 

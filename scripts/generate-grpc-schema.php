@@ -26,6 +26,7 @@ const RPCS = [
     'TaskHubSidecarService/ListInstanceIDs',
     'TaskHubSidecarService/GetInstanceHistory',
     'TaskHubSidecarService/RerunWorkflowFromEvent',
+    'dapr.proto.runtime.v1.Dapr/StartWorkflowBeta1',
     'dapr.proto.runtime.v1.Dapr/ListJobs',
     'dapr.proto.runtime.v1.Dapr/DeleteJobsByPrefix',
     'dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType',
@@ -142,11 +143,7 @@ $type = static fn(array $field): string => $field['type'] === TYPE_MESSAGE
 
 $lines = [];
 foreach ($plain as $name => $message) {
-    if ($message['field'] === []) {
-        $lines[] = "        '{$short($name)}' => [],";
-        continue;
-    }
-    $lines[] = "        '{$short($name)}' => [";
+    $fields = [];
     foreach ($message['field'] as $field) {
         $entry = $field['type'] === TYPE_MESSAGE ? $messages[$field['type_name']] : null;
         [$kind, $shape] = match (true) {
@@ -156,9 +153,11 @@ foreach ($plain as $name => $message) {
             default => [$type($field), ''],
         };
         $group = array_key_exists('oneof', $field) ? ", {$field['oneof']}" : '';
-        $lines[] = "            {$field['number']} => ['{$field['name']}', '{$kind}', '{$shape}'{$group}],";
+        $fields[] = "{$field['number']} => ['{$field['name']}', '{$kind}', '{$shape}'{$group}]";
     }
-    $lines[] = '        ],';
+    $lines[] = count($fields) < 2
+        ? "        '{$short($name)}' => [" . implode('', $fields) . '],'
+        : "        '{$short($name)}' => [\n            " . implode(",\n            ", $fields) . ",\n        ],";
 }
 $rpcLines = array_map(static function (string $rpc) use ($rpcs, $short): string {
     [$input, $output] = [$short($rpcs[$rpc]['input']), $short($rpcs[$rpc]['output'])];

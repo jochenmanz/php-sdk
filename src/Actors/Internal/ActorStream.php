@@ -46,11 +46,13 @@ final class ActorStream implements StreamSession
     /**
      * @param RequestHandlerInterface $app serves the callbacks, such as {@see DaprAppHandler}
      * @param positive-int $concurrency max concurrent turns
+     * @param float $closingTime seconds the sidecar gets to read the last answers
      */
     public function __construct(
         private readonly RequestHandlerInterface $app,
         private readonly int $concurrency,
         private readonly LoggerInterface $logger,
+        private readonly float $closingTime = self::CLOSING_TIME,
     ) {}
 
     #[\Override]
@@ -76,7 +78,7 @@ final class ActorStream implements StreamSession
                 ))),
             );
             if ($queue->canAnswer()) {
-                $queue->finish(self::CLOSING_TIME);
+                $queue->finish($this->closingTime);
             }
         } finally {
             $this->queue = null;

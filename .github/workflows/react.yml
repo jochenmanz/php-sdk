@@ -6,6 +6,7 @@ name: ReactPHP host check
 
 on:
   push:
+    branches: [ main ]
     paths:
       - 'composer.json'
       - 'composer.lock'
@@ -26,6 +27,11 @@ on:
       - 'src/Concurrency/**'
       - '.github/workflows/react.yml'
   workflow_dispatch:
+
+# A new push to a pull request cancels its outdated run. Other runs each get their own group, so none is cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

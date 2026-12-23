@@ -385,8 +385,7 @@ them are read-only: create a new object instead of changing one. Middleware, `To
 well. Wrap a class instead of extending it. You can still extend `ActorState`, `AbstractActor`, `HealthCheck` and the cache
 classes.
 
-**Internal classes** are in `Internal` namespaces now, including everything that was in `Dapr\Helpers`. They may change in
-any release.
+**Internal classes** are in `Internal` namespaces. They may change in any release.
 
 ## Checklist
 

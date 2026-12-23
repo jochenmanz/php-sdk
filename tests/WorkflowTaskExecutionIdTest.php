@@ -7,8 +7,7 @@ use Dapr\Workflow\ActivityContext;
 use Dapr\Workflow\Internal\History\HistoryEventMapper;
 use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\Registry;
-use Dapr\Workflow\Runtime\Action;
-use Dapr\Workflow\Runtime\History;
+use Dapr\Workflow\Internal\Action;
 use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\TestCase;
 

@@ -9,7 +9,7 @@ use Dapr\Client\Handlers\ActorHandler;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
-final class ActorProxy
+class ActorProxy
 {
     public function __construct(
         private ActorHandler $actorHandler,

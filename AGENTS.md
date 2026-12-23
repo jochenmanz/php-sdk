@@ -55,8 +55,8 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   holds its recursion guard while suspended—it runs inside `Scheduler::withoutSuspending()`, where every SDK wait blocks.
 - **Public API.** Classes in an `Internal` namespace may change, and so may members marked `@internal`; nothing public
   may take or return them. Everything else is public API: put a new class into `Internal` unless applications need it. Value
-  objects are `final readonly`. A class stays open only as an extension point or because applications replace it in tests
-  (the client handlers). `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
+  objects are `final`, and `readonly` unless callers change them after construction. A class stays open only as an extension point or because applications replace it in tests
+  (the client handlers, `ActorProxy`). `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
   public because `ActorHandler` uses them.
 - **Actor proxies.** `ActorProxy::get()` returns an instance of a class that `Actors\Internal\ProxyClass` generates
   once per interface (methods by `ProxyMethod`) and `ProxyCache` writes to a PHP file and `require`s, so opcache keeps

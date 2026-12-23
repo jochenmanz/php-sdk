@@ -17,7 +17,7 @@ where a framework's `.env` loader may put them.
 
 | Setting | Default | Argument of `create()` |
 | --- | --- | --- |
-| Whole-call timeout | 60 s (the deprecated configuration stream is exempt) | `timeout: 10.0`, or `null` for none |
+| Whole-call timeout | 60 s | `timeout: 10.0`, or `null` for none |
 | Connect timeout | 5 s | `connectTimeout: 2.0` |
 | Retries | none | `retries: 3`: retries GET, PUT, DELETE, HEAD and OPTIONS calls with seekable bodies that got no response (connection refused, dropped or timed out before any reply) or a `503`, with exponential backoff. A response that timed out while arriving is not retried: the sidecar already served the call. Service invocation, actor calls, output bindings, configuration registration and configuration unsubscribe are excluded. A delete with an ETag is retried only after a `503`: when its answer is lost it may have worked, and a repeat could report a conflict that never was. |
 | Logging | none | `logger: $psr3Logger`: one debug line per call with method, path (no query values), status and duration. Transport failures include the exception class. |
@@ -232,5 +232,6 @@ For anything else, implement `Dapr\Client\Transport\SidecarTransport` and pass i
 ## API stability
 
 The public API follows semantic versioning. Classes in an `Internal` namespace and members marked
-`@internal` may change in any release. Methods with new optional parameters are not a breaking change, so extend the open client
-handlers only for test doubles, or use [`FakeSidecar`](#testing-code-that-uses-the-client) instead.
+`@internal` may change in any release. Adding an optional parameter
+to a method does not count as a breaking change, although it breaks a subclass that overrides the method. Extend the open client
+handlers and `ActorProxy` only for test doubles, or use [`FakeSidecar`](#testing-code-that-uses-the-client) instead.

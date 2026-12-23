@@ -16,6 +16,7 @@ use Dapr\AppCallback\AppCallbacks;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\HandlerResolver;
 use Dapr\Bridge\Laravel\Console\GenerateActorProxies;
+use Dapr\Bridge\Laravel\Console\RunActors;
 use Dapr\Bridge\Laravel\Console\RunTopics;
 use Dapr\Bridge\Laravel\Console\RunWorkflows;
 use Dapr\Bridge\Laravel\Routing\DaprRouteRegistrar;
@@ -103,7 +104,7 @@ class DaprServiceProvider extends ServiceProvider
 
         // @mago-expect analysis:redundant-logical-operation — the provider also runs on a bare container (illuminate/* without the framework)
         if ($this->app instanceof \Illuminate\Contracts\Foundation\Application && $this->app->runningInConsole()) {
-            $this->commands([GenerateActorProxies::class, RunTopics::class, RunWorkflows::class]);
+            $this->commands([GenerateActorProxies::class, RunActors::class, RunTopics::class, RunWorkflows::class]);
             $this->optimizes(optimize: 'dapr:proxies');
         }
     }

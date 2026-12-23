@@ -119,4 +119,30 @@ final class MessageQueue
             $next->resolve(null);
         }
     }
+
+    /**
+     * Answers over the stream; for streams in which both sides send.
+     */
+    public function send(string $message): void
+    {
+        $this->stream->send($message);
+    }
+
+    /**
+     * Half-closes the stream and waits until the sidecar has read every answer. It confirms that by ending the stream,
+     * with an error status.
+     *
+     * @param float $seconds how long the sidecar may take
+     */
+    public function finish(float $seconds): void
+    {
+        $this->stream->finish();
+        try {
+            Concurrent::race(
+                fn(): null => Await::polled($this->stream->ended()),
+                static fn() => Concurrent::delay($seconds),
+            );
+        } catch (DaprException) { // @mago-expect lint:no-empty-catch-clause — the normal end of a half-closed stream
+        }
+    }
 }

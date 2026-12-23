@@ -45,6 +45,7 @@ final class Codec
      * @param array<string, array<int, Field>> $messages message name => [field number => [name, type, shape]]
      */
     public function __construct(
+        // @mago-expect analysis:invalid-parameter-default-value — the constant is too large for the analyzer to infer
         private readonly array $messages = Schema::MESSAGES,
     ) {}
 

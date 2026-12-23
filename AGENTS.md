@@ -64,7 +64,9 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 ### Building Blocks
 
 1. **State Management** (`src/State/`): StateManager, StateItem, TransactionalState
-2. **Actors** (`src/Actors/`): `Actor` interface, `AbstractActor` base class, ActorProxy, ActorRuntime, ActorConfig
+2. **Actors** (`src/Actors/`): `Actor` interface, `AbstractActor` base class, ActorProxy, ActorRuntime, ActorConfig.
+   `ActorWorker` hosts actors over a gRPC stream: `Internal\ActorStream` turns each call into the HTTP callback
+   (`Internal\StreamedCall`) that `DaprAppHandler` or the app's web server serves.
 3. **Pub/Sub** (`src/PubSub/`): Topic, Subscription, CloudEvent. `TopicWorker` receives events over gRPC streams:
    `Internal\TopicStreams` turns each one into the HTTP delivery that `DaprAppHandler` (or the app's web server) serves,
    so there is one implementation of topic handling.
@@ -80,7 +82,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 ### gRPC
 
 `src/Worker/Internal/StreamWorker` runs every worker: it alone reconnects, backs off and handles stop signals, and calls a
-`StreamSession` (`WorkItemLoop`, `TopicStreams`, `ConfigurationStream`) for each connection.
+`StreamSession` (`WorkItemLoop`, `TopicStreams`, `ConfigurationStream`, `ActorStream`) for each connection.
 
 `src/Grpc/` serves only features that have no HTTP API (`docs/adr/0002-grpc-where-http-has-no-api.md`): never add a
 gRPC twin of an HTTP call. `Http2\Connection` is a custom client over a stream socket, polled by the scheduler as a

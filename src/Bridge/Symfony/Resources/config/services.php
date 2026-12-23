@@ -15,6 +15,7 @@ use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
 use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
+use Dapr\Bridge\Symfony\Console\RunActors;
 use Dapr\Bridge\Symfony\Console\RunTopics;
 use Dapr\Bridge\Symfony\Console\RunWorkflows;
 use Dapr\Bridge\Symfony\Controller\DaprCallbackController;
@@ -132,6 +133,7 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(Registry::class)->arg('$resolver', service(Psr11HandlerResolver::class));
     if (class_exists(Command::class)) {
         $services->set(RunWorkflows::class)->tag('console.command', ['command' => 'dapr:workflows']);
+        $services->set(RunActors::class)->tag('console.command', ['command' => 'dapr:actors']);
         $services->set(RunTopics::class)->tag('console.command', ['command' => 'dapr:topics']);
     }
     $services->set(HealthCheck::class);

@@ -17,9 +17,9 @@ offers there and gRPC only for the operations it does not, such as workflow hist
   stream. Dapr sends a reset today, but an intermediary proxy need not, and no wrapper around libcurl can work around
   that limitation.
 
-Receiving events over a stream looks like a twin of the HTTP callbacks, but HTTP cannot deliver to a process without a web
-server. The topic worker therefore only carries events: it hands each one to the app handler as the same request the
-sidecar would send.
+Receiving events or actor calls over a stream looks like a twin of the HTTP callbacks, but HTTP cannot deliver to a process
+without a web server. The topic and actor workers therefore only carry messages: they hand each one to the app handler as
+the same request the sidecar would send.
 
 ## Considered
 

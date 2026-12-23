@@ -30,6 +30,7 @@ const RPCS = [
     'dapr.proto.runtime.v1.Dapr/DeleteJobsByPrefix',
     'dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType',
     'dapr.proto.runtime.v1.Dapr/SubscribeTopicEventsAlpha1',
+    'dapr.proto.runtime.v1.Dapr/SubscribeConfiguration',
 ];
 
 // Messages that travel inside a google.protobuf.Any, which no RPC reaches by type.

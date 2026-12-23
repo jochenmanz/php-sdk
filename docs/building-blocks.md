@@ -188,7 +188,27 @@ $subscription = $client->configuration->register(storeName: 'config', keys: ['be
 $client->configuration->unsubscribe($subscription->storeName, $subscription->id);
 ```
 
-`register()` instructs the sidecar to POST changes for the specified keys (or the entire store when no keys are given)
+To follow changes in a long-running process without a web server, use a `ConfigurationWorker`:
+
+```php
+use Dapr\AppCallback\ConfigurationUpdate;
+use Dapr\Configuration\ConfigurationWorker;
+
+$worker = new ConfigurationWorker('config', static function (ConfigurationUpdate $update) use ($flags): void {
+    foreach ($update->items as $key => $item) {
+        $flags->set($key, $item->value);
+    }
+    array_map($flags->remove(...), $update->deletedKeys);
+}, keys: ['beta']);
+$worker->run(); // until SIGTERM or SIGINT, or stop()
+```
+
+The callback first receives the current values, then every change, and after a reconnect the current values again, so nothing
+is missed. It runs in the worker process, so the values reach only that process. To follow the configuration inside another
+worker, run both: `Concurrent::all($topicWorker->run(...), $worker->run(...))`. It uses the sidecar's gRPC port and needs no
+PHP extension.
+
+An app with a web server can receive changes as callbacks instead. `register()` instructs the sidecar to POST changes for the specified keys (or the entire store when no keys are given)
 to the app, returning a `ConfigurationSubscription` with the store name and opaque `id`. The sidecar requires an app
 channel (`--app-port`); without one, registration fails with `ERR_APP_CHANNEL_NIL`. Mount a
 `Dapr\AppCallback\ConfigurationReceiver` to handle updates ([hosting](hosting.md#configuration-updates)).

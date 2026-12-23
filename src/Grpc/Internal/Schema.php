@@ -37,6 +37,10 @@ final class Schema
             'SubscribeTopicEventsRequestAlpha1',
             'SubscribeTopicEventsResponseAlpha1',
         ],
+        '/dapr.proto.runtime.v1.Dapr/SubscribeConfiguration' => [
+            'SubscribeConfigurationRequest',
+            'SubscribeConfigurationResponse',
+        ],
     ];
 
     public const array MESSAGES = [
@@ -382,6 +386,11 @@ final class Schema
             2 => ['name', 'string', 'optional', 0],
         ],
         'WorkflowVersionNotAvailableAction' => [],
+        'ConfigurationItem' => [
+            1 => ['value', 'string', ''],
+            2 => ['version', 'string', ''],
+            3 => ['metadata', 'string', 'string'],
+        ],
         'JobFailurePolicy' => [
             1 => ['drop', '@JobFailurePolicyDrop', 'optional', 0],
             2 => ['constant', '@JobFailurePolicyConstant', 'optional', 0],
@@ -407,6 +416,15 @@ final class Schema
         'ListJobsRequest' => [],
         'ListJobsResponse' => [
             1 => ['jobs', '@Job', 'list'],
+        ],
+        'SubscribeConfigurationRequest' => [
+            1 => ['store_name', 'string', ''],
+            2 => ['keys', 'string', 'list'],
+            3 => ['metadata', 'string', 'string'],
+        ],
+        'SubscribeConfigurationResponse' => [
+            1 => ['id', 'string', ''],
+            2 => ['items', '@ConfigurationItem', 'string'],
         ],
         'SubscribeTopicEventsRequestAlpha1' => [
             1 => ['initial_request', '@SubscribeTopicEventsRequestInitialAlpha1', 'optional', 0],

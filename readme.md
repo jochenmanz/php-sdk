@@ -29,12 +29,13 @@ final class OrderHandler implements TopicHandler
 - **Typed.** Payloads, state, and actor calls hydrate into your own classes, enums, and date objects.
 - **Concurrent without promises.** `Concurrent::all()` runs blocking-style calls concurrently on a single thread.
 - **Framework-friendly.** Ships a Symfony bundle, a Laravel provider, and a container-free plain-PHP host. The only
-  runtime dependencies are Guzzle and PSR interfaces—no PHP extension required.
+  runtime dependencies are Guzzle, PSR interfaces and the common PHP extensions `ctype`, `filter`, `json` and
+  `mbstring`.
 - **Workflows in PHP.** Author durable workflows as generator functions and run them from a worker.
 - **Testable.** `FakeSidecar` stores state and records published events in memory, and `WorkflowTester` runs workflows with
   fake activities and time, so unit tests run without Dapr.
 
-**Requirements and constraints:** PHP 8.5 and Dapr 1.19. See [What is supported](#what-is-supported) for details.
+**Requirements and constraints:** PHP 8.5 or later and Dapr 1.19. See [What is supported](#what-is-supported) for details.
 
 # Installation
 
@@ -48,7 +49,7 @@ composer require dapr/php-sdk:dev-main
 
 Optional integrations require packages your application typically already has:
 
-- `Dapr\Bridge\Symfony` and `Dapr\Bridge\Laravel`: the framework's own components.
+- `Dapr\Bridge\Symfony` and `Dapr\Bridge\Laravel`: the framework's own components (Symfony 8.1 or later, Laravel 13).
 - `Dapr\Bridge\PhpDi`: `php-di/php-di`. `Dapr\Bridge\Psr11`: any PSR-11 container.
 - `Dapr\Bridge\Amp`, `Dapr\Bridge\React`, and `Dapr\Bridge\Swoole`: `amphp/amp`, `react/async` with
   `react/event-loop`, or `ext-swoole`. These drive the concurrency scheduler from the host event loop.

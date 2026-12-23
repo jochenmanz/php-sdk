@@ -74,7 +74,7 @@ event.
 
 ## Web servers
 
-Any server running PHP 8.5 works. Keep these Dapr-specific constraints in mind:
+Any server running PHP 8.5 or later works. Keep these Dapr-specific constraints in mind:
 
 - **Workers.** A sidecar call can trigger a callback into the same app before returning (actor calls always do when the
   app hosts the target actor). If every worker is blocked waiting for such a call, none remains to serve the callback

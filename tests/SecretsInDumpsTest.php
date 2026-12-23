@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Dapr\Tests;
+
+use Closure;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Client\DaprClient;
@@ -11,12 +14,14 @@ use Dapr\Exceptions\GrpcException;
 use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Middleware\Defaults\TokenAuth;
-use Dapr\Mocks\GrpcServer;
+use Dapr\Tests\Mocks\GrpcServer;
 use Dapr\Worker\Internal\RemoteApp;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\WorkflowWorker;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Throwable;
 
 /** Objects end up in dumps, error reports and logs as a whole, so they must not show the secrets they hold. */
 final class SecretsInDumpsTest extends TestCase

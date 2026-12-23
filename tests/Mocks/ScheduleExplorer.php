@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Mocks;
+namespace Dapr\Tests\Mocks;
 
 use Closure;
-use Dapr\Mocks\ActorSchedule\ScheduleChoice;
-use Dapr\Mocks\ActorSchedule\ScheduleFailure;
-use Dapr\Mocks\ActorSchedule\ScheduleReport;
-use Dapr\Mocks\ActorSchedule\ScheduleSession;
+use Dapr\Tests\Mocks\ActorSchedule\ScheduleChoice;
+use Dapr\Tests\Mocks\ActorSchedule\ScheduleFailure;
+use Dapr\Tests\Mocks\ActorSchedule\ScheduleReport;
+use Dapr\Tests\Mocks\ActorSchedule\ScheduleSession;
 use Throwable;
 
 final class ScheduleExplorer

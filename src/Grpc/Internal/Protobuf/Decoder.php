@@ -19,6 +19,14 @@ use InvalidArgumentException;
 // @mago-expect lint:cyclomatic-complexity,kan-defect — one branch per kind of field and type
 final class Decoder
 {
+    /**
+     * Messages within messages. PHP crashes while it frees arrays that are nested too deeply. A level of JSON takes two or
+     * three messages, so this admits about what `json_decode()` does.
+     */
+    private const int DEEPEST = 1_536;
+
+    private int $depth = 0;
+
     /** @var array<string, array<string, mixed>> default field values per message */
     private array $defaults = [];
 
@@ -137,6 +145,22 @@ final class Decoder
         }
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    private function decodeNested(string $message, string $bytes, int $offset, int $end): array
+    {
+        if ($this->depth >= self::DEEPEST) {
+            throw new MalformedMessage("{$message} is nested too deeply");
+        }
+        $this->depth++;
+        try {
+            return $this->decodeRange($message, $bytes, $offset, $end);
+        } finally {
+            $this->depth--;
+        }
+    }
+
     private function decodeValue(string $type, string $bytes, int &$offset, int $length): mixed
     {
         if ($type === 'string' || $type === 'bytes') {
@@ -147,7 +171,7 @@ final class Decoder
         if ($type[0] === '@') {
             $offset += $length;
 
-            return $this->decodeRange(substr($type, 1), $bytes, $offset - $length, $offset);
+            return $this->decodeNested(substr($type, 1), $bytes, $offset - $length, $offset);
         }
         $fixed = WireFormat::FIXED[$type] ?? null;
         if ($fixed === null) {

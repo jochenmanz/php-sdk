@@ -110,4 +110,4 @@ Optional packages and extensions:
 
 Questions about Dapr are welcome on the [Dapr Discord](https://bit.ly/dapr-discord). To change this SDK, start with
 [CONTRIBUTING.md](CONTRIBUTING.md). It continues [`dapr/php-sdk`](https://github.com/dapr/php-sdk) under the
-[Apache License 2.0](LICENSE).
+[Apache License 2.0](LICENSE). Report a security problem as described in [SECURITY.md](SECURITY.md), not in a public issue.

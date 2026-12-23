@@ -32,7 +32,17 @@ const RPCS = [
 ];
 
 // Messages that travel inside a google.protobuf.Any, which no RPC reaches by type.
-const EXTRA_MESSAGES = ['google.protobuf.Value'];
+const EXTRA_MESSAGES = [
+    'google.protobuf.Value',
+    'google.protobuf.BoolValue',
+    'google.protobuf.BytesValue',
+    'google.protobuf.DoubleValue',
+    'google.protobuf.FloatValue',
+    'google.protobuf.Int32Value',
+    'google.protobuf.Int64Value',
+    'google.protobuf.UInt32Value',
+    'google.protobuf.UInt64Value',
+];
 
 // Subset of google/protobuf/descriptor.proto needed to parse a descriptor set with our own codec.
 const DESCRIPTORS = [

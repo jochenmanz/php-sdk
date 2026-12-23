@@ -145,7 +145,7 @@ foreach ($history as $event) {
 $failed = array_find($history, static fn($event): bool => $event->type === 'taskFailed');
 if ($failed !== null) {
     $newId = $client->workflow->rerun($id, $failed->scheduledId);
-    $newId = $client->workflow->rerunWithInput($id, $failed->scheduledId, ['card' => 'other']); // or with a new input
+    // To give the step another input instead: rerunWithInput($id, $failed->scheduledId, ['card' => 'other'])
 }
 ```
 

@@ -31,7 +31,7 @@ final readonly class Job
 
         return new self(
             name: $string('name') ?? '',
-            data: self::unwrap($job['data'] ?? null),
+            data: $job['data'] ?? null,
             schedule: $string('schedule'),
             dueTime: $string('dueTime'),
             repeats: is_int($job['repeats'] ?? null) ? $job['repeats'] : null,
@@ -42,21 +42,6 @@ final readonly class Job
                 default => null,
             },
         );
-    }
-
-    /**
-     * The sidecar stores the data as a protobuf `Any` and returns it over HTTP with that envelope.
-     */
-    private static function unwrap(mixed $data): mixed
-    {
-        $isEnvelope =
-            is_array($data)
-            && count($data) === 2
-            && array_key_exists('value', $data)
-            && is_string($data['@type'] ?? null)
-            && str_starts_with($data['@type'], 'type.googleapis.com/google.protobuf.');
-
-        return $isEnvelope ? $data['value'] : $data;
     }
 
     public function getData(string $as = 'mixed'): mixed

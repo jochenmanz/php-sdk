@@ -14,6 +14,7 @@ use Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Bridge\Symfony\Messenger\DaprPubSubTransportFactory;
+use Dapr\Client\Transport\GrpcTransport;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
@@ -81,6 +82,7 @@ class DaprExtension extends Extension
             $config['http_port'],
             $config['client'],
         );
+        ClientDefinition::configureTimeouts($container->getDefinition(GrpcTransport::class), $config['client']);
 
         $container->setParameter('dapr.http_port', $config['http_port']);
 

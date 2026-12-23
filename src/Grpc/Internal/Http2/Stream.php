@@ -65,7 +65,7 @@ final class Stream
     public function __construct(
         public readonly int $id,
         private int $sendWindow,
-        private readonly ?float $deadline,
+        public readonly ?float $deadline,
         private readonly Closure $credit,
         private readonly Closure $flush,
         private readonly Closure $reset,

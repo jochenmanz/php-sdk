@@ -40,12 +40,9 @@ final readonly class Channel
     /**
      * @throws \Dapr\Exceptions\ConnectionFailed when the sidecar cannot be reached
      */
-    public static function open(SidecarConfig $config): self
+    public static function open(SidecarConfig $config, float $connectTimeout = self::CONNECT_TIMEOUT): self
     {
-        return new self(
-            Connection::open(Endpoint::parse($config->grpcEndpoint), self::CONNECT_TIMEOUT),
-            $config->apiToken,
-        );
+        return new self(Connection::open(Endpoint::parse($config->grpcEndpoint), $connectTimeout), $config->apiToken);
     }
 
     /**

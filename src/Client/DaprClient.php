@@ -104,7 +104,7 @@ class DaprClient
             ),
         );
 
-        $rpc ??= new GrpcTransport(SidecarConfig::fromEnvironment(), $timeout);
+        $rpc ??= new GrpcTransport(SidecarConfig::fromEnvironment(), $timeout, $connectTimeout);
 
         return new self(
             state: new StateHandler($transport),

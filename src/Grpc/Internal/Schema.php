@@ -413,12 +413,27 @@ final class Schema
             1 => ['type_url', 'string', ''],
             2 => ['value', 'bytes', ''],
         ],
+        'BoolValue' => [
+            1 => ['value', 'bool', ''],
+        ],
+        'BytesValue' => [
+            1 => ['value', 'bytes', ''],
+        ],
+        'DoubleValue' => [
+            1 => ['value', 'double', ''],
+        ],
         'Duration' => [
             1 => ['seconds', 'int', ''],
             2 => ['nanos', 'int', ''],
         ],
         'Empty' => [],
+        'FloatValue' => [
+            1 => ['value', 'float', ''],
+        ],
         'Int32Value' => [
+            1 => ['value', 'int', ''],
+        ],
+        'Int64Value' => [
             1 => ['value', 'int', ''],
         ],
         'ListValue' => [
@@ -433,6 +448,12 @@ final class Schema
         'Timestamp' => [
             1 => ['seconds', 'int', ''],
             2 => ['nanos', 'int', ''],
+        ],
+        'UInt32Value' => [
+            1 => ['value', 'int', ''],
+        ],
+        'UInt64Value' => [
+            1 => ['value', 'int', ''],
         ],
         'Value' => [
             1 => ['null_value', 'int', 'optional', 0],

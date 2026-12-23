@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Handlers\Internal\HistoryEvents;
+use Dapr\Client\Handlers\Internal\InstanceIds;
+use Dapr\Client\Handlers\Internal\Uint32;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
@@ -331,31 +333,16 @@ class WorkflowHandler
      * you iterate.
      *
      * @param string $prefix returns only instances whose ID starts with it
-     * @param positive-int $pageSize instances per request
+     * @param int $pageSize instances per request
      *
      * @return \Generator<int, string> instance IDs
      *
+     * @throws \InvalidArgumentException when `$pageSize` is out of range
      * @throws DaprException when the sidecar rejects the call or cannot be reached
      */
     public function listInstanceIds(string $prefix = '', int $pageSize = 1000): \Generator
     {
-        $token = null;
-        do {
-            /** @var array{instanceIds: list<string>, continuationToken?: string} $page */
-            $page = $this->rpc->call('TaskHubSidecarService/ListInstanceIDs', [
-                'instanceIdPrefix' => $prefix === '' ? null : $prefix,
-                'pageSize' => $pageSize,
-                'continuationToken' => $token,
-            ]);
-            foreach ($page['instanceIds'] as $instanceId) {
-                // Dapr 1.19 ignores the prefix, so it is applied here as well.
-                if (!str_starts_with($instanceId, $prefix)) {
-                    continue;
-                }
-                yield $instanceId;
-            }
-            $token = $page['continuationToken'] ?? '';
-        } while ($token !== '');
+        return new InstanceIds($this->rpc, $prefix, Uint32::require($pageSize, 'pageSize', min: 1))->getIterator();
     }
 
     /**
@@ -413,9 +400,6 @@ class WorkflowHandler
      */
     private function rerunRequest(string $instanceId, int $fromEventId, ?string $newInstanceId, array $input): string
     {
-        if ($fromEventId < 0) {
-            throw new \InvalidArgumentException('Only a scheduled step can be rerun, and its ID is not negative');
-        }
         if ($newInstanceId !== null) {
             // Subsequent workflow operations use the ID as a path segment; validate upfront.
             PathSegment::encode($newInstanceId, 'newInstanceId');
@@ -423,7 +407,7 @@ class WorkflowHandler
         /** @var array{newInstanceID: string} $rerun */
         $rerun = $this->rpc->call('TaskHubSidecarService/RerunWorkflowFromEvent', [
             'sourceInstanceID' => $instanceId,
-            'eventID' => $fromEventId,
+            'eventID' => Uint32::require($fromEventId, 'fromEventId'),
             'newInstanceID' => $newInstanceId,
             ...$input,
         ]);

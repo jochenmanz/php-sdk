@@ -71,7 +71,8 @@ class JobsHandlerTest extends TestCase
 
     #[\PHPUnit\Framework\Attributes\TestWith(['{"@type":"type.googleapis.com/google.protobuf.Value","value":{"n":1}}', ['n' => 1]])]
     #[\PHPUnit\Framework\Attributes\TestWith(['{"@type":"type.googleapis.com/google.protobuf.Value","value":null}', null])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['{"@type":"shop.Order","value":1}', ['@type' => 'shop.Order', 'value' => 1]])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['{"@type":"type.googleapis.com/shop.Order","value":1}', ['@type' => 'type.googleapis.com/shop.Order', 'value' => 1]])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['{"@type":"type.googleapis.com/google.protobuf.Custom","value":1}', ['@type' => 'type.googleapis.com/google.protobuf.Custom', 'value' => 1]])]
     public function testGetRemovesTheEnvelopeDapr119PutsAroundTheData(string $data, mixed $expected): void
     {
         $handler = $this->createHandler([new Response(200, [], "{\"name\":\"my-job\",\"data\":{$data}}")]);

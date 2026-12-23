@@ -18,6 +18,7 @@ use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\MalformedResponse;
+use Dapr\Grpc\Internal\AnyValue;
 use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -123,7 +124,7 @@ class JobsHandler
 
         return match (true) {
             $job === null => null,
-            is_array($job) => Job::fromArray($job),
+            is_array($job) => Job::fromArray([...$job, 'data' => AnyValue::unwrap($job['data'] ?? null)]),
             default => throw MalformedResponse::expected('a JSON object or null', $response, $body),
         };
     }

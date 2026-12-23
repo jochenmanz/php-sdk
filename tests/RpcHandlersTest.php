@@ -70,6 +70,22 @@ class RpcHandlersTest extends TestCase
         ], $rpc->requests);
     }
 
+    public function testARepeatedPageEndsTheListing(): void
+    {
+        $this->sidecar->respondToRpc('TaskHubSidecarService/ListInstanceIDs', ['instanceIds' => ['a'], 'continuationToken' => '1']);
+
+        $this->expectException(MalformedResponse::class);
+        iterator_to_array($this->client->workflow->listInstanceIds('other'));
+    }
+
+    #[TestWith([0])]
+    #[TestWith([0x1_0000_0000])]
+    public function testAnImpossiblePageSizeIsRejectedBeforeIterating(int $size): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->client->workflow->listInstanceIds(pageSize: $size);
+    }
+
     public function testTheHistoryTellsWhatHappenedAndWhatCanBeRerun(): void
     {
         $at = static fn(int $second): array => ['seconds' => $second, 'nanos' => 250_000_999];
@@ -128,6 +144,7 @@ class RpcHandlersTest extends TestCase
     }
 
     #[TestWith([-1, null])]
+    #[TestWith([0x1_0000_0001, null])]
     #[TestWith([1, '..'])]
     public function testARerunThatCannotWorkIsRejectedBeforeItIsSent(int $event, ?string $newId): void
     {
@@ -189,6 +206,23 @@ class RpcHandlersTest extends TestCase
         yield 'empty string' => [$type, $value(['string_value' => '']), ''];
         yield 'list' => [$type, $value(['list_value' => ['values' => [['bool_value' => true], ['number_value' => 2.0]]]]), [true, 2]];
         yield 'StringValue' => ['type.googleapis.com/google.protobuf.StringValue', new Codec()->encode('StringValue', ['value' => 'hi']), 'hi'];
+        $wrapped = static fn(string $name, mixed $value): array => [
+            "type.googleapis.com/google.protobuf.{$name}",
+            new Codec()->encode($name, ['value' => $value]),
+        ];
+        yield 'BoolValue' => [...$wrapped('BoolValue', true), true];
+        yield 'Int32Value' => [...$wrapped('Int32Value', -42), -42];
+        yield 'Int64Value, a string in JSON' => [...$wrapped('Int64Value', 42), '42'];
+        yield 'UInt64Value beyond PHP integers' => [...$wrapped('UInt64Value', -1), '18446744073709551615'];
+        yield 'DoubleValue' => [...$wrapped('DoubleValue', 1.5), 1.5];
+        yield 'BytesValue, base64 in JSON' => [...$wrapped('BytesValue', "\xFF"), '/w=='];
+        $struct = new Codec()->encode('Struct', ['fields' => ['x' => ['bool_value' => true]]]);
+        yield 'Struct' => ['type.googleapis.com/google.protobuf.Struct', $struct, ['x' => true]];
+        yield 'JSON with a label' => ['dapr.io/schedule/jobpayload', '{"a":1}', ['a' => 1]];
+        yield 'message without a JSON form' => ['type.googleapis.com/shop.Order', "\x08\x01", [
+            '@type' => 'type.googleapis.com/shop.Order',
+            'value' => 'CAE=',
+        ]];
         yield 'untyped JSON' => ['', '{"a":1}', ['a' => 1]];
         yield 'untyped bytes' => ['', "\xFF\x00", "\xFF\x00"];
     }
@@ -240,6 +274,54 @@ class RpcHandlersTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         $this->sidecar->respondToRpc($method, $answer);
+    }
+
+    public function testAnUnknownMethodIsRejectedBeforeConnecting(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        new GrpcTransport(new SidecarConfig(grpcEndpoint: '127.0.0.1:1'))->call('No/Such', []);
+    }
+
+    /**
+     * A server that accepts the connection and then stays silent, as a stalled TLS handshake or an overloaded sidecar.
+     */
+    #[TestWith(['127.0.0.1', 0.05, 5.0])]
+    #[TestWith(['https://127.0.0.1', 5.0, 0.05])]
+    public function testASilentServerDelaysNeitherTheDeadlineNorSiblings(string $host, float $timeout, float $connect): void
+    {
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($server);
+        $port = substr((string) strrchr((string) stream_socket_get_name($server, false), ':'), 1);
+        $rpc = new GrpcTransport(new SidecarConfig(grpcEndpoint: "{$host}:{$port}"), $timeout, $connect);
+        $began = hrtime(true);
+        $elapsed = static fn(): float => (hrtime(true) - $began) / 1e9;
+
+        $failure = null;
+        $siblingAt = null;
+        \Dapr\Concurrency\Concurrent::all(
+            static function () use ($rpc, &$failure): void {
+                try {
+                    $rpc->call('TaskHubSidecarService/Hello', []);
+                } catch (\Dapr\Exceptions\DaprException $caught) {
+                    $failure = $caught;
+                }
+            },
+            static function () use (&$siblingAt, $elapsed): void {
+                $siblingAt = $elapsed();
+            },
+        );
+        self::assertInstanceOf(\Dapr\Exceptions\DaprException::class, $failure);
+        self::assertLessThan(0.04, $siblingAt);
+        self::assertLessThan(0.15, $elapsed());
+
+        // Outside a group the deadline holds as well
+        $began = hrtime(true);
+        try {
+            $rpc->call('TaskHubSidecarService/Hello', []);
+            self::fail('Expected the call to time out');
+        } catch (\Dapr\Exceptions\DaprException) {
+            self::assertLessThan(0.15, $elapsed());
+        }
     }
 
     public function testCallsReachTheConfiguredGrpcPort(): void

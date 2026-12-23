@@ -57,6 +57,9 @@ final class ReplayState
     }
     public private(set) mixed $terminationOutput = null;
 
+    /** @var array<int, EventWaitTask> Timed waits that skipped a timer for a buffered event, keyed by history position. */
+    public array $reservations = [];
+
     /** @var list<EventWaitTask> in the order the workflow created them */
     public array $eventWaits = [];
 
@@ -69,6 +72,9 @@ final class ReplayState
     public mixed $customStatus = null;
     public bool $isReplaying = false;
     public ?\DateTimeImmutable $currentDateTime = null;
+    public int $resumedThrough = -1;
+    public ?NonDeterministicWorkflowException $mismatch = null;
+
     public int $nextTaskId = 1;
     public int $randomIdSequence = 0;
 
@@ -117,7 +123,7 @@ final class ReplayState
                 $data->name,
                 $at,
             ),
-            $data instanceof TimerCreated => $this->recordScheduled($data->taskId, TaskKind::Timer, '', $at),
+            $data instanceof TimerCreated => $this->recordScheduled($data->taskId, TaskKind::Timer, $data->origin, $at),
             $data instanceof Completed => $this->completedTaskResults[$data->taskId] = [
                 'value' => $data->result,
                 'at' => $at,
@@ -143,7 +149,7 @@ final class ReplayState
      */
     public static function eventKey(string $name): string
     {
-        return mb_strtolower($name);
+        return mb_strtolower($name, 'UTF-8');
     }
 
     /**
@@ -196,7 +202,7 @@ final class ReplayState
     }
 
     /**
-     * Record the history entry and position for a sequence ID. Timers share one kind with no name; unnamed activities
+     * Record the history entry and position for a sequence ID. Older timers lack an origin; unnamed activities
      * and child workflows match by kind alone. For activities, the task execution ID is preserved for any non-empty
      * string (including `"0"`).
      */

@@ -152,9 +152,9 @@ class WorkflowReplayMismatchTest extends TestCase
         $this->assertSame([], $result->actions);
     }
 
-    public function testTimerKindIsSharedByUserTimersAndEventTimeouts(): void
+    public function testLegacyTimersWithoutOriginsStillMatchUserTimersAndEventTimeouts(): void
     {
-        // The sidecar records a timerCreated for both; neither can be told apart from the other.
+        // Older histories lack the timer origin.
         $history = [['type' => 'timerCreated', 'taskId' => 1]];
 
         $asUserTimer = $this->replay(static function (WorkflowContext $ctx) {

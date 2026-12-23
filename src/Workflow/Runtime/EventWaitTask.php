@@ -19,8 +19,14 @@ final class EventWaitTask extends Task
      */
     public function __construct(
         string $eventName,
-        public readonly ?int $timeoutTaskId,
+        public private(set) ?int $timeoutTaskId,
+        public readonly ?\DateTimeImmutable $deadline = null,
     ) {
         parent::__construct($timeoutTaskId ?? -1, TaskKind::Event, $eventName);
+    }
+
+    public function arm(int $timer): void
+    {
+        $this->timeoutTaskId ??= $timer;
     }
 }

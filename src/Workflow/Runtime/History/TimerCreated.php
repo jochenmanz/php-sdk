@@ -13,5 +13,6 @@ final readonly class TimerCreated implements HistoryEventData
 {
     public function __construct(
         public int $taskId,
+        public string $origin = '',
     ) {}
 }

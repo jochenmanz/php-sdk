@@ -52,6 +52,20 @@ final class HistoryEventMapper
         'eventRaised',
     ];
 
+    /** @param array<string, mixed> $event */
+    private static function timerOrigin(array $event): string
+    {
+        /** @var array{name: string}|null $external */
+        $external = $event['externalEvent'] ?? null;
+        return match (true) {
+            $external !== null => 'externalEvent:' . ReplayState::eventKey($external['name']),
+            array_key_exists('activityRetry', $event) => 'activityRetry',
+            array_key_exists('childWorkflowRetry', $event) => 'childWorkflowRetry',
+            array_key_exists('createTimer', $event) => 'createTimer',
+            default => '', // Older histories lack origin information.
+        };
+    }
+
     private function __construct() {}
 
     /**
@@ -83,7 +97,7 @@ final class HistoryEventMapper
             'executionSuspended' => new ExecutionSuspended(),
             'executionResumed' => new ExecutionResumed(),
             'taskScheduled' => self::scheduled($eventId, $event),
-            'timerCreated' => new TimerCreated($eventId),
+            'timerCreated' => new TimerCreated($eventId, self::timerOrigin($event)),
             'timerFired' => new Completed((int) $event['timerId']),
             'childWorkflowInstanceCreated' => new ChildWorkflowCreated($eventId, (string) $event['name']),
             'taskCompleted',

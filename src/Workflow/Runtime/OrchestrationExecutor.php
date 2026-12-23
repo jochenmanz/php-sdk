@@ -40,6 +40,8 @@ class OrchestrationExecutor
     /** @var int Unix seconds for 9999-12-31T23:59:59Z, the maximum protobuf Timestamp */
     private const int MAX_TIMESTAMP_SECONDS = 253_402_300_799;
 
+    private const int MIN_TIMESTAMP_SECONDS = -62_135_596_800;
+
     private ReplayState $state;
 
     /**
@@ -103,6 +105,23 @@ class OrchestrationExecutor
             return new OrchestrationResult(customStatus: $this->state->customStatus);
         }
 
+        if ($this->state->mismatch !== null) {
+            throw $this->state->mismatch;
+        }
+        if ($completed || $this->state->continuation !== null) {
+            foreach ($this->state->scheduled as $id => $entry) {
+                if ($id >= $this->state->nextTaskId) {
+                    throw new NonDeterministicWorkflowException(
+                        $id,
+                        $entry['kind']->value,
+                        $entry['name'],
+                        'workflow exit',
+                        null,
+                    );
+                }
+            }
+        }
+
         // Continue-as-new discards scheduled actions and custom status, carrying unconsumed events forward.
         if ($this->state->continuation !== null) {
             return new OrchestrationResult(actions: [
@@ -139,6 +158,20 @@ class OrchestrationExecutor
 
             // A settled task returns its cached outcome without touching the clock or history.
             if (!$task->isCompleted() && !$this->resolve($task)) {
+                // PHP runs finally when a suspended generator is released. Discard actions
+                // and errors from that forced unwind, including PHP's ban on yielding there.
+                $turn = $this->state;
+                $this->state = new ReplayState();
+                try {
+                    unset($generator);
+                } catch (TaskCancelled $cancelled) {
+                    throw $cancelled;
+                } catch (\Throwable) {
+                    // A genuine failure will surface when replay reaches the logical exit.
+                    return [false, null];
+                } finally {
+                    $this->state = $turn;
+                }
                 return [false, null];
             }
 
@@ -163,6 +196,20 @@ class OrchestrationExecutor
      */
     private function resolve(Task $root): bool
     {
+        if (
+            $root instanceof CompositeTask
+            && array_all(
+                $root->getChildren(),
+                static fn(Task $task): bool => (
+                    !$task instanceof CompositeTask
+                    && !$task instanceof RetryingTask
+                    && !$task instanceof EventWaitTask
+                ),
+            )
+        ) {
+            return $this->resolveBatch($root);
+        }
+
         $cursor = -1;
 
         while (true) {
@@ -346,10 +393,11 @@ class OrchestrationExecutor
             return;
         }
 
-        $timerTaskId = $this->allocate(TaskKind::Timer, null, fn(): OrchestrationAction => $this->retryTimer(
-            $chain,
-            $fireAt,
-        ));
+        $timerTaskId = $this->allocate(
+            TaskKind::Timer,
+            $chain->kind === TaskKind::Activity ? 'activityRetry' : 'childWorkflowRetry',
+            fn(): OrchestrationAction => $this->retryTimer($chain, $fireAt),
+        );
         $chain->waitForTimer($timerTaskId);
     }
 
@@ -471,6 +519,19 @@ class OrchestrationExecutor
                 'apply' => function () use ($wait, $event, $key): void {
                     array_shift($this->state->receivedEvents[$key]);
                     $wait->complete($event['value'], $event['at']);
+                    $order = $event['at']->order;
+                    $owner = $this->state->reservations[$order] ?? null;
+                    unset($this->state->reservations[$order]);
+                    // A composite may consume buffered events in a different order
+                    // from creation. Restore the displaced wait's original deadline.
+                    if ($owner !== null && !$owner->isCompleted() && $owner->deadline !== null) {
+                        $replacement = array_search($wait, $this->state->reservations, true);
+                        if ($replacement !== false) {
+                            $this->state->reservations[$replacement] = $owner;
+                            return;
+                        }
+                        $owner->arm($this->eventTimer($owner->name, $owner->deadline));
+                    }
                 },
             ];
         }
@@ -494,18 +555,42 @@ class OrchestrationExecutor
         return $next;
     }
 
-    /**
-     * Resume orchestrator time and replay flag at the history event that resolved a task.
-     */
+    /** Awaiting an older result cannot rewind the workflow clock or its replay flag. */
     private function resumeAt(?TaskResolution $at): void
     {
-        if ($at === null) {
+        if ($at === null || $at->order <= $this->state->resumedThrough) {
             return;
         }
-        if ($at->time !== null) {
-            $this->state->currentDateTime = $at->time;
-        }
+        $this->state->resumedThrough = $at->order;
+        $this->state->currentDateTime = $at->time ?? $this->state->currentDateTime;
         $this->state->isReplaying = $at->replay;
+    }
+
+    /**
+     * Independent leaves have one immutable history position. Visit them once in
+     * that order, stopping at the first winner or failure without advancing losers.
+     */
+    private function resolveBatch(CompositeTask $root): bool
+    {
+        $ready = [];
+        $waiting = [];
+        foreach ($root->getChildren() as $child) {
+            $transition = $this->transitionOf($child, -1, $waiting);
+            if ($transition !== null) {
+                $ready[$transition['order']] = [$child, $transition['apply']];
+            }
+        }
+        ksort($ready);
+        $cursor = -1;
+        foreach ($ready as $cursor => [$child, $apply]) {
+            $apply();
+            if ($root instanceof WhenAnyTask || $child->isFailed()) {
+                break;
+            }
+        }
+        $root->evaluate($cursor);
+        $this->resumeAt($root->getResolution());
+        return $root->isCompleted();
     }
 
     /**
@@ -524,12 +609,12 @@ class OrchestrationExecutor
 
         $nameChanged = $recorded['name'] !== null && $name !== null && $recorded['name'] !== $name;
         if ($recorded['kind'] !== $kind || $nameChanged) {
-            throw new NonDeterministicWorkflowException(
+            throw $this->state->mismatch ??= new NonDeterministicWorkflowException(
                 $taskId,
                 $recorded['kind']->value,
                 $recorded['name'],
                 $kind->value,
-                $name,
+                $kind === TaskKind::Timer && $recorded['kind'] !== $kind ? null : $name,
             );
         }
 
@@ -673,19 +758,16 @@ class OrchestrationExecutor
     }
 
     /**
-     * Create a timer.
-     */
-    public function createTimer(int $seconds): Task
-    {
-        return $this->createTimerAt($this->getCurrentDateTime()->modify("+{$seconds} seconds"));
-    }
-
-    /**
      * A timer that fires at `$fireAt`; a time in the past fires on the next turn.
      */
     public function createTimerAt(\DateTimeImmutable $fireAt): Task
     {
-        $taskId = $this->allocate(TaskKind::Timer, null, static fn(): OrchestrationAction => new CreateTimer($fireAt));
+        self::validateDeadline($fireAt);
+        $taskId = $this->allocate(
+            TaskKind::Timer,
+            'createTimer',
+            static fn(): OrchestrationAction => new CreateTimer($fireAt),
+        );
 
         return new Task(taskId: $taskId, type: TaskKind::Timer, name: 'timer');
     }
@@ -701,22 +783,59 @@ class OrchestrationExecutor
             throw new \InvalidArgumentException('Event timeout must be a non-negative number of seconds.');
         }
 
-        $taskId = $timeoutSeconds === null || $this->hasEarlyEvent($eventName)
-            ? null
-            : $this->allocate(
-                TaskKind::Timer,
-                null,
-                fn(): OrchestrationAction => new CreateEventTimeout(
-                    $this->getCurrentDateTime()->modify("+{$timeoutSeconds} seconds"),
-                    $eventName,
-                ),
-            );
+        $deadline = null;
+        $early = null;
+        $timer = null;
+        if ($timeoutSeconds !== null) {
+            $deadline = self::after($this->getCurrentDateTime(), $timeoutSeconds);
+            self::validateDeadline($deadline);
+            $early = $this->earlyEvent($eventName);
+            if ($early === null) {
+                $timer = $this->eventTimer($eventName, $deadline);
+            }
+        }
+        $wait = new EventWaitTask($eventName, $timer, $deadline);
+        if ($early !== null) {
+            $this->state->reservations[$early] = $wait;
+        }
+        return $this->state->eventWaits[] = $wait;
+    }
 
-        return $this->state->eventWaits[] = new EventWaitTask($eventName, timeoutTaskId: $taskId);
+    public static function after(\DateTimeImmutable $now, int|float $seconds): \DateTimeImmutable
+    {
+        if (
+            !is_finite((float) $seconds)
+            || abs($seconds) > (self::MAX_TIMESTAMP_SECONDS - self::MIN_TIMESTAMP_SECONDS)
+        ) {
+            throw new \InvalidArgumentException('Invalid timer delay');
+        }
+        // Large microsecond counts overflow the relative date parser.
+        $whole = (int) $seconds;
+        $fraction = (int) round(($seconds - $whole) * 1_000_000);
+        return $now->modify(sprintf('%+d seconds %+d microseconds', $whole, $fraction));
+    }
+
+    private static function validateDeadline(\DateTimeImmutable $fireAt): void
+    {
+        if (
+            $fireAt->getTimestamp() < self::MIN_TIMESTAMP_SECONDS
+            || $fireAt->getTimestamp() > self::MAX_TIMESTAMP_SECONDS
+        ) {
+            throw new \InvalidArgumentException('Deadline outside the supported timer range');
+        }
+    }
+
+    private function eventTimer(string $eventName, \DateTimeImmutable $deadline): int
+    {
+        return $this->allocate(
+            TaskKind::Timer,
+            'externalEvent:' . ReplayState::eventKey($eventName),
+            static fn(): OrchestrationAction => new CreateEventTimeout($deadline, $eventName),
+        );
     }
 
     /**
-     * Whether an unconsumed event is already present in history when the orchestrator reaches the wait,
+     * Position of an unconsumed event already present in history when the orchestrator reaches the wait,
      * eliminating the need for a timeout timer. Earlier pending waits for the same event each claim one
      * buffered event, whether timed or untimed.
      *
@@ -726,7 +845,7 @@ class OrchestrationExecutor
      * if it precedes whatever history recorded at that ID (the wait's own timer, or a later task if the wait
      * was early).
      */
-    private function hasEarlyEvent(string $eventName): bool
+    private function earlyEvent(string $eventName): ?int
     {
         $key = ReplayState::eventKey($eventName);
         $claimed = count(array_filter(
@@ -735,12 +854,12 @@ class OrchestrationExecutor
         ));
         $candidate = $this->state->receivedEvents[$key][$claimed] ?? null;
         if ($candidate === null) {
-            return false;
+            return null;
         }
 
         $recorded = $this->state->scheduled[$this->state->nextTaskId] ?? null;
 
-        return $recorded === null || $candidate['at']->order < $recorded['order'];
+        return $recorded === null || $candidate['at']->order < $recorded['order'] ? $candidate['at']->order : null;
     }
 
     /**

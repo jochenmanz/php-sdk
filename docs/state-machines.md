@@ -385,7 +385,8 @@ Redelivery: Dapr 1.19 drops a second outcome of the same task before it is store
 ### Workflow task
 
 `Workflow\Internal\Task\ResolvableTask`: pending → succeeded or failed, once. A second outcome throws
-`IllegalStateTransition`. The kinds add:
+`IllegalStateTransition`. A result that does not fit the type in `as` fails the task, and a retry chain does not repeat it. The
+kinds add:
 
 - `RetryingTask`: `AttemptInFlight` → (failed, and the policy allows another attempt) → `RetryTimerInFlight` → (timer
   fired) → `AttemptInFlight`. It resolves only while an attempt is in flight.

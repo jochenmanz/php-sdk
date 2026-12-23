@@ -318,6 +318,9 @@ $registry = new Registry()
 WorkflowWorker::inProcess($registry)->run(); // a long-running process: dapr run --app-id shop -- php worker.php
 ```
 
+Results arrive as decoded JSON. For an object with a known type, name its class and wait with `yield from`:
+`$receipt = yield from $ctx->callActivity('Charge', $order, as: Receipt::class)->await(); // Receipt|null`
+
 In Symfony and Laravel the container builds workflow and activity classes, with their dependencies.
 
 Blocking or CPU-bound activities stall `inProcess()`. Use `WorkflowWorker::dispatchingTo('http://127.0.0.1:8080')` and

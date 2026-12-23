@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Internal\Task;
 
 use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Exceptions\TaskCancelled;
+use Dapr\Helpers\Internal\Hydrator;
 use Dapr\Workflow\Task;
 use Dapr\Workflow\TaskKind;
 
@@ -13,12 +15,17 @@ use Dapr\Workflow\TaskKind;
  * this class; the other kinds extend it.
  *
  * @internal
+ *
+ * @implements Task<mixed>
  */
 // @mago-expect lint:too-many-methods — two transitions and one reader per part of the outcome
 class ResolvableTask implements Task
 {
     /** Null while the task is pending. */
     private TaskSucceeded|TaskFailed|null $outcome = null;
+
+    /** What the workflow asked for: a class name or a raw type. */
+    private string $resultType = 'mixed';
 
     public readonly string $type;
 
@@ -31,13 +38,36 @@ class ResolvableTask implements Task
     }
 
     /**
+     * Converts the result to `$type`. A result that does not fit fails the task when it arrives.
+     */
+    public function as(string $type): static
+    {
+        $this->resultType = $type;
+
+        return $this;
+    }
+
+    #[\Override]
+    public function await(): \Generator
+    {
+        return yield $this;
+    }
+
+    /**
      * Resolve the task with a value.
      *
      * @throws IllegalStateTransition When the task is already resolved. Its first outcome stays.
      */
     public function complete(mixed $result, ?TaskResolution $at = null): void
     {
-        $this->resolve(new TaskSucceeded($result, $at), 'complete');
+        try {
+            $outcome = new TaskSucceeded(Hydrator::hydrate($this->resultType, $result), $at);
+        } catch (TaskCancelled $cancelled) {
+            throw $cancelled;
+        } catch (\Throwable $mismatch) { // The class may throw anything. The workflow gets it where it waits.
+            $outcome = new TaskFailed($mismatch, $mismatch::class, $mismatch->getMessage(), $at);
+        }
+        $this->resolve($outcome, 'complete');
     }
 
     /**

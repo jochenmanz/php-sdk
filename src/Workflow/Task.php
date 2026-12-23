@@ -11,6 +11,8 @@ namespace Dapr\Workflow;
  * Once a task is resolved, the outcome stays on the handle. Yielding the same task
  * again returns the same value or throws the same exception instance, and schedules or consumes
  * nothing.
+ *
+ * @template-covariant T = mixed the type of the result
  */
 interface Task
 {
@@ -32,7 +34,20 @@ interface Task
     public function isFailed(): bool;
 
     /**
+     * Waits for the task and returns its result, like `yield $task`, but with the type of the result:
+     *
+     *     $receipt = yield from $context->callActivity('Charge', $order, as: Receipt::class)->await();
+     *
+     * @return \Generator<int, Task<T>, mixed, T>
+     *
+     * @throws \Throwable The failure of a failed task, usually TaskFailedException
+     */
+    public function await(): \Generator;
+
+    /**
      * The task's value, or the task's exception when it failed.
+     *
+     * @return T
      *
      * @throws \LogicException When the task is not resolved yet
      * @throws \Throwable The failure of a failed task, usually TaskFailedException

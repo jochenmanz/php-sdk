@@ -178,6 +178,8 @@ See [Workflows](docs/workflows.md).
   `WorkflowWorker` runs them in its own process or in your web server.
 - Change a workflow while instances are running, with `isPatched()` or several registered versions.
 - Call activities and child workflows of other apps, and start independent workflows.
+- Name the type of a result with `as`. `yield from $ctx->callActivity('Load', as: Order::class)->await()` returns it in a way that
+  editors and static analysis understand.
 - Start, pause, resume, stop, repeat and delete workflows with `$client->workflow`, and read their state and history.
 - Test workflows without Dapr with `WorkflowTester`, including time and events.
 

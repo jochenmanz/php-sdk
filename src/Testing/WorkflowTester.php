@@ -58,7 +58,9 @@ final class WorkflowTester
     /**
      * Replaces an activity, or stands in for one of another app.
      *
-     * @param Closure(ActivityContext, mixed): mixed $activity throw to let the call fail
+     * @template TInput of array<array-key, mixed>|scalar|null decoded JSON, never an object
+     *
+     * @param Closure(ActivityContext, TInput): mixed $activity throw to let the call fail
      */
     public function fakeActivity(string $name, Closure $activity): self
     {
@@ -70,7 +72,9 @@ final class WorkflowTester
     /**
      * Replaces a workflow, such as a child workflow with tests of its own or one of another app.
      *
-     * @param Closure(WorkflowContext, mixed): mixed $workflow
+     * @template TInput of array<array-key, mixed>|scalar|null decoded JSON, never an object
+     *
+     * @param Closure(WorkflowContext, TInput): mixed $workflow
      */
     public function fakeWorkflow(string $name, Closure $workflow): self
     {

@@ -8,6 +8,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\Internal\ActorSchedules;
+use Dapr\Client\Handlers\Internal\ReminderMessage;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\ReentrancyTokenContext;
@@ -23,6 +24,7 @@ use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\State\Transaction;
 
 // @mago-expect lint:too-many-methods — one method per actor operation
+// @mago-expect lint:cyclomatic-complexity — one small method per actor operation
 class ActorHandler
 {
     private RpcTransport $rpc;
@@ -138,11 +140,25 @@ class ActorHandler
     }
 
     /**
+     * A reminder with a failure policy goes over the gRPC port of the sidecar, because Dapr's HTTP API ignores the policy. It
+     * cannot have data.
+     *
+     * @throws \InvalidArgumentException when the reminder or the actor ID cannot be sent
      * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
     public function createReminder(ActorReference $actor, Reminder $reminder): void
     {
-        $this->write('POST', self::path($actor, 'reminders', $reminder->name), $reminder);
+        $path = self::path($actor, 'reminders', $reminder->name);
+        if ($reminder->failurePolicy !== null) {
+            $this->rpc->call('dapr.proto.runtime.v1.Dapr/RegisterActorReminder', ReminderMessage::of(
+                $actor,
+                $reminder,
+                $reminder->failurePolicy,
+            ));
+
+            return;
+        }
+        $this->write('POST', $path, $reminder);
     }
 
     /**

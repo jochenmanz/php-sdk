@@ -107,7 +107,8 @@ final readonly class WorkflowWorker
 
     /**
      * Serves until {@see stop()}, or until `SIGTERM` or `SIGINT` where `ext-pcntl` is installed. The work in progress is
-     * finished first; a second signal ends the process at once.
+     * finished first; another signal, a second or more after the
+     * first, ends the process at once.
      *
      * A lost connection is opened again. After five failures in a row the last one is thrown, so a process manager can
      * restart the worker.

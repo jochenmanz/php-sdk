@@ -520,18 +520,28 @@ class WorkflowWorkerTest extends TestCase
     public function testOneSignalStopsAllWorkersOfTheProcess(): void
     {
         $before = pcntl_signal_get_handler(SIGTERM);
+        $ours = static function (): void {};
+        pcntl_signal(SIGTERM, $ours);
         $registry = new Registry()->activity('Signal', static function (): void {
             Concurrent::delay(0.02);
+            // Twice, as when a parent process passes on the signal that the whole group got
             posix_kill(posix_getpid(), SIGTERM);
+            posix_kill(posix_getpid(), SIGTERM);
+            Concurrent::delay(0.02);
         });
         $first = $this->loop($registry, [$busy = $this->sidecar([self::activity('Signal', 1)])]);
         $second = $this->loop($registry, [$quiet = $this->sidecar([])]);
         $this->sidecars = [$busy, $quiet];
 
-        Concurrent::all($first->run(...), $second->run(...));
+        try {
+            Concurrent::all($first->run(...), $second->run(...));
 
-        self::assertCount(1, $this->reported);
-        self::assertSame($before, pcntl_signal_get_handler(SIGTERM));
+            self::assertCount(1, $this->reported);
+            self::assertSame($ours, pcntl_signal_get_handler(SIGTERM));
+        } finally {
+            pcntl_signal(SIGTERM, $before);
+            pcntl_signal(SIGINT, SIG_DFL);
+        }
     }
 
     public function testTheNumberOfWorkItemsAtATimeMustBePositive(): void

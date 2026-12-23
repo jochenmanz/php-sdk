@@ -86,7 +86,7 @@ class OrchestrationExecutor
             return new OrchestrationResult(actions: [0 => new TerminateOrchestration($this->state->terminationOutput)]);
         }
 
-        $this->state->isReplaying = $pastEvents !== [];
+        $this->state->isReplaying = self::hasStarted($pastEvents);
         $context = new WorkflowContext($this->instanceId, $this);
         try {
             // @mago-expect analysis:mixed-assignment — workflow outputs intentionally accept arbitrary application values
@@ -136,6 +136,17 @@ class OrchestrationExecutor
         }
 
         return new OrchestrationResult(actions: $this->state->pendingActions, customStatus: $this->state->customStatus);
+    }
+
+    /**
+     * Whether the workflow has run in an earlier turn. Dapr may store other events first, for example that the first turn
+     * was stalled.
+     *
+     * @param list<HistoryEvent> $pastEvents
+     */
+    public static function hasStarted(array $pastEvents): bool
+    {
+        return array_any($pastEvents, static fn(HistoryEvent $event): bool => $event->data instanceof ExecutionStarted);
     }
 
     /**

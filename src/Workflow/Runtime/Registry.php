@@ -101,15 +101,18 @@ final class Registry
      * @param ?string $version null for the code without a version
      *
      * @throws RegistryException when the workflow is not registered
-     * @throws VersionNotAvailable when only this version of it is missing
+     * @throws VersionNotAvailable when this version of it is missing
      *
      * @internal
      */
     public function getWorkflow(string $name, ?string $version = null): callable
     {
+        // An instance with a version waits even if the whole workflow is missing, as after a rollback.
+        $versions = $version === null ? $this->versions($name) : $this->workflows[$name] ?? [];
+
         return HandlerInstance::of(
             $this->resolver,
-            $this->versions($name)[$version ?? ''] ?? throw new VersionNotAvailable(
+            $versions[$version ?? ''] ?? throw new VersionNotAvailable(
                 $version === null
                     ? "Workflow '{$name}' has only named versions, but the instance started without one."
                     : "Version '{$version}' of workflow '{$name}' is not registered.",

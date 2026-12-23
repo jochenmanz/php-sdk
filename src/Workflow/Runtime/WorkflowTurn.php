@@ -46,7 +46,9 @@ final readonly class WorkflowTurn
         $recorded = WorkflowVersion::recordedIn($request['pastEvents']);
         $executor = null;
         try {
-            $version = $past === [] ? $this->registry->currentVersion($name) : $recorded->name;
+            $version = OrchestrationExecutor::hasStarted($past)
+                ? $recorded->name
+                : $this->registry->currentVersion($name);
             $workflow = $this->registry->getWorkflow($name, $version);
             $executor = new OrchestrationExecutor(
                 $request['instanceId'],

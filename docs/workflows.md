@@ -210,7 +210,7 @@ had already passed this point. The answer stays the same until the instance cont
 change. Once no
 instance from before the patch is left, remove the guard and keep the new code. Until instances that took the patch have
 finished too, call `$ctx->isPatched('fraud-check')` in its old place, because Dapr expects each instance to ask for the
-patches it took.
+patches it took. Ask in the workflow itself, not in the `handle` of a [retry policy](#retry-policies).
 
 **Named versions** suit larger changes, because each version is a workflow of its own:
 

@@ -89,6 +89,35 @@ class WorkflowVersionTest extends TestCase
         yield 'terminated' => [[['eventId' => -1, 'executionTerminated' => []]], 5];
     }
 
+    public function testAPatchIsTakenAfterASuspensionInWhichTheResultArrived(): void
+    {
+        $this->turn(self::patched());
+        $this->turn(self::patched(), [['eventId' => -1, 'executionSuspended' => []]]);
+        $this->turn(self::patched(), [self::completed(1)]);
+
+        self::assertSame(['B'], $this->turn(self::patched(), [['eventId' => -1, 'executionResumed' => []]]));
+        self::assertSame(['C'], $this->turn(self::patched(), [self::completed(2)]));
+    }
+
+    public function testAnInstanceWhoseFirstTurnWasStalledIsStillNew(): void
+    {
+        $stalled = [['eventId' => -1, 'executionStalled' => ['reason' => 2]]];
+        $this->history = $stalled;
+        $versions = new Registry()->versionedWorkflow('W', ['' => self::steps('A'), 'v2' => self::steps('X')]);
+        self::assertSame(['X'], $this->turn($versions));
+
+        $this->history = $stalled;
+        $patched = new Registry()->workflow('W', static fn(WorkflowContext $context) => $context->isPatched('b'));
+        self::assertSame('true', $this->answer($patched)['actions'][0]['completeWorkflow']['result']['value']);
+    }
+
+    public function testAnInstanceWithAVersionWaitsEvenIfTheWholeWorkflowIsMissing(): void
+    {
+        $this->turn(new Registry()->versionedWorkflow('W', ['v1' => self::steps('A')]));
+
+        self::assertSame(['workflowVersionNotAvailable'], $this->turn(new Registry(), [self::completed(1)]));
+    }
+
     public function testASuspendedWorkflowReportsItsPatches(): void
     {
         $this->turn(self::patched());
@@ -267,7 +296,8 @@ class WorkflowVersionTest extends TestCase
     private function incoming(array $events): array
     {
         $turn = ['eventId' => -1, 'timestamp' => ['seconds' => 1_800_000_000 + count($this->history), 'nanos' => 0]];
-        $start = $this->history === [] ? [['eventId' => -1, 'executionStarted' => ['name' => 'W']]] : [];
+        $isNew = !array_any($this->history, static fn(array $event): bool => array_key_exists('executionStarted', $event));
+        $start = $isNew ? [['eventId' => -1, 'executionStarted' => ['name' => 'W']]] : [];
 
         return [[...$turn, 'workflowStarted' => []], ...$start, ...$events];
     }

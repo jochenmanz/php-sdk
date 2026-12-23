@@ -21,6 +21,8 @@ final readonly class CurlRequest
      * @param int $timeout in milliseconds, `0` for none
      * @param int $connectTimeout in milliseconds, `0` for cURL's default of 300 seconds
      * @param bool $asksFirst whether to wait for the sidecar's go-ahead before the body is sent
+     *
+     * @throws \InvalidArgumentException when the method could break the message
      */
     // @mago-expect lint:excessive-parameter-list — the parts of an HTTP request
     public function __construct(
@@ -33,7 +35,11 @@ final readonly class CurlRequest
         private int $timeout,
         private int $connectTimeout,
         private bool $asksFirst,
-    ) {}
+    ) {
+        if (preg_match(HeaderFields::TOKEN, $method) !== 1) {
+            throw new \InvalidArgumentException('The HTTP method is not valid');
+        }
+    }
 
     /**
      * @param string|array<array-key, mixed> $query
@@ -68,6 +74,7 @@ final readonly class CurlRequest
         $options = [
             CURLOPT_URL => $this->url,
             CURLOPT_PROTOCOLS_STR => 'http,https',
+            CURLOPT_SUPPRESS_CONNECT_HEADERS => true, // the answer of a proxy is not the one of the sidecar
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
             CURLOPT_ENCODING => '', // decodes an answer that is compressed although nobody has asked for it
             CURLOPT_TIMEOUT_MS => $this->timeout,

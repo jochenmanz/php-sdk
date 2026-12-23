@@ -24,6 +24,7 @@ use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
+use Dapr\Tests\Fixtures\AppCallback\NeedsActorHandler;
 use GuzzleHttp\Psr7\Response;
 use LogicException;
 
@@ -54,6 +55,21 @@ final class DaprAppBuilderTest extends AppHandlerTestCase
         self::assertSame(['turn-1'], $this->sidecar->history[0]['request']->getHeader('Dapr-Reentrancy-Id'));
         self::assertSame(500, $failed->getStatusCode());
         self::assertFalse($context->hasToken());
+    }
+
+    public function testActorsReceiveTheActorHandlerOfTheReplacementClientAsItIs(): void
+    {
+        $own = new class($this->getHttpClientStack()->client, new ReentrancyTokenContext()) extends ActorHandler {
+            public string $name = 'own';
+        };
+        $factory = new \ReflectionProperty(\Dapr\Actors\Internal\Activation::class, 'factory');
+
+        $handler = new DaprAppBuilder()->daprClient($this->daprClientWith($own))->build();
+        $runtime = new \ReflectionProperty($handler, 'runtime')->getValue($handler);
+        $activation = new \ReflectionProperty($runtime, 'activation')->getValue($runtime);
+        $made = $factory->getValue($activation)->make(NeedsActorHandler::class);
+
+        self::assertSame($own, $made->actors);
     }
 
     public function testBuildRejectsAReplacementClientWithoutAReentrancyContext(): void

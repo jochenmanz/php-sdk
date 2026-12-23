@@ -194,6 +194,57 @@ final class CurlTransportTest extends TestCase
         self::assertSame(SidecarUnavailable::class, $lost::class, $lost->getMessage());
     }
 
+    public function testTheAnswerOfAProxyIsNotTheOneOfTheSidecar(): void
+    {
+        putenv('https_proxy=http://127.0.0.1:' . self::$server?->port);
+        try {
+            $transport = new CurlTransport(new SidecarConfig('https://dapr.example.com'), timeout: 1.0);
+            $failure = $this->failure([], '/v1.0/state/s/k', $transport);
+        } finally {
+            putenv('https_proxy');
+        }
+
+        self::assertNull($failure->getStatusCode(), 'The proxy has answered 200');
+        self::assertInstanceOf(SidecarUnavailable::class, $failure);
+    }
+
+    public function testAStreamedAnswerMayTakeLongerThanTheTimeoutWhileItProceeds(): void
+    {
+        $body = $this->transport()->request('GET', '/v1.0/trickle', ['stream' => true])->wait()->getBody();
+
+        self::assertSame('ab', $body->read(100), 'What has arrived is not held back');
+        self::assertSame('ababab', $body->getContents());
+    }
+
+    public function testAStreamedCallHasTakenTheWholeBodyBeforeItReturns(): void
+    {
+        $body = Utils::streamFor(str_repeat('x', 1_000_000)); // just too small to ask the sidecar first
+
+        $answer = $this->transport()->request('POST', '/v1.0/early', ['stream' => true, 'body' => $body])->wait();
+        $body->close();
+
+        self::assertMatchesRegularExpression('/^[1-9]\d+ more bytes$/', $answer->getBody()->getContents());
+    }
+
+    public function testClosingAStreamedAnswerClosesItsConnection(): void
+    {
+        gc_disable();
+        try {
+            $body = $this->transport()->request('GET', '/v1.0/abandoned', ['stream' => true])->wait()->getBody();
+            self::assertSame('abc', $body->read(3));
+            $body->close();
+            for ($i = 0; $i < 20 && !($closed ?? false); ++$i) {
+                usleep(10_000);
+                $closed = $this->transport()->request('GET', "/v1.0/{$i}/was-closed", ['stream' => true]);
+                $closed = $closed->then(static fn(): bool => true, static fn(): bool => false)->wait();
+            }
+        } finally {
+            gc_enable();
+        }
+
+        self::assertTrue($closed);
+    }
+
     /** @return iterable<string, array{string, string, array<string, mixed>, string, list<string>, string}> */
     public static function requests(): iterable
     {
@@ -274,7 +325,7 @@ final class CurlTransportTest extends TestCase
         $broken->wait();
     }
 
-    /** @return iterable<string, array{string, array<string, mixed>}> */
+    /** @return iterable<string, array{0: string, 1: array<string, mixed>, 2?: string}> */
     public static function impossibleRequests(): iterable
     {
         yield 'unencoded path' => ['/a b', []];
@@ -282,16 +333,20 @@ final class CurlTransportTest extends TestCase
         yield 'line break in the query' => ['/x', ['query' => "a\r\nb"]];
         yield 'line break in a header' => ['/x', ['headers' => ['X' => "a\r\nY: b"]]];
         yield 'header name' => ['/x', ['headers' => ['X Y' => 'a']]];
+        yield 'method' => ['/x', [], "GET /y HTTP/1.1\r\nHost: a\r\n\r\nDELETE"];
     }
 
     /**
      * @param array<string, mixed> $options
      */
     #[DataProvider('impossibleRequests')]
-    public function testARequestThatCouldBecomeAnotherIsNotSent(string $path, array $options): void
-    {
+    public function testARequestThatCouldBecomeAnotherIsNotSent(
+        string $path,
+        array $options,
+        string $method = 'GET',
+    ): void {
         $this->expectException(\InvalidArgumentException::class);
-        $this->transport()->request('GET', $path, $options);
+        $this->transport()->request($method, $path, $options);
     }
 
     public function testAnImpossibleTimeoutIsRefused(): void
@@ -425,8 +480,9 @@ final class CurlTransportTest extends TestCase
         gc_collect_cycles();
         gc_disable();
         $before = memory_get_usage();
-        for ($i = 0; $i < 200; ++$i) {
+        for ($i = 0; $i < 100; ++$i) {
             $state->get('s', 'ok');
+            $this->transport()->request('GET', '/v1.0/ok', ['stream' => true])->wait()->getBody()->read(2);
         }
         $after = memory_get_usage();
         gc_enable();

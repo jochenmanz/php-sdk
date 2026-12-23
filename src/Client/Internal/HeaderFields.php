@@ -14,7 +14,9 @@ final readonly class HeaderFields
     // @mago-expect lint:no-literal-password — the name of the field
     public const string API_TOKEN = 'dapr-api-token';
 
-    private const string NAME = '/^[a-zA-Z0-9\'`#$%&*+.^_|~!-]+$/D';
+    /** A token of HTTP, which is what the name of a field and a method have to be. */
+    // @mago-expect lint:no-literal-password — a pattern
+    public const string TOKEN = '/^[a-zA-Z0-9\'`#$%&*+.^_|~!-]+$/D';
     private const string VALUE = '/^[^\x00-\x08\x0A-\x1F\x7F]*$/D';
 
     /** cURL writes these from the body it is given. */
@@ -67,7 +69,7 @@ final readonly class HeaderFields
         // @mago-expect analysis:mixed-assignment — header values are untyped; checked by values()
         foreach ($fields as $name => $value) {
             $name = (string) $name;
-            if (preg_match(self::NAME, $name) !== 1) {
+            if (preg_match(self::TOKEN, $name) !== 1) {
                 throw new \InvalidArgumentException('A header field needs a valid name');
             }
             $key = strtolower($name);
@@ -109,6 +111,16 @@ final readonly class HeaderFields
         }
 
         return $lines;
+    }
+
+    /**
+     * Only the names: values may be secret, not just the API token.
+     *
+     * @return list<string>
+     */
+    public function __debugInfo(): array
+    {
+        return array_map(static fn(array $field): string => $field[0], array_values($this->fields));
     }
 
     /**

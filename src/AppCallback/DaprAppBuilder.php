@@ -287,8 +287,11 @@ final class DaprAppBuilder
             reentrancyTokenContext: $tokenContext,
             transport: $this->transport,
         );
-        // Most requests of a PHP-FPM worker are events, which need neither of the two: PHP creates them on first use.
-        $actors = new \ReflectionClass(ActorHandler::class)->newLazyProxy(static fn(): ActorHandler => $client->actor);
+        // Most requests of a PHP-FPM worker are events, which need neither the actor handler nor the runtime: PHP creates
+        // them on first use. The client of an application may have an actor handler of its own class, which is taken as it is.
+        $actors = $this->daprClient === null
+            ? new \ReflectionClass(ActorHandler::class)->newLazyProxy(static fn(): ActorHandler => $client->actor)
+            : $client->actor;
         $objectFactory = $this->objectFactory ?? new ConstructorObjectFactory([
             DaprClient::class => $client,
             ...$this->services,

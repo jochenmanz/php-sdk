@@ -44,7 +44,8 @@ final readonly class CurlTransport implements PollableTransport
 
     /**
      * @param SidecarConfig $sidecar its HTTP endpoint and API token are used
-     * @param ?float $timeout total call timeout in seconds (`null` for no limit)
+     * @param ?float $timeout total call timeout in seconds (`null` for no limit). A streamed call may take longer, but fails
+     *                        after this time without any progress
      * @param float $connectTimeout seconds to wait for the connection (`0` for 300)
      * @param ?LoggerInterface $logger gets one debug line per call
      * @param int $retries retry count for idempotent calls (GET, PUT, DELETE, HEAD, OPTIONS) on missing response or
@@ -72,8 +73,12 @@ final readonly class CurlTransport implements PollableTransport
         Scheduler::get()->attach($this->calls);
     }
 
-    /** @throws \InvalidArgumentException */
-    private static function milliseconds(float $seconds): int
+    /**
+     * @internal {@see \Dapr\Client\DaprClient::create()} checks its settings with it
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function milliseconds(float $seconds): int
     {
         if ($seconds !== 0.0 && !($seconds >= 0.001 && $seconds <= self::LONGEST_TIMEOUT)) {
             throw new \InvalidArgumentException("A timeout of {$seconds} seconds is not possible");
@@ -89,29 +94,30 @@ final readonly class CurlTransport implements PollableTransport
     }
 
     /**
-     * @throws \InvalidArgumentException when the path is not percent-encoded or a header field is not valid
+     * @throws \InvalidArgumentException when the path is not percent-encoded, or the method or a header field is not valid
      */
     #[\Override]
     public function request(string $method, string $path, #[\SensitiveParameter] array $options = []): PromiseInterface
     {
         $body = $options['body'] ?? '';
+        $isStreamed = $options['stream'] ?? false;
         $request = new CurlRequest(
             $method,
             rtrim($this->sidecar->httpEndpoint, '/') . CurlRequest::target($path, $options['query'] ?? ''),
             $path,
             $this->headers->with($options['headers'] ?? []),
             $body,
-            $this->timeout,
+            $isStreamed ? 0 : $this->timeout,
             $this->connectTimeout,
             is_string($body) ? strlen($body) >= self::LARGE_BODY : self::mayBeLarge($body),
         );
         $forwarded = $options['forwarded'] ?? false;
-        if (!($options['stream'] ?? false)) {
+        if (!$isStreamed) {
             return $this->calls->start($request, $forwarded);
         }
         try {
             /** @var PromiseInterface<ResponseInterface> */
-            return Create::promiseFor(StreamedCall::send($request, $this->policy, $forwarded));
+            return Create::promiseFor(StreamedCall::send($request, $this->policy, $forwarded, $this->timeout));
         } catch (DaprException $failure) {
             /** @var PromiseInterface<ResponseInterface> */
             return Create::rejectionFor($failure);

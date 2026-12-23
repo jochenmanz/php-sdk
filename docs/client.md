@@ -35,7 +35,7 @@ $client = \Dapr\Client\DaprClient::create(timeout: 10.0, retries: 3, logger: $lo
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
-| `timeout` | 60 s | Limit for a whole call; `null` for none |
+| `timeout` | 60 s | Limit for a whole call; `null` for none. A [streamed](concurrency.md#what-still-blocks) call may take longer, but fails after this time without progress |
 | `connectTimeout` | 5 s | Limit for the connection |
 | `retries` | 0 | How often to repeat a failed call that is safe to repeat |
 | `logger` | none | A PSR-3 logger. One debug line per call with method, path, status and duration |
@@ -48,8 +48,8 @@ retries nor logging apply to operations over gRPC.
 These settings cover the way to the sidecar. How the sidecar repeats its own calls to other apps, brokers and stores is
 configured in Dapr, with a [resiliency policy](https://docs.dapr.io/operations/resiliency/).
 
-Calls go over HTTP with PHP's cURL extension. They respect the variables `http_proxy`, `https_proxy`, `all_proxy` and
-`no_proxy`, and check TLS certificates as every PHP cURL call does (`curl.cainfo` in `php.ini`). The client never follows a redirect, which could
+Calls go over HTTP with PHP's cURL extension. They respect the variables `http_proxy` (in lowercase only),
+`https_proxy`, `all_proxy` and `no_proxy`, and check TLS certificates as every PHP cURL call does (`curl.cainfo` in `php.ini`). The client never follows a redirect, which could
 take the API token elsewhere.
 
 To talk to another sidecar than the one in the environment, pass a transport:

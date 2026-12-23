@@ -161,6 +161,7 @@ final class DaprServiceProvider extends ServiceProvider
         $this->app->singleton(
             DaprClient::class,
             static fn(Container $app): DaprClient => new LazyClient(
+                // @mago-expect lint:prefer-first-class-callable — make() takes a second parameter
                 static fn(string $handler): object => $app->make($handler),
             ),
         );

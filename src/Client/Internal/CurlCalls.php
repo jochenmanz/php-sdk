@@ -93,11 +93,9 @@ final class CurlCalls implements NetworkTicker
         $body = Psr7::tryFopen('php://temp', 'w+'); // in memory, and in a file once it is large
         try {
             $attempt = new CurlAttempt($call->request, static fn(string $bytes): int => (int) fwrite($body, $bytes));
-        } catch (\RuntimeException $unreadable) {
+        } catch (SidecarUnavailable $unsent) {
             unset($this->calls[spl_object_id($call)]);
-            $call->answer->reject(
-                new SidecarUnavailable("The request could not be sent: {$unreadable->getMessage()}", 0, $unreadable),
-            );
+            $call->answer->reject($unsent);
 
             return;
         }

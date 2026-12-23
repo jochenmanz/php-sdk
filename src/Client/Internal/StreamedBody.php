@@ -20,10 +20,17 @@ final class StreamedBody implements StreamInterface
     /**
      * @param (\Closure(): (string|false))|null $next waits for the next piece, `false` at the end; `null` once it has
      *                                                ended or was closed
+     * @param \Closure(): void $end closes the connection; may be called more than once
      */
     public function __construct(
         private ?\Closure $next,
+        private readonly \Closure $end,
     ) {}
+
+    public function __destruct()
+    {
+        $this->close();
+    }
 
     #[\Override]
     public function read(int $length): string
@@ -46,6 +53,7 @@ final class StreamedBody implements StreamInterface
         $piece = $this->next === null ? false : ($this->next)();
         if ($piece === false) {
             $this->next = null;
+            ($this->end)();
         }
         $this->buffer .= (string) $piece;
     }
@@ -78,12 +86,13 @@ final class StreamedBody implements StreamInterface
         return $this->position;
     }
 
-    /** Ends the call too: nothing else refers to it. */
+    /** Ends the call too. */
     #[\Override]
     public function close(): void
     {
         $this->next = null;
         $this->buffer = '';
+        ($this->end)();
     }
 
     #[\Override]

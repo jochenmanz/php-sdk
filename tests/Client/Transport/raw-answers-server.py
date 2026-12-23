@@ -42,7 +42,7 @@ ANSWERS = {
     "half-head": b"HTTP/1.1 200 OK\r\nContent-Le",
     "half-body": b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc",
     "slow-head": (b"HTTP/1.1 200 OK\r\n", 1.0),
-    "interrupted": (b"", 0.05),
+    "was-closed": b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n",
     "slow-body": (b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc", 1.0),
 }
 
@@ -67,6 +67,8 @@ def serve(connection):
             return
         received += piece
     head, body = received.split(b"\r\n\r\n", 1)
+    if special(connection, head.split(b"\r\n")[0]):
+        return
     length = re.search(rb"\r\ncontent-length: *(\d+)", head, re.I)
     while length and len(body) < int(length[1]):
         body += connection.recv(65536)
@@ -79,6 +81,41 @@ def serve(connection):
         time.sleep(answer[1])
     else:
         connection.sendall(answer)
+
+
+def read_all(connection):
+    size = 0
+    while True:
+        try:
+            piece = connection.recv(65536)
+        except socket.timeout:
+            return size
+        if not piece:
+            return -1
+        size += len(piece)
+
+
+def special(connection, line):
+    """Exchanges that are more than one answer to one request. Returns whether it was one."""
+    if line.startswith(b"CONNECT "):  # a proxy whose tunnel leads nowhere
+        connection.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+    elif line.endswith(b"/trickle HTTP/1.1"):
+        connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n")
+        for _ in range(4):
+            time.sleep(0.2)
+            connection.sendall(b"ab")
+    elif line.endswith(b"/early HTTP/1.1"):  # answers before it has read the body
+        connection.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+        connection.settimeout(0.3)
+        connection.sendall(b"%d more bytes" % read_all(connection))
+    elif line.endswith(b"/abandoned HTTP/1.1"):  # remembers whether the client closes the connection
+        connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\nabc")
+        connection.settimeout(1.0)
+        if read_all(connection) == -1:
+            ANSWERS["was-closed"] = ANSWERS["ok"]
+    else:
+        return False
+    return True
 
 
 def closing(connection):

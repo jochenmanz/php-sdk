@@ -17,6 +17,7 @@ use Psr\Http\Message\StreamInterface;
  * @internal
  */
 // @mago-expect lint:cyclomatic-complexity — reads the head of an answer and explains a failure
+// @mago-expect lint:too-many-methods — cURL's callbacks beside what callers ask
 final class CurlAttempt
 {
     private const string HEADER_LINE = '/^([^\s:]+):[ \t]*(.*?)[ \t]*\r?$/m';
@@ -30,24 +31,37 @@ final class CurlAttempt
     private string $head = '';
     private bool $isHeadComplete = false;
 
+    /** Bytes of the body of the request that cURL has yet to take. */
+    private int|float $unread = 0;
+
     /** Why the body of the request has ended early. */
     private ?\Throwable $unreadable = null;
 
     /**
      * @param \Closure(string): int $receiveBody takes a piece of the body and returns how many bytes it has taken
      *
-     * @throws \RuntimeException when the body of the request cannot be read
+     * @throws SidecarUnavailable when the body of the request cannot be sent once more
      */
     public function __construct(
         private readonly CurlRequest $request,
         \Closure $receiveBody,
     ) {
+        try {
+            $options = $request->curlOptions();
+        } catch (\Throwable $unreadable) {
+            throw new SidecarUnavailable(
+                "The request could not be sent: {$unreadable->getMessage()}",
+                previous: $unreadable,
+            );
+        }
         $this->handle = curl_init();
         curl_setopt_array($this->handle, [
             CURLOPT_HEADERFUNCTION => $this->receiveHeader(...),
             CURLOPT_WRITEFUNCTION => static fn(\CurlHandle $_, string $bytes): int => $receiveBody($bytes),
-        ] + $request->curlOptions());
+        ] + $options);
         if ($request->body instanceof StreamInterface) {
+            $size = $request->body->getSize();
+            $this->unread = $size === null ? INF : $size - $request->body->tell();
             curl_setopt($this->handle, CURLOPT_READFUNCTION, $this->readBody(...));
         }
     }
@@ -55,7 +69,11 @@ final class CurlAttempt
     private function readBody(\CurlHandle $_, mixed $__, int $length): string|int
     {
         try {
-            return $this->request->body instanceof StreamInterface ? $this->request->body->read($length) : '';
+            $piece = $this->request->body instanceof StreamInterface ? $this->request->body->read($length) : '';
+            // cURL does not ask for more than the size it knows, so an empty piece ends only a body of unknown size.
+            $this->unread = $piece === '' ? 0 : $this->unread - strlen($piece);
+
+            return $piece;
         } catch (\Throwable $unreadable) {
             $this->unreadable = $unreadable;
 
@@ -138,15 +156,13 @@ final class CurlAttempt
      */
     public function failure(int $error, bool $maybeSent): DaprException
     {
-        if ($this->unreadable !== null) {
-            return new SidecarUnavailable(
-                "The body of the request could not be read: {$this->unreadable->getMessage()}",
-                previous: $this->unreadable,
-            );
-        }
         $reason = curl_error($this->handle);
-        if ($error === 0) {
+        if ($this->unreadable !== null) {
+            $reason = "The body of the request could not be read: {$this->unreadable->getMessage()}";
+        } elseif ($error === 0) {
             $reason = 'The connection closed before the answer was complete';
+        } elseif ($error === CURLE_OPERATION_TIMEDOUT && $reason === '') { // noticed by StreamedCall
+            $reason = 'The call timed out without any progress';
         } elseif ($reason === '') {
             $reason = (string) curl_strerror($error);
         }
@@ -158,12 +174,32 @@ final class CurlAttempt
             return new DaprException(
                 "The Dapr sidecar's answer did not complete: {$reason}",
                 $status,
+                $this->unreadable,
                 statusCode: $status,
             );
         }
         $message = "The Dapr sidecar could not be reached: {$reason}";
 
-        return $maybeSent || $this->maybeSent() ? new SidecarUnavailable($message) : new ConnectionFailed($message);
+        return $maybeSent || $this->maybeSent()
+            ? new SidecarUnavailable($message, previous: $this->unreadable)
+            : new ConnectionFailed($message, previous: $this->unreadable);
+    }
+
+    /** Whether cURL has taken all of the body of the request, so that its stream is no longer needed. */
+    public function hasTakenBody(): bool
+    {
+        return $this->unread <= 0;
+    }
+
+    /** Bytes that have gone in either direction. */
+    public function progress(): int
+    {
+        return (int) array_sum(array_map(fn(int $counter): int => (int) curl_getinfo($this->handle, $counter), [
+            CURLINFO_REQUEST_SIZE,
+            CURLINFO_HEADER_SIZE,
+            CURLINFO_SIZE_UPLOAD_T,
+            CURLINFO_SIZE_DOWNLOAD_T,
+        ]));
     }
 
     /** Whether the sidecar may have received any of it. */

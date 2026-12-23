@@ -90,6 +90,8 @@ class DaprClient
             );
         }
         $sidecar = SidecarConfig::fromEnvironment();
+        CurlTransport::milliseconds($timeout ?? 0.0);
+        CurlTransport::milliseconds($connectTimeout);
         // Many requests of an app never call the sidecar: PHP runs the constructor on first use.
         /** @var SidecarTransport $transport */
         $transport ??= new \ReflectionClass(CurlTransport::class)->newLazyGhost(

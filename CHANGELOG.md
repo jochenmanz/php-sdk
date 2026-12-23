@@ -13,6 +13,8 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   - A call with `as:` returns the named type instead of `mixed`: state, service invocation, actor calls and state, jobs,
     output bindings, workflow input, output and history. `StateItem` and `BindingResponse` are generic.
     `StateManager::get()` accepts `as` too.
+  - Workflows: `callActivity()`, `callChildWorkflow()` and `waitForExternalEvent()` accept `as`, `Task` is generic, and
+    `yield from $task->await()` returns the result with its type. `ActivityContext::getInput()` accepts `as` too.
   - A value that does not fit `as` throws an `InvalidArgumentException`. Before, a raw type such as `int` returned any
     value unchanged, `invoke()` and output bindings returned a text response as a string even when a class was asked for,
     and an array that is no date became the current time. Raw types are now converted like constructor parameters (`"2"`

@@ -451,8 +451,7 @@ function curlHook(string $base): array
         $leaked = leakedCount();
 
         $out = [
-            // Swoole's own cURL functions may lack what the SDK needs; a call may then fail, but not hang or leak.
-            'ok' => $curlHooked && $leaked === 0,
+            'ok' => $curlHooked && $error instanceof \LogicException && $leaked === 0,
             'leaked' => $leaked,
             'curl_hooked' => $curlHooked,
             'native_curl_constant_defined' => defined('SWOOLE_HOOK_NATIVE_CURL'),

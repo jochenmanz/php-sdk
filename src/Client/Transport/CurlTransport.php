@@ -9,6 +9,7 @@ use Dapr\Client\Internal\CurlCalls;
 use Dapr\Client\Internal\CurlRequest;
 use Dapr\Client\Internal\HeaderFields;
 use Dapr\Client\Internal\StreamedCall;
+use Dapr\Client\Internal\SwooleHooks;
 use Dapr\Client\SidecarConfig;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
@@ -94,11 +95,13 @@ final readonly class CurlTransport implements PollableTransport
     }
 
     /**
+     * @throws \LogicException while Swoole's cURL hooks are on
      * @throws \InvalidArgumentException when the path is not percent-encoded, or the method or a header field is not valid
      */
     #[\Override]
     public function request(string $method, string $path, #[\SensitiveParameter] array $options = []): PromiseInterface
     {
+        SwooleHooks::refuse();
         $body = $options['body'] ?? '';
         $isStreamed = $options['stream'] ?? false;
         $request = new CurlRequest(

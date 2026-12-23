@@ -304,8 +304,9 @@ final class CurlTransportTest extends TestCase
             return array_shift($pieces) ?? false;
         });
 
-        [, $headers] = $this->received($this->transport()->request('POST', '/x', ['body' => $body])->wait());
+        [, $headers, $sent] = $this->received($this->transport()->request('POST', '/x', ['body' => $body])->wait());
 
+        self::assertSame("3\r\nabc\r\n0\r\n\r\n", $sent);
         self::assertContains('transfer-encoding: chunked', $headers);
         self::assertContains('expect: 100-continue', $headers, 'The sidecar may refuse the body first');
     }

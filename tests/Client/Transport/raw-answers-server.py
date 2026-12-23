@@ -69,6 +69,11 @@ def serve(connection):
     head, body = received.split(b"\r\n\r\n", 1)
     if special(connection, head.split(b"\r\n")[0]):
         return
+    if b"\r\nexpect: 100-continue" in head.lower():
+        connection.sendall(b"HTTP/1.1 100 Continue\r\n\r\n")
+    if b"\r\ntransfer-encoding: chunked" in head.lower():
+        while not body.endswith(b"0\r\n\r\n"):
+            body += connection.recv(65536)
     length = re.search(rb"\r\ncontent-length: *(\d+)", head, re.I)
     while length and len(body) < int(length[1]):
         body += connection.recv(65536)

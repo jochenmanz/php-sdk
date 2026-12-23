@@ -217,8 +217,9 @@ Enable optional Symfony component adapters under `dapr.transports` (or instantia
   conflict with `usleep()`, which would stall the scheduler and the acquisition it waits for) and a `delete()` throws
   `LockReleasingException` instead of acting on a key that is not yet held. This holds across store instances with the
   same configuration, and a release that is still pending confirms only its own record: another release or acquisition
-  on the same `Key` is not undone by its late reply. A lost response to `lock()` can leave a lock held in Dapr until
-  its lease expires.
+  on the same `Key` is not undone by its late reply. When `acquire()` ends with an exception, Dapr may still have granted
+  the lock: call `release()`, or `acquire()` again, which first gives that lock back. Otherwise it stays held until its
+  lease expires.
 
 ## Laravel
 

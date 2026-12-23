@@ -5,6 +5,8 @@ declare(strict_types=1);
 use Dapr\Bridge\Symfony\Lock\DaprLockStore;
 use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\UnlockStatus;
+use Dapr\Exceptions\ConnectionFailed;
+use Dapr\Exceptions\SidecarUnavailable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
@@ -148,6 +150,82 @@ class DaprLockStoreTest extends TestCase
         self::assertTrue($store->exists($key));
         $store->delete($key);
         self::assertFalse($store->exists($key), 'Released key should not report ownership');
+    }
+
+    public function testALockWhoseAcquisitionGotNoAnswerCanBeReleased(): void
+    {
+        $owner = null;
+        $lock = new LockFactory(new DaprLockStore($this->losingTheFirstAnswer($owner)))->createLock('resource');
+        self::assertFailsToAcquire($lock);
+        self::assertNotNull($owner, 'The sidecar has granted the lock');
+        self::assertFalse($lock->isAcquired());
+
+        $lock->release();
+
+        self::assertNull($owner);
+    }
+
+    public function testALockWhoseAcquisitionGotNoAnswerCanBeAcquiredAgain(): void
+    {
+        $owner = null;
+        $lock = new LockFactory(new DaprLockStore($this->losingTheFirstAnswer($owner)))->createLock('resource');
+        self::assertFailsToAcquire($lock);
+
+        self::assertTrue($lock->acquire());
+        self::assertTrue($lock->isAcquired());
+    }
+
+    public function testAnAcquisitionThatWasNeverSentLeavesNothingToRelease(): void
+    {
+        $handler = $this->createMock(LockHandler::class);
+        $handler->method('lock')->willThrowException(new ConnectionFailed('refused'));
+        $handler->expects($this->never())->method('unlock');
+        $lock = new LockFactory(new DaprLockStore($handler))->createLock('resource');
+        self::assertFailsToAcquire($lock);
+
+        $lock->release();
+    }
+
+    /**
+     * A sidecar that grants locks, but whose first answer does not arrive.
+     */
+    private function losingTheFirstAnswer(?string &$owner): LockHandler
+    {
+        $handler = $this->createMock(LockHandler::class);
+        $calls = 0;
+        $handler->method('lock')->willReturnCallback(static function (string $store, string $resource, string $token) use (
+            &$owner,
+            &$calls,
+        ): bool {
+            if ($owner !== null) {
+                return false;
+            }
+            $owner = $token;
+
+            return ++$calls > 1 ? true : throw new SidecarUnavailable('The answer got lost');
+        });
+        $handler->method('unlock')->willReturnCallback(static function (string $store, string $resource, string $token) use (
+            &$owner,
+        ): UnlockStatus {
+            if ($owner !== $token) {
+                return UnlockStatus::LockBelongsToOthers;
+            }
+            $owner = null;
+
+            return UnlockStatus::Success;
+        });
+
+        return $handler;
+    }
+
+    private static function assertFailsToAcquire(\Symfony\Component\Lock\LockInterface $lock): void
+    {
+        try {
+            $lock->acquire();
+            self::fail('The acquisition should fail');
+        } catch (LockAcquiringException) {
+            self::assertFalse($lock->isAcquired());
+        }
     }
 
     public function testLegacyKeyCanStillReleaseItsLease(): void

@@ -152,8 +152,8 @@ before the write, the next save ends in `EtagConflict` instead of `StaleObjectEt
 
 ### Lock lease
 
-`Bridge\Symfony\Lock\DaprLockStore` keeps a `LockLease` in the Symfony key: none, Acquired, or ReleaseUncertain
-(`LockLeasePhase`). `PendingAcquisitions` holds the keys whose acquisition is under way; it is separate because it must
+`Bridge\Symfony\Lock\DaprLockStore` keeps a `LockLease` in the Symfony key: none, AcquisitionUncertain,
+Acquired, or ReleaseUncertain (`LockLeasePhase`). `PendingAcquisitions` holds the keys whose acquisition is under way; it is separate because it must
 not be serialized with the key.
 
 Invariants: a lease that the Sidecar may have granted can be released; one key has at most one acquisition under way.
@@ -164,7 +164,10 @@ Invariants: a lease that the Sidecar may have granted can be released; one key h
 | pending | granted | | Acquired | |
 | pending | held by another owner | | none | `LockConflictedException` |
 | pending | `save()`, `delete()` | | pending | `LockAcquiringException`, `LockReleasingException` |
-| pending | no answer, or cancelled | | none | **see finding 4** |
+| pending | certainly not sent (`ConnectionFailed`) | | none | |
+| pending | any other failure, or cancelled | | AcquisitionUncertain | the token is kept |
+| AcquisitionUncertain | `save()` | | pending | unlocks with the old token first; if that fails, stays uncertain |
+| AcquisitionUncertain | `delete()` | | ReleaseUncertain | unlock is sent |
 | Acquired | `save()` | time left | Acquired | nothing is sent |
 | Acquired | `delete()` | | ReleaseUncertain | unlock is sent |
 | ReleaseUncertain | an answer other than an internal error | the lease is still the same one | none | |
@@ -428,7 +431,7 @@ classes shows it.
 | 1 | Task, Group | A Task that is cancelled while it runs, and then makes a call or opens a Group, gets `TaskCancelled`, but the call or the Tasks go on without an owner. | A write that was reported as cancelled reaches the store later, during another Group; Tasks outlive their Group. In 5 % of random trees with a Group in a raw fiber, in none without. | open |
 | 2 | Recorded history | A client suspends a Workflow instance twice and resumes it once. Dapr counts it as running, the replay as suspended. | The instance reports RUNNING and never goes on, until somebody resumes it again. | open |
 | 3 | End of a workflow turn | The function catches the mismatch with history and throws an exception of its own. The answer reports that one, and starts its Independent workflows. | Workflows are started that nobody may have asked for; the failure hides that the code has changed. | open |
-| 4 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | open |
+| 4 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | fixed |
 | 5 | Transactional state | A read during a reload returns the declared default: neither the value before nor the one in the store. A read after `unset()` of a typed property ends in a `TypeError`. | Decisions based on a value that never existed. | open |
 | 6 | Configuration stream | The 2 s of the settling step start with the connection. When the Sidecar confirms later than that, the step is skipped. | A change of that moment is noticed up to 60 s late. | open |
 | 7 | HTTP/2 connection, stream | A connection that is lost while it drains stays Draining. `send()` after `finish()` is accepted; it is lost once END_STREAM has left. | Wrong report only; no caller sends after `finish()`. | open |

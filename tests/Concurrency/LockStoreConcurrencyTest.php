@@ -150,6 +150,26 @@ final class LockStoreConcurrencyTest extends TestCase
         self::assertTrue($this->store->exists($key), 'Key should be acquirable again once both responses arrive');
     }
 
+    public function testALockWhoseAcquisitionWasCancelledIsReleasedWithItsToken(): void
+    {
+        $key = new Key('resource');
+        try {
+            Concurrent::all(fn() => $this->store->save($key), static function (): never {
+                Concurrent::delay(0);
+                throw new RuntimeException('sibling');
+            });
+        } catch (RuntimeException) {
+            self::assertFalse($this->store->exists($key));
+        }
+
+        $this->store->delete($key);
+
+        // The sidecar may have granted the lock before the call was aborted
+        self::assertCount(2, $this->sidecar->bodies);
+        [$lock, $unlock] = array_map(static fn(string $body): array => json_decode($body, true), $this->sidecar->bodies);
+        self::assertSame($lock['lockOwner'], $unlock['lockOwner']);
+    }
+
     public function testAnAcquisitionDuringAReleaseIsRefusedWhileTheReleaseIsUnconfirmed(): void
     {
         $key = new Key('resource');

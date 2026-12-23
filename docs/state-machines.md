@@ -431,7 +431,7 @@ classes shows it.
 | 4 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | open |
 | 5 | Transactional state | A read during a reload returns the declared default: neither the value before nor the one in the store. A read after `unset()` of a typed property ends in a `TypeError`. | Decisions based on a value that never existed. | open |
 | 6 | Configuration stream | The 2 s of the settling step start with the connection. When the Sidecar confirms later than that, the step is skipped. | A change of that moment is noticed up to 60 s late. | open |
-| 7 | HTTP/2 connection, stream | A connection that is lost while it drains stays Draining. `send()` after `finish()` is accepted; it is lost once END_STREAM has left. | Wrong report only; no caller sends after `finish()`. | fixed |
+| 7 | HTTP/2 connection, stream | A connection that is lost while it drains stays Draining. `send()` after `finish()` is accepted; it is lost once END_STREAM has left. | Wrong report only; no caller sends after `finish()`. | open |
 
 ### Latent
 

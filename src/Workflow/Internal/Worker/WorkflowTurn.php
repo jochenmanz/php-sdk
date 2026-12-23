@@ -39,12 +39,14 @@ final readonly class WorkflowTurn
      *     pastEvents: list<array<string, mixed>>,
      *     newEvents: list<array<string, mixed>>,
      *     propagatedHistory?: array{chunks: list<PropagatedChunk>},
+     *     ...
      * } $request
+     * @param PastEvents $history all events before this turn, of which the request may hold only the last ones
      */
-    public function run(WorkItemAddress $address, array $request): WorkItemResult
+    public function run(WorkItemAddress $address, array $request, PastEvents $history): WorkItemResult
     {
         $title = "Workflow {$request['instanceId']}";
-        $past = array_map(HistoryEventMapper::map(...), $request['pastEvents']);
+        $past = $history->events;
         $new = array_map(HistoryEventMapper::map(...), $request['newEvents']);
         $started = array_find(
             [...$past, ...$new],
@@ -52,7 +54,7 @@ final readonly class WorkflowTurn
         )?->data;
         $name = $started instanceof ExecutionStarted ? $started->name : '';
 
-        $recorded = WorkflowVersion::recordedIn($request['pastEvents']);
+        $recorded = $history->version();
         $executor = null;
         try {
             $version = RecordedHistory::hasStarted($past) ? $recorded->name : $this->handlers->currentVersion($name);
@@ -75,7 +77,7 @@ final readonly class WorkflowTurn
             throw $cancelled;
         } catch (RegistryException $missing) {
             if (!$missing instanceof VersionNotAvailable && $recorded->patches === []) {
-                return $this->failure($address, $executor, $missing);
+                return $this->failure($address, $executor, $missing, $recorded);
             }
             $this->logger->warning('{work} waits for a worker with its version: {message}', [
                 'work' => $title,
@@ -90,7 +92,7 @@ final readonly class WorkflowTurn
                 'exception' => $failure,
             ]);
 
-            return $this->failure($address, $executor, $failure);
+            return $this->failure($address, $executor, $failure, $recorded);
         }
     }
 
@@ -98,6 +100,7 @@ final readonly class WorkflowTurn
         WorkItemAddress $address,
         ?OrchestrationExecutor $executor,
         Throwable $failure,
+        WorkflowVersion $recorded,
     ): WorkItemResult {
         try {
             if ($executor !== null) {
@@ -106,7 +109,7 @@ final readonly class WorkflowTurn
         } catch (Throwable) { // @mago-expect lint:no-empty-catch-clause — an input that JSON cannot represent; see below
         }
 
-        return $address->failed(FailureDetails::fromThrowable($failure), $executor?->version());
+        return $address->failed(FailureDetails::fromThrowable($failure), $executor?->version() ?? $recorded);
     }
 
     private function answer(
@@ -125,6 +128,6 @@ final readonly class WorkflowTurn
             'actions' => $actions,
             'customStatus' => $status === null ? null : ['value' => $status],
             ...$version->toMessage(),
-        ]));
+        ]), endsRun: array_any($actions, static fn(array $action): bool => array_key_exists('completeWorkflow', $action)));
     }
 }

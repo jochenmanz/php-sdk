@@ -47,18 +47,28 @@ final class SentOnceTest extends TestCase
         yield 'invocation' => ['GET', '/v1.0/invoke/billing/method/pay'];
     }
 
+    public function testAPrefixOfTheEndpointHidesNoEffects(): void
+    {
+        try {
+            $this->callTwice('PUT', '/v1.0/actors/Counter/1/method/add', '/dapr');
+            self::fail('The second call got no answer');
+        } catch (SidecarUnavailable) {
+        }
+        self::assertSame(array_fill(0, 2, 'PUT /dapr/v1.0/actors/Counter/1/method/add'), $this->received);
+    }
+
     public function testAReadIsRepeated(): void
     {
         self::assertSame('ok', $this->callTwice('GET', '/v1.0/state/store/key'));
         self::assertCount(3, $this->received);
     }
 
-    private function callTwice(string $method, string $path): string
+    private function callTwice(string $method, string $path, string $prefix = ''): string
     {
         $listener = stream_socket_server('tcp://127.0.0.1:0');
         self::assertIsResource($listener);
         $port = substr((string) stream_socket_get_name($listener, false), strlen('127.0.0.1:'));
-        $transport = new CurlTransport(SidecarConfig::fromEnvironment($port), timeout: 10.0);
+        $transport = new CurlTransport(new SidecarConfig("http://127.0.0.1:{$port}{$prefix}"), timeout: 10.0);
         $call = static fn(): string => (string) Await::response($transport, $method, $path)->getBody();
 
         return Concurrent::race(

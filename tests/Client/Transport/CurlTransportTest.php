@@ -402,7 +402,7 @@ final class CurlTransportTest extends TestCase
         array $headers = [],
         string|StreamInterface $body = '',
     ): void {
-        $request = new CurlRequest($method, "http://h{$path}", $path, new HeaderFields($headers), $body, 0, 0, false);
+        $request = new CurlRequest($method, "http://h/prefix{$path}", $path, new HeaderFields($headers), $body, 0, 0, false);
         $outcome = match ($status) {
             0 => new SidecarUnavailable('lost'),
             200 => new DaprException('broken off', statusCode: 200),

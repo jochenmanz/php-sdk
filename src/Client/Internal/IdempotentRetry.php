@@ -62,7 +62,7 @@ final class IdempotentRetry
     {
         // The path as the sidecar will route it: dot segments, double slashes and needless encoding bypass nothing.
         $path = UriNormalizer::normalize(
-            new Uri($request->url),
+            new Uri("http://sidecar{$request->path}"), // the endpoint may add a prefix, which its proxy removes
             UriNormalizer::DECODE_UNRESERVED_CHARACTERS
             | UriNormalizer::REMOVE_DOT_SEGMENTS
             | UriNormalizer::REMOVE_DUPLICATE_SLASHES,

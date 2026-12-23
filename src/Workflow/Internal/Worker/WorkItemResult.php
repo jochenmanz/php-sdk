@@ -20,9 +20,13 @@ final readonly class WorkItemResult
     /** Fields that survive when a response is replaced: they identify its work item and the code that ran. */
     private const array ADDRESS = ['instanceId', 'taskId', 'completionToken', 'version'];
 
+    /**
+     * @param bool $endsRun whether the workflow ends with it, or continues as new
+     */
     public function __construct(
         public WorkItemKind $kind,
         public string $message,
+        public bool $endsRun = false,
     ) {}
 
     /**
@@ -32,16 +36,20 @@ final readonly class WorkItemResult
      */
     public static function failed(WorkItemKind $kind, array $address, FailureDetails $failure): self
     {
-        return new self($kind, new Codec()->encode($kind->message(), [
-            ...$address,
-            ...match ($kind) {
-                WorkItemKind::Activity => ['failureDetails' => FailureDetailsMapper::toMessage($failure)],
-                WorkItemKind::Workflow => ['actions' => [WorkflowActionMapper::map(
-                    0,
-                    new FailOrchestration($failure),
-                )]],
-            },
-        ]));
+        return new self(
+            $kind,
+            new Codec()->encode($kind->message(), [
+                ...$address,
+                ...match ($kind) {
+                    WorkItemKind::Activity => ['failureDetails' => FailureDetailsMapper::toMessage($failure)],
+                    WorkItemKind::Workflow => ['actions' => [WorkflowActionMapper::map(
+                        0,
+                        new FailOrchestration($failure),
+                    )]],
+                },
+            ]),
+            endsRun: $kind === WorkItemKind::Workflow,
+        );
     }
 
     /**

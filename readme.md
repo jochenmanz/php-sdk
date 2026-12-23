@@ -72,6 +72,7 @@ $id = $client->workflow->schedule('Checkout', input: ['order' => 1]);
 | Make several calls at the same time, also with Amp, ReactPHP or Swoole | [Concurrency](docs/concurrency.md) |
 | Test my code | [Testing](docs/testing.md) |
 | Run it on my machine, on a server or on Kubernetes | [Running and deploying](docs/deployment.md) |
+| See what is supported and what is not | [What the SDK supports](docs/features.md) |
 | Look up a word | [Glossary](GLOSSARY.md) |
 | Upgrade from version 1 | [Upgrade guide](UPGRADE-2.0.md), [changelog](CHANGELOG.md) |
 
@@ -85,25 +86,14 @@ SDK. Laravel Boost finds it with `php artisan boost:install`. For other agents, 
 
 ## What is supported
 
-| Building block | Notes |
-| --- | --- |
-| Service invocation | Call other apps and serve their calls |
-| State | Single and bulk, ETags, transactions; queries (alpha) |
-| Pub/sub | Single and bulk, dead letters, routing rules; without a web server (alpha) |
-| Workflows | Write, run, manage and test them; activities and child workflows in other apps, versions, history and rerun |
-| Actors | Host and call them; timers, reminders, reentrancy; without a web server (alpha) |
-| Jobs, bindings, secrets | |
-| Configuration | Read it and follow its changes |
-| Distributed lock, cryptography, conversation | Alpha |
-| Binary store, search, vectors | Alpha, new in Dapr 1.19 |
-
-*Alpha* is about the API of Dapr, which may change with a new Dapr version. Schedules for workflows are not supported, because
-Dapr 1.19 defines but does not serve them. Some features use gRPC, but none needs the gRPC extension for PHP.
+The SDK covers every building block of Dapr 1.19. [What the SDK supports](docs/features.md) lists the features, which of them are
+alpha in Dapr, and what is missing. Some features use gRPC, but none needs the gRPC extension for PHP.
 
 Optional packages and extensions:
 
 - **`ext-pcntl`** to stop workers cleanly.
 - **Symfony** 8.1 or later, **Laravel** 13.
+- **`open-telemetry/api`** to continue your own traces.
 - **`amphp/amp`**, **`react/async`** or **`ext-swoole`** for their event loops, and **`php-di/php-di`** or any PSR-11 container.
 
 ## Community

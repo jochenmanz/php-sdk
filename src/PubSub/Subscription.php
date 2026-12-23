@@ -4,8 +4,17 @@ declare(strict_types=1);
 
 namespace Dapr\PubSub;
 
+use Attribute;
+use Dapr\AppCallback\TopicHandler;
+use InvalidArgumentException;
 use JsonSerializable;
+use ReflectionClass;
 
+/**
+ * A topic the app receives. Pass it to `DaprAppBuilder::topic()`, or write it as an attribute on a
+ * {@see \Dapr\AppCallback\TopicHandler} class, once per topic: `#[Subscription('pubsub', 'orders')]`.
+ */
+#[Attribute(Attribute::TARGET_CLASS | Attribute::IS_REPEATABLE)]
 class Subscription implements JsonSerializable
 {
     /** Where the sidecar delivers events; {@see self::defaultRoute()} when the constructor gets none. */
@@ -29,6 +38,29 @@ class Subscription implements JsonSerializable
         public array $rules = [],
     ) {
         $this->route = $route ?? self::defaultRoute($pubsubname, $topic);
+    }
+
+    /**
+     * The subscriptions a handler class declares with this attribute.
+     *
+     * @return non-empty-list<self>
+     *
+     * @throws InvalidArgumentException when the class does not exist, is no topic handler or declares none
+     */
+    public static function declaredBy(string $class): array
+    {
+        if (!is_subclass_of($class, TopicHandler::class)) {
+            throw new InvalidArgumentException("{$class} must be a class that implements " . TopicHandler::class);
+        }
+
+        $subscriptions = [];
+        foreach (new ReflectionClass($class)->getAttributes(self::class) as $attribute) {
+            $subscriptions[] = $attribute->newInstance();
+        }
+
+        return $subscriptions !== []
+            ? $subscriptions
+            : throw new InvalidArgumentException("{$class} declares no topic: add #[Subscription('pubsub', 'topic')]");
     }
 
     /**

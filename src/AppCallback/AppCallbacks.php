@@ -6,6 +6,7 @@ namespace Dapr\AppCallback;
 
 use Closure;
 use Dapr\PubSub\Subscription;
+use InvalidArgumentException;
 
 /**
  * {@see DaprAppHandler} reads the registry once, when it is constructed. Registrations made afterwards do not reach
@@ -57,6 +58,23 @@ final class AppCallbacks
         // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both
         $lazy = $handler === null ? null : new LazyHandler($handler);
         $this->topics[] = new TopicRegistration($subscription, $lazy);
+
+        return $this;
+    }
+
+    /**
+     * Registers a handler class for every topic its {@see Subscription} attributes name. The {@see HandlerResolver}
+     * builds it when the first event arrives.
+     *
+     * @param class-string<TopicHandler> $handler
+     *
+     * @throws InvalidArgumentException when the class is no topic handler or declares no topic
+     */
+    public function subscriber(string $handler): static
+    {
+        foreach (Subscription::declaredBy($handler) as $subscription) {
+            $this->topic($subscription, $handler);
+        }
 
         return $this;
     }

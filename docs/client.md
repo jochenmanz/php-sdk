@@ -169,34 +169,53 @@ A missing key gives `null` whatever the type.
 
 ## Testing code that uses the client
 
-Give `DaprClient::create()` a fake transport that answers like the sidecar. Every HTTP building block goes through it,
-so a test needs no HTTP library and no running sidecar:
+`Dapr\Testing\FakeSidecar` is an in-memory sidecar. `client()` returns a real `DaprClient` on top of it, so a test
+needs no network and no running Dapr:
 
 ```php
-use Dapr\Client\Transport\SidecarTransport;
-use GuzzleHttp\Promise\Create;
-use GuzzleHttp\Promise\PromiseInterface;
-use GuzzleHttp\Psr7\Response;
+use Dapr\Testing\FakeSidecar;
 
-$sidecar = new class implements SidecarTransport {
-    /** @var list<string> */
-    public array $calls = [];
+$sidecar = new FakeSidecar();
+$checkout = new Checkout($sidecar->client()); // your class, which takes a DaprClient
 
-    public function request(string $method, string $path, array $options = []): PromiseInterface
-    {
-        $this->calls[] = "{$method} {$path}";
+$checkout->placeOrder('book');
 
-        return Create::promiseFor(new Response(200, [], '"hello"'));
-    }
-};
-
-$client = \Dapr\Client\DaprClient::create(transport: $sidecar);
-self::assertSame('hello', $client->state->get('statestore', 'greeting')->value);
-self::assertSame(['GET /v1.0/state/statestore/greeting'], $sidecar->calls);
+self::assertSame('book', $sidecar->client()->state->get('statestore', 'order-1')->value['item']);
+self::assertSame(['id' => 'order-1'], $sidecar->published('orders')[0]->data);
 ```
 
-To fail a call, return `Create::rejectionFor(new DaprException('...', statusCode: 500))`.
+| API | What the fake does |
+| --- | --- |
+| State: get, bulk get, save, delete, transaction | Keeps the values per store. A stale ETag is refused with the status Dapr answers, so `EtagConflict` is testable. TTLs and queries are not simulated. |
+| Publish, bulk publish | Records a `PublishedEvent`, which `published()` returns. Nothing is delivered to subscribers. |
+| Everything else | Answers what the test set with `respond()` or `respondToInvoke()`. Without an answer it throws a `LogicException` that names the missing one. |
 
+```php
+use Dapr\Exceptions\SidecarUnavailable;
+use Dapr\Testing\RecordedRequest;
+use GuzzleHttp\Psr7\Response;
+
+$sidecar
+    ->respondToInvoke('billing', 'total', ['amount' => 5])                             // sent as JSON
+    ->respondToInvoke('billing', 'refund', new Response(422, [], 'already refunded'))  // fails with a DaprException
+    ->respondToInvoke('billing', 'echo', fn(RecordedRequest $request) => $request->json())
+    ->respond('GET', '/v1.0/secrets/vault/db', ['password' => 'x'])                    // any API, by path
+    ->respond('POST', '/v1.0/publish/pubsub/orders', new SidecarUnavailable('down'));  // also instead of the simulation
+```
+
+`$sidecar->requests` lists every call with its method, path, query, headers and body.
+
+Callback handlers are plain objects: call them with an event, or build the `DaprAppHandler` and pass it a PSR-7 request
+to test the routes as well.
+
+```php
+$event = \Dapr\PubSub\CloudEvent::fromArray([
+    'specversion' => '1.0', 'id' => '1', 'source' => 'test', 'type' => 'order', 'data' => ['id' => 'order-1'],
+]);
+$status = $orderHandler->handle(new \Dapr\AppCallback\TopicEvent('pubsub', 'orders', $event));
+```
+
+For anything else, implement `Dapr\Client\Transport\SidecarTransport` and pass it to `DaprClient::create(transport: ...)`.
 
 ## API stability
 

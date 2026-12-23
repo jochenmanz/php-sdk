@@ -48,6 +48,10 @@ _Avoid_: Service, manager, plain "handler"
 What carries a request of the **Client** to the **Sidecar** and brings back the response. It is **Polled** or not.
 _Avoid_: HTTP client, driver
 
+**Fake sidecar**:
+The in-memory stand-in for the **Sidecar** in an app's unit tests. It keeps state and records published events.
+_Avoid_: Mock, emulator
+
 **Callback**:
 A request the **Sidecar** makes to the **App**: a **Delivery**, an actor call, a **Job** trigger, an input event, an
 invoked method, discovery or health.
@@ -79,7 +83,8 @@ _Avoid_: Headers, options
 ## Messages and triggers
 
 **Topic subscription**:
-The declaration that this **App** wants the events of one topic, and where they are delivered.
+The declaration that this **App** wants the events of one topic, and where they are delivered. It is registered
+with the builder, configured in the framework, or declared on the **App handler** as an attribute.
 _Avoid_: Consumer, listener
 
 **Delivery**:

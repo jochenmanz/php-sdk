@@ -50,15 +50,32 @@ final class ConfigValue
      */
     public static function entries(string $key, mixed $entries): array
     {
-        if (
-            !is_array($entries)
-            || !array_is_list($entries)
-            || !array_all($entries, static fn(mixed $entry): bool => is_array($entry))
-        ) {
+        if (!self::isListOf($entries, static fn(mixed $entry): bool => is_array($entry))) {
             throw new InvalidArgumentException("dapr.{$key} must be a list of arrays");
         }
 
         /** @var list<array<array-key, mixed>> $entries */
         return $entries;
+    }
+
+    /**
+     * @return list<array<array-key, mixed>|string> the entries of a block that also takes class names
+     */
+    public static function entriesOrNames(string $key, mixed $entries): array
+    {
+        if (!self::isListOf($entries, static fn(mixed $entry): bool => is_array($entry) || is_string($entry))) {
+            throw new InvalidArgumentException("dapr.{$key} must be a list of arrays or handler class names");
+        }
+
+        /** @var list<array<array-key, mixed>|string> $entries */
+        return $entries;
+    }
+
+    /**
+     * @param \Closure(mixed): bool $isEntry
+     */
+    private static function isListOf(mixed $entries, \Closure $isEntry): bool
+    {
+        return is_array($entries) && array_is_list($entries) && array_all($entries, $isEntry);
     }
 }

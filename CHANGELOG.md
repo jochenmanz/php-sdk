@@ -9,6 +9,14 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Added
 
+- **Building apps**
+  - `#[Subscription('pubsub', 'orders')]` on a `TopicHandler` class declares its topics. Register the class with
+    `DaprAppBuilder::subscriber()` or `AppCallbacks::subscriber()`, by its name under `dapr.subscriptions` in Laravel;
+    Symfony subscribes autoconfigured services by themselves.
+  - `dataAs(Order::class)` on `TopicEvent`, `InvocationEvent`, `JobEvent` and `BindingEvent` builds the payload as a
+    class, and throws `MalformedRequest` when it does not fit.
+  - `Dapr\Testing\FakeSidecar`, an in-memory sidecar for unit tests.
+  - A [deployment guide](docs/deployment.md), and a skill for AI coding agents in `resources/boost/skills`.
 - **Client & transport**
   - `DaprClient::create()` builds a complete client without a container, with a 60 s default timeout, 5 s connect
     timeout, opt-in retries of idempotent calls (never service invocation, actor calls, output bindings, or

@@ -37,6 +37,7 @@ return [
         'cache_class' => Dapr\Actors\Cache\MemoryCache::class,
         'reentrancy' => ['enabled' => false, 'max_stack_depth' => null],
     ],
+    // Handler classes that carry the #[Subscription] attribute, or arrays with pubsub_name, topic, handler, ...
     'subscriptions' => [],
     'bindings' => [],
     'jobs' => [],

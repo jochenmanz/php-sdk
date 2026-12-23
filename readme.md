@@ -4,30 +4,70 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Discord](https://img.shields.io/discord/778680217417809931?label=Discord&style=flat&logo=discord)](https://bit.ly/dapr-discord)
 
-A PHP SDK for [Dapr](https://dapr.io/): a client for the Dapr building blocks listed under [What is supported](#what-is-supported),
-actors, workflow management, and a PSR-15 handler
-for the sidecar's callbacks, with optional Symfony and Laravel integration. It requires PHP 8.5 and targets Dapr 1.19.
+[Dapr](https://dapr.io/) gives an app state, messaging, service calls, actors, jobs and secrets through a sidecar
+process, so your code does not depend on Redis, Kafka or a cloud provider. This SDK is how a PHP app uses it.
 
-This library is licensed under the [Apache License 2.0](LICENSE). It continues
-[`dapr/php-sdk`](https://github.com/dapr/php-sdk) 1.x; to upgrade, follow [UPGRADE-2.0.md](UPGRADE-2.0.md). Changes
-are listed in the [changelog](CHANGELOG.md).
+```php
+#[Subscription('pubsub', 'orders')]
+final class OrderHandler implements TopicHandler
+{
+    public function __construct(private DaprClient $dapr) {}
+
+    public function handle(TopicEvent $event): ?DeliveryStatus
+    {
+        $order = $event->dataAs(Order::class);
+        $this->dapr->state->save('statestore', new StateItem($order->id, $order));
+
+        return DeliveryStatus::SUCCESS;
+    }
+}
+```
+
+- **Both directions.** A client for the sidecar's APIs, and a PSR-15 handler for its callbacks: events, jobs, bindings,
+  invoked methods and actors.
+- **Typed.** Payloads, state and actor calls arrive as your own classes, enums and dates.
+- **Concurrent without promises.** `Concurrent::all()` runs blocking-looking calls at the same time on one thread.
+- **At home in your framework.** A Symfony bundle, a Laravel provider, or plain PHP without a container. The only
+  dependencies are Guzzle and PSR interfaces, with no PHP extension to build.
+- **Testable.** `FakeSidecar` keeps state and records events in memory, so unit tests need no Dapr.
+
+**Know before you choose:** it requires PHP 8.5 and targets Dapr 1.19. It speaks HTTP only, so it manages workflows but
+cannot run workflow workers, and it receives events as callbacks, not streams. [What is supported](#what-is-supported)
+has the details.
+
+# Installation
+
+2.0 is not released yet: `composer require dapr/php-sdk` installs the older 1.x, which has a different API. Install 2.0
+from this repository:
+
+```bash
+composer config repositories.dapr-php-sdk vcs https://github.com/jochenmanz/php-sdk
+composer require dapr/php-sdk:dev-main
+```
+
+Integrations need packages your app usually has already:
+
+- `Dapr\Bridge\Symfony` and `Dapr\Bridge\Laravel`: the framework's own components.
+- `Dapr\Bridge\PhpDi`: `php-di/php-di`. `Dapr\Bridge\Psr11`: any PSR-11 container.
+- `Dapr\Bridge\Amp`, `Dapr\Bridge\React` and `Dapr\Bridge\Swoole`: `amphp/amp`, `react/async` with
+  `react/event-loop`, or `ext-swoole`. They drive the concurrency scheduler from the host event loop.
+
+It continues [`dapr/php-sdk`](https://github.com/dapr/php-sdk) 1.x under the [Apache License 2.0](LICENSE).
+[UPGRADE-2.0.md](UPGRADE-2.0.md) describes the move from 1.x, the [changelog](CHANGELOG.md) every change.
 
 - Community: [Dapr Discord](https://bit.ly/dapr-discord)
 - Other Dapr SDKs: [docs.dapr.io/developing-applications/sdks](https://docs.dapr.io/developing-applications/sdks/)
 
-For a released 2.0 build, install with Composer. To test this unreleased branch, run `composer install` in the checkout.
+## For AI coding agents
 
-```bash
-composer require dapr/php-sdk:^2.0
-```
+[`resources/boost/skills/dapr-php-sdk`](resources/boost/skills/dapr-php-sdk/SKILL.md) is a skill that teaches an agent
+what to build with this SDK and how. It ships with the package.
 
-The package only requires Guzzle and the PSR interfaces it uses. Integrations are optional and
-installed on demand:
+- **Laravel Boost** finds it in the installed package: `php artisan boost:install`.
+- **Other agents:** copy the folder into your agent's skill directory, for example
+  `cp -r vendor/dapr/php-sdk/resources/boost/skills/dapr-php-sdk .claude/skills/`.
 
-- `Dapr\Bridge\PhpDi`: `php-di/php-di`. `Dapr\Bridge\Psr11`: any PSR-11 container.
-- `Dapr\Bridge\Symfony` and `Dapr\Bridge\Laravel`: the Symfony or Laravel components you already use.
-- `Dapr\Bridge\Amp`, `Dapr\Bridge\React` and `Dapr\Bridge\Swoole`: `amphp/amp`, `react/async` with
-  `react/event-loop`, or `ext-swoole`; they drive the concurrency scheduler from the host event loop.
+# Where to start
 
 | I want to... | Start here |
 | --- | --- |
@@ -37,6 +77,8 @@ installed on demand:
 | Host actors, or call them | [Actors](docs/actors.md#actors), [Calling an Actor](docs/actors.md#calling-an-actor) |
 | Manage workflow instances | [Workflows](docs/workflows.md) |
 | Store binary objects, search documents or query vectors | [Alpha data APIs](docs/building-blocks.md#alpha-data-apis) |
+| Test code that uses Dapr | [Testing code that uses the client](docs/client.md#testing-code-that-uses-the-client) |
+| Run it locally, or on Kubernetes | [Running and deploying](docs/deployment.md) |
 | Handle failures | [Error handling](docs/client.md#error-handling) |
 | Upgrade from `dapr/php-sdk` 1.x | [UPGRADE-2.0.md](UPGRADE-2.0.md) |
 | Contribute or run the tests | [CONTRIBUTING.md](CONTRIBUTING.md) |
@@ -79,7 +121,7 @@ Every call throws a `Dapr\Exceptions\DaprException` on failure; run several call
 From the repository root, with the Dapr CLI and default components installed (`dapr init`), run:
 
 ```bash
-dapr run --app-id quickstart --app-port 8080 -- php -S 127.0.0.1:8080 examples/quickstart/index.php
+PHP_CLI_SERVER_WORKERS=4 dapr run --app-id quickstart --app-port 8080 -- php -S 127.0.0.1:8080 examples/quickstart/index.php
 ```
 
 In another terminal, try `curl -X POST localhost:8080/order -d '{"item":"book"}'` or
@@ -93,6 +135,7 @@ In another terminal, try `curl -X POST localhost:8080/order -d '{"item":"book"}'
 | [Building blocks](docs/building-blocks.md) | Service invocation, state, secrets, bindings, configuration, locks, jobs, cryptography, conversation, binary store, search, vector |
 | [Pub/sub](docs/pubsub.md) | Publishing, callback subscriptions, bulk delivery, routing rules |
 | [Hosting the app callbacks](docs/hosting.md) | Plain-PHP host, Symfony bundle (including Messenger, Lock, Cache), Laravel provider, configuration updates |
+| [Running and deploying](docs/deployment.md) | Local development, web servers, Kubernetes, tokens, health |
 | [Actors](docs/actors.md) | Defining, hosting and calling actors; timers, reminders, typed proxies |
 | [Concurrency](docs/concurrency.md) | `Concurrent::all()`, `Concurrent::race()` and `delay()`, cancellation, what still blocks, context capture, driving a host event loop (Amp, ReactPHP, Swoole) |
 | [Workflows](docs/workflows.md) | Manage instances hosted by an external worker |

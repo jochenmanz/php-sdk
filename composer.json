@@ -97,6 +97,11 @@
       "tests/Mocks"
     ]
   },
+  "extra": {
+    "branch-alias": {
+      "dev-main": "2.0.x-dev"
+    }
+  },
   "scripts": {
     "test": "phpunit -c phpunit.xml",
     "test:coverage": "phpunit -c phpunit.xml --coverage-clover coverage.xml",

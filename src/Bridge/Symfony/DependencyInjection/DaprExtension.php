@@ -19,6 +19,8 @@ use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
 use DateInterval;
 use Symfony\Component\Config\FileLocator;
+use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
+use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -162,10 +164,15 @@ class DaprExtension extends Extension
         foreach (array_filter(array_unique($handlers)) as $id) {
             $references[$id] = new Reference($id);
         }
-        $container->getDefinition(Psr11HandlerResolver::class)->setArgument('$container', ServiceLocatorTagPass::register(
-            $container,
-            $references,
-        ));
+        $container->getDefinition(Psr11HandlerResolver::class)->setArgument(
+            '$container',
+            new ServiceLocatorArgument($references),
+        );
+
+        // `#[Subscription]` on a handler service: DeclaredSubscriptionsPass adds it to the ones configured above
+        $container->registerAttributeForAutoconfiguration(Subscription::class, static function (ChildDefinition $definition): void {
+            $definition->addTag(DeclaredSubscriptionsPass::TAG);
+        });
     }
 
     /**

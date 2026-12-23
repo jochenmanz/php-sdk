@@ -83,6 +83,9 @@ Topic, binding, job and invocation handlers are closures or `TopicHandler`, `Inp
 resolver uses `ObjectFactory`). Pass `null` as the topic handler to declare a subscription that your fallback or
 framework serves.
 
+Every event object has `dataAs(Order::class)`, which builds the payload as your class
+([typed payloads](pubsub.md#typed-payloads)).
+
 Matching is exact: the query string is ignored, there is no trailing-slash normalization, and literal routes win over
 templated ones. Path parameters are percent-decoded once, and literal segments match percent-decoded on both sides. A
 request matching a path with the wrong HTTP method goes to the fallback, or answers `405` with an `Allow` header when
@@ -151,6 +154,9 @@ The `dapr` route loader registers one Symfony route per `DaprAppHandler::routes(
 `Dapr\Bridge\Symfony\Controller\DaprCallbackController`, with priorities that keep handler order so catch-all app
 routes such as `/{page}` cannot shadow `/healthz` or bindings. A subscription without a `handler` gets no route so your
 own controller can serve its `route`.
+
+A service whose class carries the [`#[Subscription]`](pubsub.md#subscribing) attribute is subscribed without an entry
+under `subscriptions`, as long as it is autoconfigured (the default for services imported from `src/`).
 
 Handlers are service IDs (`TopicHandler`, `InputBindingHandler` or `JobHandler`); they can stay private and are built
 lazily on first event. Missing services, invalid durations, unknown actor classes or duplicate actor types fail at
@@ -245,6 +251,7 @@ return [
         'reentrancy' => ['enabled' => true, 'max_stack_depth' => 8],
     ],
     'subscriptions' => [
+        App\Dapr\PaymentHandler::class,                 // a class that names its topics with #[Subscription]
         [
             'pubsub_name' => 'pubsub',
             'topic' => 'orders',
@@ -313,17 +320,20 @@ delegate to `$receiver->handle($psrRequest)`:
 
 ```php
 // Symfony controller (converter is provided by DaprBundle; register $receiver as a service)
-#[Route('/configuration/configstore/{key}', requirements: ['key' => '.*'], defaults: ['key' => ''], methods: ['POST'])]
-public function __invoke(Request $request, ConfigurationReceiver $receiver, HttpFoundationPsr7Converter $converter): Response
+final class ConfigurationController
 {
-    $psrRequest = $converter->toPsrRequest($request);
-    try {
-        new TokenAuth()->request($psrRequest);
-    } catch (Unauthorized) {
-        return new Response('', 401);
-    }
+    #[Route('/configuration/configstore/{key}', requirements: ['key' => '.*'], defaults: ['key' => ''], methods: ['POST'])]
+    public function __invoke(Request $request, ConfigurationReceiver $receiver, HttpFoundationPsr7Converter $converter): Response
+    {
+        $psrRequest = $converter->toPsrRequest($request);
+        try {
+            new TokenAuth()->request($psrRequest);
+        } catch (Unauthorized) {
+            return new Response('', 401);
+        }
 
-    return $converter->toHttpFoundationResponse($receiver->handle($psrRequest));
+        return $converter->toHttpFoundationResponse($receiver->handle($psrRequest));
+    }
 }
 ```
 

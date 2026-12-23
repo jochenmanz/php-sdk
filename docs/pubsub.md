@@ -43,6 +43,42 @@ The handler serves `/dapr/subscribe` and the `/receive-message` delivery route. 
 [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks); Symfony and Laravel configure the same subscriptions.
 A handler is a closure, a `TopicHandler` object, or a class name your container builds.
 
+A handler class can name its topics itself, with `Subscription` as an attribute. It takes the same arguments, and a
+class may carry it more than once:
+
+```php
+use Dapr\AppCallback\DeliveryStatus;
+use Dapr\AppCallback\TopicEvent;
+use Dapr\AppCallback\TopicHandler;
+use Dapr\PubSub\Subscription;
+
+#[Subscription('pubsub', 'orders', deadLetterTopic: 'orders-dead')]
+#[Subscription('pubsub', 'returns')]
+final class OrderHandler implements TopicHandler
+{
+    public function handle(TopicEvent $event): ?DeliveryStatus
+    {
+        $order = $event->dataAs(Order::class);
+
+        return DeliveryStatus::SUCCESS;
+    }
+}
+```
+
+| Host | Register it |
+| --- | --- |
+| Plain PHP | `->subscriber(OrderHandler::class)` on `DaprAppBuilder` |
+| Symfony | nothing to do for an autoconfigured service |
+| Laravel | `'subscriptions' => [App\Dapr\OrderHandler::class]` in `config/dapr.php` |
+
+### Typed payloads
+
+`$event->dataAs(Order::class)` builds the payload as your class, by the rules of
+[typed responses](client.md#serialization-and-typed-responses). `InvocationEvent`, `JobEvent` and `BindingEvent` have it
+too. A payload that does not fit throws `Dapr\Exceptions\Http\MalformedRequest`. Uncaught, that is a `500` like any
+other exception, so the event is delivered again. Catch it and return `DeliveryStatus::DROP` when another delivery cannot
+help.
+
 ### The event and the answer
 
 `TopicEvent::$event` is the `CloudEvent`: `->data` is the decoded payload, and `->id`, `->type`, `->source` and

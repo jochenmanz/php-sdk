@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony;
 
+use Dapr\Bridge\Symfony\DependencyInjection\DeclaredSubscriptionsPass;
 use Dapr\Bridge\Symfony\DependencyInjection\ValidateActorDependenciesPass;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -20,6 +21,7 @@ class DaprBundle extends Bundle
     public function build(ContainerBuilder $container): void
     {
         parent::build($container);
+        $container->addCompilerPass(new DeclaredSubscriptionsPass());
         // Decoration and invalid locator references are resolved during optimization.
         $container->addCompilerPass(new ValidateActorDependenciesPass(), PassConfig::TYPE_BEFORE_REMOVING);
     }

@@ -30,7 +30,16 @@ final readonly class CallbackSettingsReader
     public function subscriptions(): array
     {
         $subscriptions = [];
-        foreach (ConfigValue::entries('subscriptions', $this->config['subscriptions'] ?? []) as $index => $entry) {
+        foreach (ConfigValue::entriesOrNames(
+            'subscriptions',
+            $this->config['subscriptions'] ?? [],
+        ) as $index => $entry) {
+            if (is_string($entry)) {
+                foreach (Subscription::declaredBy($entry) as $subscription) {
+                    $subscriptions[] = [$subscription, $entry];
+                }
+                continue;
+            }
             $path = "dapr.subscriptions[{$index}]";
             $subscriptions[] = [
                 new Subscription(

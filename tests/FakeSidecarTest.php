@@ -1,0 +1,180 @@
+<?php
+
+declare(strict_types=1);
+
+use Dapr\Client\DeleteTransactionRequest;
+use Dapr\Client\StateTransactionRequest;
+use Dapr\Concurrency\Concurrent;
+use Dapr\Consistency\Consistency;
+use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\EtagConflict;
+use Dapr\Exceptions\SidecarUnavailable;
+use Dapr\State\StateItem;
+use Dapr\Testing\FakeSidecar;
+use Dapr\Testing\PublishedEvent;
+use Dapr\Testing\RecordedRequest;
+use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\TestCase;
+
+class FakeSidecarTest extends TestCase
+{
+    public function testStateIsKeptPerStoreWithEtags(): void
+    {
+        $state = new FakeSidecar()->client()->state;
+        $state->save('store', new StateItem('a/b', ['n' => 1.5, 'empty' => new stdClass()]), new StateItem('null', null));
+
+        $item = $state->get('store', 'a/b');
+        self::assertSame(['n' => 1.5, 'empty' => []], $item->value);
+        self::assertNotNull($item->etag);
+        self::assertNull($state->get('other', 'a/b')->value);
+
+        $state->save('store', new StateItem('a/b', 2, etag: $item->etag));
+        self::assertSame(2, $state->get('store', 'a/b', as: 'int')->value);
+
+        $items = $state->getBulk('store', ['a/b', 'null', 'none']);
+        self::assertSame([true, true, false], array_values(array_map(static fn($i): bool => $i->found, $items)));
+
+        $state->delete('store', 'a/b', 'none');
+        self::assertNull($state->get('store', 'a/b')->value);
+    }
+
+    public function testAStaleEtagIsRefusedAsTheSidecarRefusesIt(): void
+    {
+        $state = new FakeSidecar()->client()->state;
+        $state->save('store', new StateItem('key', 1));
+
+        foreach ([
+            static fn() => $state->save('store', new StateItem('key', 2, etag: 'stale')),
+            static fn() => $state->save('store', new StateItem('none', 2, etag: 'stale')),
+            static fn() => $state->save('store', new StateItem('key', 2, Consistency::StrongFirstWrite)),
+            static fn() => $state->delete('store', new DeleteTransactionRequest('key', 'stale')),
+        ] as $write) {
+            try {
+                $write();
+                self::fail('The write must be refused');
+            } catch (EtagConflict $conflict) {
+                self::assertSame(409, $conflict->getStatusCode());
+            }
+        }
+        self::assertSame(1, $state->get('store', 'key', as: 'int')->value);
+    }
+
+    public function testATransactionWritesEverythingOrNothing(): void
+    {
+        $state = new FakeSidecar()->client()->state;
+        $state->save('store', new StateItem('old', 1));
+        $state->transaction('store', [
+            StateTransactionRequest::upsert('new', 1),
+            StateTransactionRequest::delete('old'),
+        ]);
+        self::assertSame(1, $state->get('store', 'new', as: 'int')->value);
+        self::assertNull($state->get('store', 'old')->value);
+
+        try {
+            $state->transaction('store', [
+                StateTransactionRequest::upsert('other', 1),
+                StateTransactionRequest::upsert('new', 2, etag: 'stale'),
+            ]);
+            self::fail('The transaction must be refused');
+        } catch (DaprException $refused) {
+            self::assertSame(500, $refused->getStatusCode());
+        }
+        self::assertNull($state->get('store', 'other')->value);
+
+        // Dapr compares every ETag with the state before the transaction
+        $etag = (string) $state->get('store', 'new')->etag;
+        $state->transaction('store', [
+            StateTransactionRequest::upsert('new', 2, etag: $etag),
+            StateTransactionRequest::upsert('new', 3, etag: $etag),
+        ]);
+        self::assertSame(3, $state->get('store', 'new', as: 'int')->value);
+    }
+
+    public function testPublishedEventsAreRecorded(): void
+    {
+        $sidecar = new FakeSidecar();
+        $pubsub = $sidecar->client()->pubsub;
+        $pubsub->publish('bus', 'orders', ['id' => 1], ['ttlInSeconds' => 5]);
+        $pubsub->publish('bus', 'logs', 'plain', contentType: 'text/plain');
+        self::assertFalse($pubsub->publishBulk('bus', 'orders', [['id' => 2], ['id' => 3]])->hasFailedMessages());
+
+        self::assertEquals(
+            [
+                new PublishedEvent('bus', 'orders', ['id' => 1], metadata: ['ttlInSeconds' => 5]),
+                new PublishedEvent('bus', 'orders', ['id' => 2]),
+                new PublishedEvent('bus', 'orders', ['id' => 3]),
+            ],
+            $sidecar->published('orders'),
+        );
+        self::assertSame('plain', $sidecar->published()[1]->data);
+    }
+
+    public function testInvokedMethodsAnswerWhatTheTestSet(): void
+    {
+        $sidecar = new FakeSidecar()
+            ->respondToInvoke('billing', 'total', ['amount' => 5])
+            ->respondToInvoke('billing', 'echo', static fn(RecordedRequest $request): mixed => $request->json())
+            ->respondToInvoke('billing', 'moved', new Response(302), httpMethod: 'get')
+            ->respondToInvoke('billing', 'broken', new Response(422, [], 'no such order'))
+            ->respondToInvoke('billing', 'down', new SidecarUnavailable('down'));
+        $invoke = $sidecar->client()->invoke;
+
+        // The body of a set response is readable by every call
+        self::assertSame(['amount' => 5], $invoke->invoke('billing', 'total'));
+        self::assertSame(['amount' => 5], $invoke->invoke('billing', 'total'));
+        self::assertSame(['id' => 7], $invoke->invoke('billing', 'echo', ['id' => 7]));
+        self::assertSame(302, $invoke->invokeMethod('GET', new \Dapr\Client\AppId('billing'), 'moved')->getStatusCode());
+        self::assertSame('/v1.0/invoke/billing/method/echo', $sidecar->requests[2]->path);
+
+        try {
+            $invoke->invoke('billing', 'broken');
+            self::fail('An error status must fail the call');
+        } catch (DaprException $failure) {
+            self::assertSame(422, $failure->getStatusCode());
+        }
+        $this->expectException(SidecarUnavailable::class);
+        $invoke->invoke('billing', 'down');
+    }
+
+    public function testASetAnswerGoesBeforeTheSimulation(): void
+    {
+        $sidecar = new FakeSidecar()->respond('post', '/v1.0/publish/bus/orders', new SidecarUnavailable('down'));
+
+        try {
+            $sidecar->client()->pubsub->publish('bus', 'orders', []);
+            self::fail('The publish must fail');
+        } catch (SidecarUnavailable) {
+            self::assertSame([], $sidecar->published());
+        }
+    }
+
+    public function testOtherApisAnswerWithRespondAndFailLoudlyWithoutIt(): void
+    {
+        $sidecar = new FakeSidecar()
+            ->respond('GET', '/v1.0/secrets/vault/db', ['password' => 'x'])
+            ->respond('DELETE', '/v1.0/jobs/nightly', null);
+        $client = $sidecar->client();
+
+        self::assertSame(['password' => 'x'], $client->secret->get('vault', 'db'));
+        $client->jobs->delete('nightly');
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("respond('GET', '/v1.0/secrets/vault/other'");
+        $client->secret->get('vault', 'other');
+    }
+
+    public function testCallsWorkInsideAConcurrentGroup(): void
+    {
+        $client = new FakeSidecar()->client();
+
+        [$first, $second] = Concurrent::all(
+            static function () use ($client): mixed {
+                $client->state->save('store', new StateItem('a', 1));
+                return $client->state->get('store', 'a')->value;
+            },
+            static fn() => $client->state->get('store', 'none')->value,
+        );
+
+        self::assertSame([1, null], [$first, $second]);
+    }
+}

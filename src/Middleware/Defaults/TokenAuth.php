@@ -6,6 +6,7 @@ namespace Dapr\Middleware\Defaults;
 
 use Dapr\Exceptions\Http\Unauthorized;
 use Dapr\Helpers\Internal\Environment;
+use Dapr\Helpers\Internal\Secret;
 use Dapr\Middleware\RequestMiddleware;
 use Psr\Http\Message\ServerRequestInterface;
 
@@ -47,5 +48,13 @@ final class TokenAuth implements RequestMiddleware
     private static function isHealthCheck(ServerRequestInterface $request): bool
     {
         return $request->getMethod() === 'GET' && $request->getUri()->getPath() === '/healthz';
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return [...get_object_vars($this), 'token' => Secret::hide($this->token)];
     }
 }

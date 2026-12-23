@@ -133,4 +133,12 @@ final readonly class GuzzleTransport implements PollableTransport
             statusCode: $status,
         );
     }
+
+    /**
+     * @return array<string, mixed> without the configuration of the client, which holds the API token
+     */
+    public function __debugInfo(): array
+    {
+        return ['client' => $this->client::class];
+    }
 }

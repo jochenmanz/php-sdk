@@ -165,4 +165,12 @@ final readonly class Channel
     {
         $this->connection->close();
     }
+
+    /**
+     * @return array<string, mixed> without the headers, which hold the API token
+     */
+    public function __debugInfo(): array
+    {
+        return ['connection' => $this->connection];
+    }
 }

@@ -189,6 +189,11 @@ See [Building blocks](docs/building-blocks.md).
 - **Binary store, search and vector stores:** alpha features of Dapr 1.19.
 - **Sidecar and metadata:** wait until the sidecar is ready, stop it, and read or extend its metadata.
 
+### Security
+
+- API tokens and secret keys do not appear when an object of the SDK or a `DaprException` is dumped.
+- [SECURITY.md](https://github.com/jochenmanz/php-sdk/blob/main/SECURITY.md) says how to report a problem.
+
 ### Agents and documentation
 
 - The guides in [docs](docs) cover every building block. The package contains a skill that teaches AI coding agents to use the SDK.

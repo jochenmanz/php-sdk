@@ -12,6 +12,7 @@ use Dapr\AppCallback\InvocationHandler;
 use Dapr\AppCallback\JobHandler;
 use Dapr\AppCallback\TopicHandler;
 use Dapr\Helpers\Internal\Environment;
+use Dapr\Helpers\Internal\Secret;
 use Dapr\PubSub\Subscription;
 use Dapr\Workflow\Registry;
 use InvalidArgumentException;
@@ -157,5 +158,13 @@ final class AppCallbacks
     public function invocations(): array
     {
         return $this->invocations;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return [...get_object_vars($this), 'workflowSecret' => Secret::hide($this->workflowSecret)];
     }
 }

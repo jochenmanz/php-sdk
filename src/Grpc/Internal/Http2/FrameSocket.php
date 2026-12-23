@@ -26,10 +26,23 @@ final class FrameSocket
 
     private string $incoming = '';
 
+    /** Whether the last read stopped at the limit, so that more may be buffered where stream_select() cannot see it. */
+    private bool $hasMore = false;
+
     private string $outgoing = self::PREFACE;
+
+    /** Bytes of answers and credits queued since the peer last read everything. */
+    private int $unreadAnswers = 0;
 
     /** Whether the peer has closed the socket or a write failed. Bytes received before may remain to be read. */
     private bool $hasEnded = false;
+
+    /**
+     * Bytes to collect in one go. A peer that sends as fast as they are read would otherwise never let go of the process.
+     */
+    private const int LARGEST_READ = 1 << 20;
+
+    private const int LARGEST_BACKLOG = 1 << 20;
 
     /**
      * @param resource $socket a connected socket
@@ -43,9 +56,12 @@ final class FrameSocket
         $this->socket = $socket;
     }
 
+    /**
+     * Whether nothing more is to come. After a failed write, what the peer has sent before still counts.
+     */
     public function hasEnded(): bool
     {
-        return $this->hasEnded;
+        return $this->hasEnded && !$this->hasMore;
     }
 
     /**
@@ -61,7 +77,7 @@ final class FrameSocket
         $readable = [$this->socket];
         $writable = $this->outgoing === '' ? [] : [$this->socket];
         $except = [];
-        $wait = (int) ($seconds * 1_000_000);
+        $wait = $this->hasMore ? 0 : (int) ($seconds * 1_000_000);
         // Signals interrupt stream_select() with a warning, which is not a failure.
         $ready = self::quietly(static function () use (&$readable, &$writable, &$except, $wait): int|false {
             return stream_select($readable, $writable, $except, 0, $wait);
@@ -69,11 +85,11 @@ final class FrameSocket
         $isReady = $ready !== false && $ready > 0;
 
         // Read even after a write failure, so that a trailing GOAWAY reason is captured.
-        return [$this->hasEnded || $isReady && $readable !== [], $isReady && $writable !== []];
+        return [$this->hasEnded || $this->hasMore || $isReady && $readable !== [], $isReady && $writable !== []];
     }
 
     /**
-     * Reads everything that has arrived, for {@see frames()}.
+     * Reads what has arrived, up to a limit, for {@see frames()}.
      */
     public function receive(): void
     {
@@ -85,7 +101,8 @@ final class FrameSocket
             $bytes = self::quietly(static fn(): string|false => fread($socket, 262_144));
             $this->incoming .= (string) $bytes;
             $isAtEnd = $bytes === false || feof($socket);
-        } while ($bytes !== '' && !$isAtEnd);
+            $this->hasMore = $bytes !== '' && !$isAtEnd;
+        } while ($this->hasMore && strlen($this->incoming) < self::LARGEST_READ);
         $this->hasEnded = $this->hasEnded || $isAtEnd;
     }
 
@@ -116,8 +133,18 @@ final class FrameSocket
 
     public function send(int $type, int $flags, int $stream, string $payload): void
     {
-        $this->outgoing .= Frame::encode($type, $flags, $stream, $payload);
+        $bytes = Frame::encode($type, $flags, $stream, $payload);
+        $this->outgoing .= $bytes;
+        $this->unreadAnswers += $type === Frame::DATA || $type === Frame::HEADERS ? 0 : strlen($bytes);
         $this->flush();
+    }
+
+    /**
+     * Whether the peer makes us answer, but does not read the answers, which would pile up without end.
+     */
+    public function isIgnored(): bool
+    {
+        return $this->unreadAnswers > self::LARGEST_BACKLOG;
     }
 
     /**
@@ -140,6 +167,7 @@ final class FrameSocket
             }
             $this->outgoing = substr($this->outgoing, $written);
         }
+        $this->unreadAnswers = 0;
     }
 
     public function close(): void

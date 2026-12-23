@@ -188,6 +188,59 @@ class DaprLockStoreTest extends TestCase
         $lock->release();
     }
 
+    public function testAKeyOfVersion1KeepsItsTokenWhenAnAcquisitionGetsNoAnswer(): void
+    {
+        $handler = $this->createMock(LockHandler::class);
+        $handler->method('lock')->willThrowException(new SidecarUnavailable('The answer got lost'));
+        $handler
+            ->expects($this->once())
+            ->method('unlock')
+            ->with('lockstore', 'legacy', 'legacy-owner')
+            ->willReturn(UnlockStatus::Success);
+        $key = new Key('legacy');
+        $key->setState(DaprLockStore::class, 'legacy-owner');
+        $key->setState(DaprLockStore::class . '.acquired', true);
+        $lock = new LockFactory(new DaprLockStore($handler))->createLockFromKey($key, autoRelease: false);
+
+        try {
+            $lock->acquire();
+            self::fail('The acquisition should fail');
+        } catch (LockAcquiringException) {
+            $lock->release();
+        }
+    }
+
+    public function testAnExpiredLeaseCanBeReleasedAfterAConflict(): void
+    {
+        $tokens = [];
+        $handler = $this->createMock(LockHandler::class);
+        $handler->method('lock')->willReturnCallback(static function (string $store, string $resource, string $token) use (
+            &$tokens,
+        ): bool {
+            $tokens[] = $token;
+
+            return count($tokens) === 1; // the first lease ends later in Dapr than by the clock of the app
+        });
+        $handler->expects($this->once())->method('unlock')->willReturnCallback(
+            static function (string $store, string $resource, string $token) use (&$tokens): UnlockStatus {
+                self::assertSame($tokens[0], $token);
+
+                return UnlockStatus::Success;
+            },
+        );
+        $store = new DaprLockStore($handler, leaseSeconds: 1);
+        $key = new Key('resource');
+        $store->save($key);
+        usleep(1_010_000);
+
+        try {
+            $store->save($key);
+            self::fail('Dapr still holds the first lease');
+        } catch (LockConflictedException) {
+            $store->delete($key);
+        }
+    }
+
     /**
      * A sidecar that grants locks, but whose first answer does not arrive.
      */

@@ -162,11 +162,11 @@ Invariants: a lease that the Sidecar may have granted can be released; one key h
 | --- | --- | --- | --- | --- |
 | none, expired | `save()` | | pending | a new token is sent |
 | pending | granted | | Acquired | |
-| pending | held by another owner | | none | `LockConflictedException` |
+| pending | held by another owner | | none, or the expired lease | `LockConflictedException` |
 | pending | `save()`, `delete()` | | pending | `LockAcquiringException`, `LockReleasingException` |
-| pending | certainly not sent (`ConnectionFailed`) | | none | |
+| pending | certainly not sent (`ConnectionFailed`) | | none, or the expired lease | |
 | pending | any other failure, or cancelled | | AcquisitionUncertain | the token is kept |
-| AcquisitionUncertain | `save()` | | pending | unlocks with the old token first; if that fails, stays uncertain |
+| AcquisitionUncertain | `save()` | | pending | unlocks with the old token first; if that fails, stays uncertain and throws `LockAcquiringException` |
 | AcquisitionUncertain | `delete()` | | ReleaseUncertain | unlock is sent |
 | Acquired | `save()` | time left | Acquired | nothing is sent |
 | Acquired | `delete()` | | ReleaseUncertain | unlock is sent |

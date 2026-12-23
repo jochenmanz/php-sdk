@@ -58,15 +58,19 @@ final class DaprLockStore implements PersistingStoreInterface
         PendingAcquisitions::begin($key, $this->leaseSlot);
         try {
             if ($lease?->isUnanswered()) {
-                $this->unlock($key, $lease);
+                $this->giveBack($key, $lease);
+                $lease = null;
             }
-            $isGranted = $this->lock($key, new LockLease($token, $expiresAt, LockLeasePhase::AcquisitionUncertain));
+            $isGranted = $this->lock(
+                $key,
+                new LockLease($token, $expiresAt, LockLeasePhase::AcquisitionUncertain),
+                previous: $lease,
+            );
         } finally {
             PendingAcquisitions::end($key, $this->leaseSlot);
         }
 
         if (!$isGranted) {
-            $key->removeState($this->leaseSlot);
             throw new LockConflictedException('Failed to acquire Dapr lock for resource: ' . (string) $key);
         }
 
@@ -77,21 +81,47 @@ final class DaprLockStore implements PersistingStoreInterface
 
     /**
      * Asks for the lock. Until the sidecar has answered, the key holds `$lease`, so that a lock that it has granted can be
-     * released even if the answer never arrives.
+     * released even if the answer never arrives. A key of 1.x keeps its own token, which may hold the lock.
+     *
+     * @param ?LockLease $previous a lease that has expired by the clock of the app, but maybe not yet in Dapr
      */
-    private function lock(Key $key, LockLease $lease): bool
+    private function lock(Key $key, LockLease $lease, ?LockLease $previous): bool
     {
-        $key->setState($this->leaseSlot, $lease);
+        if (!LockLease::hasLegacyAcquisition($key)) {
+            $key->setState($this->leaseSlot, $lease);
+        }
         try {
-            return $this->lockHandler->lock(
+            $isGranted = $this->lockHandler->lock(
                 storeName: $this->storeName,
                 resourceId: (string) $key,
                 lockOwner: $lease->token,
                 expiryInSeconds: $this->leaseSeconds,
             );
         } catch (ConnectionFailed $notSent) {
-            $key->removeState($this->leaseSlot);
+            $this->restore($key, $previous);
             throw $notSent;
+        }
+        if (!$isGranted) {
+            $this->restore($key, $previous);
+        }
+
+        return $isGranted;
+    }
+
+    private function restore(Key $key, ?LockLease $lease): void
+    {
+        $lease === null ? $key->removeState($this->leaseSlot) : $key->setState($this->leaseSlot, $lease);
+    }
+
+    /**
+     * Releases a lock that the sidecar may have granted without the app having heard of it.
+     */
+    private function giveBack(Key $key, LockLease $lease): void
+    {
+        try {
+            $this->unlock($key, $lease);
+        } catch (LockReleasingException $failure) {
+            throw new LockAcquiringException($failure->getMessage(), previous: $failure);
         }
     }
 

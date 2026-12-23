@@ -140,12 +140,15 @@ class ActorHandler
     }
 
     /**
-     * A reminder with a failure policy goes over the gRPC port of the sidecar, because Dapr's HTTP API ignores the policy.
+     * A reminder with a failure policy goes over the gRPC port of the sidecar, because Dapr's HTTP API ignores the policy. It
+     * cannot have data.
      *
+     * @throws \InvalidArgumentException when the reminder or the actor ID cannot be sent
      * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
     public function createReminder(ActorReference $actor, Reminder $reminder): void
     {
+        $path = self::path($actor, 'reminders', $reminder->name);
         if ($reminder->failurePolicy !== null) {
             $this->rpc->call('dapr.proto.runtime.v1.Dapr/RegisterActorReminder', ReminderMessage::of(
                 $actor,
@@ -155,7 +158,7 @@ class ActorHandler
 
             return;
         }
-        $this->write('POST', self::path($actor, 'reminders', $reminder->name), $reminder);
+        $this->write('POST', $path, $reminder);
     }
 
     /**

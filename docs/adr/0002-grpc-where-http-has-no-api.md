@@ -17,6 +17,9 @@ offers there and gRPC only for the operations it does not, such as workflow hist
   stream. Dapr sends a reset today, but an intermediary proxy need not, and no wrapper around libcurl can work around
   that limitation.
 
+A field that the HTTP API lacks or ignores counts as missing: the start time of a workflow and the failure policy of a reminder
+go over gRPC, and the same operations without them stay on HTTP.
+
 Receiving events or actor calls over a stream looks like a twin of the HTTP callbacks, but HTTP cannot deliver to a process
 without a web server. The topic and actor workers therefore only carry messages: they hand each one to the app handler as
 the same request the sidecar would send.

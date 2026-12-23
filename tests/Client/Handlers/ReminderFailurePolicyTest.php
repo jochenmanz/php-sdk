@@ -30,7 +30,6 @@ class ReminderFailurePolicyTest extends TestCase
             'name' => 'expire',
             'due_time' => '0h0m5s0us',
             'period' => 'R3/P0Y0M0DT0H1M0S',
-            'data' => '{"reason":"idle"}',
             'failure_policy' => ['constant' => ['interval' => ['seconds' => 1, 'nanos' => 500_000_000], 'max_retries' => 10]],
         ], $sent);
     }
@@ -42,10 +41,22 @@ class ReminderFailurePolicyTest extends TestCase
 
     #[TestWith(['1m'])]
     #[TestWith(['-1s'])]
-    public function testAnUnreadableIntervalIsRejected(string $interval): void
+    #[TestWith(['1s', -1])]
+    #[TestWith(['1s', 1, 'data'])]
+    #[TestWith(['1s', 1, null, ''])]
+    public function testWhatDaprWouldMisunderstandIsRejected(string $interval, ?int $retries = null, mixed $data = null, string $id = 'c-1'): void
     {
         $this->expectException(InvalidArgumentException::class);
-        self::register(JobFailurePolicy::constant($interval));
+        new FakeSidecar()
+            ->respondToRpc(self::REGISTER, [])
+            ->client()
+            ->actor
+            ->createReminder(new ActorReference($id, 'Cart'), new Reminder(
+                'expire',
+                new DateInterval('PT5S'),
+                $data,
+                failurePolicy: JobFailurePolicy::constant($interval, $retries),
+            ));
     }
 
     /**
@@ -58,8 +69,7 @@ class ReminderFailurePolicyTest extends TestCase
         $sidecar->client()->actor->createReminder(new ActorReference('c-1', 'Cart'), new Reminder(
             'expire',
             new DateInterval('PT5S'),
-            ['reason' => 'idle'],
-            new DateInterval('PT1M'),
+            period: new DateInterval('PT1M'),
             repetitions: 3,
             failurePolicy: $policy,
         ));

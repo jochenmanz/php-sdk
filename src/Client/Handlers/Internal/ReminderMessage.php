@@ -7,7 +7,6 @@ namespace Dapr\Client\Handlers\Internal;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Reminder;
 use Dapr\Client\JobFailurePolicy;
-use Dapr\Helpers\Internal\JsonHelper;
 
 /**
  * Writes the `RegisterActorReminderRequest` message of the sidecar.
@@ -21,10 +20,20 @@ final class ReminderMessage
     /**
      * @return array<string, mixed>
      *
-     * @throws \InvalidArgumentException when the interval of the policy is not a duration such as `1.5s`
+     * @throws \InvalidArgumentException when the reminder has data, or the policy an interval that is not a duration such as
+     *                                   `1.5s` or a negative number of retries
      */
     public static function of(ActorReference $actor, Reminder $reminder, JobFailurePolicy $policy): array
     {
+        if ($reminder->data !== null) {
+            // Dapr would hand it back as a base64 string
+            throw new \InvalidArgumentException(
+                'Dapr does not support data in a reminder with a failure policy. Keep it in the state of the actor.',
+            );
+        }
+        if (($policy->maxRetries ?? 0) < 0) {
+            throw new \InvalidArgumentException('The number of retries must not be negative.');
+        }
         $fields = $reminder->jsonSerialize();
 
         return [
@@ -33,7 +42,6 @@ final class ReminderMessage
             'name' => $reminder->name,
             'due_time' => $fields['dueTime'],
             'period' => $fields['period'],
-            'data' => JsonHelper::encode($fields['data']),
             'failure_policy' => $policy->retries
                 ? ['constant' => [
                     'interval' => self::duration($policy->interval),

@@ -12,7 +12,8 @@ final readonly class Reminder implements \JsonSerializable
 {
     /**
      * @param ?JobFailurePolicy $failurePolicy what Dapr does when {@see Actor::remind()} fails. Without one, it repeats the call
-     *        three times and then gives up until the next period. Dapr does not report the policy of a stored reminder.
+     *        three times and then gives up until the next period. Dapr does not report the policy of a stored reminder, and allows no `$data`
+     *        together with one.
      */
     // @mago-expect lint:excessive-parameter-list — the fields of the Dapr reminder
     public function __construct(

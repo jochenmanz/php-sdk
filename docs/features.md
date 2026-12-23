@@ -1,6 +1,6 @@
 # What the SDK supports
 
-Every feature of Dapr 1.19 that this SDK offers, and what is missing. *Alpha* means that Dapr itself may still change the feature.
+The features of Dapr 1.19 that this SDK offers, and what is missing. *Alpha* means that Dapr itself may still change the feature.
 
 ## Supported
 
@@ -28,6 +28,7 @@ Every feature of Dapr 1.19 that this SDK offers, and what is missing. *Alpha* me
 | [Distributed lock](building-blocks.md#distributed-lock) | let only one process do something | alpha |
 | [Cryptography](building-blocks.md#cryptography) | encrypt data and streams with a key that the app never sees | alpha |
 | [Conversation](building-blocks.md#conversation) | talk to language models, let them call functions, get JSON | alpha |
+| [Sidecar](client.md#waiting-for-and-stopping-the-sidecar) | wait until it is ready, stop it, read and extend its metadata, protect both ways with [tokens](deployment.md#tokens) | stable |
 | [Binary store, search, vectors](building-blocks.md#alpha-data-apis) | store files, search text, compare vectors | alpha |
 
 On top of that, the SDK has bundles for [Symfony](hosting.md#symfony) and [Laravel](hosting.md#laravel),
@@ -37,10 +38,12 @@ On top of that, the SDK has bundles for [Symfony](hosting.md#symfony) and [Larav
 
 | Missing | What to do instead |
 | --- | --- |
-| Calling the gRPC services of another app through Dapr | Offer the method over HTTP |
-| An expiry time for single keys of an actor's state | Store the time with the value, and delete it with a [reminder](actors.md#timers-and-reminders) |
-| Different timeouts for the actor types of one app | Host the types in separate apps |
+| Calling the gRPC services of another app through Dapr | Offer the method over HTTP, or call it with a gRPC client of your own |
+| An expiry time for single keys of an actor's state (preview in Dapr 1.19) | Store the time with the value, and delete it with a [reminder](actors.md#timers-and-reminders) |
+| Different settings, such as timeouts or reentrancy, for the actor types of one app | Host the types in separate apps |
 | Moving large workflow inputs and results to another store | Save them in a [state](building-blocks.md#state) or [binary store](building-blocks.md#binary-store) and pass the key |
 | Loading secrets into the configuration of Symfony or Laravel | Read them with the [client](building-blocks.md#secrets) where you need them, or let Kubernetes set variables |
 | Sending an event from a workflow to another one | [Raise it in an activity](workflows.md#without-waiting-for-it). Dapr 1.19 rejects the direct way |
-| Workflows on a schedule, with a priority or in a fixed order | Needs a later version of Dapr. Until then, start workflows from a [job](building-blocks.md#jobs) |
+| A result or a reason when you terminate or suspend a workflow | [Send an event](workflows.md#waiting-for-an-event), and let the workflow end itself |
+| Workflows on a schedule | Dapr 1.19 cannot do it. Start them from a [job](building-blocks.md#jobs) |
+| Workflows with a priority or in a fixed order | Needs a later version of Dapr |

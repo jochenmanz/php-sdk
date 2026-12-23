@@ -38,6 +38,7 @@ final class PayloadType
         }
 
         // @mago-expect analysis:avoid-catching-error — a constructor or property of another type raises a TypeError
+        // @mago-expect analysis:avoid-catching-error — and an unusable timezone name a ValueError
         try {
             // @mago-expect analysis:mixed-assignment — checked right below
             $object = Hydrator::hydrate($type, $data);

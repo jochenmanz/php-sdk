@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Grpc\Internal;
 
+use Dapr\Grpc\Internal\AnyValue;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Grpc\Internal\MalformedMessage;
 use Dapr\Grpc\Internal\Schema;
@@ -125,6 +126,35 @@ class CodecTest extends TestCase
         yield 'truncated map entry' => ["\x6A\x03\x0A\x05a"];
         yield 'unknown wire type' => ["\x1B"];
         yield 'truncated unknown field' => ["\xA1\x06xx"];
+    }
+
+    /** PHP itself crashes on arrays that are nested too deeply. */
+    public function testNestingIsLimited(): void
+    {
+        self::assertSame(str_repeat('[', 500) . '[]' . str_repeat(']', 500), json_encode(self::nestedLists(500), depth: 600));
+
+        $this->expectException(MalformedMessage::class);
+        self::nestedLists(20_000);
+    }
+
+    private static function nestedLists(int $depth): mixed
+    {
+        $header = static function (int $tag, int $length): string {
+            $varint = '';
+            for (; $length > 0x7F; $length >>= 7) {
+                $varint .= chr(($length & 0x7F) | 0x80);
+            }
+
+            return strrev(chr($tag) . $varint . chr($length));
+        };
+        // Built from the inside out, and therefore reversed
+        $reversed = "\x00\x32";
+        for ($level = 0; $level < $depth; $level++) {
+            $reversed .= $header(0x0A, strlen($reversed));
+            $reversed .= $header(0x32, strlen($reversed));
+        }
+
+        return AnyValue::decode(['type_url' => 'type.googleapis.com/google.protobuf.Value', 'value' => strrev($reversed)]);
     }
 
     /**

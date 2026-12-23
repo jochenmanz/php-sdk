@@ -7,6 +7,7 @@ namespace Dapr\Grpc\Internal\Http2;
 use Closure;
 use Dapr\Exceptions\GrpcException;
 use Dapr\Grpc\GrpcStatus;
+use Dapr\Grpc\Internal\MalformedMessage;
 use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 use Throwable;
@@ -17,6 +18,7 @@ use Throwable;
  * @internal
  */
 // @mago-expect lint:cyclomatic-complexity,too-many-methods — both directions of the stream share its state
+// @mago-expect lint:kan-defect — one small branch per event in the life of a call
 final class Stream
 {
     /** Sentinel length for compressed frames (no compression was negotiated). */
@@ -167,9 +169,15 @@ final class Stream
 
     /**
      * @param int $size what the frame counts against the window, padding included
+     *
+     * @throws MalformedMessage when the server sends more than the window allows
      */
     public function receive(string $bytes, int $size): void
     {
+        $this->withheld += $size;
+        if ($this->withheld > Connection::STREAM_WINDOW) {
+            throw new MalformedMessage('The sidecar ignores the flow-control window of a call');
+        }
         $this->partial .= $bytes;
         while (($length = $this->nextLength()) !== null) {
             if ($length > self::LARGEST_MESSAGE) {
@@ -190,7 +198,6 @@ final class Stream
             $this->partial = substr($this->partial, self::PREFIX_BYTES + $length);
         }
         // Credit window bytes immediately so messages larger than the window can finish arriving.
-        $this->withheld += $size;
         $this->deliver();
     }
 

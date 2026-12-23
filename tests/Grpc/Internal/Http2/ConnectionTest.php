@@ -16,6 +16,7 @@ use Dapr\Grpc\Internal\Codec;
 use Dapr\Grpc\Internal\Endpoint;
 use Dapr\Grpc\Internal\Http2\Connection;
 use Dapr\Grpc\Internal\Http2\Frame;
+use Dapr\Grpc\Internal\Http2\FrameSocket;
 use Dapr\Grpc\Internal\Http2\HeaderDecoder;
 use Dapr\Grpc\Internal\InsufficientStreamCapacity;
 use Dapr\Grpc\Internal\MalformedMessage;
@@ -166,6 +167,68 @@ class ConnectionTest extends TestCase
             }
         });
         self::assertSame(66 * 105, $this->credited($server, 1), 'Reading should restore flow-control credit');
+    }
+
+    /** A file never pauses either: each read returns more until its end. */
+    public function testAServerThatNeverPausesDoesNotHoldUpTheReader(): void
+    {
+        $file = self::fileWith(str_repeat('x', 8 << 20));
+        $socket = new FrameSocket($file, 'sidecar:50001');
+        $socket->receive();
+
+        self::assertLessThan(2 << 20, ftell($file));
+        self::assertTrue($socket->wait(0.0)[0], 'The rest must be read without waiting for more');
+    }
+
+    public function testAnswersThatArrivedBeforeTheServerClosedAreKept(): void
+    {
+        $large = str_repeat('x', 600_000);
+        $answers = Frame::encode(Frame::SETTINGS, 0, 0, '');
+        foreach ([1, 3, 5] as $stream) {
+            foreach (str_split("\x00" . pack('N', strlen($large)) . $large, 16_384) as $chunk) {
+                $answers .= Frame::encode(Frame::DATA, 0, $stream, $chunk);
+            }
+            $end = GrpcServer::block(['grpc-status' => '0']);
+            $answers .= Frame::encode(Frame::HEADERS, Frame::END_HEADERS | Frame::END_STREAM, $stream, $end);
+        }
+        // Writing to a file opened for reading fails, as it does once the server has closed the connection
+        $client = new Connection(self::fileWith($answers), new Endpoint('sidecar', 50001));
+        $calls = array_map(static fn(): mixed => $client->call('/Service/Read', []), [1, 3, 5]);
+
+        foreach ($calls as $call) {
+            self::assertTrue($call->next()->wait() === $large);
+        }
+    }
+
+    public function testAServerThatDoesNotReadItsAnswersLosesTheConnection(): void
+    {
+        [$ours, $theirs] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0) ?: self::fail('No socket pair');
+        $client = new Connection($ours, new Endpoint('sidecar', 50001));
+        fwrite($theirs, Frame::encode(Frame::SETTINGS, 0, 0, ''));
+        $client->tick();
+        $pings = str_repeat(Frame::encode(Frame::PING, 0, 0, '12345678'), 1_000);
+        for ($sent = 0; $sent < 200 && $client->acceptsCalls(); $sent++) {
+            fwrite($theirs, $pings);
+            $client->tick();
+        }
+
+        self::assertFalse($client->acceptsCalls());
+        $this->expectException(MalformedMessage::class);
+        $client->closing()->wait();
+    }
+
+    public function testAServerThatIgnoresTheWindowOfACallLosesTheConnection(): void
+    {
+        $server = new GrpcServer();
+        $call = $server->client->call('/Service/Watch', []);
+        $server->respond(1, ...array_fill(0, 65, 'x'));
+        for ($sent = 0; $sent < 80 && $server->client->acceptsCalls(); $sent++) {
+            $server->message(1, str_repeat('y', 16_379));
+        }
+
+        self::assertFalse($server->client->acceptsCalls());
+        $this->expectException(MalformedMessage::class);
+        $this->inTask(static fn(): null => Await::polled($call->ended()));
     }
 
     public function testNoMoreIsSentThanTheServerAllows(): void
@@ -639,13 +702,13 @@ class ConnectionTest extends TestCase
         $server = new GrpcServer();
         $stream = $server->client->call('/Service/Read', []);
         $large = str_repeat('x', 2 << 20);
-        $stream->receive(pack('CN', 0, strlen($large)) . $large, strlen($large) + 5);
+        $server->respond(1, $large, $large);
         $before = $this->credited($server, 1);
-        self::assertGreaterThan(0, $before);
-        $stream->receive(pack('CN', 0, strlen($large)) . $large, strlen($large) + 5);
+        self::assertGreaterThan(2 << 20, $before);
+        $server->message(1, 'small');
         self::assertSame($before, $this->credited($server, 1));
-        self::assertSame($large, $stream->next()->wait());
-        self::assertSame(2 * $before, $this->credited($server, 1));
+        self::assertTrue($stream->next()->wait() === $large);
+        self::assertSame((2 * strlen($large)) + strlen('small') + 15, $this->credited($server, 1));
     }
 
     public function testAnInterimResponseDoesNotEndTheCall(): void
@@ -966,6 +1029,17 @@ class ConnectionTest extends TestCase
         $this->expectException(InsufficientStreamCapacity::class);
         $this->expectExceptionMessage('needs 2 concurrent HTTP/2 streams, the peer permits 1');
         $server->client->requireConcurrentStreams(2);
+    }
+
+    /** @return resource */
+    private static function fileWith(string $bytes): mixed
+    {
+        $name = tempnam(sys_get_temp_dir(), 'dapr') ?: self::fail('No temporary file');
+        file_put_contents($name, $bytes);
+        $file = fopen($name, 'r') ?: self::fail('The file cannot be read');
+        unlink($name);
+
+        return $file;
     }
 
     private function inTask(Closure $call): mixed

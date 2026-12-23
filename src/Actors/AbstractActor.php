@@ -21,6 +21,9 @@ abstract class AbstractActor implements Actor
         return $this->getActorReference()->getActorType();
     }
 
+    /**
+     * @return string
+     */
     #[\Override]
     public function getId(): mixed
     {

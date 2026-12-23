@@ -34,7 +34,7 @@ final class StateObjects
      * Fetches the keys of `$into` without changing it. Because the calling task may suspend here, callers guarding
      * object state must reject writes until {@see apply()} completes.
      *
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      */
     public function read(object $into, string $prefix, int $parallelism, array $metadata): LoadedObject
     {
@@ -76,7 +76,7 @@ final class StateObjects
     }
 
     /**
-     * @param array<array-key, mixed>|null $metadata
+     * @param array<string, string|int|float|bool>|null $metadata
      */
     public function save(object $item, string $prefix, ?array $metadata, ?Consistency $consistency): void
     {
@@ -112,7 +112,7 @@ final class StateObjects
 
     /**
      * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations the changes of `$object`
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      */
     public function transact(object $object, string $storeName, array $operations, array $metadata): void
     {

@@ -42,7 +42,7 @@ final readonly class VectorRecord implements \JsonSerializable
     }
 
     /**
-     * @return array<array-key, mixed>
+     * @return array{id: string, values: list<float|int>, payload?: string, metadata?: object}
      */
     #[\Override]
     public function jsonSerialize(): array

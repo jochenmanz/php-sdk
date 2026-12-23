@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\DependencyInjection\Internal;
 
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Exceptions\ObjectCreationFailed;
 use ReflectionClass;
@@ -27,7 +28,7 @@ final class ValidateActorDependenciesPass implements CompilerPassInterface
             return;
         }
 
-        /** @var array<array-key, class-string> $actors */
+        /** @var array<string, class-string<Actor>> $actors */
         $actors = $container->getDefinition(ActorConfig::class)->getArgument(0);
         $config = new ActorConfig($actors);
         foreach ($actors as $class) {

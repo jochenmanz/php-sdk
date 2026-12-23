@@ -66,4 +66,13 @@ class SecretsHandlerTest extends DaprTests
         $this->assertRequestMethod('GET', $request);
         $this->assertRequestBody('', $request);
     }
+
+    public function testASecretThatIsNoStringIsRefused(): void
+    {
+        $answers = [new \GuzzleHttp\Psr7\Response(200, body: '{"key":{"nested":1}}')];
+        $handler = $this->getNewSecretsHandler($this->getHttpClientStack($answers)->client);
+
+        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
+        $handler->get('store', 'key');
+    }
 }

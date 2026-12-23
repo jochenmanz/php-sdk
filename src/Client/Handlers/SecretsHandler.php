@@ -21,38 +21,45 @@ class SecretsHandler
     /**
      * Reads one secret.
      *
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      *
-     * @return array<array-key, mixed>|null the secret's values by name (most stores have one, under the key
-     *                                      itself), or `null` when the sidecar answers without a secret
+     * @return array<string, string>|null the secret's values by name (most stores have one, under the key itself), or `null` when the sidecar answers without a secret
      *
      * @throws DaprException when the sidecar cannot read the secret
      */
     public function get(string $storeName, string $key, array $metadata = []): ?array
     {
-        return $this->read($storeName, $key, $metadata);
+        /** @var array<string, string>|null checked right here */
+        return $this->read($storeName, $key, $metadata, self::isSecret(...));
     }
 
     /**
      * Reads every secret the app may access.
      *
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      *
-     * @return array<array-key, mixed> the values of each secret (as in {@see get()}) by key
+     * @return array<string, array<string, string>> the values of each secret (as in {@see get()}) by key
      *
      * @throws DaprException when the sidecar cannot read the secrets
      */
     public function getBulk(string $storeName, array $metadata = []): array
     {
-        return $this->read($storeName, 'bulk', $metadata) ?? [];
+        /** @var array<string, array<string, string>> checked right here */
+        return $this->read($storeName, 'bulk', $metadata, static fn(array $secrets): bool => array_all(
+            $secrets,
+            static fn(mixed $secret): bool => is_array($secret) && self::isSecret($secret),
+        )) ?? [];
     }
 
     /**
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
+     * @param \Closure(array<array-key, mixed>): bool $isValid
      *
      * @return array<array-key, mixed>|null
+     *
+     * @throws MalformedResponse
      */
-    private function read(string $storeName, string $key, array $metadata): ?array
+    private function read(string $storeName, string $key, array $metadata, \Closure $isValid): ?array
     {
         $storeName = PathSegment::encode($storeName, 'storeName');
         $key = PathSegment::encode($key, 'key');
@@ -65,12 +72,20 @@ class SecretsHandler
             return null;
         }
 
-        /** @var array<array-key, mixed>|int|float|string|bool|null $decoded json_decode(..., true) return types. */
-        $decoded = ResponseJson::parse($response, $trimmed, 'a JSON object or null');
-        if (is_array($decoded) || $decoded === null) {
-            return $decoded;
-        }
+        $expected = 'a JSON object with strings, or null';
+        // @mago-expect analysis:mixed-assignment — decoded JSON; checked right below
+        $decoded = ResponseJson::parse($response, $trimmed, $expected);
 
-        throw MalformedResponse::expected('a JSON object or null', $response, $body);
+        return is_array($decoded) && $isValid($decoded)
+            ? $decoded
+            : throw MalformedResponse::expected($expected, $response, $body);
+    }
+
+    /**
+     * @param array<array-key, mixed> $values
+     */
+    private static function isSecret(array $values): bool
+    {
+        return array_all($values, is_string(...));
     }
 }

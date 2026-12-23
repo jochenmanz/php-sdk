@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow;
 
+use Dapr\Helpers\Internal\Hydrator;
+
 /**
  * Context provided to activity functions during execution.
  */
@@ -54,9 +56,17 @@ final readonly class ActivityContext
 
     /**
      * Get the input passed to this activity.
+     *
+     * @template T of object
+     *
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as
+     *
+     * @return ($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))
+     *
+     * @throws \InvalidArgumentException when the input does not fit `$as`
      */
-    public function getInput(): mixed
+    public function getInput(string $as = 'mixed'): mixed
     {
-        return $this->input;
+        return Hydrator::hydrate($as, $this->input);
     }
 }

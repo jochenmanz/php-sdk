@@ -95,8 +95,7 @@ class ActorHandlerPathTest extends DaprTests
     public function testActorPathPreservesThreeDots(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '[]')]);
-        $client = new \GuzzleHttp\Client(['handler' => $stack->handlerStack, 'base_uri' => 'http://localhost:3500']);
-        $this->getNewActorHandler($client)->invoke('GET', new ActorReference('...', '...'), '...');
+        $this->getNewActorHandler($stack->client)->invoke('GET', new ActorReference('...', '...'), '...');
 
         $this->assertRequestUri('/v1.0/actors/.../.../method/...', $stack->history[0]['request']);
     }

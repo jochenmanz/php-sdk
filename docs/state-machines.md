@@ -91,22 +91,22 @@ first of these takes the entry, so a delay is never fulfilled twice.
 
 ### Retried call
 
-`Client\Internal\RetryingCall` joins all attempts of a call into one promise (`RetryPhase`).
+`Client\Internal\CurlCalls` joins all attempts of a call (`CurlCall`) into one promise. A call is in its list `$calls` until it has
+ended. Its `$attempt` is set while a request is in flight; between two attempts, `$retryAt` holds the time of the next one.
 
-Invariants: at most one attempt is in flight; after Cancelled or Settled no other one starts.
+Invariants: at most one attempt is in flight; a call that has left the list never comes back, so no attempt starts after its end.
 
 | From | Trigger | Guard | To | Effect |
 | --- | --- | --- | --- | --- |
-| Attempting | answer or failure | worth another attempt | Attempting | the next one starts after a backoff |
-| Attempting | answer or failure | otherwise | Settled | becomes the result |
-| Attempting | the next attempt cannot start | | Settled | rejected with that failure |
-| Attempting | cancel | | Cancelled | aborts the attempt or the backoff |
-| Cancelled | answer or failure | | Cancelled | ignored |
-| Settled | cancel | | Settled | Guzzle ignores it |
+| In flight | answer or failure | worth another attempt | Backing off | remembers whether the attempt may have been sent |
+| In flight | answer or failure | otherwise | Ended | becomes the result |
+| Backing off | the time has come | | In flight | sends the request again |
+| In flight, Backing off | cancel | | Ended | aborts the request or the pause |
+| Ended | cancel | | Ended | ignored by the promise |
 
-Retries: only idempotent calls. `Transmission` knows whether any attempt may have been sent
-(`TransmissionPhase`): unknown, not sent, maybe sent, or repetition refused. The last two are final and rule out
-`ConnectionFailed`. A repetition is refused when cURL itself would send a call with effects again.
+Retries: only idempotent calls (`IdempotentRetry`). Once an attempt may have been sent, the call never ends with
+`ConnectionFailed`. cURL itself sends a request again when a kept connection dies without an answer;
+`CurlAttempt` refuses that for a call with effects, and the call ends with a `SidecarUnavailable`.
 
 ## State
 

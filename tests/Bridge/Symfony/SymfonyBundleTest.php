@@ -61,14 +61,14 @@ class SymfonyBundleTest extends TestCase
         unset($_SERVER['DAPR_HTTP_PORT'], $_ENV['DAPR_HTTP_PORT']);
         try {
             $kernel = new SymfonyBridgeKernel([], static function (ContainerBuilder $container): void {
-                $container->setAlias('test.http_client', 'dapr.http_client')->setPublic(true);
+                $container->setAlias('test.transport', \Dapr\Client\Transport\SidecarTransport::class)->setPublic(true);
             });
             $this->kernels[] = $kernel;
             $kernel->boot();
 
             self::assertSame(
                 'http://localhost:3500',
-                (string) $kernel->getContainer()->get('test.http_client')->getConfig('base_uri'),
+                $kernel->getContainer()->get('test.transport')->__debugInfo()['endpoint'],
             );
         } finally {
             $previous === false ? putenv('DAPR_HTTP_PORT') : putenv('DAPR_HTTP_PORT=' . $previous);
@@ -104,56 +104,20 @@ class SymfonyBundleTest extends TestCase
         }
     }
 
-    public function testTheSidecarClientCarryingTheApiTokenIsNotTheAppsGuzzleClient(): void
-    {
-        $registered = [];
-        $kernel = new SymfonyBridgeKernel([], static function (ContainerBuilder $container) use (&$registered): void {
-            $container->addCompilerPass(new class($registered) implements
-                \Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface {
-                /** @param array<string, bool> $registered */
-                public function __construct(
-                    private array &$registered,
-                ) {}
-
-                public function process(ContainerBuilder $container): void
-                {
-                    foreach ([
-                        \GuzzleHttp\Client::class,
-                        \GuzzleHttp\ClientInterface::class,
-                        'dapr.http_client',
-                    ] as $id) {
-                        $this->registered[$id] = $container->has($id);
-                    }
-                }
-            });
-        });
-        $this->kernels[] = $kernel;
-        $kernel->boot();
-
-        self::assertSame(
-            [
-                \GuzzleHttp\Client::class => false,
-                \GuzzleHttp\ClientInterface::class => false,
-                'dapr.http_client' => true,
-            ],
-            $registered,
-        );
-    }
-
     public function testUnsetHttpPortHonoursTheSidecarEndpoint(): void
     {
         $previous = getenv('DAPR_HTTP_ENDPOINT');
         putenv('DAPR_HTTP_ENDPOINT=https://dapr.example.com');
         try {
             $kernel = new SymfonyBridgeKernel([], static function (ContainerBuilder $container): void {
-                $container->setAlias('test.http_client', 'dapr.http_client')->setPublic(true);
+                $container->setAlias('test.transport', \Dapr\Client\Transport\SidecarTransport::class)->setPublic(true);
             });
             $this->kernels[] = $kernel;
             $kernel->boot();
 
             self::assertSame(
                 'https://dapr.example.com',
-                (string) $kernel->getContainer()->get('test.http_client')->getConfig('base_uri'),
+                $kernel->getContainer()->get('test.transport')->__debugInfo()['endpoint'],
             );
         } finally {
             $previous === false ? putenv('DAPR_HTTP_ENDPOINT') : putenv('DAPR_HTTP_ENDPOINT=' . $previous);
@@ -196,7 +160,7 @@ class SymfonyBundleTest extends TestCase
         self::assertInstanceOf(ActorConfig::class, $kernel->getContainer()->get('test.actor_config'));
     }
 
-    public function testClientSettingsReachTheHttpClient(): void
+    public function testClientSettingsReachTheTransport(): void
     {
         $container = $this->boot(['client' => [
             'timeout' => 7,
@@ -204,11 +168,9 @@ class SymfonyBundleTest extends TestCase
             'retries' => 2,
             'log_calls' => true,
         ]]);
-        $http = $container->get('test.http_client');
+        $http = $container->get('test.transport');
 
-        self::assertSame(7.0, $http->getConfig('timeout'));
-        self::assertSame(1.5, $http->getConfig('connect_timeout'));
-        self::assertInstanceOf(\GuzzleHttp\HandlerStack::class, $http->getConfig('handler'));
+        self::assertSame(['timeout' => 7000, 'connectTimeout' => 1500, 'retries' => 2], array_slice($http->__debugInfo(), 2));
     }
 
     public function testActorProxiesLiveInTheKernelCacheAndAreWarmedThere(): void
@@ -484,7 +446,7 @@ class SymfonyBundleTest extends TestCase
                 'actor_config' => ActorConfig::class,
                 'app_handler' => \Dapr\AppCallback\DaprAppHandler::class,
                 'actor_proxy' => \Dapr\Actors\ActorProxy::class,
-                'http_client' => 'dapr.http_client',
+                'transport' => \Dapr\Client\Transport\SidecarTransport::class,
                 'proxy_warmer' => \Dapr\Bridge\Symfony\Internal\ActorProxyCacheWarmer::class,
             ] as $alias => $id) {
                 $container->setAlias("test.{$alias}", $id)->setPublic(true);

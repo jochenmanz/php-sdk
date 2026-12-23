@@ -21,6 +21,11 @@ class Coroutine
     public static function getCid(): int {}
 }
 
+class Runtime
+{
+    public static function getHookFlags(): int {}
+}
+
 namespace Swoole\Coroutine;
 
 class Channel

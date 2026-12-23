@@ -1,0 +1,11 @@
+apiVersion: dapr.io/v1alpha1
+kind: MCPServer
+metadata:
+  name: weather
+# Not for the sidecars of the workflow tests: with an MCP server, Dapr stays ready for workflows when no worker is connected.
+scopes:
+  - mcp
+spec:
+  endpoint:
+    streamableHTTP:
+      url: http://127.0.0.1:9504/mcp

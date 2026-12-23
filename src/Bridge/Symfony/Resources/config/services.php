@@ -35,6 +35,7 @@ use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
+use Dapr\Client\Internal\LazyClient;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Client\SidecarConfig;
 use Dapr\Middleware\Defaults\ActorToken;
@@ -44,23 +45,22 @@ use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\State\StateManager;
 use Dapr\Workflow\Registry;
-use GuzzleHttp\Client;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
+use function Symfony\Component\DependencyInjection\Loader\Configurator\closure;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service_locator;
 
 return static function (ContainerConfigurator $configurator): void {
     $services = $configurator->services();
 
     $services->defaults()->autowire()->autoconfigure()->private();
 
-    // HTTP client. It carries the Dapr API token, so it has its own id: an app that autowires a Guzzle client for other
-    // services must never receive it.
-    $services->set('dapr.http_client', Client::class);
-    $services->set(\Dapr\Client\Transport\GuzzleTransport::class)->args([service('dapr.http_client')]);
-    $services->alias(\Dapr\Client\Transport\SidecarTransport::class, \Dapr\Client\Transport\GuzzleTransport::class);
+    // ClientDefinition sets the sidecar, the timeouts, the retries and the logger.
+    $services->set(\Dapr\Client\Transport\CurlTransport::class);
+    $services->alias(\Dapr\Client\Transport\SidecarTransport::class, \Dapr\Client\Transport\CurlTransport::class);
 
     // For the operations without an HTTP API; ClientDefinition sets the timeouts.
     $services->set(\Dapr\Client\Transport\GrpcTransport::class)->arg(
@@ -69,25 +69,33 @@ return static function (ContainerConfigurator $configurator): void {
     );
     $services->alias(\Dapr\Client\Transport\RpcTransport::class, \Dapr\Client\Transport\GrpcTransport::class);
 
-    $services->set(StateHandler::class);
-    $services->set(ActorHandler::class)->arg('$reentrancyTokenContext', service(ReentrancyTokenContext::class));
-    $services->set(PubSubHandler::class);
-    $services->set(SecretsHandler::class);
-    $services->set(BindingHandler::class);
-    $services->set(InvokeHandler::class);
-    $services->set(SidecarHandler::class);
-    $services->set(WorkflowHandler::class);
-    $services->set(ConfigurationHandler::class);
-    $services->set(ConversationHandler::class);
-    $services->set(CryptoHandler::class);
-    $services->set(JobsHandler::class);
-    $services->set(LockHandler::class);
-    $services->set(MetadataHandler::class);
-    $services->set(\Dapr\Client\Handlers\BinaryStoreHandler::class);
-    $services->set(\Dapr\Client\Handlers\SearchHandler::class);
-    $services->set(\Dapr\Client\Handlers\VectorHandler::class);
+    $handlers = [
+        StateHandler::class,
+        ActorHandler::class,
+        PubSubHandler::class,
+        SecretsHandler::class,
+        BindingHandler::class,
+        InvokeHandler::class,
+        SidecarHandler::class,
+        WorkflowHandler::class,
+        ConfigurationHandler::class,
+        ConversationHandler::class,
+        CryptoHandler::class,
+        JobsHandler::class,
+        LockHandler::class,
+        MetadataHandler::class,
+        \Dapr\Client\Handlers\BinaryStoreHandler::class,
+        \Dapr\Client\Handlers\SearchHandler::class,
+        \Dapr\Client\Handlers\VectorHandler::class,
+    ];
+    foreach ($handlers as $handler) {
+        $services->set($handler);
+    }
+    $services->get(ActorHandler::class)->arg('$reentrancyTokenContext', service(ReentrancyTokenContext::class));
 
-    $services->set(DaprClient::class);
+    // Creates each handler on first use, from the container.
+    $located = service_locator(array_combine($handlers, array_map(service(...), $handlers)));
+    $services->set(DaprClient::class, LazyClient::class)->arg('$create', closure([$located, 'get']));
 
     $services
         ->set(ActorConfig::class)

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\DependencyInjection\Internal;
 
-use Dapr\Client\DaprHttpClient;
+use Dapr\Client\SidecarConfig;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -19,11 +19,8 @@ final class ClientDefinition
      */
     public static function configure(Definition $definition, string|int|null $httpPort, array $client): void
     {
-        $definition->setFactory([DaprHttpClient::class, $httpPort === null ? 'fromEnvironment' : 'sidecar']);
-        if ($httpPort !== null) {
-            $definition->setArgument('$httpPort', $httpPort);
-        }
-
+        $sidecar = new Definition(SidecarConfig::class)->setFactory([SidecarConfig::class, 'fromEnvironment']);
+        $definition->setArgument('$sidecar', $sidecar->setArguments([$httpPort]));
         self::configureTimeouts($definition, $client);
         $definition->setArgument('$retries', $client['retries'])->setArgument(
             '$logger',

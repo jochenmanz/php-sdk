@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Laravel;
 
+use Dapr\Tests\Mocks\MockTransport;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Cache\MemoryCache;
@@ -17,9 +18,6 @@ use Dapr\Tests\Fixtures\ClockService;
 use Dapr\Tests\Fixtures\FixedClock;
 use Dapr\Tests\Fixtures\Actors\ActorClass;
 use Dapr\Tests\Fixtures\Laravel\Application;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Container\BindingResolutionException;
@@ -77,11 +75,11 @@ class LaravelObjectFactoryTest extends TestCase
     public function testActorRuntimeBuildsActorAndStateThroughTheContainer(): void
     {
         $app = $this->registerActors();
-        $http = new MockHandler([new Response(204)]);
+        $http = new MockTransport([new Response(204)]);
         $app->instance(
             ActorHandler::class,
             new ActorHandler(
-                new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => HandlerStack::create($http)])),
+                $http,
                 new ReentrancyTokenContext(),
             ),
         );

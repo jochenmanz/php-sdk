@@ -5,13 +5,12 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Internal\Worker;
 
 use Closure;
-use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Helpers\Internal\Secret;
-use Dapr\Worker\Internal\AppTransport;
 use Dapr\Workflow\FailureDetails;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -34,24 +33,18 @@ final readonly class HttpExecutor implements WorkItemExecutor
 
     private const int MAX_ATTEMPTS = 5;
 
-    private GuzzleTransport $app;
-
     /**
-     * @param string $url where the app is served, such as `http://127.0.0.1:8080`
+     * @param SidecarTransport $app reaches the app's web server
      * @param string $secret signs the work items; the app must know it too
-     * @param float $timeout seconds one work item may take
      * @param float $firstDelay seconds until the second attempt; the pause doubles with each further one
      */
     public function __construct(
-        string $url,
+        private SidecarTransport $app,
         #[SensitiveParameter]
         private string $secret,
-        float $timeout,
         private LoggerInterface $logger,
         private float $firstDelay = 0.5,
-    ) {
-        $this->app = AppTransport::to($url, $timeout, 'application/protobuf');
-    }
+    ) {}
 
     /**
      * Bound each dispatch so an unreachable or misconfigured app cannot hold a slot forever.
@@ -142,7 +135,10 @@ final readonly class HttpExecutor implements WorkItemExecutor
     {
         return Await::on($this->app->request('POST', self::PATH, [
             'body' => $workItem,
-            'headers' => [WorkItemSignature::HEADER => WorkItemSignature::of($workItem, $this->secret)],
+            'headers' => [
+                'Content-Type' => 'application/protobuf',
+                WorkItemSignature::HEADER => WorkItemSignature::of($workItem, $this->secret),
+            ],
         ]), $this->app);
     }
 

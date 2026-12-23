@@ -416,7 +416,7 @@ final class ActivationFailureTest extends HostedActorTestCase
         };
         $handler = new DaprAppBuilder()
             ->actorConfig($config)
-            ->httpClient($stack->client)
+            ->transport($stack->client)
             ->build();
         $path = "/actors/AliasA/{$this->id}/method/put";
         self::assertSame(200, $this->call($handler, 'PUT', $path, '"first"')->getStatusCode());

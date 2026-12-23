@@ -5,7 +5,6 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Client\DaprClient;
-use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Search\SearchDocument;
 use Dapr\Client\Vector\VectorRecord;
 use Dapr\Exceptions\DaprException;
@@ -26,7 +25,7 @@ final class AlphaDataIntegrationTest extends TestCase
     public function testBinaryStoreCreateConflictOverwriteStreamingAndDelete(): void
     {
         $store = $this->component('DAPR_TEST_BINARY_STORE');
-        $handler = DaprClient::create(httpClient: DaprHttpClient::fromEnvironment())->binaryStore;
+        $handler = DaprClient::create()->binaryStore;
         $file = 'sdk-tests/' . bin2hex(random_bytes(8)) . '.bin';
         $bytes = "\x00\xff\x80binary";
         $handler->set($store, $file, $bytes);
@@ -52,7 +51,7 @@ final class AlphaDataIntegrationTest extends TestCase
     public function testSearchIndexDocumentsQueriesAndDeletes(): void
     {
         $store = $this->component('DAPR_TEST_SEARCH_STORE');
-        $handler = DaprClient::create(httpClient: DaprHttpClient::fromEnvironment())->search;
+        $handler = DaprClient::create()->search;
         $index = 'sdk_search_' . bin2hex(random_bytes(6));
         $handler->createIndex($store, $index, ['filterableAttributes' => 'category']);
         try {
@@ -97,7 +96,7 @@ final class AlphaDataIntegrationTest extends TestCase
     public function testVectorCollectionRecordsSimilarityAndIndependentBatchErrors(): void
     {
         $store = $this->component('DAPR_TEST_VECTOR_STORE');
-        $handler = DaprClient::create(httpClient: DaprHttpClient::fromEnvironment())->vector;
+        $handler = DaprClient::create()->vector;
         $collection = 'sdk_vector_' . bin2hex(random_bytes(6));
         $handler->createCollection($store, $collection, 2, 'DISTANCE_METRIC_COSINE');
         try {

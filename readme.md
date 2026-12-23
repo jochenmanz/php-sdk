@@ -29,7 +29,7 @@ the database is.
 
 - **Your own classes.** Payloads, state and results of calls become your classes, enums and dates.
 - **At home in your framework.** A Symfony bundle, a Laravel provider, and a small host for plain PHP. The only required packages
-  are Guzzle and PSR interfaces.
+  are the PSR interfaces and Guzzle's PSR-7 and promise libraries.
 - **Workflows in PHP.** Write a process that survives crashes and waits for days as one function.
 - **Fast without promises.** `Concurrent::all()` runs ordinary calls at the same time.
 - **Tests without Dapr.** `FakeSidecar` and `WorkflowTester` replace it in unit tests.
@@ -102,7 +102,7 @@ Dapr 1.19 defines but does not serve them. Some features use gRPC, but none need
 
 Optional packages and extensions:
 
-- **`ext-curl`** is needed for several calls at the same time, and **`ext-pcntl`** to stop workers cleanly.
+- **`ext-pcntl`** to stop workers cleanly.
 - **Symfony** 8.1 or later, **Laravel** 13.
 - **`amphp/amp`**, **`react/async`** or **`ext-swoole`** for their event loops, and **`php-di/php-di`** or any PSR-11 container.
 

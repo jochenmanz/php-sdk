@@ -1565,7 +1565,7 @@ final class KeyLedgerTest extends TestCase
             self::assertSame($dirtyBefore, $ledger->isDirty($key));
         }
 
-        self::assertSame($isHeld ? 1 : 0, $this->holderCount($ledger));
+        self::assertSame($isHeld ? 1 : 0, $this->holderCount($ledger), 'Refused calls must not reserve an instance');
 
         self::assertSame($env['expectDirty'], $ledger->isDirty($key));
     }

@@ -68,6 +68,7 @@ final readonly class Activation
         } catch (Throwable $exception) {
             // The logger may suspend, so nothing is logged before the key is vacant.
             $clearError = $this->abort($ticket, $states);
+            // @mago-expect analysis:impossible-condition,redundant-comparison,redundant-logical-operation — the analyzer misses that `$owner` is set when the `try` block throws
             if ($actor !== null && $owner !== null) {
                 $this->log->log(
                     LogLevel::CRITICAL,

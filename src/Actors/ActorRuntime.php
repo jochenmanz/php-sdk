@@ -238,7 +238,7 @@ class ActorRuntime
     }
 
     /**
-     * Deactivates the actor: `onDeactivation()` runs (at most once per live activation generation) and its cache is
+     * Deactivates the actor: `onDeactivation()` runs (at most once per live activation) and its cache is
      * cleared.
      *
      * A held instance runs deactivation as a turn under its bound inbound reference so writes made by

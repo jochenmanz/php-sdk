@@ -84,14 +84,17 @@ final class Task
     }
 
     /**
-     * @throws TaskCancelled when cancellation was requested while the task was running
+     * A task that was cancelled while it was running still waits for a group: the caller has cancelled that group too, and
+     * the cancellation arrives once it has settled.
+     *
+     * @throws TaskCancelled when cancellation was requested while the task was running, instead of waiting for a call
      */
     public function suspendOn(PromiseInterface|Group $on): void
     {
         if ($this->phase !== TaskPhase::Running) {
             throw IllegalStateTransition::of($this, $this->phase, 'suspend');
         }
-        if ($this->cancellation === Cancellation::Requested) {
+        if ($this->cancellation === Cancellation::Requested && $on instanceof PromiseInterface) {
             $this->cancellation = Cancellation::Delivered;
             throw new TaskCancelled();
         }

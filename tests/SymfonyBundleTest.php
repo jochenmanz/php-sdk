@@ -17,6 +17,11 @@ interface SymfonyCounterClient
     public function get(): int;
 }
 
+interface SymfonyDebugCounterClient
+{
+    public function get(): int;
+}
+
 class SymfonyBundleTest extends TestCase
 {
     use \Dapr\Mocks\CleanDaprEnvironment;
@@ -177,7 +182,7 @@ class SymfonyBundleTest extends TestCase
 
     public function testActorProxiesLiveInTheKernelCacheAndAreWarmedThere(): void
     {
-        $kernel = $this->kernel(['actor_proxies' => [SymfonyCounterClient::class]]);
+        $kernel = $this->kernel(['actor_proxies' => [SymfonyCounterClient::class]], debug: false);
         $kernel->boot();
         $proxyDir = $kernel->getCacheDir() . '/dapr/proxies';
 
@@ -192,6 +197,24 @@ class SymfonyBundleTest extends TestCase
         $proxy = $kernel->getContainer()->get('test.actor_proxy')->get(SymfonyCounterClient::class, '1', 'Counter');
         self::assertInstanceOf(SymfonyCounterClient::class, $proxy);
         self::assertCount(1, glob($proxyDir . '/*.php') ?: [], 'the proxy is loaded from the warmed file');
+    }
+
+    public function testInDebugModeProxiesWorkAlthoughTheRuntimeMakesTheKernelCacheWorldWritable(): void
+    {
+        $kernel = $this->kernel(['actor_proxies' => [SymfonyCounterClient::class]]);
+        $umask = umask(0); // as Symfony's runtime does in debug mode
+        try {
+            $kernel->boot();
+            $container = $kernel->getContainer();
+            $warmer = $container->get('test.proxy_warmer');
+            $warmer->warmUp($kernel->getCacheDir());
+            $proxy = $container->get('test.actor_proxy')->get(SymfonyDebugCounterClient::class, '1', 'Counter');
+        } finally {
+            umask($umask);
+        }
+
+        self::assertInstanceOf(SymfonyDebugCounterClient::class, $proxy);
+        self::assertDirectoryDoesNotExist($kernel->getCacheDir() . '/dapr/proxies');
     }
 
     public function testActorTypeComesFromConfigAndDefaultsToTheShortClassName(): void
@@ -359,7 +382,7 @@ class SymfonyBundleTest extends TestCase
     /**
      * @param array<string, mixed> $dapr
      */
-    private function kernel(array $dapr): SymfonyBridgeKernel
+    private function kernel(array $dapr, bool $debug = true): SymfonyBridgeKernel
     {
         $kernel = new SymfonyBridgeKernel($dapr, static function (ContainerBuilder $container): void {
             foreach ([
@@ -368,10 +391,11 @@ class SymfonyBundleTest extends TestCase
                 'pubsub_configuration' => PubSubConfiguration::class,
                 'actor_proxy' => \Dapr\Actors\ActorProxy::class,
                 'http_client' => 'dapr.http_client',
+                'proxy_warmer' => \Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer::class,
             ] as $alias => $id) {
                 $container->setAlias("test.{$alias}", $id)->setPublic(true);
             }
-        });
+        }, $debug);
 
         return $this->kernels[] = $kernel;
     }

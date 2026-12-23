@@ -118,7 +118,10 @@ class DaprExtension extends Extension
         ));
 
         // Generated proxy classes are PHP files in the kernel cache, so cache:clear drops them and opcache keeps them
-        $proxyCacheDir = '%kernel.cache_dir%/dapr/proxies';
+        // In debug mode Symfony's runtime sets umask(0), so anyone may write there: the SDK's private directory
+        // takes its place, where changed interfaces get a new file by themselves
+        $debug = $container->hasParameter('kernel.debug') && $container->getParameter('kernel.debug') === true;
+        $proxyCacheDir = $debug ? null : '%kernel.cache_dir%/dapr/proxies';
         $container->getDefinition(ActorProxy::class)->setArgument('$proxyCacheDir', $proxyCacheDir);
         $container
             ->register(ActorProxyCacheWarmer::class, ActorProxyCacheWarmer::class)

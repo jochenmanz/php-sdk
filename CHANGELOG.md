@@ -138,6 +138,9 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Changed
 
+- Actor proxies work in a Symfony app in debug mode. Symfony's runtime makes the dev cache writable for everyone, so the SDK
+  refused to keep generated classes there, and every `ActorProxy::get()` and `cache:clear` failed. The refusal now also
+  says what is wrong with the directory.
 - `GET /healthz` needs no `APP_API_TOKEN`. The sidecar's app health check sends none, so with both enabled the app never
   became healthy and received nothing.
 - A fraction for an `int` property is refused with an `\InvalidArgumentException` when a class is built from JSON. PHP cut

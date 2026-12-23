@@ -199,7 +199,8 @@ argument: `new ActorProxy($client->actor, $logger, __DIR__ . '/var/cache/dapr-pr
 With a framework, inject `ActorProxy` as a service:
 
 - **Symfony:** Writes proxies to `%kernel.cache_dir%/dapr/proxies` and pre-generates `dapr.actor_proxies` on
-  `cache:warmup`.
+  `cache:warmup`. In debug mode, where Symfony leaves its cache writable for everyone, they go to the private per-user
+  directory instead.
 - **Laravel:** Writes proxies to `storage/framework/cache/dapr-proxies` (`dapr.actor_proxy_cache_dir`) and pre-generates
   `dapr.actor_proxies` via `php artisan dapr:proxies` (also run by `php artisan optimize`).
 

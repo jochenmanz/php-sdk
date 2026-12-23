@@ -14,7 +14,7 @@ final readonly class ActorProxyCacheWarmer implements CacheWarmerInterface
      */
     public function __construct(
         private array $interfaces,
-        private string $proxyCacheDir,
+        private ?string $proxyCacheDir,
     ) {}
 
     #[\Override]

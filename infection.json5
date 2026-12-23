@@ -1,12 +1,12 @@
 {
     "$schema": "vendor/infection/infection/resources/schema.json",
     "source": {
-        "directories": ["src"],
-        "excludes": ["Actors/.phpstorm.meta.php"]
+        "directories": ["src"]
     },
     "tmpDir": "var/infection",
-    // A mutant that takes longer hangs, which counts as detected. The slowest test needs far less.
-    "timeout": 10,
+    // Seconds. A mutant that takes longer counts as detected, because it hangs. All tests of a line together must need clearly
+    // less, or a busy machine raises the score. Infection leaves lines out of the score whose tests take longer than this.
+    "timeout": 30,
     "testFramework": "phpunit",
     "mutators": { "@default": true }
 }

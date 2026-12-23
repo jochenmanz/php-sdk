@@ -1,7 +1,8 @@
 name: Mutation testing
 
-# Mutates the lines of src/ that a pull request changes, and shows each mutant that no test detects as a warning in the
-# diff. It does not fail because of them: some mutants make no difference. See "Mutation testing" in CONTRIBUTING.md.
+# Mutates the lines of src/ that a pull request changes, and lists in the log each mutant that no test detects. GitHub shows
+# the first ten on tested lines as warnings in the diff. The check does not fail because of them: some mutants make no
+# difference. See "Mutation testing" in CONTRIBUTING.md.
 
 on:
   pull_request:
@@ -22,7 +23,7 @@ permissions:
 jobs:
   changed-lines:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,4 +39,6 @@ jobs:
       - name: Install dependencies
         run: composer install --prefer-dist --no-progress
       - name: Mutate the changed lines
-        run: composer mutation:changed -- --logger-github
+        run: |
+          git config diff.renames false # Infection skips renamed files
+          composer mutation:changed -- --logger-github --git-diff-base="origin/$GITHUB_BASE_REF"

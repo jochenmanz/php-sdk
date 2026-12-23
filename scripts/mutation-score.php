@@ -45,6 +45,7 @@ $baseline = is_file(BASELINE) ? json_decode(file_get_contents(BASELINE), true, f
 
 // All areas use the coverage of one run of the unit tests. Infection stops if it is missing.
 array_map(unlink(...), glob(COVERAGE . '/{junit.xml,coverage-xml/index.xml}', GLOB_BRACE));
+putenv('XDEBUG_MODE=coverage'); // for those who have Xdebug instead of PCOV
 run([PHP_BINARY, '-d', 'pcov.enabled=1', '-d', 'pcov.directory=.', 'vendor/bin/phpunit', '--no-progress',
     '--coverage-xml=' . COVERAGE . '/coverage-xml', '--log-junit=' . COVERAGE . '/junit.xml']);
 
@@ -52,7 +53,11 @@ $table = sprintf("\n%-15s %8s %9s %7s %9s\n", 'Area', 'Mutants', 'Survived', 'Sc
 $worse = [];
 foreach ($areas ?: $known as $area) {
     $summary = "var/infection/$area.json";
-    run([PHP_BINARY, 'vendor/bin/infection', "--filter=src/$area/", '--coverage=' . COVERAGE, '--skip-initial-tests',
+    if (is_file($summary)) {
+        unlink($summary);
+    }
+
+    run([PHP_BINARY, 'vendor/bin/infection', "src/$area/", '--coverage=' . COVERAGE, '--skip-initial-tests',
         '--only-covering-test-cases', '--with-uncovered', '--no-progress', '--show-mutations=0',
         "--logger-summary-json=$summary", "--logger-text=var/infection/$area.txt", ...$options]);
     $stats = json_decode(file_get_contents($summary), true, flags: JSON_THROW_ON_ERROR)['stats'];

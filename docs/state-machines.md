@@ -130,7 +130,9 @@ Invariants: a write after `begin()` is staged or refused, never lost; nothing is
 Not allowed: a write is refused with `StateAlreadyCommitted` (Committed) or `IllegalStateTransition` (Loading,
 Committing). Before the first `begin()` a property is plain PHP, so a write is accepted, and `begin()` then throws
 `TransactionNotBegun`; after a failed first `begin()` the write itself does. `IllegalStateTransition` also answers `begin()` while loading or committing, and `saveObject()`/`loadObject()` between `begin()` and the end of `commit()`.
-Reads are allowed in every phase.
+Reads are allowed in every phase: while loading they show the
+values from before, and a property whose delete is staged reads as its declared default (without one,
+a property that cannot be null ends in PHP's `TypeError`).
 
 In between: both `begin()` and `commit()` suspend. After a lost answer to `commit()` the store may have the values; the
 next `commit()` then ends in `EtagConflict` if an operation carries an ETag, and writes the same values again otherwise.

@@ -62,7 +62,7 @@ final class KeyLedgerTest extends KeyLedgerTestCase
         }
     }
 
-    public function testActivationTurnCommitIdleAndReuseSameGeneration(): void
+    public function testTheNextTurnReusesTheActivation(): void
     {
         $ledger = new KeyLedger();
         $ref = new ActorReference('1', 'LedgerActor');
@@ -123,7 +123,7 @@ final class KeyLedgerTest extends KeyLedgerTestCase
         self::assertSame(1, $this->slotCount($ledger));
     }
 
-    public function testExclusivePhasesRefuseConcurrentAdmissionAndDeactivationWithActorBusy(): void
+    public function testAnActorIsBusyWhileItActivatesCommitsRollsBackOrClears(): void
     {
         $ref = new ActorReference('1', 'LedgerActor');
         $key = KeyLedger::keyOf($ref);
@@ -177,7 +177,7 @@ final class KeyLedgerTest extends KeyLedgerTestCase
         self::assertNull($ledger->slot($key));
     }
 
-    public function testBindInstanceRejectsDuplicateAcrossLiveSlotsAndAllowsSequentialReuse(): void
+    public function testAnInstanceBelongsToOneActivationAtATime(): void
     {
         $ledger = new KeyLedger();
         $refA = new ActorReference('a', 'LedgerActor');
@@ -238,7 +238,7 @@ final class KeyLedgerTest extends KeyLedgerTestCase
         self::assertSame($keyA, $ledger->holderOf($shared)?->key);
     }
 
-    public function testNestedRollbackEnclosingExitPoisonsAndDefersSettlementToRollbackOwner(): void
+    public function testATurnThatEndsDuringANestedRollbackLeavesTheRestToTheRollback(): void
     {
         $ledger = new KeyLedger();
         $ref = new ActorReference('1', 'LedgerActor');
@@ -320,7 +320,7 @@ final class KeyLedgerTest extends KeyLedgerTestCase
         self::assertNull($ledger->slot($key));
     }
 
-    public function testDeactivationOnVacantIdleAndActiveSlotsRunsHookOnce(): void
+    public function testADeactivationRunsItsHookOnceWhetherOrNotATurnIsRunning(): void
     {
         $ledger = new KeyLedger();
         $ref = new ActorReference('1', 'LedgerActor');
@@ -380,7 +380,7 @@ final class KeyLedgerTest extends KeyLedgerTestCase
         self::assertNull($ledger->slot($key));
     }
 
-    public function testDeactivateInstanceHandlesHeldVacantAndCollisions(): void
+    public function testADeactivationFindsTheActivationOfItsInstance(): void
     {
         $ledger = new KeyLedger();
         $ref = new ActorReference('007', 'AliasType');
@@ -570,7 +570,7 @@ final class KeyLedgerTest extends KeyLedgerTestCase
         $ledger->unwind($turn3);
     }
 
-    public function testNestedFailureRaisesRetentionToDropAndOuterCommitRespectsT11ThroughT18(): void
+    public function testAFailedNestedTurnDropsTheActivationAfterTheOutermostTurn(): void
     {
         $ledger = new KeyLedger();
         $ref = new ActorReference('1', 'LedgerActor');
@@ -630,7 +630,7 @@ final class KeyLedgerTest extends KeyLedgerTestCase
         self::assertFalse($ledger->isDirty($key));
     }
 
-    public function testDirtyKeyPropagatesToClearFirstAndRecoversOrPersistsOnFailure(): void
+    public function testAnActorWhoseCacheWasNotClearedIsClearedBeforeItsNextActivation(): void
     {
         $ledger = new KeyLedger();
         $ref = new ActorReference('1', 'LedgerActor');
@@ -701,7 +701,7 @@ final class KeyLedgerTest extends KeyLedgerTestCase
         self::assertFalse($ledger->isDirty($key));
     }
 
-    public function testStaleAndInvalidTicketsThrowIllegalStateTransition(): void
+    public function testATicketCannotBeUsedTwiceOrForAnotherStep(): void
     {
         $ledger = new KeyLedger();
         $ref = new ActorReference('1', 'LedgerActor');
@@ -794,7 +794,7 @@ final class KeyLedgerTest extends KeyLedgerTestCase
         $ledger->unwind($dirtyAct);
     }
 
-    public function testAllUnwindTransitionsCleanUpAndAreIdempotent(): void
+    public function testAnAbandonedStepIsCleanedUpOnce(): void
     {
         $ref = new ActorReference('1', 'LedgerActor');
         $key = KeyLedger::keyOf($ref);

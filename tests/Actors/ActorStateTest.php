@@ -466,7 +466,7 @@ final class ActorStateTest extends DaprTests
         );
     }
 
-    public function testSaveInvalidProp(): void
+    public function testAnUndeclaredPropertyCannotBeWritten(): void
     {
         $handler = $this->createStub(ActorHandler::class);
         $state = $this->getStartedState('type', uniqid(), $handler);

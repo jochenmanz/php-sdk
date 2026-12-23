@@ -27,7 +27,7 @@ use Dapr\Tests\Fixtures\KeyLedger\KeyLedgerTestActor;
 
 final class KeyLedgerModelTest extends KeyLedgerTestCase
 {
-    public function testModelBasedStateGraphExplorationPreservesAllInvariants(): void
+    public function testNoSequenceOfStepsBreaksTheRulesOfTheLedger(): void
     {
         $ref = new ActorReference('1', 'ModelActor');
         $key = KeyLedger::keyOf($ref);
@@ -82,7 +82,7 @@ final class KeyLedgerModelTest extends KeyLedgerTestCase
         self::assertGreaterThan(300, $transitionsChecked);
     }
 
-    public function testTwoKeyModelExplorationPreservesInstanceBijection(): void
+    public function testNoSequenceOfStepsLetsTwoActorsShareAnInstance(): void
     {
         $refA = new ActorReference('a', 'ModelActor');
         $refB = new ActorReference('b', 'ModelActor');

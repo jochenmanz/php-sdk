@@ -151,7 +151,7 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertSame(['childResult' => ['value' => 42]], $result->actions[2]->result);
     }
 
-    public function testFailedChildWorkflowIsThrownIntoOrchestrator()
+    public function testTheFailureOfAChildWorkflowIsThrownIntoTheWorkflow()
     {
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('parent-1');
         $pastEvents = [
@@ -251,7 +251,7 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertInstanceOf(\Dapr\Workflow\Internal\Action\ContinueAsNew::class, $result->actions[0]);
     }
 
-    public function testFailedTaskThrowsInGenerator()
+    public function testAFailedActivityThrowsIntoTheWorkflow()
     {
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1');
 

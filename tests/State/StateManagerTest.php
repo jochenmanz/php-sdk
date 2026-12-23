@@ -176,7 +176,7 @@ final class StateManagerTest extends DaprTests
         );
     }
 
-    public function testSaveSate()
+    public function testSaveSendsTheStateItem()
     {
         $stack = $this->getHttpClientStack(
             [

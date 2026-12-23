@@ -31,7 +31,7 @@ class RecordedHistoryTest extends TestCase
         self::assertFalse($history->isSuspended);
     }
 
-    public function testTerminateWhileSuspendedEndsTheOrchestrationAndDropsBufferedEvents(): void
+    public function testTerminateWhileSuspendedEndsTheWorkflowAndDropsBufferedEvents(): void
     {
         $history = new RecordedHistory();
         $this->apply($history, ['type' => 'executionSuspended']);
@@ -46,7 +46,7 @@ class RecordedHistoryTest extends TestCase
         self::assertSame([], $history->raisedEvents, 'Buffered event must not apply');
     }
 
-    public function testSuspendAfterTerminateKeepsTheOrchestrationTerminated(): void
+    public function testSuspendAfterTerminateKeepsTheWorkflowTerminated(): void
     {
         $history = new RecordedHistory();
         $this->apply($history, ['type' => 'executionTerminated', 'output' => null]);
@@ -95,7 +95,7 @@ class RecordedHistoryTest extends TestCase
         self::assertSame(3, $history->scheduled[1]['order']);
     }
 
-    public function testSuspendedOrchestrationRunsToPublishItsStatusButEmitsNoActions(): void
+    public function testASuspendedWorkflowPublishesItsStatusButStartsNothing(): void
     {
         $ran = 0;
         $orchestrator = static function (WorkflowContext $context) use (&$ran): string {

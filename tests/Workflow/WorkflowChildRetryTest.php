@@ -23,7 +23,7 @@ use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Child-workflow retry policies (spec 002, B5, B7 and completion criteria 2, 3 and 5).
+ * Child-workflow retry policies.
  *
  * Each scenario asserts the emitted actions and the orchestrator-visible results on its own, then
  * runs ReplayHarness::assertReplayStable(). The harness instance ID is 'replay-1', so a child

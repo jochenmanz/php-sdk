@@ -201,7 +201,7 @@ class WorkflowReplayMismatchTest extends TestCase
         $this->assertSame([], $result->actions);
     }
 
-    public function testExceptionIsNotCaughtByRuntimeExceptionHandlersInTheOrchestrator(): void
+    public function testAWorkflowThatCatchesRuntimeExceptionsDoesNotCatchTheMismatch(): void
     {
         $history = [['type' => 'timerCreated', 'taskId' => 1]];
         $caught = false;

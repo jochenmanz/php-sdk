@@ -26,13 +26,13 @@ class ActorReferenceTest extends DaprTests
         );
     }
 
-    public function testGetRequiresIActor(): void
+    public function testOnlyAnActorHasAReference(): void
     {
         $this->expectException(\LogicException::class);
         ActorReference::get(new \stdClass());
     }
 
-    public function testGetRequiresId(): void
+    public function testAnActorWithoutAnIdHasNoReference(): void
     {
         $actor = $this->createStub(\Dapr\Actors\Actor::class);
         $actor->method('getId')->willReturn(null);

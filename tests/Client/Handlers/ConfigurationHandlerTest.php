@@ -120,7 +120,7 @@ class ConfigurationHandlerTest extends DaprTests
         $this->assertRequestQueryString('key=flag%20a&key=b&metadata.zone=west', $request);
     }
 
-    public function testAsyncRegistrationResolvesToTheSubscription(): void
+    public function testARegistrationWithoutKeysCoversAllKeys(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '{"id":"sub-2"}')]);
         $handler = $this->getNewConfigurationHandler($stack->client);

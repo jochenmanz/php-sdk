@@ -14,7 +14,7 @@ use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Task execution ID (spec 002, B6): derived on the orchestrator side, sent on `ScheduleTaskAction`
+ * Task execution ID: derived by the SDK, sent on `ScheduleTaskAction`
  * and read back through `ActivityContext::getTaskExecutionId()`.
  */
 // @mago-expect lint:too-many-methods — one test per rule of the task execution ID contract

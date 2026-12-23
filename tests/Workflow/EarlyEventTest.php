@@ -41,7 +41,7 @@ final class EarlyEventTest extends TestCase
         $this->assertFullHistoryReplaysWithoutNewActions($orchestrator, $harness);
     }
 
-    public function testEventRaisedInTheTurnThatResumedTheOrchestratorIsEarly(): void
+    public function testEventRaisedInTheTurnThatResumedTheWorkflowIsEarly(): void
     {
         $orchestrator = $this->prepareWaitFinish();
         $harness = new ReplayHarness($orchestrator);
@@ -57,7 +57,7 @@ final class EarlyEventTest extends TestCase
         $this->assertFullHistoryReplaysWithoutNewActions($orchestrator, $harness);
     }
 
-    public function testEventRaisedWithTheStartOfTheOrchestrationIsEarly(): void
+    public function testEventRaisedWithTheStartOfTheWorkflowIsEarly(): void
     {
         $orchestrator = static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             $seen[] = yield $ctx->waitForExternalEvent('approved', 60);

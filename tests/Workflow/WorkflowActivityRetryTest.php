@@ -23,7 +23,7 @@ use PHPUnit\Framework\TestCase;
 use Throwable;
 
 /**
- * Activity retry policies (spec 002, B5, B6, B9 and completion criteria 2, 3 and 5).
+ * Activity retry policies.
  *
  * Each scenario asserts the emitted actions and the orchestrator-visible results on its own, then
  * runs ReplayHarness::assertReplayStable(), because a replay that agrees with itself can still
@@ -190,7 +190,7 @@ class WorkflowActivityRetryTest extends TestCase
         $harness->assertReplayStable();
     }
 
-    public function testRetryTimeoutIsMeasuredInOrchestrationTimeAndAnInstantOnTheLimitStillRetries(): void
+    public function testRetryTimeoutIsMeasuredInTheTimeOfTheWorkflowAndAnInstantOnTheLimitStillRetries(): void
     {
         // The call is made at 00:00:00 with a 10 second window.
         $policy = new RetryPolicy(5, 1, retryTimeout: 10);
@@ -489,7 +489,7 @@ class WorkflowActivityRetryTest extends TestCase
         $harness->assertReplayStable();
     }
 
-    public function testAPredicateThatThrowsFailsTheOrchestration(): void
+    public function testAPredicateThatThrowsFailsTheWorkflow(): void
     {
         $harness = new ReplayHarness(self::singleCall(new RetryPolicy(3, 1, handle: static function (): bool {
             throw new LogicException('impure predicate');
@@ -501,7 +501,7 @@ class WorkflowActivityRetryTest extends TestCase
         $harness->turn([ReplayHarness::failed(1)]);
     }
 
-    public function testReplayMismatchAtTheRetryTimerSurfacesAndIsNotCaughtByTheOrchestrator(): void
+    public function testReplayMismatchAtTheRetryTimerSurfacesAndIsNotCaughtByTheWorkflow(): void
     {
         // History put an activity where the retry timer belongs (sequence ID 2).
         $history = [

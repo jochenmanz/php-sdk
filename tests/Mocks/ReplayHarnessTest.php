@@ -162,7 +162,7 @@ class ReplayHarnessTest extends TestCase
         $harness->assertReplayStable();
     }
 
-    public function testHarnessRejectsOrchestratorWhoseReplayAllocatesDifferentKinds(): void
+    public function testAWorkflowWhoseReplayStartsOtherKindsOfTasksIsRejected(): void
     {
         $run = 0;
         $harness = new ReplayHarness(static function (WorkflowContext $ctx) use (&$run) {
@@ -176,7 +176,7 @@ class ReplayHarnessTest extends TestCase
         $harness->assertReplayStable();
     }
 
-    public function testHarnessRejectsOrchestratorWhoseObservationsChangeOnReplay(): void
+    public function testAWorkflowThatSeesOtherResultsOnReplayIsRejected(): void
     {
         $run = 0;
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) use (
@@ -193,7 +193,7 @@ class ReplayHarnessTest extends TestCase
         $harness->assertReplayStable();
     }
 
-    public function testHarnessRejectsOrchestratorWhoseReplayEmitsDifferentPayloads(): void
+    public function testAWorkflowWhoseReplaySendsOtherInputsIsRejected(): void
     {
         $run = 0;
         $harness = new ReplayHarness(static function (WorkflowContext $ctx) use (&$run) {

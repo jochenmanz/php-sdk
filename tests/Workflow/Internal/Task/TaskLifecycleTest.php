@@ -158,7 +158,7 @@ class TaskLifecycleTest extends TestCase
         self::assertSame(1, $chain->taskId, 'Retry chain keeps the sequence ID of its first attempt');
     }
 
-    public function testOrchestratorCodeCanReadTheKindAsAString(): void
+    public function testAWorkflowCanReadTheKindOfATaskAsAString(): void
     {
         self::assertSame('childWorkflow', new ResolvableTask(1, TaskKind::ChildWorkflow, 'Child')->type);
     }

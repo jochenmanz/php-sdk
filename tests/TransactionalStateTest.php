@@ -27,8 +27,27 @@ final class PrefixTestState extends \Dapr\State\TransactionalState
     public static string $shared = 'class default';
 }
 
+#[\Dapr\State\Attributes\StateStore('store', \Dapr\Consistency\Consistency::StrongFirstWrite->value)]
+final class StrongTestState extends \Dapr\State\TransactionalState
+{
+    public string $name = '';
+}
+
 class TransactionalStateTest extends DaprTests
 {
+    public function testANewKeySendsTheConsistencyLevelOfTheClassWithLastWrite(): void
+    {
+        $stack = $this->setupInitialLoad([new Response(200, body: '[{"key":"name"}]'), new Response(204)]);
+        $state = $this->resolve(StrongTestState::class);
+        $state->begin();
+        $state->name = 'new';
+
+        $state->commit();
+
+        $operation = json_decode((string) $stack->history[1]['request']->getBody(), true)['operations'][0];
+        self::assertSame(['consistency' => 'strong', 'concurrency' => 'last-write'], $operation['request']['options']);
+    }
+
     public function testBeginIgnoresPersistedStaticProperties(): void
     {
         $stack = $this->setupInitialLoad([

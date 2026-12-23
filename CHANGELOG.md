@@ -129,7 +129,8 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 ### Changed
 
 - `SidecarConfig` finds the `DAPR_*` variables in `$_SERVER` and `$_ENV` as well, after the process environment, as
-  `TokenAuth` does for `APP_API_TOKEN`. A `DAPR_API_TOKEN` that only a framework's `.env` loader set was ignored.
+  `TokenAuth` does for `APP_API_TOKEN`. A `DAPR_API_TOKEN` that only a framework's `.env` loader set was ignored. PHP copies the shell's variables into `$_SERVER`, so `putenv()`
+  alone no longer unsets one that the process inherited.
 - A transaction operation with a consistency but no ETag sends the consistency level, with `last-write`; it used to be
   dropped. This includes the `#[StateStore]` consistency of a `TransactionalState`.
 - With `retries`, a delete that carries an ETag is retried only after a `503`, no longer when its answer was lost: the

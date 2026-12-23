@@ -10,22 +10,7 @@ use PHPUnit\Framework\TestCase;
 
 class DaprHttpClientTest extends TestCase
 {
-    private string|false $originalToken;
-
-    protected function setUp(): void
-    {
-        $this->originalToken = getenv('DAPR_API_TOKEN');
-    }
-
-    protected function tearDown(): void
-    {
-        if ($this->originalToken === false) {
-            putenv('DAPR_API_TOKEN');
-            return;
-        }
-
-        putenv('DAPR_API_TOKEN=' . $this->originalToken);
-    }
+    use \Dapr\Mocks\CleanDaprEnvironment;
 
     public function testConfiguredTokenIsSentWithRequests(): void
     {

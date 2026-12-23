@@ -7,16 +7,7 @@ use PHPUnit\Framework\TestCase;
 
 class SidecarConfigTest extends TestCase
 {
-    private const array VARIABLES = ['DAPR_HTTP_ENDPOINT', 'DAPR_HTTP_PORT', 'DAPR_API_TOKEN'];
-
-    #[\Override]
-    protected function tearDown(): void
-    {
-        foreach (self::VARIABLES as $name) {
-            putenv($name);
-            unset($_SERVER[$name], $_ENV[$name]);
-        }
-    }
+    use \Dapr\Mocks\CleanDaprEnvironment;
 
     public function testDefaultsMatchTheDaprCli(): void
     {
@@ -60,7 +51,11 @@ class SidecarConfigTest extends TestCase
         putenv('DAPR_HTTP_PORT=');
         $_SERVER['DAPR_HTTP_PORT'] = '';
         $_ENV['DAPR_HTTP_PORT'] = '3602';
+        $_SERVER['DAPR_HTTP_ENDPOINT'] = 'http://server:1';
+        $_ENV['DAPR_HTTP_ENDPOINT'] = 'http://env:1';
 
-        self::assertEquals(new SidecarConfig('http://localhost:3602', 'process'), SidecarConfig::fromEnvironment());
+        self::assertEquals(new SidecarConfig('http://server:1', 'process'), SidecarConfig::fromEnvironment());
+        unset($_SERVER['DAPR_HTTP_ENDPOINT'], $_ENV['DAPR_HTTP_ENDPOINT']);
+        self::assertSame('http://localhost:3602', SidecarConfig::fromEnvironment()->httpEndpoint);
     }
 }

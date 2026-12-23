@@ -57,7 +57,8 @@ raw `\Fiber`. A sibling can fail there, so Running + Requested is reachable. A h
 The Tasks of one `all()` or `race()`, in `Concurrency\Internal\Group`.
 
 States: `GroupPhase` says whether the outcome is decided, `remaining` how many Tasks still have to end. The Group is
-settled when none is left (**implicit**: `Running` with nothing left means that all have succeeded).
+settled when none is left (**implicit**: `Running` with nothing left means that all have succeeded, or that
+the Group was cancelled from outside, and nobody reads its results).
 
 Invariants: the first failure, or the first success of a race, is the outcome and never changes; nobody reads the outcome
 before the Group has settled; no Task or call outlives its Group.
@@ -424,7 +425,8 @@ or none).
 
 Implicit on purpose, because an enum would only repeat the data that decides:
 
-- `StopSignals`: the workers in its two lists are needed anyway, and which list is empty is the state.
+- `StopSignals`: the workers in its two lists are needed anyway. Which list is empty, and the time of the stop, are the
+  state.
 - `SignalHandlers`: what to restore differs per signal. `tests/Fixtures/signalled-worker.php` pins the behavior.
 - `Activating`: `tests/Actors/Internal/KeyLedgerTest.php` runs its steps in every order, and each one is safe.
 - `ActorStream`: the number of running Turns is the state; the time of the stop only limits it.
@@ -432,8 +434,10 @@ Implicit on purpose, because an enum would only repeat the data that decides:
 - `OrchestrationExecutor::answer()`: the order of its conditions is the table above.
 - `FrameSocket`: what ends the socket, and what is left to read, change independently.
 - `Group`: settled is a question about the Tasks, not about the outcome.
-- `TestedWorkflow`: the result, the failure and the status are set in one place.
-- The nullable queue of a session: it exists exactly while `serve()` runs, and `release()` asks for nothing else.
+- `TestedWorkflow`: `WorkflowActions` sets the result and the failure together with the terminal status. `record()` only
+  moves between Running and Suspended.
+- The nullable queue of a session: it exists from the subscription until `serve()` ends. Apart from `ActorStream`, which
+  also looks at its running Turns, `release()` asks for nothing else.
 
 ## Findings
 
@@ -448,7 +452,7 @@ classes shows it.
 | 2 | Recorded history | A client suspends a Workflow instance twice and resumes it once. Dapr counts it as running, the replay as suspended. | The instance reports RUNNING and never goes on, until somebody resumes it again. | fixed |
 | 3 | End of a workflow turn | The function catches the mismatch with history and throws an exception of its own. The answer reports that one, and starts its Independent workflows. | Workflows are started that nobody may have asked for; the failure hides that the code has changed. | fixed |
 | 4 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | fixed |
-| 5 | Transactional state | A read during a reload returns the declared default: neither the value before nor the one in the store. A read after `unset()` of a typed property ends in a `TypeError`. | Decisions based on a value that never existed. | fixed |
+| 5 | Transactional state | A read during a reload returns the declared default: neither the value before nor the one in the store. A read after `unset()` of a typed property ends in a `TypeError`. | Decisions based on a value that never existed. | fixed, except for a property that has no default and cannot be null: reading it after `unset()` still ends in a `TypeError` |
 | 6 | Configuration stream | The 2 s of the settling step start with the connection. When the Sidecar confirms later than that, the step is skipped. | A change of that moment is noticed up to 60 s late. | fixed |
 | 7 | HTTP/2 connection, stream | A connection that is lost while it drains stays Draining. `send()` after `finish()` is accepted; it is lost once END_STREAM has left. | Wrong report only; no caller sends after `finish()`. | fixed |
 

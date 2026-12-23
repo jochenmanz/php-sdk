@@ -79,8 +79,23 @@ final readonly class WorkflowTurn
                 'exception' => $failure,
             ]);
 
-            return $address->failed(FailureDetails::fromThrowable($failure), $executor?->version());
+            return $this->failure($address, $executor, $failure);
         }
+    }
+
+    private function failure(
+        WorkItemAddress $address,
+        ?OrchestrationExecutor $executor,
+        Throwable $failure,
+    ): WorkItemResult {
+        try {
+            if ($executor !== null) {
+                return $this->answer($address, $executor->failed($failure), $executor->version());
+            }
+        } catch (Throwable) { // @mago-expect lint:no-empty-catch-clause — an input that JSON cannot represent; see below
+        }
+
+        return $address->failed(FailureDetails::fromThrowable($failure), $executor?->version());
     }
 
     private function answer(

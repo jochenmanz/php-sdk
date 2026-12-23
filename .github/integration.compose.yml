@@ -41,7 +41,7 @@ services:
       - meilisearch
       - placement
       - scheduler
-  # Actor streams need a sidecar without an app port
+  # A second app. Actor streams need a sidecar without an app port
   actor-daprd:
     image: daprio/daprd:${DAPR_VERSION:-1.19.0}
     network_mode: host

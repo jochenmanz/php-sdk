@@ -170,7 +170,7 @@ foreach ($client->workflow->listInstanceIds(prefix: 'order-') as $id) {
 The engine replays your workflow function from the start on every turn, resolving yielded tasks from recorded history.
 Workflow code must make the same calls in the same order on every replay:
 
-1. Sequence IDs come only from workflow calls: `callActivity`, `callChildWorkflow`, `createTimer`,
+1. Sequence IDs come only from workflow calls: `callActivity`, `callChildWorkflow`, `scheduleNewWorkflow`, `createTimer`,
    `waitForExternalEvent` with a timeout, completion, and retries of a call with a [retry policy](#retry-policies)
    (each retry takes one ID for its timer and one for the next attempt). `whenAll` and `whenAny` take none.
 2. Never read the wall clock, random numbers, environment variables, files or network directly in workflow code. Use
@@ -267,6 +267,38 @@ if ($winner === $deadline) {
   work. Calling `$task->getResult()` before resolution throws `LogicException`.
 - Two waits for the same event name in one composite receive raised events in array order. A `whenAny` loser does not
   consume its event; a later wait receives it.
+
+## Other apps and independent workflows
+
+An activity or child workflow can run in another Dapr app, which may be written in another language:
+
+```php
+$receipt = yield $ctx->callActivity('Charge', $order, appId: 'payments');
+$shipment = yield $ctx->callChildWorkflow('Ship', $order, appId: 'warehouse');
+```
+
+The other app needs a workflow worker that has the activity or workflow. Results, failures and
+[retry policies](#retry-policies) work as they do within one app. Both apps must be in the same namespace and use the same
+Dapr placement service and the same state store for workflows.
+
+If the other app has no connected worker, Dapr cannot hand the call over and holds back the whole workflow, including its
+timers and everything else it does in that turn. It continues once the other app is available.
+
+`scheduleNewWorkflow()` starts a workflow that this one does not wait for:
+
+```php
+$id = $ctx->scheduleNewWorkflow('SendNewsletter', ['issue' => 7], startAt: $ctx->getCurrentDateTime()->modify('+1 hour'));
+```
+
+It returns the instance ID at once, so there is nothing to yield. Neither its result nor a failure comes back, and
+terminating this workflow does not end it. If this workflow fails later in the same turn, the other one starts nevertheless.
+The method also accepts `appId` and `instanceId`.
+
+Like activities, started workflows are at-least-once: Dapr may repeat a turn, and the workflow then starts again. If that
+matters, make the workflow idempotent and pass an `instanceId` that is unique to its purpose, such as `"invoice-{$orderId}"`.
+Dapr drops the start of an instance that is still running, and replaces one that has finished.
+
+To send an event to another running workflow, call `$client->workflow->raiseEvent()` in an activity.
 
 ## Failures
 

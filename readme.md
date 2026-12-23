@@ -154,3 +154,5 @@ In another terminal, try `curl -X POST localhost:8080/order -d '{"item":"book"}'
 # Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the unit and integration tests and the examples.
+
+To report a security problem, see [SECURITY.md](SECURITY.md).

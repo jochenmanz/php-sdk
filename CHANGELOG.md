@@ -171,6 +171,12 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   item deletes its key rather than storing it with a TTL of 0 (which Redis treats as persistent).
 - `Topic::publish()` no longer passes the event to the logger.
 
+- The API tokens, the workflow secret and the cache serialization key no longer show up when an object of the SDK, or a
+  `DaprException`, is dumped or, for `SidecarConfig`, encoded as JSON.
+- The gRPC client copes with broken input: a peer that never stops sending no longer exhausts the memory, one that
+  ignores the flow-control window loses its connection, and a message with too many nested levels throws instead of
+  crashing PHP.
+
 ### Changed
 
 - PHP names use camelCase throughout: `CloudEvent::$dataContentType`, `$traceId` and `$pubsubName`,

@@ -60,4 +60,12 @@ final readonly class WorkflowCallbacks
                 )
         );
     }
+
+    /**
+     * @return array<string, mixed> without the closure, which holds the secret
+     */
+    public function __debugInfo(): array
+    {
+        return ['executor' => $this->executor];
+    }
 }

@@ -38,11 +38,13 @@ final class TopicStreams implements StreamSession
     /**
      * @param RequestHandlerInterface $app serves the callbacks, such as {@see \Dapr\AppCallback\DaprAppHandler}
      * @param positive-int $concurrency max concurrent events per topic
+     * @param float $closingTime seconds the sidecar gets to read the last confirmations
      */
     public function __construct(
         private readonly RequestHandlerInterface $app,
         private readonly int $concurrency,
         private readonly LoggerInterface $logger,
+        private readonly float $closingTime = self::CLOSING_TIME,
     ) {}
 
     #[\Override]
@@ -68,7 +70,7 @@ final class TopicStreams implements StreamSession
         $open = array_values(array_filter($queues, static fn(MessageQueue $queue): bool => $queue->canAnswer()));
         if ($open !== []) {
             Concurrent::all(...array_map(
-                static fn(MessageQueue $queue): Closure => static fn() => $queue->finish(self::CLOSING_TIME),
+                fn(MessageQueue $queue): Closure => fn() => $queue->finish($this->closingTime),
                 $open,
             ));
         }

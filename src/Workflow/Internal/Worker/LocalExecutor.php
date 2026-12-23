@@ -58,11 +58,13 @@ final readonly class LocalExecutor implements WorkItemExecutor, RemembersHistory
         if (array_key_exists('workflowRequest', $item)) {
             $request = $item['workflowRequest'];
 
-            return $this->turn->run(
-                $address,
-                $request,
-                $this->histories?->complete($request, strlen($workItem)) ?? PastEvents::of($request['pastEvents']),
-            );
+            $past = $this->histories?->complete($request) ?? PastEvents::of($request['pastEvents']);
+            $result = $this->turn->run($address, $request, $past);
+            if ($result->endsRun) {
+                $this->histories?->forget($request['instanceId']);
+            }
+
+            return $result;
         }
         if (array_key_exists('activityRequest', $item)) {
             $request = $item['activityRequest'];

@@ -17,7 +17,7 @@ final readonly class PastEvents
     /**
      * @param list<HistoryEvent> $events
      * @param list<array<string, mixed>> $versions the messages that say which code has run
-     * @param int $bytes size of the messages, a measure for the memory that the events take
+     * @param int $bytes about how much memory the events take
      */
     private function __construct(
         public array $events,
@@ -25,18 +25,21 @@ final readonly class PastEvents
         public int $bytes,
     ) {}
 
+    /** Memory of an event without its payload */
+    private const int EVENT = 750;
+
     /**
      * @param list<array<string, mixed>> $messages
      */
-    public static function of(array $messages, int $bytes = 0): self
+    public static function of(array $messages): self
     {
-        return new self([], [], 0)->followedBy($messages, $bytes);
+        return new self([], [], 0)->followedBy($messages);
     }
 
     /**
      * @param list<array<string, mixed>> $messages
      */
-    public function followedBy(array $messages, int $bytes): self
+    public function followedBy(array $messages): self
     {
         $versions = array_filter(
             $messages,
@@ -46,8 +49,21 @@ final readonly class PastEvents
         return new self(
             [...$this->events, ...array_map(HistoryEventMapper::map(...), $messages)],
             [...$this->versions, ...array_values($versions)],
-            $this->bytes + $bytes,
+            $this->bytes + self::size($messages),
         );
+    }
+
+    /**
+     * @param list<array<string, mixed>> $messages
+     */
+    private static function size(array $messages): int
+    {
+        $size = count($messages) * self::EVENT;
+        array_walk_recursive($messages, static function (mixed $value) use (&$size): void {
+            $size += is_string($value) ? strlen($value) : 0;
+        });
+
+        return $size;
     }
 
     public function version(): WorkflowVersion

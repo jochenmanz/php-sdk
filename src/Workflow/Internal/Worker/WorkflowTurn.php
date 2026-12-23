@@ -128,6 +128,6 @@ final readonly class WorkflowTurn
             'actions' => $actions,
             'customStatus' => $status === null ? null : ['value' => $status],
             ...$version->toMessage(),
-        ]));
+        ]), endsRun: array_any($actions, static fn(array $action): bool => array_key_exists('completeWorkflow', $action)));
     }
 }

@@ -6,7 +6,6 @@ namespace Dapr\Tests\Workflow\Internal\Replay;
 
 use Dapr\Tests\Mocks\ReplayHarness;
 use Dapr\Workflow\Internal\Action\CreateTimer;
-use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\NonDeterministicWorkflowException;
 use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\Attributes\DataProvider;

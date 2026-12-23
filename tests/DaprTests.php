@@ -13,8 +13,6 @@ use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Tests\Mocks\MockedHttpClientContainer;
 use DI\Container;
 use DI\ContainerBuilder;
-use DI\DependencyException;
-use DI\NotFoundException;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -34,7 +32,7 @@ abstract class DaprTests extends TestCase
     protected function createBuilder(array $config = []): void
     {
         $builder = new ContainerBuilder();
-        $builder->addDefinitions(__DIR__ . '/../examples/config.php');
+        $builder->addDefinitions(__DIR__ . '/config.php');
         $builder->addDefinitions(['dapr.log.level' => LogLevel::EMERGENCY]);
         $builder->addDefinitions($config);
         $this->container = $builder->build();

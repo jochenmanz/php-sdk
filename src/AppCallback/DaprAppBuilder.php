@@ -15,11 +15,10 @@ use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\Internal\ObjectFactoryHandlerResolver;
 use Dapr\AppCallback\Internal\SharedTokenContext;
 use Dapr\Client\DaprClient;
-use Dapr\Client\DaprHttpClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\ReentrancyTokenContext;
-use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Client\Transport\SidecarTransport;
+use Dapr\Helpers\Internal\ErrorLogger;
 use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
 use Dapr\PubSub\Subscription;
@@ -28,7 +27,6 @@ use GuzzleHttp\ClientInterface;
 use InvalidArgumentException;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 
 // @mago-expect lint:too-many-properties,too-many-methods — one property and one setter per overridable default or callback kind
 final class DaprAppBuilder
@@ -80,6 +78,9 @@ final class DaprAppBuilder
         return $this;
     }
 
+    /**
+     * Replaces the default logger, which writes to PHP's error log and leaves out debug messages.
+     */
     public function logger(LoggerInterface $logger): static
     {
         $this->logger = $logger;
@@ -98,6 +99,10 @@ final class DaprAppBuilder
         return $this;
     }
 
+    /**
+     * Offers an object to the constructors of handler, actor and actor state classes that name its type. The
+     * {@see DaprClient}, its `ActorHandler` and the logger need no registration.
+     */
     public function service(string $type, object $service): static
     {
         $this->services[$type] = $service;
@@ -141,7 +146,8 @@ final class DaprAppBuilder
     }
 
     /**
-     * Uses the actor handler of an existing client. The handler shares the `ReentrancyTokenContext` that client's
+     * Uses an existing client instead of `DaprClient::create()`, for actors and for handler classes that ask for a
+     * `DaprClient`. The app handler shares the `ReentrancyTokenContext` that client's
      * `ActorHandler` was built with, so `build()` rejects a client whose `ActorHandler` has none.
      */
     public function daprClient(DaprClient $client): static
@@ -278,7 +284,7 @@ final class DaprAppBuilder
 
     public function build(): DaprAppHandler
     {
-        $logger = $this->logger ?? new NullLogger();
+        $logger = $this->logger ?? new ErrorLogger();
         $tokenContext = SharedTokenContext::resolve(
             $this->daprClient,
             $this->httpClient ?? $this->transport,
@@ -286,15 +292,16 @@ final class DaprAppBuilder
             $this->middleware,
         );
 
-        $actorHandler = $this->daprClient->actor ?? new ActorHandler(
-            $this->transport ?? new GuzzleTransport(
-                $this->httpClient ?? DaprHttpClient::fromEnvironment(logger: $logger),
-            ),
+        $client = $this->daprClient ?? DaprClient::create(
+            httpClient: $this->transport === null ? $this->httpClient : null,
+            logger: $logger,
             reentrancyTokenContext: $tokenContext,
+            transport: $this->transport,
         );
         $objectFactory = $this->objectFactory ?? new ConstructorObjectFactory([
+            DaprClient::class => $client,
             ...$this->services,
-            ActorHandler::class => $actorHandler,
+            ActorHandler::class => $client->actor,
             LoggerInterface::class => $logger,
         ]);
 
@@ -304,7 +311,7 @@ final class DaprAppBuilder
             new ActorStateManager($actorConfig, $objectFactory, $logger),
             $objectFactory,
             $logger,
-            $actorHandler,
+            $client->actor,
         );
 
         return new DaprAppHandler(

@@ -9,8 +9,6 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\StateAlreadyCommitted;
 use Dapr\Exceptions\TransactionNotBegun;
 use Dapr\Tests\DaprTests;
-use DI\DependencyException;
-use DI\NotFoundException;
 use Dapr\Tests\Fixtures\TestObj;
 use Dapr\Tests\Fixtures\TestState;
 use Dapr\Tests\Fixtures\TypedTestState;

@@ -8,8 +8,6 @@ use Dapr\PubSub\CloudEvent;
 use Dapr\PubSub\Topic;
 use Dapr\Tests\DaprTests;
 use DateTimeImmutable;
-use DI\DependencyException;
-use DI\NotFoundException;
 
 class PubSubHandlerTest extends DaprTests
 {

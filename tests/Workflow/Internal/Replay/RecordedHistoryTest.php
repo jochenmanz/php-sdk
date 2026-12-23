@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Tests\Workflow\Internal\Replay;
 
 use Dapr\Tests\Mocks\HistoryEventArrays;
-use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\Internal\Replay\OrchestrationPhase;
 use Dapr\Workflow\Internal\Replay\RecordedHistory;
 use Dapr\Workflow\WorkflowContext;

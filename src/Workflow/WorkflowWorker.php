@@ -9,13 +9,13 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Helpers\Internal\Environment;
+use Dapr\Helpers\Internal\ErrorLogger;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Internal\Worker\WorkItemExecutor;
 use Dapr\Workflow\Internal\Worker\WorkItemLoop;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 
 /**
  * Long-running worker process executing an app's workflows and activities.
@@ -47,7 +47,7 @@ final readonly class WorkflowWorker
         Registry $registry,
         int $concurrency = 1,
         ?SidecarConfig $sidecar = null,
-        LoggerInterface $logger = new NullLogger(),
+        LoggerInterface $logger = new ErrorLogger(),
     ): self {
         $worker = self::with(new LocalExecutor($registry, $logger), $concurrency, $sidecar, $logger);
         $registry->handlers()->freeze();
@@ -71,7 +71,7 @@ final readonly class WorkflowWorker
         string $url,
         int $concurrency = 8,
         ?SidecarConfig $sidecar = null,
-        LoggerInterface $logger = new NullLogger(),
+        LoggerInterface $logger = new ErrorLogger(),
         #[\SensitiveParameter]
         ?string $secret = null,
         float $timeout = 3600.0,

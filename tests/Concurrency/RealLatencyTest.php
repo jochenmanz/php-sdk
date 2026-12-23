@@ -222,7 +222,7 @@ final class RealLatencyTest extends TestCase
     {
         $this->requireCurl();
         $invoke = new InvokeHandler(new GuzzleTransport(DaprHttpClient::sidecar(self::$port, timeout: 5.0)));
-        $bytes = random_bytes(2_000_000);
+        $bytes = random_bytes(1_000_000); // cURL waits a second for "100 Continue" before it sends more than 1 MiB
         $body = Utils::streamFor($bytes);
         $expected = ['length' => strlen($bytes), 'sha1' => sha1($bytes)];
 
@@ -241,7 +241,7 @@ final class RealLatencyTest extends TestCase
     {
         $this->requireCurl();
         $store = new BinaryStoreHandler(new GuzzleTransport(DaprHttpClient::sidecar(self::$port, timeout: 5.0)));
-        $body = Utils::streamFor(random_bytes(2_000_000));
+        $body = Utils::streamFor(random_bytes(1_000_000));
 
         $sent = Concurrent::all(static function () use ($store, $body): bool {
             $store->set('s', 'file', $body, overwrite: true);

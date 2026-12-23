@@ -126,8 +126,8 @@ class WorkflowIntegrationTest extends TestCase
 
     public function testAWorkflowUsesAnotherApp(): void
     {
-        $http = getenv('DAPR_TEST_ACTOR_HTTP_PORT') ?: '3501';
-        $grpc = getenv('DAPR_TEST_ACTOR_GRPC_PORT') ?: '50011';
+        $http = getenv('DAPR_TEST_OTHER_HTTP_PORT') ?: '3502';
+        $grpc = getenv('DAPR_TEST_OTHER_GRPC_PORT') ?: '50021';
         $other = DaprClient::create(httpClient: DaprHttpClient::sidecar($http, timeout: 20.0));
         $other->sidecar->awaitSidecarStarted(maxRetries: 30);
         $worker = [PHP_BINARY, __DIR__ . '/workflow-worker.php'];

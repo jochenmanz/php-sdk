@@ -1,6 +1,6 @@
 ---
 name: dapr-php-sdk
-description: Build PHP apps on Dapr with the dapr/php-sdk package (2.x). Use when writing or changing PHP code that calls a Dapr sidecar (state, pub/sub, service invocation, secrets, bindings, configuration, locks, jobs, cryptography, conversation), receives Dapr callbacks (subscriptions, input bindings, jobs, invoked methods), hosts or calls virtual actors, manages Dapr workflows, or tests such code, in plain PHP, Symfony or Laravel.
+description: Build PHP apps on Dapr with the dapr/php-sdk package (2.x). Use when writing or changing PHP code that calls a Dapr sidecar (state, pub/sub, service invocation, secrets, bindings, configuration, locks, jobs, cryptography, conversation), receives Dapr callbacks (subscriptions, input bindings, jobs, invoked methods), hosts or calls virtual actors, writes, runs or manages Dapr workflows, or tests such code, in plain PHP, Symfony or Laravel.
 license: Apache-2.0
 ---
 
@@ -36,12 +36,12 @@ composer require dapr/php-sdk:dev-main
 | send to or receive from an outside system (mail, queue, cron) | `$client->binding`, `DaprAppBuilder::binding()` | both |
 | read settings that change at run time | `$client->configuration` | both |
 | let only one process do something | `$client->lock` | call |
+| carry a process of several steps through crashes and long waits | a workflow, served by a `WorkflowWorker` | worker |
 | start, watch or steer a workflow | `$client->workflow` | call |
 | talk to an LLM | `$client->conversation` | call |
 
-**Not possible with this SDK:** running workflow orchestrators or activities, gRPC, and streaming subscriptions. For a
-workflow, host the worker with another Dapr SDK (Go, .NET, Java, Python, JavaScript) and manage it from PHP. Say so
-instead of inventing an API.
+**Not possible with this SDK:** streaming subscriptions (events arrive as callbacks), and the history, listing, rerun and
+schedules of workflows. Say so instead of inventing an API.
 
 ## Call the sidecar
 
@@ -258,6 +258,57 @@ Assign whole values: `$this->state->items[] = $item` saves nothing. Write
 An actor is loaded for each call and leaves memory afterwards, so `onActivation()` runs before every call. Do not create
 timers there: registering one again starts it over.
 
+## Workflows
+
+A workflow is a generator that yields what it waits for. Dapr replays it from the start after every step, so it must do the
+same on each replay: no clock, no random numbers, no I/O. Use `$ctx->getCurrentDateTime()` and `$ctx->getRandomId()`, and put
+everything else into activities. An activity may run more than once, so make it idempotent with
+`$ctx->getTaskExecutionId()`.
+
+```php
+use Dapr\Workflow\Runtime\ActivityContext;
+use Dapr\Workflow\Runtime\Registry;
+use Dapr\Workflow\Runtime\RetryPolicy;
+use Dapr\Workflow\Runtime\TaskFailedException;
+use Dapr\Workflow\Runtime\WorkflowContext;
+use Dapr\Workflow\Runtime\WorkflowWorker;
+
+$registry = new Registry()
+    ->workflow('Checkout', static function (WorkflowContext $ctx, array $order): \Generator {
+        $receipt = yield $ctx->callActivity('Charge', $order, new RetryPolicy(maxAttempts: 3, firstRetryInterval: 2));
+        try {
+            yield $ctx->whenAll(array_map(static fn(array $line) => $ctx->callActivity('Pack', $line), $order['lines']));
+        } catch (TaskFailedException) {
+            yield $ctx->callActivity('Refund', $receipt);
+
+            return 'refunded';
+        }
+        $approval = yield $ctx->waitForExternalEvent('approved', timeoutSeconds: 3600);
+
+        return ['receipt' => $receipt, 'approval' => $approval];
+    })
+    ->activity('Charge', static fn(ActivityContext $ctx, array $order): string => 'receipt-1')
+    ->activity('Pack', PackLine::class)     // an invokable class
+    ->activity('Refund', RefundOrder::class);
+
+WorkflowWorker::inProcess($registry)->run(); // a long-running process: dapr run --app-id shop -- php worker.php
+```
+
+Activities that block or compute hold up `inProcess()`. Then use
+`WorkflowWorker::dispatchingTo('http://127.0.0.1:8080')`, and register the same workflows in the app with
+`DaprAppBuilder::workflows($registry)`: each work item becomes a request to the web server.
+
+In Symfony and Laravel configure `workflows` and `activities` (name to invokable class) and run the `dapr:workflows`
+command, with `--dispatch=URL` for the second form.
+
+Start and steer instances from anywhere:
+
+```php
+$id = $client->workflow->scheduleNewWorkflow('Checkout', input: ['lines' => []]);
+$client->workflow->raiseEvent($id, 'approved', ['by' => 'ada']);
+$state = $client->workflow->waitForWorkflowCompletion($id, timeoutSeconds: 60); // $state->getOutput()
+```
+
 ## Errors
 
 Client calls throw. Catch from specific to general:
@@ -356,6 +407,6 @@ These files come with the package, under `vendor/dapr/php-sdk/`. Read the one yo
 | `docs/hosting.md` | callbacks in plain PHP, all Symfony and Laravel options, Messenger, Lock and Cache adapters |
 | `docs/actors.md` | timers, reminders, lifecycle, reentrancy, proxies |
 | `docs/concurrency.md` | `Concurrent`, cancellation, Amp, ReactPHP and Swoole |
-| `docs/workflows.md` | managing workflow instances |
+| `docs/workflows.md` | workflows, activities, workers, retries, determinism, managing instances |
 | `docs/deployment.md` | web servers, `dapr.yaml`, Kubernetes, tokens, health |
 | `UPGRADE-2.0.md` | moving from 1.x |

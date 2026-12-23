@@ -96,6 +96,16 @@ Any server that runs PHP 8.5 works. What matters for Dapr:
   generate them at build time: list the interfaces
   under `actor_proxies`, then run `cache:warmup` (Symfony) or `php artisan dapr:proxies` (Laravel).
 
+## Workflow workers
+
+A [workflow worker](workflows.md#running-a-worker) is a process of its own that keeps running. It needs the sidecar's gRPC
+port and no port of its own. Let a process manager restart it, and restart it with every deployment unless it dispatches
+to the web server. On `SIGTERM` it finishes the work in progress, so give it as much time to stop as your longest activity
+takes.
+
+With `dispatchingTo()` it is small enough to run beside the web server, for example as a second container in the same pod,
+where it reaches both the sidecar and the app on localhost.
+
 ## Kubernetes
 
 Annotate the pod, and the Dapr operator adds the sidecar:

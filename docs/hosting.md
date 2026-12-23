@@ -76,6 +76,7 @@ What the handler serves:
 | Topic delivery, single and bulk | `POST` to the subscription's route (default `/dapr/pubsub/{pubsub}/{topic}`) and each routing rule path |
 | Input binding probe and event | `OPTIONS` and `POST /{binding}` (or the `route` passed to `binding()`) |
 | Jobs | `POST /job/{name}`; `anyJob()` handles names without a handler of their own |
+| Workflow work items | `POST /dapr/workflow/work-item`, after `workflows()`; called by a [workflow worker](workflows.md#where-the-work-runs), not by the sidecar |
 | Service invocation | Registered `/{method}` paths via `invocation()` with their configured HTTP methods |
 
 Topic, binding, job and invocation handlers are closures or `TopicHandler`, `InputBindingHandler`, `JobHandler` and

@@ -94,6 +94,11 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   - `ActorProxy::get()` generates an opcache-friendly PHP proxy class file once per interface (no `eval`), defaulting
     the actor type from the interface name (`ICounter` → `Counter`).
 - **Workflows**
+  - `WorkflowWorker` runs workflows and activities written in PHP, with retries, timers, child workflows, external events,
+    fan-out and continue-as-new. It works in its own process or hands the work to the app's web server
+    (`DaprAppBuilder::workflows()`). Symfony and Laravel configure `workflows` and `activities` and serve them with
+    `dapr:workflows`. It uses gRPC and needs neither a PHP extension nor another package.
+  - `SidecarConfig` reads `DAPR_GRPC_ENDPOINT` and `DAPR_GRPC_PORT`; `GrpcException` carries the status of a failed gRPC call.
   - HTTP workflow lifecycle management (`$client->workflow`: `scheduleNewWorkflow`, `waitForWorkflowStart`,
     `waitForWorkflowCompletion`, `getWorkflowState`, `raiseEvent`, `suspendWorkflow`, `resumeWorkflow`,
     `terminateWorkflow`, `purgeWorkflow`).

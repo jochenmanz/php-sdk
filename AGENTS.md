@@ -28,7 +28,7 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   argument. Handlers never call the Guzzle client or catch its exceptions; they may import `GuzzleHttp\Promise` types
   (`PromiseInterface`, `Utils`) and PSR-7 helpers such as `GuzzleHttp\Psr7\Query`.
 - **Configuration.** `Client\SidecarConfig::fromEnvironment()` is the only reader of `DAPR_*` variables, for HTTP
-  (`DaprHttpClient`).
+  (`DaprHttpClient`) and for gRPC (`Grpc\Internal\Channel`).
 - **Typed promises.** Every private method that builds a promise for `Await::on()` declares `@return PromiseInterface<T>`, where `T` is what the blocking method returns; `mago analyze` checks it. Do
   not add `@var` casts or `@mago-expect` for `wait()` results. `Await::on()` is generic over the promise, so the
   blocking method needs no cast either.
@@ -65,7 +65,18 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 3. **Pub/Sub** (`src/PubSub/`): Topic, Subscription, CloudEvent
 4. **Bindings** (`src/Client/Handlers/BindingHandler.php`): Input/Output bindings
 5. **Secrets** (`src/Client/Handlers/SecretsHandler.php`): Secret store access
-6. **Workflow management**: HTTP lifecycle operations through `WorkflowHandler`.
+6. **Workflows**: `WorkflowHandler` manages instances over HTTP. `src/Workflow/Runtime/` runs them: `WorkflowWorker` is the
+   public entry, `WorkItemLoop` owns the gRPC session and is the only place that reconnects, a `WorkItemExecutor` does the
+   work (`LocalExecutor` here, `HttpExecutor` in the app through `WorkflowCallbacks`), and `OrchestrationExecutor` replays
+   a history. It must allocate sequence IDs in the same order on every replay.
+
+### gRPC
+
+`src/Grpc/` serves features that have no HTTP API and nothing else (`docs/adr/0002-grpc-where-http-has-no-api.md`): never
+add a gRPC twin of an HTTP call. `Http2\Connection` is our own client on a stream socket, polled by the scheduler as a
+`Ticker`. `Codec` turns messages into arrays by `Schema`, which `scripts/generate-grpc-schema.php` generates; to use
+another call, add it to the list in that script. Wait for a gRPC message with `Await::polled()`. A signal handler may only
+set a flag, because it can interrupt a write to the socket.
 
 ### Explicit lifecycles
 

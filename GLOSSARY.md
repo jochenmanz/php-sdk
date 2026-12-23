@@ -119,9 +119,27 @@ A registration at the **Sidecar** for changes of configuration keys. It lives un
 restarts, and only its ID can end it.
 _Avoid_: Watch, stream
 
+**Workflow**:
+A function whose progress the **Sidecar** records, so that it goes on after a crash. It decides what happens next and leaves
+all side effects to **Activities**.
+_Avoid_: Orchestrator, orchestration
+
+**Activity**:
+One step of a **Workflow** that does actual work. It may run more than once.
+_Avoid_: Task (that is a **Task**), job, step
+
+**Workflow worker**:
+The long-running process that takes **Work items** from the **Sidecar**. It executes them itself or passes them on to the
+**App**'s web server.
+_Avoid_: Task hub, runtime, host
+
+**Work item**:
+What the **Sidecar** hands to a **Workflow worker**: one turn of a **Workflow**, or one **Activity**.
+_Avoid_: Job, message
+
 **Workflow instance**:
-One run of a workflow, executed by a worker outside this SDK. The SDK starts, inspects and steers it.
-_Avoid_: Workflow (that is the definition), job
+One run of a **Workflow**. The **Client** starts, inspects and steers it, a **Workflow worker** carries it forward.
+_Avoid_: Run, execution, job
 
 ## State
 

@@ -29,10 +29,12 @@ final class OrderHandler implements TopicHandler
 - **Concurrent without promises.** `Concurrent::all()` runs blocking-looking calls at the same time on one thread.
 - **At home in your framework.** A Symfony bundle, a Laravel provider, or plain PHP without a container. The only
   dependencies are Guzzle and PSR interfaces, with no PHP extension to build.
+- **Workflows in PHP.** Write durable workflows as generator functions and serve them from a worker, without any PHP
+  extension.
 - **Testable.** `FakeSidecar` keeps state and records events in memory, so unit tests need no Dapr.
 
-**Know before you choose:** it requires PHP 8.5 and targets Dapr 1.19. It speaks HTTP only, so it manages workflows but
-cannot run workflow workers, and it receives events as callbacks, not streams. [What is supported](#what-is-supported)
+**Know before you choose:** it requires PHP 8.5 and targets Dapr 1.19. Events arrive as callbacks over HTTP, not as
+streams. [What is supported](#what-is-supported)
 has the details.
 
 # Installation
@@ -75,7 +77,7 @@ what to build with this SDK and how. It ships with the package.
 | Call Dapr from PHP: state, pub/sub, invoke, bindings, secrets, configuration, locks, jobs, crypto, conversation | [Creating a Dapr Client](docs/client.md#creating-a-dapr-client) |
 | Receive pub/sub events, input bindings, jobs or actor calls from the sidecar | [Hosting the app callbacks](docs/hosting.md#hosting-the-app-callbacks), with [Symfony](docs/hosting.md#symfony) or [Laravel](docs/hosting.md#laravel) |
 | Host actors, or call them | [Actors](docs/actors.md#actors), [Calling an Actor](docs/actors.md#calling-an-actor) |
-| Manage workflow instances | [Workflows](docs/workflows.md) |
+| Write, run and steer workflows | [Workflows](docs/workflows.md) |
 | Store binary objects, search documents or query vectors | [Alpha data APIs](docs/building-blocks.md#alpha-data-apis) |
 | Test code that uses Dapr | [Testing code that uses the client](docs/client.md#testing-code-that-uses-the-client) |
 | Run it locally, or on Kubernetes | [Running and deploying](docs/deployment.md) |
@@ -99,7 +101,8 @@ what to build with this SDK and how. It ships with the package.
 | Jobs (schedule, get, delete, callbacks) | Supported | |
 | Conversation (LLM) | Supported | Dapr alpha API (`/v1.0-alpha2/conversation`) |
 | Actors: host and typed client proxies | Supported | |
-| Workflow management | Supported | HTTP lifecycle operations only. Run workers separately. |
+| Workflows: write and run them, manage instances | Supported | Workers use gRPC and need no PHP extension |
+| Workflow history, listing, rerun and schedules | Not supported | Dapr offers them over gRPC only |
 | Binary store, search, vector | Supported | Dapr 1.19 alpha APIs; provider capabilities vary |
 
 # Quick start
@@ -138,7 +141,7 @@ In another terminal, try `curl -X POST localhost:8080/order -d '{"item":"book"}'
 | [Running and deploying](docs/deployment.md) | Local development, web servers, Kubernetes, tokens, health |
 | [Actors](docs/actors.md) | Defining, hosting and calling actors; timers, reminders, typed proxies |
 | [Concurrency](docs/concurrency.md) | `Concurrent::all()`, `Concurrent::race()` and `delay()`, cancellation, what still blocks, context capture, driving a host event loop (Amp, ReactPHP, Swoole) |
-| [Workflows](docs/workflows.md) | Manage instances hosted by an external worker |
+| [Workflows](docs/workflows.md) | Writing workflows and activities, workers, retries, determinism, managing instances |
 | [Glossary](GLOSSARY.md) | The words this SDK and its guides use, and the ones that are easy to mix up |
 | [UPGRADE-2.0.md](UPGRADE-2.0.md) | Moving from `dapr/php-sdk` 1.x |
 

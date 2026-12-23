@@ -121,7 +121,7 @@ return static function (ContainerConfigurator $configurator): void {
     $services->set(Psr11HandlerResolver::class)->arg('$container', []);
     $services->set(Registry::class)->arg('$resolver', service(Psr11HandlerResolver::class));
     if (class_exists(Command::class)) {
-        $services->set(RunWorkflows::class)->tag('console.command');
+        $services->set(RunWorkflows::class)->tag('console.command', ['command' => 'dapr:workflows']);
     }
     $services->set(HealthCheck::class);
     $services

@@ -1,7 +1,7 @@
 {
   "name": "dapr/php-sdk",
   "type": "library",
-  "description": "PHP SDK for Dapr: client, actors, workflow management, app callbacks and Symfony/Laravel bridges",
+  "description": "PHP SDK for Dapr: client, actors, workflows, app callbacks and Symfony/Laravel bridges",
   "keywords": [
     "dapr",
     "microservices",

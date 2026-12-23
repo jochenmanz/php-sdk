@@ -12,6 +12,11 @@ composer format        # Mago formatter
 composer test:coverage # Writes coverage.xml (requires Xdebug or PCOV)
 ```
 
+## gRPC messages
+
+`src/Grpc/Internal/Schema.php` is generated from the files in `proto/`. The header of
+`scripts/generate-grpc-schema.php` says how to add a call or update the protos.
+
 ## Integration tests
 
 CI runs PHP 8.5 on the GitHub runner, with prebuilt Dapr, Redis and Meilisearch containers.

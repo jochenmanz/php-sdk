@@ -11,4 +11,5 @@
 /mago.toml export-ignore
 /phpunit.xml export-ignore
 /scripts export-ignore
+/proto export-ignore
 /composer.lock export-ignore

@@ -45,9 +45,9 @@ class SecretsHandler
     public function getBulk(string $storeName, array $metadata = []): array
     {
         /** @var array<string, array<string, string>> checked right here */
-        return $this->read($storeName, 'bulk', $metadata, static fn(array $secrets): bool => array_all(
-            $secrets,
-            static fn(mixed $secret): bool => is_array($secret) && self::isSecret($secret),
+        return $this->read($storeName, 'bulk', $metadata, static fn(array $all): bool => array_all(
+            $all,
+            static fn(mixed $values): bool => is_array($values) && self::isSecret($values),
         )) ?? [];
     }
 
@@ -86,6 +86,6 @@ class SecretsHandler
      */
     private static function isSecret(array $values): bool
     {
-        return array_all($values, is_string(...));
+        return array_all($values, static fn(mixed $value): bool => is_string($value));
     }
 }

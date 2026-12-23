@@ -18,6 +18,9 @@ final class DaprPubSubTransportFactory implements TransportFactoryInterface
         private PubSubHandler $pubsub,
     ) {}
 
+    /**
+     * @param array<array-key, mixed> $options
+     */
     public function createTransport(string $dsn, array $options, SerializerInterface $serializer): TransportInterface
     {
         $parsed = parse_url($dsn) ?: [];
@@ -48,6 +51,9 @@ final class DaprPubSubTransportFactory implements TransportFactoryInterface
         };
     }
 
+    /**
+     * @param array<array-key, mixed> $options
+     */
     public function supports(string $dsn, array $options): bool
     {
         return str_starts_with($dsn, 'dapr://');

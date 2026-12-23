@@ -53,7 +53,8 @@ server, build it once per process.
 | [Actor](actors.md) | `actors()` | `Actor` | `actors` |
 | [Workflow and activity](workflows.md#where-the-work-runs) | `workflows()` | none, an invokable class | `workflows`, `activities` |
 
-A handler is a closure, an object or a class name. A class is built when its first callback arrives:
+A handler is a closure, an object or a class name. Static analysis reports a closure whose parameter or result does not fit.
+A class is built when its first callback arrives:
 
 ```php
 use Dapr\AppCallback\BindingEvent;

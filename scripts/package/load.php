@@ -9,9 +9,6 @@ declare(strict_types=1);
  *     php load.php <project> <part>...
  */
 
-/** The attribute only helps PhpStorm; PHP never loads it. */
-const NEVER_LOADED = ['JetBrains\PhpStorm\ArrayShape'];
-
 [, $project] = $argv;
 require "$project/vendor/autoload.php";
 
@@ -26,7 +23,6 @@ function known(string $name): bool
         || interface_exists($name)
         || trait_exists($name)
         || function_exists($name)
-        || in_array($name, NEVER_LOADED, true)
         || str_starts_with($name, 'Swoole\\') && !extension_loaded('swoole')
     );
 }

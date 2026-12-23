@@ -79,6 +79,7 @@ See [Hosting the app callbacks](docs/hosting.md) and [Deployment](docs/deploymen
 - For Symfony, also a transport for Messenger, a store for Lock and a PSR-6 cache.
 - Adapters for php-di and any PSR-11 container.
 - `dataAs()` on events, jobs, bindings and invoked methods reads the payload into your class.
+- Static analysis reports handlers, actor classes and middleware of the wrong type.
 
 **Changed**
 
@@ -169,6 +170,7 @@ See [Building blocks](docs/building-blocks.md).
 **Changed**
 
 - `invokeMethod()` calls its HTTP headers `headers` instead of `metadata`.
+- A secret is an array of strings by name. Any other answer of the sidecar throws a `MalformedResponse`.
 
 ### Workflows (new)
 

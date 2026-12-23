@@ -53,7 +53,12 @@ final class DaprCachePool implements CacheItemPoolInterface
         return $data === null ? new DaprCacheItem($key) : DaprCacheItem::fromPayload($key, $data);
     }
 
-    public function getItems(array $keys = []): iterable
+    /**
+     * @param array<string> $keys
+     *
+     * @return array<string, CacheItemInterface>
+     */
+    public function getItems(array $keys = []): array
     {
         $items = [];
         foreach ($keys as $key) {

@@ -3,12 +3,14 @@ paths = ["src"]
 
 [check]
 baseline = ".bca-baseline.toml"
+# Without this, a comment such as "do not edit" near the top of a file exempts the whole file as generated code.
+strict = true
 
 [thresholds]
 # Per function: how hard it is to follow, and the number of paths through it
 cognitive = 15
 cyclomatic = 15
-# Per class: the sum of the paths through its methods, and the number of methods
+# Per class: the sum of the paths through its methods, and the number of methods and closures
 wmc = 60
 nom = 30
 # Per file: lines without blank lines and comments

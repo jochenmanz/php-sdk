@@ -19,7 +19,9 @@ a function, class or file exceeds a limit in `bca.toml`, or when one that did so
 listed in `.bca-baseline.toml`.
 
 If the check fails, simplify or split the code. After an improvement or a rename, update the list with
-`bca check --write-baseline` and commit it. `bca report -p src` shows all measurements.
+`bca check --write-baseline` and check its diff before you commit it: apart from renames, entries may only disappear or get
+lower. `bca report -p src` shows the hotspots, and `bca metrics <file>` everything about one file. The
+[releases](https://github.com/dekobon/big-code-analysis/releases) include the tool for all platforms.
 
 ## gRPC messages
 

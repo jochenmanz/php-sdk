@@ -16,8 +16,6 @@ final readonly class NestedRollbackTicket
      */
     public function __construct(
         public string $key,
-        public int $gen,
         public array $states,
-        public int $stepId = 0,
     ) {}
 }

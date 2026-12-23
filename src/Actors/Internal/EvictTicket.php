@@ -13,7 +13,6 @@ final readonly class EvictTicket
 {
     public function __construct(
         public string $key,
-        public int $gen,
         public ActorReference $reference,
     ) {}
 }

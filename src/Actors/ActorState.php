@@ -234,8 +234,7 @@ abstract class ActorState
         $property = $this->reflection->getProperty($key);
 
         try {
-            // Block instead of suspending: inside a property hook, PHP's recursion guard would cause sibling reads
-            // of the same property to bypass the hook and race cache population.
+            // Blocks instead of suspending, because the property hooks run this inside withoutSuspending(); see __get().
             // @mago-expect analysis:mixed-assignment — actor state values are intentionally untyped payloads
             $state = $this->actorHandler->getState($this->reference, $key);
         } catch (KeyNotFound) {

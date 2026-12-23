@@ -33,7 +33,7 @@ final class RetryingTask extends Task
     // @mago-expect lint:excessive-parameter-list — the chain's immutable inputs, set once at the call
     public function __construct(
         int $firstAttemptTaskId,
-        TaskKind|string $type,
+        TaskKind $kind,
         string $name,
         public readonly mixed $input,
         public readonly RetryPolicy $policy,
@@ -41,8 +41,8 @@ final class RetryingTask extends Task
         public readonly ?string $instanceId = null,
         public readonly ?string $appId = null,
     ) {
-        parent::__construct($firstAttemptTaskId, $type, $name);
-        if ($this->kind !== TaskKind::Activity && $this->kind !== TaskKind::ChildWorkflow) {
+        parent::__construct($firstAttemptTaskId, $kind, $name);
+        if ($kind !== TaskKind::Activity && $kind !== TaskKind::ChildWorkflow) {
             throw new \InvalidArgumentException('Only activities and child workflows retry, not ' . $this->type . '.');
         }
         $this->position = new AttemptInFlight(1, $firstAttemptTaskId);

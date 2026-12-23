@@ -9,31 +9,69 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 
 /**
+ * An activation that runs turns, or waits for the next one.
+ *
  * @internal
  */
-final readonly class Active
+final readonly class Active implements Slot
 {
     /**
      * @param array<string, ActorState> $states
-     * @param array<int, true> $openTurns
+     * @param array<int, true> $openTurns by turn ID
      * @param ?string $chain reentrancy token of the outermost turn; null when it did not come from the sidecar
      */
-    // @mago-expect lint:excessive-parameter-list — readonly slot snapshot carrying generation, states, and turn accounting
+    // @mago-expect lint:excessive-parameter-list — readonly snapshot of one activation and its open turns
     public function __construct(
-        public int $gen,
         public ActorReference $reference,
-        public Actor $actor,
+        private Actor $actor,
         public array $states,
-        public int $turns,
         public Retention $retention,
-        public bool $hookCalled,
+        public bool $hookCalled = false,
         public array $openTurns = [],
-        public ?string $chain = null,
+        private ?string $chain = null,
     ) {}
 
-    public function withTurnOpened(int $turnId): self
+    #[\Override]
+    public function isHeldBy(object $ticket): bool
     {
-        return clone($this, ['turns' => $this->turns + 1, 'openTurns' => $this->openTurns + [$turnId => true]]);
+        return $ticket instanceof TurnTicket && array_key_exists($ticket->turnId, $this->openTurns);
+    }
+
+    #[\Override]
+    public function actor(): Actor
+    {
+        return $this->actor;
+    }
+
+    #[\Override]
+    public function unwound(object $ticket): ?self
+    {
+        $left = $ticket instanceof TurnTicket ? $this->withoutTurn($ticket->turnId) : $this;
+
+        return $left->isIdle() ? null : $left->withRetentionRaisedTo(Retention::Poison);
+    }
+
+    public function isIdle(): bool
+    {
+        return $this->openTurns === [];
+    }
+
+    /**
+     * @param ?string $chain reentrancy token of a call from the sidecar, empty without one; null for a turn that may nest
+     *                       in any case
+     */
+    public function admits(?string $chain): bool
+    {
+        return $this->isIdle() || $chain === null || $chain !== '' && $chain === $this->chain;
+    }
+
+    /** The outermost turn decides which call chain may nest. */
+    public function withTurn(int $turnId, ?string $chain): self
+    {
+        return clone($this, [
+            'openTurns' => $this->openTurns + [$turnId => true],
+            'chain' => $this->isIdle() ? $chain : $this->chain,
+        ]);
     }
 
     public function withoutTurn(int $turnId): self
@@ -41,37 +79,16 @@ final readonly class Active
         $openTurns = $this->openTurns;
         unset($openTurns[$turnId]);
 
-        return clone($this, ['turns' => $this->turns - 1, 'openTurns' => $openTurns]);
+        return clone($this, ['openTurns' => $openTurns]);
     }
 
-    public function withRetention(Retention $retention): self
+    public function withRetentionRaisedTo(Retention $retention): self
     {
-        return clone($this, ['retention' => $retention]);
-    }
-
-    public function withChain(?string $chain): self
-    {
-        return clone($this, ['chain' => $chain]);
+        return clone($this, ['retention' => $this->retention->raise($retention)]);
     }
 
     public function withHookCalled(): self
     {
         return clone($this, ['hookCalled' => true]);
-    }
-
-    public function rollingBack(int $stepId, Retention $retention): RollingBackNested
-    {
-        return new RollingBackNested(
-            gen: $this->gen,
-            reference: $this->reference,
-            actor: $this->actor,
-            states: $this->states,
-            turns: $this->turns,
-            retention: $retention,
-            hookCalled: $this->hookCalled,
-            openTurns: $this->openTurns,
-            stepId: $stepId,
-            chain: $this->chain,
-        );
     }
 }

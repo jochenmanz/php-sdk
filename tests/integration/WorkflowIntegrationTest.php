@@ -43,12 +43,12 @@ class WorkflowIntegrationTest extends TestCase
         $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php']);
         $id = $this->client->workflow->schedule('Everything', input: ['numbers' => [1, 2, 3]]);
         $running = $this->client->workflow->waitForStart($id, timeoutSeconds: 20);
-        self::assertSame(WorkflowStatus::RUNNING, $running->runtimeStatus);
+        self::assertSame(WorkflowStatus::Running, $running->runtimeStatus);
 
         $this->client->workflow->raiseEvent($id, 'approved', ['by' => 'ada ü']);
         $state = $this->finish($id);
 
-        self::assertSame(WorkflowStatus::COMPLETED, $state->runtimeStatus);
+        self::assertSame(WorkflowStatus::Completed, $state->runtimeStatus);
         self::assertSame(
             ['doubled' => [2, 4, 6], 'child' => 4, 'retried' => 'third time', 'event' => ['by' => 'ada ü']],
             $state->getOutput(),
@@ -62,7 +62,7 @@ class WorkflowIntegrationTest extends TestCase
 
         $state = $this->finish($this->client->workflow->schedule('TooLarge'));
 
-        self::assertSame(WorkflowStatus::FAILED, $state->runtimeStatus);
+        self::assertSame(WorkflowStatus::Failed, $state->runtimeStatus);
         self::assertStringContainsString('too large', (string) $state->getFailureMessage());
     }
 
@@ -190,7 +190,7 @@ class WorkflowIntegrationTest extends TestCase
         self::assertSame(['start', 'late', 'end'], $this->finish($before)->getOutput());
         self::assertSame(['start', 'early', 'late', 'end'], $this->finish($after)->getOutput());
         self::assertSame('v2', $this->finish($new)->getOutput());
-        $this->waitUntil(static fn(): bool => $workflows->getState($old)->runtimeStatus === WorkflowStatus::STALLED);
+        $this->waitUntil(static fn(): bool => $workflows->getState($old)->runtimeStatus === WorkflowStatus::Stalled);
 
         $this->stop($second);
         $this->start([PHP_BINARY, __DIR__ . '/versioned-worker.php', 'first']);

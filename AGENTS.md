@@ -67,6 +67,9 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 1. **State Management** (`src/State/`): StateManager, StateItem, TransactionalState
 2. **Actors** (`src/Actors/`): `Actor` interface, `AbstractActor` base class, ActorProxy, ActorRuntime, ActorConfig.
+   Behind `ActorRuntime`, `Internal\KeyLedger` decides who may use an actor and hands out a ticket for each phase; it
+   does no I/O. `Internal\Activation` creates actors, `Internal\Settlement` commits, rolls back and clears the cache.
+   Whoever holds a ticket finishes it, and unwinds it in a `finally` block.
    `ActorWorker` hosts actors over a gRPC stream: `Internal\ActorStream` turns each call into the HTTP callback
    (`Internal\StreamedCall`) that `DaprAppHandler` or the app's web server serves.
 3. **Pub/Sub** (`src/PubSub/`): Topic, Subscription, CloudEvent. `TopicWorker` receives events over gRPC streams:
@@ -78,9 +81,11 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
    which keys have changed, and reads their values from the store
 7. **Workflows**: `WorkflowHandler` manages instances over HTTP. `src/Workflow/` runs them: `WorkflowWorker` is the
    public entry, `WorkItemLoop` is its gRPC session, a `WorkItemExecutor` does the
-   work (`LocalExecutor` here, `HttpExecutor` in the app through `WorkflowCallbacks`), and `OrchestrationExecutor` replays
-   a history. The parts of one `Replay` are in `Workflow/Internal/Replay/`: `TaskSchedule` numbers the tasks, `TaskResolver` finds
-   their outcomes in the history, and `RetryChains` and `EventWaits` advance retries and event waits. Sequence IDs must be
+   work (`LocalExecutor` here, `HttpExecutor` in the app through `WorkflowCallbacks`), and `OrchestrationExecutor` runs the
+   workflow function against a history. One run is a `Replay`, whose parts are in `Workflow/Internal/Replay/`:
+   `RecordedHistory` folds the events and is only read afterwards, `TaskSchedule` numbers the tasks, `TaskIds` derives
+   their IDs, `TaskResolver` finds their outcomes, `RetryChains` and `EventWaits` advance retries and event waits, and
+   `ReplayClock` holds the time that the workflow sees. Sequence IDs must be
    allocated in the same order on every replay. Every answer for a workflow turn, failures included, must repeat the
    recorded patches (`WorkflowVersion`), or Dapr stalls the instance.
 
@@ -98,7 +103,7 @@ only set a flag, because interrupting a socket write could corrupt the stream.
 ### Explicit lifecycles
 
 State that changes over an object's life is an enum or a small set of readonly variants, not a bool or a nullable
-field: `TransactionPhase` (`TransactionalState`), `ActorStatePhase`, `KeyLedger`, its slot variants (`Activating`,
+field: `TransactionPhase` (`TransactionalState`), `ActorStatePhase`, the `Slot` variants of `KeyLedger` (`Activating`,
 `Active`, `RollingBackNested`, `Settling`, `Clearing`, `Evicting`) and `Retention` (`ActorRuntime`),
 `TaskPhase` and `Cancellation` (`Task`), `GroupPhase` (`Group`), `RetryPhase` (`RetryingCall`), `ObjectEtags`
 (`StateManager`) and `LockLeasePhase` (`LockLease`). The object that holds the state guards its transitions and throws
@@ -174,7 +179,7 @@ composer test:coverage
 
 Users of the SDK test with `Dapr\Testing\FakeSidecar` (`src/Testing/`). Its state responses match Dapr 1.19's
 `state.in-memory`. `WorkflowTester` plays the sidecar for the real workflow engine; a new kind of action has to be added to
-its `Internal\WorkflowEngine` too.
+its `Internal\WorkflowActions` too.
 
 1. Extend `DaprTests` base class
 2. Use `getHttpClientStack([...responses])` to create a Guzzle client with mock responses and a request history

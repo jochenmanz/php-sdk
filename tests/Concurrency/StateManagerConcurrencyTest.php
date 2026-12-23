@@ -11,7 +11,7 @@ use Dapr\State\Attributes\StateStore;
 use Dapr\State\StateManager;
 use PHPUnit\Framework\TestCase;
 
-#[StateStore('store', Consistency::StrongFirstWrite->value)]
+#[StateStore('store', Consistency::StrongFirstWrite)]
 final class StoredVisits
 {
     public int $visits = 0;

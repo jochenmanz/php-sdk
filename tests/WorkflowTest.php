@@ -17,7 +17,7 @@ class WorkflowTest extends DaprTests
         ]);
 
         $state = $this->getNewWorkflowHandler($stack->client)->getState('wf-9');
-        self::assertSame(WorkflowStatus::STALLED, $state->runtimeStatus);
+        self::assertSame(WorkflowStatus::Stalled, $state->runtimeStatus);
         self::assertFalse($state->runtimeStatus->isTerminal());
     }
 
@@ -90,7 +90,7 @@ class WorkflowTest extends DaprTests
         $this->assertInstanceOf(WorkflowState::class, $state);
         $this->assertSame('test-instance-123', $state->instanceId);
         $this->assertSame('OrderProcessingWorkflow', $state->workflowName);
-        $this->assertSame(WorkflowStatus::RUNNING, $state->runtimeStatus);
+        $this->assertSame(WorkflowStatus::Running, $state->runtimeStatus);
         $this->assertSame(['key' => 'value'], $state->properties);
 
         $request = $stack->history[0]['request'];
@@ -187,21 +187,21 @@ class WorkflowTest extends DaprTests
 
     public function testWorkflowStatusEnum()
     {
-        $this->assertSame('RUNNING', WorkflowStatus::RUNNING->value);
-        $this->assertSame('COMPLETED', WorkflowStatus::COMPLETED->value);
-        $this->assertSame('CONTINUED_AS_NEW', WorkflowStatus::CONTINUED_AS_NEW->value);
-        $this->assertSame('FAILED', WorkflowStatus::FAILED->value);
-        $this->assertSame('CANCELED', WorkflowStatus::CANCELED->value);
-        $this->assertSame('TERMINATED', WorkflowStatus::TERMINATED->value);
-        $this->assertSame('PENDING', WorkflowStatus::PENDING->value);
-        $this->assertSame('SUSPENDED', WorkflowStatus::SUSPENDED->value);
+        $this->assertSame('RUNNING', WorkflowStatus::Running->value);
+        $this->assertSame('COMPLETED', WorkflowStatus::Completed->value);
+        $this->assertSame('CONTINUED_AS_NEW', WorkflowStatus::ContinuedAsNew->value);
+        $this->assertSame('FAILED', WorkflowStatus::Failed->value);
+        $this->assertSame('CANCELED', WorkflowStatus::Canceled->value);
+        $this->assertSame('TERMINATED', WorkflowStatus::Terminated->value);
+        $this->assertSame('PENDING', WorkflowStatus::Pending->value);
+        $this->assertSame('SUSPENDED', WorkflowStatus::Suspended->value);
 
-        $this->assertSame(WorkflowStatus::RUNNING, WorkflowStatus::from('RUNNING'));
-        $this->assertSame(WorkflowStatus::COMPLETED, WorkflowStatus::from('COMPLETED'));
-        foreach ([WorkflowStatus::COMPLETED, WorkflowStatus::FAILED, WorkflowStatus::CANCELED, WorkflowStatus::TERMINATED] as $status) {
+        $this->assertSame(WorkflowStatus::Running, WorkflowStatus::from('RUNNING'));
+        $this->assertSame(WorkflowStatus::Completed, WorkflowStatus::from('COMPLETED'));
+        foreach ([WorkflowStatus::Completed, WorkflowStatus::Failed, WorkflowStatus::Canceled, WorkflowStatus::Terminated] as $status) {
             self::assertTrue($status->isTerminal(), $status->value);
         }
-        foreach ([WorkflowStatus::RUNNING, WorkflowStatus::PENDING, WorkflowStatus::SUSPENDED, WorkflowStatus::CONTINUED_AS_NEW] as $status) {
+        foreach ([WorkflowStatus::Running, WorkflowStatus::Pending, WorkflowStatus::Suspended, WorkflowStatus::ContinuedAsNew] as $status) {
             self::assertFalse($status->isTerminal(), $status->value);
         }
     }
@@ -227,7 +227,7 @@ class WorkflowTest extends DaprTests
 
         $state = $this->getNewWorkflowHandler($stack->client)->waitForCompletion('wf-1', pollIntervalMs: 0);
 
-        self::assertSame(\Dapr\Workflow\WorkflowStatus::COMPLETED, $state->runtimeStatus);
+        self::assertSame(\Dapr\Workflow\WorkflowStatus::Completed, $state->runtimeStatus);
         self::assertSame(['total' => 42], $state->getOutput());
         self::assertSame('in', $state->getInput());
         self::assertNull($state->getFailureMessage());
@@ -240,7 +240,7 @@ class WorkflowTest extends DaprTests
 
         $state = $this->getNewWorkflowHandler($stack->client)->waitForStart('wf-1', pollIntervalMs: 0);
 
-        self::assertSame(\Dapr\Workflow\WorkflowStatus::RUNNING, $state->runtimeStatus);
+        self::assertSame(\Dapr\Workflow\WorkflowStatus::Running, $state->runtimeStatus);
     }
 
     public function testAWaitNeverSleepsPastItsDeadline(): void
@@ -283,7 +283,7 @@ class WorkflowTest extends DaprTests
             pollIntervalMs: 0,
         );
 
-        self::assertSame(\Dapr\Workflow\WorkflowStatus::COMPLETED, $state->runtimeStatus);
+        self::assertSame(\Dapr\Workflow\WorkflowStatus::Completed, $state->runtimeStatus);
         $this->expectException(\InvalidArgumentException::class);
         $this->getNewWorkflowHandler($stack->client)->waitForStart('wf-1', timeoutSeconds: NAN);
     }

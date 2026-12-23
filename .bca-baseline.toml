@@ -13,28 +13,10 @@ mi_charges_docs = false
 mi_formula = 2
 
 [[entry]]
-path = "src/Actors/ActorRuntime.php"
-qualified = "ActorRuntime"
-metric = "nom"
-value = 34.0
-
-[[entry]]
-path = "src/Actors/ActorRuntime.php"
-qualified = "ActorRuntime"
-metric = "wmc"
-value = 125.0
-
-[[entry]]
-path = "src/Actors/Internal/KeyLedger.php"
-qualified = "KeyLedger"
-metric = "nom"
-value = 55.0
-
-[[entry]]
 path = "src/Actors/Internal/KeyLedger.php"
 qualified = "KeyLedger"
 metric = "wmc"
-value = 170.0
+value = 92.0
 
 [[entry]]
 path = "src/Grpc/Internal/Codec.php"
@@ -77,45 +59,3 @@ path = "src/Grpc/Internal/Http2/Connection.php"
 qualified = "Connection::onSettings"
 metric = "cognitive"
 value = 21.0
-
-[[entry]]
-path = "src/Helpers/Internal/Hydrator.php"
-qualified = "Hydrator"
-metric = "wmc"
-value = 64.0
-
-[[entry]]
-path = "src/State/StateManager.php"
-qualified = "StateManager::saveObject"
-metric = "cyclomatic"
-value = 18.0
-
-[[entry]]
-path = "src/Testing/Internal/WorkflowEngine.php"
-qualified = "WorkflowEngine"
-metric = "wmc"
-value = 104.0
-
-[[entry]]
-path = "src/Testing/Internal/WorkflowEngine.php"
-qualified = "WorkflowEngine::turn"
-metric = "cyclomatic"
-value = 16.0
-
-[[entry]]
-path = "src/Workflow/Internal/Replay/OrchestrationExecutor.php"
-qualified = "OrchestrationExecutor"
-metric = "wmc"
-value = 67.0
-
-[[entry]]
-path = "src/Workflow/Internal/Replay/ReplayState.php"
-qualified = "ReplayState::apply"
-metric = "cyclomatic"
-value = 18.0
-
-[[entry]]
-path = "src/Workflow/Internal/Worker/HttpExecutor.php"
-qualified = "HttpExecutor::execute"
-metric = "cognitive"
-value = 23.0

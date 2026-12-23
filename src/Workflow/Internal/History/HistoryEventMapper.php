@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Internal\History;
 
 use Dapr\Workflow\Internal\Action\PostponeContinueAsNew;
-use Dapr\Workflow\Internal\Replay\ReplayState;
 use Dapr\Workflow\Internal\Worker\FailureDetailsMapper;
 use Dapr\Workflow\Internal\Worker\JsonPayload;
 use Dapr\Workflow\Internal\Worker\WorkflowVersion;
@@ -51,7 +50,7 @@ final class HistoryEventMapper
         $external = $event['externalEvent'] ?? null;
         return match (true) {
             ($event['name'] ?? null) === PostponeContinueAsNew::NAME => PostponeContinueAsNew::NAME,
-            $external !== null => 'externalEvent:' . ReplayState::eventKey($external['name']),
+            $external !== null => 'externalEvent:' . EventRaised::key($external['name']),
             array_key_exists('activityRetry', $event) => 'activityRetry',
             array_key_exists('childWorkflowRetry', $event) => 'childWorkflowRetry',
             array_key_exists('createTimer', $event) => 'createTimer',

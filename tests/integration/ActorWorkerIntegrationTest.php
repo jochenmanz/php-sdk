@@ -37,7 +37,7 @@ interface StreamedTally
     public function fail(): void;
 }
 
-#[StateStore('statestore', 'strong-first-write')]
+#[StateStore('statestore', \Dapr\Consistency\Consistency::StrongFirstWrite)]
 final class StreamedTallyState extends ActorState
 {
     public int $total = 0;

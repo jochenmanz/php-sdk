@@ -262,7 +262,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 - `invoke->invokeMethod()` names its HTTP headers `headers` (1.x: `metadata`) and accepts the app ID as a string.
 - Hydration parameter renamed to `as` everywhere (replacing `asType`, and `dataType` of `binding->send()`); values are JSON-encoded and hydrated from
   declared types (`JsonSerializable` / `fromArray()`).
-- Consistency is now the `Dapr\Consistency\Consistency` enum.
+- Consistency is now the `Dapr\Consistency\Consistency` enum, also in the `#[StateStore]` attribute, which took a string.
 - No client call silently hides failures: a write the sidecar rejects with `409 Conflict` because an ETag no longer matches throws
   `EtagConflict`, any other failure throws `DaprException`; `state->save()` takes `StateItem`s, `state->get()` returns
   one, and `metadata->set()` returns `void` and throws; `metadata->get()` never returns `null`; `invoke->invoke()` decodes JSON responses and throws `MalformedResponse` on

@@ -245,7 +245,7 @@ $client->getState('statestore', 'key', consistency: \Dapr\consistency\StrongFirs
 
 // 2.0
 $client->state->get('statestore', 'key', consistency: \Dapr\Consistency\Consistency::StrongFirstWrite);
-#[\Dapr\State\Attributes\StateStore('statestore', 'eventual-last-write')] // a Consistency value
+#[\Dapr\State\Attributes\StateStore('statestore', \Dapr\Consistency\Consistency::EventualLastWrite)]
 ```
 
 **`StateManager` uses camelCase and returns `StateItem`.**

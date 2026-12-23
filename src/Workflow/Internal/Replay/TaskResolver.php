@@ -7,7 +7,6 @@ namespace Dapr\Workflow\Internal\Replay;
 use Dapr\Workflow\Internal\Task\CompositeTask;
 use Dapr\Workflow\Internal\Task\EventWaitTask;
 use Dapr\Workflow\Internal\Task\RetryingTask;
-use Dapr\Workflow\Internal\Task\TaskResolution;
 use Dapr\Workflow\Internal\Task\WhenAnyTask;
 use Dapr\Workflow\Task;
 use Dapr\Workflow\TaskFailedException;
@@ -21,7 +20,8 @@ use Dapr\Workflow\TaskFailedException;
 final readonly class TaskResolver
 {
     public function __construct(
-        private ReplayState $state,
+        private RecordedHistory $history,
+        private ReplayClock $clock,
         private RetryChains $retries,
         private EventWaits $events,
     ) {}
@@ -57,7 +57,7 @@ final readonly class TaskResolver
                 $root->evaluate($cursor);
             }
             if ($root->isCompleted()) {
-                $this->resumeAt($root->getResolution());
+                $this->clock->resumeAt($root->getResolution());
                 return true;
             }
 
@@ -141,7 +141,7 @@ final readonly class TaskResolver
             return $this->retries->transition($leaf);
         }
 
-        $failure = $this->state->completedTaskFailures[$leaf->taskId] ?? null;
+        $failure = $this->history->failures[$leaf->taskId] ?? null;
         if ($failure !== null) {
             $exception = new TaskFailedException($leaf->name, $leaf->type, $failure['failure']);
 
@@ -153,7 +153,7 @@ final readonly class TaskResolver
             ));
         }
 
-        $completed = $this->state->completedTaskResults[$leaf->taskId] ?? null;
+        $completed = $this->history->results[$leaf->taskId] ?? null;
         if ($completed !== null) {
             return new Transition($completed['at']->order, static fn() => $leaf->complete(
                 $completed['value'],
@@ -162,20 +162,6 @@ final readonly class TaskResolver
         }
 
         return null;
-    }
-
-    /** Awaiting an older result cannot rewind the workflow clock or its replay flag. */
-    private function resumeAt(?TaskResolution $at): void
-    {
-        if ($at === null || $at->order <= $this->state->resumedThrough) {
-            return;
-        }
-        $this->state->resumedThrough = $at->order;
-        $current = $this->state->currentDateTime;
-        if ($at->time !== null && ($current === null || $at->time > $current)) {
-            $this->state->currentDateTime = $at->time;
-        }
-        $this->state->isReplaying = $at->replay;
     }
 
     /**
@@ -201,7 +187,7 @@ final readonly class TaskResolver
             }
         }
         $root->evaluate($cursor);
-        $this->resumeAt($root->getResolution());
+        $this->clock->resumeAt($root->getResolution());
         return $root->isCompleted();
     }
 }

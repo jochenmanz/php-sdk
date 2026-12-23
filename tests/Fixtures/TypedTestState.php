@@ -6,7 +6,7 @@ use Dapr\Consistency\Consistency;
 use Dapr\State\Attributes\StateStore;
 use Dapr\State\TransactionalState;
 
-#[StateStore('store', Consistency::EventualLastWrite->value)]
+#[StateStore('store', Consistency::EventualLastWrite)]
 class TypedTestState extends TransactionalState
 {
     public int $count = 0;

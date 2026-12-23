@@ -4,7 +4,6 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Actors\Cache\MemoryCache;
-use Dapr\Actors\Internal\KeyResponse;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
@@ -21,7 +20,7 @@ class ActorStateTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([
             new Response(204),
-            new Response(KeyResponse::SUCCESS, body: '1'),
+            new Response(200, body: '1'),
         ]);
         $handler = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('id', 'actor');
@@ -441,7 +440,7 @@ class ActorStateTest extends DaprTests
 
     public function testLoadingValue(): void
     {
-        $stack = $this->getHttpClientStack([new Response(KeyResponse::SUCCESS, body: '"hello world"')]);
+        $stack = $this->getHttpClientStack([new Response(200, body: '"hello world"')]);
         $handler = $this->getNewActorHandler($stack->client);
         $id = uniqid();
         $state = $this->getStartedState('type', $id, $handler);
@@ -456,7 +455,7 @@ class ActorStateTest extends DaprTests
 
     public function testLoadingNoValue(): void
     {
-        $stack = $this->getHttpClientStack([new Response(KeyResponse::KEY_NOT_FOUND)]);
+        $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewActorHandler($stack->client);
         $id = uniqid();
         $state = $this->getStartedState('type', $id, $handler);
@@ -640,7 +639,7 @@ class ActorStateTest extends DaprTests
 
     public function testLoadingNoActor(): void
     {
-        $stack = $this->getHttpClientStack([new Response(KeyResponse::ACTOR_NOT_FOUND)]);
+        $stack = $this->getHttpClientStack([new Response(400)]);
         $handler = $this->getNewActorHandler($stack->client);
         $id = uniqid();
         $state = $this->getStartedState('nope', $id, $handler);
@@ -653,8 +652,8 @@ class ActorStateTest extends DaprTests
     public function testIsSet(): void
     {
         $stack = $this->getHttpClientStack([
-            new Response(KeyResponse::SUCCESS, body: '"test"'),
-            new Response(KeyResponse::SUCCESS, body: 'null'),
+            new Response(200, body: '"test"'),
+            new Response(200, body: 'null'),
         ]);
         $handler = $this->getNewActorHandler($stack->client);
         $id = uniqid();

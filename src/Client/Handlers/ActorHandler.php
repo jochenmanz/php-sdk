@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\Internal\KeyResponse;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\Internal\ActorSchedules;
@@ -121,8 +120,8 @@ class ActorHandler
         $response = Await::response($this->transport, 'GET', self::path($actor, 'state', $key));
 
         return match ($response->getStatusCode()) {
-            KeyResponse::SUCCESS => Hydrator::hydrate($as, ResponseJson::value($response, 'a JSON value')),
-            KeyResponse::KEY_NOT_FOUND => throw new KeyNotFound(),
+            200 => Hydrator::hydrate($as, ResponseJson::value($response, 'a JSON value')),
+            204 => throw new KeyNotFound(),
             default => throw DaprException::fromResponse($response),
         };
     }

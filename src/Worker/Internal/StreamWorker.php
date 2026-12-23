@@ -149,8 +149,9 @@ final class StreamWorker implements Ticker
         try {
             $this->session->serve($channel, $this->isRunning(...));
         } catch (DaprException $failure) {
-            // A gracefully draining connection may reject or abort trailing calls.
-            if (!$channel->isDraining() || $this->isRefusal($failure)) {
+            // A gracefully draining connection may reject or abort trailing calls. One that drains before it has served
+            // anything is a failure, or the worker would reconnect forever.
+            if (!$channel->isDraining() || !$channel->hasAnswered() || $this->isRefusal($failure)) {
                 throw $failure;
             }
         } finally {

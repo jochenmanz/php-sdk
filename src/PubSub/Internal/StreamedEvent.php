@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\PubSub\Internal;
 
+use Dapr\Exceptions\DaprException;
 use Dapr\Grpc\Internal\JsonValue;
 use Dapr\Helpers\JsonHelper;
 use Psr\Http\Message\ServerRequestInterface;
@@ -17,7 +18,8 @@ final readonly class StreamedEvent
 {
     private const array TRACE_HEADERS = ['traceparent' => true, 'tracestate' => true];
 
-    public string $id;
+    /** Payloads that the sidecar puts into a stream. It leaves those of other content types out. */
+    private const string STREAMED = '#^(text/|application/(xml|json|cloudevents\+json|octet-stream)\b|$)#i';
 
     /**
      * @param array<string, mixed> $message a decoded `TopicEventRequest`
@@ -25,25 +27,34 @@ final readonly class StreamedEvent
     public function __construct(
         private TopicRoute $route,
         private array $message,
-    ) {
-        /** @var string $id */
-        $id = $message['id'];
-        $this->id = $id;
-    }
+    ) {}
 
+    /**
+     * @throws DaprException when the sidecar left the payload out
+     */
     public function toRequest(): ServerRequestInterface
     {
+        $type = (string) $this->message['data_content_type'];
+        if ($this->message['data'] === '' && preg_match(self::STREAMED, $type) !== 1) {
+            throw new DaprException(
+                "Dapr does not stream payloads of the content type {$type}. Receive this topic over HTTP instead.",
+            );
+        }
         $attributes = $this->attributes();
         $event = self::withData($attributes, (string) $this->message['data'], $attributes['datacontenttype']);
         $body = $this->route->isBulk ? $this->inBulkEnvelope($event) : $event;
-        $trace = array_intersect_key($attributes, self::TRACE_HEADERS);
+        // A publisher may put anything into these attributes, but not everything is allowed in a header.
+        $trace = array_filter(
+            array_intersect_key($attributes, self::TRACE_HEADERS),
+            static fn(mixed $value): bool => is_string($value) && preg_match('/^[\x21-\x7E\t ]+$/D', $value) === 1,
+        );
 
         return TopicRoute::request(
             'POST',
             $this->route->route,
             [
                 'Content-Type' => 'application/cloudevents+json',
-                ...array_map(strval(...), array_filter($trace, is_string(...))),
+                ...array_map(strval(...), $trace),
             ],
             $body,
         );
@@ -65,7 +76,7 @@ final readonly class StreamedEvent
         return [
             ...$attributes,
             'specversion' => $this->message['spec_version'],
-            'id' => $this->id,
+            'id' => $this->message['id'],
             'source' => $this->message['source'],
             'type' => $this->message['type'],
             'datacontenttype' => $this->message['data_content_type'],
@@ -81,7 +92,9 @@ final readonly class StreamedEvent
      */
     private static function withData(array $attributes, string $data, string $contentType): string
     {
-        $isJson = preg_match('#^application/(?:[^;]+\+)?json\b#i', $contentType) === 1 && json_validate($data);
+        $isJson = preg_match('#^application/(?:[^;]+\+)?json\b#i', $contentType) === 1;
+        $data = $isJson && $data === '' ? 'null' : $data; // the sidecar sends nothing for a JSON null
+        $isJson = $isJson && json_validate($data);
         [$name, $value] = match (true) {
             $isJson => ['data', $data],
             mb_check_encoding($data, 'UTF-8') && !str_starts_with($contentType, 'application/octet-stream') => [
@@ -103,7 +116,7 @@ final readonly class StreamedEvent
         $content = $isRaw ? JsonHelper::encode(base64_encode((string) $this->message['data'])) : $event;
         $entry = substr(
             JsonHelper::encode([
-                'entryId' => $this->id,
+                'entryId' => $this->message['id'],
                 'contentType' => $isRaw ? $this->message['data_content_type'] : 'application/cloudevents+json',
             ]),
             0,

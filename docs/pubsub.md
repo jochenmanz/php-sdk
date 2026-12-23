@@ -105,10 +105,18 @@ extension.
   only while a handler waits for an SDK call. For handlers that block or compute, use
   `TopicWorker::dispatchingTo('http://127.0.0.1:8080')` or `--dispatch=URL`: the worker then passes each event to the
   app's web server.
+- **Long handlers:** in-process, a handler must not block for more than about ten seconds. Dapr checks the connection that
+  often and closes it when the busy process does not answer, and the event is then delivered again. Waiting for an SDK call
+  or in `Concurrent::delay()` does not block. Pass longer work on to the web server, with `ext-curl` in the worker.
 - **Stopping:** the worker finishes and confirms the events it is handling. Dapr does not count the others as failed, so the
   broker delivers them again.
+- **Restarting:** the worker reads the subscriptions when it connects. Restart it whenever they change, also when it passes
+  events on to the web server. Otherwise it keeps using the old routes, and Dapr drops the events that the app does not find.
 - **Limits:** [routing rules](#routing-rules) work only over HTTP and are rejected. Bulk subscriptions receive one event at
-  a time. Streaming subscriptions are an alpha API of Dapr.
+  a time. Dapr streams payloads only as text, XML, JSON or `application/octet-stream`: an event with another content type,
+  such as `application/vnd.shop+json` or `image/png`, arrives without its payload, so the worker logs an error and asks for
+  redelivery. Without any content type, the payload is missing as well. Metadata of the broker, such as a Kafka key, is not
+  streamed. Streaming subscriptions are an alpha API of Dapr.
 
 ### Typed payloads
 

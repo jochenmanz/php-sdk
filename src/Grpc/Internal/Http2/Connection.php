@@ -64,6 +64,8 @@ final class Connection implements Ticker
 
     private ConnectionPhase $phase = ConnectionPhase::Open;
 
+    private bool $hasAnswered = false;
+
     private readonly EndSignal $end;
 
     private bool $greeted = false;
@@ -221,6 +223,14 @@ final class Connection implements Ticker
     public function acceptsCalls(): bool
     {
         return $this->phase === ConnectionPhase::Open;
+    }
+
+    /**
+     * Whether the sidecar has answered any call on this connection.
+     */
+    public function hasAnswered(): bool
+    {
+        return $this->hasAnswered;
     }
 
     public function isDraining(): bool
@@ -402,6 +412,7 @@ final class Connection implements Ticker
             return;
         }
         $this->block = null;
+        $this->hasAnswered = true;
         // Decode even for closed streams so the HPACK dynamic table stays synchronized.
         $headers = $this->headers->decode($block->bytes);
         $stream = $this->streams[$block->stream] ?? null;

@@ -34,7 +34,8 @@ final readonly class TopicWorker
      *
      * @param RequestHandlerInterface $app a {@see \Dapr\AppCallback\DaprAppHandler} with the subscriptions
      * @param int $concurrency max concurrent events per topic (shared single thread: another event advances only while a
-     *                         handler suspends on an SDK call)
+     *                         handler suspends on an SDK call). A handler that blocks for more than about ten seconds
+     *                         costs the connection, so pass long work on with {@see dispatchingTo()}.
      */
     public static function inProcess(
         RequestHandlerInterface $app,

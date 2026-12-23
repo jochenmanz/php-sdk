@@ -144,6 +144,14 @@ final readonly class Channel
     }
 
     /**
+     * Whether the sidecar has answered any call on this connection.
+     */
+    public function hasAnswered(): bool
+    {
+        return $this->connection->hasAnswered();
+    }
+
+    /**
      * Fulfilled when the channel stops accepting new calls during a graceful drain; rejected if the connection is lost.
      *
      * @return PromiseInterface<null, mixed>

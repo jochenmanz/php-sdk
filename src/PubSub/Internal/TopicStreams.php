@@ -9,12 +9,14 @@ use Dapr\AppCallback\DeliveryStatus;
 use Dapr\Concurrency\Await;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\TaskCancelled;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Http2\Stream;
 use Dapr\Worker\Internal\MessageQueue;
 use Dapr\Worker\Internal\StreamSession;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
+use Throwable;
 
 /**
  * Receives the events of all topics the app subscribes to, one stream per topic, and confirms each after the app has
@@ -60,16 +62,22 @@ final class TopicStreams implements StreamSession
         );
         try {
             Concurrent::race(
-                ...array_map(static fn(MessageQueue $queue): Closure => $queue->awaitEnd(...), $this->queues),
+                ...array_map(static fn(MessageQueue $queue): Closure => $queue->awaitStreamEnd(...), $this->queues),
+                ...array_map(
+                    static fn(MessageQueue $queue): Closure => $queue->releaseWhenDraining(...),
+                    $this->queues,
+                ),
                 ...[fn() => $this->receive($routes, $streams, $isRunning)],
             );
         } finally {
             $this->queues = [];
         }
-        if (!$isRunning()) {
+        // After a stop, and when the sidecar drains
+        $open = array_values(array_filter($streams, static fn(Stream $stream): bool => !$stream->isEnded()));
+        if ($open !== []) {
             Concurrent::all(...array_map(
                 static fn(Stream $stream): Closure => static fn() => self::close($stream),
-                $streams,
+                $open,
             ));
         }
     }
@@ -135,27 +143,33 @@ final class TopicStreams implements StreamSession
                 ]);
                 continue;
             }
-            /** @var array<string, mixed> $content */
-            $content = $message['event_message'];
-            $event = new StreamedEvent($route, $content);
+            /** @var array{id: string, ...<string, mixed>} $event */
+            $event = $message['event_message'];
             $status = $this->deliver($route, $event);
-            if (!$queue->isOpen()) {
+            if (!$queue->canAnswer()) {
                 return; // the broker redelivers what was not confirmed
             }
             $stream->send(Channel::encode(self::SUBSCRIBE, [
                 'event_processed' => [
-                    'id' => $event->id,
+                    'id' => $event['id'],
                     'status' => ['status' => self::STATUSES[$status->value]],
                 ],
             ]));
         }
     }
 
-    private function deliver(TopicRoute $route, StreamedEvent $event): DeliveryStatus
+    /**
+     * Any failure concerns only this event: it must not end the worker, and with it the events of all topics.
+     *
+     * @param array<string, mixed> $event
+     */
+    private function deliver(TopicRoute $route, array $event): DeliveryStatus
     {
         try {
-            return Acknowledgment::of($this->app->handle($event->toRequest()));
-        } catch (DaprException $failure) {
+            return Acknowledgment::of($this->app->handle(new StreamedEvent($route, $event)->toRequest()));
+        } catch (TaskCancelled $cancelled) {
+            throw $cancelled;
+        } catch (Throwable $failure) {
             $this->logger->error('The app did not handle an event of {pubsub}/{topic}: {message}', [
                 'pubsub' => $route->pubsub,
                 'topic' => $route->topic,

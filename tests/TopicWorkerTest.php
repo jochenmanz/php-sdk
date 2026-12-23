@@ -106,11 +106,72 @@ class TopicWorkerTest extends TestCase
     {
         yield 'JSON' => ['application/json', '{"id":7}', ['id' => 7]];
         yield 'JSON with a suffix and charset' => ['application/vnd.shop+json; charset=utf-8', '[1]', [1]];
+        yield 'JSON null, which Dapr leaves out' => ['application/json', '', null];
         yield 'invalid JSON' => ['application/json', '{', '{'];
         yield 'text' => ['text/plain', 'Grüße "x"', 'Grüße "x"'];
         yield 'text that looks like JSON' => ['text/plain', '7', '7'];
         yield 'binary' => ['image/png', "\xFF\x00", "\xFF\x00"];
         yield 'readable octets' => ['application/octet-stream', 'abc', 'abc'];
+    }
+
+    public function testAnEventThatCannotBeHandledConcernsNoOther(): void
+    {
+        $broken = ['fields' => ['traceparent' => ['string_value' => "00-a\r\nx: y"], 'tracestate' => ['string_value' => 'ü']]];
+        $this->receive($this->app(new Subscription('pubsub', 'orders')), ['orders' => [
+            [...self::event('trace'), 'extensions' => $broken],
+            [...self::event('image'), 'data_content_type' => 'image/png', 'data' => ''],
+            self::event('last'),
+        ]], stopAfter: 3);
+
+        self::assertSame(
+            [['trace', 0], ['image', 1], ['last', 0]],
+            array_map(static fn(array $done): array => [$done['id'], $done['status']], $this->confirmed),
+        );
+        self::assertArrayNotHasKey('traceparent', $this->events[0]->metadata);
+    }
+
+    public function testADrainingSidecarStillGetsTheConfirmation(): void
+    {
+        $app = $this->app(new Subscription('pubsub', 'orders'), function (TopicEvent $event): void {
+            if ($event->event->id === 'a') {
+                $this->sidecars[0]->write(Frame::GOAWAY, 0, 0, pack('NN', 1, 0));
+                Concurrent::delay(0.03);
+            }
+        });
+        $this->receive($app, ['orders' => [self::event('b')]], stopAfter: 2, before: [
+            $this->sidecar(['orders' => [self::event('a')]], null),
+        ]);
+
+        self::assertSame([['a', 0], ['b', 0]], array_map(
+            static fn(array $done): array => [$done['id'], $done['status']],
+            $this->confirmed,
+        ));
+    }
+
+    public function testASidecarThatDrainsEveryConnectionAtOnceEndsTheWorker(): void
+    {
+        $draining = static function (): GrpcServer {
+            $server = new GrpcServer();
+            $server->write(Frame::GOAWAY, 0, 0, pack('NN', 0, 0));
+
+            return $server;
+        };
+
+        $this->expectException(DaprException::class);
+        $this->receive(
+            $this->app(new Subscription('pubsub', 'orders')),
+            [],
+            before: array_map($draining, range(1, 5)),
+        );
+    }
+
+    public function testASubscriptionWithoutAHandlerCannotRunInProcess(): void
+    {
+        $app = new DaprAppBuilder()->topic(new Subscription('pubsub', 'orders'))->build();
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('--dispatch');
+        $this->receive($app, []);
     }
 
     public function testBulkAndRawRoutesGetTheirEnvelope(): void
@@ -223,6 +284,10 @@ class TopicWorkerTest extends TestCase
     #[TestWith([200, '{"status":"DROP"}', DeliveryStatus::DROP])]
     #[TestWith([200, '{"status":"LATER"}', DeliveryStatus::RETRY])]
     #[TestWith([200, '{"statuses":[{"entryId":"a","status":"RETRY"}]}', DeliveryStatus::RETRY])]
+    #[TestWith([200, '{"status":"RETRY"}<br><b>Warning</b>: {x} in y.php', DeliveryStatus::RETRY])]
+    #[TestWith([200, '{"Status":"DROP"}', DeliveryStatus::DROP])]
+    #[TestWith([200, '{"Statuses":[{"Status":"DROP"}]}', DeliveryStatus::DROP])]
+    #[TestWith([200, '{broken', DeliveryStatus::SUCCESS])]
     #[TestWith([404, '', DeliveryStatus::DROP])]
     #[TestWith([401, '', DeliveryStatus::RETRY])]
     #[TestWith([500, '{"status":"SUCCESS"}', DeliveryStatus::RETRY])]

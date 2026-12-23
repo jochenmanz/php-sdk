@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\PubSub\Internal;
 
+use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\Internal\Environment;
 use Dapr\Helpers\JsonHelper;
@@ -61,7 +62,17 @@ final readonly class TopicRoute
          */
         $subscriptions = JsonHelper::decode($body);
 
-        return array_map(self::fromDeclaration(...), $subscriptions);
+        $routes = array_map(self::fromDeclaration(...), $subscriptions);
+        foreach ($routes as $route) {
+            if ($app instanceof DaprAppHandler && !$app->serves('POST', $route->route)) {
+                throw new InvalidArgumentException(
+                    "The subscription to {$route->pubsub}/{$route->topic} has no handler in this process. If a controller of "
+                    . 'the app serves it, pass the events on to the web server (dispatchingTo() or --dispatch).',
+                );
+            }
+        }
+
+        return $routes;
     }
 
     /**

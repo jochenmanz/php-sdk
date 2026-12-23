@@ -26,20 +26,56 @@ final class Acknowledgment
         if ($code < 200 || $code >= 300) {
             return $code === 404 ? DeliveryStatus::DROP : DeliveryStatus::RETRY;
         }
-        $body = (string) $response->getBody();
-        // @mago-expect analysis:mixed-assignment — the app's JSON; checked below
-        $result = json_validate($body) ? JsonHelper::decode($body) : null;
-        if (!is_array($result)) {
-            return DeliveryStatus::SUCCESS;
-        }
+        $result = self::object((string) $response->getBody());
         // Bulk routes report one status per event.
         // @mago-expect analysis:mixed-assignment — the app's JSON; checked below
-        $status = $result['statuses'][0]['status'] ?? $result['status'] ?? '';
+        $entry = $result['statuses'][0] ?? $result;
+        // @mago-expect analysis:mixed-assignment — the app's JSON; checked below
+        $status = is_array($entry) ? self::lowerKeys($entry)['status'] ?? '' : '';
 
         return match (true) {
             $status === '' => DeliveryStatus::SUCCESS,
             is_string($status) => DeliveryStatus::tryFrom($status) ?? DeliveryStatus::RETRY,
             default => DeliveryStatus::RETRY,
         };
+    }
+
+    /**
+     * Reads the JSON object that a body starts with, as the sidecar does. A PHP warning may follow it.
+     *
+     * @return array<array-key, mixed> empty when there is none; keys in lower case, because the sidecar accepts any
+     */
+    private static function object(string $body): array
+    {
+        $body = ltrim($body);
+        $end = str_starts_with($body, '{') ? 0 : false;
+        while ($end !== false) {
+            $end = strpos($body, '}', $end);
+            if ($end === false) {
+                return [];
+            }
+            $end++;
+            $json = substr($body, 0, $end);
+            if (json_validate($json)) {
+                /** @var array<array-key, mixed> $object */
+                $object = JsonHelper::decode($json);
+
+                return self::lowerKeys($object);
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * @param array<array-key, mixed> $object
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function lowerKeys(array $object): array
+    {
+        return array_combine(array_map(static fn(int|string $key): string => strtolower(
+            (string) $key,
+        ), array_keys($object)), $object);
     }
 }

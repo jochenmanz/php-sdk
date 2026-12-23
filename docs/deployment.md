@@ -102,7 +102,7 @@ Any server running PHP 8.5 works. Keep these Dapr-specific constraints in mind:
 A [workflow worker](workflows.md#running-a-worker) or [topic worker](pubsub.md#receiving-events-without-a-web-server) is a
 dedicated long-running process. It connects to the sidecar's
 gRPC port and listens on no port of its own. Run it under a process manager that restarts it on failure, and restart it
-on every deployment unless it dispatches to the web server. Install `ext-pcntl` for graceful shutdown on `SIGTERM` or
+on every deployment. Only a workflow worker that dispatches to the web server can keep running. Install `ext-pcntl` for graceful shutdown on `SIGTERM` or
 `SIGINT`. The worker stops taking work at its next scheduler check and drains in-flight activities or events.
 Allow at least the duration of the longest one for shutdown. Without the extension, use `stop()` for a programmatic drain.
 

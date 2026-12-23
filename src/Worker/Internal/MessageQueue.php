@@ -36,6 +36,40 @@ final class MessageQueue
     }
 
     /**
+     * Returns whether answers can still be sent over the stream itself, which works until it ends. During a graceful drain
+     * the sidecar accepts no new calls, but it still reads the streams it has.
+     */
+    public function canAnswer(): bool
+    {
+        return !$this->stream->isEnded();
+    }
+
+    /**
+     * Lets idle slots end when the sidecar starts to drain. For queues whose answers go over the stream itself, so that
+     * the work in progress can be finished.
+     *
+     * @throws DaprException when the connection is lost
+     */
+    public function releaseWhenDraining(): never
+    {
+        Await::polled($this->channel->closing());
+        $this->release();
+        while (true) {
+            Concurrent::delay(60.0);
+        }
+    }
+
+    /**
+     * Waits until the stream ends.
+     *
+     * @throws DaprException when the reason is a failure
+     */
+    public function awaitStreamEnd(): void
+    {
+        Await::polled($this->stream->ended());
+    }
+
+    /**
      * Waits until {@see isOpen()} turns false.
      *
      * @throws DaprException when the reason is a failure

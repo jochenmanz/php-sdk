@@ -8,8 +8,11 @@ use Dapr\Client\Internal\AlphaResponse;
 
 final readonly class VectorRecord implements \JsonSerializable
 {
-    /** @param list<float|int> $values
-     * @param array<array-key, mixed>|null $metadata */
+    /**
+     * @param list<float|int> $values
+     * @param string|null $payload raw bytes; the SDK encodes them as base64
+     * @param array<array-key, mixed>|null $metadata
+     */
     public function __construct(
         public string $id,
         public array $values = [],
@@ -17,7 +20,11 @@ final readonly class VectorRecord implements \JsonSerializable
         public ?array $metadata = null,
     ) {}
 
-    /** @param array<array-key, mixed> $value */
+    /**
+     * @param array<array-key, mixed> $value
+     *
+     * @internal reads the sidecar's answer
+     */
     public static function fromArray(array $value): self
     {
         $values = array_values(array_map(
@@ -34,7 +41,10 @@ final readonly class VectorRecord implements \JsonSerializable
         );
     }
 
-    /** @return array<array-key, mixed> */
+    /**
+     * @return array<array-key, mixed>
+     */
+    #[\Override]
     public function jsonSerialize(): array
     {
         $value = ['id' => $this->id, 'values' => $this->values];

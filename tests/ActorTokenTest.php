@@ -12,7 +12,7 @@ use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
-use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\ServerRequest;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 
@@ -22,7 +22,7 @@ class ActorTokenTest extends TestCase
     {
         $context = new ReentrancyTokenContext();
         $middleware = new ActorToken($context);
-        $request = $middleware->request(new Request(
+        $request = $middleware->request(new ServerRequest(
             'POST',
             '/actors/ActorType/actor-id/method/nestedCall',
             ['Dapr-Reentrancy-Id' => ['token-one', 'token-two']],
@@ -50,7 +50,7 @@ class ActorTokenTest extends TestCase
         $context = new ReentrancyTokenContext();
         $context->setToken(['previous-token']);
 
-        (new ActorToken($context))->request(new Request('GET', '/healthz'));
+        (new ActorToken($context))->request(new ServerRequest('GET', '/healthz'));
 
         self::assertFalse($context->hasToken());
     }
@@ -85,7 +85,7 @@ class ActorTokenTest extends TestCase
         ]);
         $container = $builder->build();
         $middlewareConfiguration = $container->get(HttpMiddlewareConfiguration::class);
-        $incomingRequest = new Request(
+        $incomingRequest = new ServerRequest(
             'POST',
             '/actors/ActorType/actor-id/method/nestedCall',
             ['Dapr-Reentrancy-Id' => 'nested-token'],

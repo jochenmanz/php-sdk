@@ -8,6 +8,7 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorRuntime;
 use Dapr\Actors\HealthCheck;
 use Dapr\AppCallback\Internal\ActorCallbacks;
+use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\Internal\BindingCallbacks;
 use Dapr\AppCallback\Internal\CallbackFailed;
 use Dapr\AppCallback\Internal\InvocationCallbacks;
@@ -23,16 +24,10 @@ use Dapr\Exceptions\Http\Unauthorized;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
-use Dapr\Middleware\RequestMiddleware;
-use Dapr\Middleware\ResponseMiddleware;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
-use LogicException;
-use Psr\Http\Message\RequestInterface;
-use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
-use Psr\Http\Message\StreamFactoryInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -44,25 +39,23 @@ use Throwable;
  * stack. Unmatched requests delegate to `$fallback` or return `404` (`405` with `Allow` when only the method differs).
  * Instances are stateless across requests and safe to reuse.
  *
- * Use {@see DaprAppBuilder} to construct one without a container.
+ * Build one with {@see DaprAppBuilder}; the Symfony bundle and the Laravel provider register one as a service.
  */
 final class DaprAppHandler implements RequestHandlerInterface
 {
     private readonly RouteTable $routes;
 
-    private readonly JsonResponses $responses;
-
     /**
+     * @internal use {@see DaprAppBuilder}; only the framework bridges call this directly
+     *
      * @param ReentrancyTokenContext|null $reentrancyTokenContext context shared with the outbound actor handler;
      *                                                            always cleared after each request
      */
-    // @mago-expect lint:excessive-parameter-list — the handler's collaborators; DaprAppBuilder is the intended entry point
+    // @mago-expect lint:excessive-parameter-list — the handler's collaborators, which DaprAppBuilder provides
     public function __construct(
         private readonly ActorRuntime $runtime,
         ActorConfig $actorConfig,
         HealthCheck $healthCheck,
-        ResponseFactoryInterface $responseFactory,
-        StreamFactoryInterface $streamFactory,
         private readonly LoggerInterface $logger,
         private readonly HttpMiddlewareConfiguration $middleware,
         AppCallbacks $callbacks,
@@ -70,12 +63,11 @@ final class DaprAppHandler implements RequestHandlerInterface
         private readonly ?RequestHandlerInterface $fallback = null,
         private readonly ?ReentrancyTokenContext $reentrancyTokenContext = null,
     ) {
-        $this->responses = new JsonResponses($responseFactory, $streamFactory);
-        $actors = new ActorCallbacks($runtime, $actorConfig, $healthCheck, $this->responses);
-        $topics = new TopicCallbacks($callbacks->topics(), $handlerResolver, $this->responses, $logger);
-        $bindings = new BindingCallbacks($callbacks->bindings(), $handlerResolver, $this->responses);
-        $jobs = new JobCallbacks($callbacks->jobs(), $handlerResolver, $this->responses, $logger);
-        $invocations = new InvocationCallbacks($callbacks->invocations(), $handlerResolver, $this->responses, $logger);
+        $actors = new ActorCallbacks($runtime, $actorConfig, $healthCheck);
+        $topics = new TopicCallbacks($callbacks->topics(), $handlerResolver, $logger);
+        $bindings = new BindingCallbacks($callbacks->bindings(), $handlerResolver);
+        $jobs = new JobCallbacks($callbacks->jobs(), $handlerResolver, $logger);
+        $invocations = new InvocationCallbacks($callbacks->invocations(), $handlerResolver, $logger);
 
         $this->routes = new RouteTable();
         $this->routes->add(new CallbackRoute(['GET'], '/dapr/config'), $actors->config(...));
@@ -98,12 +90,7 @@ final class DaprAppHandler implements RequestHandlerInterface
 
         $registry = $callbacks->workflowRegistry();
         if ($registry !== null) {
-            $workflows = new WorkflowCallbacks(
-                new LocalExecutor($registry, $logger),
-                $callbacks->workflowSecret(),
-                $responseFactory,
-                $streamFactory,
-            );
+            $workflows = new WorkflowCallbacks(new LocalExecutor($registry, $logger), $callbacks->workflowSecret());
             $this->routes->add(new CallbackRoute(['POST'], HttpExecutor::PATH), $workflows->execute(...));
         }
 
@@ -144,10 +131,8 @@ final class DaprAppHandler implements RequestHandlerInterface
     {
         try {
             try {
-                /** @var array<array-key, RequestMiddleware> $requestMiddleware */
-                $requestMiddleware = $this->middleware->requestMiddleware;
-                foreach ($requestMiddleware as $middleware) {
-                    $request = $this->asServerRequest($middleware->request($request));
+                foreach ($this->middleware->requestMiddleware as $middleware) {
+                    $request = $middleware->request($request);
                 }
                 $response = $this->dispatch($request);
             } catch (TaskCancelled $cancelled) {
@@ -157,9 +142,7 @@ final class DaprAppHandler implements RequestHandlerInterface
             }
 
             $response = $this->propagateTraceHeaders($request, $response);
-            /** @var array<array-key, ResponseMiddleware> $responseMiddleware */
-            $responseMiddleware = $this->middleware->responseMiddleware;
-            foreach ($responseMiddleware as $middleware) {
+            foreach ($this->middleware->responseMiddleware as $middleware) {
                 try {
                     $response = $middleware->response($response);
                 } catch (TaskCancelled $cancelled) {
@@ -190,10 +173,10 @@ final class DaprAppHandler implements RequestHandlerInterface
 
         $allowed = $this->routes->allowedMethods($path);
         if ($allowed === []) {
-            return $this->responses->error(404, 'ERR_NOT_FOUND', "No route for {$path}");
+            return JsonResponses::error(404, 'ERR_NOT_FOUND', "No route for {$path}");
         }
 
-        return $this->responses->error(
+        return JsonResponses::error(
             405,
             'ERR_METHOD_NOT_ALLOWED',
             "{$request->getMethod()} is not allowed for {$path}",
@@ -205,9 +188,9 @@ final class DaprAppHandler implements RequestHandlerInterface
     {
         return match (true) {
             $exception instanceof CallbackFailed => $this->failedResponse($exception->cause()),
-            $exception instanceof Unauthorized => $this->responses->error(401, 'ERR_UNAUTHORIZED', 'Unauthorized'),
-            $exception instanceof NotFound => $this->responses->error(404, 'ERR_NOT_FOUND', $exception->getMessage()),
-            $exception instanceof MalformedRequest => $this->responses->error(
+            $exception instanceof Unauthorized => JsonResponses::error(401, 'ERR_UNAUTHORIZED', 'Unauthorized'),
+            $exception instanceof NotFound => JsonResponses::error(404, 'ERR_NOT_FOUND', $exception->getMessage()),
+            $exception instanceof MalformedRequest => JsonResponses::error(
                 400,
                 'ERR_MALFORMED_REQUEST',
                 $exception->getMessage(),
@@ -223,14 +206,7 @@ final class DaprAppHandler implements RequestHandlerInterface
             'exception' => $exception,
         ]);
 
-        return $this->responses->error(500, 'ERR_CALLBACK_FAILED', 'Callback failed');
-    }
-
-    private function asServerRequest(RequestInterface $request): ServerRequestInterface
-    {
-        return $request instanceof ServerRequestInterface
-            ? $request
-            : throw new LogicException('Request middleware must return a ServerRequestInterface');
+        return JsonResponses::error(500, 'ERR_CALLBACK_FAILED', 'Callback failed');
     }
 
     private function propagateTraceHeaders(

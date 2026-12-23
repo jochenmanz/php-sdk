@@ -40,7 +40,7 @@ final class TopicPayloads
             'source' => 'dapr',
             'type' => 'com.dapr.event.sent',
             'datacontenttype' => $entry->contentType ?? 'application/octet-stream',
-            'pubsubname' => $subscription->pubsubname,
+            'pubsubname' => $subscription->pubsubName,
             'topic' => $subscription->topic,
             'data_base64' => $entry->event,
         ]);

@@ -9,7 +9,9 @@ use Dapr\Helpers\Internal\Hydrator;
 final readonly class Job
 {
     /**
-     * @param array<array-key, mixed>|null $failurePolicy
+     * @param mixed $data the data decoded from JSON
+     * @param string|null $schedule cron expression or `@every 1m`-style period
+     * @param string|null $dueTime initial trigger time (RFC 3339 timestamp or Go duration such as `10s`)
      */
     // @mago-expect lint:excessive-parameter-list — the fields of the Dapr job
     public function __construct(
@@ -19,11 +21,13 @@ final readonly class Job
         public ?string $dueTime = null,
         public ?int $repeats = null,
         public ?string $ttl = null,
-        public ?array $failurePolicy = null,
+        public ?JobFailurePolicy $failurePolicy = null,
     ) {}
 
     /**
      * @param array<array-key, mixed> $job
+     *
+     * @internal reads the sidecar's answer
      */
     public static function fromArray(array $job): self
     {
@@ -37,15 +41,18 @@ final readonly class Job
             repeats: is_int($job['repeats'] ?? null) ? $job['repeats'] : null,
             ttl: $string('ttl'),
             failurePolicy: match (true) {
-                is_array($job['failurePolicy'] ?? null) => $job['failurePolicy'],
-                is_array($job['failure_policy'] ?? null) => $job['failure_policy'],
+                is_array($job['failurePolicy'] ?? null) => JobFailurePolicy::fromArray($job['failurePolicy']),
+                is_array($job['failure_policy'] ?? null) => JobFailurePolicy::fromArray($job['failure_policy']),
                 default => null,
             },
         );
     }
 
-    public function getData(string $as = 'mixed'): mixed
+    /**
+     * Hydrates the data into a class or a raw type such as `int`, like the `$as` parameter of client read methods.
+     */
+    public function dataAs(string $type): mixed
     {
-        return Hydrator::hydrate($as, $this->data);
+        return Hydrator::hydrate($type, $this->data);
     }
 }

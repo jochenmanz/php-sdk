@@ -7,29 +7,35 @@ namespace Dapr\PubSub;
 use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Exceptions\DaprException;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 
-final class Topic
+/**
+ * Publishes to one topic, so that the code using it does not repeat the names.
+ */
+final readonly class Topic
 {
     public function __construct(
-        private readonly string $pubsub,
-        private readonly string $topic,
-        private readonly PubSubHandler $pubSubHandler,
-        private readonly LoggerInterface $logger,
+        private string $pubsubName,
+        private string $topic,
+        private PubSubHandler $pubSubHandler,
+        private LoggerInterface $logger = new NullLogger(),
     ) {}
 
     /**
-     * @param string $contentType The header to include in the publish request. Ignored when $event is a CloudEvent
+     * @param array<string, string|int|bool> $metadata request metadata, such as `ttlInSeconds`
+     * @param string $contentType content type of `$event`; a {@see CloudEvent} is always sent as
+     *                            `application/cloudevents+json`
      *
      * @throws DaprException when the sidecar rejects the event or cannot be reached
      */
-    public function publish(mixed $event, ?array $metadata = null, string $contentType = 'application/json'): void
+    public function publish(mixed $event, array $metadata = [], string $contentType = 'application/json'): void
     {
         // Omit the payload from logs to avoid leaking event data.
         $this->logger->debug('Publishing an event to {pubsub}/{topic}', [
-            'pubsub' => $this->pubsub,
+            'pubsub' => $this->pubsubName,
             'topic' => $this->topic,
         ]);
 
-        $this->pubSubHandler->publish($this->pubsub, $this->topic, $event, $metadata ?? [], $contentType);
+        $this->pubSubHandler->publish($this->pubsubName, $this->topic, $event, $metadata, $contentType);
     }
 }

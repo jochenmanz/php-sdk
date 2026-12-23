@@ -24,7 +24,7 @@ final class Acknowledgment
     {
         $code = $response->getStatusCode();
         if ($code < 200 || $code >= 300) {
-            return $code === 404 ? DeliveryStatus::DROP : DeliveryStatus::RETRY;
+            return $code === 404 ? DeliveryStatus::Drop : DeliveryStatus::Retry;
         }
         $result = self::object((string) $response->getBody());
         // Bulk routes report one status per event.
@@ -34,9 +34,9 @@ final class Acknowledgment
         $status = is_array($entry) ? self::lowerKeys($entry)['status'] ?? '' : '';
 
         return match (true) {
-            $status === '' => DeliveryStatus::SUCCESS,
-            is_string($status) => DeliveryStatus::tryFrom($status) ?? DeliveryStatus::RETRY,
-            default => DeliveryStatus::RETRY,
+            $status === '' => DeliveryStatus::Success,
+            is_string($status) => DeliveryStatus::tryFrom($status) ?? DeliveryStatus::Retry,
+            default => DeliveryStatus::Retry,
         };
     }
 

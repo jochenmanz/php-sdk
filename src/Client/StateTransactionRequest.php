@@ -5,13 +5,20 @@ declare(strict_types=1);
 namespace Dapr\Client;
 
 use Dapr\Consistency\Consistency;
+use Dapr\Helpers\Internal\MetadataValue;
 
+/**
+ * One operation of {@see \Dapr\Client\Handlers\StateHandler::transaction()}.
+ */
 abstract class StateTransactionRequest
 {
+    /**
+     * @param array<array-key, mixed> $metadata
+     */
     public static function upsert(
         string $key,
         mixed $value,
-        string $etag = '',
+        ?string $etag = null,
         array $metadata = [],
         ?Consistency $consistency = null,
     ): UpsertTransactionRequest {
@@ -24,9 +31,12 @@ abstract class StateTransactionRequest
         );
     }
 
+    /**
+     * @param array<array-key, mixed> $metadata
+     */
     public static function delete(
         string $key,
-        string $etag = '',
+        ?string $etag = null,
         array $metadata = [],
         ?Consistency $consistency = null,
     ): DeleteTransactionRequest {
@@ -41,16 +51,16 @@ abstract class StateTransactionRequest
      *
      * @return array<string, mixed>
      */
-    protected static function optionalFields(string $etag, array $metadata, ?Consistency $consistency): array
+    protected static function optionalFields(?string $etag, array $metadata, ?Consistency $consistency): array
     {
-        $fields = $etag === '' ? [] : ['etag' => $etag];
+        $fields = $etag === null ? [] : ['etag' => $etag];
         if ($metadata !== []) {
-            $fields['metadata'] = \Dapr\Helpers\Internal\MetadataValue::map($metadata);
+            $fields['metadata'] = MetadataValue::map($metadata);
         }
-        if ($etag !== '' || $consistency !== null) {
+        if ($etag !== null || $consistency !== null) {
             $fields['options'] = [
                 'consistency' => ($consistency ?? Consistency::EventualFirstWrite)->consistency(),
-                'concurrency' => $etag === '' ? 'last-write' : 'first-write',
+                'concurrency' => $etag === null ? 'last-write' : 'first-write',
             ];
         }
 

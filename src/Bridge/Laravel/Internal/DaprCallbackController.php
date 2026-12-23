@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Laravel\Controller;
+namespace Dapr\Bridge\Laravel\Internal;
 
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
@@ -14,6 +14,8 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * It is a class, not a closure, so `php artisan route:cache` can serialize the routes. The handler matches the path
  * itself, so the route parameters Laravel extracted are not needed.
+ *
+ * @internal
  */
 final readonly class DaprCallbackController
 {

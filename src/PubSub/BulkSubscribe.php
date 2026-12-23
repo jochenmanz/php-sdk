@@ -7,6 +7,9 @@ namespace Dapr\PubSub;
 use InvalidArgumentException;
 use JsonSerializable;
 
+/**
+ * Lets the sidecar deliver the events of a {@see Subscription} in batches. The handler still gets them one by one.
+ */
 final readonly class BulkSubscribe implements JsonSerializable
 {
     /**
@@ -16,7 +19,6 @@ final readonly class BulkSubscribe implements JsonSerializable
      * @throws InvalidArgumentException when either limit is not positive
      */
     public function __construct(
-        public bool $enabled = true,
         public ?int $maxMessagesCount = null,
         public ?int $maxAwaitDurationMs = null,
     ) {
@@ -30,12 +32,12 @@ final readonly class BulkSubscribe implements JsonSerializable
     }
 
     /**
-     * @return array{enabled: bool, maxMessagesCount?: int, maxAwaitDurationMs?: int}
+     * @return array{enabled: true, maxMessagesCount?: int, maxAwaitDurationMs?: int}
      */
     #[\Override]
     public function jsonSerialize(): array
     {
-        $json = ['enabled' => $this->enabled];
+        $json = ['enabled' => true];
         if ($this->maxMessagesCount !== null) {
             $json['maxMessagesCount'] = $this->maxMessagesCount;
         }

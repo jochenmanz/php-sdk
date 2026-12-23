@@ -37,7 +37,6 @@ final readonly class JobCallbacks
     public function __construct(
         array $jobs,
         private HandlerResolver $resolver,
-        private JsonResponses $responses,
         private LoggerInterface $logger,
     ) {
         $named = [];
@@ -82,7 +81,7 @@ final readonly class JobCallbacks
         if ($job === null) {
             $this->logger->error('No handler is registered for job {job}', ['job' => $name]);
 
-            return $this->responses->error(404, 'ERR_JOB_HANDLER_NOT_FOUND', "No handler for job {$name}");
+            return JsonResponses::error(404, 'ERR_JOB_HANDLER_NOT_FOUND', "No handler for job {$name}");
         }
 
         // A job scheduled without data has an empty body; any other body is the JSON of its value, or its raw bytes.
@@ -97,7 +96,7 @@ final readonly class JobCallbacks
             throw new CallbackFailed($exception);
         }
 
-        return $this->responses->empty();
+        return JsonResponses::empty();
     }
 
     /**

@@ -284,8 +284,7 @@ class WorkflowWorkerTest extends TestCase
 
     public function testTheWorkflowRouteRemainsAvailableToAppsWithoutWorkflows(): void
     {
-        $callbacks = new \Dapr\Bridge\Laravel\Internal\CallbackSettingsReader([])->callbacks();
-        $app = new DaprAppBuilder()->callbacks($callbacks)->invocation('dapr/workflow/work-item', static fn() => 1)->build();
+        $app = new DaprAppBuilder()->invocation('dapr/workflow/work-item', static fn() => 1)->build();
         self::assertContains(HttpExecutor::PATH, array_column($app->routes(), 'path'));
         $this->expectException(InvalidArgumentException::class);
         new DaprAppBuilder()->workflows(new Registry())->invocation('dapr/workflow/work-item', static fn() => 1)->build();

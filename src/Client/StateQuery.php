@@ -6,23 +6,31 @@ namespace Dapr\Client;
 
 final readonly class StateQuery implements \JsonSerializable
 {
+    /**
+     * @param StateQueryFilter|null $filter `null` for every value of the store
+     * @param list<StateQuerySort> $sort
+     */
     public function __construct(
-        public StateQueryFilter $filter,
+        public ?StateQueryFilter $filter = null,
         public array $sort = [],
         public ?StateQueryPagination $page = null,
     ) {}
 
-    public function jsonSerialize(): array
+    #[\Override]
+    public function jsonSerialize(): object
     {
-        $data = [
-            'filter' => $this->filter,
-        ];
+        $query = [];
+        if ($this->filter !== null) {
+            $query['filter'] = $this->filter;
+        }
         if ($this->sort !== []) {
-            $data['sort'] = $this->sort;
+            $query['sort'] = $this->sort;
         }
         if ($this->page !== null) {
-            $data['page'] = $this->page;
+            $query['page'] = $this->page;
         }
-        return $data;
+
+        // An object, so that a query without any part is sent as `{}`
+        return (object) $query;
     }
 }

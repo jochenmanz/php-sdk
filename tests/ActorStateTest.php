@@ -553,7 +553,7 @@ class ActorStateTest extends DaprTests
 
         $pending = static fn(ActorState $state): array => new \ReflectionProperty(ActorState::class, 'transaction')
             ->getValue($state)
-            ->getTransaction();
+            ->operations();
         $this->assertSame([], $pending($second), 'Committed operations must not be resent');
     }
 

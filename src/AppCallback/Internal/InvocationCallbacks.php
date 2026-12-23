@@ -27,7 +27,6 @@ final readonly class InvocationCallbacks
     public function __construct(
         private array $invocations,
         private HandlerResolver $resolver,
-        private JsonResponses $responses,
         private LoggerInterface $logger,
     ) {}
 
@@ -86,9 +85,9 @@ final readonly class InvocationCallbacks
         }
 
         return match (true) {
-            $result === null => $this->responses->empty(),
+            $result === null => JsonResponses::empty(),
             $result instanceof ResponseInterface => $result,
-            default => $this->responses->json($result),
+            default => JsonResponses::json($result),
         };
     }
 }

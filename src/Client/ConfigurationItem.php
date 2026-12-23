@@ -6,6 +6,9 @@ namespace Dapr\Client;
 
 final readonly class ConfigurationItem
 {
+    /**
+     * @param array<array-key, mixed> $metadata the store's metadata of the item by name
+     */
     public function __construct(
         public string $value,
         public string $version,
@@ -16,6 +19,8 @@ final readonly class ConfigurationItem
      * @param array<array-key, mixed> $items the sidecar's `{key: {value, version, metadata}}` object
      *
      * @return array<string, self>
+     *
+     * @internal reads the sidecar's answer
      */
     public static function listFromArray(array $items): array
     {

@@ -181,9 +181,10 @@ class RpcHandlersTest extends TestCase
             $nightly->dueTime,
             $nightly->ttl,
         ]);
-        self::assertSame(['format' => 'pdf'], $nightly->getData());
-        self::assertSame(['constant' => ['interval' => '1.5s', 'maxRetries' => 3]], $nightly->failurePolicy);
-        self::assertSame([null, null, ['drop' => []]], [$plain->data, $plain->schedule, $plain->failurePolicy]);
+        self::assertSame(['format' => 'pdf'], $nightly->data);
+        self::assertEquals(\Dapr\Client\JobFailurePolicy::constant('1.5s', 3), $nightly->failurePolicy);
+        self::assertSame([null, null], [$plain->data, $plain->schedule]);
+        self::assertEquals(\Dapr\Client\JobFailurePolicy::drop(), $plain->failurePolicy);
     }
 
     #[DataProvider('payloads')]

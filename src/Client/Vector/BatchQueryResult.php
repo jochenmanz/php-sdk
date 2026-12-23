@@ -7,14 +7,21 @@ namespace Dapr\Client\Vector;
 use Dapr\Client\Internal\AlphaResponse;
 use Dapr\Client\Search\ApiStatus;
 
+/**
+ * The answer to one query of a batch: either a response or an error.
+ */
 final readonly class BatchQueryResult
 {
-    private function __construct(
+    public function __construct(
         public ?VectorQueryResult $response,
         public ?ApiStatus $error,
     ) {}
 
-    /** @param array<array-key, mixed> $value */
+    /**
+     * @param array<array-key, mixed> $value
+     *
+     * @internal reads the sidecar's answer
+     */
     public static function fromArray(array $value): self
     {
         if (is_array($value['error'] ?? null)) {

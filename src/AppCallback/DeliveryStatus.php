@@ -6,9 +6,9 @@ namespace Dapr\AppCallback;
 
 enum DeliveryStatus: string
 {
-    case SUCCESS = 'SUCCESS';
+    case Success = 'SUCCESS';
 
-    case RETRY = 'RETRY';
+    case Retry = 'RETRY';
 
-    case DROP = 'DROP';
+    case Drop = 'DROP';
 }

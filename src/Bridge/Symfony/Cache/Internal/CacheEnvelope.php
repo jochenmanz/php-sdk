@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\Cache\Internal;
 
-use Dapr\Bridge\Symfony\Cache\DaprCacheItem;
-
 /**
  * Envelope format for cached entries: serialized payload, codec version, and HMAC signature.
  *

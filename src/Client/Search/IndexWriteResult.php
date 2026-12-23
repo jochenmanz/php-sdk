@@ -6,16 +6,26 @@ namespace Dapr\Client\Search;
 
 use Dapr\Client\Internal\AlphaResponse;
 
-/** QUEUED acknowledges acceptance only. Inspect failedItems even when COMPLETED. */
+/**
+ * `INDEX_ACK_QUEUED` acknowledges only that the write was accepted. Inspect `$failedItems` even after
+ * `INDEX_ACK_COMPLETED`.
+ */
 final readonly class IndexWriteResult
 {
-    /** @param list<FailedItem> $failedItems */
+    /**
+     * @param string $ack `INDEX_ACK_QUEUED` or `INDEX_ACK_COMPLETED`
+     * @param list<FailedItem> $failedItems
+     */
     public function __construct(
         public string $ack,
         public array $failedItems = [],
     ) {}
 
-    /** @param array<array-key, mixed> $value */
+    /**
+     * @param array<array-key, mixed> $value
+     *
+     * @internal reads the sidecar's answer
+     */
     public static function fromArray(array $value): self
     {
         return new self(

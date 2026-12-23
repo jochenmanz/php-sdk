@@ -26,7 +26,7 @@ $record = static function (TopicEvent $event) use ($log): ?DeliveryStatus {
     }
 
     return is_array($data) && array_key_exists('drop', $data) && !str_ends_with($event->topic, '-dead')
-        ? DeliveryStatus::DROP
+        ? DeliveryStatus::Drop
         : null;
 };
 $handler = new DaprAppBuilder()

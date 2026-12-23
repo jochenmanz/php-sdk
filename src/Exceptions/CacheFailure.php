@@ -9,4 +9,4 @@ namespace Dapr\Exceptions;
  * Because the cache holds only copies of actor state, the authoritative state remains intact; retry once the
  * underlying issue (permissions, disk space, or obstructed path) is resolved.
  */
-class CacheFailure extends \RuntimeException implements DaprThrowable {}
+final class CacheFailure extends \RuntimeException implements DaprThrowable {}

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Dapr\AppCallback\AppCallbacks;
+use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\AppCallback\CallbackRoute;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
@@ -13,7 +13,6 @@ use Dapr\AppCallback\TopicHandler;
 use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\Exceptions\Http\NotFound;
 use Dapr\PubSub\BulkSubscribe;
-use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
@@ -87,7 +86,7 @@ class PubSubCallbackTest extends TestCase
                     '/refunds',
                     metadata: ['rawPayload' => 'true'],
                     deadLetterTopic: 'refunds-dead',
-                    bulkSubscribe: new BulkSubscribe(true, maxMessagesCount: 50, maxAwaitDurationMs: 1000),
+                    bulkSubscribe: new BulkSubscribe(maxMessagesCount: 50, maxAwaitDurationMs: 1000),
                 ),
                 static fn(TopicEvent $event): ?DeliveryStatus => null,
             );
@@ -168,25 +167,12 @@ class PubSubCallbackTest extends TestCase
         self::assertSame('[]', (string) $response->getBody());
     }
 
-    public function testPubSubConfigurationSubscriptionsAreDeclarationOnly(): void
-    {
-        $handler = $this->handler(static function (DaprAppBuilder $b): void {
-            $b->pubSubConfiguration(new PubSubConfiguration('ps', [new Subscription('ps', 'declared', '/declared')]));
-        });
-
-        $discovered = $this->json($handler->handle($this->request('GET', '/dapr/subscribe')));
-
-        self::assertSame([['pubsubname' => 'ps', 'topic' => 'declared', 'route' => '/declared']], $discovered);
-        self::assertSame(404, $handler->handle($this->request('POST', '/declared', '{}'))->getStatusCode());
-    }
-
     public function testDiscoveryIsFixedWhenTheHandlerIsBuilt(): void
     {
-        $callbacks = new AppCallbacks();
-        $callbacks->topic(new Subscription('ps', 'first', '/first'));
-        $handler = $this->handler(static fn(DaprAppBuilder $b) => $b->callbacks($callbacks));
+        $builder = new DaprAppBuilder()->topic(new Subscription('ps', 'first', '/first'));
+        $handler = $builder->build();
 
-        $callbacks->topic(new Subscription('ps', 'late', '/late'), new RecordingTopicHandler());
+        $builder->topic(new Subscription('ps', 'late', '/late'), new RecordingTopicHandler());
 
         self::assertCount(1, $this->json($handler->handle($this->request('GET', '/dapr/subscribe'))));
         self::assertSame(404, $handler->handle($this->request('POST', '/late', '{}'))->getStatusCode());
@@ -199,6 +185,10 @@ class PubSubCallbackTest extends TestCase
             $b->fallback($this->fallback(202, 'the app serves it'));
         });
 
+        self::assertSame(
+            [['pubsubname' => 'ps', 'topic' => 'declared', 'route' => '/declared']],
+            $this->json($handler->handle($this->request('GET', '/dapr/subscribe'))),
+        );
         $response = $handler->handle($this->request('POST', '/declared', self::cloudEvent()));
 
         self::assertSame(202, $response->getStatusCode());
@@ -349,12 +339,12 @@ class PubSubCallbackTest extends TestCase
 
         self::assertSame('{"status":"SUCCESS"}', (string) $response->getBody());
         self::assertSame('plain text', $topic->events[0]->event->data);
-        self::assertSame('text/plain', $topic->events[0]->event->data_content_type);
+        self::assertSame('text/plain', $topic->events[0]->event->dataContentType);
     }
 
     public function testAnExplicitRetryOrDropIsReturnedAsTheHandlerGaveIt(): void
     {
-        $status = DeliveryStatus::SUCCESS;
+        $status = DeliveryStatus::Success;
         $handler = $this->handler(static function (DaprAppBuilder $b) use (&$status): void {
             $b->topic(
                 new Subscription('ps', 't', '/t'),
@@ -364,7 +354,7 @@ class PubSubCallbackTest extends TestCase
             );
         });
 
-        foreach ([DeliveryStatus::RETRY, DeliveryStatus::DROP, DeliveryStatus::SUCCESS] as $status) {
+        foreach ([DeliveryStatus::Retry, DeliveryStatus::Drop, DeliveryStatus::Success] as $status) {
             $response = $handler->handle($this->request('POST', '/t', self::cloudEvent()));
 
             self::assertSame(200, $response->getStatusCode(), $status->value);
@@ -381,7 +371,7 @@ class PubSubCallbackTest extends TestCase
                 throw $thrown;
             }
 
-            return DeliveryStatus::DROP;
+            return DeliveryStatus::Drop;
         });
         $handler = $this->handler(static fn(DaprAppBuilder $b) => $b->topic(new Subscription('ps', 't', '/t'), $topic));
 
@@ -517,7 +507,7 @@ class PubSubCallbackTest extends TestCase
         $single = new RecordingTopicHandler();
         $handler = $this->handler(static function (DaprAppBuilder $b) use ($bulk, $single): void {
             $b->topic(new Subscription('ps', 'bulk', '/bulk', bulkSubscribe: new BulkSubscribe()), $bulk);
-            $b->topic(new Subscription('ps', 'single', '/single', bulkSubscribe: new BulkSubscribe(false)), $single);
+            $b->topic(new Subscription('ps', 'single', '/single'), $single);
         });
 
         $envelopeOnPlain = $handler->handle($this->request('POST', '/single', self::bulkEnvelope([
@@ -561,9 +551,9 @@ class PubSubCallbackTest extends TestCase
     public function testBulkDeliveryCallsTheHandlerOncePerEntryAndAnswersEveryEntryId(): void
     {
         $topic = new RecordingTopicHandler(static fn(TopicEvent $event): ?DeliveryStatus => match ($event->entryId) {
-            'e2' => DeliveryStatus::DROP,
+            'e2' => DeliveryStatus::Drop,
             'e3' => throw new RuntimeException('entry failed'),
-            'e5' => DeliveryStatus::RETRY,
+            'e5' => DeliveryStatus::Retry,
             default => null,
         });
         $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
@@ -656,11 +646,11 @@ class PubSubCallbackTest extends TestCase
         );
         [$text, $json, $octet, $empty] = array_map(static fn(TopicEvent $e) => $e->event, $topic->events);
         self::assertSame('hello', $text->data, 'Handler should receive decoded payload, not base64');
-        self::assertSame('text/plain', $text->data_content_type);
+        self::assertSame('text/plain', $text->dataContentType);
         self::assertSame('{"orderId":7}', $json->data, 'JSON payload stays a string, matching single raw delivery');
-        self::assertSame('application/json', $json->data_content_type);
+        self::assertSame('application/json', $json->dataContentType);
         self::assertSame("\x00\xff\x10", $octet->data, 'Binary bytes should survive decoding');
-        self::assertSame('application/octet-stream', $octet->data_content_type, 'Sidecar default when unset');
+        self::assertSame('application/octet-stream', $octet->dataContentType, 'Sidecar default when unset');
         self::assertSame('', $empty->data);
         self::assertSame(['text', 'json', 'octet', 'empty'], array_map(static fn($e): string => $e->id, [$text, $json, $octet, $empty]));
         self::assertSame('dapr', $text->source);

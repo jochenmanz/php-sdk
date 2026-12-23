@@ -72,14 +72,15 @@ class PublishTest extends DaprTests
         $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204)]);
         $handler = $this->getNewPubSubHandler($container->client);
 
-        $event = new CloudEvent();
-        $event->data = ['my' => 'event'];
-        $event->type = 'type';
-        $event->subject = 'subject';
-        $event->id = 'id';
-        $event->data_content_type = 'application/json';
-        $event->source = 'source';
-        $event->time = new DateTimeImmutable('2020-12-12T20:47:00+00:00Z');
+        $event = new CloudEvent(
+            id: 'id',
+            source: 'source',
+            type: 'type',
+            data: ['my' => 'event'],
+            dataContentType: 'application/json',
+            subject: 'subject',
+            time: new DateTimeImmutable('2020-12-12T20:47:00+00:00Z'),
+        );
 
         $topic = new Topic('pubsub', 'test', $handler, $this->resolve(\Psr\Log\LoggerInterface::class));
         $topic->publish($event);
@@ -139,7 +140,6 @@ class PublishTest extends DaprTests
             }
             JSON;
         $event = CloudEvent::parse($eventjson);
-        $this->assertTrue($event->validate());
         $this->assertSame('https://example.com/message', $event->source);
     }
 
@@ -371,7 +371,6 @@ class PublishTest extends DaprTests
             }
             JSON;
         $event = CloudEvent::parse($eventjson);
-        $this->assertTrue($event->validate());
         $this->assertSame('data', $event->data);
     }
 

@@ -219,7 +219,7 @@ class StateHandler
             results: array_map(
                 static fn(array $item): StateQueryResult => new StateQueryResult(
                     key: $item['key'] ?? '',
-                    data: $item['data'] ?? null,
+                    value: $item['data'] ?? null,
                     etag: self::etag($item),
                     error: $item['error'] ?? null,
                 ),
@@ -268,11 +268,11 @@ class StateHandler
      */
     private static function deleteOptions(DeleteTransactionRequest $delete): array
     {
-        if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $delete->etag) === 1) {
+        if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', (string) $delete->etag) === 1) {
             throw new \InvalidArgumentException("The ETag of key \"{$delete->key}\" is not a valid header value.");
         }
         $consistency = $delete->consistency ?? Consistency::EventualLastWrite;
-        $consistency = $delete->etag === '' ? $consistency : $consistency->withFirstWrite();
+        $consistency = $delete->etag === null ? $consistency : $consistency->withFirstWrite();
         $options = [
             'query' => [
                 'consistency' => $consistency->consistency(),
@@ -280,7 +280,7 @@ class StateHandler
                 ...MetadataQuery::from($delete->metadata),
             ],
         ];
-        if ($delete->etag !== '') {
+        if ($delete->etag !== null) {
             $options['headers'] = ['If-Match' => $delete->etag];
         }
 

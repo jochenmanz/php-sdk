@@ -104,7 +104,7 @@ class ActorHandler
             return;
         }
 
-        $this->write('POST', self::path($actor, 'state'), $transaction->getTransaction());
+        $this->write('POST', self::path($actor, 'state'), $transaction->operations());
     }
 
     /**

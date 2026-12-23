@@ -124,7 +124,7 @@ $handler = (new \Dapr\AppCallback\DaprAppBuilder())
         new \Dapr\PubSub\Subscription('pubsub', 'orders', '/orders'),
         static function (\Dapr\AppCallback\TopicEvent $event): \Dapr\AppCallback\DeliveryStatus {
             // $event->event is the CloudEvent
-            return \Dapr\AppCallback\DeliveryStatus::SUCCESS;
+            return \Dapr\AppCallback\DeliveryStatus::Success;
         },
     )
     ->fallback($yourOwnRoutes) // optional PSR-15 handler for every other request
@@ -150,7 +150,7 @@ The callbacks behave slightly differently:
 - An unhealthy `HealthCheck` returns `503` on `GET /healthz` instead of `500`.
 - A callback missing a valid `dapr-api-token` (when `APP_API_TOKEN` is set) returns `401 Unauthorized` instead of
   `404`. `TokenAuth` also checks `$_SERVER` and `$_ENV`, or accepts the token as a constructor argument.
-- A topic handler returns a `DeliveryStatus` (`SUCCESS`, `RETRY`, `DROP`), or `void`/`null` for success. A CloudEvent
+- A topic handler returns a `DeliveryStatus` (`Success`, `Retry`, `Drop`), or `void`/`null` for success. A CloudEvent
   whose `id`, `source`, or `type` is missing or empty is dropped.
 - Literal route segments match after percent-decoding, so `/t/a%3Ab` and `/t/a:b` collide as the same route. Registering
   both throws when building the handler.
@@ -290,6 +290,10 @@ Named arguments (`store_name:` and the others) are not renamed by these rules; u
 requested, so the precondition is enforced; an empty ETag adds no match condition. Conditional `delete()` needs
 explicit `DeleteTransactionRequest` objects.
 
+**No ETag is `null`.** `UpsertTransactionRequest::$etag` and `DeleteTransactionRequest::$etag` are `null` without an ETag
+(1.x: `''`), so they take `StateItem::$etag` as it is. `StateItem::$consistency` is `null` when you pass none, which leaves
+it to the store (1.x: an instance of `StrongLastWrite`).
+
 **Failed writes throw and spent ETags are refused.** `save()` and `delete()` (1.x: `trySaveState()`, `tryDeleteState()`)
 throw `Dapr\Exceptions\EtagConflict` when the ETag no longer matches and `DaprException` for any other failure (1.x
 returned `false` for every failure). `get()` returns a `StateItem` instead of `['value' => ..., 'etag' => ...]`.
@@ -334,15 +338,45 @@ The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserializ
 
 ## 8. Pub/Sub
 
-- `Topic` takes the pub/sub handler and a logger: `new Topic('pubsub', 'topic', $client->pubsub, $logger)`. Its
-  `publish()` argument `content_type` is now `contentType`, and it throws `DaprException` on failure instead of
-  returning `false`.
+- `Topic` takes the pub/sub handler and an optional logger: `new Topic('pubsub', 'topic', $client->pubsub, $logger)`. Its
+  constructor argument `pubsub` is now `pubsubName`, the `publish()` argument `content_type` is now `contentType`, and
+  `metadata` is an array that defaults to `[]` instead of `null`. `publish()` throws `DaprException` on failure instead
+  of returning `false`.
 - Or publish directly with `$client->pubsub->publish(...)`. `publishBulk()` is new.
 - `$client->pubsub->publish()` sends a `CloudEvent` as `application/cloudevents+json` and ignores its `contentType`
   argument for it, as `Topic` does. In 1.x, `publishEvent()` sent it as `application/json` unless told otherwise,
   with the names of the PHP properties (`spec_version`, `data_content_type`), and Dapr wrapped that into a CloudEvent of
   its own. A subscriber that read the inner object must read the delivered event instead.
-- Subscribing moved to `DaprAppBuilder::topic()` (see step 4).
+- Subscribing moved to `DaprAppBuilder::topic()` (see step 4). `Subscription::$pubsubname` is now `$pubsubName`, also as
+  a named argument, and `$route` is optional.
+- A `CloudEvent` is complete when it is created and read-only afterwards. The constructor takes its attributes and throws
+  `InvalidArgumentException` for an empty `id`, `source` or `type`, so `validate()` is gone. `$time` is a
+  `DateTimeImmutable`. The names in the JSON have not changed.
+
+  ```php
+  // 1.x
+  $event = new \Dapr\PubSub\CloudEvent();
+  $event->id = 'order-1';
+  $event->source = 'shop';
+  $event->type = 'order.placed';
+  $event->data_content_type = 'application/json';
+  $event->data = ['id' => 1];
+
+  // 2.0
+  $event = new \Dapr\PubSub\CloudEvent(
+      id: 'order-1',
+      source: 'shop',
+      type: 'order.placed',
+      data: ['id' => 1],
+      dataContentType: 'application/json',
+  );
+  ```
+
+  | 1.x | 2.0 |
+  | --- | --- |
+  | `$data_content_type`, `$trace_id`, `$pubsub_name` | `$dataContentType`, `$traceId`, `$pubsubName` |
+  | `$spec_version` | removed; it is always `1.0` |
+  | `to_array()`, `to_json()` | `jsonSerialize()`, `json_encode($event)` |
 
 ## 9. Framework bridges and cache
 
@@ -363,6 +397,11 @@ The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserializ
 `ApplicationJson`) still exist. They are configured with `Dapr\Middleware\HttpMiddlewareConfiguration` and passed to
 `DaprAppBuilder::middleware()`, instead of the `dapr.http.middleware.request` and `dapr.http.middleware.response`
 container keys. `HttpMiddlewareConfiguration::defaults()` gives you the default stack.
+
+`RequestMiddleware::request()` takes and returns a `ServerRequestInterface` (1.x: `RequestInterface`); change the signature
+of your own request middleware. `Tracing` is no longer a response middleware: the app handler adds the trace headers to
+the response. `new ActorToken($context)` takes the `ReentrancyTokenContext` that holds the token, instead of the static
+`ActorToken::$token`.
 
 ## 11. Renamed types
 
@@ -390,7 +429,7 @@ meant to be extended.
 
 **Closed classes.** Value objects such as `StateItem`, `Subscription`, `Reminder` and `CloudEvent` are `final`, and most of
 them are read-only: create a new object instead of changing one. Middleware, `Topic` and `DaprAppBuilder` are `final` as
-well. Wrap a class instead of extending it. You can still extend `ActorState`, `AbstractActor`, `HealthCheck` and the cache
+well, and so are the exceptions without subclasses. `HttpException` is abstract. Wrap a class instead of extending it. You can still extend `ActorState`, `AbstractActor`, `HealthCheck` and the cache
 classes.
 
 **Internal classes** are in `Internal` namespaces. They may change in any release.
@@ -404,7 +443,7 @@ classes.
       framework or a fallback handler.
 - [ ] Actor types passed to `actors([...])` and `ActorProxy::get()`; `#[DaprType]` removed.
 - [ ] Every hosted actor method and timer callback declared on an interface marked `#[ActorInterface]`.
-- [ ] SDK methods and named arguments renamed to camelCase.
+- [ ] SDK methods, properties and named arguments renamed to camelCase, including those of `CloudEvent` and `Subscription`.
 - [ ] `Consistency` enum instead of the consistency classes.
 - [ ] No property assignments in `ActorState` or `TransactionalState` constructors.
 - [ ] Custom serializers replaced by `JsonSerializable` and `fromArray()`.

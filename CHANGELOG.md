@@ -11,7 +11,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 - **Building apps**
   - `#[Subscription('pubsub', 'orders')]` on a `TopicHandler` class declares its topic subscriptions. Register the class
-    with `DaprAppBuilder::subscriber()` or `AppCallbacks::subscriber()`, or by class name under `dapr.subscriptions` in
+    with `DaprAppBuilder::subscriber()`, or by class name under `dapr.subscriptions` in
     Laravel; Symfony subscribes autoconfigured services automatically.
   - `dataAs(Order::class)` on `TopicEvent`, `InvocationEvent`, `JobEvent` and `BindingEvent` hydrates the payload into
     the given class and throws `MalformedPayload` when it does not match; an invoked method responds with `400`.
@@ -69,7 +69,8 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   - Jobs (`schedule`, `get`, `delete`, typed `Job` and `JobFailurePolicy`), cryptography (`encrypt`, `decrypt`,
     `encryptStream`, `decryptStream`), conversation (`converse`, `ConversationMessage`, `ConversationResponse`),
     distributed lock (`lock`, `unlock`, `UnlockStatus`), metadata (`get`, `set`), sidecar (`isHealthy`,
-    `awaitStarted`, `shutdown`, `createShutdownHandler`), state queries, `delete` of several keys (with conditional
+    `awaitStarted`, `shutdown`, `createShutdownHandler`), state queries (`StateQueryFilter::equals()`,
+    `in()`, `allOf()` and `anyOf()`), `delete` of several keys (with conditional
     `DeleteTransactionRequest`), `getBulk` (`BulkStateItem`), and bulk pub/sub publishing.
   - Service invocation: `$client->invoke->invoke()` returns the decoded body; `invokeMethod()`
     accepts `HttpMethod`, query parameters, content type and stream bodies; `DaprAppBuilder::invocation()` serves
@@ -168,10 +169,16 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   trailing newline are rejected; `expiresAfter()` accepts zero and negative values instead of failing; saving an expired
   item deletes its key rather than storing it with a TTL of 0 (which Redis treats as persistent).
 - `Topic::publish()` no longer passes the event to the logger.
-- `CloudEvent::validate()` returns `false` for an event missing `id`, `source` or `type` instead of raising an `\Error`.
 
 ### Changed
 
+- PHP names use camelCase throughout: `CloudEvent::$dataContentType`, `$traceId` and `$pubsubName`,
+  `Subscription::$pubsubName`. The JSON has not changed.
+- `CloudEvent` takes its attributes in the constructor, which rejects an empty `id`, `source` or `type`, and is read-only.
+  `validate()` and `$spec_version` are gone.
+- A request without an ETag has `null` as its ETag: `UpsertTransactionRequest` and `DeleteTransactionRequest` take
+  `StateItem::$etag` as it is. `StateItem::$consistency` is `null` for the default of the store.
+- `RequestMiddleware::request()` takes and returns a `ServerRequestInterface`.
 - Actors are evicted from memory after each outermost turn unless `keepActive` is set. Previously they remained active,
   so multiple long-running workers could each hold a stale copy and overwrite one another's changes.
 - `ActorConfig` rejects `FileCache` for reentrant actors: a reentrant call in another process could commit a value that

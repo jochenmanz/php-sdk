@@ -2,13 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Laravel\Console;
+namespace Dapr\Bridge\Laravel\Internal\Console;
 
 use Dapr\Actors\Internal\ProxyClass;
 use Dapr\Exceptions\CacheFailure;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Config\Repository;
 
+/**
+ * @internal
+ */
 final class GenerateActorProxies extends Command
 {
     /** @var string */

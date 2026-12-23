@@ -221,9 +221,7 @@ Callback handlers are plain objects: call them with an event, or build the `Dapr
 to test the routes as well.
 
 ```php
-$event = \Dapr\PubSub\CloudEvent::fromArray([
-    'specversion' => '1.0', 'id' => '1', 'source' => 'test', 'type' => 'order', 'data' => ['id' => 'order-1'],
-]);
+$event = new \Dapr\PubSub\CloudEvent(id: '1', source: 'test', type: 'order', data: ['id' => 'order-1']);
 $status = $orderHandler->handle(new \Dapr\AppCallback\TopicEvent('pubsub', 'orders', $event));
 ```
 

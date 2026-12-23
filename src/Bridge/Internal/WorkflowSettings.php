@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Laravel\Internal;
+namespace Dapr\Bridge\Internal;
 
 use InvalidArgumentException;
 
 /**
- * Reads the `workflows` and `activities` of `config/dapr.php`.
+ * Checks the `workflows` and `activities` of {@see CallbackSettings}.
  *
  * @internal
  */
@@ -16,16 +16,16 @@ final class WorkflowSettings
     private function __construct() {}
 
     /**
-     * @return array<string, non-empty-array<array-key, string>> handler class names by name and version
+     * @return array<array-key, non-empty-array<array-key, string>> handler class names by name and version
      */
     public static function workflows(mixed $workflows): array
     {
         $named = [];
         // @mago-expect analysis:mixed-assignment — settings of the app; every value is checked below
-        foreach (is_array($workflows) ? $workflows : [null] as $name => $handler) {
+        foreach (self::isMap($workflows) ? $workflows : [null] as $name => $handler) {
             // @mago-expect analysis:mixed-assignment — checked in the next line
             $versions = is_string($handler) ? ['' => $handler] : $handler;
-            if (!is_string($name) || !is_array($versions) || $versions === []) {
+            if (!is_array($versions) || $versions === []) {
                 throw self::invalidWorkflows();
             }
             // @mago-expect analysis:mixed-assignment — checked in the next line
@@ -45,20 +45,26 @@ final class WorkflowSettings
     }
 
     /**
-     * @return array<string, string> handler class names by name
+     * @return array<array-key, string> handler class names by name
      */
     public static function activities(mixed $handlers): array
     {
-        $isNamed = static fn(mixed $handler, int|string $name): bool => (
-            is_string($name)
-            && is_string($handler)
-            && $handler !== ''
-        );
-        if (!is_array($handlers) || !array_all($handlers, $isNamed)) {
+        $isHandler = static fn(mixed $handler): bool => is_string($handler) && $handler !== '';
+        if (!self::isMap($handlers) || !array_all($handlers, $isHandler)) {
             throw new InvalidArgumentException('dapr.activities must map names to handler class names');
         }
 
-        /** @var array<string, string> $handlers */
+        /** @var array<array-key, string> $handlers */
         return $handlers;
+    }
+
+    /**
+     * Whether the entries have names. PHP turns a name such as `123` into an integer key, so only a list has none.
+     *
+     * @psalm-assert-if-true array<array-key, mixed> $entries
+     */
+    private static function isMap(mixed $entries): bool
+    {
+        return is_array($entries) && ($entries === [] || !array_is_list($entries));
     }
 }

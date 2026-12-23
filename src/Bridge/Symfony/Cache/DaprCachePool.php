@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Symfony\Cache;
 
 use Dapr\Bridge\Symfony\Cache\Internal\CacheEnvelope;
+use Dapr\Bridge\Symfony\Cache\Internal\DaprCacheItem;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\State\StateItem;
 use Psr\Cache\CacheItemInterface;

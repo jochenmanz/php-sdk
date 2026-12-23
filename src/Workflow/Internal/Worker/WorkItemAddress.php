@@ -26,6 +26,7 @@ use Dapr\Workflow\FailureDetails;
  *         workflowInstance?: array{instanceId: string},
  *         taskId: int,
  *         taskExecutionId: string,
+ *         parentTraceContext?: array{traceParent: string, traceState?: array{value: string}},
  *         propagatedHistory?: array{chunks: list<PropagatedChunk>},
  *     },
  *     completionToken: string,

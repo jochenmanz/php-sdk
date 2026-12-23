@@ -1,0 +1,113 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Tracing\Internal;
+
+use Closure;
+use Dapr\Concurrency\Internal\FiberLocal;
+
+/**
+ * The W3C trace context of the work in progress, which the calls to the sidecar carry on. Without it, a trace would end at
+ * this app.
+ *
+ * It comes from the callback or activity that runs in this fiber, or else from the request that PHP serves.
+ *
+ * @phpstan-import-type RequestOptions from \Dapr\Client\Transport\SidecarTransport
+ *
+ * @internal
+ */
+final class CurrentTrace
+{
+    /** @var FiberLocal<array<string, string>>|null */
+    private static ?FiberLocal $ofWork = null;
+
+    private function __construct() {}
+
+    /**
+     * Runs a piece of work whose calls belong to a trace.
+     *
+     * @template T
+     *
+     * @param ?string $parent the `traceparent` that arrived with the work; null when it has no trace
+     * @param Closure(): T $work
+     *
+     * @return T
+     */
+    public static function during(?string $parent, ?string $state, Closure $work): mixed
+    {
+        $trace = self::ofWork();
+        $outer = $trace->get();
+        $trace->set(self::headers($parent, $state));
+        try {
+            return $work();
+        } finally {
+            $trace->set($outer);
+        }
+    }
+
+    /**
+     * Adds the trace to the headers of a request, unless the caller has set one.
+     *
+     * @param RequestOptions $options
+     *
+     * @return RequestOptions
+     */
+    public static function onto(array $options): array
+    {
+        $trace = self::ofWork()->get() ?: self::ofServedRequest();
+        if ($trace === []) {
+            return $options;
+        }
+        $headers = $options['headers'] ?? [];
+        if (array_any(
+            $headers,
+            static fn(mixed $_, int|string $name): bool => strcasecmp((string) $name, 'traceparent') === 0,
+        )) {
+            return $options;
+        }
+
+        return ['headers' => [...$headers, ...$trace]] + $options;
+    }
+
+    /**
+     * Controllers of a framework are not called through the app handler. A long-running server has no such variables.
+     *
+     * @return array<string, string>
+     */
+    private static function ofServedRequest(): array
+    {
+        [$parent, $state] = [$_SERVER['HTTP_TRACEPARENT'] ?? null, $_SERVER['HTTP_TRACESTATE'] ?? null];
+
+        return self::headers(is_string($parent) ? $parent : null, is_string($state) ? $state : null);
+    }
+
+    /**
+     * What anybody has sent goes into a request only if it is well-formed.
+     *
+     * @return array<string, string>
+     */
+    private static function headers(?string $parent, ?string $state): array
+    {
+        if ($parent === null || preg_match('/^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/D', $parent) !== 1) {
+            return [];
+        }
+
+        return (
+            $state !== null && preg_match('/^[\x20-\x7e]{1,512}$/D', $state) === 1
+                ? ['traceparent' => $parent, 'tracestate' => $state]
+                : ['traceparent' => $parent]
+        );
+    }
+
+    /**
+     * @return FiberLocal<array<string, string>>
+     */
+    private static function ofWork(): FiberLocal
+    {
+        /** @var array<string, string> $none */
+        $none = [];
+
+        return self::$ofWork ??= new FiberLocal($none);
+    }
+}

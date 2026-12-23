@@ -7,6 +7,7 @@ controller; the Symfony bundle and the Laravel provider do this for you.
 - [Plain PHP](#plain-php), [Symfony](#symfony), [Laravel](#laravel)
 - [Handlers](#handlers): your code for each kind of callback
 - [Configuration updates](#configuration-updates) as callbacks
+- [Tracing](#tracing) across apps
 - [Reference](#reference): routes and how requests are matched
 
 You can also receive events and host actors without a web server, see [Workers](deployment.md#workers).
@@ -409,6 +410,20 @@ $this->app->singleton(ConfigurationReceiver::class, static fn(Application $app):
 - An update holds a single key. Several changes arrive in no particular order.
 - `deletedKeys` names the keys that were deleted. A Redis key with an empty value looks the same.
 - Use simple key names, without `/`, `?`, `#` and `%`: Dapr does not encode them in the path.
+
+## Tracing
+
+Dapr can record how a request travels through your apps
+([its guide](https://docs.dapr.io/operations/observability/tracing/) shows how to turn this on). The SDK needs no setting: what a
+callback, a controller or an activity calls through the client belongs to the same trace as the request, event or workflow that
+started it. Services, topics and stores then appear in one picture.
+
+To use a trace of your own for a call to another app, pass its header:
+`$client->invoke->invoke('billing', 'total', headers: ['traceparent' => $traceParent])`.
+
+- A script or command without an incoming request starts a new trace with each call.
+- In a bulk subscription, the calls belong to the trace of the delivery, not of the single event.
+- On Swoole without fibers, coroutines that run at the same time share one trace.
 
 ## Reference
 

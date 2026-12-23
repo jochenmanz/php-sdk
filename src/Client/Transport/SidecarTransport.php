@@ -22,8 +22,9 @@ interface SidecarTransport
 {
     /**
      * @param string $path percent-encoded API path (e.g., `/v1.0/state/statestore`)
-     * @param RequestOptions $options `body`, `query` (query string or map), `headers`, `stream` (streaming response body), and
-     *            `forwarded` (returns 3xx responses from an invoked app instead of rejecting them)
+     * @param RequestOptions $options `body`, `query` (query string or map), `headers`, `stream` (streaming response
+     *                                body), and `forwarded` (returns 3xx responses from an invoked app instead of
+     *                                rejecting them)
      *
      * @return PromiseInterface<ResponseInterface> fulfilled with a 2xx response (or 3xx when `forwarded`); rejected
      *                                             with a {@see DaprThrowable}: {@see \Dapr\Exceptions\DaprException}

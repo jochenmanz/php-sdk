@@ -36,6 +36,9 @@ class BinaryStoreHandler
         $data instanceof StreamInterface ? $request->wait() : Await::on($request, $this->transport);
     }
 
+    /**
+     * Reads a whole file into memory; use {@see getStream()} for large files.
+     */
     public function get(string $storeName, string $fileName): string
     {
         return Await::response($this->transport, 'GET', self::path($storeName, $fileName))->getBody()->getContents();
@@ -54,6 +57,9 @@ class BinaryStoreHandler
         ])->wait()->getBody();
     }
 
+    /**
+     * Deletes a file.
+     */
     public function delete(string $storeName, string $fileName): void
     {
         Await::response($this->transport, 'DELETE', self::path($storeName, $fileName));

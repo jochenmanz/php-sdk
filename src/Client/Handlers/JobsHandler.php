@@ -42,7 +42,7 @@ class JobsHandler
      * @param mixed $data JSON-encodable payload for the job handler
      * @param ?string $schedule cron expression or `@every 1m`-style period
      * @param ?string $dueTime initial trigger time (RFC 3339 timestamp or Go duration such as `10s`)
-     * @param ?int $repeats number of triggers; unlimited when omitted
+     * @param ?int $repeats number of triggers; a `$schedule` repeats without limit when omitted
      * @param ?string $ttl when the job expires (same formats as `$dueTime`)
      * @param ?bool $overwrite replaces an existing job of the same name, which is an error otherwise
      * @param JobFailurePolicy|array<string, mixed>|null $failurePolicy policy applied when job execution fails
@@ -95,6 +95,8 @@ class JobsHandler
     }
 
     /**
+     * Deletes the job named `$name`.
+     *
      * @throws DaprException when the sidecar rejects the call or cannot be reached
      */
     public function delete(string $name): void

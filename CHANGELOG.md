@@ -37,8 +37,8 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
     fibers created outside the SDK. `DaprHttpClient` owns and polls its cURL handle (`selectTimeout`, 0.02 s). All
     HTTP building-block handlers are converted: no `...Async` methods remain. `Concurrent::delay()` pauses a task
     without blocking siblings (it rejects negative, infinite, NaN or unrepresentable durations with
-    `InvalidArgumentException`), and `workflow->waitForStart()`, `workflow->waitForCompletion()` and `sidecar->awaitStarted()`
-    use it. `bulk` publishing throws a `DaprException` for failures without a per-entry report; `unsubscribe()` throws
+    `InvalidArgumentException`), and `workflow->waitForStart()`, `workflow->waitForCompletion()` and
+    `sidecar->awaitStarted()` use it. `bulk` publishing throws a `DaprException` for failures without a per-entry report; `unsubscribe()` throws
     on error responses instead of returning `false`; a workflow state without a timestamp is rejected; `isHealthy()`
     propagates cancellation and the shutdown handler logs errors instead of throwing. `DaprLockStore` rejects an acquire
     (with `LockAcquiringException`, not `LockConflictedException`) or release of a key with a pending acquisition,

@@ -18,6 +18,8 @@ class CryptoHandler
     ) {}
 
     /**
+     * Encrypts data in memory; use {@see encryptStream()} for large files.
+     *
      * @param string $keyWrapAlgorithm algorithm that wraps the data key, such as `A256KW` or `RSA-OAEP-256`
      * @param ?string $cipher `aes-gcm` or `chacha20-poly1305`; the sidecar's default when omitted
      * @param ?string $decryptionKeyName key named in the encrypted document when it differs from `$keyName`
@@ -47,6 +49,8 @@ class CryptoHandler
     }
 
     /**
+     * Decrypts data that {@see encrypt()} or {@see encryptStream()} produced.
+     *
      * @throws DaprException when the sidecar rejects the request
      */
     public function decrypt(string $storeName, string $keyName, string $data): string

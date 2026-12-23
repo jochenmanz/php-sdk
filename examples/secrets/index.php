@@ -1,18 +1,16 @@
 <?php
 
-require_once __DIR__.'/vendor/autoload.php';
+declare(strict_types=1);
 
-use Dapr\AppCallback\DaprAppBuilder;
-use Dapr\AppCallback\SapiEmitter;
-use Dapr\Client\DaprHttpClient;
-use GuzzleHttp\Psr7\ServerRequest;
+use Dapr\Client\DaprClient;
 
-define('SERVICE', getenv('SERVICE'));
-define('SERVICE_ROOT', __DIR__.'/services/'.SERVICE);
+require_once __DIR__ . '/../../vendor/autoload.php';
 
-$sidecar = DaprHttpClient::fromEnvironment();
+$client = DaprClient::create();
+$client->sidecar->awaitStarted();
 
-$builder = new DaprAppBuilder();
-include SERVICE_ROOT.'/index.php';
+$apiKey = $client->secret->get('vault', 'api-key')['api-key'];
+$password = $client->secret->get('vault', 'database:password')['database:password'];
 
-(new SapiEmitter())->emit($builder->build()->handle(ServerRequest::fromGlobals()));
+// Never print real secrets.
+printf("The API key has %d characters, the password %d.\n", strlen($apiKey), strlen($password));

@@ -78,6 +78,59 @@ class DocumentationTest extends TestCase
         self::assertFileExists(self::path($document));
     }
 
+    #[DataProvider('documents')]
+    #[DataProvider('documentsWithLinksOnly')]
+    public function testLinksLeadToAFileAndAHeading(string $document): void
+    {
+        preg_match_all('/\]\((?!https?:)([^)#]*)(?:#([^)]+))?\)/', self::text($document), $links, PREG_SET_ORDER);
+        foreach ($links as $link) {
+            $file = $link[1] === '' ? $document : dirname($document) . "/{$link[1]}";
+            self::assertFileExists(self::path($file), "{$document} links to {$link[0]}");
+            if (($link[2] ?? '') !== '') {
+                self::assertContains($link[2], self::anchors($file), "{$document} links to {$link[0]}");
+            }
+        }
+        self::assertFileExists(self::path($document));
+    }
+
+    /**
+     * Builds the project of the getting-started guide from its text and runs the test that the reader writes.
+     */
+    public function testTheFirstAppWorksAsWritten(): void
+    {
+        $project = sys_get_temp_dir() . '/dapr-first-app-' . bin2hex(random_bytes(4));
+        foreach (self::snippets('docs/getting-started.md') as $code) {
+            if (preg_match('~^<\?php\n// (\S+)\n~', $code, $file) === 1) {
+                $path = "{$project}/{$file[1]}";
+                is_dir(dirname($path)) || mkdir(dirname($path), recursive: true);
+                file_put_contents($path, $code);
+            }
+        }
+        $autoload = var_export(dirname(__DIR__) . '/vendor/autoload.php', true);
+        file_put_contents("{$project}/bootstrap.php", <<<PHP
+            <?php
+            \$loader = require {$autoload};
+            \$loader->addPsr4('Acme\\\\Shop\\\\', __DIR__ . '/src');
+            PHP);
+
+        $phpunit = [PHP_BINARY, dirname(__DIR__) . '/vendor/bin/phpunit', '--no-configuration', '--do-not-cache-result'];
+        $command = [...$phpunit, '--bootstrap', "{$project}/bootstrap.php", "{$project}/tests"];
+        exec(implode(' ', array_map(escapeshellarg(...), $command)) . ' 2>&1', $output, $status);
+        array_map(unlink(...), glob("{$project}/{,*/}*.php", GLOB_BRACE) ?: []);
+        array_map(rmdir(...), [...(glob("{$project}/*") ?: []), $project]);
+
+        self::assertSame(0, $status, implode("\n", $output));
+        self::assertStringContainsString('OK (1 test', implode("\n", $output));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function documentsWithLinksOnly(): iterable
+    {
+        foreach (['GLOSSARY.md', 'UPGRADE-2.0.md', 'CONTRIBUTING.md', 'examples/README.md'] as $document) {
+            yield $document => [$document];
+        }
+    }
+
     /** @return iterable<string, array{string}> */
     public static function documents(): iterable
     {
@@ -113,8 +166,8 @@ class DocumentationTest extends TestCase
      */
     private static function snippets(string $document): array
     {
-        $markdown = (string) file_get_contents(self::path($document));
-        preg_match_all('/^```php\n(.*?)^```$/ms', $markdown, $matches, PREG_OFFSET_CAPTURE);
+        $markdown = self::text($document);
+        preg_match_all('/^ *```php\n(.*?)^ *```$/ms', $markdown, $matches, PREG_OFFSET_CAPTURE);
         $snippets = [];
         foreach ($matches[1] as [$code, $offset]) {
             $code = str_starts_with($code, '<?php') ? $code : "<?php\n{$code}";
@@ -123,6 +176,29 @@ class DocumentationTest extends TestCase
         }
 
         return $snippets;
+    }
+
+    /**
+     * @return list<string> the anchors that GitHub gives to the headings of a document
+     */
+    private static function anchors(string $document): array
+    {
+        $prose = preg_replace('/^ *```.*?^ *```$/ms', '', self::text($document)) ?? '';
+        preg_match_all('/^#+ (.+)$/m', $prose, $headings);
+
+        return array_map(
+            static fn(string $heading): string => str_replace(
+                ' ',
+                '-',
+                preg_replace('/[^\w\- ]/u', '', mb_strtolower($heading)) ?? '',
+            ),
+            $headings[1],
+        );
+    }
+
+    private static function text(string $document): string
+    {
+        return (string) file_get_contents(self::path($document));
     }
 
     private static function path(string $document): string

@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Dapr\AppCallback\DaprAppHandler;
-use Dapr\Bridge\Symfony\Routing\DaprRouteLoader;
+use Dapr\Bridge\Symfony\Internal\DaprRouteLoader;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;

@@ -71,7 +71,7 @@ final class RecordingTopicHandler implements TopicHandler
     {
         $this->received[] = $event;
 
-        return DeliveryStatus::SUCCESS;
+        return DeliveryStatus::Success;
     }
 }
 

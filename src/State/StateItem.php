@@ -5,50 +5,47 @@ declare(strict_types=1);
 namespace Dapr\State;
 
 use Dapr\Consistency\Consistency;
+use Dapr\Helpers\Internal\MetadataValue;
 
 final readonly class StateItem implements \JsonSerializable
 {
-    public Consistency $consistency;
-
-    private bool $hasExplicitConsistency;
-
     /**
-     * @param ?Consistency $consistency the default of the store when omitted
+     * @param ?Consistency $consistency `null` for the default of the store
+     * @param string|null $etag saves the item only while the stored value still has this ETag
      * @param array<array-key, mixed> $metadata
      */
     public function __construct(
         public string $key,
         public mixed $value,
-        ?Consistency $consistency = null,
+        public ?Consistency $consistency = null,
         public ?string $etag = null,
         public array $metadata = [],
-    ) {
-        $this->hasExplicitConsistency = $consistency !== null;
-        $this->consistency = $consistency ?? Consistency::StrongLastWrite;
-    }
+    ) {}
 
+    /**
+     * @return array<string, mixed>
+     */
+    #[\Override]
     public function jsonSerialize(): array
     {
         $item = [
             'key' => $this->key,
             'value' => $this->value,
         ];
-
-        $hasEtag = ($this->etag ?? '') !== '';
-        if ($hasEtag) {
+        $consistency = $this->consistency;
+        if (($this->etag ?? '') !== '') {
             $item['etag'] = $this->etag;
+            // Stores ignore the ETag of a last-write request
+            $consistency = ($consistency ?? Consistency::StrongFirstWrite)->withFirstWrite();
         }
-
-        if ($hasEtag || $this->hasExplicitConsistency) {
-            $consistency = $hasEtag ? $this->consistency->withFirstWrite() : $this->consistency;
+        if ($consistency !== null) {
             $item['options'] = [
                 'consistency' => $consistency->consistency(),
                 'concurrency' => $consistency->concurrency(),
             ];
         }
-
         if ($this->metadata !== []) {
-            $item['metadata'] = \Dapr\Helpers\Internal\MetadataValue::map($this->metadata);
+            $item['metadata'] = MetadataValue::map($this->metadata);
         }
 
         return $item;

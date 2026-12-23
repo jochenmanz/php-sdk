@@ -12,7 +12,7 @@ class SubscriptionTest extends TestCase
     {
         $subscription = new Subscription('orderpubsub', 'orders', '/orders');
 
-        self::assertSame('orderpubsub', $subscription->pubsubname);
+        self::assertSame('orderpubsub', $subscription->pubsubName);
         self::assertSame('orders', $subscription->topic);
         self::assertSame('/orders', $subscription->route);
         self::assertSame([], $subscription->metadata);
@@ -51,7 +51,7 @@ class SubscriptionTest extends TestCase
             '/orders',
             metadata: ['rawPayload' => 'true'],
             deadLetterTopic: 'orders-dead',
-            bulkSubscribe: new BulkSubscribe(true, maxMessagesCount: 50, maxAwaitDurationMs: 1000),
+            bulkSubscribe: new BulkSubscribe(maxMessagesCount: 50, maxAwaitDurationMs: 1000),
         );
 
         self::assertSame(
@@ -71,8 +71,8 @@ class SubscriptionTest extends TestCase
     {
         self::assertSame('{"enabled":true}', json_encode(new BulkSubscribe(), JSON_THROW_ON_ERROR));
         self::assertSame(
-            '{"enabled":false,"maxMessagesCount":10}',
-            json_encode(new BulkSubscribe(false, maxMessagesCount: 10), JSON_THROW_ON_ERROR),
+            '{"enabled":true,"maxMessagesCount":10}',
+            json_encode(new BulkSubscribe(maxMessagesCount: 10), JSON_THROW_ON_ERROR),
         );
     }
 

@@ -19,7 +19,7 @@ final class OrderHandler implements TopicHandler
         $order = $event->dataAs(Order::class);
         $this->dapr->state->save('statestore', new StateItem($order->id, $order));
 
-        return DeliveryStatus::SUCCESS;
+        return DeliveryStatus::Success;
     }
 }
 ```

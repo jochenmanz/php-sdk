@@ -12,15 +12,26 @@ final class DeleteTransactionRequest extends StateTransactionRequest
         get => 'delete';
     }
 
-    public function __construct(
-        public readonly string $key,
-        public readonly string $etag = '',
-        public readonly array $metadata = [],
-        public readonly ?Consistency $consistency = null,
-    ) {}
+    /** `null` when the operation is unconditional; an empty ETag counts as none. */
+    public readonly ?string $etag;
 
     /**
-     * @return array{operation: string, request: array<string, mixed>} operation payload for the transaction API
+     * @param string|null $etag applies the operation only while the stored value still has this ETag
+     * @param array<array-key, mixed> $metadata
+     */
+    public function __construct(
+        public readonly string $key,
+        ?string $etag = null,
+        public readonly array $metadata = [],
+        public readonly ?Consistency $consistency = null,
+    ) {
+        $this->etag = $etag === '' ? null : $etag;
+    }
+
+    /**
+     * @return array{operation: string, request: array<string, mixed>}
+     *
+     * @internal the operation as the transaction API reads it
      */
     public function toArray(): array
     {

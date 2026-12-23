@@ -99,7 +99,7 @@ class WorkflowIntegrationTest extends TestCase
         ));
 
         self::assertEqualsCanonicalizing(["{$prefix}-a", "{$prefix}-b"], $names());
-        self::assertSame(['name' => "{$prefix}-a"], $this->client->jobs->get("{$prefix}-a")?->getData());
+        self::assertSame(['name' => "{$prefix}-a"], $this->client->jobs->get("{$prefix}-a")?->data);
         $this->client->jobs->deleteByPrefix("{$prefix}-");
         self::assertSame([], $names());
     }

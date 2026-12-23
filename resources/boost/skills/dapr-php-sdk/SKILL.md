@@ -131,12 +131,12 @@ final class OrderHandler implements TopicHandler
         try {
             $order = $event->dataAs(Order::class); // or $event->event->data for the decoded JSON
         } catch (MalformedPayload) {
-            return DeliveryStatus::DROP; // sending it again cannot repair it
+            return DeliveryStatus::Drop; // sending it again cannot repair it
         }
 
         // ... must be idempotent: Dapr delivers at least once. $event->event->id identifies the event.
 
-        return DeliveryStatus::SUCCESS; // RETRY, or any exception, counts as failed: the event is delivered again
+        return DeliveryStatus::Success; // RETRY, or any exception, counts as failed: the event is delivered again
     }
 }
 ```
@@ -358,10 +358,8 @@ self::assertSame(['item' => 'book'], $sidecar->published('orders')[0]->data);
 self::assertNotNull($client->state->get('statestore', 'order-1')->value);
 
 // A handler is a plain object:
-$event = CloudEvent::fromArray([
-    'specversion' => '1.0', 'id' => '1', 'source' => 'test', 'type' => 'order', 'data' => ['id' => 'order-1'],
-]);
-self::assertSame(DeliveryStatus::SUCCESS, new OrderHandler()->handle(new TopicEvent('pubsub', 'orders', $event)));
+$event = new CloudEvent(id: '1', source: 'test', type: 'order', data: ['id' => 'order-1']);
+self::assertSame(DeliveryStatus::Success, new OrderHandler()->handle(new TopicEvent('pubsub', 'orders', $event)));
 
 // So is an actor; its state is plain memory here:
 $counter = new Counter('customer-7', new CounterState($client->actor, new NullLogger()));
@@ -396,7 +394,7 @@ unless needed: waiting callbacks count against it and a low limit can deadlock t
 | calls time out under load, but work one by one | every PHP worker waits for a callback: add workers. Or waiting callbacks use up `--app-max-concurrency`: raise it |
 | events never arrive | no `--app-port`, wrong component or topic name; check `curl localhost:8080/dapr/subscribe` |
 | an event goes to the dead-letter topic after one failure | no `Resiliency` retry policy |
-| the same event arrives again and again | the handler throws or returns `RETRY`; read the app log |
+| the same event arrives again and again | the handler throws or returns `DeliveryStatus::Retry`; read the app log |
 | `ERR_ACTOR_...`, or an actor call that hangs | no `actorStateStore`, type not registered, or a single PHP worker |
 | `404 ERR_ACTOR_NOT_FOUND` for one method | it is not on an interface marked `#[ActorInterface]` |
 

@@ -6,17 +6,13 @@ namespace Dapr\State;
 
 use InvalidArgumentException;
 
+/**
+ * Pending writes and deletes of state keys, at most one per key, in the order of the last change of each key.
+ */
 final class Transaction
 {
-    /**
-     * @var array<string, array{
-     *     order: int,
-     *     operation: non-empty-string,
-     *     request: array{key: string, value?: mixed}
-     * }>
-     */
-    private array $transaction = [];
-    private int $counter = 0;
+    /** @var array<string, array{operation: 'upsert'|'delete', request: array{key: string, value?: mixed}}> */
+    private array $operations = [];
 
     /**
      * @throws InvalidArgumentException when a key is touched by more than one transaction
@@ -24,25 +20,12 @@ final class Transaction
     public static function merge(self ...$transactions): self
     {
         $merged = new self();
-        $keys = [];
         foreach ($transactions as $transaction) {
-            foreach ($transaction->getTransaction() as $operation) {
-                $key = $operation['request']['key'];
-                if (array_key_exists($key, $keys)) {
+            foreach ($transaction->operations as $key => $operation) {
+                if (array_key_exists($key, $merged->operations)) {
                     throw new InvalidArgumentException("State key '{$key}' is pending in more than one transaction");
                 }
-                $keys[$key] = true;
-
-                if ($operation['operation'] === 'delete') {
-                    $merged->delete($key);
-                    continue;
-                }
-
-                // upsert() always stores a 'value' key (including null); its absence indicates a bug.
-                if (!array_key_exists('value', $operation['request'])) {
-                    throw new \LogicException("The upsert of state key '{$key}' carries no value");
-                }
-                $merged->upsert($key, $operation['request']['value']);
+                $merged->operations[$key] = $operation;
             }
         }
 
@@ -50,53 +33,41 @@ final class Transaction
     }
 
     /**
-     * @return list<array{
-     *     operation: non-empty-string,
-     *     request: array{key: string, value?: mixed}
-     * }>
+     * @return list<array{operation: 'upsert'|'delete', request: array{key: string, value?: mixed}}> the operations as
+     *         the sidecar reads them; an upsert always has a `value`
      */
-    public function getTransaction(): array
+    public function operations(): array
     {
-        $transaction = array_values($this->transaction);
-        usort($transaction, static fn(array $a, array $b): int => $a['order'] <=> $b['order']);
-
-        return array_map(static function (array $a): array {
-            unset($a['order']);
-
-            return $a;
-        }, $transaction);
+        return array_values($this->operations);
     }
 
     public function isEmpty(): bool
     {
-        return $this->transaction === [];
+        return $this->operations === [];
     }
 
     public function hasPendingDelete(string $key): bool
     {
-        return ($this->transaction[$key]['operation'] ?? null) === 'delete';
+        return ($this->operations[$key]['operation'] ?? null) === 'delete';
     }
 
     public function upsert(string $key, mixed $value): void
     {
-        $this->transaction[$key] = [
-            'order' => $this->counter++,
-            'operation' => 'upsert',
-            'request' => [
-                'key' => $key,
-                'value' => $value,
-            ],
-        ];
+        $this->record($key, ['operation' => 'upsert', 'request' => ['key' => $key, 'value' => $value]]);
     }
 
     public function delete(string $key): void
     {
-        $this->transaction[$key] = [
-            'order' => $this->counter++,
-            'operation' => 'delete',
-            'request' => [
-                'key' => $key,
-            ],
-        ];
+        $this->record($key, ['operation' => 'delete', 'request' => ['key' => $key]]);
+    }
+
+    /**
+     * @param array{operation: 'upsert'|'delete', request: array{key: string, value?: mixed}} $operation
+     */
+    private function record(string $key, array $operation): void
+    {
+        // A replaced operation moves to the end
+        unset($this->operations[$key]);
+        $this->operations[$key] = $operation;
     }
 }

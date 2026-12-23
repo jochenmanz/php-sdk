@@ -11,12 +11,14 @@ use Psr\Http\Message\ResponseInterface;
  * a JSON string where an object is required). Typically indicates an SDK/sidecar version mismatch or unexpected
  * component output. Inspect {@see getStatusCode()} and {@see getResponseBody()} for the raw response.
  */
-class MalformedResponse extends DaprException
+final class MalformedResponse extends DaprException
 {
     /**
      * @param string      $expected Description of the expected payload (e.g., "a JSON object").
      * @param string|null $body     Already-read response body bytes; omit only if the stream has not yet been read
      *                              (non-seekable streams cannot be read twice).
+     *
+     * @internal
      */
     public static function expected(string $expected, ResponseInterface $response, ?string $body = null): self
     {

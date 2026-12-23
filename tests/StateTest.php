@@ -1,5 +1,6 @@
 <?php
 
+use Dapr\Client\SortOrder;
 use Dapr\Client\StateQuery;
 use Dapr\Client\StateQueryFilter;
 use Dapr\Client\StateQueryPagination;
@@ -709,7 +710,7 @@ class StateTest extends DaprTests
         ]);
 
         $this->assertCount(1, $result->results);
-        $this->assertSame('value1', $result->results[0]->data);
+        $this->assertSame('value1', $result->results[0]->value);
         $this->assertSame('next-page', $result->token);
 
         $request = $stack->history[0]['request'];
@@ -795,8 +796,8 @@ class StateTest extends DaprTests
         $handler = $this->getNewStateHandler($stack->client);
 
         $query = new StateQuery(
-            filter: new StateQueryFilter(EQ: ['status' => 'active']),
-            sort: [new StateQuerySort(key: 'date', order: 'DESC')],
+            filter: StateQueryFilter::equals('status', 'active'),
+            sort: [new StateQuerySort(key: 'date', order: SortOrder::Descending)],
             page: new StateQueryPagination(limit: 10),
         );
 
@@ -805,7 +806,7 @@ class StateTest extends DaprTests
         $this->assertInstanceOf(StateQueryResponse::class, $result);
         $this->assertCount(1, $result->results);
         $this->assertSame('item1', $result->results[0]->key);
-        $this->assertSame(['name' => 'test'], $result->results[0]->data);
+        $this->assertSame(['name' => 'test'], $result->results[0]->value);
         $this->assertSame('abc', $result->results[0]->etag);
         $this->assertNull($result->results[0]->error);
         $this->assertSame('next-token', $result->token);
@@ -814,8 +815,8 @@ class StateTest extends DaprTests
     public function testStateQueryJsonSerialization(): void
     {
         $query = new StateQuery(
-            filter: new StateQueryFilter(EQ: ['status' => 'active']),
-            sort: [new StateQuerySort(key: 'date', order: 'DESC')],
+            filter: StateQueryFilter::equals('status', 'active'),
+            sort: [new StateQuerySort(key: 'date', order: SortOrder::Descending)],
             page: new StateQueryPagination(limit: 10, token: 'page-2'),
         );
 
@@ -917,16 +918,20 @@ class StateTest extends DaprTests
 
     public function testStateQueryFilterSerialization(): void
     {
-        $filter = new StateQueryFilter(
-            EQ: ['key' => 'value'],
-            IN: ['key' => ['a', 'b']],
+        $filter = StateQueryFilter::anyOf(
+            StateQueryFilter::equals('person.org', 'Dev Ops'),
+            StateQueryFilter::allOf(
+                StateQueryFilter::equals('person.org', 'Finance'),
+                StateQueryFilter::in('state', ['CA', 'WA']),
+            ),
         );
 
-        $encoded = json_encode($filter);
-        $this->assertJsonStringEqualsJsonString(
-            json_encode(['EQ' => ['key' => 'value'], 'IN' => ['key' => ['a', 'b']]]),
-            $encoded,
+        self::assertSame(
+            '{"OR":[{"EQ":{"person.org":"Dev Ops"}},'
+            . '{"AND":[{"EQ":{"person.org":"Finance"}},{"IN":{"state":["CA","WA"]}}]}]}',
+            json_encode($filter, JSON_THROW_ON_ERROR),
         );
+        self::assertSame('{}', json_encode(new StateQuery(), JSON_THROW_ON_ERROR));
     }
 
     public function testBulkKeysRetainLookupIdentity(): void

@@ -10,16 +10,16 @@ use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\HealthCheck;
 use Dapr\Actors\ObjectFactory;
-use Dapr\AppCallback\AppCallbacks;
 use Dapr\AppCallback\DaprAppHandler;
+use Dapr\AppCallback\Internal\AppCallbacks;
 use Dapr\Bridge\HttpFoundation\HttpFoundationPsr7Converter;
 use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\Bridge\Psr11\Psr11ObjectFactory;
-use Dapr\Bridge\Symfony\Console\RunActors;
-use Dapr\Bridge\Symfony\Console\RunTopics;
-use Dapr\Bridge\Symfony\Console\RunWorkflows;
-use Dapr\Bridge\Symfony\Controller\DaprCallbackController;
-use Dapr\Bridge\Symfony\Routing\DaprRouteLoader;
+use Dapr\Bridge\Symfony\Internal\Console\RunActors;
+use Dapr\Bridge\Symfony\Internal\Console\RunTopics;
+use Dapr\Bridge\Symfony\Internal\Console\RunWorkflows;
+use Dapr\Bridge\Symfony\Internal\DaprCallbackController;
+use Dapr\Bridge\Symfony\Internal\DaprRouteLoader;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
@@ -42,11 +42,9 @@ use Dapr\Middleware\Defaults\Response\ApplicationJson;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
-use Dapr\PubSub\PubSubConfiguration;
 use Dapr\State\StateManager;
 use Dapr\Workflow\Registry;
 use GuzzleHttp\Client;
-use GuzzleHttp\Psr7\HttpFactory;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
@@ -123,11 +121,6 @@ return static function (ContainerConfigurator $configurator): void {
         ->arg('$tokenAuth', service(TokenAuth::class))
         ->arg('$applicationJson', service(ApplicationJson::class));
 
-    $services->set(PubSubConfiguration::class)->factory([service(AppCallbacks::class), 'pubSubConfiguration'])->arg(
-        '$default',
-        'pubsub',
-    );
-
     $services->set(AppCallbacks::class);
     $services->set(Psr11HandlerResolver::class)->arg('$container', []);
     $services->set(Registry::class)->arg('$resolver', service(Psr11HandlerResolver::class));
@@ -137,13 +130,10 @@ return static function (ContainerConfigurator $configurator): void {
         $services->set(RunTopics::class)->tag('console.command', ['command' => 'dapr:topics']);
     }
     $services->set(HealthCheck::class);
-    $services
-        ->set(DaprAppHandler::class)
-        ->arg('$responseFactory', service(HttpFactory::class))
-        ->arg('$streamFactory', service(HttpFactory::class))
-        ->arg('$handlerResolver', service(Psr11HandlerResolver::class))
-        ->arg('$fallback', null)
-        ->arg('$reentrancyTokenContext', service(ReentrancyTokenContext::class));
+    $services->set(DaprAppHandler::class)->arg('$handlerResolver', service(Psr11HandlerResolver::class))->arg(
+        '$fallback',
+        null,
+    )->arg('$reentrancyTokenContext', service(ReentrancyTokenContext::class));
 
     $services->set(HttpFoundationPsr7Converter::class);
     $services->set(DaprCallbackController::class)->public()->tag('controller.service_arguments');
@@ -151,6 +141,5 @@ return static function (ContainerConfigurator $configurator): void {
 
     $services->set(StateManager::class);
 
-    $services->set(HttpFactory::class);
     $services->set(ReentrancyTokenContext::class);
 };

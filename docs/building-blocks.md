@@ -68,7 +68,7 @@ try {
 $value = $client->state->get('statestore', 'key', as: 'string', consistency: Consistency::StrongFirstWrite)->value;
 
 foreach ($client->state->getBulk('statestore', keys: ['a', 'b']) as $key => $item) {
-    // $item->found, $item->value (or $item->getValue(SomeClass::class)), $item->etag, $item->error
+    // $item->found, $item->value (or $item->valueAs(SomeClass::class)), $item->etag, $item->error
 }
 
 $client->state->save('statestore', new StateItem('a', 1), new StateItem('b', 2)); // several items in one call
@@ -86,6 +86,30 @@ consistency level you ask for, always with `last-write`; whether the level has a
 
 `delete()` takes any number of keys and runs the deletes in parallel; use `transaction()` for an atomic batch. A string
 is an unconditional key; pass a `DeleteTransactionRequest` to supply an ETag or per-item consistency and metadata.
+
+Stores that support queries, such as MongoDB, find values by their fields. `query()` takes a `StateQuery`, or the query as an
+array in Dapr's own format:
+
+```php
+use Dapr\Client\SortOrder;
+use Dapr\Client\StateQuery;
+use Dapr\Client\StateQueryFilter;
+use Dapr\Client\StateQueryPagination;
+use Dapr\Client\StateQuerySort;
+
+$page = $client->state->query('statestore', new StateQuery(
+    filter: StateQueryFilter::allOf(
+        StateQueryFilter::equals('status', 'open'),
+        StateQueryFilter::in('customer.state', ['CA', 'WA']),
+    ),
+    sort: [new StateQuerySort('placedAt', SortOrder::Descending)],
+    page: new StateQueryPagination(limit: 20),
+));
+foreach ($page->results as $result) {
+    // $result->key, $result->value (or $result->valueAs(Order::class)), $result->etag, $result->error
+}
+// $page->token, passed to StateQueryPagination, reads the next page
+```
 
 ### State objects (`StateManager`)
 
@@ -265,7 +289,7 @@ $client->jobs->schedule(
     failurePolicy: JobFailurePolicy::constant(interval: '30s', maxRetries: 3),
 );
 $client->jobs->schedule('remind-42', data: ['order' => 42], dueTime: '10m', overwrite: true); // once, in ten minutes
-$job = $client->jobs->get('nightly-report'); // Job: $job->schedule, $job->getData(); throws DaprException if there is none
+$job = $client->jobs->get('nightly-report'); // Job: $job->schedule, $job->data; throws DaprException if there is none
 $client->jobs->delete('nightly-report');
 
 foreach ($client->jobs->list() as $job) {

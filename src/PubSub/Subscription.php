@@ -5,18 +5,15 @@ declare(strict_types=1);
 namespace Dapr\PubSub;
 
 use Attribute;
-use Dapr\AppCallback\TopicHandler;
 use Dapr\Helpers\Internal\MetadataValue;
-use InvalidArgumentException;
 use JsonSerializable;
-use ReflectionClass;
 
 /**
  * Declares a pub/sub topic subscription. Pass it to `DaprAppBuilder::topic()`, or attach it as an attribute on a
  * {@see \Dapr\AppCallback\TopicHandler} class (repeatable): `#[Subscription('pubsub', 'orders')]`.
  */
 #[Attribute(Attribute::TARGET_CLASS | Attribute::IS_REPEATABLE)]
-final class Subscription implements JsonSerializable
+final readonly class Subscription implements JsonSerializable
 {
     /** @var array<string, string> */
     public array $metadata;
@@ -25,7 +22,7 @@ final class Subscription implements JsonSerializable
     public string $route;
 
     /**
-     * @param string|null $route delivery path; defaults to `/dapr/pubsub/{pubsubname}/{topic}` with both names
+     * @param string|null $route delivery path; defaults to `/dapr/pubsub/{pubsubName}/{topic}` with both names
      *                           percent-encoded via `rawurlencode()`
      * @param array<string, string|int|bool> $metadata serialized as strings for the sidecar (`true` becomes `'true'`)
      * @param list<RoutingRule> $rules content-based routing rules evaluated in order; unmatched events fall through to
@@ -33,7 +30,7 @@ final class Subscription implements JsonSerializable
      */
     // @mago-expect lint:excessive-parameter-list — mirrors discovery document fields; optional params trail for positional compatibility
     public function __construct(
-        public string $pubsubname,
+        public string $pubsubName,
         public string $topic,
         ?string $route = null,
         array $metadata = [],
@@ -42,52 +39,12 @@ final class Subscription implements JsonSerializable
         public array $rules = [],
     ) {
         $this->metadata = array_map(MetadataValue::toString(...), $metadata);
-        $this->route = $route ?? self::defaultRoute($pubsubname, $topic);
+        $this->route = $route ?? self::defaultRoute($pubsubName, $topic);
     }
 
-    /**
-     * Returns the subscriptions declared by `#[Subscription]` attributes on a handler class.
-     *
-     * @return non-empty-list<self>
-     *
-     * @internal use {@see \Dapr\AppCallback\DaprAppBuilder::subscriber()}
-     *
-     * @throws InvalidArgumentException when the class does not implement `TopicHandler` or declares no subscriptions
-     */
-    public static function declaredBy(string $class): array
+    private static function defaultRoute(string $pubsubName, string $topic): string
     {
-        if (!is_subclass_of($class, TopicHandler::class)) {
-            throw new InvalidArgumentException("{$class} must be a class that implements " . TopicHandler::class);
-        }
-
-        $subscriptions = [];
-        foreach (new ReflectionClass($class)->getAttributes(self::class) as $attribute) {
-            $subscriptions[] = $attribute->newInstance();
-        }
-
-        return $subscriptions !== []
-            ? $subscriptions
-            : throw new InvalidArgumentException(
-                "{$class} does not declare a topic: add #[Subscription('pubsub', 'topic')]",
-            );
-    }
-
-    /**
-     * @return non-empty-list<string>
-     */
-    public function paths(): array
-    {
-        $paths = [$this->route];
-        foreach ($this->rules as $rule) {
-            $paths[] = $rule->path;
-        }
-
-        return array_values(array_unique($paths));
-    }
-
-    private static function defaultRoute(string $pubsubname, string $topic): string
-    {
-        return '/dapr/pubsub/' . rawurlencode($pubsubname) . '/' . rawurlencode($topic);
+        return '/dapr/pubsub/' . rawurlencode($pubsubName) . '/' . rawurlencode($topic);
     }
 
     /**
@@ -104,7 +61,7 @@ final class Subscription implements JsonSerializable
     #[\Override]
     public function jsonSerialize(): array
     {
-        $json = ['pubsubname' => $this->pubsubname, 'topic' => $this->topic];
+        $json = ['pubsubname' => $this->pubsubName, 'topic' => $this->topic];
         $json += $this->rules === []
             ? ['route' => $this->route]
             : ['routes' => ['rules' => $this->rules, 'default' => $this->route]];

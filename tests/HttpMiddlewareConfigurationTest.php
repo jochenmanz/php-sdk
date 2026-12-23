@@ -59,13 +59,13 @@ class HttpMiddlewareConfigurationTest extends TestCase
             $auth = new \Dapr\Middleware\Defaults\TokenAuth();
             foreach ([[], ['dapr-api-token' => 'wrong']] as $headers) {
                 try {
-                    $auth->request(new \GuzzleHttp\Psr7\Request('POST', '/', $headers));
+                    $auth->request(new \GuzzleHttp\Psr7\ServerRequest('POST', '/', $headers));
                     self::fail('Expected unauthorized request');
                 } catch (\Dapr\Exceptions\Http\Unauthorized) {
                     self::assertTrue(true);
                 }
             }
-            $request = new \GuzzleHttp\Psr7\Request('POST', '/', ['dapr-api-token' => '0']);
+            $request = new \GuzzleHttp\Psr7\ServerRequest('POST', '/', ['dapr-api-token' => '0']);
             self::assertSame($request, $auth->request($request));
         } finally {
             putenv($previous === false ? 'APP_API_TOKEN' : 'APP_API_TOKEN=' . $previous);

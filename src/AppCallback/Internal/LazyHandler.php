@@ -6,6 +6,10 @@ namespace Dapr\AppCallback\Internal;
 
 use Closure;
 use Dapr\AppCallback\HandlerResolver;
+use Dapr\AppCallback\InputBindingHandler;
+use Dapr\AppCallback\InvocationHandler;
+use Dapr\AppCallback\JobHandler;
+use Dapr\AppCallback\TopicHandler;
 
 /**
  * @internal
@@ -17,8 +21,9 @@ final class LazyHandler
     /** Identifier passed to the resolver; the class name for an instance, or `null` for a closure. */
     public readonly ?string $identifier;
 
-    public function __construct(object|string $handler)
+    public function __construct(TopicHandler|InputBindingHandler|JobHandler|InvocationHandler|Closure|string $handler)
     {
+        // @mago-expect analysis:invalid-property-assignment-value — mago does not count a Closure as an object
         $this->resolved = is_string($handler) ? null : $handler;
         $this->identifier = match (true) {
             is_string($handler) => $handler,

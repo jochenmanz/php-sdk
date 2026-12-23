@@ -7,8 +7,11 @@ namespace Dapr\Client;
 final readonly class MetadataResponse
 {
     /**
-     * @param RegisteredActor[] $actors
-     * @param RegisteredComponent[] $components
+     * @param string $id the app ID
+     * @param array<array-key, RegisteredActor> $actors
+     * @param array<array-key, mixed> $extended attributes by name: those the app has set with `metadata->set()` and the
+     *                                          sidecar's own, such as `daprRuntimeVersion`
+     * @param array<array-key, RegisteredComponent> $components
      */
     public function __construct(
         public string $id,

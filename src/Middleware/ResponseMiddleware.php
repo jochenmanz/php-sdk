@@ -6,6 +6,9 @@ namespace Dapr\Middleware;
 
 use Psr\Http\Message\ResponseInterface;
 
+/**
+ * Runs on every response to the sidecar, errors included.
+ */
 interface ResponseMiddleware
 {
     public function response(ResponseInterface $response): ResponseInterface;

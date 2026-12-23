@@ -6,4 +6,4 @@ namespace Dapr\Exceptions;
 
 use RuntimeException;
 
-class ObjectCreationFailed extends RuntimeException implements DaprThrowable {}
+final class ObjectCreationFailed extends RuntimeException implements DaprThrowable {}

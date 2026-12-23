@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\DependencyInjection\Internal;
 
-use Dapr\AppCallback\AppCallbacks;
+use Dapr\AppCallback\Internal\AppCallbacks;
+use Dapr\AppCallback\Internal\TopicRegistration;
 use Dapr\Bridge\Psr11\Psr11HandlerResolver;
 use Dapr\PubSub\Subscription;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
@@ -30,7 +31,7 @@ final readonly class DeclaredSubscriptionsPass implements CompilerPassInterface
                 ->getParameterBag()
                 ->resolveValue($container->getDefinition($id)->getClass() ?? $id);
             // Fails the build, not the first event, when the class cannot subscribe
-            Subscription::declaredBy($class);
+            TopicRegistration::declaredBy($class);
             $container->getDefinition(AppCallbacks::class)->addMethodCall('subscriber', [$class, $id]);
             $handlers[$id] = new Reference($id);
         }

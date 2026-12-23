@@ -30,11 +30,10 @@ class CloudEventTest extends TestCase
         self::assertSame('b7b5c0de', $event->id);
         self::assertSame('orders-app', $event->source);
         self::assertSame('com.dapr.event.sent', $event->type);
-        self::assertSame('application/json', $event->data_content_type);
+        self::assertSame('application/json', $event->dataContentType);
         self::assertSame(['orderId' => 42], $event->data);
         self::assertSame('orders', $event->topic);
-        self::assertSame('orderpubsub', $event->pubsub_name);
-        self::assertTrue($event->validate());
+        self::assertSame('orderpubsub', $event->pubsubName);
     }
 
     public function testDecodesTheRawPayloadWrapping(): void
@@ -49,7 +48,7 @@ class CloudEventTest extends TestCase
         ]);
 
         self::assertSame('plain text', $event->data);
-        self::assertSame('text/plain', $event->data_content_type);
+        self::assertSame('text/plain', $event->dataContentType);
     }
 
     public function testKeepsNonJsonDataAsItIs(): void
@@ -214,20 +213,25 @@ class CloudEventTest extends TestCase
 
     public function testTheFullEventRoundTrips(): void
     {
-        $event = $this->event(new DateTimeImmutable('2020-09-23T06:23:21+00:00'));
-        $event->data_content_type = 'application/json';
-        $event->subject = 'order/42';
-        $event->trace_id = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
-        $event->data = ['orderId' => 42];
+        $event = new CloudEvent(
+            id: 'evt-1',
+            source: 'orders-app',
+            type: 'com.dapr.event.sent',
+            data: ['orderId' => 42],
+            dataContentType: 'application/json',
+            subject: 'order/42',
+            time: new DateTimeImmutable('2020-09-23T06:23:21+00:00'),
+            traceId: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+        );
 
         $decoded = CloudEvent::fromArray($event->jsonSerialize());
 
         self::assertSame($event->id, $decoded->id);
         self::assertSame($event->source, $decoded->source);
         self::assertSame($event->type, $decoded->type);
-        self::assertSame($event->data_content_type, $decoded->data_content_type);
+        self::assertSame($event->dataContentType, $decoded->dataContentType);
         self::assertSame($event->subject, $decoded->subject);
-        self::assertSame($event->trace_id, $decoded->trace_id);
+        self::assertSame($event->traceId, $decoded->traceId);
         self::assertSame($event->data, $decoded->data);
         self::assertSame($event->time?->format('U'), $decoded->time?->format('U'));
         self::assertSame($event->jsonSerialize(), $decoded->jsonSerialize());
@@ -235,21 +239,33 @@ class CloudEventTest extends TestCase
 
     private function event(?DateTimeImmutable $time): CloudEvent
     {
-        $event = new CloudEvent();
-        $event->id = 'evt-1';
-        $event->source = 'orders-app';
-        $event->type = 'com.dapr.event.sent';
-        $event->time = $time;
-
-        return $event;
+        return new CloudEvent('evt-1', 'orders-app', 'com.dapr.event.sent', time: $time);
     }
 
-    public function testInvalidEventSerializationThrowsLogicException(): void
+    #[DataProvider('emptyAttributes')]
+    public function testAnEventNeedsItsRequiredAttributes(string $id, string $source, string $type, string $name): void
     {
-        $event = new CloudEvent();
-        $event->id = '';
-        $event->source = 'app';
-        $event->type = 'test';
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("empty '{$name}' attribute");
+
+        new CloudEvent($id, $source, $type);
+    }
+
+    /** @return iterable<string, array{string, string, string, string}> */
+    public static function emptyAttributes(): iterable
+    {
+        yield 'id' => ['', 'app', 'test', 'id'];
+        yield 'source' => ['1', '', 'test', 'source'];
+        yield 'type' => ['1', 'app', '', 'type'];
+    }
+
+    public function testAnEmptySubjectIsReceivedButNotSent(): void
+    {
+        $event = CloudEvent::fromArray(
+            ['specversion' => '1.0', 'id' => '1', 'source' => 'app', 'type' => 'test', 'subject' => ''],
+        );
+
+        self::assertSame('', $event->subject);
         $this->expectException(LogicException::class);
         $event->jsonSerialize();
     }
@@ -258,14 +274,5 @@ class CloudEventTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         CloudEvent::fromArray(['specversion' => '1.0', 'id' => '', 'source' => 'app', 'type' => 'test']);
-    }
-
-    public function testAnEventWithoutItsRequiredAttributesIsNotValid(): void
-    {
-        $event = new CloudEvent();
-
-        self::assertFalse($event->validate());
-        $this->expectException(LogicException::class);
-        $event->jsonSerialize();
     }
 }

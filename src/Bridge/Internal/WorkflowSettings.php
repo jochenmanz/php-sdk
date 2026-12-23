@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Laravel\Internal;
+namespace Dapr\Bridge\Internal;
 
 use InvalidArgumentException;
 
 /**
- * Reads the `workflows` and `activities` of `config/dapr.php`.
+ * Checks the `workflows` and `activities` of {@see CallbackSettings}.
  *
  * @internal
  */

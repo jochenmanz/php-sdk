@@ -18,6 +18,8 @@ final readonly class ConversationResponse
 
     /**
      * @param array<array-key, mixed> $response
+     *
+     * @internal reads the sidecar's answer
      */
     public static function fromArray(array $response): self
     {

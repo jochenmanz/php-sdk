@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Symfony\Console;
+namespace Dapr\Bridge\Symfony\Internal\Console;
 
-use Dapr\Actors\ActorWorker;
-use Dapr\AppCallback\DaprAppHandler;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\WorkflowWorker;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -14,13 +14,16 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * Hosts the app's actors over a stream until stopped.
+ * Runs the workflows and activities configured under `dapr` until stopped.
  */
-#[AsCommand('dapr:actors', 'Host this app\'s Dapr actors, without a port of its own')]
-final class RunActors extends Command
+#[AsCommand('dapr:workflows', 'Run the Dapr workflows and activities for this app')]
+/**
+ * @internal
+ */
+final class RunWorkflows extends Command
 {
     public function __construct(
-        private readonly DaprAppHandler $app,
+        private readonly Registry $registry,
         private readonly LoggerInterface $logger,
     ) {
         parent::__construct();
@@ -32,19 +35,19 @@ final class RunActors extends Command
         $this->addOption(
             'dispatch',
             mode: InputOption::VALUE_REQUIRED,
-            description: 'Pass calls on to the web server at this URL instead of running in-process',
+            description: 'Dispatch work items to the web server at this URL instead of running in-process',
         )->addOption(
             'concurrency',
             mode: InputOption::VALUE_REQUIRED,
-            description: 'Maximum number of concurrent actor turns',
+            description: 'Maximum number of concurrent work items',
         );
     }
 
     #[\Override]
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        ActorWorker::fromOptions(
-            $this->app,
+        WorkflowWorker::fromOptions(
+            $this->registry,
             $input->getOption('dispatch'),
             $input->getOption('concurrency'),
             $this->logger,

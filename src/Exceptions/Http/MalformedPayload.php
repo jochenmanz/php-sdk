@@ -8,4 +8,4 @@ namespace Dapr\Exceptions\Http;
  * The callback payload cannot be hydrated into the class passed to `dataAs()`.
  * Uncaught in an invocation callback, this produces an HTTP `400` response.
  */
-class MalformedPayload extends MalformedRequest {}
+final class MalformedPayload extends MalformedRequest {}

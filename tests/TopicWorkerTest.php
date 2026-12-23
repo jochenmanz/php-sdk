@@ -49,7 +49,7 @@ class TopicWorkerTest extends TestCase
 
     public function testEventsReachTheHandlerAndAreConfirmedWithItsStatus(): void
     {
-        $statuses = ['a' => null, 'b' => DeliveryStatus::RETRY, 'c' => DeliveryStatus::DROP];
+        $statuses = ['a' => null, 'b' => DeliveryStatus::Retry, 'c' => DeliveryStatus::Drop];
         $app = $this->app(new Subscription('pubsub', 'orders', deadLetterTopic: 'dead', metadata: ['x' => 'y']), static fn(
             TopicEvent $event,
         ): ?DeliveryStatus => array_key_exists($event->event->id, $statuses)
@@ -90,13 +90,13 @@ class TopicWorkerTest extends TestCase
         [$event] = $this->events;
         self::assertSame($expected, $event->event->data);
         self::assertSame([$type, 'shop', 'order.placed', 'orders', 'pubsub', '2026-12-23T10:00:00+00:00', null], [
-            $event->event->data_content_type,
+            $event->event->dataContentType,
             $event->event->source,
             $event->event->type,
             $event->event->topic,
-            $event->event->pubsub_name,
+            $event->event->pubsubName,
             $event->event->time?->format(DATE_ATOM),
-            $event->event->trace_id,
+            $event->event->traceId,
         ]);
         self::assertStringStartsWith('00-0af', $event->metadata['traceparent']);
     }
@@ -207,12 +207,12 @@ class TopicWorkerTest extends TestCase
             $this->events[] = $event;
         };
         $app = new DaprAppBuilder()
-            ->topic(new Subscription('pubsub', 'bulk', bulkSubscribe: new BulkSubscribe(true)), $handler)
+            ->topic(new Subscription('pubsub', 'bulk', bulkSubscribe: new BulkSubscribe()), $handler)
             ->topic(new Subscription(
                 'pubsub',
                 'raw',
                 metadata: ['rawPayload' => 'true'],
-                bulkSubscribe: new BulkSubscribe(true),
+                bulkSubscribe: new BulkSubscribe(),
             ), $handler)
             ->build();
         $this->receive($app, [
@@ -305,19 +305,19 @@ class TopicWorkerTest extends TestCase
         self::assertCount(1, $this->events);
     }
 
-    #[TestWith([200, '', DeliveryStatus::SUCCESS])]
-    #[TestWith([204, '', DeliveryStatus::SUCCESS])]
-    #[TestWith([200, 'thanks', DeliveryStatus::SUCCESS])]
-    #[TestWith([200, '{"status":"DROP"}', DeliveryStatus::DROP])]
-    #[TestWith([200, '{"status":"LATER"}', DeliveryStatus::RETRY])]
-    #[TestWith([200, '{"statuses":[{"entryId":"a","status":"RETRY"}]}', DeliveryStatus::RETRY])]
-    #[TestWith([200, '{"status":"RETRY"}<br><b>Warning</b>: {x} in y.php', DeliveryStatus::RETRY])]
-    #[TestWith([200, '{"Status":"DROP"}', DeliveryStatus::DROP])]
-    #[TestWith([200, '{"Statuses":[{"Status":"DROP"}]}', DeliveryStatus::DROP])]
-    #[TestWith([200, '{broken', DeliveryStatus::SUCCESS])]
-    #[TestWith([404, '', DeliveryStatus::DROP])]
-    #[TestWith([401, '', DeliveryStatus::RETRY])]
-    #[TestWith([500, '{"status":"SUCCESS"}', DeliveryStatus::RETRY])]
+    #[TestWith([200, '', DeliveryStatus::Success])]
+    #[TestWith([204, '', DeliveryStatus::Success])]
+    #[TestWith([200, 'thanks', DeliveryStatus::Success])]
+    #[TestWith([200, '{"status":"DROP"}', DeliveryStatus::Drop])]
+    #[TestWith([200, '{"status":"LATER"}', DeliveryStatus::Retry])]
+    #[TestWith([200, '{"statuses":[{"entryId":"a","status":"RETRY"}]}', DeliveryStatus::Retry])]
+    #[TestWith([200, '{"status":"RETRY"}<br><b>Warning</b>: {x} in y.php', DeliveryStatus::Retry])]
+    #[TestWith([200, '{"Status":"DROP"}', DeliveryStatus::Drop])]
+    #[TestWith([200, '{"Statuses":[{"Status":"DROP"}]}', DeliveryStatus::Drop])]
+    #[TestWith([200, '{broken', DeliveryStatus::Success])]
+    #[TestWith([404, '', DeliveryStatus::Drop])]
+    #[TestWith([401, '', DeliveryStatus::Retry])]
+    #[TestWith([500, '{"status":"SUCCESS"}', DeliveryStatus::Retry])]
     public function testTheResponseIsReadAsTheSidecarReadsIt(int $code, string $body, DeliveryStatus $status): void
     {
         self::assertSame($status, Acknowledgment::of(new Response($code, [], $body)));

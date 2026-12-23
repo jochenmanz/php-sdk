@@ -24,7 +24,8 @@ itself returned an error status. Failures without per-entry details (an unreacha
 error payload) throw a `DaprException`, matching single `publish()`.
 
 To publish to one topic repeatedly, `new \Dapr\PubSub\Topic('pubsub', 'orders', $client->pubsub, $logger)->publish($event)`
-binds the names once. A `CloudEvent` object is sent as `application/cloudevents+json`.
+binds the names once. To choose the attributes of the event yourself, publish a `CloudEvent` with it:
+`->publish(new \Dapr\PubSub\CloudEvent(id: 'order-1', source: 'shop', type: 'order.placed', data: ['id' => 1]))`.
 
 ## Subscribing
 
@@ -34,7 +35,7 @@ $handler = (new \Dapr\AppCallback\DaprAppBuilder())
         new \Dapr\PubSub\Subscription('redis-pubsub', 'my-topic', '/receive-message'),
         static function (\Dapr\AppCallback\TopicEvent $event): \Dapr\AppCallback\DeliveryStatus {
             // do something with $event->event, the CloudEvent
-            return \Dapr\AppCallback\DeliveryStatus::SUCCESS;
+            return \Dapr\AppCallback\DeliveryStatus::Success;
         },
     )
     ->build();
@@ -61,7 +62,7 @@ final class OrderHandler implements TopicHandler
     {
         $order = $event->dataAs(Order::class);
 
-        return DeliveryStatus::SUCCESS;
+        return DeliveryStatus::Success;
     }
 }
 ```
@@ -127,22 +128,22 @@ the same method. A payload that fails hydration throws `Dapr\Exceptions\Http\Mal
 
 - An invoked method returns `400` to the caller.
 - An event, job, or binding counts as failed, like any uncaught exception. For topic events, catch `MalformedPayload`
-  and return `DeliveryStatus::DROP`, because redelivery cannot fix an invalid payload.
+  and return `DeliveryStatus::Drop`, because redelivery cannot fix an invalid payload.
 
 ### Events and acknowledgment
 
 `TopicEvent::$event` is the `CloudEvent`: `->data` holds the decoded payload, and `->id`, `->type`, `->source`, and
-`->data_content_type` hold its attributes. `$pubsubName`, `$topic`, and `$metadata` (request headers) identify the
+`->dataContentType` hold its attributes. `$pubsubName`, `$topic`, and `$metadata` (request headers) identify the
 origin. The handler's return value tells the sidecar how to acknowledge the event:
 
 | Return | Sidecar behavior |
 | --- | --- |
-| `DeliveryStatus::SUCCESS`, or nothing | Acknowledges the event |
-| `DeliveryStatus::RETRY` | Redelivers according to the [retry policy](#dead-letters-raw-payloads-and-bulk-delivery) if configured, otherwise via the broker. With a dead-letter topic and no retry policy, the event is dead-lettered after one attempt. |
-| `DeliveryStatus::DROP` | Discards the event, or routes it to the dead-letter topic if configured |
-| Handler throws | Returns `500`, triggering redelivery like `RETRY` |
+| `DeliveryStatus::Success`, or nothing | Acknowledges the event |
+| `DeliveryStatus::Retry` | Redelivers according to the [retry policy](#dead-letters-raw-payloads-and-bulk-delivery) if configured, otherwise via the broker. With a dead-letter topic and no retry policy, the event is dead-lettered after one attempt. |
+| `DeliveryStatus::Drop` | Discards the event, or routes it to the dead-letter topic if configured |
+| Handler throws | Returns `500`, triggering redelivery like `DeliveryStatus::Retry` |
 
-A body that is not a valid CloudEvent cannot be fixed by redelivery, so the handler responds with `DROP` without
+A body that is not a valid CloudEvent cannot be fixed by redelivery, so the handler responds with status `DROP` without
 invoking your callback. Handlers must be idempotent: the sidecar provides at-least-once delivery.
 
 ### Dead letters, raw payloads and bulk delivery
@@ -154,7 +155,7 @@ use Dapr\PubSub\Subscription;
 new Subscription(
     'pubsub',
     'orders',
-    deadLetterTopic: 'orders-dead', // where DROP and exhausted retries go
+    deadLetterTopic: 'orders-dead', // where dropped events and exhausted retries go
     metadata: ['rawPayload' => 'true'], // events published without a CloudEvent envelope
     bulkSubscribe: new BulkSubscribe(maxMessagesCount: 50, maxAwaitDurationMs: 500),
 );

@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Laravel\Internal;
 
 use Dapr\Actors\ReentrantConfig;
+use Dapr\Bridge\Internal\ActorSettings;
+use Dapr\Bridge\Internal\ConfigValue;
 use DateInterval;
-use Exception;
 use InvalidArgumentException;
 
 /**
@@ -16,6 +17,9 @@ use InvalidArgumentException;
  * resolved.
  */
 // @mago-expect lint:cyclomatic-complexity — one validator for one config block; splitting it would scatter the rules
+/**
+ * @internal
+ */
 final readonly class ActorSettingsReader
 {
     /**
@@ -56,7 +60,7 @@ final readonly class ActorSettingsReader
                 throw new InvalidArgumentException("{$path}.class: class {$class} does not exist");
             }
 
-            $type = ConfigValue::optionalString($entry, 'type', $path) ?? basename(str_replace('\\', '/', $class));
+            $type = ConfigValue::optionalString($entry, 'type', $path) ?? ActorSettings::defaultType($class);
             if (array_key_exists($type, $actors)) {
                 throw new InvalidArgumentException(
                     "dapr.actors: type \"{$type}\" is configured for more than one class",
@@ -70,9 +74,6 @@ final readonly class ActorSettingsReader
     }
 
     /**
-     * Integer seconds (also as the digit string an `env()` call returns) or an ISO 8601 duration, like the Symfony
-     * bundle; months and years have no fixed length and Dapr cannot take them.
-     *
      * @param string $key `idle_timeout`, `scan_interval` or `drain_timeout`
      *
      * @throws InvalidArgumentException when the value is neither
@@ -86,7 +87,7 @@ final readonly class ActorSettingsReader
         }
 
         return (
-            self::parseInterval($value) ?? throw new InvalidArgumentException(
+            ActorSettings::duration($value) ?? throw new InvalidArgumentException(
                 "dapr.actors_config.{$key} must be a positive number of seconds or an ISO 8601 duration without months or years",
             )
         );
@@ -142,27 +143,5 @@ final readonly class ActorSettingsReader
         return is_array($actorsConfig)
             ? $actorsConfig
             : throw new InvalidArgumentException('dapr.actors_config must be an array');
-    }
-
-    private static function parseInterval(mixed $value): ?DateInterval
-    {
-        // @mago-expect analysis:mixed-assignment — the input may be an untyped Laravel config value; it is narrowed below.
-        $seconds = is_string($value) && ctype_digit($value) ? (int) $value : $value;
-        if (is_int($seconds)) {
-            return $seconds > 0 ? new DateInterval("PT{$seconds}S") : null;
-        }
-
-        return is_string($value) ? self::parseDuration($value) : null;
-    }
-
-    private static function parseDuration(string $duration): ?DateInterval
-    {
-        try {
-            $interval = new DateInterval($duration);
-        } catch (Exception) {
-            return null;
-        }
-
-        return $interval->y || $interval->m ? null : $interval;
     }
 }

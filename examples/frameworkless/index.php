@@ -70,7 +70,7 @@ set_error_handler(static function (int $level, string $message): bool {
 $onOrder = static function (TopicEvent $event): DeliveryStatus {
     error_log("order {$event->event->id}: " . json_encode($event->event->data));
 
-    return DeliveryStatus::SUCCESS;
+    return DeliveryStatus::Success;
 };
 
 $app = new class implements RequestHandlerInterface {
@@ -88,7 +88,7 @@ $app = new class implements RequestHandlerInterface {
 $handler = new DaprAppBuilder()
     ->actors(['Counter' => Counter::class])
     ->topic(new Subscription('pubsub', 'orders'), $onOrder)
-    ->topic(new Subscription('pubsub', 'orders-bulk', bulkSubscribe: new BulkSubscribe(true, 10, 500)), $onOrder)
+    ->topic(new Subscription('pubsub', 'orders-bulk', bulkSubscribe: new BulkSubscribe(10, 500)), $onOrder)
     ->binding('cron', static function (BindingEvent $event): void {
         error_log('cron fired');
     })

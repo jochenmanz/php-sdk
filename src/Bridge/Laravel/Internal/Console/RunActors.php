@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Bridge\Laravel\Console;
+namespace Dapr\Bridge\Laravel\Internal\Console;
 
 use Dapr\Actors\ActorWorker;
 use Dapr\AppCallback\DaprAppHandler;
@@ -11,6 +11,8 @@ use Psr\Log\LoggerInterface;
 
 /**
  * Hosts the app's actors over a stream until stopped.
+ *
+ * @internal
  */
 final class RunActors extends Command
 {

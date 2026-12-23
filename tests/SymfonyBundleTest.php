@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use Dapr\Actors\ActorConfig;
 use Dapr\Client\DaprClient;
-use Dapr\PubSub\PubSubConfiguration;
+use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -211,7 +211,7 @@ class SymfonyBundleTest extends TestCase
 
         self::assertSame(
             [],
-            new \Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer([SymfonyCounterClient::class], $proxyDir)->warmUp(
+            new \Dapr\Bridge\Symfony\Internal\ActorProxyCacheWarmer([SymfonyCounterClient::class], $proxyDir)->warmUp(
                 $kernel->getCacheDir(),
             ),
         );
@@ -238,7 +238,7 @@ class SymfonyBundleTest extends TestCase
             }
         };
         try {
-            new \Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer([SymfonyCounterClient::class], $directory, $logger)->warmUp('');
+            new \Dapr\Bridge\Symfony\Internal\ActorProxyCacheWarmer([SymfonyCounterClient::class], $directory, $logger)->warmUp('');
 
             self::assertCount(1, $logger->warnings);
             self::assertStringStartsWith('warning: ', $logger->warnings[0]);
@@ -292,7 +292,7 @@ class SymfonyBundleTest extends TestCase
     public function testDurationsBecomeDateIntervals(): void
     {
         $config = $this->boot([
-            'actors_config' => ['idle_timeout' => 3600, 'scan_interval' => 'PT30S', 'drain_timeout' => 'P1DT2H'],
+            'actors_config' => ['idle_timeout' => '3600', 'scan_interval' => 'PT30S', 'drain_timeout' => 'P1DT2H'],
         ])->get('test.actor_config');
 
         self::assertSame(
@@ -396,7 +396,6 @@ class SymfonyBundleTest extends TestCase
     public function testConfiguredSubscriptionsBuildWithEveryOption(): void
     {
         $container = $this->boot([
-            'pubsub' => ['default' => 'bus'],
             'subscriptions' => [
                 [
                     'pubsub_name' => 'bus',
@@ -409,10 +408,8 @@ class SymfonyBundleTest extends TestCase
                 ['pubsub_name' => 'bus', 'topic' => 'a b'],
             ],
         ]);
-        $pubSub = $container->get('test.pubsub_configuration');
+        $response = $container->get('test.app_handler')->handle(new ServerRequest('GET', '/dapr/subscribe'));
 
-        self::assertInstanceOf(PubSubConfiguration::class, $pubSub);
-        self::assertSame('bus', $pubSub->default);
         self::assertSame(
             [
                 [
@@ -425,7 +422,19 @@ class SymfonyBundleTest extends TestCase
                 ],
                 ['pubsubname' => 'bus', 'topic' => 'a b', 'route' => '/dapr/pubsub/bus/a%20b'],
             ],
-            json_decode(json_encode($pubSub->subscriptions, JSON_THROW_ON_ERROR), true),
+            json_decode((string) $response->getBody(), true),
+        );
+    }
+
+    public function testSubscriptionsMayHaveKeysAndNumericNames(): void
+    {
+        $response = $this->boot(['subscriptions' => ['orders' => ['pubsub_name' => 'bus', 'topic' => 123]]])
+            ->get('test.app_handler')
+            ->handle(new ServerRequest('GET', '/dapr/subscribe'));
+
+        self::assertSame(
+            '[{"pubsubname":"bus","topic":"123","route":"/dapr/pubsub/bus/123"}]',
+            str_replace('\/', '/', (string) $response->getBody()),
         );
     }
 
@@ -438,10 +447,10 @@ class SymfonyBundleTest extends TestCase
             foreach ([
                 'client' => DaprClient::class,
                 'actor_config' => ActorConfig::class,
-                'pubsub_configuration' => PubSubConfiguration::class,
+                'app_handler' => \Dapr\AppCallback\DaprAppHandler::class,
                 'actor_proxy' => \Dapr\Actors\ActorProxy::class,
                 'http_client' => 'dapr.http_client',
-                'proxy_warmer' => \Dapr\Bridge\Symfony\Cache\ActorProxyCacheWarmer::class,
+                'proxy_warmer' => \Dapr\Bridge\Symfony\Internal\ActorProxyCacheWarmer::class,
             ] as $alias => $id) {
                 $container->setAlias("test.{$alias}", $id)->setPublic(true);
             }

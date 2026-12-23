@@ -56,7 +56,7 @@ final class BuilderDefaultsTest extends TestCase
             self::assertSame(500, self::order($app)->getStatusCode());
 
             self::assertStringContainsString(
-                'Dapr: Dapr callback failed: no stock [RuntimeException in ' . __FILE__,
+                '[dapr] Dapr callback failed: no stock [RuntimeException in ' . __FILE__,
                 (string) file_get_contents($log),
             );
         } finally {

@@ -35,6 +35,6 @@ final class ErrorLogger extends AbstractLogger
             ? sprintf(' [%s in %s:%d]', $exception::class, $exception->getFile(), $exception->getLine())
             : '';
 
-        error_log('Dapr: ' . strtr((string) $message, $placeholders) . $origin);
+        error_log('[dapr] ' . strtr((string) $message, $placeholders) . $origin);
     }
 }

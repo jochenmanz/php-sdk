@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Dapr\Tests\Actors;
 
 use Dapr\Actors\ActorReference;
 use Dapr\Tests\DaprTests;
-use Dapr\Tests\Fixtures\ActorClass;
+use Dapr\Tests\Fixtures\Actors\ActorClass;
 
 class ActorReferenceTest extends DaprTests
 {
@@ -12,7 +14,7 @@ class ActorReferenceTest extends DaprTests
     {
         $actor = new ActorClass(
             'my-id',
-            new \Dapr\Tests\Fixtures\TestActorState(
+            new \Dapr\Tests\Fixtures\Actors\TestActorState(
                 $this->createStub(\Dapr\Client\Handlers\ActorHandler::class),
                 new \Psr\Log\NullLogger(),
             ),
@@ -24,25 +26,18 @@ class ActorReferenceTest extends DaprTests
         );
     }
 
-    public function testGetRequiresIActor(): void
+    public function testOnlyAnActorHasAReference(): void
     {
         $this->expectException(\LogicException::class);
         ActorReference::get(new \stdClass());
     }
 
-    public function testGetRequiresId(): void
+    public function testAnActorWithoutAnIdHasNoReference(): void
     {
         $actor = $this->createStub(\Dapr\Actors\Actor::class);
         $actor->method('getId')->willReturn(null);
         $this->expectException(\LogicException::class);
         ActorReference::get($actor);
-    }
-
-    public function testGetters(): void
-    {
-        $reference = new ActorReference('id', 'TestActor');
-        $this->assertSame('id', $reference->getActorId());
-        $this->assertSame('TestActor', $reference->getActorType());
     }
 
     public function testSerialization(): void

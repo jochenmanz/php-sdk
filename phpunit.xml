@@ -11,9 +11,14 @@
       <exclude>tests/integration</exclude>
     </testsuite>
   </testsuites>
+  <php>
+    <!-- The default logger writes to the error log, which would end up between the results -->
+    <ini name="error_log" value="/dev/null"/>
+  </php>
   <groups>
     <exclude>
       <group>probe</group>
+      <group>swoole</group>
     </exclude>
   </groups>
   <source>

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Tests\Workflow\Internal\Replay;
 
 use Dapr\Tests\Mocks\HistoryEventArrays;
-use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\Internal\Replay\OrchestrationPhase;
 use Dapr\Workflow\Internal\Replay\RecordedHistory;
 use Dapr\Workflow\WorkflowContext;
@@ -31,7 +30,7 @@ class RecordedHistoryTest extends TestCase
         self::assertFalse($history->isSuspended);
     }
 
-    public function testTerminateWhileSuspendedEndsTheOrchestrationAndDropsBufferedEvents(): void
+    public function testTerminateWhileSuspendedEndsTheWorkflowAndDropsBufferedEvents(): void
     {
         $history = new RecordedHistory();
         $this->apply($history, ['type' => 'executionSuspended']);
@@ -46,7 +45,7 @@ class RecordedHistoryTest extends TestCase
         self::assertSame([], $history->raisedEvents, 'Buffered event must not apply');
     }
 
-    public function testSuspendAfterTerminateKeepsTheOrchestrationTerminated(): void
+    public function testSuspendAfterTerminateKeepsTheWorkflowTerminated(): void
     {
         $history = new RecordedHistory();
         $this->apply($history, ['type' => 'executionTerminated', 'output' => null]);
@@ -93,7 +92,7 @@ class RecordedHistoryTest extends TestCase
         self::assertSame(3, $history->scheduled[1]['order']);
     }
 
-    public function testSuspendedOrchestrationRunsToPublishItsStatusButEmitsNoActions(): void
+    public function testASuspendedWorkflowPublishesItsStatusButStartsNothing(): void
     {
         $ran = 0;
         $orchestrator = static function (WorkflowContext $context) use (&$ran): string {

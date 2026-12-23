@@ -7,7 +7,7 @@ namespace Dapr\Tests\Bridge;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\Grpc\Internal\Codec;
-use Dapr\Tests\Fixtures\SymfonyBridgeKernel;
+use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeKernel;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
 use Dapr\Workflow\Internal\Worker\WorkItemSignature;
 use Dapr\Workflow\Registry;

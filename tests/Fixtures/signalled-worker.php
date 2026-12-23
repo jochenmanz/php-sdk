@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * Runs workers and signals its own process. WorkflowWorkerTest checks the output and how the process ends.
+ * Runs workers and signals its own process. WorkerSignalsTest checks the output and how the process ends.
  */
 
 use Dapr\Concurrency\Concurrent;

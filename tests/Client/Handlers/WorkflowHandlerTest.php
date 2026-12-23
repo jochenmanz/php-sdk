@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Tests\DaprTests;
@@ -186,27 +188,6 @@ class WorkflowHandlerTest extends DaprTests
         $this->assertRequestUri('/v1.0/workflows/dapr/test-instance-123/raiseEvent/approval_received', $request);
     }
 
-    public function testWorkflowStatusEnum()
-    {
-        $this->assertSame('RUNNING', WorkflowStatus::Running->value);
-        $this->assertSame('COMPLETED', WorkflowStatus::Completed->value);
-        $this->assertSame('CONTINUED_AS_NEW', WorkflowStatus::ContinuedAsNew->value);
-        $this->assertSame('FAILED', WorkflowStatus::Failed->value);
-        $this->assertSame('CANCELED', WorkflowStatus::Canceled->value);
-        $this->assertSame('TERMINATED', WorkflowStatus::Terminated->value);
-        $this->assertSame('PENDING', WorkflowStatus::Pending->value);
-        $this->assertSame('SUSPENDED', WorkflowStatus::Suspended->value);
-
-        $this->assertSame(WorkflowStatus::Running, WorkflowStatus::from('RUNNING'));
-        $this->assertSame(WorkflowStatus::Completed, WorkflowStatus::from('COMPLETED'));
-        foreach ([WorkflowStatus::Completed, WorkflowStatus::Failed, WorkflowStatus::Canceled, WorkflowStatus::Terminated] as $status) {
-            self::assertTrue($status->isTerminal(), $status->value);
-        }
-        foreach ([WorkflowStatus::Running, WorkflowStatus::Pending, WorkflowStatus::Suspended, WorkflowStatus::ContinuedAsNew] as $status) {
-            self::assertFalse($status->isTerminal(), $status->value);
-        }
-    }
-
     private static function stateResponse(string $status, array $properties = []): \GuzzleHttp\Psr7\Response
     {
         return new \GuzzleHttp\Psr7\Response(200, body: json_encode([
@@ -318,5 +299,29 @@ class WorkflowHandlerTest extends DaprTests
         $this->expectException(\Dapr\Exceptions\WaitTimedOut::class);
         $this->expectExceptionMessage("Workflow 'wf-1' did not complete within 0s; it is RUNNING");
         $this->getNewWorkflowHandler($stack->client)->waitForCompletion('wf-1', timeoutSeconds: 0, pollIntervalMs: 0);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['RUNNING', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['PENDING', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['SUSPENDED', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['CONTINUED_AS_NEW', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['COMPLETED', true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['FAILED', true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['CANCELED', true])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['TERMINATED', true])]
+    public function testTheStatusTellsWhetherTheWorkflowInstanceHasEnded(string $status, bool $hasEnded): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: json_encode([
+            'instanceID' => 'a',
+            'workflowName' => 'W',
+            'createdAt' => '2026-01-01T00:00:00Z',
+            'lastUpdatedAt' => '2026-01-01T00:00:00Z',
+            'runtimeStatus' => $status,
+        ]))]);
+
+        $state = $this->getNewWorkflowHandler($stack->client)->getState('a');
+
+        self::assertSame($status, $state->runtimeStatus->value);
+        self::assertSame($hasEnded, $state->runtimeStatus->isTerminal());
     }
 }

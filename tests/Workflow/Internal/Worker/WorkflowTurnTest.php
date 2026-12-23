@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Workflow\Internal\Worker;
 
 use ArrayObject;
+use DomainException;
 use Dapr\Tests\Mocks\ReplayHarness;
 use Dapr\Workflow\ExternalEventTimeoutException;
 use Dapr\Workflow\Internal\Action\CompleteOrchestration;

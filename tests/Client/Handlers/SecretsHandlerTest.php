@@ -1,12 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Dapr\Tests\Client\Handlers;
 
-use Dapr\Client\Handlers\SecretsHandler;
-use Dapr\Exceptions\DaprException;
 use Dapr\Tests\DaprTests;
-use DI\DependencyException;
-use DI\NotFoundException;
 
 class SecretsHandlerTest extends DaprTests
 {

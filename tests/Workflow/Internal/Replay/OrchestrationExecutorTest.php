@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Dapr\Tests\Workflow\Internal\Replay;
 
 use Dapr\Tests\Mocks\ReplayHarness;
 use Dapr\Tests\DaprTests;
-use Dapr\Workflow\ActivityContext;
+use Dapr\Workflow\ContinueAsNewException;
 use Dapr\Workflow\ExternalEventTimeoutException;
 use Dapr\Workflow\Internal\Action\CompleteOrchestration;
 use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
@@ -12,10 +14,7 @@ use Dapr\Workflow\Internal\Action\CreateEventTimeout;
 use Dapr\Workflow\Internal\Action\CreateTimer;
 use Dapr\Workflow\Internal\Action\ScheduleTask;
 use Dapr\Workflow\Internal\Action\TerminateOrchestration;
-use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\Internal\Replay\OrchestrationResult;
-use Dapr\Workflow\Registry;
-use Dapr\Workflow\Task;
 use Dapr\Workflow\WorkflowContext;
 
 class OrchestrationExecutorTest extends DaprTests
@@ -39,26 +38,6 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertArrayHasKey(1, $result->actions);
         $this->assertInstanceOf(ScheduleTask::class, $result->actions[1]);
         $this->assertSame('ProcessOrder', $result->actions[1]->name);
-    }
-
-    public function testSequentialActivitiesProduceOnePendingAction()
-    {
-        $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1');
-
-        $result = $executor->execute(
-            function (WorkflowContext $ctx) {
-                yield $ctx->callActivity('Step1');
-                yield $ctx->callActivity('Step2');
-                yield $ctx->callActivity('Step3');
-            },
-            null,
-            [],
-            [],
-        );
-
-        $this->assertCount(1, $result->actions);
-        $this->assertArrayHasKey(1, $result->actions);
-        $this->assertSame('Step1', $result->actions[1]->name);
     }
 
     public function testTaskIdIncrementsSequentially()
@@ -172,7 +151,7 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertSame(['childResult' => ['value' => 42]], $result->actions[2]->result);
     }
 
-    public function testFailedChildWorkflowIsThrownIntoOrchestrator()
+    public function testTheFailureOfAChildWorkflowIsThrownIntoTheWorkflow()
     {
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('parent-1');
         $pastEvents = [
@@ -228,23 +207,6 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertSame('Step2', $result->actions[2]->name);
     }
 
-    public function testTaskIdPreservedInAction()
-    {
-        $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1');
-
-        $result = $executor->execute(
-            function (WorkflowContext $ctx) {
-                yield $ctx->callActivity('First');
-            },
-            null,
-            [],
-            [],
-        );
-
-        // The action keeps the sequence ID it was scheduled under
-        $this->assertSame([1], array_keys($result->actions));
-    }
-
     public function testContinueAsNewIsTheExecutorsResult()
     {
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1');
@@ -289,7 +251,7 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertInstanceOf(\Dapr\Workflow\Internal\Action\ContinueAsNew::class, $result->actions[0]);
     }
 
-    public function testFailedTaskThrowsInGenerator()
+    public function testAFailedActivityThrowsIntoTheWorkflow()
     {
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1');
 
@@ -757,5 +719,67 @@ class OrchestrationExecutorTest extends DaprTests
         $executor->execute($orchestrator, null, $pastEvents, []);
         $this->assertTrue($orchestratorStates[0], 'Replay execution should be replaying');
         $this->assertTrue($orchestratorStates[1], 'Replay execution should remain replaying');
+    }
+
+    public function testTheTimeOfAnEventIsThatOfItsTurn(): void
+    {
+        $times = [];
+        new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1')->execute(function (WorkflowContext $ctx) use (&$times) {
+            $times[] = $ctx->getCurrentDateTime()->format('H:i');
+            yield $ctx->callActivity('Step1');
+            $times[] = $ctx->getCurrentDateTime()->format('H:i');
+        }, null, [
+            ['type' => 'executionStarted', 'timestamp' => new \DateTimeImmutable('2026-01-01T09:00:00Z')],
+            ['type' => 'workflowStarted', 'timestamp' => new \DateTimeImmutable('2026-01-01T10:00:00Z')],
+            ['type' => 'taskScheduled', 'taskId' => 1],
+            ['type' => 'workflowStarted', 'timestamp' => new \DateTimeImmutable('2026-01-01T10:05:00Z')],
+            [
+                'type' => 'taskCompleted',
+                'taskId' => 1,
+                'result' => null,
+                'timestamp' => new \DateTimeImmutable('2026-01-01T10:04:00Z'),
+            ],
+        ]);
+
+        self::assertSame(['10:00', '10:05'], $times);
+    }
+
+    public function testTheFirstContinueAsNewCounts(): void
+    {
+        $result = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1')->execute(static function (WorkflowContext $ctx): void {
+            try {
+                $ctx->continueAsNew('first');
+            } catch (ContinueAsNewException) {
+                $ctx->continueAsNew('second');
+            }
+        }, null);
+
+        self::assertSame('first', array_first($result->actions)->newInput);
+    }
+
+    public function testAnUnknownVersionOfRandomIdsIsRefused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1')->execute(
+            static fn(WorkflowContext $ctx): string => $ctx->getRandomId('a', version: 3),
+            null,
+        );
+    }
+
+    public function testAnEventTimeoutMayBeZeroButMustEndInTheRangeOfDapr(): void
+    {
+        $wait = static fn(int $seconds): array => new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1')->execute(
+            static function (WorkflowContext $ctx) use ($seconds) {
+                yield $ctx->waitForExternalEvent('Approved', $seconds);
+            },
+            null,
+            [['type' => 'workflowStarted', 'timestamp' => new \DateTimeImmutable('2026-01-01T10:00:00Z')]],
+        )->actions;
+
+        self::assertCount(1, $wait(0));
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('outside the supported timer range');
+        $wait(8_000 * 366 * 86_400);
     }
 }

@@ -6,7 +6,6 @@ namespace Dapr\Tests\Client\Transport;
 
 use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\DaprThrowable;
 use Dapr\Exceptions\SidecarUnavailable;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
@@ -182,93 +181,6 @@ class GuzzleTransportTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('generic error');
         $this->transport(new \RuntimeException('generic error'))->request('GET', '/x')->wait();
-    }
-
-    public function testAConstructedExceptionHasNoErrorCode(): void
-    {
-        $e = new DaprException('plain');
-
-        self::assertNull($e->getDaprErrorCode());
-        self::assertNull($e->getStatusCode());
-    }
-
-    public function testEveryDeliberateSdkExceptionIsADaprThrowable(): void
-    {
-        foreach ([
-            new DaprException(),
-            new \Dapr\Exceptions\SaveStateFailure(),
-            new \Dapr\Exceptions\DeleteStateFailure(),
-            new \Dapr\Exceptions\StaleObjectEtags('X'),
-            new \Dapr\Exceptions\ObjectCreationFailed(),
-            new \Dapr\Exceptions\IllegalStateTransition(),
-            new \Dapr\Exceptions\Http\NotFound(),
-            new \Dapr\Exceptions\KeyNotFound(),
-            new \Dapr\Exceptions\WaitTimedOut(),
-            new \Dapr\Exceptions\MalformedResponse(),
-            new \Dapr\Exceptions\CacheFailure(),
-        ] as $exception) {
-            self::assertInstanceOf(DaprThrowable::class, $exception, $exception::class);
-        }
-    }
-
-    public function testEverySdkExceptionClassIsADaprThrowable(): void
-    {
-        $internal = [\Dapr\AppCallback\Internal\CallbackFailed::class];
-        $source = realpath(__DIR__ . '/../../../src');
-        self::assertIsString($source);
-        $missing = [];
-        $checked = 0;
-        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source)) as $file) {
-            if (!$file instanceof \SplFileInfo || $file->getExtension() !== 'php') {
-                continue;
-            }
-            $relative = substr($file->getPathname(), strlen($source) + 1, -strlen('.php'));
-            $class = 'Dapr\\' . str_replace('/', '\\', $relative);
-            if (!class_exists($class) || !is_subclass_of($class, \Throwable::class)) {
-                continue;
-            }
-            $checked++;
-            if (!is_subclass_of($class, DaprThrowable::class) && !in_array($class, $internal, true)) {
-                $missing[] = $class;
-            }
-        }
-
-        self::assertGreaterThan(10, $checked);
-        self::assertSame([], $missing, 'Every SDK exception implements DaprThrowable');
-    }
-
-    public function testNoBareRuntimeExceptionOrTypeErrorIsThrownOutsideTheAllowList(): void
-    {
-        // Files that raise PHP's own exception on purpose: the caller broke a contract (a wrong option, class or
-        // configuration value) or hosts the SDK wrongly. Sidecar payloads and runtime failures throw a DaprThrowable.
-        $allowed = [
-            'AppCallback/SapiEmitter.php' => 'emitting after output started is a hosting mistake',
-            'Bridge/Laravel/DaprServiceProvider.php' => 'config values, like the sibling InvalidArgumentException errors',
-            'Bridge/Symfony/Messenger/DaprPubSubTransportFactory.php' => 'transport options',
-            'Client/Internal/TokenRequestOptions.php' => 'the caller\'s own Guzzle options',
-            'Helpers/Internal/Hydrator.php' => 'a class the caller named cannot be hydrated',
-        ];
-        $source = realpath(__DIR__ . '/../../../src');
-        self::assertIsString($source);
-        $offenders = [];
-        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source)) as $file) {
-            if (!$file instanceof \SplFileInfo || $file->getExtension() !== 'php') {
-                continue;
-            }
-            $relative = substr($file->getPathname(), strlen($source) + 1);
-            $code = (string) file_get_contents($file->getPathname());
-            if (
-                !array_key_exists($relative, $allowed)
-                && preg_match_all('/throw\s+new\s+\\\\?(?:RuntimeException|TypeError)\b/', $code, $matches) > 0
-            ) {
-                $offenders[$relative] = $matches[0];
-            }
-        }
-
-        self::assertSame([], $offenders, 'Throw a DaprThrowable, or add the file to the allow-list with a reason.');
-        foreach (array_keys($allowed) as $relative) {
-            self::assertFileExists($source . '/' . $relative, 'A stale allow-list entry hides nothing.');
-        }
     }
 
     public function testAStreamedCallKeepsItsTimeLimit(): void

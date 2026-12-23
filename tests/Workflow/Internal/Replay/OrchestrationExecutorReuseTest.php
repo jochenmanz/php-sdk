@@ -6,7 +6,6 @@ namespace Dapr\Tests\Workflow\Internal\Replay;
 
 use Dapr\Workflow\Internal\Action\CompleteOrchestration;
 use Dapr\Workflow\Internal\Action\ScheduleTask;
-use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\WorkflowContext;
 use DateTimeImmutable;
 use Generator;

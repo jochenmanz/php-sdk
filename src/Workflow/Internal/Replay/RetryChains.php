@@ -167,6 +167,7 @@ final readonly class RetryChains
                 $chain->input,
                 $this->ids->taskExecutionId($chain->taskId),
                 $chain->appId,
+                $chain->propagation,
             );
         }
 
@@ -176,6 +177,7 @@ final readonly class RetryChains
             $chain->input,
             retryParentInstanceId: $this->ids->childWorkflow($chain->taskId, $chain->instanceId),
             appId: $chain->appId,
+            propagation: $chain->propagation,
         );
     }
 

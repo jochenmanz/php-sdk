@@ -124,6 +124,8 @@ self::assertSame(['id' => 7], $tester->activityCalls('Charge')[0]->input);
 
 - **Fakes:** replace the activities that have side effects, and those of other apps. `fakeWorkflow()` does the same for
   child workflows. A fake that throws makes the call fail, but a failed PHPUnit assertion in a fake ends the test.
+- **Shared history:** a workflow that [shares its history](workflows.md#sharing-the-history) appears there with the app ID
+  `app-under-test`.
 - **Time:** activities take none. `$tester->advance(3600)` lets an hour pass, for example to test a timeout.
 - **Results:** `$checkout->status()`, `failure()` and `customStatus()` tell how it went. `$tester->instances('Ship')` finds
   child workflows and workflows that were started independently.

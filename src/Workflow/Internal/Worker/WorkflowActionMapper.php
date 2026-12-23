@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Internal\Worker;
 
+use Dapr\Workflow\HistoryPropagation;
 use Dapr\Workflow\Internal\Action\CompleteOrchestration;
 use Dapr\Workflow\Internal\Action\ContinueAsNew;
 use Dapr\Workflow\Internal\Action\CreateActivityRetryTimer;
@@ -34,6 +35,10 @@ final class WorkflowActionMapper
     public const int FAILED = 3;
     public const int TERMINATED = 5;
 
+    /** `HistoryPropagationScope` in the proto. */
+    public const int OWN_HISTORY = 1;
+    public const int LINEAGE = 2;
+
     private function __construct() {}
 
     /**
@@ -61,6 +66,7 @@ final class WorkflowActionMapper
                     'name' => $action->name,
                     'input' => self::payload($action->input),
                     'taskExecutionId' => $action->taskExecutionId,
+                    'historyPropagationScope' => self::scope($action->propagation),
                 ]],
                 $action instanceof CreateChildWorkflow => ['createChildWorkflow' => [
                     'instanceId' => $action->instanceId,
@@ -69,6 +75,7 @@ final class WorkflowActionMapper
                     'retryParentInstanceInfo' => $action->retryParentInstanceId === null
                         ? null
                         : ['instanceID' => $action->retryParentInstanceId],
+                    'historyPropagationScope' => self::scope($action->propagation),
                 ]],
                 $action instanceof StartIndependentWorkflow => ['createDetachedWorkflow' => [
                     'instanceId' => $action->instanceId,
@@ -88,6 +95,15 @@ final class WorkflowActionMapper
                 default => ['completeWorkflow' => self::completion($action)],
             },
         ];
+    }
+
+    private static function scope(?HistoryPropagation $propagation): ?int
+    {
+        return match ($propagation) {
+            HistoryPropagation::OwnHistory => self::OWN_HISTORY,
+            HistoryPropagation::Lineage => self::LINEAGE,
+            null => null,
+        };
     }
 
     /**

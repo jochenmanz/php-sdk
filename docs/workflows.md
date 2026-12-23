@@ -365,6 +365,42 @@ Dapr placement service (the part of Dapr that knows where actors run) and the sa
 If the other app has no connected worker, Dapr cannot hand the call over and holds back the whole workflow, including its
 timers and everything else it does in that turn. It continues once the other app is available.
 
+### Sharing the history
+
+An activity or child workflow sees only its input. With `propagateHistory` it can also read which steps led to the call, for
+example to ship only what was really checked:
+
+```php
+use Dapr\Workflow\HistoryPropagation;
+
+$registry->workflow('Checkout', static function (WorkflowContext $ctx, array $order): \Generator {
+    yield $ctx->callActivity('CheckFraud', $order);
+
+    return yield $ctx->callChildWorkflow('Ship', $order, propagateHistory: HistoryPropagation::OwnHistory);
+});
+
+$registry->workflow('Ship', static function (WorkflowContext $ctx, array $order): \Generator {
+    $caller = array_last($ctx->getPropagatedHistory()); // null when the caller shares nothing
+    if ($caller?->workflowName !== 'Checkout' || $caller->completionOf('CheckFraud')?->getResult() !== 'passed') {
+        throw new \RuntimeException('This order was not checked.');
+    }
+
+    return yield $ctx->callActivity('Pack', $order);
+});
+```
+
+- `OwnHistory` shares the steps of the calling workflow. `Lineage` adds what that workflow has received from its own caller,
+  so the list holds one entry per workflow, the caller last.
+- An entry has `appId`, `instanceId`, `workflowName` and [`events`](#history-and-rerun). `completionOf()` finds the last call
+  of an activity or child workflow, and returns `null` unless it succeeded.
+- `ActivityContext` has the same method. Every [retry](#retry-policies) gets the history too.
+- After `continueAsNew()`, the last entry is the workflow's own previous run. With `OwnHistory` the caller is no longer in the
+  list, and with `Lineage` the list grows by an entry per run. So read what you need in the first run, and pass it on in the
+  new input.
+- Dapr vouches for the history only when
+  [history signing](https://docs.dapr.io/developing-applications/building-blocks/workflow/workflow-history-signing/) is on.
+- The shared history counts toward the [size limit](#limits).
+
 ### Without waiting for it
 
 `scheduleNewWorkflow()` starts an independent workflow:

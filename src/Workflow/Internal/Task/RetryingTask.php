@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Internal\Task;
 
 use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Workflow\HistoryPropagation;
 use Dapr\Workflow\RetryPolicy;
 use Dapr\Workflow\TaskKind;
 
@@ -39,6 +40,7 @@ final class RetryingTask extends ResolvableTask
         public readonly \DateTimeImmutable $startedAt,
         public readonly ?string $instanceId = null,
         public readonly ?string $appId = null,
+        public readonly ?HistoryPropagation $propagation = null,
     ) {
         parent::__construct($firstAttemptTaskId, $kind, $name);
         if ($kind !== TaskKind::Activity && $kind !== TaskKind::ChildWorkflow) {

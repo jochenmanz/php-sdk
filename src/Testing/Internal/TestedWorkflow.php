@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Testing\Internal;
 
+use Dapr\Grpc\Internal\Codec;
+use Dapr\Workflow\Internal\Worker\WorkflowActionMapper;
 use Dapr\Workflow\WorkflowStatus;
 
 /**
@@ -11,8 +13,12 @@ use Dapr\Workflow\WorkflowStatus;
  *
  * @internal
  */
+// @mago-expect lint:too-many-properties — the parts of a stored instance
 final class TestedWorkflow
 {
+    /** The app ID that callees see; Dapr always sends one. */
+    private const string APP_UNDER_TEST = 'app-under-test';
+
     private const array EXTERNAL = ['eventRaised', 'executionSuspended', 'executionResumed', 'executionTerminated'];
 
     public WorkflowStatus $status = WorkflowStatus::Pending;
@@ -39,6 +45,9 @@ final class TestedWorkflow
     /** @var array<string, mixed>|null */
     public ?array $failure = null;
 
+    /** @var array{scope: int, chunks: list<array<string, mixed>>}|null what the caller has shared, as a message */
+    public ?array $propagatedHistory = null;
+
     private readonly int $parentGeneration;
 
     /**
@@ -64,6 +73,38 @@ final class TestedWorkflow
     public function parent(): ?self
     {
         return $this->parent?->generation === $this->parentGeneration ? $this->parent : null;
+    }
+
+    /**
+     * The history that this workflow passes to an activity or workflow that it calls.
+     *
+     * @param int $scope as in the protocol; 0 for nothing
+     *
+     * @return array{scope: int, chunks: list<array<string, mixed>>}|null
+     */
+    public function share(int $scope): ?array
+    {
+        if ($scope === 0) {
+            return null;
+        }
+        $codec = new Codec();
+        $received = $scope === WorkflowActionMapper::LINEAGE ? $this->propagatedHistory['chunks'] ?? [] : [];
+
+        return [
+            'scope' => $scope,
+            'chunks' => [
+                ...$received,
+                [
+                    'appId' => $this->appId ?? self::APP_UNDER_TEST,
+                    'instanceId' => $this->id,
+                    'workflowName' => $this->name,
+                    'rawEvents' => array_map(static fn(array $event): string => $codec->encode(
+                        'HistoryEvent',
+                        $event,
+                    ), $this->history),
+                ],
+            ],
+        ];
     }
 
     public function isReady(): bool
@@ -100,6 +141,8 @@ final class TestedWorkflow
         $this->executionId = $executionId;
         $this->generation++;
         $this->turns = 0;
+        // Dapr passes on what a workflow has received, with the history of the generation that ends.
+        $this->propagatedHistory = $this->share($this->propagatedHistory['scope'] ?? 0);
         $this->history = [];
         // Results of activities, child workflows and timers belong to the previous generation.
         $external = array_filter(

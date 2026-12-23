@@ -21,6 +21,8 @@ use Throwable;
 /**
  * Runs one turn of a workflow with the version of the code that the instance started with.
  *
+ * @phpstan-import-type PropagatedChunk from PropagatedHistories
+ *
  * @internal
  */
 final readonly class WorkflowTurn
@@ -36,6 +38,7 @@ final readonly class WorkflowTurn
      *     executionId?: array{value: string},
      *     pastEvents: list<array<string, mixed>>,
      *     newEvents: list<array<string, mixed>>,
+     *     propagatedHistory?: array{chunks: list<PropagatedChunk>},
      * } $request
      */
     public function run(WorkItemAddress $address, array $request): WorkItemResult
@@ -58,6 +61,7 @@ final readonly class WorkflowTurn
                 $request['instanceId'],
                 $request['executionId']['value'] ?? '',
                 $version,
+                $request['propagatedHistory'] ?? null,
             );
             $result = $executor->execute(
                 $workflow,

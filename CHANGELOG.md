@@ -38,8 +38,8 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
     HTTP building-block handlers are converted: no `...Async` methods remain. `Concurrent::delay()` pauses a task
     without blocking siblings (it rejects negative, infinite, NaN or unrepresentable durations with
     `InvalidArgumentException`), and `workflow->waitForStart()`, `workflow->waitForCompletion()` and
-    `sidecar->awaitStarted()` use it. `bulk` publishing throws a `DaprException` for failures without a per-entry report; `unsubscribe()` throws
-    on error responses instead of returning `false`; a workflow state without a timestamp is rejected; `isHealthy()`
+    `sidecar->awaitStarted()` use it. `bulk` publishing throws a `DaprException` for failures without a per-entry
+    report; `unsubscribe()` throws on error responses instead of returning `false`; a workflow state without a timestamp is rejected; `isHealthy()`
     propagates cancellation and the shutdown handler logs errors instead of throwing. `DaprLockStore` rejects an acquire
     (with `LockAcquiringException`, not `LockConflictedException`) or release of a key with a pending acquisition,
     across equivalent store instances, and a late release response no longer removes a lease acquired in the meantime.
@@ -131,6 +131,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Fixed
 
+- An entry of `publishBulk()` that is retried with its `originalMessage` keeps its metadata.
 - Opt-in retries (`DaprClient::create(retries: n)`) now also repeat idempotent calls whose connection was dropped or
   timed out before any response, as documented. Before, only refused connections were retried. Responses that timed
   out while arriving, non-idempotent calls, and effectful calls (including service invocations selected via

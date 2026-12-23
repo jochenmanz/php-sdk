@@ -61,7 +61,7 @@ $client->state->save('statestore', new \Dapr\State\StateItem('key', 'value'));
 | `publishEvent` | `$client->pubsub->publish` |
 | `invokeMethod` | `$client->invoke->invokeMethod` (the PSR-7 response), or `$client->invoke->invoke` (the decoded body). The HTTP headers argument `metadata` is now `headers` |
 | `invokeBinding` | `$client->binding->send`; the argument `dataType` is now `as` |
-| `createInvokeBindingRequest` | `new \Dapr\Client\BindingRequest(bindingName: …, operation: …, data: …)`; `data` is a string, so pass `json_encode($data)` for anything else |
+| `createInvokeBindingRequest` | `new \Dapr\Client\BindingRequest(bindingName: …, operation: …, data: …)`; pass `json_encode($data)`, also for strings, to send what 1.x sent |
 | `getSecret`, `getBulkSecret` | `$client->secret->get`, `getBulk` |
 | `invokeActorMethod` | `$client->actor->invoke` |
 | `getActorState`, `saveActorState` | `$client->actor->getState`, `saveState` |
@@ -339,8 +339,9 @@ The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserializ
   returning `false`.
 - Or publish directly with `$client->pubsub->publish(...)`. `publishBulk()` is new.
 - `$client->pubsub->publish()` sends a `CloudEvent` as `application/cloudevents+json` and ignores its `contentType`
-  argument for it, as `Topic` does. In 1.x, `publishEvent()` sent it as `application/json` unless told otherwise, and
-  Dapr wrapped it into a second CloudEvent. A subscriber that unwrapped the inner event must stop doing so.
+  argument for it, as `Topic` does. In 1.x, `publishEvent()` sent it as `application/json` unless told otherwise,
+  with the names of the PHP properties (`spec_version`, `data_content_type`), and Dapr wrapped that into a CloudEvent of
+  its own. A subscriber that read the inner object must read the delivered event instead.
 - Subscribing moved to `DaprAppBuilder::topic()` (see step 4).
 
 ## 9. Framework bridges and cache

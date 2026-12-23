@@ -94,6 +94,9 @@ class PubSubHandler
                         'metadata' => true,
                     ]) === [];
                 $options = $envelope ? $message : [];
+                // The `originalMessage` of a failed entry, passed back here for a retry, holds its metadata as an object.
+                // @mago-expect analysis:mixed-assignment — narrowed below
+                $metadata = $options['metadata'] ?? null;
                 // @mago-expect analysis:mixed-assignment — payloads may have any JSON-encodable type
                 $event = $envelope ? $message['event'] : $message;
 
@@ -105,7 +108,7 @@ class PubSubHandler
                             ?? ($event instanceof CloudEvent ? self::CLOUD_EVENT : 'application/json'),
                     // Sidecar expects metadata as a string map; object cast ensures empty maps encode as `{}`.
                     'metadata' => MetadataValue::map(
-                        is_array($options['metadata'] ?? null) ? $options['metadata'] : [],
+                        is_array($metadata) || $metadata instanceof \stdClass ? (array) $metadata : [],
                     ),
                 ];
             },

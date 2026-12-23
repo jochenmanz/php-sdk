@@ -39,8 +39,21 @@ composer install
 composer integration-tests   # runs bash .github/scripts/integration.sh
 ```
 
-The script uses local ports 6379, 7700, 9502, 3500, 50001, 50006 and 50007, and cleans up its containers
-and PHP workers when it exits. The full suite fails if any test is skipped.
+The script uses these local ports, and cleans up its containers and PHP workers when it exits:
+
+| Ports | Used by |
+|---|---|
+| 3500 to 3502 | HTTP API of the three sidecars |
+| 3510 to 3512 | gRPC API of the sidecars |
+| 3520 to 3522 | internal gRPC of the sidecars |
+| 3530 to 3532 | metrics of the sidecars |
+| 3540, 3541 | placement, scheduler |
+| 6379, 7700 | Redis, Meilisearch |
+| 9502, 9503 | test app, app of the workflow tests |
+
+Keep new ports below 32768: Linux may give the higher ones to outgoing connections.
+
+The full suite fails if any test is skipped.
 
 The alpha-data tests exercise the in-memory binary store and Meilisearch search/vector components.
 

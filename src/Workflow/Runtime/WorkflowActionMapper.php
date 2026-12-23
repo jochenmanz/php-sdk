@@ -13,8 +13,10 @@ use Dapr\Workflow\Runtime\Action\CreateEventTimeout;
 use Dapr\Workflow\Runtime\Action\CreateTimer;
 use Dapr\Workflow\Runtime\Action\FailOrchestration;
 use Dapr\Workflow\Runtime\Action\OrchestrationAction;
+use Dapr\Workflow\Runtime\Action\PostponeContinueAsNew;
 use Dapr\Workflow\Runtime\Action\ReportMissingVersion;
 use Dapr\Workflow\Runtime\Action\ScheduleTask;
+use Dapr\Workflow\Runtime\Action\StartIndependentWorkflow;
 use Dapr\Workflow\Runtime\Action\TerminateOrchestration;
 use Dapr\Workflow\Runtime\History\EventRaised;
 use Dapr\Workflow\Runtime\History\HistoryEvent;
@@ -43,8 +45,17 @@ final class WorkflowActionMapper
      */
     public static function map(int $id, OrchestrationAction $action): array
     {
+        $target = match (true) {
+            $action instanceof ScheduleTask,
+            $action instanceof CreateChildWorkflow,
+            $action instanceof StartIndependentWorkflow,
+                => $action->target,
+            default => null,
+        };
+
         return [
             'id' => $id,
+            'router' => $target?->toMessage(),
             ...match (true) {
                 $action instanceof ScheduleTask => ['scheduleTask' => [
                     'name' => $action->name,
@@ -59,10 +70,19 @@ final class WorkflowActionMapper
                         ? null
                         : ['instanceID' => $action->retryParentInstanceId],
                 ]],
+                $action instanceof StartIndependentWorkflow => ['createDetachedWorkflow' => [
+                    'instanceId' => $action->instanceId,
+                    'name' => $action->name,
+                    'input' => self::payload($action->input),
+                    'scheduledStartTimestamp' => $action->startAt === null
+                        ? null
+                        : self::timestamp($action->startAt, 'u', 1000),
+                ]],
                 $action instanceof CreateTimer,
                 $action instanceof CreateEventTimeout,
                 $action instanceof CreateActivityRetryTimer,
                 $action instanceof CreateChildWorkflowRetryTimer,
+                $action instanceof PostponeContinueAsNew,
                     => ['createTimer' => self::timer($action)],
                 $action instanceof ReportMissingVersion => ['workflowVersionNotAvailable' => []],
                 default => ['completeWorkflow' => self::completion($action)],
@@ -73,13 +93,14 @@ final class WorkflowActionMapper
     /**
      * @return array<string, mixed>
      */
-    private static function timer(CreateTimer|CreateEventTimeout|CreateActivityRetryTimer|CreateChildWorkflowRetryTimer $action): array
+    private static function timer(CreateTimer|CreateEventTimeout|CreateActivityRetryTimer|CreateChildWorkflowRetryTimer|PostponeContinueAsNew $action): array
     {
         return [
             // In milliseconds, the precision the executor computes deadlines with
             'fireAt' => self::timestamp($action->fireAt, 'v', 1_000_000),
             ...match (true) {
                 $action instanceof CreateTimer => ['createTimer' => []],
+                $action instanceof PostponeContinueAsNew => ['name' => $action::NAME, 'createTimer' => []],
                 $action instanceof CreateEventTimeout => ['externalEvent' => ['name' => $action->eventName]],
                 $action instanceof CreateActivityRetryTimer => [
                     'name' => $action->name,

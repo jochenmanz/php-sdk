@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Client\DaprClient;
+use Dapr\Client\DaprHttpClient;
 use Dapr\Workflow\HistoryEvent;
 use Dapr\Workflow\WorkflowState;
 use Dapr\Workflow\WorkflowStatus;
@@ -115,6 +116,34 @@ class WorkflowIntegrationTest extends TestCase
         self::assertSame([10], $this->finish($id)->getOutput()['doubled']);
     }
 
+    public function testAWorkflowUsesAnotherApp(): void
+    {
+        $http = getenv('DAPR_TEST_ACTOR_HTTP_PORT') ?: '3501';
+        $grpc = getenv('DAPR_TEST_ACTOR_GRPC_PORT') ?: '50011';
+        $other = DaprClient::create(httpClient: DaprHttpClient::sidecar($http, timeout: 20.0));
+        $other->sidecar->awaitSidecarStarted(maxRetries: 30);
+        $worker = [PHP_BINARY, __DIR__ . '/workflow-worker.php'];
+        $this->start($worker, ['TEST_APP' => 'this']);
+        $this->start($worker, ['TEST_APP' => 'other', 'DAPR_HTTP_PORT' => $http, 'DAPR_GRPC_PORT' => $grpc]);
+
+        $id = $this->client->workflow->scheduleNewWorkflow('AcrossApps', $other->metadata->get()->id);
+        [$here, $activity, $child, $started] = $this->finish($id)->getOutput();
+        self::assertSame(['this', 'other', 'other'], [$here, $activity, $child]);
+        $state = $other->workflow->waitForWorkflowCompletion($started, timeoutSeconds: 30);
+        self::assertSame('other', $state->getOutput());
+    }
+
+    public function testStartedWorkflowsSurviveContinueAsNew(): void
+    {
+        $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php'], ['TEST_APP' => 'this']);
+        $id = $this->client->workflow->scheduleNewWorkflow('Repeat', 2);
+
+        self::assertSame('done', $this->finish($id)->getOutput());
+        foreach ([2, 1, 0] as $left) {
+            self::assertSame('this', $this->finish("{$id}-{$left}")->getOutput());
+        }
+    }
+
     public function testRunningInstancesSurviveAChangeOfTheirWorkflows(): void
     {
         $workflows = $this->client->workflow;
@@ -185,13 +214,14 @@ class WorkflowIntegrationTest extends TestCase
 
     /**
      * @param list<string> $command
+     * @param array<string, string> $environment
      *
      * @return resource
      */
-    private function start(array $command)
+    private function start(array $command, array $environment = [])
     {
         $null = ['file', '/dev/null', 'w'];
-        $process = proc_open($command, [1 => $null, 2 => $null], $pipes, env_vars: ['APP_API_TOKEN' => 'secret'] + getenv());
+        $process = proc_open($command, [1 => $null, 2 => $null], $pipes, env_vars: ['APP_API_TOKEN' => 'secret'] + $environment + getenv());
         self::assertIsResource($process);
 
         return $this->processes[] = $process;

@@ -107,6 +107,8 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
     events, fan-out and continue-as-new. It runs either in-process or by dispatching work items to the app's web server
     (`DaprAppBuilder::workflows()`). Symfony and Laravel configure `workflows` and `activities` and run them with
     `dapr:workflows`. Communication uses gRPC and requires neither a PHP extension nor an extra package.
+  - `callActivity()` and `callChildWorkflow()` can run in another app (`appId`, `appNamespace`), and
+    `WorkflowContext::scheduleNewWorkflow()` starts a workflow without waiting for it.
   - Workflows can change while instances are running: `WorkflowContext::isPatched()` guards a change, and
     `Registry::versionedWorkflow()` registers several versions. `callChildWorkflow()` no longer has a `version` argument:
     Dapr never passed it on. An instance whose code is missing gets the status

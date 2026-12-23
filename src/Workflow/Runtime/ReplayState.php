@@ -14,6 +14,7 @@ use Dapr\Workflow\Runtime\History\ExecutionSuspended;
 use Dapr\Workflow\Runtime\History\ExecutionTerminated;
 use Dapr\Workflow\Runtime\History\Failed;
 use Dapr\Workflow\Runtime\History\HistoryEvent;
+use Dapr\Workflow\Runtime\History\IndependentWorkflowStarted;
 use Dapr\Workflow\Runtime\History\TaskScheduled;
 use Dapr\Workflow\Runtime\History\TimerCreated;
 use Dapr\Workflow\Runtime\History\WorkflowStarted;
@@ -45,6 +46,9 @@ final class ReplayState
      * @var array<string, list<array{value: mixed, at: TaskResolution, event: HistoryEvent}>>
      */
     public array $receivedEvents = [];
+
+    /** @var array<int, string> Instance IDs of the independent workflows that history started, by sequence ID */
+    public private(set) array $startedInstances = [];
 
     public private(set) OrchestrationPhase $phase = OrchestrationPhase::Active;
 
@@ -129,6 +133,7 @@ final class ReplayState
                 $data->name,
                 $at,
             ),
+            $data instanceof IndependentWorkflowStarted => $this->recordStarted($data, $at),
             $data instanceof TimerCreated => $this->recordScheduled($data->taskId, TaskKind::Timer, $data->origin, $at),
             $data instanceof Completed => $this->completedTaskResults[$data->taskId] = [
                 'value' => $data->result,
@@ -205,6 +210,13 @@ final class ReplayState
         foreach ($buffered as [$bufferedEvent, $bufferedReplay]) {
             $this->apply($bufferedEvent, $bufferedReplay);
         }
+    }
+
+    private function recordStarted(IndependentWorkflowStarted $started, TaskResolution $at): void
+    {
+        $this->startedInstances[$started->taskId] = $started->instanceId;
+        // The event does not name the workflow
+        $this->recordScheduled($started->taskId, TaskKind::IndependentWorkflow, '', $at);
     }
 
     /**

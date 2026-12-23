@@ -130,10 +130,19 @@ class WorkflowContext
      * @param string $name Activity name
      * @param mixed  $input Input to pass to the activity
      * @param ?RetryPolicy $retryPolicy Optional retry policy
+     * @param ?string $appId App that runs the activity, if it is not this one
+     * @param ?string $appNamespace Namespace of that app, if it is not this app's
+     *
+     * @throws \InvalidArgumentException When a namespace comes without an app ID
      */
-    public function callActivity(string $name, mixed $input = null, ?RetryPolicy $retryPolicy = null): Task
-    {
-        return $this->executor->scheduleTask($name, $input, $retryPolicy);
+    public function callActivity(
+        string $name,
+        mixed $input = null,
+        ?RetryPolicy $retryPolicy = null,
+        ?string $appId = null,
+        ?string $appNamespace = null,
+    ): Task {
+        return $this->executor->scheduleTask($name, $input, $retryPolicy, TargetApp::of($appId, $appNamespace));
     }
 
     /**
@@ -149,14 +158,62 @@ class WorkflowContext
      * back to the first attempt's instance ID. Only a yielded task advances.
      *
      * @param ?RetryPolicy $retryPolicy Optional retry policy
+     * @param ?string $appId App that runs the child workflow, if it is not this one
+     * @param ?string $appNamespace Namespace of that app, if it is not this app's
+     *
+     * @throws \InvalidArgumentException When a namespace comes without an app ID
      */
+    // @mago-expect lint:excessive-parameter-list — optional named settings
     public function callChildWorkflow(
         string $name,
         mixed $input = null,
         ?string $instanceId = null,
         ?RetryPolicy $retryPolicy = null,
+        ?string $appId = null,
+        ?string $appNamespace = null,
     ): Task {
-        return $this->executor->scheduleChildWorkflow($name, $input, $instanceId, $retryPolicy);
+        return $this->executor->scheduleChildWorkflow(
+            $name,
+            $input,
+            $instanceId,
+            $retryPolicy,
+            TargetApp::of($appId, $appNamespace),
+        );
+    }
+
+    /**
+     * Start another workflow without waiting for it, and return its instance ID.
+     *
+     * Unlike a child workflow, it is independent: its result or failure does not come back, and terminating this
+     * workflow does not end it. Nothing has to be yielded. It starts once this turn is saved.
+     *
+     * @param ?string $instanceId Instance ID; generated when omitted
+     * @param ?\DateTimeInterface $startAt Earliest start. Derive it from {@see getCurrentDateTime()}.
+     * @param ?string $appId App that runs the workflow, if it is not this one
+     * @param ?string $appNamespace Namespace of that app, if it is not this app's
+     *
+     * @throws \InvalidArgumentException When an ID is empty or a namespace comes without an app ID
+     */
+    // @mago-expect lint:excessive-parameter-list — optional named settings
+    public function scheduleNewWorkflow(
+        string $name,
+        mixed $input = null,
+        ?string $instanceId = null,
+        ?\DateTimeInterface $startAt = null,
+        ?string $appId = null,
+        ?string $appNamespace = null,
+    ): string {
+        if ($instanceId === '') {
+            throw new \InvalidArgumentException('The instance ID must not be empty.');
+        }
+
+        return $this->executor->startWorkflow(
+            $name,
+            $input,
+            $instanceId,
+            $startAt === null ? null : \DateTimeImmutable::createFromInterface($startAt),
+            TargetApp::of($appId, $appNamespace),
+        );
     }
 
     /**

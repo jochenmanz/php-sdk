@@ -11,7 +11,9 @@ use Dapr\Workflow\Runtime\Action\CreateChildWorkflowRetryTimer;
 use Dapr\Workflow\Runtime\Action\CreateEventTimeout;
 use Dapr\Workflow\Runtime\Action\CreateTimer;
 use Dapr\Workflow\Runtime\Action\OrchestrationAction;
+use Dapr\Workflow\Runtime\Action\PostponeContinueAsNew;
 use Dapr\Workflow\Runtime\Action\ScheduleTask;
+use Dapr\Workflow\Runtime\Action\StartIndependentWorkflow;
 use Dapr\Workflow\Runtime\OrchestrationExecutor;
 use Dapr\Workflow\Runtime\OrchestrationResult;
 use Dapr\Workflow\Runtime\WorkflowContext;
@@ -297,6 +299,16 @@ final class ReplayHarness
                 'type' => 'timerCreated',
                 'taskId' => $taskId,
                 'fireAt' => $action->fireAt,
+            ],
+            $action instanceof PostponeContinueAsNew => [
+                'type' => 'timerCreated',
+                'taskId' => $taskId,
+                'origin' => $action::NAME,
+            ],
+            $action instanceof StartIndependentWorkflow => [
+                'type' => 'detachedWorkflowInstanceCreated',
+                'taskId' => $taskId,
+                'instanceId' => $action->instanceId,
             ],
             default => null,
         };

@@ -6,13 +6,16 @@ namespace Dapr\Workflow\Runtime;
 
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
+use Dapr\Workflow\Runtime\Action\ContinueAsNew;
 use Dapr\Workflow\Runtime\Action\CreateActivityRetryTimer;
 use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
 use Dapr\Workflow\Runtime\Action\CreateChildWorkflowRetryTimer;
 use Dapr\Workflow\Runtime\Action\CreateEventTimeout;
 use Dapr\Workflow\Runtime\Action\CreateTimer;
 use Dapr\Workflow\Runtime\Action\OrchestrationAction;
+use Dapr\Workflow\Runtime\Action\PostponeContinueAsNew;
 use Dapr\Workflow\Runtime\Action\ScheduleTask;
+use Dapr\Workflow\Runtime\Action\StartIndependentWorkflow;
 use Dapr\Workflow\Runtime\Action\TerminateOrchestration;
 use Dapr\Workflow\Runtime\History\ExecutionStarted;
 use Dapr\Workflow\Runtime\History\HistoryEvent;
@@ -111,24 +114,11 @@ class OrchestrationExecutor
             throw $this->state->mismatch;
         }
         if ($completed || $this->state->continuation !== null) {
-            foreach ($this->state->scheduled as $id => $entry) {
-                if ($id >= $this->state->nextTaskId) {
-                    throw new NonDeterministicWorkflowException(
-                        $id,
-                        $entry['kind']->value,
-                        $entry['name'],
-                        'workflow exit',
-                        null,
-                    );
-                }
-            }
+            $this->assertNothingLeftInHistory();
         }
 
-        // Continue-as-new discards scheduled actions and custom status, carrying unconsumed events forward.
         if ($this->state->continuation !== null) {
-            return new OrchestrationResult(actions: [
-                0 => $this->state->continuation->carrying($this->state->unconsumedEvents()),
-            ]);
+            return $this->continuing($this->state->continuation);
         }
 
         if ($completed) {
@@ -136,6 +126,43 @@ class OrchestrationExecutor
         }
 
         return new OrchestrationResult(actions: $this->state->pendingActions, customStatus: $this->state->customStatus);
+    }
+
+    /**
+     * @throws NonDeterministicWorkflowException when history holds tasks that this run did not reach before it ended
+     */
+    private function assertNothingLeftInHistory(): void
+    {
+        foreach ($this->state->scheduled as $id => $entry) {
+            $isPostponed = $this->state->continuation !== null && $entry['name'] === PostponeContinueAsNew::NAME;
+            if ($id >= $this->state->nextTaskId && !$isPostponed) {
+                throw new NonDeterministicWorkflowException(
+                    $id,
+                    $entry['kind']->value,
+                    $entry['name'],
+                    'workflow exit',
+                    null,
+                );
+            }
+        }
+    }
+
+    /**
+     * Continue-as-new discards scheduled actions and custom status, and carries unconsumed events forward. Workflows
+     * started in this turn have to be saved first, so the workflow then continues in the next turn.
+     */
+    private function continuing(ContinueAsNew $continuation): OrchestrationResult
+    {
+        $starts = array_filter(
+            $this->state->pendingActions,
+            static fn(OrchestrationAction $action): bool => $action instanceof StartIndependentWorkflow,
+        );
+        if ($starts === []) {
+            return new OrchestrationResult(actions: [0 => $continuation->carrying($this->state->unconsumedEvents())]);
+        }
+        $starts[$this->state->nextTaskId++] = new PostponeContinueAsNew($this->getCurrentDateTime());
+
+        return new OrchestrationResult(actions: $starts, customStatus: $this->state->customStatus);
     }
 
     /**
@@ -466,7 +493,12 @@ class OrchestrationExecutor
     private function retryAttempt(RetryingTask $chain, int $taskId): OrchestrationAction
     {
         if ($chain->kind === TaskKind::Activity) {
-            return new ScheduleTask($chain->name, $chain->input, $this->taskExecutionId($chain->taskId));
+            return new ScheduleTask(
+                $chain->name,
+                $chain->input,
+                $this->taskExecutionId($chain->taskId),
+                $chain->target,
+            );
         }
 
         return new CreateChildWorkflow(
@@ -474,6 +506,7 @@ class OrchestrationExecutor
             $chain->name,
             $chain->input,
             retryParentInstanceId: $this->childInstanceId($chain->taskId, $chain->instanceId),
+            target: $chain->target,
         );
     }
 
@@ -658,19 +691,31 @@ class OrchestrationExecutor
      * chain: only the first attempt is scheduled here, and the executor adds the retry timers and
      * later attempts as it reaches the failures in history.
      */
-    public function scheduleTask(string $name, mixed $input, ?RetryPolicy $retryPolicy = null): Task
-    {
+    public function scheduleTask(
+        string $name,
+        mixed $input,
+        ?RetryPolicy $retryPolicy = null,
+        ?TargetApp $target = null,
+    ): Task {
         $taskId = $this->allocate(
             TaskKind::Activity,
             $name,
-            fn(int $id): OrchestrationAction => new ScheduleTask($name, $input, $this->taskExecutionId($id)),
+            fn(int $id): OrchestrationAction => new ScheduleTask($name, $input, $this->taskExecutionId($id), $target),
         );
 
         if ($retryPolicy === null) {
             return new Task(taskId: $taskId, type: TaskKind::Activity, name: $name);
         }
 
-        return new RetryingTask($taskId, TaskKind::Activity, $name, $input, $retryPolicy, $this->getCurrentDateTime());
+        return new RetryingTask(
+            $taskId,
+            TaskKind::Activity,
+            $name,
+            $input,
+            $retryPolicy,
+            $this->getCurrentDateTime(),
+            target: $target,
+        );
     }
 
     /**
@@ -717,6 +762,7 @@ class OrchestrationExecutor
         mixed $input,
         ?string $instanceId = null,
         ?RetryPolicy $retryPolicy = null,
+        ?TargetApp $target = null,
     ): Task {
         $taskId = $this->allocate(
             TaskKind::ChildWorkflow,
@@ -725,6 +771,7 @@ class OrchestrationExecutor
                 $this->childInstanceId($id, $instanceId),
                 $name,
                 $input,
+                target: $target,
             ),
         );
 
@@ -740,7 +787,34 @@ class OrchestrationExecutor
             $retryPolicy,
             $this->getCurrentDateTime(),
             $instanceId,
+            $target,
         );
+    }
+
+    /**
+     * Start a workflow that does not report back, and return its instance ID. When history already started it, the
+     * recorded ID counts: after a rerun, this instance has another ID than the one that the new ID would be derived from.
+     */
+    public function startWorkflow(
+        string $name,
+        mixed $input,
+        ?string $instanceId,
+        ?\DateTimeImmutable $startAt,
+        ?TargetApp $target,
+    ): string {
+        $taskId = $this->allocate(
+            TaskKind::IndependentWorkflow,
+            $name,
+            fn(int $id): OrchestrationAction => new StartIndependentWorkflow(
+                $this->derivedInstanceId('independent', $id, $instanceId),
+                $name,
+                $input,
+                $startAt,
+                $target,
+            ),
+        );
+
+        return $this->state->startedInstances[$taskId] ?? $this->derivedInstanceId('independent', $taskId, $instanceId);
     }
 
     /**
@@ -754,6 +828,11 @@ class OrchestrationExecutor
      */
     private function childInstanceId(int $taskId, ?string $explicit): string
     {
+        return $this->derivedInstanceId('child', $taskId, $explicit);
+    }
+
+    private function derivedInstanceId(string $prefix, int $taskId, ?string $explicit): string
+    {
         if ($explicit !== null) {
             return $explicit;
         }
@@ -762,7 +841,7 @@ class OrchestrationExecutor
             ? "{$this->instanceId}-{$taskId}"
             : implode("\0", [$this->instanceId, $this->executionId, $taskId]);
 
-        return 'child-' . substr(hash('sha256', $seed), 0, 32);
+        return $prefix . '-' . substr(hash('sha256', $seed), 0, 32);
     }
 
     /**

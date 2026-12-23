@@ -9,5 +9,5 @@ The SDK uses gRPC only where Dapr has no HTTP API. These files describe the call
 | `google/rpc/status.proto` | [googleapis/googleapis](https://github.com/googleapis/googleapis) | `ebd1d23ac613b177828dad42ad8dfb13ba498279` |
 
 `descriptors.binpb` is the compiled descriptor set produced by `protoc`. `scripts/generate-grpc-schema.php` generates
-`src/Grpc/Internal/Schema.php` from it; see the script's header comment for the commands. `GrpcCodecTest` fails when
+`src/Grpc/Internal/Schema.php` from it; see the script's header comment for the commands. `CodecTest` fails when
 the generated schema is out of sync.

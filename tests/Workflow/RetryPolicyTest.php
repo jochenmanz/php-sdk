@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Tests;
+namespace Dapr\Tests\Workflow;
 
 use Dapr\Workflow\NonRetriableException;
 use Dapr\Workflow\RetryPolicy;

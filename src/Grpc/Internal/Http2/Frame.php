@@ -31,7 +31,7 @@ final readonly class Frame
     /** Error code sent when cancelling a stream. */
     public const int CANCEL = 8;
 
-    /** Largest payload and flow-control window until SETTINGS say otherwise. */
+    /** The protocol's initial maximum payload size and flow-control window. */
     public const int DEFAULT_SIZE = 16_384;
     public const int DEFAULT_WINDOW = 65_535;
 

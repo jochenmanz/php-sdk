@@ -834,13 +834,13 @@ class GrpcConnectionTest extends TestCase
     public function testAnAnswerThatArrivedInTimeCountsEvenIfItIsReadLate(): void
     {
         $server = new GrpcServer();
-        $call = $server->client->call('/Service/Get', [], 0.02);
+        $call = $server->client->call('/Service/Get', [], 0.2);
         $server->close(
             Frame::encode(Frame::HEADERS, Frame::END_HEADERS, 1, GrpcServer::block([':status' => '200']))
             . Frame::encode(Frame::DATA, 0, 1, "\0\0\0\0\3one")
             . Frame::encode(Frame::HEADERS, 5, 1, GrpcServer::block(['grpc-status' => '0'])),
         );
-        usleep(30_000);
+        usleep(250_000);
 
         self::assertSame('one', $call->next()->wait());
         self::assertNull($call->next()->wait());

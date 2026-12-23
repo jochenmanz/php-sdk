@@ -70,10 +70,14 @@ final class Decoder
                 $value[$name] = $this->decodeValue($type, $bytes, $offset, $length);
                 continue;
             }
-            // Pass by reference, because a copy per item takes quadratic time on long histories.
+            // Append in place, because a copy per item takes quadratic time on long histories.
             /** @var array<string, array<array-key, mixed>> $value */
+            if ($shape === 'list' && $wireType === WireFormat::LENGTH_DELIMITED && WireFormat::isNumeric($type)) {
+                $this->appendPacked($value[$name], $type, $bytes, $offset, $offset + $length);
+                continue;
+            }
             if ($shape === 'list') {
-                $this->appendItems($value[$name], $type, $wireType, $bytes, $offset, $length);
+                $value[$name][] = $this->decodeValue($type, $bytes, $offset, $length);
                 continue;
             }
             [$key, $entry] = $this->decodeEntry($shape, $type, $bytes, $offset, $offset + $length);
@@ -85,28 +89,16 @@ final class Decoder
     }
 
     /**
-     * Appends the item of a repeated field, or all of them if they are packed into one.
+     * Appends the numbers of a packed list.
      *
      * @param array<array-key, mixed> $items
      */
-    // @mago-expect lint:excessive-parameter-list — appends to a list of the caller from bytes of the caller
-    private function appendItems(
-        array &$items,
-        string $type,
-        int $wireType,
-        string $bytes,
-        int &$offset,
-        int $length,
-    ): void {
-        if ($wireType !== WireFormat::LENGTH_DELIMITED || !WireFormat::isNumeric($type)) {
-            $items[] = $this->decodeValue($type, $bytes, $offset, $length);
-
-            return;
-        }
-        for ($last = $offset + $length; $offset < $last;) {
+    private function appendPacked(array &$items, string $type, string $bytes, int &$offset, int $end): void
+    {
+        while ($offset < $end) {
             $items[] = $this->decodeValue($type, $bytes, $offset, 0);
         }
-        if ($offset !== $last) {
+        if ($offset !== $end) {
             throw new MalformedMessage('Truncated packed value');
         }
     }

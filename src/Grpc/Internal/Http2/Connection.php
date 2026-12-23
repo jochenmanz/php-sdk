@@ -24,7 +24,7 @@ use Throwable;
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity,kan-defect,too-many-methods — one method per frame type beside the calls
+// @mago-expect lint:cyclomatic-complexity,kan-defect,too-many-methods — one method per frame about the connection beside the calls
 final class Connection implements Ticker
 {
     /** Receive windows granted to the server: for the whole connection and for each stream. */
@@ -265,7 +265,9 @@ final class Connection implements Ticker
         foreach ($settings as [$id, $value]) {
             $before = $this->peer->streamWindow;
             $this->peer->apply($id, $value);
-            $this->streams->widenStreams($this->peer->streamWindow - $before);
+            if ($this->peer->streamWindow !== $before) {
+                $this->streams->widenStreams($this->peer->streamWindow - $before);
+            }
         }
         $this->peer->checkCapacity();
         $this->socket->send(Frame::SETTINGS, Frame::ACK, 0, '');

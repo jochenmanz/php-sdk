@@ -62,7 +62,7 @@ final class Stream
         public readonly int $id,
         private int $sendWindow,
         public readonly ?float $deadline,
-        private readonly Multiplexer $connection,
+        private readonly Multiplexer $streams,
         private readonly Closure $wait,
     ) {
         $this->end = new EndSignal($wait);
@@ -71,7 +71,7 @@ final class Stream
     public function send(string $message): void
     {
         $this->outgoing .= "\x00" . pack('N', strlen($message)) . $message;
-        $this->connection->push($this);
+        $this->streams->push($this);
     }
 
     /**
@@ -80,7 +80,7 @@ final class Stream
     public function finish(): void
     {
         $this->finishing = true;
-        $this->connection->push($this);
+        $this->streams->push($this);
     }
 
     /**
@@ -126,7 +126,7 @@ final class Stream
         if ($this->phase === StreamPhase::Ended) {
             return;
         }
-        $this->connection->reset($this);
+        $this->streams->reset($this);
         $this->inbox = [];
         $this->queuedBytes = 0;
         $this->partial = '';
@@ -173,7 +173,7 @@ final class Stream
         $this->partial .= $bytes;
         while (($length = $this->nextLength()) !== null) {
             if ($length > self::LARGEST_MESSAGE) {
-                $this->connection->reset($this);
+                $this->streams->reset($this);
                 $this->end(
                     $length === self::COMPRESSED
                         ? new GrpcException(GrpcStatus::INTERNAL, 'The sidecar sent a compressed message')
@@ -272,7 +272,7 @@ final class Stream
             && $this->phase !== StreamPhase::Ended
         ) {
             [$bytes, $this->withheld] = [$this->withheld, 0];
-            $this->connection->credit($this, $bytes);
+            $this->streams->credit($this, $bytes);
         }
     }
 }

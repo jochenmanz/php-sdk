@@ -32,7 +32,7 @@ final class WireFormat
      */
     public static function of(string $type): int
     {
-        return self::isNumeric($type) ? self::FIXED[$type][0] ?? self::VARINT : self::LENGTH_DELIMITED;
+        return self::FIXED[$type][0] ?? (self::isNumeric($type) ? self::VARINT : self::LENGTH_DELIMITED);
     }
 
     /**

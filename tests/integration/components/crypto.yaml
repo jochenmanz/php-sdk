@@ -1,0 +1,11 @@
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: crypto
+spec:
+  type: crypto.dapr.jwks
+  version: v1
+  metadata:
+    # A key for tests only
+    - name: jwks
+      value: '{"keys":[{"kid":"test-key","kty":"oct","alg":"A256KW","k":"L8cP7bu1W64tV3rwW5bKDUSn4acgx-WTeBSEf8sjgqM"}]}'

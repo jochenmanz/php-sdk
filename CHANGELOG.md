@@ -128,6 +128,12 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Changed
 
+- `SidecarConfig` finds the `DAPR_*` variables in `$_SERVER` and `$_ENV` as well, after the process environment, as
+  `TokenAuth` does for `APP_API_TOKEN`. A `DAPR_API_TOKEN` that only a framework's `.env` loader set was ignored.
+- A transaction operation with a consistency but no ETag sends the consistency level, with `last-write`; it used to be
+  dropped. This includes the `#[StateStore]` consistency of a `TransactionalState`.
+- With `retries`, a delete that carries an ETag is retried only after a `503`, no longer when its answer was lost: the
+  first call may have worked, and the repeat could report a conflict that never was.
 - `StateManager::loadObject()` and `saveObject()` refuse a `TransactionalState` whose transaction is open (from
   `begin()` until `commit()` ends) with `IllegalStateTransition`: such a load would stage writes, and such a save would
   bypass the transaction.

@@ -12,13 +12,14 @@ The client groups its calls by building block: `state`, `actor`, `pubsub`, `secr
 
 `create()` finds the sidecar the way every Dapr SDK does: `DAPR_HTTP_ENDPOINT` when it is set (such as
 `https://dapr.example.com`), otherwise `http://localhost:$DAPR_HTTP_PORT` (default 3500). `Dapr\Client\SidecarConfig`
-reads the HTTP settings and `DAPR_API_TOKEN`.
+reads the HTTP settings and `DAPR_API_TOKEN`. It looks in the process environment first, then in `$_SERVER` and `$_ENV`,
+where a framework's `.env` loader may put them.
 
 | Setting | Default | Argument of `create()` |
 | --- | --- | --- |
 | Whole-call timeout | 60 s (the deprecated configuration stream is exempt) | `timeout: 10.0`, or `null` for none |
 | Connect timeout | 5 s | `connectTimeout: 2.0` |
-| Retries | none | `retries: 3`: retries GET, PUT, DELETE, HEAD and OPTIONS calls with seekable bodies that got no response (connection refused, dropped or timed out before any reply) or a `503`, with exponential backoff. A response that timed out while arriving is not retried: the sidecar already served the call. Service invocation, actor calls, output bindings, configuration registration and configuration unsubscribe are excluded. |
+| Retries | none | `retries: 3`: retries GET, PUT, DELETE, HEAD and OPTIONS calls with seekable bodies that got no response (connection refused, dropped or timed out before any reply) or a `503`, with exponential backoff. A response that timed out while arriving is not retried: the sidecar already served the call. Service invocation, actor calls, output bindings, configuration registration and configuration unsubscribe are excluded. A delete with an ETag is retried only after a `503`: when its answer is lost it may have worked, and a repeat could report a conflict that never was. |
 | Logging | none | `logger: $psr3Logger`: one debug line per call with method, path (no query values), status and duration. Transport failures include the exception class. |
 | API token | `DAPR_API_TOKEN` | |
 

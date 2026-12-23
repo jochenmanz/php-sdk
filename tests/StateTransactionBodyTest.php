@@ -50,7 +50,14 @@ class StateTransactionBodyTest extends DaprTests
         ];
         yield 'delete with consistency but no etag' => [
             [StateTransactionRequest::delete('k', consistency: $strong)],
-            [['operation' => 'delete', 'request' => ['key' => 'k']]],
+            [[
+                'operation' => 'delete',
+                'request' => [
+                    'key' => 'k',
+                    // first-write needs an ETag to compare: without one only the level is sent
+                    'options' => ['consistency' => 'strong', 'concurrency' => 'last-write'],
+                ],
+            ]],
         ];
         yield 'delete with everything' => [
             [StateTransactionRequest::delete('k', '3', ['partitionKey' => 'p'], $strong)],
@@ -81,7 +88,25 @@ class StateTransactionBodyTest extends DaprTests
         ];
         yield 'upsert with consistency but no etag' => [
             [StateTransactionRequest::upsert('k', 'v', consistency: $eventual)],
-            [['operation' => 'upsert', 'request' => ['key' => 'k', 'value' => 'v']]],
+            [[
+                'operation' => 'upsert',
+                'request' => [
+                    'key' => 'k',
+                    'value' => 'v',
+                    'options' => ['consistency' => 'eventual', 'concurrency' => 'last-write'],
+                ],
+            ]],
+        ];
+        yield 'upsert with first-write but no etag' => [
+            [StateTransactionRequest::upsert('k', 'v', consistency: $strong)],
+            [[
+                'operation' => 'upsert',
+                'request' => [
+                    'key' => 'k',
+                    'value' => 'v',
+                    'options' => ['consistency' => 'strong', 'concurrency' => 'last-write'],
+                ],
+            ]],
         ];
         yield 'upsert with everything' => [
             [StateTransactionRequest::upsert('k', ['a' => 1], '9', ['m' => 'x'], Consistency::StrongLastWrite)],

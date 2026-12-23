@@ -219,6 +219,10 @@ class TransactionalStateTest extends DaprTests
                             'operation' => 'delete',
                             'request' => [
                                 'key' => 'with_initial',
+                                'options' => [
+                                    'consistency' => 'eventual',
+                                    'concurrency' => 'last-write',
+                                ],
                             ],
                         ],
                         [
@@ -227,6 +231,10 @@ class TransactionalStateTest extends DaprTests
                                 'key' => 'complex',
                                 'value' => [
                                     'foo' => 'baz',
+                                ],
+                                'options' => [
+                                    'consistency' => 'eventual',
+                                    'concurrency' => 'last-write',
                                 ],
                             ],
                         ],

@@ -34,8 +34,9 @@ abstract class StateTransactionRequest
     }
 
     /**
-     * The request fields after the value that Dapr only accepts when they mean something: an etag when set, metadata
-     * when any, and the consistency options only next to an etag, which forces first-write.
+     * The request fields after the value, each left out when it is not set. An ETag forces first-write. Without one
+     * there is nothing to compare, so a requested consistency is sent with last-write: some stores read first-write
+     * without an ETag as "insert only".
      *
      * @param array<array-key, mixed> $metadata
      *
@@ -43,21 +44,17 @@ abstract class StateTransactionRequest
      */
     protected static function optionalFields(string $etag, array $metadata, ?Consistency $consistency): array
     {
-        $consistency = ($consistency ?? Consistency::EventualFirstWrite)->withFirstWrite();
+        $fields = $etag === '' ? [] : ['etag' => $etag];
+        if ($metadata !== []) {
+            $fields['metadata'] = \Dapr\Helpers\MetadataValue::map($metadata);
+        }
+        if ($etag !== '' || $consistency !== null) {
+            $fields['options'] = [
+                'consistency' => ($consistency ?? Consistency::EventualFirstWrite)->consistency(),
+                'concurrency' => $etag === '' ? 'last-write' : 'first-write',
+            ];
+        }
 
-        return [
-            ...($etag === '' ? [] : ['etag' => $etag]),
-            ...($metadata === [] ? [] : ['metadata' => \Dapr\Helpers\MetadataValue::map($metadata)]),
-            ...(
-                $etag === ''
-                    ? []
-                    : [
-                        'options' => [
-                            'consistency' => $consistency->consistency(),
-                            'concurrency' => $consistency->concurrency(),
-                        ],
-                    ]
-            ),
-        ];
+        return $fields;
     }
 }

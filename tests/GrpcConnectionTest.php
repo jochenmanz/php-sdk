@@ -14,6 +14,7 @@ use Dapr\Grpc\Internal\Endpoint;
 use Dapr\Grpc\Internal\Http2\Connection;
 use Dapr\Grpc\Internal\Http2\Frame;
 use Dapr\Grpc\Internal\Http2\HeaderDecoder;
+use Dapr\Grpc\Internal\InsufficientStreamCapacity;
 use Dapr\Grpc\Internal\MalformedMessage;
 use Dapr\Mocks\GrpcServer;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -189,6 +190,7 @@ class GrpcConnectionTest extends TestCase
         $server->client->call('/Service/Watch', []);
         $server->write(Frame::PING, 0, 0, '12345678');
         $server->write(Frame::PING, Frame::ACK, 0, 'not mine');
+        $server->write(Frame::SETTINGS, Frame::ACK, 0, '');
         $this->settle();
 
         $answers = array_filter($server->control, static fn(Frame $frame): bool => $frame->has(Frame::ACK));
@@ -258,7 +260,9 @@ class GrpcConnectionTest extends TestCase
     /** @return iterable<string, array{string, GrpcStatus}> */
     public static function httpStatuses(): iterable
     {
+        yield '400 bad request' => ['400', GrpcStatus::INTERNAL];
         yield '401 missing token' => ['401', GrpcStatus::UNAUTHENTICATED];
+        yield '403 forbidden' => ['403', GrpcStatus::PERMISSION_DENIED];
         yield '404 unknown path' => ['404', GrpcStatus::UNIMPLEMENTED];
         yield '503 unavailable' => ['503', GrpcStatus::UNAVAILABLE];
         yield '302 other status' => ['302', GrpcStatus::UNKNOWN];
@@ -639,6 +643,325 @@ class GrpcConnectionTest extends TestCase
         self::assertSame(2 * $before, $this->credited($server, 1));
     }
 
+    public function testAnInterimResponseDoesNotEndTheCall(): void
+    {
+        $server = new GrpcServer();
+        $call = $server->client->call('/Service/Watch', []);
+        $server->write(Frame::HEADERS, Frame::END_HEADERS, 1, GrpcServer::block([':status' => '103']));
+        $server->respond(1, 'one');
+
+        self::assertSame('one', $call->next()->wait());
+    }
+
+    public function testOnlyAResponseThatHasStartedCountsAsAnAnswer(): void
+    {
+        $server = new GrpcServer();
+        $server->client->call('/Service/Refused', []);
+        $server->client->call('/Service/Watch', []);
+        $server->end(1, 14, 'not ready');
+        self::assertFalse($server->client->hasAnswered());
+
+        $server->respond(3);
+        self::assertTrue($server->client->hasAnswered());
+    }
+
+    public function testHeadersOfACancelledCallStillUpdateTheCompressionTable(): void
+    {
+        $server = new GrpcServer();
+        $cancelled = $server->client->call('/Service/Watch', []);
+        $call = $server->client->call('/Service/Watch', []);
+        $cancelled->cancel();
+        // The first block adds an entry to the dynamic table, the second refers to it as index 62
+        $server->write(Frame::HEADERS, 5, 1, "\x40\x0Bgrpc-status\x012");
+        $server->write(Frame::HEADERS, 5, 3, "\xBE");
+
+        try {
+            $call->next()->wait();
+            self::fail('The call must fail');
+        } catch (GrpcException $failure) {
+            self::assertSame(GrpcStatus::UNKNOWN, $failure->status);
+        }
+        self::assertTrue($server->client->acceptsCalls());
+    }
+
+    public function testDataOfACancelledCallIsCreditedToTheConnection(): void
+    {
+        $server = new GrpcServer();
+        $cancelled = $server->client->call('/Service/Watch', []);
+        $cancelled->cancel();
+        $before = $this->credited($server, 0);
+        for ($sent = 0; $sent <= (4 << 20); $sent += 16_384) {
+            $server->write(Frame::DATA, 0, 1, str_repeat('x', 16_384));
+        }
+
+        self::assertSame((4 << 20) + 16_384, $this->credited($server, 0) - $before);
+    }
+
+    public function testFramesOfAnUnknownTypeAreIgnored(): void
+    {
+        $server = new GrpcServer();
+        $call = $server->client->call('/Service/Watch', []);
+        $server->write(0x20, 0xFF, 1, 'extension');
+        $server->respond(1, 'one');
+
+        self::assertSame('one', $call->next()->wait());
+    }
+
+    /**
+     * @param Closure(GrpcServer): void $break
+     */
+    #[DataProvider('brokenConnections')]
+    public function testAViolationOfTheProtocolEndsTheConnection(Closure $break, string $message): void
+    {
+        $server = new GrpcServer();
+        $calls = [$server->client->call('/Service/Watch', []), $server->client->call('/Service/Watch', [])];
+        $break($server);
+
+        self::assertFalse($server->client->acceptsCalls());
+        self::assertFalse($server->client->isDraining());
+        self::assertSame(0, $server->client->inFlight());
+        foreach ([$calls[0]->next(), $calls[1]->ended(), $server->client->closing()] as $promise) {
+            try {
+                $promise->wait();
+                self::fail('The connection must be lost');
+            } catch (SidecarUnavailable|MalformedMessage $lost) {
+                self::assertStringContainsString($message, $lost->getMessage());
+            }
+        }
+    }
+
+    /** @return iterable<string, array{Closure(GrpcServer): void, string}> */
+    public static function brokenConnections(): iterable
+    {
+        $settings = 'Invalid SETTINGS frame';
+        yield 'settings of a stream' => [
+            static fn(GrpcServer $server) => $server->write(Frame::SETTINGS, 0, 1, ''),
+            $settings,
+        ];
+        yield 'incomplete setting' => [
+            static fn(GrpcServer $server) => $server->write(Frame::SETTINGS, 0, 0, '12345'),
+            $settings,
+        ];
+        yield 'acknowledgement with settings' => [
+            static fn(GrpcServer $server) => $server->write(Frame::SETTINGS, Frame::ACK, 0, pack('nN', 3, 1)),
+            $settings,
+        ];
+        yield 'valid setting before an invalid one' => [
+            static fn(GrpcServer $server) => $server->write(Frame::SETTINGS, 0, 0, pack('nNnN', 4, 1 << 20, 5, 1)),
+            'Invalid maximum frame size',
+        ];
+        yield 'window that overflows between two settings' => [
+            static function (GrpcServer $server): void {
+                $server->write(Frame::WINDOW_UPDATE, 0, 1, pack('N', 1 << 20));
+                $server->write(Frame::SETTINGS, 0, 0, pack('nNnN', 4, 0x7FFF_FFFF, 4, 1));
+            },
+            'window overflow',
+        ];
+        yield 'endless header block' => [
+            static function (GrpcServer $server): void {
+                $server->write(Frame::HEADERS, 0, 1, str_repeat('x', 16_384));
+                for ($part = 0; $part < 16; $part++) {
+                    $server->write(Frame::CONTINUATION, 0, 1, str_repeat('x', 16_384));
+                }
+            },
+            'Header block exceeds maximum size',
+        ];
+        yield 'continuation without headers' => [
+            static fn(GrpcServer $server) => $server->write(Frame::CONTINUATION, Frame::END_HEADERS, 1, ''),
+            'interleaved in header block',
+        ];
+        yield 'reset without a reason' => [
+            static fn(GrpcServer $server) => $server->write(Frame::RST_STREAM, 0, 1, ''),
+            'Truncated HTTP/2 frame',
+        ];
+        yield 'incomplete goodbye' => [
+            static fn(GrpcServer $server) => $server->write(Frame::GOAWAY, 0, 0, pack('N', 3)),
+            'incomplete frame',
+        ];
+        yield 'goodbye because of an error, with frames after it' => [
+            static fn(GrpcServer $server) => $server->raw(
+                Frame::encode(Frame::GOAWAY, 0, 0, pack('NN', 3, 11))
+                . Frame::encode(Frame::DATA, 0, 1, "\0\0\0\0\1x")
+                . Frame::encode(Frame::SETTINGS, 0, 1, ''),
+            ),
+            'HTTP/2 error 11',
+        ];
+    }
+
+    public function testAFrameForAQueuedCallEndsTheConnection(): void
+    {
+        $server = new GrpcServer();
+        $server->write(Frame::SETTINGS, 0, 0, pack('nN', 3, 0));
+        $queued = $server->client->call('/Service/Watch', []);
+        $server->write(Frame::WINDOW_UPDATE, 0, 1, pack('N', 1));
+
+        $this->expectException(MalformedMessage::class);
+        $this->expectExceptionMessage('unopened stream');
+        $queued->next()->wait();
+    }
+
+    public function testAGoodbyeRefusesQueuedCalls(): void
+    {
+        $server = new GrpcServer();
+        $server->write(Frame::SETTINGS, 0, 0, pack('nN', 3, 1));
+        $taken = $server->client->call('/Service/Watch', []);
+        $queued = $server->client->call('/Service/Watch', []);
+        $server->write(Frame::GOAWAY, 0, 0, pack('NN', 0x7FFF_FFFF, 0));
+        $server->end(1);
+
+        self::assertNull($taken->next()->wait());
+        self::assertNull($server->client->closing()->wait());
+        $this->settle();
+        self::assertSame([1], array_keys($server->headers));
+        $this->expectException(ConnectionFailed::class);
+        $queued->next()->wait();
+    }
+
+    public function testACallWithoutTimeLeftIsNotSent(): void
+    {
+        $server = new GrpcServer();
+        $late = $server->client->call('/Service/Late', [], 0.0);
+        $late->send('too late');
+        $this->settle();
+
+        self::assertSame([], $server->headers);
+        self::assertSame([], $server->messages);
+        self::assertNotContains(Frame::RST_STREAM, array_column($server->control, 'type'));
+        $this->expectExceptionMessage('in time');
+        $late->next()->wait();
+    }
+
+    public function testAnAnswerThatArrivedInTimeCountsEvenIfItIsReadLate(): void
+    {
+        $server = new GrpcServer();
+        $call = $server->client->call('/Service/Get', [], 0.02);
+        $server->close(
+            Frame::encode(Frame::HEADERS, Frame::END_HEADERS, 1, GrpcServer::block([':status' => '200']))
+            . Frame::encode(Frame::DATA, 0, 1, "\0\0\0\0\3one")
+            . Frame::encode(Frame::HEADERS, 5, 1, GrpcServer::block(['grpc-status' => '0'])),
+        );
+        usleep(30_000);
+
+        self::assertSame('one', $call->next()->wait());
+        self::assertNull($call->next()->wait());
+    }
+
+    public function testAMessageLargerThanTheSocketBufferIsSentWhole(): void
+    {
+        $server = new GrpcServer();
+        $server->write(Frame::WINDOW_UPDATE, 0, 0, pack('N', 8 << 20));
+        $server->write(Frame::SETTINGS, 0, 0, pack('nN', 4, 8 << 20));
+        $message = random_bytes(2 << 20);
+        $call = $server->client->call('/Service/Upload', []);
+        $call->send($message);
+        $call->finish();
+        self::assertArrayNotHasKey(1, $server->messages, 'The socket accepts only a part at once');
+        for ($round = 0; $round < 100 && !array_key_exists(1, $server->finished); $round++) {
+            $server->client->tick();
+            $this->readAll($server);
+        }
+
+        self::assertTrue($server->messages[1] === [$message]);
+    }
+
+    public function testASmallerWindowIsPaidOffBeforeMoreIsSent(): void
+    {
+        $server = new GrpcServer();
+        $server->write(Frame::WINDOW_UPDATE, 0, 0, pack('N', 1 << 20));
+        $call = $server->client->call('/Service/Upload', []);
+        $call->send(str_repeat('x', 65_535 - 5));
+        // The call has used 65,535 bytes, so the new window is 65,435 bytes in debt
+        $server->write(Frame::SETTINGS, 0, 0, pack('nN', 4, 100));
+        $call->send('next');
+        $this->readAll($server);
+        self::assertCount(1, $server->messages[1]);
+
+        $server->write(Frame::WINDOW_UPDATE, 0, 1, pack('N', 65_435 + 8));
+        $this->settle();
+        self::assertCount(1, $server->messages[1], 'One byte is still missing');
+        $server->write(Frame::WINDOW_UPDATE, 0, 1, pack('N', 1));
+        $this->settle();
+        self::assertSame('next', $server->messages[1][1]);
+    }
+
+    public function testFramesAreAsLargeAsTheServerAllows(): void
+    {
+        [$client, $socket] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0) ?: self::fail();
+        $connection = new Connection($client, new Endpoint('sidecar', 50001));
+        fwrite($socket, Frame::encode(Frame::SETTINGS, 0, 0, pack('nN', 5, 20_000)));
+        $connection->tick();
+        $call = $connection->call('/Service/Upload', []);
+        fread($socket, 1 << 20);
+        $call->send(str_repeat('x', 19_995 + 100));
+
+        self::assertSame(
+            Frame::encode(Frame::DATA, 0, 1, "\0" . pack('N', 20_095) . str_repeat('x', 19_995))
+            . Frame::encode(Frame::DATA, 0, 1, str_repeat('x', 100)),
+            stream_get_contents($socket, 9 + 20_000 + 9 + 100),
+        );
+        $connection->close();
+    }
+
+    public function testAConnectionThatCannotBeWrittenToIsLost(): void
+    {
+        $server = new GrpcServer();
+        $call = $server->client->call('/Service/Watch', []);
+        $server->close();
+        $call->send('nobody reads this');
+
+        self::assertTrue($server->client->acceptsCalls(), 'What the sidecar sent last has to be read first');
+        $this->expectException(SidecarUnavailable::class);
+        $this->expectExceptionMessage('The sidecar closed the gRPC connection');
+        $call->next()->wait();
+    }
+
+    public function testClosingAConnectionEndsItsCallsAndRefusesNewOnes(): void
+    {
+        $server = new GrpcServer();
+        $call = $server->client->call('/Service/Watch', []);
+        $closing = $server->client->closing();
+        $server->client->close();
+        $server->client->close();
+        $server->client->tick();
+
+        foreach ([$call->next(), $closing] as $promise) {
+            try {
+                $promise->wait();
+                self::fail('The connection must be closed');
+            } catch (SidecarUnavailable $closed) {
+                self::assertSame('The gRPC connection was closed', $closed->getMessage());
+            }
+        }
+        $this->expectException(ConnectionFailed::class);
+        $server->client->call('/Service/Watch', []);
+    }
+
+    public function testAConnectionWithoutStreamNumbersLeftFinishesItsCalls(): void
+    {
+        $server = new GrpcServer();
+        new ReflectionProperty($server->client, 'nextId')->setValue($server->client, 0x7FFF_FFFF);
+        $last = $server->client->call('/Service/Watch', []);
+
+        self::assertTrue($server->client->isDraining());
+        self::assertNull($server->client->closing()->wait());
+        $server->respond(0x7FFF_FFFF, 'one');
+        self::assertSame('one', $last->next()->wait());
+    }
+
+    public function testTooFewConcurrentStreamsEndTheConnection(): void
+    {
+        $server = new GrpcServer();
+        $server->client->requireConcurrentStreams(2);
+        $server->write(Frame::SETTINGS, 0, 0, pack('nN', 3, 2));
+        self::assertTrue($server->client->acceptsCalls());
+        $server->write(Frame::SETTINGS, 0, 0, pack('nN', 3, 1));
+        self::assertFalse($server->client->acceptsCalls());
+
+        $this->expectException(InsufficientStreamCapacity::class);
+        $this->expectExceptionMessage('needs 2 concurrent HTTP/2 streams, the peer permits 1');
+        $server->client->requireConcurrentStreams(2);
+    }
+
     private function inTask(Closure $call): mixed
     {
         return Concurrent::all($call)[0];
@@ -649,6 +972,14 @@ class GrpcConnectionTest extends TestCase
     {
         for ($round = 0; $round < 5; $round++) {
             \Dapr\Concurrency\Scheduler::get()->pump();
+        }
+    }
+
+    /** The server reads 8 KiB at once from a socket pair. */
+    private function readAll(GrpcServer $server): void
+    {
+        for ($read = 0; $read < 100; $read++) {
+            $server->tick();
         }
     }
 

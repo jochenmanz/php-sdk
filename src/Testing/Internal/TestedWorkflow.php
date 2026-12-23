@@ -1,0 +1,111 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Testing\Internal;
+
+use Dapr\Workflow\WorkflowStatus;
+
+/**
+ * What a sidecar would store about one workflow instance.
+ *
+ * @internal
+ */
+final class TestedWorkflow
+{
+    private const array EXTERNAL = ['eventRaised', 'executionSuspended', 'executionResumed', 'executionTerminated'];
+
+    public WorkflowStatus $status = WorkflowStatus::PENDING;
+
+    /** Whether the deployed code lacks the version or a patch of this instance. It keeps the status it had before. */
+    public bool $isStalled = false;
+
+    /** @var list<array<string, mixed>> history events as messages */
+    public array $history = [];
+
+    /** @var list<array<string, mixed>> events that arrived but were not handled yet */
+    public array $inbox = [];
+
+    /** Continue-as-new starts another generation, for which timers and results of the previous one mean nothing. */
+    public int $generation = 0;
+
+    /** Turns that this generation has taken. */
+    public int $turns = 0;
+
+    public ?string $result = null;
+
+    public ?string $customStatus = null;
+
+    /** @var array<string, mixed>|null */
+    public ?array $failure = null;
+
+    private readonly int $parentGeneration;
+
+    /**
+     * @param string $executionId unique to every start and generation
+     * @param ?self $parent the workflow that waits for this one, at sequence ID `$parentTaskId`
+     */
+    public function __construct(
+        public readonly string $id,
+        public readonly string $name,
+        public string $executionId,
+        private readonly ?self $parent = null,
+        public readonly int $parentTaskId = 0,
+    ) {
+        $this->parentGeneration = $parent->generation ?? 0;
+    }
+
+    /**
+     * The workflow that waits for this one. Null also when it has continued as new since, and so waits no longer.
+     */
+    public function parent(): ?self
+    {
+        return $this->parent?->generation === $this->parentGeneration ? $this->parent : null;
+    }
+
+    public function isReady(): bool
+    {
+        return $this->inbox !== [] && !$this->isStalled && !$this->status->isTerminal();
+    }
+
+    /** @return list<string> */
+    public function patches(): array
+    {
+        $patches = [];
+        foreach ($this->history as $event) {
+            /** @var array{version?: array{patches: list<string>}} $turn */
+            $turn = $event['workflowStarted'] ?? [];
+            $patches = [...$patches, ...($turn['version']['patches'] ?? [])];
+        }
+
+        return $patches;
+    }
+
+    /**
+     * @param array{value: string}|null $input
+     * @param list<array<string, mixed>> $carried events that the previous generation did not consume
+     */
+    public function restart(string $executionId, ?array $input, array $carried): void
+    {
+        $this->executionId = $executionId;
+        $this->generation++;
+        $this->turns = 0;
+        $this->history = [];
+        // Results of activities, child workflows and timers belong to the previous generation.
+        $external = array_filter(
+            $this->inbox,
+            static fn(array $event): bool => array_intersect(self::EXTERNAL, array_keys($event)) !== [],
+        );
+        $this->inbox = [self::started($this->name, $input), ...$carried, ...array_values($external)];
+    }
+
+    /**
+     * @param array{value: string}|null $input
+     *
+     * @return array<string, mixed>
+     */
+    public static function started(string $name, ?array $input): array
+    {
+        return ['eventId' => -1, 'executionStarted' => ['name' => $name, 'input' => $input]];
+    }
+}

@@ -180,6 +180,10 @@ The status of a **Workflow instance** that waits until its **Workflow workers** 
 its **Workflow version** or one of its **Patches**.
 _Avoid_: Stuck, blocked, suspended (that is requested by a **Client**)
 
+**Workflow tester**:
+An in-memory stand-in for the **Sidecar** that runs **Workflows** in unit tests, where the test controls time and events.
+_Avoid_: Workflow simulator, test host
+
 ## State
 
 **State store**:

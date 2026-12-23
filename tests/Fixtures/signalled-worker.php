@@ -42,32 +42,59 @@ $state = static fn(): string => json_encode([
     pcntl_async_signals(),
 ], JSON_THROW_ON_ERROR);
 
-$worker(static function () use ($argv, $signal): void {
-    $signal();
-    $signal();
-    if ($argv[1] === 'again') {
-        return;
-    }
-    // Outlast the window, then hang where no PHP code runs
-    Concurrent::delay(0.7);
-    exec('(sleep 0.2; kill -TERM ' . posix_getpid() . ') >/dev/null 2>&1 &');
+$signalLater = static function (float $seconds): void {
+    exec("(sleep {$seconds}; kill -TERM " . posix_getpid() . ') >/dev/null 2>&1 &');
+};
+$hang = static function () use ($signalLater): void {
+    $signalLater(0.2);
+    // No PHP code runs in here, so no handler does either
     $quiet = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
     fread($quiet[0], 1);
-})->run();
-echo $state();
+};
 
-// Overlapping workers: the second one starts while the first one drains, and gets a graceful stop of its own
-$second = null;
-$first = $worker(static function () use ($signal, $worker, &$second): void {
-    $signal();
-    Concurrent::delay(0.7);
-    $second = $worker(static function () use ($signal): void {
-        Concurrent::delay(0.7);
+match ($argv[1]) {
+    // Repeats arrive at once and after the worker has finished; both belong to the first request
+    'repeated' => $worker(static function () use ($signal, $signalLater): void {
         $signal();
-    });
-    $second->run();
-});
-$first->run();
+        $signal();
+        $signalLater(0.15);
+    })->run(),
+    'hanging' => $worker(static function () use ($signal, $hang): void {
+        $signal();
+        Concurrent::delay(0.7);
+        $hang();
+    })->run(),
+    // As in a Symfony console application, which installs handlers for both signals
+    'hanging with a previous handler' => (static function () use ($worker, $signal, $hang): void {
+        pcntl_signal(SIGTERM, static function (): void {});
+        $worker(static function () use ($signal, $hang): void {
+            $signal();
+            Concurrent::delay(0.7);
+            $hang();
+        })->run();
+    })(),
+    // The second worker starts while the first one drains, and gets a graceful stop of its own
+    'overlapping' => $worker(static function () use ($signal, $worker): void {
+        $signal();
+        Concurrent::delay(0.7);
+        $worker(static function () use ($signal): void {
+            $signal();
+            Concurrent::delay(0.1);
+        })->run();
+    })->run(),
+    // Once the second worker has ended, the next signal must end the first one again
+    'hanging after an overlap' => $worker(static function () use ($signal, $worker, $hang): void {
+        $signal();
+        Concurrent::delay(0.7);
+        $second = null;
+        $second = $worker(static function () use (&$second): void {
+            $second?->stop();
+        });
+        $second->run();
+        Concurrent::delay(0.1);
+        $hang();
+    })->run(),
+};
 echo $state();
 $signal();
 echo 'survived';

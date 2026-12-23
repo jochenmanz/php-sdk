@@ -91,8 +91,11 @@ final class WorkItemLoop implements Ticker
         try {
             // Run inside a task so waits keep pumping the scheduler and observe stop requests.
             Concurrent::all(function (): void {
-                $this->serve(new ReconnectBackoff(self::MAX_FAILURES, self::STABLE_AFTER_MS));
-                StopSignals::awaitRepeats();
+                try {
+                    $this->serve(new ReconnectBackoff(self::MAX_FAILURES, self::STABLE_AFTER_MS));
+                } finally {
+                    StopSignals::awaitRepeats();
+                }
             });
         } finally {
             StopSignals::unwatch($this);

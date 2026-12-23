@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
-use Closure;
 use Dapr\Concurrency\Concurrent;
 
 /**
@@ -21,112 +20,82 @@ final class StopSignals
      */
     private const int SAME_REQUEST = 500_000_000;
 
-    /** @var array<int, WorkItemLoop> running workers, keyed by object ID */
-    private static array $loops = [];
+    /** @var array<int, WorkItemLoop> workers that no signal has stopped yet, keyed by object ID */
+    private static array $running = [];
 
-    /** @var array<int, callable|int> handlers replaced by ours, keyed by signal */
-    private static array $previous = [];
+    /** @var array<int, WorkItemLoop> workers finishing their work after a signal, keyed by object ID */
+    private static array $draining = [];
 
-    /** Async signal setting to restore; null while no worker runs. */
-    private static ?bool $wasAsync = null;
-
-    private static ?Closure $handler = null;
-
-    /** Monotonic timestamp (`hrtime()`) of the first stop signal. */
+    /** Monotonic timestamp (`hrtime()`) of the last stop request. */
     private static ?int $stoppedAt = null;
+
+    private static ?SignalHandlers $handlers = null;
 
     private function __construct() {}
 
     public static function watch(WorkItemLoop $loop): void
     {
         // Register before installing signal handlers so an immediate signal sees this loop.
-        self::$loops[spl_object_id($loop)] = $loop;
-        // An earlier signal was not meant for this worker, which needs a graceful stop of its own.
-        self::$stoppedAt = null;
-        if (!function_exists('pcntl_async_signals')) {
-            return;
-        }
-        $wasAsync = pcntl_async_signals(true);
-        self::$wasAsync ??= $wasAsync;
-        $ours = self::$handler ?? self::stop(...);
-        self::$handler = $ours;
-        foreach ([SIGTERM, SIGINT] as $signal) {
-            /** @var callable|int $handler */
-            $handler = pcntl_signal_get_handler($signal);
-            // A signal the process ignores stays ignored, as for `php worker.php &` in a shell script.
-            if (array_key_exists($signal, self::$previous) || $handler === SIG_IGN) {
-                continue;
-            }
-            self::$previous[$signal] = $handler;
-            pcntl_signal($signal, $ours);
-        }
+        self::$running[spl_object_id($loop)] = $loop;
+        self::$handlers ??= new SignalHandlers(self::stop(...));
+        self::$handlers->install();
     }
 
     public static function unwatch(WorkItemLoop $loop): void
     {
-        unset(self::$loops[spl_object_id($loop)]);
-        if (self::$loops !== [] || self::$wasAsync === null) {
-            return;
+        $id = spl_object_id($loop);
+        unset(self::$running[$id], self::$draining[$id]);
+        if (self::$running === [] && self::$draining === []) {
+            self::$handlers?->restore();
+            self::$stoppedAt = null;
         }
-        self::restore(self::$previous);
-        pcntl_async_signals(self::$wasAsync);
-        self::$wasAsync = null;
-        self::$stoppedAt = null;
     }
 
     /**
-     * After a stop signal, waits until its repetitions have arrived. With the default handler back in place, one of them
-     * would end the process with an error.
+     * After a stop signal, waits until its repetitions have arrived. With the previous handler back in place, one of
+     * them could end the process with an error.
      */
     public static function awaitRepeats(): void
     {
-        while (self::$stoppedAt !== null && !self::isNewRequest()) {
+        while (self::expectsRepeats()) {
             Concurrent::delay(0.05);
         }
     }
 
     /**
-     * Restores PHP's default signal handlers once the window has passed, so a subsequent signal can terminate a worker
-     * blocked in a system call, where user handlers never run.
+     * Lets the next signal terminate the process, even in a system call, once all workers are draining and the window
+     * has passed.
      */
     public static function release(): void
     {
-        if (self::isNewRequest()) {
-            self::restore(array_filter(self::$previous, static fn(mixed $handler): bool => $handler === SIG_DFL));
+        if (self::$running === [] && self::$draining !== [] && !self::expectsRepeats()) {
+            self::$handlers?->release();
         }
     }
 
     /**
-     * Requests graceful shutdown on the first signal; terminates immediately on a follow-up signal after the window.
+     * Requests graceful shutdown of the running workers. When all of them are draining already, a signal after the
+     * window terminates the process immediately.
      */
     private static function stop(int $signal): void
     {
-        if (self::isNewRequest()) {
+        if (self::expectsRepeats()) {
+            return;
+        }
+        if (self::$running === []) {
             exit(128 + $signal);
         }
-        self::$stoppedAt ??= (int) hrtime(true);
-        foreach (self::$loops as $loop) {
+        self::$stoppedAt = (int) hrtime(true);
+        $stopped = self::$running;
+        self::$running = [];
+        self::$draining += $stopped;
+        foreach ($stopped as $loop) {
             $loop->stop();
         }
     }
 
-    private static function isNewRequest(): bool
+    private static function expectsRepeats(): bool
     {
-        return self::$stoppedAt !== null && ((int) hrtime(true) - self::$stoppedAt) > self::SAME_REQUEST;
-    }
-
-    /**
-     * @param array<int, callable|int> $handlers
-     */
-    private static function restore(array $handlers): void
-    {
-        self::$previous = array_diff_key(self::$previous, $handlers);
-        foreach ($handlers as $signal => $handler) {
-            // The app may have installed a handler of its own in the meantime.
-            if (pcntl_signal_get_handler($signal) !== self::$handler) {
-                continue;
-            }
-            pcntl_signal($signal, $handler);
-        }
+        return self::$stoppedAt !== null && ((int) hrtime(true) - self::$stoppedAt) <= self::SAME_REQUEST;
     }
 }

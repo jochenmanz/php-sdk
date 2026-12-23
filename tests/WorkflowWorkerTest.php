@@ -586,6 +586,26 @@ class WorkflowWorkerTest extends TestCase
     }
 
     #[\PHPUnit\Framework\Attributes\RequiresPhpExtension('pcntl')]
+    public function testAFailureAfterASignalAlsoWaitsForItsRepeats(): void
+    {
+        $previous = pcntl_signal_get_handler(SIGTERM);
+        $refusing = new GrpcServer(static function (GrpcServer $server, int $stream): void {
+            posix_kill(posix_getpid(), SIGTERM);
+            $server->end($stream, 16, 'no token');
+        });
+        $began = hrtime(true);
+        try {
+            $this->serve(new Registry(), [$refusing]);
+            self::fail('Expected the rejected token to throw');
+        } catch (GrpcException $failure) {
+            self::assertSame(GrpcStatus::UNAUTHENTICATED, $failure->status);
+        }
+
+        self::assertGreaterThan(0.45, (hrtime(true) - $began) / 1e9);
+        self::assertSame($previous, pcntl_signal_get_handler(SIGTERM));
+    }
+
+    #[\PHPUnit\Framework\Attributes\RequiresPhpExtension('pcntl')]
     public function testHandlersOfTheAppAndIgnoredSignalsAreLeftAlone(): void
     {
         $previous = [SIGTERM => pcntl_signal_get_handler(SIGTERM), SIGINT => pcntl_signal_get_handler(SIGINT)];
@@ -609,8 +629,11 @@ class WorkflowWorkerTest extends TestCase
      * Repeated signals do not end the process while it stops, and a later one always does.
      */
     #[\PHPUnit\Framework\Attributes\RequiresPhpExtension('pcntl')]
-    #[\PHPUnit\Framework\Attributes\TestWith(['again', '[true,false][true,false]'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['repeated', '[true,false]'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['hanging', ''])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['hanging with a previous handler', ''])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['overlapping', '[true,false]'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['hanging after an overlap', ''])]
     public function testALaterSignalEndsTheProcess(string $case, string $output): void
     {
         $process = proc_open(

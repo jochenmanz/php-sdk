@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Workflow\Runtime;
+namespace Dapr\Worker\Internal;
 
 /**
  * @internal

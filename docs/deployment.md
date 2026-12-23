@@ -97,13 +97,14 @@ Any server running PHP 8.5 works. Keep these Dapr-specific constraints in mind:
   generate them at build time: list the interfaces
   under `actor_proxies`, then run `cache:warmup` (Symfony) or `php artisan dapr:proxies` (Laravel).
 
-## Workflow workers
+## Workflow and topic workers
 
-A [workflow worker](workflows.md#running-a-worker) is a dedicated long-running process. It connects to the sidecar's
+A [workflow worker](workflows.md#running-a-worker) or [topic worker](pubsub.md#receiving-events-without-a-web-server) is a
+dedicated long-running process. It connects to the sidecar's
 gRPC port and listens on no port of its own. Run it under a process manager that restarts it on failure, and restart it
 on every deployment unless it dispatches to the web server. Install `ext-pcntl` for graceful shutdown on `SIGTERM` or
-`SIGINT`. The worker stops taking work at its next scheduler check and drains in-flight activities. Allow at least
-the duration of your longest activity for shutdown. Without the extension, use `stop()` for a programmatic drain.
+`SIGINT`. The worker stops taking work at its next scheduler check and drains in-flight activities or events.
+Allow at least the duration of the longest one for shutdown. Without the extension, use `stop()` for a programmatic drain.
 
 With `dispatchingTo()`, the worker is lightweight enough to run beside the web server, for example as a second container in
 the same pod, where it reaches both the Dapr sidecar and the app over localhost. Install `ext-curl` in the worker to

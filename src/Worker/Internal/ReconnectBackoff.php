@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Workflow\Runtime;
+namespace Dapr\Worker\Internal;
 
 /**
- * Tracks consecutive workflow connection failures.
+ * Tracks consecutive connection failures of a worker.
  *
  * A connection that stayed healthy for at least `$stableAfterMs` resets the streak, preventing long-lived workers from
  * exiting after accumulating occasional sidecar restarts over time.

@@ -94,6 +94,9 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 - **Actors**
   - `ActorProxy::get()` generates an opcache-friendly PHP proxy class file once per interface (no `eval`), defaulting
     the actor type from the interface name (`ICounter` → `Counter`).
+- **Pub/sub**
+  - `TopicWorker` receives events over gRPC streams in a process without a web server, using the subscriptions and handlers
+    of the app handler. Symfony and Laravel run it with `dapr:topics`.
 - **Workflows**
   - `WorkflowWorker` runs workflows and activities written in PHP, with retries, timers, child workflows, external
     events, fan-out and continue-as-new. It runs either in-process or by dispatching work items to the app's web server

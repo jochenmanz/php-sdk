@@ -1,0 +1,31 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Bridge\Laravel\Console;
+
+use Dapr\AppCallback\DaprAppHandler;
+use Dapr\PubSub\TopicWorker;
+use Illuminate\Console\Command;
+use Psr\Log\LoggerInterface;
+
+/**
+ * Receives the events of the app's topic subscriptions over streams until stopped.
+ */
+final class RunTopics extends Command
+{
+    /** @var string */
+    protected $signature = 'dapr:topics
+        {--dispatch= : Pass events on to the web server at this URL instead of running in-process}
+        {--concurrency= : Maximum number of concurrent events per topic}';
+
+    /** @var string */
+    protected $description = 'Receive the events of this app\'s Dapr topic subscriptions, without a port of its own';
+
+    public function handle(DaprAppHandler $app, LoggerInterface $logger): int
+    {
+        TopicWorker::fromOptions($app, $this->option('dispatch'), $this->option('concurrency'), $logger)->run();
+
+        return self::SUCCESS;
+    }
+}

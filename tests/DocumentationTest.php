@@ -95,8 +95,11 @@ class DocumentationTest extends TestCase
         foreach ($files[1] as $file) {
             self::assertFileExists(self::path($file));
         }
-        self::assertStringNotContainsString('/docs', (string) file_get_contents(self::path('.gitattributes')));
-        self::assertStringNotContainsString('/resources', (string) file_get_contents(self::path('.gitattributes')));
+        // scripts/check-package.php checks the archive itself.
+        self::assertDoesNotMatchRegularExpression(
+            '~^/(docs|resources)/?\s~m',
+            (string) file_get_contents(self::path('.gitattributes')),
+        );
     }
 
     /**

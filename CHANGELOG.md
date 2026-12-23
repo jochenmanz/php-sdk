@@ -253,8 +253,8 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
     least one operation carried an ETag (committing only new, untagged properties leaves loaded ETags unspent).
 - Laravel config validation errors now throw `InvalidArgumentException` naming the key, matching the Symfony bridge,
   instead of a `TypeError` from deep inside the provider.
-- Requires PHP 8.5, Guzzle 8 and targets Dapr 1.19. Runtime dependencies are limited to Guzzle and PSR interfaces;
-  containers and frameworks are optional.
+- Requires PHP 8.5, Guzzle 8.8.1 and `ext-ctype` (which Guzzle uses without declaring it), and targets Dapr 1.19.
+  Runtime dependencies are limited to Guzzle and PSR interfaces; containers and frameworks are optional.
 - `DaprClient` groups calls by building block with short method names (`$client->state->save/get/delete/getBulk/transaction/query`,
   `$client->pubsub->publish`, `$client->secret->get/getBulk`, `$client->binding->send`, `$client->lock->lock/unlock`,
   `$client->invoke->invoke`, `$client->configuration->get`, `$client->jobs->schedule/get/delete`,

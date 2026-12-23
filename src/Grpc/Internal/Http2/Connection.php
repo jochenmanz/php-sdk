@@ -12,6 +12,7 @@ use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Endpoint;
 use Dapr\Grpc\Internal\MalformedMessage;
+use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
 use Throwable;
@@ -56,7 +57,13 @@ final class Connection implements Ticker
 
     private int $nextId = 1;
 
-    private bool $acceptsStreams = true;
+    private ConnectionPhase $phase = ConnectionPhase::Open;
+
+    /** Why the connection was lost. */
+    private ?Throwable $loss = null;
+
+    /** @var list<Promise> settled when the connection leaves the open phase */
+    private array $watchers = [];
 
     private bool $greeted = false;
 
@@ -152,6 +159,9 @@ final class Connection implements Ticker
         );
         $this->nextId += 2;
         $this->streams[$stream->id] = $stream;
+        if ($this->nextId > self::LAST_STREAM) {
+            $this->leave(null);
+        }
 
         $block = '';
         $all = [
@@ -182,9 +192,10 @@ final class Connection implements Ticker
     #[\Override]
     public function tick(): void
     {
-        if ($this->streams === []) {
+        if ($this->socket === null) {
             return;
         }
+        // Also without a call, because the server still sends pings and may close the connection
         $scheduler = Scheduler::get();
         $this->poll(match (true) {
             $scheduler->isHosted() => 0.0,
@@ -199,7 +210,58 @@ final class Connection implements Ticker
      */
     public function acceptsCalls(): bool
     {
-        return $this->socket !== null && $this->acceptsStreams && $this->nextId <= self::LAST_STREAM;
+        return $this->phase === ConnectionPhase::Open;
+    }
+
+    public function isDraining(): bool
+    {
+        return $this->phase === ConnectionPhase::Draining;
+    }
+
+    /**
+     * Fulfilled once the connection takes no new calls although nothing went wrong, and rejected when it is lost.
+     *
+     * @return PromiseInterface<null, mixed>
+     */
+    public function closing(): PromiseInterface
+    {
+        $promise = new Promise(function () use (&$promise): void {
+            if ($promise instanceof PromiseInterface) {
+                $this->drive($promise);
+            }
+        });
+        $this->watchers[] = $promise;
+        $this->tellWatchers();
+
+        return $promise;
+    }
+
+    /**
+     * @param Throwable|null $failure null when the connection closes in good order
+     */
+    private function leave(?Throwable $failure): void
+    {
+        if ($this->phase !== ConnectionPhase::Open) {
+            return;
+        }
+        $this->phase = $failure === null ? ConnectionPhase::Draining : ConnectionPhase::Lost;
+        $this->loss = $failure;
+        $this->tellWatchers();
+    }
+
+    private function tellWatchers(): void
+    {
+        if ($this->phase === ConnectionPhase::Open) {
+            return;
+        }
+        [$watchers, $this->watchers] = [$this->watchers, []];
+        foreach ($watchers as $watcher) {
+            match (true) {
+                $watcher->getState() !== PromiseInterface::PENDING => null, // cancelled, with the task that waited
+                $this->loss !== null => $watcher->reject($this->loss),
+                default => $watcher->resolve(null),
+            };
+        }
     }
 
     public function close(): void
@@ -441,14 +503,29 @@ final class Connection implements Ticker
         $this->pushAll();
     }
 
+    /**
+     * @throws MalformedMessage
+     */
     private function onGoAway(Frame $frame): void
     {
-        $this->acceptsStreams = false;
-        $last = $frame->number() & 0x7FFF_FFFF;
+        if (strlen($frame->payload) < 8) {
+            throw new MalformedMessage('The sidecar closed the connection with an incomplete frame');
+        }
+        /** @var array{last: int, error: int} $goodbye */
+        $goodbye = unpack('Nlast/Nerror', $frame->payload);
+        $last = $goodbye['last'] & self::LAST_STREAM;
         $refused = array_filter($this->streams, static fn(Stream $stream): bool => $stream->id > $last);
         foreach ($refused as $stream) {
             $this->finish($stream, new ConnectionFailed('The sidecar is shutting down and did not take the call'));
         }
+        if ($goodbye['error'] !== 0) {
+            $this->lose(
+                new SidecarUnavailable("The sidecar ended the gRPC connection (HTTP/2 error {$goodbye['error']})"),
+            );
+
+            return;
+        }
+        $this->leave(null);
     }
 
     private function onWindowUpdate(Frame $frame, ?Stream $stream): void
@@ -530,7 +607,7 @@ final class Connection implements Ticker
 
     private function lose(Throwable $reason): void
     {
-        $this->acceptsStreams = false;
+        $this->leave($reason);
         if ($this->socket !== null) {
             fclose($this->socket);
             $this->socket = null;

@@ -14,7 +14,6 @@ use Dapr\Exceptions\GrpcException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Channel;
-use Dapr\Grpc\Internal\Http2\Stream;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -55,9 +54,7 @@ final class WorkItemLoop implements Ticker
 
     private WorkerPhase $phase = WorkerPhase::Idle;
 
-    private ?Channel $channel = null;
-
-    private ?Stream $workItems = null;
+    private ?WorkItemQueue $queue = null;
 
     /**
      * @param Closure(): Channel $connect
@@ -116,9 +113,8 @@ final class WorkItemLoop implements Ticker
     #[\Override]
     public function tick(): void
     {
-        // A connection that takes no new calls cannot carry results either
-        if ($this->phase === WorkerPhase::Stopping || $this->channel?->acceptsCalls() === false) {
-            $this->workItems?->cancel();
+        if ($this->phase === WorkerPhase::Stopping) {
+            $this->queue?->release();
         }
     }
 
@@ -133,11 +129,7 @@ final class WorkItemLoop implements Ticker
         while ($this->isRunning()) {
             $began = self::now();
             try {
-                try {
-                    $this->session();
-                } catch (SessionDrained $drained) {
-                    $this->logger->info($drained->getMessage());
-                }
+                $this->session();
                 $backoff->succeeded();
                 $delay = $this->firstDelayMs;
             } catch (DaprException $failure) {
@@ -167,15 +159,44 @@ final class WorkItemLoop implements Ticker
         $channel = ($this->connect)();
         try {
             $channel->unary(self::HELLO, [], self::HELLO_TIMEOUT);
-            $stream = $channel->serverStream(self::GET_WORK_ITEMS, ['capabilities' => [self::HEALTH_PING]]);
-            $this->channel = $channel;
-            $this->workItems = $stream;
-            $this->logger->info('The workflow worker is connected');
-            Concurrent::all(...array_fill(0, $this->concurrency, fn() => $this->work($channel, $stream)));
+            $this->serveOver($channel);
         } finally {
-            $this->channel = null;
-            $this->workItems = null;
+            $this->queue = null;
             $channel->close();
+        }
+    }
+
+    /**
+     * Ends with the connection: results can only be reported on it, so work in progress is cancelled when it closes, and
+     * the sidecar hands it out again.
+     *
+     * @throws DaprException when the connection or a call on it fails, but not when it closes in good order
+     */
+    private function serveOver(Channel $channel): void
+    {
+        try {
+            $queue = new WorkItemQueue($channel->serverStream(self::GET_WORK_ITEMS, ['capabilities' => [
+                self::HEALTH_PING,
+            ]]));
+            $this->queue = $queue;
+            $this->logger->info('The workflow worker is connected');
+            Concurrent::race(static fn(): null => Await::polled($channel->closing()), function () use (
+                $channel,
+                $queue,
+            ): void {
+                Concurrent::all(...array_fill(0, $this->concurrency, fn() => $this->work($channel, $queue)));
+                if (!$channel->acceptsCalls()) {
+                    Await::polled($channel->closing());
+                }
+            });
+        } catch (DaprException $failure) {
+            // A connection that closes in good order may refuse or break off the last calls
+            if (!$channel->isDraining() || self::isRefusal($failure)) {
+                throw $failure;
+            }
+        }
+        if ($channel->isDraining()) {
+            $this->logger->info('The sidecar closed the workflow connection in good order');
         }
     }
 
@@ -183,12 +204,11 @@ final class WorkItemLoop implements Ticker
      * One item that cannot be executed must not disturb the others, so only the connection's failures end the session.
      *
      * @throws DaprException when the connection fails
-     * @throws SessionDrained when it takes no new calls
      */
-    private function work(Channel $channel, Stream $stream): void
+    private function work(Channel $channel, WorkItemQueue $queue): void
     {
         $isWanted = fn(): bool => $this->isRunning() && $channel->acceptsCalls();
-        while ($this->isRunning() && ($item = Await::polled($stream->next())) !== null) {
+        while ($isWanted() && ($item = $queue->next()) !== null) {
             try {
                 $result = $this->executor->execute($item, $isWanted);
             } catch (DaprException $failure) {
@@ -203,10 +223,6 @@ final class WorkItemLoop implements Ticker
             if ($result !== null && $channel->acceptsCalls()) {
                 $this->report($channel, $result);
             }
-        }
-        // Thrown, so that it also ends the other items: they may take long, and their results would be lost
-        if ($this->isRunning() && !$channel->acceptsCalls()) {
-            throw new SessionDrained('The sidecar is closing the workflow connection; a new one is opened');
         }
     }
 

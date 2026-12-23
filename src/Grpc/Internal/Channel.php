@@ -11,6 +11,7 @@ use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Http2\Connection;
 use Dapr\Grpc\Internal\Http2\Stream;
+use GuzzleHttp\Promise\PromiseInterface;
 
 /**
  * The gRPC calls to the sidecar, over one connection. A lost connection stays lost: whoever owns the channel opens a
@@ -102,6 +103,21 @@ final readonly class Channel
     public function acceptsCalls(): bool
     {
         return $this->connection->acceptsCalls();
+    }
+
+    public function isDraining(): bool
+    {
+        return $this->connection->isDraining();
+    }
+
+    /**
+     * Fulfilled once the channel takes no new calls although nothing went wrong, and rejected when it is lost.
+     *
+     * @return PromiseInterface<null, mixed>
+     */
+    public function closing(): PromiseInterface
+    {
+        return $this->connection->closing();
     }
 
     public function close(): void

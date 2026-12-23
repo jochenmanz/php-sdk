@@ -123,8 +123,12 @@ final class GrpcServer implements Ticker
         ]));
     }
 
-    public function close(): void
+    /**
+     * @param string $lastBytes arrive together with the end of the connection
+     */
+    public function close(string $lastBytes = ''): void
     {
+        fwrite($this->socket, $lastBytes);
         fclose($this->socket);
     }
 

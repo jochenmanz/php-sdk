@@ -194,6 +194,10 @@ Treat activity execution as at-least-once and make side effects idempotent (see 
 An activity can finish its side effects before the worker confirms completion with Dapr; a completion transport error
 causes the worker to reconnect to the work-item stream, and the sidecar may redeliver the task.
 
+Results can only be reported on the connection the work came from. When that connection closes, the worker therefore cancels
+the work in progress: `TaskCancelled` is thrown at the next SDK call or `Concurrent::delay()`, so `finally` blocks run.
+Code that never waits on the SDK runs to its end, and its result is discarded. The sidecar then hands the task out again.
+
 ## Retry policies
 
 Pass a `RetryPolicy` to `callActivity()` or `callChildWorkflow()` to retry failures on durable timers:

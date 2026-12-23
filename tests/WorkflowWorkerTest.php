@@ -82,6 +82,33 @@ class WorkflowWorkerTest extends TestCase
         self::assertSame(['"done"'], array_map(static fn(array $r): string => $r['result']['value'], $this->reported));
     }
 
+    /**
+     * The sidecar ignores the results of work whose stream has ended, so that work would run again.
+     */
+    public function testAStopKeepsTheStreamOpenUntilTheLastResultIsReported(): void
+    {
+        $registry = new Registry()->activity('Stop', function (): void {
+            $this->loop?->stop();
+            Concurrent::delay(0.05);
+        });
+        $endedBefore = null;
+        $sidecar = new GrpcServer(static function (GrpcServer $server, int $stream, string $path) use (&$endedBefore): void {
+            if ($path === self::GET_WORK_ITEMS) {
+                $server->respond($stream, self::activity('Stop', 1));
+
+                return;
+            }
+            if ($path !== self::HELLO) {
+                $endedBefore = in_array(\Dapr\Grpc\Internal\Http2\Frame::RST_STREAM, array_column($server->control, 'type'), true);
+            }
+            self::answer($server, $stream);
+        });
+
+        $this->serve($registry, [$sidecar], concurrency: 2);
+
+        self::assertFalse($endedBefore);
+    }
+
     public function testAStopBeforeTheRunPreventsIt(): void
     {
         $loop = $this->loop(new Registry(), []);
@@ -371,29 +398,122 @@ class WorkflowWorkerTest extends TestCase
 
     /**
      * More often than the worker accepts failures, and with work whose result cannot be reported any more.
+     *
+     * @param Closure(GrpcServer, int, string): void $close called with every call but the first
      */
-    public function testConnectionsThatCloseInGoodOrderAreNoFailures(): void
+    #[\PHPUnit\Framework\Attributes\DataProvider('orderlyCloses')]
+    public function testConnectionsThatCloseInGoodOrderAreNoFailures(Closure $close): void
     {
-        $draining = fn(): GrpcServer => new GrpcServer(static function (GrpcServer $server, int $stream, string $path): void {
+        $draining = static fn(): GrpcServer => new GrpcServer(static function (GrpcServer $server, int $stream, string $path) use ($close): void {
+            $path === self::HELLO ? self::answer($server, $stream) : $close($server, $stream, $path);
+        });
+
+        $ran = $this->serveLongWork(array_map($draining, range(1, 6)));
+
+        self::assertNotContains('buffered', $ran, 'its result could not be reported');
+    }
+
+    /** @return iterable<string, array{Closure(GrpcServer, int, string): void}> */
+    public static function orderlyCloses(): iterable
+    {
+        $goAway = static fn(int $last): string => \Dapr\Grpc\Internal\Http2\Frame::encode(7, 0, 0, pack('NN', $last, 0));
+        $items = static fn(GrpcServer $server, int $stream) => $server->respond(
+            $stream,
+            self::activity('Long', 1),
+            self::activity('Buffered', 2),
+        );
+
+        yield 'the open calls may finish' => [static function (GrpcServer $server, int $stream) use ($items, $goAway): void {
+            $items($server, $stream);
+            $server->raw($goAway($stream));
+        }];
+        yield 'the calls end with it' => [static function (GrpcServer $server, int $stream) use ($items, $goAway): void {
+            $items($server, $stream);
+            $end = \Dapr\Grpc\Internal\Http2\Frame::encode(1, 5, $stream, GrpcServer::block(['grpc-status' => '0']));
+            $server->raw($goAway($stream) . $end);
+        }];
+        yield 'the socket closes at once' => [static function (GrpcServer $server, int $stream) use ($items, $goAway): void {
+            $items($server, $stream);
+            $server->close($goAway($stream));
+        }];
+        yield 'a result is on its way' => [static function (GrpcServer $server, int $stream, string $path) use ($goAway): void {
+            $path === self::GET_WORK_ITEMS
+                ? $server->respond($stream, self::activity('Last', 1))
+                : $server->raw($goAway($stream - 2));
+        }];
+    }
+
+    public function testALostConnectionEndsTheWorkThatCannotBeReported(): void
+    {
+        $lost = new GrpcServer(static function (GrpcServer $server, int $stream, string $path): void {
             if ($path === self::HELLO) {
                 self::answer($server, $stream);
 
                 return;
             }
-            $server->respond($stream, self::activity('Short', 1), self::activity('Long', 2));
+            $server->respond($stream, self::activity('Long', 1), self::activity('Buffered', 2));
+            $server->close();
+        });
+
+        self::assertSame(['long', 'last'], $this->serveLongWork([$lost]));
+    }
+
+    public function testConnectionsThatEndWithAnErrorAreFailures(): void
+    {
+        $broken = static fn(): GrpcServer => new GrpcServer(static function (GrpcServer $server, int $stream, string $path): void {
+            $path === self::HELLO
+                ? self::answer($server, $stream)
+                : $server->write(\Dapr\Grpc\Internal\Http2\Frame::GOAWAY, 0, 0, pack('NN', $stream, 11));
+        });
+
+        $this->expectException(SidecarUnavailable::class);
+        $this->expectExceptionMessage('HTTP/2 error 11');
+        $this->serve(new Registry(), array_map($broken, range(1, 5)));
+    }
+
+    public function testAConnectionThatClosesDuringAStopEndsTheWorkOnIt(): void
+    {
+        $draining = new GrpcServer(function (GrpcServer $server, int $stream, string $path): void {
+            if ($path === self::HELLO) {
+                self::answer($server, $stream);
+
+                return;
+            }
+            $server->respond($stream, self::activity('Long', 1));
+            $this->loop?->stop();
             $server->write(\Dapr\Grpc\Internal\Http2\Frame::GOAWAY, 0, 0, pack('NN', $stream, 0));
         });
+
+        self::assertContains($this->serveLongWork([$draining], isStopped: true), [['long'], []]);
+    }
+
+    /**
+     * @param list<GrpcServer> $sidecars each hands out work that must not hold up the next connection
+     *
+     * @return list<string> the activities that began
+     */
+    private function serveLongWork(array $sidecars, bool $isStopped = false): array
+    {
+        $ran = [];
         $registry = new Registry()
-            ->activity('Short', static fn() => Concurrent::delay(0.01))
-            ->activity('Long', static fn() => Concurrent::delay(20))
-            ->activity('Last', static fn(): null => null);
-        $sidecars = array_map($draining, range(1, 6));
+            ->activity('Long', static function () use (&$ran): void {
+                $ran[] = 'long';
+                Concurrent::delay(20);
+            })
+            ->activity('Buffered', static function () use (&$ran): void {
+                $ran[] = 'buffered';
+            })
+            ->activity('Last', static function () use (&$ran): void {
+                $ran[] = 'last';
+            });
         $began = hrtime(true);
 
-        $this->serve($registry, [...$sidecars, $this->sidecar([self::activity('Last', 3)])], stopAfter: 1, concurrency: 2);
+        $this->serve($registry, [...$sidecars, $this->sidecar([self::activity('Last', 3)])], stopAfter: 1);
 
-        self::assertSame([3], array_column($this->reported, 'taskId'));
-        self::assertLessThan(5, (hrtime(true) - $began) / 1e9, 'a long item must not hold up the next connection');
+        self::assertSame($isStopped ? [] : [3], array_column($this->reported, 'taskId'));
+        self::assertLessThan(5, (hrtime(true) - $began) / 1e9);
+
+        return $ran;
     }
 
     #[\PHPUnit\Framework\Attributes\RequiresPhpExtension('pcntl')]

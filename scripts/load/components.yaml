@@ -26,3 +26,11 @@ spec:
   type: configuration.redis
   version: v1
   metadata: [{name: redisHost, value: "localhost:REDIS_PORT"}]
+---
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata: {name: pubsub-defaults}
+spec:
+  type: pubsub.redis
+  version: v1
+  metadata: [{name: redisHost, value: "localhost:REDIS_PORT"}]

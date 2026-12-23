@@ -283,7 +283,7 @@ function app(array $topics): DaprAppHandler
         ->logger(logger())
         ->workflows(registry());
     foreach ($topics as $topic) {
-        $builder->topic(new Subscription('pubsub', $topic), static function (TopicEvent $event): void {
+        $builder->topic(new Subscription(getenv('BROKER') ?: 'pubsub', $topic), static function (TopicEvent $event): void {
             $data = $event->event->data;
             work($data);
             done('events', (string) $data['id']);

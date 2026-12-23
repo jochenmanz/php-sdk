@@ -50,7 +50,8 @@ final readonly class TopicWorker
      *
      * @param string $url app base URL (e.g., `http://127.0.0.1:8080`)
      * @param int $concurrency max concurrent requests per topic; keep the total below the app's PHP worker count
-     * @param float $timeout seconds the app may take for one event
+     * @param float $timeout seconds the app may take for one event. If it does not respond, the worker repeats the event for
+     *                       as long before it asks the broker for another delivery.
      */
     public static function dispatchingTo(
         string $url,
@@ -59,7 +60,7 @@ final readonly class TopicWorker
         LoggerInterface $logger = new ErrorLogger(),
         float $timeout = 60.0,
     ): self {
-        return self::with(new RemoteApp($url, $timeout), $concurrency, $sidecar, $logger);
+        return self::with(new RemoteApp($url, $timeout, $logger, mayRepeat: true), $concurrency, $sidecar, $logger);
     }
 
     /**

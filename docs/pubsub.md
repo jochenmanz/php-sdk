@@ -101,7 +101,7 @@ again. A repetition cannot repair it, so catch the exception and return `Deliver
 | Return | What Dapr does |
 | --- | --- |
 | `DeliveryStatus::Success`, or nothing | The event is done. |
-| `DeliveryStatus::Retry`, or an exception | Delivers the event again, as set in the [retry policy](#dead-letters-and-retries) or by the broker. |
+| `DeliveryStatus::Retry`, or an exception | Delivers the event again, as set in the [retry policy](#dead-letters-and-retries). Without one, the broker decides, and [Redis forgets the event](#dead-letters-and-retries). |
 | `DeliveryStatus::Drop` | Discards the event, or moves it to the dead-letter topic. |
 
 Dapr delivers an event **at least once**, so a handler must cope with a repetition. `$event->event->id` identifies the event.
@@ -116,7 +116,10 @@ A dead-letter topic collects the events that were dropped or failed for good:
 final class OrderHandler implements TopicHandler { /* ... */ }
 ```
 
-On its own it gives an event a **single attempt**: Dapr moves the event there after the first failure. To retry first, put a
+With Redis as the broker, set one of the two for every topic. Since Dapr 1.17, Redis acknowledges an event also after a failed
+delivery, so without them the event is **lost** after its first failure, and after the last retry.
+
+On its own a dead-letter topic gives an event a **single attempt**: Dapr moves the event there after the first failure. To retry first, put a
 [resiliency policy](https://docs.dapr.io/operations/resiliency/) next to your components:
 
 ```yaml
@@ -195,6 +198,12 @@ The worker needs no PHP extension. For how to run it in production, see [Workers
 - **Long handlers:** in-process, a handler must not block for more than about ten seconds. Dapr checks the connection that
   often and closes it when the busy process does not answer, and the event is then delivered again. Waiting for an SDK call
   or in `Concurrent::delay()` does not block. Pass longer work on to the web server, with `ext-curl` in the worker.
+- **Waiting events:** Dapr hands out several events at once (`concurrency` of the Redis component, 10 by default), and the
+  time they wait in the worker counts as processing. If the last one is not done within the broker's limit
+  (`processingTimeout`, 60 seconds), Dapr ignores the confirmation and delivers it again. For slow handlers, lower the
+  component's `concurrency` or raise its limit.
+- **Web server down:** a worker that passes events on repeats each for up to a minute (`timeout`) until the web server responds,
+  so a restart loses none.
 - **Stopping:** the worker finishes and confirms the events it is handling. Dapr does not count the others as failed, so the
   broker delivers them again.
 - **Restarting:** the worker reads the subscriptions when it connects. Restart it whenever they change, also when it passes

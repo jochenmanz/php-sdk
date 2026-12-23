@@ -16,7 +16,7 @@ use Dapr\Workflow\WorkflowStatus;
 use GuzzleHttp\Psr7\ServerRequest;
 
 $scenario = $argv[1] ?? '';
-$options = ['n' => '2000', 'c' => '8', 'callers' => '16', 'work' => 'none', 'kill' => '', 'every' => '8', 'web' => '0',
+$options = ['n' => '2000', 'c' => '8', 'callers' => '16', 'work' => 'none', 'kill' => '', 'every' => '8', 'web' => '0', 'broker' => 'pubsub',
     'steps' => '3', 'size' => '100', 'actors' => '200', 'method' => 'add', 'seconds' => '120', 'stall' => '40', 'signal' => 'KILL'];
 foreach (array_slice($argv, 2) as $argument) {
     [$name, $value] = explode('=', $argument, 2);
@@ -68,7 +68,7 @@ final class Trouble
             $command,
             [1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']],
             $pipes,
-            env_vars: ['TOPICS' => topic(), 'REPORT' => (string) max(1, intdiv(number('n') * reportFactor(), 20))] + getenv(),
+            env_vars: ['TOPICS' => topic(), 'BROKER' => option('broker'), 'REPORT' => (string) max(1, intdiv(number('n') * reportFactor(), 20))] + getenv(),
         );
     }
 
@@ -82,7 +82,7 @@ final class Trouble
             ['setsid', PHP_BINARY, '-S', '127.0.0.1:20980', __DIR__ . '/web.php'],
             [1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']],
             $pipes,
-            env_vars: ['TOPICS' => topic(), 'PHP_CLI_SERVER_WORKERS' => option('web')] + getenv(),
+            env_vars: ['TOPICS' => topic(), 'BROKER' => option('broker'), 'PHP_CLI_SERVER_WORKERS' => option('web')] + getenv(),
         );
     }
 
@@ -275,7 +275,7 @@ $scenarios = [
                 'id' => $id, 'work' => option('work'), 'padding' => $padding,
             ]], $ids);
             insist(static function () use ($messages): void {
-                $failed = client()->pubsub->publishBulk('pubsub', topic(), $messages);
+                $failed = client()->pubsub->publishBulk(option('broker'), topic(), $messages);
                 if ($failed->hasFailedMessages()) {
                     throw new DaprException('Some entries were not published');
                 }

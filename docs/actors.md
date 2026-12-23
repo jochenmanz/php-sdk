@@ -24,6 +24,8 @@ interface ICounter
 
     public function get(): int;
 
+    public function flushEveryFiveMinutes(): void;
+
     public function flush(): void; // timer callbacks must also be on a marked interface
 }
 ```
@@ -68,9 +70,9 @@ class Counter extends AbstractActor implements ICounter
         $this->state->count = 0;
     }
 
-    public function onActivation(): void
+    public function flushEveryFiveMinutes(): void
     {
-        // Called when the runtime activates this actor locally; keep hooks idempotent.
+        // Registering a timer again starts it over, so do it in a method of its own, not in onActivation()
         $this->createTimer(new Timer('auto-flush', new DateInterval('PT5M'), new DateInterval('PT5M'), 'flush'));
     }
 
@@ -149,13 +151,12 @@ type-hint services plus runtime arguments, and scalar parameters need default va
 
 ## Activation lifetime and concurrency
 
-- **Process lifetime:** `ActorRuntime` keeps activated actors and their `MemoryCache` state in memory until deactivation
-  or a failed turn. In per-request PHP, each request starts with a fresh runtime and re-activates locally, while Dapr
-  retains durable state; keep `onActivation()` and `onDeactivation()` idempotent across process restarts.
-- **Several long-running workers:** Each would keep a copy of the same actor and overwrite the others' state. Pass
-  `keepActive: false` to `ActorConfig` there, and an actor leaves memory after each outermost turn, as in per-request PHP.
-  Use it with the default `MemoryCache`, because the files of `FileCache` can be stale. `onActivation()` then runs before
-  every turn, so a timer created there starts over with each call; use a reminder for anything that must fire.
+- **Lifetime:** An actor is activated for a turn and leaves memory when the outermost turn ends, so any number of PHP
+  processes can serve it, each reading the state that the last turn committed. `onActivation()` therefore runs before
+  every outermost turn; keep it idempotent. `onDeactivation()` runs when the sidecar deactivates the actor.
+- **Keeping actors in memory:** `ActorConfig(keepActive: true)` keeps activated actors and their state until
+  deactivation or a failed turn. Use it only when a single long-running process serves the app: several would each work on
+  their own copy.
 - **One instance per activation:** Each live activation owns a fresh `Actor` instance. Factories must return a fresh
   instance of the registered class (returning an instance already held by another live activation fails activation with
   `404 ERR_ACTOR_NOT_FOUND`).
@@ -199,16 +200,14 @@ argument: `new ActorProxy($client->actor, $logger, __DIR__ . '/var/cache/dapr-pr
 With a framework, inject `ActorProxy` as a service:
 
 - **Symfony:** Writes proxies to `%kernel.cache_dir%/dapr/proxies` and pre-generates `dapr.actor_proxies` on
-  `cache:warmup`. In debug mode, where Symfony leaves its cache writable for everyone, they go to the private per-user
-  directory instead.
+  `cache:warmup`.
 - **Laravel:** Writes proxies to `storage/framework/cache/dapr-proxies` (`dapr.actor_proxy_cache_dir`) and pre-generates
   `dapr.actor_proxies` via `php artisan dapr:proxies` (also run by `php artisan optimize`).
 
-List interfaces in `actor_proxies` for read-only deployments so proxies are warmed ahead of time. Cache directories and
-files must be owned by the PHP user or root; group/world-writable files and symlinked paths are rejected, because PHP
-runs what is in them. If that happens, run `chmod go-w` on the directory the message names. A Symfony `var/` that was first
-created in debug mode, or a Laravel `storage/` with mode `775`, are typical cases; Laravel can also use another directory
-(`dapr.actor_proxy_cache_dir`).
+PHP runs what is in these files, so the SDK never loads one that somebody else could have written: from a directory or
+file that belongs to another user than the PHP user or root, that its group or others may write to, or behind a symlink.
+It then uses the private per-user directory instead. List interfaces in `actor_proxies` for deployments without any
+writable directory.
 
 You can also invoke an actor method by name without a proxy:
 

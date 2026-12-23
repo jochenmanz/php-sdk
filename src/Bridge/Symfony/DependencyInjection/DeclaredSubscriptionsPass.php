@@ -28,6 +28,8 @@ final readonly class DeclaredSubscriptionsPass implements CompilerPassInterface
     #[\Override]
     public function process(ContainerBuilder $container): void
     {
+        $callbacks = $container->getDefinition(AppCallbacks::class);
+        $configured = self::configuredTopics($callbacks);
         $handlers = [];
         $subscriptions = [];
         foreach (array_keys($container->findTaggedServiceIds(self::TAG)) as $id) {
@@ -35,8 +37,12 @@ final readonly class DeclaredSubscriptionsPass implements CompilerPassInterface
                 ->getParameterBag()
                 ->resolveValue($container->getDefinition($id)->getClass() ?? $id);
             foreach (Subscription::declaredBy($class) as $subscription) {
+                // The app's configuration of the same topic for this handler takes the attribute's place
+                if (in_array([$id, $subscription->pubsubname, $subscription->topic], $configured, true)) {
+                    continue;
+                }
                 $definition = self::definition($subscription);
-                $container->getDefinition(AppCallbacks::class)->addMethodCall('topic', [$definition, $id]);
+                $callbacks->addMethodCall('topic', [$definition, $id]);
                 $subscriptions[] = $definition;
             }
             $handlers[$id] = new Reference($id);
@@ -52,9 +58,31 @@ final readonly class DeclaredSubscriptionsPass implements CompilerPassInterface
         }
 
         $configuration = $container->getDefinition(PubSubConfiguration::class);
-        /** @var list<Definition> $configured */
-        $configured = $configuration->getArgument('$subscriptions');
-        $configuration->setArgument('$subscriptions', [...$configured, ...$subscriptions]);
+        /** @var list<Definition> $existing */
+        $existing = $configuration->getArgument('$subscriptions');
+        $configuration->setArgument('$subscriptions', [...$existing, ...$subscriptions]);
+    }
+
+    /**
+     * @return list<array{mixed, mixed, mixed}> handler, pub/sub component and topic of each configured subscription
+     */
+    private static function configuredTopics(Definition $callbacks): array
+    {
+        $topics = [];
+        /** @var array{string, array<array-key, mixed>} $call */
+        foreach ($callbacks->getMethodCalls() as $call) {
+            // @mago-expect analysis:mixed-assignment — method call arguments are untyped; checked right below
+            $subscription = $call[1][0] ?? null;
+            if ($call[0] === 'topic' && $subscription instanceof Definition) {
+                $topics[] = [
+                    $call[1][1] ?? null,
+                    $subscription->getArgument('$pubsubname'),
+                    $subscription->getArgument('$topic'),
+                ];
+            }
+        }
+
+        return $topics;
     }
 
     /**

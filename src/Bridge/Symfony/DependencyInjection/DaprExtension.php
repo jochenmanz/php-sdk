@@ -56,6 +56,7 @@ use Symfony\Component\DependencyInjection\Reference;
  *     subscriptions: list<SubscriptionConfig>,
  *     bindings: list<array{name: string, handler: string, route: string|null}>,
  *     jobs: list<array{name: string, handler: string}>,
+ *     invocations: list<array{method: string, handler: string, http_methods: non-empty-list<string>}>,
  *     pubsub: array{default: string},
  *     transports: array{messenger: bool, lock_store: bool, cache: bool},
  * }
@@ -118,10 +119,7 @@ class DaprExtension extends Extension
         ));
 
         // Generated proxy classes are PHP files in the kernel cache, so cache:clear drops them and opcache keeps them
-        // In debug mode Symfony's runtime sets umask(0), so anyone may write there: the SDK's private directory
-        // takes its place, where changed interfaces get a new file by themselves
-        $debug = $container->hasParameter('kernel.debug') && $container->getParameter('kernel.debug') === true;
-        $proxyCacheDir = $debug ? null : '%kernel.cache_dir%/dapr/proxies';
+        $proxyCacheDir = '%kernel.cache_dir%/dapr/proxies';
         $container->getDefinition(ActorProxy::class)->setArgument('$proxyCacheDir', $proxyCacheDir);
         $container
             ->register(ActorProxyCacheWarmer::class, ActorProxyCacheWarmer::class)
@@ -131,7 +129,7 @@ class DaprExtension extends Extension
     }
 
     /**
-     * Declares the subscriptions, bindings and jobs. Value objects are definitions, so the container dumps; handlers
+     * Declares the subscriptions, bindings, jobs and invoked methods. Value objects are definitions, so the container dumps; handlers
      * are service IDs that a locator resolves when the first event arrives, which keeps them private and lazy.
      *
      * @param DaprConfig $config
@@ -158,6 +156,15 @@ class DaprExtension extends Extension
             $call = $job['name'] === '*' ? ['anyJob', [$job['handler']]] : ['job', [$job['name'], $job['handler']]];
             $callbacks->addMethodCall(...$call);
             $handlers[] = $job['handler'];
+        }
+
+        foreach ($config['invocations'] as $invocation) {
+            $callbacks->addMethodCall('invocation', [
+                $invocation['method'],
+                $invocation['handler'],
+                $invocation['http_methods'],
+            ]);
+            $handlers[] = $invocation['handler'];
         }
 
         $container

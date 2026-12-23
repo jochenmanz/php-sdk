@@ -214,7 +214,7 @@ class SymfonyBundleTest extends TestCase
         }
 
         self::assertInstanceOf(SymfonyDebugCounterClient::class, $proxy);
-        self::assertDirectoryDoesNotExist($kernel->getCacheDir() . '/dapr/proxies');
+        self::assertSame([], glob($kernel->getCacheDir() . '/dapr/proxies/*') ?: [], 'nothing executable goes there');
     }
 
     public function testActorTypeComesFromConfigAndDefaultsToTheShortClassName(): void
@@ -233,9 +233,9 @@ class SymfonyBundleTest extends TestCase
 
     public function testKeepActiveReachesTheActorConfig(): void
     {
-        self::assertTrue($this->boot([])->get('test.actor_config')->keepsActive());
-        self::assertFalse(
-            $this->boot(['actors_config' => ['keep_active' => false]])->get('test.actor_config')->keepsActive(),
+        self::assertFalse($this->boot([])->get('test.actor_config')->keepsActive());
+        self::assertTrue(
+            $this->boot(['actors_config' => ['keep_active' => true]])->get('test.actor_config')->keepsActive(),
         );
     }
 

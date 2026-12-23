@@ -1049,7 +1049,7 @@ final class HostedActorIdentityTest extends DaprTests
         $deactivation->resume();
 
         self::assertTrue($deactivation->isTerminated());
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'), 'the cache stays while the turn runs');
+        self::assertSame([], $this->cacheFiles('AliasA'), 'no copy that may be stale while the turn has changes');
         self::assertCount(1, $stack->history, 'the turn has not committed');
 
         $turn->resume();
@@ -1338,7 +1338,7 @@ final class HostedActorIdentityTest extends DaprTests
 
         $deactivation->resume();
         self::assertFalse($deactivation->isTerminated(), 'the outermost commit waits on the sidecar');
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'), 'the commit has not ended');
+        self::assertSame([], $this->cacheFiles('AliasA'), 'no copy that may be stale while the commit waits');
 
         $deactivation->resume();
         self::assertTrue($deactivation->isTerminated());
@@ -1978,7 +1978,7 @@ final class HostedActorIdentityTest extends DaprTests
         $config = new ActorConfig([
             'AliasA' => HostedAliasActor::class,
             'AliasB' => HostedAliasActor::class,
-        ], cacheClass: FileCache::class);
+        ], cacheClass: FileCache::class, keepActive: true);
         $actorHandler = $this->getNewActorHandler($stack->client);
         $runtime = new ActorRuntime(
             $config,
@@ -2988,8 +2988,7 @@ final class HostedActorIdentityTest extends DaprTests
             ->actorConfig(
                 new ActorConfig(
                     $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
-                    cacheClass: $cacheClass,
-                ),
+                    cacheClass: $cacheClass, keepActive: true),
             )
             ->httpClient($stack->client);
         if ($logger !== null) {
@@ -3014,8 +3013,7 @@ final class HostedActorIdentityTest extends DaprTests
     ): ActorRuntime {
         $config = new ActorConfig(
             $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class],
-            cacheClass: $cacheClass,
-        );
+            cacheClass: $cacheClass, keepActive: true);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $this->getNewActorHandler($stack->client),
             LoggerInterface::class => $logger,
@@ -3043,7 +3041,7 @@ final class HostedActorIdentityTest extends DaprTests
         LoggerInterface $logger = new NullLogger(),
         bool $collisionInstances = false,
     ): array {
-        $config = new ActorConfig($actors, cacheClass: FileCache::class);
+        $config = new ActorConfig($actors, cacheClass: FileCache::class, keepActive: true);
         $actorHandler = $this->getNewActorHandler($stack->client);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $actorHandler,

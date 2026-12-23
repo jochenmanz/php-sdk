@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback;
 
+use Dapr\Exceptions\Http\MalformedPayload;
+use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\Exceptions\TaskCancelled;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
@@ -40,6 +42,7 @@ final readonly class InvocationCallbacks
     /**
      * @param array<string, string> $parameters
      *
+     * @throws MalformedRequest when the body does not fit the class the handler reads it as
      * @throws CallbackFailed when the handler throws or resolves to something that cannot handle the call
      */
     private function deliver(
@@ -65,6 +68,9 @@ final readonly class InvocationCallbacks
             $result = $invocation->dispatch($this->resolver, $event);
         } catch (TaskCancelled $cancelled) {
             throw $cancelled;
+        } catch (MalformedPayload $malformed) {
+            // The caller's mistake, not the app's. The message names classes of the app, so it stays here
+            throw new MalformedRequest('The request body does not have the expected form', previous: $malformed);
         } catch (Throwable $exception) {
             throw new CallbackFailed($exception);
         }

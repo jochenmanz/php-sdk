@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Actors\Internal;
 
+use Dapr\Exceptions\CacheFailure;
 use ReflectionClass;
 
 /**
@@ -34,9 +35,7 @@ final class ProxyClass
         [$reflection, $short] = self::describe($interface);
         $class = __NAMESPACE__ . '\\Generated\\' . $short;
         if (!class_exists($class, false)) {
-            new ProxyCache(
-                $cacheDir ?? ProxyCache::defaultDirectory(),
-            )->load($short, static fn(): string => self::source($reflection, $short));
+            require_once self::file($cacheDir, $short, static fn(): string => self::source($reflection, $short));
         }
 
         /** @var class-string<InternalProxy> $class */
@@ -53,14 +52,40 @@ final class ProxyClass
      */
     public static function warm(array $interfaces, string $cacheDir): array
     {
-        $cache = new ProxyCache($cacheDir);
         $files = [];
         foreach ($interfaces as $interface) {
             [$reflection, $short] = self::describe($interface);
-            $files[] = $cache->write($short, static fn(): string => self::source($reflection, $short));
+            $files[] = self::file($cacheDir, $short, static fn(): string => self::source($reflection, $short));
         }
 
         return $files;
+    }
+
+    /**
+     * The file of a proxy class, written when it is missing. A directory that cannot be used, such as a framework cache
+     * that others may write to, is never read from: the private directory of the current user takes its place.
+     *
+     * @param ?string $directory the preferred directory; the private one when null
+     * @param \Closure(): string $source the class's source, without the opening `<?php`
+     *
+     * @throws CacheFailure when neither directory can be used
+     */
+    private static function file(?string $directory, string $shortClass, \Closure $source): string
+    {
+        $private = new ProxyCache(ProxyCache::defaultDirectory());
+        if ($directory === null) {
+            return $private->write($shortClass, $source);
+        }
+
+        try {
+            return new ProxyCache($directory)->write($shortClass, $source);
+        } catch (CacheFailure $failure) {
+            try {
+                return $private->write($shortClass, $source);
+            } catch (CacheFailure) {
+                throw $failure;
+            }
+        }
     }
 
     /**

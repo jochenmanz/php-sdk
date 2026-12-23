@@ -68,16 +68,21 @@ final class OrderHandler implements TopicHandler
 | Host | Register it |
 | --- | --- |
 | Plain PHP | `->subscriber(OrderHandler::class)` on `DaprAppBuilder` |
-| Symfony | nothing to do for an autoconfigured service; do not list it under `dapr.subscriptions` as well |
+| Symfony | nothing to do for an autoconfigured service |
 | Laravel | `'subscriptions' => [App\Dapr\OrderHandler::class]` in `config/dapr.php` |
+
+To change a declared topic for one app, configure the same topic for the same handler under `dapr.subscriptions`: that
+entry takes the attribute's place.
 
 ### Typed payloads
 
 `$event->dataAs(Order::class)` builds the payload as your class, by the rules of
 [typed responses](client.md#serialization-and-typed-responses). `InvocationEvent`, `JobEvent` and `BindingEvent` have it
-too. A payload that does not fit throws `Dapr\Exceptions\Http\MalformedRequest`. Uncaught, that is a `500` like any
-other exception, so the event counts as failed like with `RETRY`. Catch it and return `DeliveryStatus::DROP` when another delivery cannot
-help.
+too. A payload that does not fit throws `Dapr\Exceptions\Http\MalformedPayload`:
+
+- An invoked method answers its caller `400`.
+- An event, job or binding counts as failed, as with any exception. For an event you can catch it and return
+  `DeliveryStatus::DROP`, because another delivery of the same payload cannot succeed.
 
 ### The event and the answer
 

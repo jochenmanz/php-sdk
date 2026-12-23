@@ -233,7 +233,7 @@ class DaprAppBuilder
     public function invocation(
         string $method,
         InvocationHandler|Closure|string $handler,
-        array $httpMethods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
+        array $httpMethods = AppCallbacks::HTTP_METHODS,
     ): static {
         $this->registry()->invocation($method, $handler, $httpMethods);
 

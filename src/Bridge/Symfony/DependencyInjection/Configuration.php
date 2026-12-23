@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\DependencyInjection;
 
+use Dapr\AppCallback\AppCallbacks;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\NodeBuilder;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
@@ -32,6 +33,7 @@ class Configuration implements ConfigurationInterface
         $children->append($this->subscriptions());
         $children->append($this->bindings());
         $children->append($this->jobs());
+        $children->append($this->invocations());
         $children->append($this->pubsub());
         $children->append(ActorConfiguration::actorsConfig());
         $children->append($this->transports());
@@ -149,5 +151,27 @@ class Configuration implements ConfigurationInterface
         $children->scalarNode('handler')->isRequired()->cannotBeEmpty()->info('Service ID of a JobHandler');
 
         return $jobs;
+    }
+
+    private function invocations(): ArrayNodeDefinition
+    {
+        $invocations = new ArrayNodeDefinition('invocations');
+        $invocations->info('Methods other apps call through service invocation');
+        /** @var NodeBuilder $children */
+        $children = $invocations->arrayPrototype()->children();
+        $children
+            ->scalarNode('method')
+            ->isRequired()
+            ->cannotBeEmpty()
+            ->info('The path other apps call, such as orders/{id}');
+        $children->scalarNode('handler')->isRequired()->cannotBeEmpty()->info('Service ID of an InvocationHandler');
+        $children
+            ->arrayNode('http_methods')
+            ->requiresAtLeastOneElement()
+            ->defaultValue(AppCallbacks::HTTP_METHODS)
+            ->scalarPrototype()
+            ->cannotBeEmpty();
+
+        return $invocations;
     }
 }

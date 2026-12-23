@@ -93,8 +93,7 @@ there is no fallback. `$handler->routes()` exposes the route table for framework
 
 The handler also applies `APP_API_TOKEN` checking, tracing header propagation and actor reentrancy tokens to every
 request, including the fallback's; only `GET /healthz` needs no token, because the sidecar's health probe sends none. A
-handler instance is reusable across requests, so mount one per worker. If several long-running workers host actors, also
-turn off [`keepActive`](deployment.md#web-servers).
+handler instance is reusable across requests, so mount one per worker.
 
 ## Symfony
 
@@ -120,7 +119,7 @@ dapr:
     scan_interval: PT30S
     drain_timeout: PT1M
     drain_enabled: true
-    keep_active: true            # false for several long-running workers, see deployment.md
+    keep_active: false           # true only for one long-running process, see deployment.md
     reminders_storage_partitions: 3
     reentrancy: { enabled: true, max_stack_depth: 8 }
   subscriptions:
@@ -136,6 +135,8 @@ dapr:
   jobs:
     - { name: nightly-report, handler: App\Handler\ReportHandler }
     - { name: '*', handler: App\Handler\AnyJobHandler } # every job without a handler of its own
+  invocations:                                          # methods other apps call through service invocation
+    - { method: 'orders/{id}', handler: App\Handler\GetOrder, http_methods: [GET] } # default: every common method
   transports:
     messenger: false                                    # enable DaprPubSubTransportFactory (dapr:// DSN)
     lock_store: false                                   # register DaprLockStore
@@ -161,7 +162,7 @@ own controller can serve its `route`.
 A service whose class carries the [`#[Subscription]`](pubsub.md#subscribing) attribute is subscribed without an entry
 under `subscriptions`, as long as it is autoconfigured (the default for services imported from `src/`).
 
-Handlers are service IDs (`TopicHandler`, `InputBindingHandler` or `JobHandler`); they can stay private and are built
+Handlers are service IDs (`TopicHandler`, `InputBindingHandler`, `JobHandler` or `InvocationHandler`); they can stay private and are built
 lazily on first event. Missing services, invalid durations, unknown actor classes or duplicate actor types fail at
 container build time. The bundle requires a `Psr\Log\LoggerInterface` service (provided by FrameworkBundle). Override
 `Dapr\Actors\HealthCheck` with your own service to customize `GET /healthz`. Exclude actor and actor-state classes from
@@ -250,7 +251,7 @@ return [
         'scan_interval' => 'PT30S',
         'drain_timeout' => 'PT1M',
         'drain_enabled' => true,
-        'keep_active' => true,                           // false for several long-running workers, see deployment.md
+        'keep_active' => false,                          // true only for one long-running process, see deployment.md
         'reminders_storage_partitions' => 3,
         'reentrancy' => ['enabled' => true, 'max_stack_depth' => 8],
     ],
@@ -272,6 +273,9 @@ return [
     'jobs' => [
         ['name' => 'nightly-report', 'handler' => App\Dapr\ReportHandler::class],
         ['name' => '*', 'handler' => App\Dapr\AnyJobHandler::class],      // every job without a handler of its own
+    ],
+    'invocations' => [                                   // methods other apps call through service invocation
+        ['method' => 'orders/{id}', 'handler' => App\Dapr\GetOrder::class, 'http_methods' => ['GET']],
     ],
 ];
 ```

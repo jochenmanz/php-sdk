@@ -345,7 +345,7 @@ class ActorLifecycleTest extends DaprTests
     public function testACancelledActorTypeLookupIsNotReportedAsNotFound(): void
     {
         $logger = new NullLogger();
-        $config = new class(['Lifecycle' => LifecycleActor::class], cacheClass: FileCache::class) extends ActorConfig {
+        $config = new class(['Lifecycle' => LifecycleActor::class], cacheClass: FileCache::class, keepActive: true) extends ActorConfig {
             #[\Override]
             public function getActorClass(string $daprType): ?string
             {
@@ -366,7 +366,11 @@ class ActorLifecycleTest extends DaprTests
     {
         $stack ??= $this->getHttpClientStack($responses);
         $logger = new NullLogger();
-        $config = new ActorConfig(['Lifecycle' => LifecycleActor::class], cacheClass: FileCache::class);
+        $config = new ActorConfig(
+            ['Lifecycle' => LifecycleActor::class],
+            cacheClass: FileCache::class,
+            keepActive: true,
+        );
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $this->getNewActorHandler($stack->client),
             \Psr\Log\LoggerInterface::class => $logger,

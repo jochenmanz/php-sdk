@@ -25,10 +25,9 @@ class ActorConfig implements \JsonSerializable
 
     /**
      * @param array<array-key, mixed> $actors
-     * @param bool $keepActive whether an activated actor stays in memory for its next turn. Pass `false` when several
-     *                         long-running workers serve the same app: each would keep a copy of its own, and a stale
-     *                         one overwrites what another worker saved. Keep the default `MemoryCache` with it: the
-     *                         files of `FileCache` can be stale. Per-request PHP needs no change.
+     * @param bool $keepActive whether an activated actor stays in memory for its next turn, which saves reading its
+     *                         state again. Only for an app that a single long-running PHP process serves: with several,
+     *                         each would keep a copy of its own, and a stale one overwrites what another saved.
      */
     // @mago-expect lint:excessive-parameter-list — actor configuration VO
     public function __construct(
@@ -40,7 +39,7 @@ class ActorConfig implements \JsonSerializable
         private ?ReentrantConfig $reentrantConfig = null,
         private ?int $remindersStoragePartitions = null,
         string $cacheClass = MemoryCache::class,
-        private bool $keepActive = true,
+        private bool $keepActive = false,
     ) {
         $this->actors = $this->validate($actors, $cacheClass);
     }

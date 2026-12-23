@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\AppCallback\Internal;
 
-use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\Http\MalformedPayload;
 use Dapr\Helpers\Hydrator;
 use InvalidArgumentException;
 use ReflectionClass;
@@ -26,7 +26,7 @@ final class PayloadType
      * @return T
      *
      * @throws InvalidArgumentException when the type names no class that can be built: a mistake in the app, not in the payload
-     * @throws MalformedRequest when the payload does not fit the class
+     * @throws MalformedPayload when the payload does not fit the class
      */
     public static function hydrate(string $type, mixed $data): object
     {
@@ -43,11 +43,11 @@ final class PayloadType
             // @mago-expect analysis:mixed-assignment — checked right below
             $object = Hydrator::hydrate($type, $data);
         } catch (InvalidArgumentException|\TypeError|\ValueError|\DateException $mismatch) {
-            throw new MalformedRequest("The payload is no {$type}: {$mismatch->getMessage()}", previous: $mismatch);
+            throw new MalformedPayload("The payload is no {$type}: {$mismatch->getMessage()}", previous: $mismatch);
         }
 
         if (!$object instanceof $type) {
-            throw new MalformedRequest("The payload is no {$type}: it is " . get_debug_type($object));
+            throw new MalformedPayload("The payload is no {$type}: it is " . get_debug_type($object));
         }
 
         // @mago-expect analysis:invalid-return-statement — mago does not narrow by a class-string<T>; checked right above

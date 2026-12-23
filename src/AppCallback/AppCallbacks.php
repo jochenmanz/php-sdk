@@ -14,6 +14,9 @@ use InvalidArgumentException;
  */
 final class AppCallbacks
 {
+    /** What an invoked method answers to unless it is registered with other HTTP methods. */
+    public const array HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'];
+
     /** @var list<TopicRegistration> */
     private array $topics = [];
 
@@ -38,7 +41,7 @@ final class AppCallbacks
     public function invocation(
         string $method,
         InvocationHandler|Closure|string $handler,
-        array $httpMethods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
+        array $httpMethods = self::HTTP_METHODS,
     ): static {
         // @mago-expect analysis:possibly-invalid-argument — mago does not count a Closure as an object; LazyHandler takes both
         $this->invocations[] = new InvocationRegistration($method, $httpMethods, new LazyHandler($handler));

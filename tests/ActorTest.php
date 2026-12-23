@@ -212,14 +212,14 @@ class ActorTest extends DaprTests
         }
     }
 
-    public function testProxyWarmupRejectsAnUnsafeCacheFile(): void
+    public function testProxyWarmupNeverUsesAnUnsafeCacheFile(): void
     {
         $directory = self::proxyTestDirectory();
         [$file] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory);
         try {
             chmod($file, 0o666);
-            $this->expectException(\RuntimeException::class);
-            \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory);
+            [$used] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory);
+            self::assertSame(\Dapr\Actors\Internal\ProxyCache::defaultDirectory(), dirname($used));
         } finally {
             unlink($file);
             rmdir($directory);
@@ -247,15 +247,15 @@ class ActorTest extends DaprTests
         }
     }
 
-    public function testProxyWarmupRejectsASymlinkBeforeAParentComponent(): void
+    public function testProxyWarmupNeverUsesASymlinkBeforeAParentComponent(): void
     {
         $directory = self::proxyTestDirectory();
         mkdir($directory . '/target', 0o755, true);
         mkdir($directory . '/cache');
         symlink($directory . '/target', $directory . '/alias');
         try {
-            $this->expectException(\RuntimeException::class);
-            \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory . '/alias/../cache');
+            [$used] = \Dapr\Actors\Internal\ProxyClass::warm([IFullActor::class], $directory . '/alias/../cache');
+            self::assertSame(\Dapr\Actors\Internal\ProxyCache::defaultDirectory(), dirname($used));
         } finally {
             unlink($directory . '/alias');
             rmdir($directory . '/cache');
@@ -328,13 +328,15 @@ class ActorTest extends DaprTests
         }
     }
 
-    public function testAnUnwritableProxyDirectoryExplainsTheFix(): void
+    public function testAnUnwritableProxyDirectoryGivesWayToThePrivateOne(): void
     {
         $file = tempnam(sys_get_temp_dir(), 'not-a-dir');
         try {
-            $this->expectException(\RuntimeException::class);
-            $this->expectExceptionMessage('Cannot write actor proxy classes');
-            \Dapr\Actors\Internal\ProxyClass::for(IMultiArgumentActor::class, $file . '/proxies');
+            $class = \Dapr\Actors\Internal\ProxyClass::for(IMultiArgumentActor::class, $file . '/proxies');
+            self::assertSame(
+                \Dapr\Actors\Internal\ProxyCache::defaultDirectory(),
+                dirname((string) new ReflectionClass($class)->getFileName()),
+            );
         } finally {
             unlink($file);
         }
@@ -452,14 +454,14 @@ class ActorTest extends DaprTests
         $assert();
     }
 
-    private function registerActor(string $name, string $implementation): void
+    private function registerActor(string $name, string $implementation, bool $keepActive = false): void
     {
         $config = [$name => $implementation];
-        $this->setOverride(ActorConfig::class, new class($config) extends ActorConfig {
+        $this->setOverride(ActorConfig::class, new class($config, $keepActive) extends ActorConfig {
             #[Pure]
-            public function __construct(array $actors = [])
+            public function __construct(array $actors = [], bool $keepActive = false)
             {
-                parent::__construct($actors);
+                parent::__construct($actors, keepActive: $keepActive);
             }
         });
     }
@@ -529,7 +531,7 @@ class ActorTest extends DaprTests
     {
         class_exists(ActorClass::class);
         \Fixtures\ActivationCountingActor::$activationCount = 0;
-        $this->registerActor('TestActor', \Fixtures\ActivationCountingActor::class);
+        $this->registerActor('TestActor', \Fixtures\ActivationCountingActor::class, keepActive: true);
         $runtime = $this->resolve(ActorRuntime::class);
         $reference = new ActorReference($this->actorId(), 'TestActor');
 

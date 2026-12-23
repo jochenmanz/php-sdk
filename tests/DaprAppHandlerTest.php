@@ -321,7 +321,7 @@ class DaprAppHandlerTest extends DaprTests
         $config = new class ([
             'CallbackActor' => CallbackActor::class,
             'DecoratedCallbackActor' => DecoratedCallbackActor::class,
-        ], cacheClass: MemoryCache::class) extends ActorConfig {
+        ], cacheClass: MemoryCache::class, keepActive: true) extends ActorConfig {
             public bool $remapped = false;
 
             #[\Override]
@@ -846,7 +846,7 @@ class DaprAppHandlerTest extends DaprTests
         $this->sidecar = $this->getHttpClientStack([new Response(200, [], '"other"')]);
         $client = $this->daprClientWith(new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport($this->sidecar->client), $context));
         $handler = new DaprAppBuilder()
-            ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], cacheClass: MemoryCache::class))
+            ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], cacheClass: MemoryCache::class, keepActive: true))
             ->daprClient($client)
             ->build();
 
@@ -1006,7 +1006,7 @@ class DaprAppHandlerTest extends DaprTests
         $this->sidecar = $this->getHttpClientStack($sidecar);
         $context = $this->context;
         $builder = new DaprAppBuilder()
-            ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], cacheClass: MemoryCache::class))
+            ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], cacheClass: MemoryCache::class, keepActive: true))
             ->httpClient($this->sidecar->client)
             ->reentrancyTokenContext($context)
             ->logger($this->logger)

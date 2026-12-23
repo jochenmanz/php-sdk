@@ -65,6 +65,15 @@ final class UndeclaredTopicHandler implements TopicHandler
 #[Subscription('bus', 'orders')]
 final class NoTopicHandler {}
 
+final class InvokedOrders implements \Dapr\AppCallback\InvocationHandler
+{
+    #[\Override]
+    public function handle(InvocationEvent $event): mixed
+    {
+        return $event->parameters['id'];
+    }
+}
+
 class SubscriberTest extends TestCase
 {
     use \Dapr\Mocks\CleanDaprEnvironment;
@@ -184,6 +193,100 @@ class SubscriberTest extends TestCase
         } finally {
             $kernel->cleanUp();
         }
+    }
+
+    public function testAConfiguredTopicTakesThePlaceOfTheHandlersOwnDeclaration(): void
+    {
+        $orders = ['pubsub_name' => 'bus', 'topic' => 'orders', 'route' => '/configured'];
+        $laravel = new Application(['dapr' => ['subscriptions' => [
+            DeclaredTopicsHandler::class,
+            $orders + ['handler' => DeclaredTopicsHandler::class],
+        ]]]);
+        new \Dapr\Bridge\Laravel\DaprServiceProvider($laravel)->register();
+        $kernel = new SymfonyBridgeKernel(
+            ['subscriptions' => [$orders + ['handler' => 'app.declared']]],
+            static function (ContainerBuilder $container): void {
+                $container->register('app.declared', DeclaredTopicsHandler::class)->setAutoconfigured(true);
+                $container->setAlias('test.callbacks', AppCallbacks::class)->setPublic(true);
+            },
+        );
+        try {
+            $kernel->boot();
+            foreach ([$laravel->make(AppCallbacks::class), $kernel->getContainer()->get('test.callbacks')] as $callbacks) {
+                $routes = array_map(static fn($topic): string => $topic->subscription->route, $callbacks->topics());
+                sort($routes);
+                self::assertSame(['/configured', '/dapr/pubsub/bus/100%25'], $routes);
+            }
+        } finally {
+            $kernel->cleanUp();
+        }
+    }
+
+    public function testFrameworksServeInvokedMethodsBehindTheAppToken(): void
+    {
+        $invocations = [['method' => 'orders/{id}', 'handler' => 'app.invoked', 'http_methods' => ['GET', 'POST']]];
+        $laravel = new Application(['dapr' => ['invocations' => $invocations]]);
+        new \Dapr\Bridge\Laravel\DaprServiceProvider($laravel)->register();
+        $laravel->instance('app.invoked', new InvokedOrders());
+        $laravel->instance(\Psr\Log\LoggerInterface::class, new \Psr\Log\NullLogger());
+        $kernel = new SymfonyBridgeKernel(['invocations' => $invocations], static function (ContainerBuilder $container): void {
+            $container->register('app.invoked', InvokedOrders::class);
+            $container->setAlias('test.handler', \Dapr\AppCallback\DaprAppHandler::class)->setPublic(true);
+        });
+        putenv('APP_API_TOKEN=secret');
+        try {
+            $kernel->boot();
+            foreach ([
+                $laravel->make(\Dapr\AppCallback\DaprAppHandler::class),
+                $kernel->getContainer()->get('test.handler'),
+            ] as $handler) {
+                $token = ['dapr-api-token' => 'secret'];
+                self::assertSame(401, $handler->handle(new ServerRequest('GET', '/orders/7'))->getStatusCode());
+                self::assertSame(
+                    '"7"',
+                    (string) $handler->handle(new ServerRequest('GET', '/orders/7', $token))->getBody(),
+                );
+            }
+        } finally {
+            putenv('APP_API_TOKEN');
+            $kernel->cleanUp();
+        }
+    }
+
+    #[DataProvider('invalidInvocations')]
+    public function testLaravelRefusesAnInvalidInvocation(array $invocation, string $key): void
+    {
+        $app = new Application(['dapr' => ['invocations' => [$invocation]]]);
+        new \Dapr\Bridge\Laravel\DaprServiceProvider($app)->register();
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("dapr.invocations[0].{$key}");
+        $app->make(AppCallbacks::class);
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, string}> */
+    public static function invalidInvocations(): iterable
+    {
+        yield 'no method' => [['handler' => 'x'], 'method'];
+        yield 'no handler' => [['method' => 'x'], 'handler'];
+        yield 'no HTTP method' => [['method' => 'x', 'handler' => 'x', 'http_methods' => []], 'http_methods'];
+    }
+
+    public function testAnInvocationWithABodyThatDoesNotFitAnswers400WithoutNamingClasses(): void
+    {
+        $handler = new DaprAppBuilder()
+            ->invocation('orders', static fn(InvocationEvent $call): string => $call->dataAs(SubscriberOrder::class)->id)
+            ->invocation('broken', static fn(): never => throw new MalformedRequest('from elsewhere'))
+            ->build();
+
+        self::assertSame(
+            '"1"',
+            (string) $handler->handle(new ServerRequest('POST', '/orders', body: '{"id":"1"}'))->getBody(),
+        );
+        $refused = $handler->handle(new ServerRequest('POST', '/orders', body: '{"quantity":1}'));
+        self::assertSame(400, $refused->getStatusCode());
+        self::assertStringNotContainsString('SubscriberOrder', (string) $refused->getBody());
+        self::assertSame(500, $handler->handle(new ServerRequest('POST', '/broken'))->getStatusCode());
     }
 
     public function testEveryCallbackEventBuildsItsPayloadAsAClass(): void

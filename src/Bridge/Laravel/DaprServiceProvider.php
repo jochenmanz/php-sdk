@@ -202,7 +202,7 @@ class DaprServiceProvider extends ServiceProvider
                     'dapr.actors_config.reminders_storage_partitions',
                 ),
                 cacheClass: ProviderSettings::string($app, 'dapr.actors_config.cache_class', MemoryCache::class),
-                keepActive: ProviderSettings::nullableBool($app, 'dapr.actors_config.keep_active') ?? true,
+                keepActive: ProviderSettings::nullableBool($app, 'dapr.actors_config.keep_active') ?? false,
             );
         });
         // The Laravel container autowires actors and states, so they can type-hint any bound service.
@@ -242,26 +242,9 @@ class DaprServiceProvider extends ServiceProvider
 
     private function registerCallbacks(): void
     {
-        $this->app->singleton(AppCallbacks::class, static function (Container $app): AppCallbacks {
-            $reader = new CallbackSettingsReader(ProviderSettings::dapr($app));
-            $callbacks = new AppCallbacks();
-
-            foreach ($reader->subscriptions() as [$subscription, $handler]) {
-                $callbacks->topic($subscription, $handler);
-            }
-
-            foreach ($reader->bindings() as $binding) {
-                $callbacks->binding($binding['name'], $binding['handler'], $binding['route']);
-            }
-
-            foreach ($reader->jobs() as $job) {
-                $job['name'] === '*'
-                    ? $callbacks->anyJob($job['handler'])
-                    : $callbacks->job($job['name'], $job['handler']);
-            }
-
-            return $callbacks;
-        });
+        $this->app->singleton(AppCallbacks::class, static fn(Container $app): AppCallbacks => new CallbackSettingsReader(ProviderSettings::dapr(
+            $app,
+        ))->callbacks());
         $this->app->singleton(
             DaprAppHandler::class,
             static fn(Container $app): DaprAppHandler => new DaprAppHandler(

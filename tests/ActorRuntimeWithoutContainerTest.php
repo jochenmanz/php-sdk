@@ -101,7 +101,7 @@ class ActorRuntimeWithoutContainerTest extends DaprTests
     private function createRuntime(ActorHandler $handler, string $actorClass = ActorClass::class): ActorRuntime
     {
         $logger = new NullLogger();
-        $config = new ActorConfig(['TestActor' => $actorClass], cacheClass: RecordingCache::class);
+        $config = new ActorConfig(['TestActor' => $actorClass], cacheClass: RecordingCache::class, keepActive: true);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $handler,
             \Psr\Log\LoggerInterface::class => $logger,

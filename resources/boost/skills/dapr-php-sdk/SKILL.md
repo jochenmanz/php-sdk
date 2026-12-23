@@ -29,7 +29,7 @@ composer require dapr/php-sdk:dev-main
 | tell other apps something happened | `$client->pubsub->publish()` | call |
 | react to such events | a `TopicHandler` with `#[Subscription]` | callback |
 | ask another app and wait for its answer | `$client->invoke` | call |
-| answer other apps | `DaprAppBuilder::invocation()`; in Symfony or Laravel a normal route | callback |
+| answer other apps | `DaprAppBuilder::invocation()`, or `invocations` in the Symfony or Laravel configuration | callback |
 | do something later or on a schedule | `$client->jobs->schedule()` and `DaprAppBuilder::job()` | both |
 | keep state per entity and change it one call at a time | an actor | both |
 | read secrets | `$client->secret` | call |
@@ -118,7 +118,7 @@ If many requests change the same key, use an actor instead: it takes them one at
 use Dapr\AppCallback\DeliveryStatus;
 use Dapr\AppCallback\TopicEvent;
 use Dapr\AppCallback\TopicHandler;
-use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\Http\MalformedPayload;
 use Dapr\PubSub\Subscription;
 
 #[Subscription('pubsub', 'orders')] // repeat it for more topics
@@ -129,7 +129,7 @@ final class OrderHandler implements TopicHandler
     {
         try {
             $order = $event->dataAs(Order::class); // or $event->event->data for the decoded JSON
-        } catch (MalformedRequest) {
+        } catch (MalformedPayload) {
             return DeliveryStatus::DROP; // sending it again cannot repair it
         }
 
@@ -151,7 +151,6 @@ use Dapr\AppCallback\InvocationEvent;
 use Dapr\AppCallback\JobEvent;
 use Dapr\AppCallback\SapiEmitter;
 use Dapr\Client\DaprClient;
-use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\State\StateItem;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
@@ -164,11 +163,7 @@ $handler = new DaprAppBuilder()
     ->service(DaprClient::class, $client) // for constructors of handler and actor classes; register every one they need
     ->subscriber(OrderHandler::class)
     ->invocation('orders', static function (InvocationEvent $call) use ($client): mixed {
-        try {
-            $order = $call->dataAs(Order::class); // or $call->data
-        } catch (MalformedRequest) {
-            return new Response(400); // uncaught, it would be a 500
-        }
+        $order = $call->dataAs(Order::class); // or $call->data; a body that does not fit answers 400 by itself
         $client->state->save('statestore', new StateItem($order->id, $order));
 
         return $order; // sent as JSON; null answers an empty 200
@@ -190,17 +185,18 @@ logger, such as Monolog, to `->logger()`: without one, a handler's exception is 
 
 **Symfony:** register `Dapr\Bridge\Symfony\DaprBundle` in `config/bundles.php` and import its routes in
 `config/routes/dapr.php` with `$routes->import('.', 'dapr')`. An autoconfigured service with `#[Subscription]` is
-subscribed without further configuration. Actors, jobs and bindings are listed in `config/packages/dapr.yaml`. Inject
+subscribed without further configuration. Actors, jobs, bindings and invoked methods
+(`invocations`) are listed in `config/packages/dapr.yaml`. Inject
 `Dapr\Client\DaprClient`.
 
 **Laravel:** add `Dapr\Bridge\Laravel\DaprServiceProvider::class` to `bootstrap/providers.php` and run
 `php artisan vendor:publish --tag=dapr-config`. List handler classes in `config/dapr.php`:
-`'subscriptions' => [App\Dapr\OrderHandler::class]`; actors, jobs and bindings have their own keys. Type-hint
+`'subscriptions' => [App\Dapr\OrderHandler::class]`; actors, jobs, bindings and invoked methods (`invocations`)
+have their own keys. Type-hint
 `Dapr\Client\DaprClient`.
 
 In both frameworks keep Dapr's callback routes outside user authentication and CSRF checks, and set `APP_API_TOKEN` to
-protect them. Serve invoked methods with ordinary routes. Those do **not** check the token: call
-`new Dapr\Middleware\Defaults\TokenAuth()->request($psrRequest)` there, as `docs/hosting.md` shows.
+protect them. Serve methods for other apps through `invocations`, not through ordinary routes, which do not check it.
 
 ## Actors
 
@@ -259,17 +255,17 @@ $counter->increment(5);
 Assign whole values: `$this->state->items[] = $item` saves nothing. Write
 `$this->state->items = [...$this->state->items, $item]`.
 
-If the app runs in several long-running workers (FrankenPHP worker mode, RoadRunner, Swoole), set
-`new ActorConfig([...], keepActive: false)`, or `actors_config.keep_active: false` in a framework. Otherwise workers
-overwrite each other's actor state. php-fpm needs nothing.
+An actor is loaded for each call and leaves memory afterwards, so `onActivation()` runs before every call. Do not create
+timers there: registering one again starts it over.
 
 ## Errors
 
 Client calls throw. Catch from specific to general:
 
 - `Dapr\Exceptions\EtagConflict`: the value changed since you read it.
-- `Dapr\Exceptions\SidecarUnavailable`: no answer. The sidecar is down, not ready, or timed out. **After a write or
-  `publish()` the outcome is unknown**: the event may still arrive, so do not undo earlier steps as if it had failed.
+- `Dapr\Exceptions\ConnectionFailed`: no connection, so nothing was sent. The sidecar is down or not ready.
+- `Dapr\Exceptions\SidecarUnavailable`: no answer in time. After a write or `publish()` the outcome is unknown: the
+  event may still arrive, so do not undo earlier steps as if it had failed.
 - `Dapr\Exceptions\DaprException`: the sidecar refused; see `getStatusCode()` and `getDaprErrorCode()`, such as
   `ERR_STATE_STORE_NOT_FOUND` for a wrong component name.
 
@@ -339,7 +335,7 @@ unset unless you need it: waiting callbacks count against that limit, so a low o
 
 | Symptom | Cause |
 | --- | --- |
-| `SidecarUnavailable` | not started with `dapr run`, or `DAPR_HTTP_PORT` does not reach PHP (php-fpm `clear_env`) |
+| `ConnectionFailed` | not started with `dapr run`, or `DAPR_HTTP_PORT` does not reach PHP (php-fpm `clear_env`) |
 | calls time out under load, but work one by one | every PHP worker waits for a callback: add workers. Or waiting callbacks use up `--app-max-concurrency`: raise it |
 | events never arrive | no `--app-port`, wrong component or topic name; check `curl localhost:8080/dapr/subscribe` |
 | an event goes to the dead-letter topic after one failure | no `Resiliency` retry policy |

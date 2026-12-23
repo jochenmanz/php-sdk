@@ -77,8 +77,8 @@ final class ActorConfiguration
             ->thenInvalid('Cache class %s does not exist.');
         $children
             ->booleanNode('keep_active')
-            ->defaultTrue()
-            ->info('Set to false when several long-running workers serve the app');
+            ->defaultFalse()
+            ->info('Keep actors in memory between calls; only when one long-running PHP process serves the app');
         $children->append(self::reentrancy());
 
         return $actorsConfig;

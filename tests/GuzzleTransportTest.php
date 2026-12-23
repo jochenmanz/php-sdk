@@ -97,6 +97,23 @@ class GuzzleTransportTest extends TestCase
         }
     }
 
+    public function testOnlyAFailedConnectionSaysTheRequestWasNeverSent(): void
+    {
+        $request = new Request('POST', '/v1.0/publish/p/t');
+        foreach ([
+            [new ConnectException('refused', $request), true],
+            [new \GuzzleHttp\Exception\ConnectTimeoutException('no route', $request), true],
+            [new \GuzzleHttp\Exception\NetworkTimeoutException('no answer', $request), false],
+        ] as [$failure, $neverSent]) {
+            try {
+                $this->transport($failure)->request('POST', '/v1.0/publish/p/t')->wait();
+                self::fail('expected SidecarUnavailable');
+            } catch (SidecarUnavailable $e) {
+                self::assertSame($neverSent, $e instanceof \Dapr\Exceptions\ConnectionFailed, $failure::class);
+            }
+        }
+    }
+
     public function testAnAnswerWhoseBodyTimedOutIsNotSidecarUnavailable(): void
     {
         $request = new Request('POST', '/v1.0/state/store');

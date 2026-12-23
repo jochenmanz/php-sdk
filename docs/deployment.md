@@ -88,13 +88,12 @@ Any server that runs PHP 8.5 works. What matters for Dapr:
   `APP_API_TOKEN`.
 - **Long-running workers** (FrankenPHP worker mode, RoadRunner, Swoole). Build the `DaprAppHandler` once per worker and
   reuse it for every request.
-- **Actors in several long-running workers.** Each worker keeps the actors it has activated in memory. The sidecar sends
-  an actor's calls to any worker, so one of them would work on old state and overwrite what another saved. Set
-  `new ActorConfig(..., keepActive: false)` (`actors_config.keep_active: false` in Symfony and Laravel): every call then
-  reads the state again. Keep the default `MemoryCache` with it: a `FileCache` file can be older than the state store
-  after a commit whose answer was lost, or on another host. php-fpm and the built-in server start afresh for each
-  request and need no setting.
-- **Read-only file systems.** Actor proxies are generated PHP files. Generate them at build time: list the interfaces
+- **Actors in memory.** By default an actor leaves memory after each call, so any number of workers can serve it. If one
+  long-running process serves the whole app, `new ActorConfig(..., keepActive: true)` (`actors_config.keep_active: true`
+  in Symfony and Laravel) saves reading its state again. Never set it with several: they would overwrite each other's
+  changes.
+- **Read-only file systems.** Actor proxies are generated PHP files. Without a writable cache or temporary directory,
+  generate them at build time: list the interfaces
   under `actor_proxies`, then run `cache:warmup` (Symfony) or `php artisan dapr:proxies` (Laravel).
 
 ## Kubernetes

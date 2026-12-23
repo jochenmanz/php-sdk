@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\Cache;
 
-use Dapr\Actors\Internal\ProxyCache;
 use Dapr\Actors\Internal\ProxyClass;
 use Symfony\Component\HttpKernel\CacheWarmer\CacheWarmerInterface;
 
@@ -15,7 +14,7 @@ final readonly class ActorProxyCacheWarmer implements CacheWarmerInterface
      */
     public function __construct(
         private array $interfaces,
-        private ?string $proxyCacheDir,
+        private string $proxyCacheDir,
     ) {}
 
     #[\Override]
@@ -30,7 +29,7 @@ final readonly class ActorProxyCacheWarmer implements CacheWarmerInterface
     #[\Override]
     public function warmUp(string $cacheDir, ?string $buildDir = null): array
     {
-        ProxyClass::warm($this->interfaces, $this->proxyCacheDir ?? ProxyCache::defaultDirectory());
+        ProxyClass::warm($this->interfaces, $this->proxyCacheDir);
 
         return [];
     }

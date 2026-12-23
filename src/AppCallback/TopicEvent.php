@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\AppCallback;
 
 use Dapr\AppCallback\Internal\PayloadType;
-use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\Http\MalformedPayload;
 use Dapr\PubSub\CloudEvent;
 
 final readonly class TopicEvent
@@ -33,7 +33,7 @@ final readonly class TopicEvent
      *
      * @return T
      *
-     * @throws MalformedRequest when the payload does not fit the class
+     * @throws MalformedPayload when the payload does not fit the class
      */
     public function dataAs(string $type): object
     {

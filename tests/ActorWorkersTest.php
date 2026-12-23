@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorConfig;
+use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Attributes\ActorInterface;
+use Dapr\Actors\Cache\FileCache;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DaprAppHandler;
+use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Testing\RecordedRequest;
 use GuzzleHttp\Psr7\ServerRequest;
@@ -59,51 +62,78 @@ final class WorkersCounter extends AbstractActor implements WorkersCounterApi
  */
 class ActorWorkersTest extends TestCase
 {
-    public function testWorkersThatDropActorsAfterATurnSeeEachOthersWrites(): void
+    private ?int $stored = null;
+
+    public function testByDefaultWorkersSeeEachOthersWrites(): void
     {
         $sidecar = $this->sidecar();
-        [$one, $two] = [$this->worker($sidecar, false), $this->worker($sidecar, false)];
+        [$one, $two] = [$this->worker($sidecar), $this->worker($sidecar)];
 
-        self::assertSame([1, 2, 3, 4], array_map($this->increment(...), [$one, $two, $one, $two]));
+        self::assertSame([1, 2, 3, 4], array_map(fn(DaprAppHandler $worker): int => $this->increment($worker), [$one, $two, $one, $two]));
     }
 
-    public function testASingleWorkerKeepsActorsBetweenTurnsByDefault(): void
+    public function testAFileCacheIsNotStaleAfterACommitWhoseAnswerWasLost(): void
+    {
+        $sidecar = $this->sidecar();
+        $id = 'lost-' . bin2hex(random_bytes(4));
+        $this->share($sidecar, $id);
+        $worker = fn(): DaprAppHandler => $this->worker($sidecar, cacheClass: FileCache::class);
+        self::assertSame(1, $this->increment($worker(), $id));
+
+        // The sidecar applies the second increment, but its answer never arrives
+        $sidecar->respondOnce('POST', "/v1.0/actors/Counter/{$id}/state", function (RecordedRequest $request): Throwable {
+            $this->stored = $request->json()[0]['request']['value'];
+
+            return new SidecarUnavailable('timed out');
+        });
+        $lost = $worker()->handle(new ServerRequest('PUT', "/actors/Counter/{$id}/method/increment"));
+        self::assertSame(500, $lost->getStatusCode());
+
+        self::assertSame(3, $this->increment($worker(), $id), 'the next process reads what the sidecar holds');
+        new FileCache(new ActorReference($id, 'Counter'), '')->clearActor('Counter', $id);
+    }
+
+    public function testASingleWorkerCanKeepActorsBetweenTurns(): void
     {
         WorkersCounter::$activations = 0;
-        $worker = $this->worker($this->sidecar(), true);
+        $worker = $this->worker($this->sidecar(), keepActive: true);
 
-        self::assertSame([1, 2, 3], array_map($this->increment(...), [$worker, $worker, $worker]));
+        self::assertSame([1, 2, 3], array_map(fn(DaprAppHandler $worker): int => $this->increment($worker), [$worker, $worker, $worker]));
         self::assertSame(1, WorkersCounter::$activations);
     }
 
-    private function increment(DaprAppHandler $worker): int
+    private function increment(DaprAppHandler $worker, string $id = 'a'): int
     {
-        $response = $worker->handle(new ServerRequest('PUT', '/actors/Counter/a/method/increment'));
+        $response = $worker->handle(new ServerRequest('PUT', "/actors/Counter/{$id}/method/increment"));
         self::assertSame(200, $response->getStatusCode());
 
         return (int) (string) $response->getBody();
     }
 
-    private function worker(FakeSidecar $sidecar, bool $keepActive): DaprAppHandler
+    /** @param mixed ...$config further arguments of the actor configuration */
+    private function worker(FakeSidecar $sidecar, mixed ...$config): DaprAppHandler
     {
         return new DaprAppBuilder()
             ->daprClient($sidecar->client())
-            ->actorConfig(new ActorConfig(['Counter' => WorkersCounter::class], keepActive: $keepActive))
+            ->actorConfig(new ActorConfig(['Counter' => WorkersCounter::class], ...$config))
             ->build();
     }
 
     private function sidecar(): FakeSidecar
     {
-        $stored = null;
+        $sidecar = new FakeSidecar();
+        $this->share($sidecar, 'a');
 
-        return new FakeSidecar()
-            ->respond('GET', '/v1.0/actors/Counter/a/state/count', static function () use (&$stored): ?int {
-                return $stored;
-            })
-            ->respond('POST', '/v1.0/actors/Counter/a/state', static function (RecordedRequest $request) use (
-                &$stored,
-            ): null {
-                $stored = $request->json()[0]['request']['value'];
+        return $sidecar;
+    }
+
+    /** Makes the fake keep the state of one actor. */
+    private function share(FakeSidecar $sidecar, string $id): void
+    {
+        $sidecar
+            ->respond('GET', "/v1.0/actors/Counter/{$id}/state/count", fn(): ?int => $this->stored)
+            ->respond('POST', "/v1.0/actors/Counter/{$id}/state", function (RecordedRequest $request): null {
+                $this->stored = $request->json()[0]['request']['value'];
 
                 return null;
             });

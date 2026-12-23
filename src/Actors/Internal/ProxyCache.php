@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Actors\Internal;
 
+use Dapr\Exceptions\CacheFailure;
+
 /**
  * The directory that holds the generated actor proxy classes, one PHP file per class. Files are written once,
  * atomically, and loaded with `require`, so opcache compiles each proxy once instead of on every request.
@@ -24,16 +26,6 @@ final readonly class ProxyCache
     public function path(string $shortClass): string
     {
         return rtrim($this->directory, '/\\') . DIRECTORY_SEPARATOR . $shortClass . '.php';
-    }
-
-    /**
-     * @param \Closure(): string $source the class's source, without the opening `<?php`
-     *
-     * @throws \RuntimeException when the file is missing and cannot be written
-     */
-    public function load(string $shortClass, \Closure $source): void
-    {
-        require_once $this->write($shortClass, $source);
     }
 
     /**
@@ -130,9 +122,9 @@ final readonly class ProxyCache
         }
     }
 
-    private static function unwritable(string $directory): \Dapr\Exceptions\CacheFailure
+    private static function unwritable(string $directory): CacheFailure
     {
-        return new \Dapr\Exceptions\CacheFailure(
+        return new CacheFailure(
             "Cannot write actor proxy classes to '{$directory}'. Use a trusted, writable directory, pass another directory to "
             . 'ActorProxy, or generate the proxies ahead of time with ProxyClass::warm().',
         );

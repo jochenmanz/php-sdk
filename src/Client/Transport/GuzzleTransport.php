@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Transport;
 
+use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
 use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\BadResponseException;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\ResponseException;
 use GuzzleHttp\Exception\TransferException;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -37,6 +39,7 @@ final readonly class GuzzleTransport implements PollableTransport
         return $this->client instanceof Client && $this->client->getConfig(self::POLLED_OPTION) === true;
     }
 
+    // @mago-expect lint:halstead — one branch per request option
     #[\Override]
     public function request(string $method, string $path, array $options = []): PromiseInterface
     {
@@ -78,12 +81,21 @@ final readonly class GuzzleTransport implements PollableTransport
             // An answer that began but did not finish (its body timed out): the sidecar was reached and may have acted,
             // so it is not the retry-safe SidecarUnavailable
             $failure instanceof ResponseException => self::incomplete($failure),
+            $failure instanceof ConnectException => new ConnectionFailed(
+                self::unreachable($failure),
+                previous: $failure,
+            ),
             $failure instanceof TransferException => new SidecarUnavailable(
-                "The Dapr sidecar could not be reached: {$failure->getMessage()}",
+                self::unreachable($failure),
                 previous: $failure,
             ),
             default => $failure,
         };
+    }
+
+    private static function unreachable(\Throwable $failure): string
+    {
+        return "The Dapr sidecar could not be reached: {$failure->getMessage()}";
     }
 
     /**

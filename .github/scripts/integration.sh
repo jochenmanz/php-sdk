@@ -46,7 +46,8 @@ declare -A pending=(
     [other-daprd]=http://localhost:3502/v1.0/healthz
     [meilisearch]=http://localhost:7700/health
 )
-for _ in $(seq 1 60); do
+deadline=$((SECONDS + 60))
+while (( SECONDS < deadline )); do
     for service in "${!pending[@]}"; do
         if curl --fail --silent --max-time 5 "${pending[$service]}" > /dev/null; then
             unset "pending[$service]"

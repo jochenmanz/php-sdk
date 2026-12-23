@@ -7,7 +7,10 @@ namespace Dapr\Workflow\Internal\Replay;
 use Dapr\Workflow\ExternalEventTimeoutException;
 use Dapr\Workflow\Internal\Action\CreateEventTimeout;
 use Dapr\Workflow\Internal\Action\OrchestrationAction;
+use Dapr\Workflow\Internal\History\EventRaised;
+use Dapr\Workflow\Internal\History\HistoryEvent;
 use Dapr\Workflow\Internal\Task\EventWaitTask;
+use Dapr\Workflow\Internal\Task\TaskResolution;
 use Dapr\Workflow\TaskKind;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -18,12 +21,36 @@ use InvalidArgumentException;
  * @internal
  */
 // @mago-expect lint:cyclomatic-complexity — an event and a timer compete for each wait
-final readonly class EventWaits
+final class EventWaits
 {
+    /**
+     * Unconsumed events, oldest first, by {@see EventRaised::key()}.
+     *
+     * @var array<string, list<array{value: mixed, at: TaskResolution, event: HistoryEvent}>>
+     */
+    private array $events;
+
+    /** @var array<string, array<int, EventWaitTask>> pending waits in creation order, by {@see EventRaised::key()} */
+    private array $waits = [];
+
     public function __construct(
-        private ReplayState $state,
-        private TaskSchedule $schedule,
-    ) {}
+        private readonly RecordedHistory $history,
+        private readonly ReplayClock $clock,
+        private readonly TaskSchedule $schedule,
+    ) {
+        $this->events = $history->raisedEvents;
+    }
+
+    /**
+     * @return list<HistoryEvent> in the order they arrived
+     */
+    public function unconsumed(): array
+    {
+        $events = array_merge(...array_values($this->events));
+        usort($events, static fn(array $a, array $b): int => $a['at']->order <=> $b['at']->order);
+
+        return array_column($events, 'event');
+    }
 
     /**
      * Wait for an external event, optionally scheduling a timer to bound the wait.
@@ -34,18 +61,18 @@ final readonly class EventWaits
             throw new InvalidArgumentException('Event timeout must be a non-negative number of seconds.');
         }
 
+        $key = EventRaised::key($eventName);
         $deadline = null;
-        $key = ReplayState::eventKey($eventName);
         $timer = null;
         if ($timeoutSeconds !== null) {
-            $deadline = TimerRange::after($this->state->now(), $timeoutSeconds);
+            $deadline = TimerRange::after($this->clock->now(), $timeoutSeconds);
             TimerRange::assertContains($deadline);
-            if (!$this->hasEarlyEvent($key, count($this->state->pendingWaits[$key] ?? []))) {
+            if (!$this->hasEarlyEvent($key, count($this->waits[$key] ?? []))) {
                 $timer = $this->eventTimer($eventName, $deadline);
             }
         }
         $wait = new EventWaitTask($eventName, $timer, $deadline);
-        $this->state->pendingWaits[$key][spl_object_id($wait)] = $wait;
+        $this->waits[$key][spl_object_id($wait)] = $wait;
         return $wait;
     }
 
@@ -60,26 +87,23 @@ final readonly class EventWaits
     public function transition(EventWaitTask $wait, array &$waitingForEvent): ?Transition
     {
         $next = null;
-
-        $key = ReplayState::eventKey($wait->name);
-        $event = ($waitingForEvent[$key] ?? null) !== null ? null : $this->state->receivedEvents[$key][0] ?? null;
+        $key = EventRaised::key($wait->name);
+        $event = array_key_exists($key, $waitingForEvent) ? null : $this->events[$key][0] ?? null;
         $waitingForEvent[$key] = true;
         if ($event !== null) {
             $next = new Transition($event['at']->order, function () use ($wait, $event, $key): void {
-                array_shift($this->state->receivedEvents[$key]);
+                array_shift($this->events[$key]);
                 $wait->complete($event['value'], $event['at']);
-                unset($this->state->pendingWaits[$key][spl_object_id($wait)]);
+                unset($this->waits[$key][spl_object_id($wait)]);
                 $this->restoreTimeouts($key);
             });
         }
 
-        $timeout = $wait->timeoutTaskId !== null
-            ? $this->state->completedTaskResults[$wait->timeoutTaskId] ?? null
-            : null;
+        $timeout = $wait->timeoutTaskId !== null ? $this->history->results[$wait->timeoutTaskId] ?? null : null;
         if ($timeout !== null && ($next === null || $timeout['at']->order < $next->order)) {
             $exception = new ExternalEventTimeoutException($wait->name);
             $next = new Transition($timeout['at']->order, function () use ($key, $wait, $exception, $timeout): void {
-                unset($this->state->pendingWaits[$key][spl_object_id($wait)]);
+                unset($this->waits[$key][spl_object_id($wait)]);
                 $wait->fail($exception::class, $exception->getMessage(), $exception, $timeout['at']);
             });
         }
@@ -95,7 +119,7 @@ final readonly class EventWaits
     private function restoreTimeouts(string $key): void
     {
         $position = 0;
-        foreach ($this->state->pendingWaits[$key] as $pending) {
+        foreach ($this->waits[$key] as $pending) {
             if (
                 $pending->deadline !== null
                 && $pending->timeoutTaskId === null
@@ -111,7 +135,7 @@ final readonly class EventWaits
     {
         return $this->schedule->allocate(
             TaskKind::Timer,
-            'externalEvent:' . ReplayState::eventKey($eventName),
+            'externalEvent:' . EventRaised::key($eventName),
             static fn(): OrchestrationAction => new CreateEventTimeout($deadline, $eventName),
         );
     }
@@ -129,15 +153,15 @@ final readonly class EventWaits
      */
     private function hasEarlyEvent(string $key, int $claimed): bool
     {
-        $candidate = $this->state->receivedEvents[$key][$claimed] ?? null;
+        $candidate = $this->events[$key][$claimed] ?? null;
         if ($candidate === null) {
             return false;
         }
 
         return array_all(
-            $this->state->scheduled,
+            $this->history->scheduled,
             fn(array $recorded, int $id): bool => (
-                $id < $this->state->nextTaskId
+                $id < $this->schedule->nextTaskId
                 || $candidate['at']->order < $recorded['order']
             ),
         );

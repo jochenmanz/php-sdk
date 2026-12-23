@@ -37,7 +37,7 @@ interface StreamedTally
     public function fail(): void;
 }
 
-#[StateStore('statestore', 'strong-first-write')]
+#[StateStore('statestore', \Dapr\Consistency\Consistency::StrongFirstWrite)]
 final class StreamedTallyState extends ActorState
 {
     public int $total = 0;
@@ -108,7 +108,7 @@ class ActorWorkerIntegrationTest extends TestCase
     public function testTheWorkerHostsActors(): void
     {
         $sidecar = new SidecarConfig(
-            grpcEndpoint: 'localhost:' . (getenv('DAPR_TEST_ACTOR_GRPC_PORT') ?: 50_011),
+            grpcEndpoint: 'localhost:' . (getenv('DAPR_TEST_ACTOR_GRPC_PORT') ?: 3511),
         );
         $port = (int) (getenv('DAPR_TEST_ACTOR_HTTP_PORT') ?: 3501);
         $client = DaprClient::create(httpClient: DaprHttpClient::sidecar($port, timeout: 20.0));

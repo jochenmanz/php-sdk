@@ -8,13 +8,23 @@ use Dapr\State\Attributes\StateStore;
 use LogicException;
 use ReflectionClass;
 
-trait StateHelpers
+/**
+ * The state store that a class or one of its parents declares with an attribute.
+ *
+ * @internal
+ */
+final class DeclaredStore
 {
-    private static function getDescription(ReflectionClass $reflection): StateStore
+    private function __construct() {}
+
+    /**
+     * @throws LogicException when no class declares one
+     */
+    public static function of(ReflectionClass $reflection): StateStore
     {
         for ($class = $reflection; $class !== false; $class = $class->getParentClass()) {
             $attributes = $class->getAttributes(StateStore::class);
-            if (count($attributes) > 0) {
+            if ($attributes !== []) {
                 return $attributes[0]->newInstance();
             }
         }

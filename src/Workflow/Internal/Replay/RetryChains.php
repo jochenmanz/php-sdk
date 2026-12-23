@@ -26,8 +26,10 @@ use DateTimeImmutable;
 final readonly class RetryChains
 {
     public function __construct(
-        private ReplayState $state,
+        private RecordedHistory $history,
+        private ReplayClock $clock,
         private TaskSchedule $schedule,
+        private TaskIds $ids,
     ) {}
 
     /**
@@ -39,14 +41,14 @@ final readonly class RetryChains
     {
         $timerTaskId = $chain->timerTaskId();
         if ($timerTaskId !== null) {
-            $fired = $this->state->completedTaskResults[$timerTaskId] ?? null;
+            $fired = $this->history->results[$timerTaskId] ?? null;
 
             return $fired === null ? null : new Transition($fired['at']->order, fn() => $this->scheduleRetryAttempt(
                     $chain,
                 ));
         }
 
-        $failure = $this->state->completedTaskFailures[$chain->attemptTaskId()] ?? null;
+        $failure = $this->history->failures[$chain->attemptTaskId()] ?? null;
         if ($failure !== null) {
             return new Transition($failure['at']->order, fn() => $this->onAttemptFailed(
                 $chain,
@@ -55,7 +57,7 @@ final readonly class RetryChains
             ));
         }
 
-        $completed = $this->state->completedTaskResults[$chain->attemptTaskId()] ?? null;
+        $completed = $this->history->results[$chain->attemptTaskId()] ?? null;
         if ($completed !== null) {
             return new Transition($completed['at']->order, static fn() => $chain->complete(
                 $completed['value'],
@@ -79,7 +81,7 @@ final readonly class RetryChains
     private function onAttemptFailed(RetryingTask $chain, FailureDetails $failure, TaskResolution $at): void
     {
         $exception = new TaskFailedException($chain->name, $chain->type, $failure);
-        $decidedAt = $at->time ?? $this->state->now();
+        $decidedAt = $at->time ?? $this->clock->now();
 
         $fireAt = $this->shouldRetry($chain, $exception, $decidedAt)
             ? TimerRange::afterMilliseconds($decidedAt, $chain->policy->delay($chain->attempt()))
@@ -109,13 +111,13 @@ final readonly class RetryChains
             ? new CreateChildWorkflowRetryTimer(
                 $name,
                 $fireAt,
-                $this->schedule->childInstanceId($chain->taskId, $chain->instanceId),
+                $this->ids->childWorkflow($chain->taskId, $chain->instanceId),
             )
-            : new CreateActivityRetryTimer($name, $fireAt, $this->schedule->taskExecutionId($chain->taskId));
+            : new CreateActivityRetryTimer($name, $fireAt, $this->ids->taskExecutionId($chain->taskId));
     }
 
     /**
-     * Whether a failed attempt is retried. The checks run in B5 order, so a policy's `handle`
+     * Whether a failed attempt is retried. A policy's `handle` comes after the fixed limits, so it
      * only sees failures that could still be retried.
      */
     private function shouldRetry(RetryingTask $chain, TaskFailedException $failure, DateTimeImmutable $decidedAt): bool
@@ -163,16 +165,16 @@ final readonly class RetryChains
             return new ScheduleTask(
                 $chain->name,
                 $chain->input,
-                $this->schedule->taskExecutionId($chain->taskId),
+                $this->ids->taskExecutionId($chain->taskId),
                 $chain->appId,
             );
         }
 
         return new CreateChildWorkflow(
-            $this->schedule->childInstanceId($taskId, $chain->instanceId),
+            $this->ids->childWorkflow($taskId, $chain->instanceId),
             $chain->name,
             $chain->input,
-            retryParentInstanceId: $this->schedule->childInstanceId($chain->taskId, $chain->instanceId),
+            retryParentInstanceId: $this->ids->childWorkflow($chain->taskId, $chain->instanceId),
             appId: $chain->appId,
         );
     }

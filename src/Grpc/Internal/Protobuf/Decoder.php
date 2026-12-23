@@ -60,9 +60,7 @@ final class Decoder
             self::checkWireType($wireType, $type, $shape);
             $group = $field[3] ?? null;
             if ($group !== null) {
-                if (array_key_exists($group, $groups)) {
-                    unset($value[$groups[$group]]);
-                }
+                unset($value[$groups[$group] ?? $name]); // the last member of a oneof counts
                 $groups[$group] = $name;
             }
             if ($shape === '' || $shape === 'optional') {

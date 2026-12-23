@@ -8,6 +8,7 @@ use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\ObjectCreationFailed;
 use Dapr\Exceptions\SaveStateFailure;
+use Dapr\Exceptions\TaskCancelled;
 use Psr\Log\LoggerInterface;
 
 final class ActorStateManager
@@ -48,6 +49,16 @@ final class ActorStateManager
     }
 
     /**
+     * Clears the cached states of the actor in memory and in storage.
+     *
+     * @internal
+     */
+    public function clearCache(ActorReference $reference): void
+    {
+        $this->getCacheForActor($reference, '')->clearActor($reference->getActorType(), $reference->getActorId());
+    }
+
+    /**
      * @param ActorState[] $states
      */
     public function commit(array $states): void
@@ -57,5 +68,31 @@ final class ActorStateManager
         } catch (DaprException $e) {
             throw new SaveStateFailure('Failed to commit actor state', previous: $e);
         }
+    }
+
+    /**
+     * Rolls back every state object, catching failures so the ledger transition still runs cleanly.
+     *
+     * @internal
+     *
+     * @param ActorState[] $states
+     *
+     * @throws TaskCancelled after every state is rolled back
+     */
+    public function rollBack(array $states): bool
+    {
+        $ok = true;
+        $cancelled = null;
+        foreach ($states as $state) {
+            try {
+                $state->rollBack();
+            } catch (TaskCancelled $cancellation) {
+                $cancelled ??= $cancellation;
+            } catch (\Throwable) {
+                $ok = false;
+            }
+        }
+
+        return $cancelled === null ? $ok : throw $cancelled;
     }
 }

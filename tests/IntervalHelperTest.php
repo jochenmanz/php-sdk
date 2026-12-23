@@ -1,6 +1,7 @@
 <?php
 
 use Dapr\Helpers\Internal\IntervalHelper;
+use Dapr\Helpers\Internal\Iso8601Interval;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -126,6 +127,6 @@ class IntervalHelperTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
 
-        IntervalHelper::normalizeInterval(IntervalHelper::fromIso8601('-PT5S'));
+        IntervalHelper::normalizeInterval(Iso8601Interval::parse('-PT5S'));
     }
 }

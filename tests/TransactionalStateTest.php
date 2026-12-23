@@ -27,7 +27,7 @@ final class PrefixTestState extends \Dapr\State\TransactionalState
     public static string $shared = 'class default';
 }
 
-#[\Dapr\State\Attributes\StateStore('store', \Dapr\Consistency\Consistency::StrongFirstWrite->value)]
+#[\Dapr\State\Attributes\StateStore('store', \Dapr\Consistency\Consistency::StrongFirstWrite)]
 final class StrongTestState extends \Dapr\State\TransactionalState
 {
     public string $name = '';

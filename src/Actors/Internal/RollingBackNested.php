@@ -5,62 +5,44 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\Actor;
-use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorState;
 
 /**
- * Exclusive slot while a failed nested turn rolls back shared `$states` (`CacheInterface::reset()`).
+ * Exclusive slot while a failed nested turn rolls back the shared states of `$active`, which holds the enclosing turns.
  *
  * Refuses new turns and deactivations with `ActorBusy`. Any already-running enclosing turn that exits while this
- * rollback is in flight poisons the generation and leaves settlement to the rollback owner once `$turns === 0`.
+ * rollback is in flight poisons the activation and leaves settlement to the rollback owner once no turn is open.
  *
  * @internal
  */
-final readonly class RollingBackNested
+final readonly class RollingBackNested implements Slot
 {
-    /**
-     * @param array<string, ActorState> $states
-     * @param array<int, true> $openTurns
-     */
-    // @mago-expect lint:excessive-parameter-list — readonly slot snapshot carrying rollback ownership and enclosing turns
     public function __construct(
-        public int $gen,
-        public ActorReference $reference,
-        public Actor $actor,
-        public array $states,
-        public int $turns,
-        public Retention $retention,
-        public bool $hookCalled,
-        public array $openTurns = [],
-        public int $stepId = 0,
-        public ?string $chain = null,
+        private NestedRollbackTicket $ticket,
+        public Active $active,
     ) {}
 
-    public function withoutTurn(int $turnId): self
+    #[\Override]
+    public function isHeldBy(object $ticket): bool
     {
-        $openTurns = $this->openTurns;
-        unset($openTurns[$turnId]);
-
-        return clone($this, ['turns' => $this->turns - 1, 'openTurns' => $openTurns]);
+        return $ticket === $this->ticket || $this->active->isHeldBy($ticket);
     }
 
-    public function withRetention(Retention $retention): self
+    #[\Override]
+    public function actor(): Actor
     {
-        return clone($this, ['retention' => $retention]);
+        return $this->active->actor();
     }
 
-    public function resume(Retention $retention): Active
+    /** An enclosing turn that leaves poisons the activation, because the states it shares are being rolled back. */
+    #[\Override]
+    public function unwound(object $ticket): ?Slot
     {
-        return new Active(
-            gen: $this->gen,
-            reference: $this->reference,
-            actor: $this->actor,
-            states: $this->states,
-            turns: $this->turns,
-            retention: $retention,
-            hookCalled: $this->hookCalled,
-            openTurns: $this->openTurns,
-            chain: $this->chain,
-        );
+        if ($ticket instanceof TurnTicket) {
+            $left = $this->active->withoutTurn($ticket->turnId);
+
+            return new self($this->ticket, $left->withRetentionRaisedTo(Retention::Poison));
+        }
+
+        return $this->active->unwound($ticket);
     }
 }

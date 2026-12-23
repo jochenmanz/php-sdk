@@ -40,7 +40,7 @@ final class ActorActivationTest extends TestCase
 
         $slot = $ledger->slot($key);
         self::assertInstanceOf(Active::class, $slot);
-        self::assertSame(0, $slot->turns);
+        self::assertTrue($slot->isIdle());
 
         $nextTurn = $ledger->admitTurn($reference);
         self::assertInstanceOf(TurnTicket::class, $nextTurn);

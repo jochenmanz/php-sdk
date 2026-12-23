@@ -27,7 +27,7 @@ class OrchestrationExecutorReuseTest extends TestCase
 
         $this->assertSame('processing', $withStatus->customStatus);
         $this->assertNull($without->customStatus);
-        $this->assertNull($executor->getCustomStatus());
+        $this->assertNull($executor->replay->customStatus);
     }
 
     public function testExecutionThatFailedLeavesNoStatusOrActionsBehind(): void
@@ -50,7 +50,7 @@ class OrchestrationExecutorReuseTest extends TestCase
         }, null);
 
         $this->assertNull($next->customStatus);
-        $this->assertEquals([1 => new ScheduleTask('Ship', null, $executor->taskExecutionId(1))], $next->actions);
+        $this->assertEquals([1 => new ScheduleTask('Ship', null, $executor->replay->ids->taskExecutionId(1))], $next->actions);
     }
 
     public function testRepeatedExecutionOfTheSameHistoryGivesTheSameResult(): void

@@ -2,11 +2,15 @@ name: All Tests
 
 on:
   push:
-    branches: ['**']
-  pull_request:
     branches: [ main ]
+  pull_request:
 
 # The integration tests live in integration.yml.
+
+# A new push to a pull request cancels its outdated run. Other runs each get their own group, so none is cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -20,7 +24,7 @@ jobs:
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
           php-version: '8.5'
-          coverage: xdebug
+          coverage: pcov
           extensions: :grpc, :protobuf
           tools: composer
 

@@ -112,8 +112,8 @@ $id = $client->workflow->scheduleNewWorkflow('Checkout', input: ['item' => 'book
 $state = $client->workflow->waitForWorkflowCompletion($id, timeoutSeconds: 120); // throws WaitTimedOut
 
 match ($state->runtimeStatus) {
-    \Dapr\Workflow\WorkflowStatus::COMPLETED => $receipt = $state->getOutput(),
-    \Dapr\Workflow\WorkflowStatus::FAILED => throw new RuntimeException($state->getFailureMessage() ?? 'failed'),
+    \Dapr\Workflow\WorkflowStatus::Completed => $receipt = $state->getOutput(),
+    \Dapr\Workflow\WorkflowStatus::Failed => throw new RuntimeException($state->getFailureMessage() ?? 'failed'),
     default => null,
 };
 
@@ -124,7 +124,7 @@ timeout expires is still awaited (within the client's request timeout) and retur
 
 For running instances use `raiseEvent()`, `suspendWorkflow()`, `resumeWorkflow()` or `terminateWorkflow()`. Use `purgeWorkflow()` after completion.
 
-`getWorkflowState()` reports `WorkflowStatus::STALLED` when Dapr has stopped an instance until its workers are replaced (see
+`getWorkflowState()` reports `WorkflowStatus::Stalled` when Dapr has stopped an instance until its workers are replaced (see
 [Changing a workflow](#changing-a-workflow)). It is not final. An unrecognized runtime status throws a `Dapr\Exceptions\DaprException` naming the status.
 
 ### History and rerun
@@ -230,7 +230,7 @@ $registry->versionedWorkflow('Checkout', [
   a patch. Add another version instead.
 
 If a worker lacks the version or a patch of an instance, for example after a rollback, the instance does not fail. It gets
-the status `WorkflowStatus::STALLED` and continues once you replace the worker with one that has the code. Stop the old
+the status `WorkflowStatus::Stalled` and continues once you replace the worker with one that has the code. Stop the old
 worker first: Dapr looks at the instance again only after every worker of the sidecar has disconnected.
 
 ## Testing a workflow

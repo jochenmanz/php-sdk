@@ -138,13 +138,13 @@ class WorkflowTaskExecutionIdTest extends TestCase
             $ctx->callActivity('Audit');
         }, null)->actions;
 
-        $this->assertSame('recorded-by-daprd', $executor->taskExecutionId(1));
+        $this->assertSame('recorded-by-daprd', $executor->replay->ids->taskExecutionId(1));
         // Only an empty string is absent: a recorded "0" is a value and must be kept.
-        $this->assertSame('0', $executor->taskExecutionId(4));
-        $this->assertNotSame($derived[1]->taskExecutionId, $executor->taskExecutionId(1));
+        $this->assertSame('0', $executor->replay->ids->taskExecutionId(4));
+        $this->assertNotSame($derived[1]->taskExecutionId, $executor->replay->ids->taskExecutionId(1));
         // A missing or empty recorded value counts as absent, so the derived value takes over.
-        $this->assertSame($derived[2]->taskExecutionId, $executor->taskExecutionId(2));
-        $this->assertSame($derived[3]->taskExecutionId, $executor->taskExecutionId(3));
+        $this->assertSame($derived[2]->taskExecutionId, $executor->replay->ids->taskExecutionId(2));
+        $this->assertSame($derived[3]->taskExecutionId, $executor->replay->ids->taskExecutionId(3));
     }
 
     public function testActivityContextWithoutAnIdReturnsAnEmptyString(): void

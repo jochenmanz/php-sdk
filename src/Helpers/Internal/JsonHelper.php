@@ -7,7 +7,7 @@ namespace Dapr\Helpers\Internal;
 /**
  * @internal used by the SDK's own handlers; not part of the public API
  */
-class JsonHelper
+final class JsonHelper
 {
     public static function encode(mixed $value): string
     {
@@ -31,7 +31,7 @@ class JsonHelper
             return $value->format('Y-m-d\TH:i:s.uP');
         }
         if ($value instanceof \DateInterval) {
-            return self::formatInterval($value);
+            return Iso8601Interval::format($value);
         }
         if (is_array($value)) {
             $result = [];
@@ -49,14 +49,6 @@ class JsonHelper
         }
 
         return $value;
-    }
-
-    /**
-     * @throws \JsonException When the interval is a relative date-string interval or has mixed-sign components
-     */
-    public static function formatInterval(\DateInterval $value): string
-    {
-        return Iso8601Interval::format($value);
     }
 
     private static function normalizeObject(object $value, \SplObjectStorage $ancestors, int $depth): mixed

@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Dapr\Tests\Fixtures;
+
+use Closure;
 use Dapr\Actors\AbstractActor;
 use Dapr\AppCallback\BindingEvent;
 use Dapr\AppCallback\DeliveryStatus;

@@ -1,5 +1,7 @@
 <?php
 
+namespace Dapr\Tests\Fixtures;
+
 use Dapr\Actors\AbstractActor;
 use Dapr\Actors\ActorState;
 use Dapr\Actors\Reminder;

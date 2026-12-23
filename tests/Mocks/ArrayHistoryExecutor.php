@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Mocks;
+namespace Dapr\Tests\Mocks;
 
 use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\Internal\Replay\OrchestrationResult;

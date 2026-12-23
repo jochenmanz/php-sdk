@@ -108,6 +108,9 @@
     }
   },
   "autoload-dev": {
+    "psr-4": {
+      "Dapr\\Tests\\": "tests"
+    },
     "classmap": [
       "tests/Fixtures",
       "tests/Mocks"

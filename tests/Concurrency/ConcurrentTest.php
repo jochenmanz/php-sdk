@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+namespace Dapr\Tests\Concurrency;
+
+use Closure;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
@@ -9,7 +12,8 @@ use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\DaprThrowable;
 use Dapr\Exceptions\TaskCancelled;
-use Dapr\Mocks\VirtualSidecar;
+use Dapr\Tests\Mocks\VirtualSidecar;
+use Fiber;
 use PHPUnit\Framework\TestCase;
 
 final class ConcurrentTest extends TestCase

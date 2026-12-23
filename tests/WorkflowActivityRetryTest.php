@@ -273,7 +273,7 @@ class WorkflowActivityRetryTest extends TestCase
         $this->assertSame([$firstAttemptId, $firstAttemptId, $firstAttemptId], array_column($scheduled, 'taskExecutionId'));
 
         // The ID belongs to the call. Deriving one from an attempt's own sequence ID gives another value.
-        $derivedFromAttemptThree = new \Dapr\Mocks\ArrayHistoryExecutor('replay-1', 'execution-1')->taskExecutionId(3);
+        $derivedFromAttemptThree = new \Dapr\Mocks\ArrayHistoryExecutor('replay-1', 'execution-1')->replay->ids->taskExecutionId(3);
         $this->assertNotSame($firstAttemptId, $derivedFromAttemptThree);
 
         // The timers' origins are the same ID. The harness records no origin, so read the actions.

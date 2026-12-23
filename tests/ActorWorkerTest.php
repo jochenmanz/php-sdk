@@ -421,7 +421,12 @@ class ActorWorkerTest extends TestCase
     {
         $this->expectException(SidecarUnavailable::class);
         $this->expectExceptionMessage('before it had served anything');
-        $this->serve(self::app(), [], before: array_map(static fn(): GrpcServer => GrpcServer::drainingSilently(), range(1, 5)));
+        $this->serve(
+            self::app(),
+            [],
+            before: array_map(static fn(): GrpcServer => GrpcServer::drainingSilently(), range(1, 5)),
+            closingTime: 0.01,
+        );
     }
 
     public function testTheTimeForNestedCallsBeginsWithTheStop(): void
@@ -519,6 +524,7 @@ class ActorWorkerTest extends TestCase
         array $calls,
         int $concurrency = 1,
         array $before = [],
+        float $closingTime = 0.5,
     ): void {
         $this->sidecars = [...$before, $this->sidecar($calls)];
         $next = 0;
@@ -527,7 +533,7 @@ class ActorWorkerTest extends TestCase
             function () use (&$next): Channel {
                 return new Channel($this->sidecars[$next++]->client);
             },
-            new ActorStream($app, $concurrency, new NullLogger()),
+            new ActorStream($app, $concurrency, new NullLogger(), $closingTime),
             new NullLogger(),
             firstDelayMs: 2,
         );

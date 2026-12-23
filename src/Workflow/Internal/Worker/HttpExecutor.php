@@ -54,7 +54,6 @@ final readonly class HttpExecutor implements WorkItemExecutor
 
     /**
      * Bound each dispatch so an unreachable or misconfigured app cannot hold a slot forever.
-     * Only repeated HTTP 500 responses count as an activity crash.
      */
     #[\Override]
     public function execute(string $workItem, Closure $isWanted): ?WorkItemResult
@@ -70,42 +69,62 @@ final readonly class HttpExecutor implements WorkItemExecutor
             try {
                 return $address->response($this->post($workItem));
             } catch (DaprException $failure) {
-                $status = $failure->getStatusCode();
-                if ($status === 413) {
-                    return $address->failed(
-                        new FailureDetails(
-                            'RequestTooLarge',
-                            'The app refused the work item size',
-                            isNonRetriable: true,
-                        ),
-                    );
-                }
-                if (DispatchFailure::isPermanent($status)) {
-                    throw new DispatchFailure($failure, permanent: true);
-                }
-                $crashes += $status === 500 ? 1 : 0;
-                $this->logger->warning('The app did not execute a workflow item ({attempt}): {message}', [
-                    'attempt' => $attempt,
-                    'message' => $failure->getMessage(),
-                    'exception' => $failure,
-                ]);
-                if ($crashes === self::MAX_ATTEMPTS && $address->kind === WorkItemKind::Activity) {
-                    return $address->failed(
-                        new FailureDetails(
-                            'AppCrashed',
-                            "The app failed to execute the activity: {$failure->getMessage()}",
-                        ),
-                    );
-                }
-                if ($attempt >= self::MAX_ATTEMPTS) {
-                    throw new DispatchFailure($failure, permanent: $failure instanceof InvalidDispatchResponse);
-                }
-                self::pause(min($this->firstDelay * (2 ** min($attempt - 1, 10)), self::LONGEST_DELAY), $isWanted);
-                if (!$isWanted()) {
-                    throw $failure;
+                $refusal = self::refusal($address, $failure);
+                if ($refusal !== null) {
+                    return $refusal;
                 }
             }
+            $this->logger->warning('The app did not execute a workflow item ({attempt}): {message}', [
+                'attempt' => $attempt,
+                'message' => $failure->getMessage(),
+                'exception' => $failure,
+            ]);
+            $crashes += $failure->getStatusCode() === 500 ? 1 : 0;
+            if ($attempt === self::MAX_ATTEMPTS) {
+                return self::afterLastAttempt($address, $failure, $crashes);
+            }
+            self::pause(min($this->firstDelay * (2 ** ($attempt - 1)), self::LONGEST_DELAY), $isWanted);
+            if (!$isWanted()) {
+                throw $failure;
+            }
         }
+    }
+
+    /**
+     * The answer to a failure that another attempt would only repeat; null when it is worth one.
+     *
+     * @throws DispatchFailure when the app does not accept work items at all
+     */
+    private static function refusal(WorkItemAddress $address, DaprException $failure): ?WorkItemResult
+    {
+        $status = $failure->getStatusCode();
+        if ($status === 413) {
+            return $address->failed(
+                new FailureDetails('RequestTooLarge', 'The app refused the work item size', isNonRetriable: true),
+            );
+        }
+
+        return DispatchFailure::isPermanent($status) ? throw new DispatchFailure($failure, permanent: true) : null;
+    }
+
+    /**
+     * What is left to do after the last attempt: an activity has crashed, and so fails, if the app answered
+     * every attempt with HTTP 500.
+     *
+     * @throws DispatchFailure in all other cases
+     */
+    private static function afterLastAttempt(
+        WorkItemAddress $address,
+        DaprException $failure,
+        int $crashes,
+    ): WorkItemResult {
+        if ($crashes === self::MAX_ATTEMPTS && $address->kind === WorkItemKind::Activity) {
+            return $address->failed(
+                new FailureDetails('AppCrashed', "The app failed to execute the activity: {$failure->getMessage()}"),
+            );
+        }
+
+        throw new DispatchFailure($failure, permanent: $failure instanceof InvalidDispatchResponse);
     }
 
     /**

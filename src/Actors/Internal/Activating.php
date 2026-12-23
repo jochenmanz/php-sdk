@@ -5,24 +5,39 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\Actor;
-use Dapr\Actors\ActorReference;
 
 /**
+ * Exclusive slot while an actor is created and `onActivation()` runs.
+ *
  * @internal
  */
-final readonly class Activating
+final readonly class Activating implements Slot
 {
-    // @mago-expect lint:excessive-parameter-list — readonly slot snapshot carrying all activation phase flags
     public function __construct(
-        public int $gen,
-        public ActorReference $reference,
-        public bool $clearFirst,
-        public ?Actor $actor = null,
+        public ActivationTicket $ticket,
+        private ?Actor $actor = null,
         public bool $preActivationCleared = false,
         public bool $statesResolved = false,
         public bool $deferredClear = false,
-        public ?string $chain = null,
     ) {}
+
+    #[\Override]
+    public function isHeldBy(object $ticket): bool
+    {
+        return $ticket === $this->ticket;
+    }
+
+    #[\Override]
+    public function actor(): ?Actor
+    {
+        return $this->actor;
+    }
+
+    #[\Override]
+    public function unwound(object $ticket): null
+    {
+        return null;
+    }
 
     public function withActor(Actor $actor): self
     {
@@ -42,5 +57,16 @@ final readonly class Activating
     public function withDeferredClear(): self
     {
         return clone($this, ['deferredClear' => true]);
+    }
+
+    public function needsClearing(): bool
+    {
+        return $this->ticket->clearFirst && !$this->preActivationCleared;
+    }
+
+    /** Whether an activation that is abandoned now may leave a stale cache behind. */
+    public function mayLeaveStaleCache(): bool
+    {
+        return $this->ticket->clearFirst || $this->statesResolved || $this->deferredClear || $this->actor !== null;
     }
 }

@@ -13,9 +13,9 @@ class HydratorTest extends TestCase
             'child' => ['value' => 'nested', 'status' => 'RUNNING', 'rawStatus' => 'RUNNING'],
         ]);
 
-        self::assertSame(\Dapr\Workflow\WorkflowStatus::RUNNING, $result->child->status);
+        self::assertSame(\Dapr\Workflow\WorkflowStatus::Running, $result->child->status);
         self::assertSame('RUNNING', $result->child->rawStatus);
-        self::assertSame(\Dapr\Workflow\WorkflowStatus::RUNNING, Hydrator::hydrate(
+        self::assertSame(\Dapr\Workflow\WorkflowStatus::Running, Hydrator::hydrate(
             \Dapr\Workflow\WorkflowStatus::class,
             'RUNNING',
         ));
@@ -177,7 +177,7 @@ class HydratorTest extends TestCase
 
     public function testJsonPreservesNativeEnumRepresentation(): void
     {
-        self::assertSame('"RUNNING"', JsonHelper::encode(\Dapr\Workflow\WorkflowStatus::RUNNING));
+        self::assertSame('"RUNNING"', JsonHelper::encode(\Dapr\Workflow\WorkflowStatus::Running));
     }
 
     public function testJsonRejectsObjectCycles(): void

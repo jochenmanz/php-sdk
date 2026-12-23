@@ -114,7 +114,7 @@ foreach ($page->results as $result) {
 ### State objects (`StateManager`)
 
 ```php
-#[\Dapr\State\Attributes\StateStore('statestore', 'eventual-last-write')] // a Consistency value
+#[\Dapr\State\Attributes\StateStore('statestore', \Dapr\Consistency\Consistency::EventualLastWrite)]
 class MyState
 {
     // Every public property needs a default: saveObject() reads them all, and an uninitialized typed property throws.
@@ -157,7 +157,7 @@ $client->state->transaction(storeName: 'statestore', operations: $transaction);
 Or extend `TransactionalState` to stage changes on a state object:
 
 ```php
-#[\Dapr\State\Attributes\StateStore('statestore', 'strong-first-write')]
+#[\Dapr\State\Attributes\StateStore('statestore', \Dapr\Consistency\Consistency::StrongFirstWrite)]
 class SomeState extends \Dapr\State\TransactionalState
 {
     public string $value;

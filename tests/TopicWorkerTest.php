@@ -175,6 +175,7 @@ class TopicWorkerTest extends TestCase
             $this->app(new Subscription('pubsub', 'orders')),
             [],
             before: array_map(static fn(): GrpcServer => GrpcServer::drainingSilently(), range(1, 5)),
+            closingTime: 0.01,
         );
     }
 
@@ -380,6 +381,7 @@ class TopicWorkerTest extends TestCase
         ?int $stopAfter = null,
         int $concurrency = 1,
         array $before = [],
+        float $closingTime = 5.0,
     ): void {
         $this->sidecars = [...$before, $this->sidecar($events, $stopAfter)];
         $next = 0;
@@ -388,7 +390,7 @@ class TopicWorkerTest extends TestCase
             function () use (&$next): Channel {
                 return new Channel($this->sidecars[$next++]->client);
             },
-            new TopicStreams($app, $concurrency, new NullLogger()),
+            new TopicStreams($app, $concurrency, new NullLogger(), $closingTime),
             new NullLogger(),
             firstDelayMs: 2,
         );

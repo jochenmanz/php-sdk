@@ -6,7 +6,10 @@ namespace Dapr\Testing;
 
 use Closure;
 use Dapr\Testing\Internal\TestClock;
+use Dapr\Testing\Internal\TestedApp;
 use Dapr\Testing\Internal\TestedWorkflow;
+use Dapr\Testing\Internal\TestedWorkflows;
+use Dapr\Testing\Internal\WorkflowActions;
 use Dapr\Testing\Internal\WorkflowEngine;
 use Dapr\Workflow\ActivityContext;
 use Dapr\Workflow\Internal\Replay\TimerRange;
@@ -29,9 +32,15 @@ use InvalidArgumentException;
  */
 final class WorkflowTester
 {
-    private readonly WorkflowEngine $engine;
-
     private readonly TestClock $clock;
+
+    private readonly TestedApp $app;
+
+    private readonly TestedWorkflows $workflows;
+
+    private readonly WorkflowActions $actions;
+
+    private readonly WorkflowEngine $engine;
 
     /**
      * @param Registry $registry the workflows and activities of the app
@@ -40,7 +49,10 @@ final class WorkflowTester
     public function __construct(Registry $registry, DateTimeImmutable $now = new DateTimeImmutable())
     {
         $this->clock = new TestClock($now);
-        $this->engine = new WorkflowEngine($registry, $this->clock);
+        $this->app = new TestedApp($registry);
+        $this->workflows = new TestedWorkflows($this->clock);
+        $this->actions = new WorkflowActions($this->app, $this->workflows, $this->clock);
+        $this->engine = new WorkflowEngine($this->app, $this->workflows, $this->actions, $this->clock);
     }
 
     /**
@@ -50,7 +62,7 @@ final class WorkflowTester
      */
     public function fakeActivity(string $name, Closure $activity): self
     {
-        $this->engine->fakeActivity($name, $activity);
+        $this->app->fakeActivity($name, $activity);
 
         return $this;
     }
@@ -62,7 +74,7 @@ final class WorkflowTester
      */
     public function fakeWorkflow(string $name, Closure $workflow): self
     {
-        $this->engine->fakeWorkflow($name, $workflow);
+        $this->app->fakeWorkflow($name, $workflow);
 
         return $this;
     }
@@ -73,7 +85,7 @@ final class WorkflowTester
     public function start(string $name, mixed $input = null, ?string $instanceId = null): WorkflowInstance
     {
         $json = JsonPayload::encode($input);
-        $workflow = $this->engine->start($name, $json === null ? null : ['value' => $json], $instanceId);
+        $workflow = $this->workflows->start($name, $json === null ? null : ['value' => $json], $instanceId);
         $this->engine->run();
 
         return $this->instance($workflow);
@@ -107,7 +119,8 @@ final class WorkflowTester
      */
     public function deploy(Registry $registry): self
     {
-        $this->engine->deploy($registry);
+        $this->app->deploy($registry);
+        $this->workflows->wakeStalled();
         $this->engine->run();
 
         return $this;
@@ -121,7 +134,7 @@ final class WorkflowTester
     public function activityCalls(?string $name = null): array
     {
         return array_values(array_filter(
-            $this->engine->activityCalls,
+            $this->actions->activityCalls,
             static fn(ActivityCall $call): bool => $name === null || $call->name === $name,
         ));
     }
@@ -136,7 +149,7 @@ final class WorkflowTester
         return array_values(array_map(
             $this->instance(...),
             array_filter(
-                $this->engine->workflows,
+                $this->workflows->all,
                 static fn(TestedWorkflow $workflow): bool => $name === null || $workflow->name === $name,
             ),
         ));
@@ -147,7 +160,7 @@ final class WorkflowTester
         return new WorkflowInstance(
             $workflow,
             function (array $event) use ($workflow): void {
-                $this->engine->deliver($workflow, $event);
+                $this->workflows->deliver($workflow, $event);
                 $this->engine->run();
             },
             function (): bool {

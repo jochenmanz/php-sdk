@@ -13,4 +13,12 @@ final readonly class EventRaised implements HistoryEventData
         public string $name,
         public mixed $data = null,
     ) {}
+
+    /**
+     * Event names match case-insensitively, matching the sidecar's rule for cancelling a wait's timeout.
+     */
+    public static function key(string $name): string
+    {
+        return mb_strtolower($name, 'UTF-8');
+    }
 }

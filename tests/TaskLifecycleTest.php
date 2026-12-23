@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Dapr\Exceptions\IllegalStateTransition;
-use Dapr\Workflow\Internal\Task\CompositeTask;
 use Dapr\Workflow\Internal\Task\EventWaitTask;
 use Dapr\Workflow\Internal\Task\RetryingTask;
 use Dapr\Workflow\Internal\Task\TaskResolution;
@@ -19,7 +18,7 @@ class TaskLifecycleTest extends TestCase
 {
     public function testPendingTaskHasNoResultYet(): void
     {
-        $task = new Task(1, 'activity', 'Echo');
+        $task = new Task(1, TaskKind::Activity, 'Echo');
 
         self::assertFalse($task->isCompleted());
         self::assertFalse($task->isFailed());
@@ -31,7 +30,7 @@ class TaskLifecycleTest extends TestCase
     public function testCompletedTaskKeepsItsValueAndResolution(): void
     {
         $at = new TaskResolution(time: null, replay: false, order: 4);
-        $task = new Task(1, 'activity', 'Echo');
+        $task = new Task(1, TaskKind::Activity, 'Echo');
 
         $task->complete(['answer' => 42], $at);
 
@@ -44,7 +43,7 @@ class TaskLifecycleTest extends TestCase
 
     public function testFailedTaskRethrowsItsExceptionAndDescribesTheFailure(): void
     {
-        $task = new Task(1, 'activity', 'Echo');
+        $task = new Task(1, TaskKind::Activity, 'Echo');
 
         $task->fail('Boom', 'it broke');
 
@@ -60,7 +59,7 @@ class TaskLifecycleTest extends TestCase
     public function testResolvedTaskRejectsASecondResolutionAndKeepsTheFirstOutcome(): void
     {
         $original = new LogicException('first failure');
-        $task = new Task(1, 'activity', 'Echo');
+        $task = new Task(1, TaskKind::Activity, 'Echo');
         $task->fail('Boom', 'first failure', $original);
 
         try {
@@ -81,7 +80,7 @@ class TaskLifecycleTest extends TestCase
 
     public function testCompletedTaskRejectsAFailureAndAnotherCompletion(): void
     {
-        $task = new Task(1, 'activity', 'Echo');
+        $task = new Task(1, TaskKind::Activity, 'Echo');
         $task->complete('first');
 
         foreach ([static fn() => $task->fail('Boom', 'late'), static fn() => $task->complete('second')] as $attempt) {
@@ -153,31 +152,9 @@ class TaskLifecycleTest extends TestCase
         self::assertSame(1, $chain->taskId, 'Retry chain keeps the sequence ID of its first attempt');
     }
 
-    public function testTaskKindAsEnumAndAsStringBuildTheSameTask(): void
+    public function testOrchestratorCodeCanReadTheKindAsAString(): void
     {
-        $fromString = new Task(1, 'childWorkflow', 'Child');
-        $fromEnum = new Task(1, TaskKind::ChildWorkflow, 'Child');
-
-        self::assertSame(TaskKind::ChildWorkflow, $fromString->kind);
-        self::assertSame($fromEnum->kind, $fromString->kind);
-        self::assertSame('childWorkflow', $fromString->type, 'Orchestrator code reads the kind as this string');
-    }
-
-    public function testCompositeTaskStillAcceptsItsKindAsAString(): void
-    {
-        $composite = new class('whenAll', []) extends CompositeTask {
-            #[\Override]
-            public function evaluate(int $cursor): void {}
-        };
-
-        self::assertSame(TaskKind::WhenAll, $composite->kind);
-        self::assertSame('whenAll', $composite->type);
-    }
-
-    public function testUnknownTaskKindIsRejected(): void
-    {
-        $this->expectException(ValueError::class);
-        new Task(1, 'cronjob', 'Nightly');
+        self::assertSame('childWorkflow', new Task(1, TaskKind::ChildWorkflow, 'Child')->type);
     }
 
     public function testEventWaitWithoutTimeoutHasNoTimeoutTaskId(): void
@@ -203,7 +180,7 @@ class TaskLifecycleTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         new RetryingTask(
             1,
-            'timer',
+            TaskKind::Timer,
             'timer',
             null,
             new RetryPolicy(maxAttempts: 2, firstRetryInterval: 1),
@@ -215,7 +192,7 @@ class TaskLifecycleTest extends TestCase
     {
         return new RetryingTask(
             1,
-            'activity',
+            TaskKind::Activity,
             'Flaky',
             null,
             new RetryPolicy(maxAttempts: 3, firstRetryInterval: 1),

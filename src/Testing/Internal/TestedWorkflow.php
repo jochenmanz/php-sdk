@@ -15,7 +15,7 @@ final class TestedWorkflow
 {
     private const array EXTERNAL = ['eventRaised', 'executionSuspended', 'executionResumed', 'executionTerminated'];
 
-    public WorkflowStatus $status = WorkflowStatus::PENDING;
+    public WorkflowStatus $status = WorkflowStatus::Pending;
 
     /** Whether the deployed code lacks the version or a patch of this instance. It keeps the status it had before. */
     public bool $isStalled = false;
@@ -71,17 +71,24 @@ final class TestedWorkflow
         return $this->inbox !== [] && !$this->isStalled && !$this->status->isTerminal();
     }
 
-    /** @return list<string> */
-    public function patches(): array
+    /**
+     * Adds the events of a turn to the history. A suspended workflow takes turns too, and stays suspended.
+     *
+     * @param array<string, mixed> $turn the `workflowStarted` event
+     * @param list<array<string, mixed>> $events
+     */
+    public function record(array $turn, array $events): void
     {
-        $patches = [];
-        foreach ($this->history as $event) {
-            /** @var array{version?: array{patches: list<string>}} $turn */
-            $turn = $event['workflowStarted'] ?? [];
-            $patches = [...$patches, ...($turn['version']['patches'] ?? [])];
+        $this->history = [...$this->history, $turn, ...$events];
+        $isSuspended = $this->status === WorkflowStatus::Suspended;
+        foreach ($events as $event) {
+            $isSuspended = match (true) {
+                array_key_exists('executionSuspended', $event) => true,
+                array_key_exists('executionResumed', $event) => false,
+                default => $isSuspended,
+            };
         }
-
-        return $patches;
+        $this->status = $isSuspended ? WorkflowStatus::Suspended : WorkflowStatus::Running;
     }
 
     /**

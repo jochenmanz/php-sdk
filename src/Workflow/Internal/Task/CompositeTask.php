@@ -23,15 +23,11 @@ abstract class CompositeTask extends Task
     private readonly array $children;
 
     /**
-     * @param TaskKind|string $type A kind, or the string of one, as for `Task`
      * @param array<array-key, mixed> $tasks Child tasks, keyed as the caller keyed them
      * @throws \InvalidArgumentException When an element is not a Task or the same Task appears twice
-     * @throws \ValueError When the string names no kind
      */
-    public function __construct(TaskKind|string $type, array $tasks)
+    public function __construct(TaskKind $kind, array $tasks)
     {
-        $kind = $type instanceof TaskKind ? $type : TaskKind::from($type);
-        $type = $kind->value;
         $children = [];
         $seen = [];
         // @mago-expect analysis:mixed-assignment — the public array accepts runtime-invalid values so this loop can preserve its InvalidArgumentException; the value is narrowed immediately below.
@@ -39,7 +35,7 @@ abstract class CompositeTask extends Task
             if (!$task instanceof Task) {
                 throw new \InvalidArgumentException(sprintf(
                     '%s accepts only Task objects returned by the WorkflowContext; element %s is %s.',
-                    $type,
+                    $kind->value,
                     var_export($key, true),
                     get_debug_type($task),
                 ));
@@ -47,7 +43,7 @@ abstract class CompositeTask extends Task
             if (array_key_exists(spl_object_id($task), $seen)) {
                 throw new \InvalidArgumentException(sprintf(
                     '%s was given the same Task twice (element %s).',
-                    $type,
+                    $kind->value,
                     var_export($key, true),
                 ));
             }

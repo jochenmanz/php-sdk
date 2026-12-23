@@ -233,7 +233,7 @@ class StateTest extends DaprTests
 
     public function testSetToNull()
     {
-        $state = new #[StateStore('store', Consistency::StrongFirstWrite->value)] class {
+        $state = new #[StateStore('store', Consistency::StrongFirstWrite)] class {
             public $null = 1;
         };
         $stack = $this->getHttpClientStack(

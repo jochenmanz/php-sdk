@@ -135,7 +135,7 @@ class WorkflowHandler
             workflowName: $data['workflowName'] ?? '',
             // Dapr 1.19 has a name for every status except STALLED, which it reports as UNKNOWN.
             runtimeStatus: $data['runtimeStatus'] === 'UNKNOWN'
-                ? WorkflowStatus::STALLED
+                ? WorkflowStatus::Stalled
                 : WorkflowStatus::tryFrom($data['runtimeStatus']) ?? throw new DaprException(
                     "Unknown workflow runtime status '{$data['runtimeStatus']}'",
                 ),
@@ -190,7 +190,7 @@ class WorkflowHandler
     ): WorkflowState {
         return $this->waitFor(
             $instanceId,
-            static fn(WorkflowState $state): bool => $state->runtimeStatus !== WorkflowStatus::PENDING,
+            static fn(WorkflowState $state): bool => $state->runtimeStatus !== WorkflowStatus::Pending,
             'start',
             $timeoutSeconds,
             $pollIntervalMs,

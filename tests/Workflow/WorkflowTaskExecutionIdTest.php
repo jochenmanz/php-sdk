@@ -167,4 +167,16 @@ class WorkflowTaskExecutionIdTest extends TestCase
             null,
         )->actions;
     }
+
+    /**
+     * Activities use the ID as an idempotency key. If a new release of the SDK derived other IDs, an activity that runs
+     * again after the update could charge a customer twice.
+     */
+    public function testARunningInstanceKeepsItsIdsWhenTheSdkIsUpdated(): void
+    {
+        $actions = $this->scheduleTwoActivities('wf-1', 'exec-1');
+
+        $this->assertSame('17b2cf56-114f-82c2-b122-bef554d33055', $actions[1]->taskExecutionId);
+        $this->assertSame('8b895192-5880-8293-873e-5ef506fe92bf', $actions[2]->taskExecutionId);
+    }
 }

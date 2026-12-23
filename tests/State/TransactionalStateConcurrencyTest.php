@@ -129,4 +129,22 @@ final class TransactionalStateConcurrencyTest extends TestCase
     {
         return new VisitsState(new StateManager(new StateHandler($this->sidecar)), new NullLogger());
     }
+
+    public function testASecondBeginWhileTheKeysAreLoadedIsRefused(): void
+    {
+        $state = $this->state();
+        $refused = null;
+
+        Concurrent::all(static fn() => $state->begin(), static function () use ($state, &$refused): void {
+            try {
+                $state->begin();
+            } catch (IllegalStateTransition $failure) {
+                $refused = $failure;
+            }
+        });
+
+        self::assertNotNull($refused);
+        self::assertSame(['bulk'], $this->sidecar->requested);
+        self::assertSame(1, $state->visits);
+    }
 }

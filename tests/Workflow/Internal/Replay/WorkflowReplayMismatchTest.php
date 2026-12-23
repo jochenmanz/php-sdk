@@ -251,4 +251,22 @@ class WorkflowReplayMismatchTest extends TestCase
     {
         return new \Dapr\Tests\Mocks\ArrayHistoryExecutor('mismatch-1')->execute($orchestrator, null, $history, []);
     }
+
+    public function testTheFirstMismatchIsReportedAlsoWhenTheWorkflowGoesOn(): void
+    {
+        $this->expectException(NonDeterministicWorkflowException::class);
+        $this->expectExceptionMessage('First');
+        $this->replay(static function (WorkflowContext $ctx) {
+            foreach (['First', 'Second'] as $name) {
+                try {
+                    $ctx->callActivity($name);
+                } catch (\Throwable) {
+                }
+            }
+            yield $ctx->callActivity('Third');
+        }, [
+            ['type' => 'taskScheduled', 'taskId' => 1, 'name' => 'A'],
+            ['type' => 'taskScheduled', 'taskId' => 2, 'name' => 'B'],
+        ]);
+    }
 }

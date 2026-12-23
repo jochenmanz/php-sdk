@@ -37,6 +37,15 @@ final class StrongTestState extends \Dapr\State\TransactionalState
     public string $name = '';
 }
 
+#[\Dapr\State\Attributes\StateStore('store')]
+final class SeveralKeysTestState extends \Dapr\State\TransactionalState
+{
+    public static string $shared = 'no key';
+    public string $required;
+    public int $second = 2;
+    public int $third = 3;
+}
+
 class TransactionalStateTest extends DaprTests
 {
     public function testANewKeySendsTheConsistencyLevelOfTheClassWithLastWrite(): void
@@ -592,5 +601,50 @@ class TransactionalStateTest extends DaprTests
         }
 
         return new Response(200, body: json_encode($items));
+    }
+
+    public function testEveryPropertyWrittenBeforeBeginIsNamed(): void
+    {
+        $this->setupInitialLoad([]);
+        $state = $this->resolve(SeveralKeysTestState::class);
+        $state->second = 20;
+        $state->third = 30;
+
+        $this->expectException(TransactionNotBegun::class);
+        $this->expectExceptionMessage('second, third');
+        $state->begin();
+    }
+
+    public function testEveryKeyThatTheStoreDoesNotHoldKeepsItsDefault(): void
+    {
+        $this->setupInitialLoad([new Response(200, body: '[]')]);
+        $state = $this->resolve(SeveralKeysTestState::class);
+
+        $state->begin();
+
+        self::assertSame([2, 3], [$state->second, $state->third]);
+    }
+
+    public function testBeginSendsTheRequestMetadata(): void
+    {
+        $stack = $this->setupInitialLoad([new Response(200, body: '[]')]);
+
+        $this->resolve(TestState::class)->begin(metadata: ['partitionKey' => 'p1']);
+
+        $this->assertRequestQueryString('metadata.partitionKey=p1', $stack->history[0]['request']);
+    }
+
+    public function testNothingCanBeCommittedOrUnsetBeforeBegin(): void
+    {
+        $stack = $this->setupInitialLoad([]);
+        $state = $this->resolve(TestState::class);
+
+        try {
+            $state->commit();
+            self::fail('commit() needs a transaction');
+        } catch (TransactionNotBegun $refused) {
+            self::assertStringContainsString('Cannot commit', $refused->getMessage());
+        }
+        self::assertCount(0, $stack->history);
     }
 }

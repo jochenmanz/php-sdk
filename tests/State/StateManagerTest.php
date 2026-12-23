@@ -348,10 +348,11 @@ final class StateManagerTest extends DaprTests
 
     public function testSaveStateWithStaleEtagThrows(): void
     {
-        $stack = $this->getHttpClientStack([new Response(412)]);
+        $stack = $this->getHttpClientStack([new Response(409)]);
         $stateManager = new StateManager($this->getNewStateHandler($stack->client));
 
         $this->expectException(SaveStateFailure::class);
+        $this->expectExceptionMessage("State 'key' in store 'store' changed since it was read");
         $stateManager->save('store', new StateItem('key', 'value', etag: 'stale'));
     }
 
@@ -530,5 +531,19 @@ final class StateManagerTest extends DaprTests
         $manager->loadObject($state);
 
         return [$manager, $state];
+    }
+
+    public function testSaveObjectSendsTheRequestMetadataWithEveryKey(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(204)]);
+        $stateManager = new StateManager($this->getNewStateHandler($stack->client));
+
+        $stateManager->saveObject($this->resolve(TestState::class), metadata: ['ttlInSeconds' => '60']);
+
+        $saved = json_decode((string) $stack->history[0]['request']->getBody(), true);
+        $this->assertNotSame([], $saved);
+        foreach ($saved as $item) {
+            $this->assertSame(['ttlInSeconds' => '60'], $item['metadata'] ?? null, $item['key']);
+        }
     }
 }

@@ -12,6 +12,15 @@ abstract class AbstractActor implements Actor
         protected string $id,
     ) {}
 
+    /**
+     * The type that the actor is registered under.
+     */
+    #[\Override]
+    public function getType(): string
+    {
+        return $this->getActorReference()->getActorType();
+    }
+
     #[\Override]
     public function getId(): mixed
     {

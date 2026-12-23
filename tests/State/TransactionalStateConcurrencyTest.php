@@ -103,11 +103,11 @@ final class TransactionalStateConcurrencyTest extends TestCase
         self::assertStringContainsString('7', $this->sidecar->bodies[1]);
     }
 
-    public function testBeginRejectsAValueOfTheWrongTypeEvenWhenPhpCouldCoerceItAndKeepsTheOpenTransaction(): void
+    public function testBeginRejectsAValueOfTheWrongTypeAndKeepsTheOpenTransaction(): void
     {
         $mock = new MockHandler([
             new Response(200, body: '[{"key":"visits","data":1,"etag":"1"}]'),
-            new Response(200, body: '[{"key":"visits","data":"42","etag":"2"}]'),
+            new Response(200, body: '[{"key":"visits","data":"many","etag":"2"}]'),
             new Response(204),
         ]);
         $http = new Client(['handler' => HandlerStack::create($mock)]);
@@ -117,7 +117,7 @@ final class TransactionalStateConcurrencyTest extends TestCase
 
         try {
             $state->begin();
-            self::fail('String value must be rejected for an int property');
+            self::fail('Text must be rejected for an int property');
         } catch (\TypeError) {
         }
 

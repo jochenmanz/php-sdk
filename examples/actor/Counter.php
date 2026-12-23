@@ -14,12 +14,6 @@ final class Counter extends AbstractActor implements CounterInterface
     }
 
     #[\Override]
-    public function getType(): string
-    {
-        return 'Counter';
-    }
-
-    #[\Override]
     public function increment(int $amount): int
     {
         return $this->state->count += $amount;

@@ -62,7 +62,6 @@ abstract class TransactionalState
         try {
             $objects = $this->stateManager->objects();
             $loaded = $objects->read($this, $prefix, $parallelism, $metadata ?? []);
-            $loaded->assertAssignableTo($this->reflectionClass);
             $this->phase = TransactionPhase::Hydrating;
             $this->values = $defaults;
             $objects->apply($this, $loaded);

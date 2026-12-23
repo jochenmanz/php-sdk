@@ -93,7 +93,7 @@ use Dapr\State\StateItem;
 
 $item = $client->state->get('statestore', 'stock', as: 'int');
 try {
-    $client->state->save('statestore', new StateItem('stock', $item->value - 1, etag: $item->etag));
+    $client->state->save('statestore', $item->withValue($item->value - 1)); // sends the ETag
 } catch (EtagConflict) {
     // somebody else changed the key: read it again and retry, or give up
 }

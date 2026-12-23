@@ -203,4 +203,13 @@ class TraitTestActor implements Actor
     {
         return $this->getActorReference();
     }
+
+    public function testAnActorHasTheTypeItIsRegisteredUnder(): void
+    {
+        $actor = new class('7') extends \Dapr\Actors\AbstractActor {};
+        $actor->init($this->createStub(ActorHandler::class), new ActorReference('7', 'ShoppingCart'));
+
+        $this->assertSame('ShoppingCart', $actor->getType());
+        $this->assertEquals(new ActorReference('7', 'ShoppingCart'), ActorReference::get($actor));
+    }
 }

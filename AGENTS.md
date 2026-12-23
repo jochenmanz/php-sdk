@@ -144,7 +144,8 @@ thing once and link to it, explain a term before you use it, and leave out inter
 
 `resources/boost/skills/dapr-php-sdk/SKILL.md` teaches coding agents to build apps with the SDK. It ships in the package;
 the path is the one Laravel Boost reads. Update it when an API it shows changes. `DocumentationTest` checks the PHP
-snippets and links of the skill, the readme and the guides, and builds and tests the app of `getting-started.md` from its text.
+snippets and links of the skill, the readme, the guides and `UPGRADE-2.0.md`, and builds and tests the app of
+`getting-started.md` from its text. It skips snippets that start with `// 1.x`.
 
 `examples/` holds small apps that each show one thing and start with `dapr run`. `examples/run.sh` runs them all; CI does too.
 `tests/HostLoops/` checks the concurrency scheduler in Amp, ReactPHP and Swoole.

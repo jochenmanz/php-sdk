@@ -546,4 +546,15 @@ final class StateManagerTest extends DaprTests
             $this->assertSame(['ttlInSeconds' => '60'], $item['metadata'] ?? null, $item['key']);
         }
     }
+
+    public function testAnItemWithANewValueKeepsEverythingElse(): void
+    {
+        $item = new StateItem('a', 1, Consistency::StrongFirstWrite, '5', ['ttlInSeconds' => 60]);
+
+        $this->assertEquals(
+            new StateItem('a', 2, Consistency::StrongFirstWrite, '5', ['ttlInSeconds' => 60]),
+            $item->withValue(2),
+        );
+        $this->assertSame(1, $item->value);
+    }
 }

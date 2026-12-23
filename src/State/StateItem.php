@@ -23,6 +23,14 @@ final readonly class StateItem implements \JsonSerializable
     ) {}
 
     /**
+     * The same item with a new value. It keeps the ETag, so saving it fails if someone else has changed the state.
+     */
+    public function withValue(mixed $value): self
+    {
+        return new self($this->key, $value, $this->consistency, $this->etag, $this->metadata);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     #[\Override]

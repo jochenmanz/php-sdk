@@ -16,12 +16,6 @@ final class Cart extends AbstractActor implements CartInterface
     }
 
     #[\Override]
-    public function getType(): string
-    {
-        return 'Cart';
-    }
-
-    #[\Override]
     public function add(string $item): void
     {
         $this->state->items = [...$this->state->items, $item]; // assign the whole list, or the change is not saved

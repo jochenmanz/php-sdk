@@ -13,7 +13,7 @@ use Dapr\PubSub\Subscription;
 
 return new DaprAppBuilder()
     ->topic(
-        new Subscription(pubsubName: 'orderpubsub', topic: 'orders', route: '/orders'),
+        new Subscription(pubsubName: 'pubsub', topic: 'orders', route: '/orders'),
         static function (TopicEvent $event): DeliveryStatus {
             error_log('Subscriber received: ' . json_encode($event->event->data));
 

@@ -27,17 +27,29 @@ final readonly class Endpoint
      */
     public static function parse(string $endpoint): self
     {
-        $address = preg_replace('#^dns:(?://[^/]*/)?#', '', $endpoint) ?? $endpoint;
-        $parts = parse_url(str_contains($address, '://') ? $address : "tcp://{$address}");
-        $host = is_array($parts) ? $parts['host'] ?? '' : '';
-        if (!is_array($parts) || $host === '') {
+        $address = preg_replace('#^dns:(?://[^/]*/)?#i', '', $endpoint) ?? $endpoint;
+        $parts = parse_url(str_contains($address, '://') ? $address : "http://{$address}");
+        if (!is_array($parts) || !array_key_exists('host', $parts)) {
             throw new InvalidArgumentException("'{$endpoint}' is not a valid gRPC endpoint (e.g., localhost:50001)");
         }
         $query = [];
         parse_str($parts['query'] ?? '', $query);
-        $tls = ($parts['scheme'] ?? '') === 'https' || ($query['tls'] ?? '') === 'true';
+        $scheme = strtolower($parts['scheme'] ?? '');
+        $tls = $query['tls'] ?? 'false';
+        if (
+            !in_array($scheme, ['http', 'https', 'grpc', 'grpcs'], true)
+            || !in_array($tls, ['true', 'false'], true)
+            || ($parts['port'] ?? 443) === 0
+            || array_key_exists('user', $parts)
+        ) {
+            throw new InvalidArgumentException('Invalid gRPC scheme, credentials, port or TLS option');
+        }
 
-        return new self($host, $parts['port'] ?? 443, $tls);
+        return new self(
+            $parts['host'],
+            $parts['port'] ?? 443,
+            $tls === 'true' || in_array($scheme, ['https', 'grpcs'], true),
+        );
     }
 
     public function authority(): string

@@ -89,10 +89,9 @@ class DaprAppHandler implements RequestHandlerInterface
 
         $registry = $callbacks->workflowRegistry();
         if ($registry !== null) {
-            $registry->freeze();
             $workflows = new WorkflowCallbacks(
                 new LocalExecutor($registry, $logger),
-                $callbacks->workflowSecret(...),
+                $callbacks->workflowSecret(),
                 $responseFactory,
                 $streamFactory,
             );
@@ -102,6 +101,7 @@ class DaprAppHandler implements RequestHandlerInterface
         $topics->register($this->routes);
         $bindings->register($this->routes);
         $invocations->register($this->routes);
+        $registry?->freeze();
     }
 
     /**

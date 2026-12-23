@@ -155,13 +155,17 @@ final class AppCallbacks
     }
 
     /**
+     * @return \Closure(): ?string
      * @internal
      */
-    public function workflowSecret(): ?string
+    public function workflowSecret(): \Closure
     {
-        $secret = $this->workflowSecret ?? Environment::get('APP_API_TOKEN');
+        $configured = $this->workflowSecret;
+        return static function () use ($configured): ?string {
+            $secret = $configured ?? Environment::get('APP_API_TOKEN');
 
-        return $secret === '' ? null : $secret;
+            return $secret === '' ? null : $secret;
+        };
     }
 
     /**

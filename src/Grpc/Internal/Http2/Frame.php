@@ -69,6 +69,16 @@ final readonly class Frame
         return new self($header['type'], $header['flags'], $header['stream'] & 0x7FFF_FFFF, $payload);
     }
 
+    /** SETTINGS can reduce an existing send window below zero. */
+    public static function adjustWindow(int $window, int $delta): int
+    {
+        if (($window + $delta) > 0x7FFF_FFFF) {
+            throw new MalformedMessage('Flow-control window overflow');
+        }
+
+        return $window + $delta;
+    }
+
     public function has(int $flag): bool
     {
         return ($this->flags & $flag) !== 0;

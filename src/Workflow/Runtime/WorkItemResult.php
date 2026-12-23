@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+use Dapr\Exceptions\GrpcException;
+use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Workflow\Runtime\Action\FailOrchestration;
 
@@ -42,10 +44,21 @@ final readonly class WorkItemResult
     }
 
     /**
-     * Convert this response into a non-retriable failure when the sidecar rejects the result.
+     * Ignore stale completions. Only a confirmed message-size rejection warrants replacing the result.
+     * Other errors must reach the session's reconnect and authentication handling.
      */
-    public function refused(string $reason): self
+    public function refused(GrpcException $failure): ?self
     {
+        if (in_array($failure->status, [GrpcStatus::NOT_FOUND, GrpcStatus::ALREADY_EXISTS], true)) {
+            return null;
+        }
+        if (
+            $failure->status !== GrpcStatus::RESOURCE_EXHAUSTED
+            || !str_contains($failure->getMessage(), 'received message larger than max')
+        ) {
+            throw $failure;
+        }
+        $reason = "The result is too large for the sidecar: {$failure->getMessage()}";
         $answer = new Codec()->decode($this->kind->message(), $this->message);
 
         return self::failed(

@@ -154,7 +154,7 @@ class WorkflowContext
         $fireAt = match (true) {
             $delay instanceof \DateTimeInterface => \DateTimeImmutable::createFromInterface($delay),
             $delay instanceof \DateInterval => $now->add($delay),
-            default => $now->modify(sprintf('%+d microseconds', (int) round($delay * 1_000_000))),
+            default => OrchestrationExecutor::after($now, $delay),
         };
 
         return $this->executor->createTimerAt($fireAt);

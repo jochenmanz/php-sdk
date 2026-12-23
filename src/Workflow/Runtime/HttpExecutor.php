@@ -37,8 +37,7 @@ final readonly class HttpExecutor implements WorkItemExecutor
 
     private const float LONGEST_DELAY = 30.0;
 
-    /** How often an activity may crash the app before it counts as failed. */
-    private const int CRASHES = 5;
+    private const int MAX_ATTEMPTS = 5;
 
     private GuzzleTransport $app;
 
@@ -76,28 +75,52 @@ final readonly class HttpExecutor implements WorkItemExecutor
     }
 
     /**
-     * Retries indefinitely while the app is unreachable (e.g., during deployments) because neither the workflow nor
-     * activity is at fault. Only repeated HTTP 500 responses fail an activity so the workflow can handle it.
+     * Bound each dispatch so an unreachable or misconfigured app cannot hold a slot forever.
+     * Only repeated HTTP 500 responses count as an activity crash.
      */
     #[\Override]
     public function execute(string $workItem, Closure $isWanted): ?WorkItemResult
     {
+        $address = WorkItemAddress::from(WorkItemAddress::decode(new Codec(), $workItem));
+        if ($address === null) {
+            return null;
+        }
         $attempt = 0;
         $crashes = 0;
         while (true) {
             $attempt++;
             try {
-                return self::result($this->post($workItem));
+                return $address->response($this->post($workItem));
             } catch (DaprException $failure) {
-                $crashes += $failure->getStatusCode() === 500 ? 1 : 0;
+                $status = $failure->getStatusCode();
+                if ($status === 413) {
+                    return $address->failed(
+                        new FailureDetails(
+                            'RequestTooLarge',
+                            'The app refused the work item size',
+                            isNonRetriable: true,
+                        ),
+                    );
+                }
+                if (DispatchFailure::isPermanent($status)) {
+                    throw new DispatchFailure($failure, permanent: true);
+                }
+                $crashes += $status === 500 ? 1 : 0;
                 $this->logger->warning('The app did not execute a workflow item ({attempt}): {message}', [
                     'attempt' => $attempt,
                     'message' => $failure->getMessage(),
                     'exception' => $failure,
                 ]);
-                $failed = $crashes >= self::CRASHES ? self::crashed($workItem, $failure) : null;
-                if ($failed !== null) {
-                    return $failed;
+                if ($crashes === self::MAX_ATTEMPTS && $address->kind === WorkItemKind::Activity) {
+                    return $address->failed(
+                        new FailureDetails(
+                            'AppCrashed',
+                            "The app failed to execute the activity: {$failure->getMessage()}",
+                        ),
+                    );
+                }
+                if ($attempt >= self::MAX_ATTEMPTS) {
+                    throw new DispatchFailure($failure, permanent: $failure instanceof InvalidDispatchResponse);
                 }
                 self::pause(min($this->firstDelay * (2 ** min($attempt - 1, 10)), self::LONGEST_DELAY), $isWanted);
                 if (!$isWanted()) {
@@ -117,51 +140,11 @@ final readonly class HttpExecutor implements WorkItemExecutor
         }
     }
 
-    /**
-     * Reports `AppCrashed` for activities only; failing a workflow turn permanently could kill long-running instances
-     * over a transient bug in one deployment.
-     */
-    private static function crashed(string $workItem, DaprException $failure): ?WorkItemResult
-    {
-        /** @var array{activityRequest?: array{taskId: int, workflowInstance?: array{instanceId: string}}, completionToken: string} $item */
-        $item = new Codec()->decode('WorkItem', $workItem);
-        $activity = $item['activityRequest'] ?? null;
-
-        return (
-            $activity === null
-                ? null
-                : WorkItemResult::failed(
-                    WorkItemKind::Activity,
-                    [
-                        'instanceId' => $activity['workflowInstance']['instanceId'] ?? '',
-                        'taskId' => $activity['taskId'],
-                        'completionToken' => $item['completionToken'],
-                    ],
-                    new FailureDetails(
-                        'AppCrashed',
-                        "The app failed to execute the activity: {$failure->getMessage()}",
-                    ),
-                )
-        );
-    }
-
     private function post(string $workItem): ResponseInterface
     {
         return Await::on($this->app->request('POST', self::PATH, [
             'body' => $workItem,
             'headers' => [WorkItemSignature::HEADER => WorkItemSignature::of($workItem, $this->secret)],
         ]), $this->app);
-    }
-
-    private static function result(ResponseInterface $response): ?WorkItemResult
-    {
-        if ($response->getStatusCode() === 204) {
-            return null;
-        }
-        $kind = WorkItemKind::tryFrom($response->getHeaderLine(self::KIND_HEADER));
-
-        return $kind === null
-            ? throw new DaprException('The app did not return a workflow result. Are its workflows registered?')
-            : new WorkItemResult($kind, (string) $response->getBody());
     }
 }

@@ -14,7 +14,7 @@ use InvalidArgumentException;
  * values when omitted on the wire; submessages, `optional`, and `oneof` fields appear only when present. Unknown
  * fields are skipped per the protobuf spec. On encode, missing or `null` fields are omitted, and unknown keys throw.
  *
- * @phpstan-type Field array{string, string, string}
+ * @phpstan-type Field array{0: string, 1: string, 2: string, 3?: int}
  *
  * @internal
  */
@@ -59,10 +59,18 @@ final class Codec
         $this->numbers[$message] ??= array_flip(array_map(static fn(array $field): string => $field[0], $fields));
         $numbers = $this->numbers[$message];
         $sorted = [];
+        $groups = [];
         // @mago-expect analysis:mixed-assignment — field values are checked by their type below
         foreach ($value as $name => $content) {
             $number = $numbers[$name] ?? throw new InvalidArgumentException("{$message} has no field {$name}");
             if ($content !== null) {
+                $group = $fields[$number][3] ?? null;
+                if ($group !== null) {
+                    if (array_key_exists($group, $groups)) {
+                        throw new InvalidArgumentException("Only one member of a {$message} oneof can be set");
+                    }
+                    $groups[$group] = true;
+                }
                 $sorted[$number] = $this->encodeField($message, $number, $fields[$number], $content);
             }
         }
@@ -181,19 +189,23 @@ final class Codec
     {
         $fields = $this->messages[$message] ?? throw new InvalidArgumentException("Unknown message {$message}");
         $value = $this->defaultsOf($message);
+        $groups = [];
         while ($offset < $end) {
-            $tag = self::readVarint($bytes, $offset);
-            $wireType = $tag & 7;
-            $length = $wireType === self::LENGTH_DELIMITED ? self::readVarint($bytes, $offset) : 0;
-            if ($length < 0 || $length > ($end - $offset)) {
-                throw new MalformedMessage("{$message} is truncated");
-            }
-            $field = $fields[$tag >> 3] ?? null;
+            [$number, $wireType, $length] = self::header($bytes, $offset, $end);
+            $field = $fields[$number] ?? null;
             if ($field === null) {
                 $offset = self::skip($wireType, $bytes, $offset, $length);
                 continue;
             }
             [$name, $type, $shape] = $field;
+            self::checkWireType($wireType, $type, $shape);
+            $group = $field[3] ?? null;
+            if ($group !== null) {
+                if (array_key_exists($group, $groups)) {
+                    unset($value[$groups[$group]]);
+                }
+                $groups[$group] = $name;
+            }
             if ($shape === '' || $shape === 'optional') {
                 // @mago-expect analysis:mixed-assignment — a value of the field's type
                 $value[$name] = $this->decodeValue($type, $bytes, $offset, $length);
@@ -208,6 +220,9 @@ final class Codec
             } elseif ($wireType === self::LENGTH_DELIMITED && self::isPacked($type)) {
                 for ($last = $offset + $length; $offset < $last;) {
                     $value[$name][] = $this->decodeValue($type, $bytes, $offset, 0);
+                }
+                if ($offset !== $last) {
+                    throw new MalformedMessage('Truncated packed value');
                 }
             } else {
                 $value[$name][] = $this->decodeValue($type, $bytes, $offset, $length);
@@ -225,17 +240,49 @@ final class Codec
         /** @var array{array-key, mixed} $entry */
         $entry = [self::zero($keyType), $type[0] === '@' ? $this->defaultsOf(substr($type, 1)) : self::zero($type)];
         while ($offset < $end) {
-            $tag = self::readVarint($bytes, $offset);
-            $length = ($tag & 7) === self::LENGTH_DELIMITED ? self::readVarint($bytes, $offset) : 0;
-            if ($length < 0 || $length > ($end - $offset)) {
-                throw new MalformedMessage('Truncated map entry');
+            [$number, $wire, $length] = self::header($bytes, $offset, $end);
+            if ($number !== 1 && $number !== 2) {
+                $offset = self::skip($wire, $bytes, $offset, $length);
+                continue;
             }
-            $isKey = ($tag >> 3) === 1;
-            $entry[$isKey ? 0 : 1] = $this->decodeValue($isKey ? $keyType : $type, $bytes, $offset, $length);
+            $fieldType = $number === 1 ? $keyType : $type;
+            self::checkWireType($wire, $fieldType, '');
+            $entry[$number - 1] = $this->decodeValue($fieldType, $bytes, $offset, $length);
+        }
+        if ($offset !== $end) {
+            throw new MalformedMessage('Truncated map entry');
         }
 
         /** @var array{array-key, mixed} $entry */
         return $entry;
+    }
+
+    /** @return array{int, int, int} */
+    private static function header(string $bytes, int &$offset, int $end): array
+    {
+        $tag = self::readVarint($bytes, $offset);
+        if ($tag < 8 || $tag > 0xFFFF_FFFF) {
+            throw new MalformedMessage('Invalid protobuf field number');
+        }
+        $wire = $tag & 7;
+        $length = $wire === self::LENGTH_DELIMITED ? self::readVarint($bytes, $offset) : 0;
+        if ($length < 0 || $length > ($end - $offset)) {
+            throw new MalformedMessage('Truncated protobuf field');
+        }
+
+        return [$tag >> 3, $wire, $length];
+    }
+
+    private static function checkWireType(int $wire, string $type, string $shape): void
+    {
+        if ($shape === 'list' && $wire === self::LENGTH_DELIMITED) {
+            return;
+        }
+        $scalar = in_array($shape, ['', 'optional', 'list'], true) && self::isPacked($type);
+        $expected = $scalar ? self::FIXED[$type][0] ?? self::VARINT : self::LENGTH_DELIMITED;
+        if ($wire !== $expected) {
+            throw new MalformedMessage("Unexpected wire type for {$type}");
+        }
     }
 
     private function decodeValue(string $type, string $bytes, int &$offset, int $length): mixed
@@ -274,6 +321,9 @@ final class Codec
         for ($shift = 0; $shift < 70; $shift += 7) {
             $byte = ord($bytes[$offset] ?? throw new MalformedMessage('Truncated varint'));
             $offset++;
+            if ($shift === 63 && $byte > 1) {
+                throw new MalformedMessage('Varint overflow');
+            }
             $value |= ($byte & 0x7F) << $shift;
             if ($byte < 0x80) {
                 return $value;

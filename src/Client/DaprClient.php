@@ -60,7 +60,7 @@ class DaprClient
      * @param ?LoggerInterface $logger also logs every sidecar call at debug level when using the default client
      * @param ?float $timeout total call timeout in seconds (`null` for no limit); configuration streams are exempt
      * @param int $retries retry count for idempotent calls (GET, PUT, DELETE, HEAD, OPTIONS) on missing response or
-     *                     `503` with exponential backoff; mutating calls are never retried, and deletes carrying an
+     *                     `503` with exponential backoff. POST and PATCH are never retried. Deletes carrying an
      *                     ETag are retried only on `503`
      *
      * @throws \InvalidArgumentException when `timeout`, `connectTimeout`, or `retries` is combined with `httpClient`

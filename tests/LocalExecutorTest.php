@@ -190,7 +190,18 @@ class LocalExecutorTest extends TestCase
             },
             ['errorType' => NonDeterministicWorkflowException::class],
         ];
-        yield 'non-JSON result' => [static fn() => NAN, ['errorType' => JsonException::class]];
+        yield 'non-JSON result' => [static function (WorkflowContext $context): float {
+            $context->callActivity('Reserve');
+            $context->createTimer(1);
+            return NAN;
+        }, ['errorType' => JsonException::class]];
+    }
+
+    public function testAnEventTimeoutCannotReplaceARecordedUserTimer(): void
+    {
+        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $ctx) => yield $ctx->waitForExternalEvent('go', 10));
+        $answer = $this->turn($registry, [$this->started(), $this->event(1, 0, 'timerCreated', ['createTimer' => []])], []);
+        self::assertSame(NonDeterministicWorkflowException::class, $answer['actions'][0]['completeWorkflow']['failureDetails']['errorType']);
     }
 
     public function testAnUnknownWorkflowOrActivityFailsByName(): void

@@ -329,6 +329,9 @@ final class HuffmanCode
             }
         }
 
-        return $text; // remaining bits are EOS padding
+        if ($length > 7 || $code !== ((1 << $length) - 1)) {
+            throw new MalformedMessage('Invalid HPACK Huffman padding');
+        }
+        return $text;
     }
 }

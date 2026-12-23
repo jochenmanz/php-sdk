@@ -29,6 +29,9 @@ final class Stream
 
     /** Maximum queued inbound messages before applying backpressure (withholding WINDOW_UPDATE). */
     private const int INBOX_LIMIT = 64;
+    private const int INBOX_BYTES = 4 * 1024 * 1024;
+
+    private int $queuedBytes = 0;
 
     private StreamPhase $phase = StreamPhase::Open;
 
@@ -126,6 +129,8 @@ final class Stream
         }
         ($this->reset)($this);
         $this->inbox = [];
+        $this->queuedBytes = 0;
+        $this->partial = '';
         $this->end(null);
     }
 
@@ -134,7 +139,7 @@ final class Stream
      */
     public function widen(int $bytes): void
     {
-        $this->sendWindow += $bytes;
+        $this->sendWindow = Frame::adjustWindow($this->sendWindow, $bytes);
     }
 
     /**
@@ -181,13 +186,13 @@ final class Stream
 
                 return;
             }
+            $this->queuedBytes += $length;
             $this->inbox[] = substr($this->partial, self::PREFIX_BYTES, $length);
             $this->partial = substr($this->partial, self::PREFIX_BYTES + $length);
         }
         // Credit window bytes immediately so messages larger than the window can finish arriving.
         $this->withheld += $size;
         $this->deliver();
-        $this->release();
     }
 
     /**
@@ -199,6 +204,8 @@ final class Stream
             return;
         }
         $this->phase = StreamPhase::Ended;
+        $failure ??= $this->partial === '' ? null : new GrpcException(GrpcStatus::INTERNAL, 'Incomplete gRPC message');
+        $this->partial = '';
         $this->failure = $failure;
         $this->deliver();
         $this->end->give($failure);
@@ -241,7 +248,7 @@ final class Stream
                 continue; // cancelled along with the awaiting task
             }
             match (true) {
-                $this->inbox !== [] => $reader->resolve(array_shift($this->inbox)),
+                $this->inbox !== [] => $reader->resolve($this->dequeue()),
                 $this->failure !== null => $reader->reject($this->failure),
                 default => $reader->resolve(null),
             };
@@ -249,9 +256,22 @@ final class Stream
         $this->release();
     }
 
+    private function dequeue(): string
+    {
+        $message = array_shift($this->inbox) ?? throw new \LogicException('Empty inbox');
+        $this->queuedBytes -= strlen($message);
+
+        return $message;
+    }
+
     private function release(): void
     {
-        if ($this->withheld > 0 && count($this->inbox) < self::INBOX_LIMIT && $this->phase !== StreamPhase::Ended) {
+        if (
+            $this->withheld > 0
+            && count($this->inbox) < self::INBOX_LIMIT
+            && $this->queuedBytes < self::INBOX_BYTES
+            && $this->phase !== StreamPhase::Ended
+        ) {
             [$bytes, $this->withheld] = [$this->withheld, 0];
             ($this->credit)($this, $bytes);
         }

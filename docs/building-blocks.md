@@ -1,10 +1,10 @@
 # Building blocks
 
 Every operation below is available on `DaprClient` (see [Creating a Dapr Client](client.md#creating-a-dapr-client))
-and is one blocking-looking method with no `...Async` twin: run several calls at
-the same time with [`Concurrent::all()`](concurrency.md). The calls that hand a stream to or from you
-(`binaryStore->getStream()`, `crypto->encryptStream()` and `decryptStream()`, a stream body of `binaryStore->set()` or
-`invoke`) block the whole group while they run; see [Concurrency](concurrency.md#what-still-blocks).
+as a single synchronous-looking method with no `...Async` twin. Run multiple calls concurrently with
+[`Concurrent::all()`](concurrency.md). Calls that pass a stream to or from your code (`binaryStore->getStream()`,
+`crypto->encryptStream()`, `crypto->decryptStream()`, or a stream body passed to `binaryStore->set()` or `invoke`)
+block the entire group while running; see [Concurrency](concurrency.md#what-still-blocks).
 
 ## Service invocation
 
@@ -185,10 +185,10 @@ $subscription = $client->configuration->register(storeName: 'config', keys: ['be
 $client->configuration->unsubscribe($subscription->storeName, $subscription->id);
 ```
 
-`register()` asks the sidecar to POST every change of the given keys (or the whole store when no
-keys are passed) to the app, returning a `ConfigurationSubscription` with the store name and opaque `id`. The sidecar
-needs an app channel (`--app-port`); without one, registration fails with `ERR_APP_CHANNEL_NIL`. Mount a
-`Dapr\AppCallback\ConfigurationReceiver` to receive updates ([hosting](hosting.md#configuration-updates)).
+`register()` instructs the sidecar to POST changes for the specified keys (or the entire store when no keys are given)
+to the app, returning a `ConfigurationSubscription` with the store name and opaque `id`. The sidecar requires an app
+channel (`--app-port`); without one, registration fails with `ERR_APP_CHANNEL_NIL`. Mount a
+`Dapr\AppCallback\ConfigurationReceiver` to handle updates ([hosting](hosting.md#configuration-updates)).
 
 - Subscriptions live until `unsubscribe($storeName, $id)` ends them or the sidecar restarts; keep the ID or unsubscribe
   in a `finally` block.
@@ -216,8 +216,8 @@ if ($client->lock->lock(storeName: 'lockstore', resourceId: 'report', lockOwner:
 }
 ```
 
-`lock()` is a POST and is never retried: when the answer is lost, the sidecar may hold a lock the caller never saw
-confirmed, and it stays held until `expiryInSeconds` passes. Choose an expiry you can wait out.
+`lock()` is a POST and is never retried: if the response is lost, the sidecar may hold a lock the caller never saw
+confirmed, remaining held until `expiryInSeconds` elapses. Choose an expiry you can afford to wait out.
 
 For Symfony Lock integration (`DaprLockStore`), see [Symfony integrations](hosting.md#symfony-integrations).
 

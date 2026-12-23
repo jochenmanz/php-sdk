@@ -13,8 +13,9 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 - **`DaprClient`** (`src/Client/DaprClient.php`): Facade that holds one handler per building block (`state`, `actor`, `pubsub`, ...).
 - **`DaprHttpClient`** (`src/Client/DaprHttpClient.php`): Builds the Guzzle client behind `GuzzleTransport`, with the
   default 60 s timeout, 5 s connect timeout, opt-in retries of idempotent calls and request logging.
-  `fromEnvironment()` is the canonical client (`DAPR_HTTP_ENDPOINT`, else `DAPR_HTTP_PORT` on localhost), `sidecar($port)`
-  the localhost one, and `create($config)` takes any Guzzle config; all add `DAPR_API_TOKEN` when set.
+  `fromEnvironment()` creates the canonical client (`DAPR_HTTP_ENDPOINT`, else `DAPR_HTTP_PORT` on localhost),
+  `sidecar($port)` targets localhost directly, and `create($config)` accepts arbitrary Guzzle configuration; all three
+  attach `DAPR_API_TOKEN` when set.
 
 ### Contracts every handler follows
 
@@ -36,20 +37,20 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   private method and returns `Await::on($promise, $this->transport)`, which suspends the calling task inside
   `Concurrent::all()` when the transport is a `PollableTransport` that reports `isPolled()`, and waits (blocks)
   otherwise. It has no `...Async` twin: every HTTP handler is converted. `Concurrency\Scheduler` (one per process) polls every
-  `Concurrency\Internal\Ticker` (`DaprHttpClient` registers its cURL handle where `ext-curl` exists and marks its client
-  `dapr_polled`; `GuzzleTransport::isPolled()` reads that). A caller-supplied Guzzle client is not polled, so its calls
-  block. `Client\Internal\RetryingCall` owns every attempt of a retried call, so cancelling it cancels the attempt in
-  flight or in backoff. `Bridge\{Amp,React,Swoole}\HostLoop` drives `Scheduler::pump()` and its waiter from the host's
-  own timer and fiber (the host library stays optional). `Task` and `Group` guard their own lifecycle
+  `Concurrency\Internal\Ticker` (`DaprHttpClient` registers its cURL handle when `ext-curl` is available and marks its
+  client `dapr_polled`; `GuzzleTransport::isPolled()` reads that option). A caller-supplied Guzzle client is not polled,
+  so its calls block. `Client\Internal\RetryingCall` owns every attempt of a retried call, so cancelling it cancels any
+  in-flight attempt or backoff delay. `Bridge\{Amp,React,Swoole}\HostLoop` drives `Scheduler::pump()` and its waiter
+  from the host's own timer and fiber (the host library remains optional). `Task` and `Group` guard their own lifecycle
   (`TaskPhase`, `Cancellation`, `GroupPhase`); `TaskRunner` owns the fibers. Per-fiber state that tasks must inherit
-  implements `ContextCarrier` and registers with `ContextRegistry` (`ReentrancyTokenContext` does). A wait inside a handler pauses with
-  `Concurrent::delay()`, never `usleep()`; a catch around a suspending call names `DaprException`, never `\Throwable` or
-  `DaprThrowable`, so `TaskCancelled` passes. A class that checks state, suspends on a call and then acts (the lock
-  store, the cache pool, `TransactionalState`, `ActorState`) must treat the suspension as an interleaving point. Caller
-  code (hydration into `$as`, callbacks) runs after the `Await::on()`, in the calling task, never inside a promise
-  callback; an entry point that hands a stream to or from the caller (`getStream()`, `encryptStream()`, a PSR-7 body)
-  waits blockingly instead; and a PHP property hook (`ActorState::__get()`) never suspends, because PHP keeps its
-  recursion guard while it is suspended: it runs inside `Scheduler::withoutSuspending()`, where every SDK wait blocks.
+  implements `ContextCarrier` and registers with `ContextRegistry` (`ReentrancyTokenContext` does). Wait inside a
+  handler with `Concurrent::delay()`, never `usleep()`; a `catch` around a suspending call should name `DaprException`,
+  never `\Throwable` or `DaprThrowable`, so `TaskCancelled` propagates. A class that checks state, suspends on a call,
+  and then acts (the lock store, the cache pool, `TransactionalState`, `ActorState`) must treat the suspension as an
+  interleaving point. Caller code (hydration into `$as`, callbacks) runs after `Await::on()` in the calling task, never
+  inside a promise callback. Entry points that pass a stream to or from the caller (`getStream()`, `encryptStream()`,
+  PSR-7 bodies) wait synchronously instead, and a PHP property hook (`ActorState::__get()`) never suspends because PHP
+  holds its recursion guard while suspended—it runs inside `Scheduler::withoutSuspending()`, where every SDK wait blocks.
 - **Public API.** Classes in an `Internal` namespace and classes marked `@internal` (such as `Dapr\Helpers`) may
   change; nothing public may take or return them. `Dapr\State\Transaction` and `Dapr\Exceptions\KeyNotFound` are
   public because `ActorHandler` uses them.
@@ -72,11 +73,11 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 ### gRPC
 
-`src/Grpc/` serves features that have no HTTP API and nothing else (`docs/adr/0002-grpc-where-http-has-no-api.md`): never
-add a gRPC twin of an HTTP call. `Http2\Connection` is our own client on a stream socket, polled by the scheduler as a
-`Ticker`. `Codec` turns messages into arrays by `Schema`, which `scripts/generate-grpc-schema.php` generates; to use
-another call, add it to the list in that script. Wait for a gRPC message with `Await::polled()`. A signal handler may only
-set a flag, because it can interrupt a write to the socket.
+`src/Grpc/` serves only features that have no HTTP API (`docs/adr/0002-grpc-where-http-has-no-api.md`): never add a
+gRPC twin of an HTTP call. `Http2\Connection` is a custom client over a stream socket, polled by the scheduler as a
+`Ticker`. `Codec` encodes and decodes messages as arrays using `Schema`, generated by `scripts/generate-grpc-schema.php`;
+to use another call, add it to the list in that script. Await gRPC messages with `Await::polled()`. A signal handler may
+only set a flag, because interrupting a socket write could corrupt the stream.
 
 ### Explicit lifecycles
 
@@ -155,8 +156,8 @@ composer test:coverage
 
 ### Writing Tests
 
-Users of the SDK test with `Dapr\Testing\FakeSidecar` (`src/Testing/`). Its state answers copy `state.in-memory` of
-Dapr 1.19.
+Users of the SDK test with `Dapr\Testing\FakeSidecar` (`src/Testing/`). Its state responses match Dapr 1.19's
+`state.in-memory`.
 
 1. Extend `DaprTests` base class
 2. Use `getHttpClientStack([...responses])` to create a Guzzle client with mock responses and a request history

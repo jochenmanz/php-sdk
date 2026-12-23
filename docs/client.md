@@ -49,8 +49,8 @@ under `dapr.client` in their configuration ([Symfony](hosting.md#symfony), [Lara
 
 ## Waiting for and stopping the sidecar
 
-A job or worker that starts next to its sidecar can wait until the sidecar is ready, and ask it to stop when the work
-is done, so the sidecar does not outlive the app:
+A job or worker starting alongside its sidecar can wait until the sidecar is ready, and shut it down on exit so it does
+not outlive the process:
 
 ```php
 $client->sidecar->awaitSidecarStarted(retryIntervalMs: 500, maxRetries: 20); // throws SidecarUnavailable
@@ -68,14 +68,14 @@ wrong shape, is a `MalformedResponse`.
 
 | Exception | Meaning | What to do |
 | --- | --- | --- |
-| `DaprException` | The sidecar answered with an error status, or with a redirect it did not serve (a 3xx). `getStatusCode()` is the HTTP status, `getDaprErrorCode()` the sidecar's `errorCode`, such as `ERR_STATE_STORE_NOT_FOUND`, and `getResponseBody()` the raw error body with any building-block details. | Check configuration, retry or report. |
-| `ConnectionFailed` (a `SidecarUnavailable`) | No connection was made and nothing was sent, in any attempt. cURL's own count of sent bytes decides, so a client without cURL and a streamed call always report the plain `SidecarUnavailable`. | Retry, or wait with `awaitSidecarStarted()`. |
-| `SidecarUnavailable` (a `DaprException`) | No answer arrived: the connection dropped or timed out. Unless it is a `ConnectionFailed`, a write or publish may have worked. | Repeat it if it is safe to repeat; do not undo other steps as if it had failed. |
-| `GrpcException` (a `DaprException`) | The sidecar refused a gRPC call; only a [workflow worker](workflows.md) makes any. `status` is the gRPC status. | Check the message, and `DAPR_API_TOKEN` for `UNAUTHENTICATED`. |
-| `SaveStateFailure`, `DeleteStateFailure`, `StaleObjectEtags` (all `DaprException`) | A state write was rejected, for example by an ETag conflict. | Reload the state and try again. |
-| `ConfigurationStreamUnsupported` (a `DaprException`) | The deprecated `configuration->subscribe()` got Dapr 1.19's finite registration instead of a stream. `cleanedUp` says whether the sidecar confirmed that the SDK unsubscribed it; if not, `subscriptionId` (when known) is the ID to unsubscribe. | Move to `register()` and a mounted `ConfigurationReceiver`. |
-| `EtagConflict` (a `DaprException`) | A state write was refused because the stored ETag no longer matches the one sent. | Read the item again and retry, or give up. |
-| `MalformedResponse` (a `DaprException`) | The sidecar answered successfully, but the body has not the documented shape, such as a JSON string where an object belongs. `getStatusCode()` and `getResponseBody()` show what arrived. A field of the wrong type or an unreadable time counts too. | Check the SDK and sidecar versions and the component. |
+| `DaprException` | The sidecar returned an error status or an unfollowed redirect (3xx). `getStatusCode()` returns the HTTP status, `getDaprErrorCode()` returns the sidecar's `errorCode` (such as `ERR_STATE_STORE_NOT_FOUND`), and `getResponseBody()` returns the raw error body including any building-block details. | Check configuration, retry, or report. |
+| `ConnectionFailed` (a `SidecarUnavailable`) | No connection was established and no bytes were sent on any attempt. Determined from cURL's sent-byte counter, so non-cURL clients and streamed calls report a plain `SidecarUnavailable`. | Retry, or wait with `awaitSidecarStarted()`. |
+| `SidecarUnavailable` (a `DaprException`) | No response arrived: the connection dropped or timed out. Unless it is a `ConnectionFailed`, a write or publish may have succeeded. | Retry only if idempotent; do not compensate as if it definitely failed. |
+| `GrpcException` (a `DaprException`) | The sidecar rejected a gRPC call (used only by [workflow workers](workflows.md)). `status` holds the gRPC status. | Inspect the message, and check `DAPR_API_TOKEN` for `UNAUTHENTICATED`. |
+| `SaveStateFailure`, `DeleteStateFailure`, `StaleObjectEtags` (all `DaprException`) | A state write was rejected, for example due to an ETag conflict. | Reload the state and retry. |
+| `ConfigurationStreamUnsupported` (a `DaprException`) | Deprecated `configuration->subscribe()` received Dapr 1.19's finite registration instead of an SSE stream. `cleanedUp` indicates whether the sidecar confirmed unsubscription; otherwise `subscriptionId` (when known) gives the ID to unsubscribe. | Switch to `register()` with a mounted `ConfigurationReceiver`. |
+| `EtagConflict` (a `DaprException`) | A state write was rejected because the stored ETag no longer matched the one sent. | Reload the item and retry, or abort. |
+| `MalformedResponse` (a `DaprException`) | The sidecar returned a 2xx response whose body does not match the documented schema (for example, a JSON string where an object is expected, a wrong field type, or an invalid timestamp). `getStatusCode()` and `getResponseBody()` expose the raw response. | Check SDK, sidecar, and component versions. |
 | `WaitTimedOut` | `waitForWorkflowStart()` or `waitForWorkflowCompletion()` ran past its timeout. The workflow may still reach the status later. | Wait again with a longer timeout, or query the status. |
 | `HttpException` and its subclasses `MalformedRequest`, `MalformedPayload` (from `dataAs()`), `NotFound`, `Unauthorized`, `ActorBusy` | Raised while serving an incoming sidecar callback or an actor call: the request was malformed, named something unknown, was unauthorized, or hit an actor that is being activated or is ending a turn (`ActorBusy`). | Fix the request or the app configuration. `ActorBusy` is worth retrying. |
 | `CacheFailure` | The file-based actor cache could not read, write or remove its files, or met a symlink. The actor's own state is intact. | Fix the permissions or disk, then retry. |
@@ -156,20 +156,21 @@ $total = $client->invoke->invoke('billing', 'total', ['id' => 'order-1'], as: Mo
 `as` takes a class name or a raw type (`array`, the default for state; `mixed`; `string`; `int`; `float`; `bool`).
 A missing key gives `null` whatever the type.
 
-- A class with a static `fromArray()` builds itself. Other classes are filled through their constructor parameters,
-  then their remaining public properties, recursively. Implement `JsonSerializable` to control a class's JSON.
-- Scalars follow PHP's own conversion: `"2"` fills an `int` with 2 and `7` a `string` with `"7"`. A fraction for an `int`
-  is refused. Check anything stricter in the constructor or in `fromArray()`, with an `\InvalidArgumentException`.
-- A property declared `array` receives the decoded JSON as is; hydrate its elements yourself.
-- `DateTimeInterface` values travel as ISO-8601 strings with microseconds; `DateInterval` keeps its sign and
-  fractions.
-- Date strings hydrate to the specified date class when its constructor accepts the string. A
-  `DateTimeInterface` target uses `DateTimeImmutable`.
-- Backed enums travel as their value and hydrate from a matching string or integer of the enum's backing type.
-  Nullable enum fields also accept `null`. Union-typed fields with multiple non-null types receive the decoded value.
-- A type that names no class and no raw type (`array`, `mixed`, `string`, `int`, `float`, `bool`, `object`, `null`)
-  throws `\InvalidArgumentException`; values nested deeper than 128 levels, or cyclic,
-  throw `\JsonException`.
+- A class with a static `fromArray()` method constructs itself. Other classes are populated via their constructor
+  parameters and remaining public properties, recursively. Implement `JsonSerializable` to customize serialization.
+- Scalar coercion follows PHP rules: `"2"` fills an `int` with `2` and `7` fills a `string` with `"7"`. Fractional values
+  for `int` properties are rejected. Enforce stricter validation in the constructor or `fromArray()` by throwing
+  `\InvalidArgumentException`.
+- Properties declared `array` receive decoded JSON as is; hydrate their elements manually.
+- `DateTimeInterface` values serialize as ISO-8601 strings with microseconds; `DateInterval` preserves sign and
+  fractional seconds.
+- Date strings hydrate into the declared date class if its constructor accepts a string; `DateTimeInterface` targets
+  default to `DateTimeImmutable`.
+- Backed enums serialize as their backing value and hydrate from a matching string or integer. Nullable enum fields also
+  accept `null`. Union-typed fields with multiple non-null types receive the decoded value.
+- An `as` type that names neither an existing class nor a raw type (`array`, `mixed`, `string`, `int`, `float`, `bool`,
+  `object`, `null`) throws `\InvalidArgumentException`; cyclic values or nesting deeper than 128 levels throw
+  `\JsonException`.
 
 ## Testing code that uses the client
 
@@ -188,11 +189,11 @@ self::assertSame('book', $sidecar->client()->state->get('statestore', 'order-1')
 self::assertSame(['id' => 'order-1'], $sidecar->published('orders')[0]->data);
 ```
 
-| API | What the fake does |
+| API | Behavior |
 | --- | --- |
-| State: get, bulk get, save, delete, transaction | Keeps the values per store. A stale ETag is refused with the status Dapr answers, so `EtagConflict` is testable. TTLs and queries are not simulated. |
-| Publish, bulk publish | Records a `PublishedEvent`, which `published()` returns. Nothing is delivered to subscribers. |
-| Everything else | Answers what the test set with `respond()` or `respondToInvoke()`. Without an answer it throws a `LogicException` that names the missing one. |
+| State: get, bulk get, save, delete, transaction | Stores values per state store. Stale ETags fail with the same status Dapr returns, so `EtagConflict` can be tested. TTLs and queries are not simulated. |
+| Publish, bulk publish | Records a `PublishedEvent` accessible via `published()`. Events are not delivered to subscribers. |
+| Everything else | Returns the response configured via `respond()` or `respondToInvoke()`. Unstubbed calls throw a `LogicException` naming the missing route. |
 
 ```php
 use Dapr\Exceptions\SidecarUnavailable;

@@ -5,10 +5,10 @@ bindings, scheduled jobs and invoked methods. `Dapr\AppCallback\DaprAppHandler` 
 `RequestHandlerInterface`, so any host that turns its request into a PSR-7 `ServerRequestInterface` can mount it
 without a container, router or framework.
 
-Unexpected callback exceptions produce HTTP `500` with error code `ERR_CALLBACK_FAILED` and message `Callback failed`.
+Unexpected callback exceptions return HTTP `500` with error code `ERR_CALLBACK_FAILED` and message `Callback failed`.
 The handler logs the original exception through the configured logger and replaces invalid UTF-8 in error responses
-with the Unicode replacement character. A response middleware that throws gives the same `500`; the middleware after it
-still runs.
+with the Unicode replacement character. A response middleware that throws produces the same `500`; subsequent
+middleware still runs.
 
 `DaprAppBuilder` builds a working handler with defaults for everything. The plain-PHP host below is
 [`examples/frameworkless/index.php`](../examples/frameworkless/index.php). Run it from the repository root with
@@ -84,17 +84,17 @@ Topic, binding, job and invocation handlers are closures or `TopicHandler`, `Inp
 resolver uses `ObjectFactory`). Pass `null` as the topic handler to declare a subscription that your fallback or
 framework serves.
 
-Every event object has `dataAs(Order::class)`, which builds the payload as your class
+Every event object exposes `dataAs(Order::class)`, which hydrates the payload into your class
 ([typed payloads](pubsub.md#typed-payloads)).
 
-Matching is exact: the query string is ignored, there is no trailing-slash normalization, and literal routes win over
-templated ones. Path parameters are percent-decoded once, and literal segments match percent-decoded on both sides. A
-request matching a path with the wrong HTTP method goes to the fallback, or answers `405` with an `Allow` header when
-there is no fallback. `$handler->routes()` exposes the route table for framework bridges.
+Route matching is exact: query strings are ignored, trailing slashes are not normalized, and literal routes take
+precedence over templated ones. Path parameters are percent-decoded once, and literal segments match percent-decoded
+on both sides. A request matching a path with the wrong HTTP method falls through to the fallback, or returns `405`
+with an `Allow` header if no fallback is configured. `$handler->routes()` exposes the route table for framework bridges.
 
-The handler also applies `APP_API_TOKEN` checking, tracing header propagation and actor reentrancy tokens to every
-request, including the fallback's; only `GET /healthz` needs no token, because the sidecar's health probe sends none. A
-handler instance is reusable across requests, so mount one per worker.
+The handler also enforces `APP_API_TOKEN` verification, tracing header propagation, and actor reentrancy tokens on every
+request, including the fallback's. Only `GET /healthz` is exempt from token verification, since the sidecar's health
+probe sends no token. Handler instances are reusable across requests, so construct one per worker.
 
 ## Symfony
 
@@ -218,7 +218,8 @@ Enable optional Symfony component adapters under `dapr.transports` (or instantia
   conflict with `usleep()`, which would stall the scheduler and the acquisition it waits for) and a `delete()` throws
   `LockReleasingException` instead of acting on a key that is not yet held. This holds across store instances with the
   same configuration, and a release that is still pending confirms only its own record: another release or acquisition
-  on the same `Key` is not undone by its late reply. A lost reply to the lock call can leave a lock held in Dapr until its lease ends.
+  on the same `Key` is not undone by its late reply. A lost response to `lock()` can leave a lock held in Dapr until
+  its lease expires.
 
 ## Laravel
 

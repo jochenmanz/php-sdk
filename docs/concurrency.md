@@ -1,11 +1,10 @@
 # Concurrency
 
-Inside [`Concurrent::all()`](#concurrentall) or [`Concurrent::race()`](#concurrentrace), the client's blocking-looking
-methods suspend their task at each pollable wait instead of blocking, so several calls run at the same time on one
-thread. An operation can wait more than once:
-`state->delete()` sends one request per key in parallel, and the workflow and sidecar wait methods poll with
-`Concurrent::delay()`. This page is the one place that lists what suspends, what still blocks, and how to drive the
-scheduler from a host event loop.
+Inside [`Concurrent::all()`](#concurrentall) or [`Concurrent::race()`](#concurrentrace), the client's synchronous-looking
+methods suspend their task at each pollable I/O wait instead of blocking, allowing multiple calls to run concurrently on
+a single thread. An operation can wait more than once: `state->delete()` sends one request per key in parallel, and the
+workflow and sidecar wait methods poll with `Concurrent::delay()`. This guide covers what suspends, what still blocks,
+and how to drive the scheduler from a host event loop.
 
 ```php
 use Dapr\Concurrency\Concurrent;
@@ -16,17 +15,16 @@ use Dapr\Concurrency\Concurrent;
 ); // about one call's latency, not two
 ```
 
-Most code never needs to think about the scheduler: outside a group the same methods just wait, so existing blocking
-code is unchanged. A call the scheduler cannot poll is waited on blockingly and stalls the group until it answers; a
-stream handed to or from your code does the same. A foreign await is not a fallback: it suspends the task's fiber
-without telling the scheduler, which then never resumes it (see [Limits](#limits)).
+Most code never needs to think about the scheduler: outside a group, the same methods block normally. Operations the
+scheduler cannot poll block the entire group until they complete, and streams passed to or from your code behave the
+same way. A foreign await is not a safe fallback: it suspends the task's fiber without notifying the scheduler, leaving
+it permanently stranded (see [Limits](#limits)).
 
 ## `Concurrent::all()`
 
-`Concurrent::all(\Closure ...$tasks)` registers every closure and starts them, and returns their results under the keys
-of the arguments: argument order for positional ones, the argument name for named ones, whatever order the calls
-finished in. An empty call returns `[]`. A closure that fails before it suspends can cancel siblings that have not
-started yet, so they never run.
+`Concurrent::all(\Closure ...$tasks)` registers and starts all closures, returning their results under the original
+argument keys (positional order or named keys) regardless of completion order. An empty call returns `[]`. A closure
+that throws before suspending can cancel siblings that have not started yet.
 
 ```php
 ['user' => $user, 'cart' => $cart] = Concurrent::all(
@@ -68,8 +66,8 @@ $fastest = Concurrent::race(
 
 ## Pausing a task: `Concurrent::delay()`
 
-`Concurrent::delay($seconds)` pauses only the calling task; the group's other tasks keep going. Outside a group it
-sleeps, so the same code works in blocking code.
+`Concurrent::delay($seconds)` pauses only the calling task; sibling tasks continue running. Outside a group it sleeps,
+so the same code works synchronously.
 
 ```php
 $result = Concurrent::all(
@@ -81,12 +79,11 @@ $result = Concurrent::all(
 );
 ```
 
-The duration must be finite, not negative, and no longer than `usleep()` can express; otherwise
-`\InvalidArgumentException` is thrown. Such a delay would either keep its group alive forever or fail only at the
-sleep.
+The duration must be finite, non-negative, and representable by `usleep()`; otherwise `\InvalidArgumentException` is
+thrown.
 
-Inside a task, wait only through the SDK: a host library's own await (`Amp\delay()`, `React\Async\await()`, a Swoole
-channel) can suspend the task's fiber without telling the scheduler, which then never resumes it. Use
+Inside a task, wait only through the SDK: a host library's await (`Amp\delay()`, `React\Async\await()`, a Swoole
+channel) suspends the task's fiber without notifying the scheduler, which will never resume it. Use
 `Concurrent::delay()` instead.
 
 ## Cancellation
@@ -134,11 +131,11 @@ These calls hold up the whole group (or host loop) while they run, because they 
 
 | Call | Why |
 | --- | --- |
-| `binaryStore->getStream()`, `crypto->encryptStream()`, `crypto->decryptStream()` | Streamed responses are waited on until the response has started; Guzzle's stream handler runs the whole request outside the cURL handle the scheduler polls, and you drain the stream afterwards. Such a call cannot be cancelled while it runs. |
-| `invoke->invoke()`, `invoke->invokeMethod()`, `binaryStore->set()` with a PSR-7 stream as the body | cURL reads the caller's own stream while the scheduler polls, outside the calling task, so the call is waited on until the body has been sent. |
-| `configuration->subscribe()` (deprecated) | It reads a stream with blocking I/O until it ends or the callback stops it. Run it in a worker process; use `configuration->register()` instead. |
-| A client that is not polled | A client from `DaprHttpClient::create()` or a `GuzzleHttp\Client` you built yourself is not polled, so the scheduler waits on its calls blockingly. A polled client from `DaprHttpClient::fromEnvironment()` or `DaprHttpClient::sidecar()` stays polled when you pass it as `DaprClient::create(httpClient: ...)`: polling is a client option, so passing the client does not lose its cURL handle. A PHP without `ext-curl` has no multi handle at all and blocks the same way. |
-| Actor state property reads | `ActorState::__get()` waits for the value blockingly, because PHP keeps a property hook's recursion guard while its fiber is suspended. |
+| `binaryStore->getStream()`, `crypto->encryptStream()`, `crypto->decryptStream()` | Streamed responses block until response headers arrive; Guzzle's stream handler runs the request outside the polled cURL handle, and you drain the stream afterward. These calls cannot be cancelled while in flight. |
+| `invoke->invoke()`, `invoke->invokeMethod()`, `binaryStore->set()` with a PSR-7 stream body | cURL reads the caller's stream while the scheduler polls, outside the calling task, so the call blocks until the request body is sent. |
+| `configuration->subscribe()` (deprecated) | Reads a stream with blocking I/O until it closes or the callback stops it. Run it in a dedicated worker process; prefer `configuration->register()`. |
+| A non-polled client | Clients from `DaprHttpClient::create()` or a custom `GuzzleHttp\Client` are not polled, so their calls block. Polled clients from `DaprHttpClient::fromEnvironment()` or `DaprHttpClient::sidecar()` stay polled when passed to `DaprClient::create(httpClient: ...)`. Without `ext-curl`, there is no multi handle and all calls block. |
+| Actor state property reads | `ActorState::__get()` blocks because PHP holds a property hook's recursion guard while its fiber is suspended. |
 
 `configuration->subscribe()` and the streamed calls are also described in [the client guide](client.md#asynchronous-calls).
 
@@ -178,9 +175,9 @@ A top-level `all()` or `race()` drives the scheduler itself: it pumps until its 
 host event loop (Revolt, ReactPHP, Swoole), that busy loop blocks the host. The scheduler exposes two seams so the host
 can drive it instead:
 
-- `Scheduler::get()->pump()` is one scheduling round: it polls the clients' cURL handles, runs Guzzle's promise
-  callbacks and advances every task that can go on. It is cheap, and a host calls it from a short periodic timer.
-- `Scheduler::get()->setWaiter($waiter)` installs how a top-level `all()` or `race()` waits for its group. The waiter
+- `Scheduler::get()->pump()` executes one scheduling round: it polls the clients' cURL handles, drains Guzzle's promise
+  callbacks, and advances every runnable task. It is cheap and meant to be called from a short periodic host timer.
+- `Scheduler::get()->setWaiter($waiter)` controls how a top-level `all()` or `race()` waits for its group. The waiter
   receives `$whenSettled`: calling `$whenSettled($wake)` arranges for `$wake` to run from `pump()` after the group has
   ended and Guzzle's promise queue has drained (or immediately when the group has already ended). `$wake` must schedule the host
   resumption through the host's own loop rather than resuming synchronously inside `pump()`. Pass `null` to restore the
@@ -206,8 +203,8 @@ $scheduler->pump();
 // and once $scheduler->liveTasks() === 0 && $scheduler->inFlight() === 0, stop that timer.
 ```
 
-Two counters help a host timer decide when to stop: `liveTasks()` is the number of tasks that have not ended, and
-`inFlight()` the number of transfers and delays that have not settled. Both are 0 when the SDK is idle.
+Two counters help a host timer decide when to stop: `liveTasks()` reports unfinished tasks, and `inFlight()` reports
+unsettled transfers and delays. Both return `0` when the SDK is idle.
 
 For the client, use a transport whose cURL handle does not block the host loop while it is polled:
 
@@ -217,7 +214,7 @@ $client = \Dapr\Client\DaprClient::create(
 );
 ```
 
-`selectTimeout: 0.0` makes the scheduler's own `curl_multi_select` return at once. The default, 0.02 s, also works,
+`selectTimeout: 0.0` makes the scheduler's `curl_multi_select` return immediately. The default, 0.02 s, also works,
 but a host loop waits up to that long on every pump. This bounds only the select wait: a blocking call or a streamed
 call inside a task still stalls the loop. `DaprHttpClient::sidecar()` always uses the default, so build the client
 through `fromEnvironment()` for a host loop.
@@ -319,7 +316,7 @@ try {
 - Call `stop()` after the last host-driven call has returned: it reinstalls the default blocking waiter and cancels the
   timer. Leaving the waiter installed is fine; leaving a timer behind keeps a host loop alive, and stopping while
   another group is still waiting strands that group.
-- `running()` tells whether the periodic timer is still active and `ticks` counts its pumps, which is handy in tests.
+- `running()` reports whether the periodic timer is still active, and `ticks` counts its pumps (useful in tests).
 - Build the client as in [Driving a host event loop](#driving-a-host-event-loop), with `selectTimeout: 0.0`, so the
   scheduler's select wait never blocks the loop. A blocking or streamed call still stalls it. The examples are in
   `examples/amp`, `examples/react` and `examples/swoole`.
@@ -327,8 +324,8 @@ try {
 ## Limits
 
 - Only one scheduler exists per process, and it uses Guzzle's process-wide promise queue.
-- The scheduler cannot reach a wait that a fiber it did not create is suspended on: a host library's await inside a
-  task suspends it without the scheduler, which then never resumes it, and cancellation cannot interrupt it. Keep to
-  SDK calls and nested `all()` inside a task.
+- The scheduler cannot interrupt a wait issued by an external fiber runtime: a host library's await inside a task
+  suspends the fiber without notifying the scheduler, leaving it stranded and un-cancellable. Use only SDK calls and
+  nested `all()`/`race()` inside a task.
 - A blocking call inside a host loop stalls that loop for its duration.
 - Swoole's curl hooks (`SWOOLE_HOOK_CURL` and `SWOOLE_HOOK_NATIVE_CURL`) break Guzzle 8 and must stay off.

@@ -1,12 +1,12 @@
 # Workflows
 
-A workflow is a function whose progress Dapr records: after a crash or a deployment it goes on where it was. Its steps,
-the activities, do the actual work. You write both in PHP, a worker serves them, and any process can start and steer
-instances through `$client->workflow`.
+A workflow is a durable generator function whose progress Dapr persists so it can resume after a crash or deployment.
+Its steps—activities—perform the side effects. You write both in PHP, run them in a worker, and start or control
+instances from any process via `$client->workflow`.
 
 ## Writing a workflow
 
-A workflow is a generator. It asks its context for work and yields to wait for the result:
+A workflow is a generator that requests work from its context and yields to await the result:
 
 ```php
 use Dapr\Workflow\Runtime\ActivityContext;
@@ -25,14 +25,14 @@ $registry = new Registry()
     ->activity('Ship', ShipOrder::class); // an invokable class
 ```
 
-A class gets a new object for every activity and every turn of a workflow, or whatever object your container returns. Do not
-keep state in it: the next turn may run in another process.
+Class-based handlers are resolved fresh for every activity execution and workflow turn (or returned as configured by
+your container). Do not store state on them: the next turn may execute in a different process.
 
-Inputs and results travel as JSON, so an array arrives as an array and an object as an array of its public properties.
+Inputs and results serialize as JSON, so arrays stay arrays and objects become arrays of their public properties.
 
 ## Running a worker
 
-A worker is a long-running process next to the sidecar:
+A worker is a long-running process alongside the sidecar:
 
 ```php
 use Dapr\Workflow\Runtime\WorkflowWorker;
@@ -44,41 +44,41 @@ WorkflowWorker::inProcess($registry)->run(); // until SIGTERM or SIGINT, or stop
 dapr run --app-id shop -- php worker.php
 ```
 
-It finds the sidecar through `DAPR_GRPC_ENDPOINT`, or on localhost through `DAPR_GRPC_PORT` (default 50001), which
-`dapr run` sets. This is the one part of the SDK that uses gRPC, because Dapr offers workflows to workers over nothing
-else. It needs no PHP extension and no further package. `DAPR_API_TOKEN` is sent when it is set.
+It connects to the sidecar via `DAPR_GRPC_ENDPOINT`, or `localhost:$DAPR_GRPC_PORT` (default `50001`), which `dapr run`
+sets automatically. This is the only part of the SDK that uses gRPC, because Dapr exposes workflow work-item streams
+exclusively over gRPC. No PHP extension or extra package is required. `DAPR_API_TOKEN` is sent when configured.
 
-The worker opens a lost connection again. When five attempts in a row fail, or the sidecar refuses the token, `run()`
-throws: let a process manager such as systemd, Supervisor or Kubernetes restart it. The state store of the sidecar needs
-the metadata `actorStateStore: "true"`, as for actors.
+The worker reconnects automatically after a dropped connection. After five consecutive failures, or if the sidecar
+rejects the token, `run()` throws; let a process manager such as systemd, Supervisor, or Kubernetes restart it. Like
+actors, the sidecar's state store requires `actorStateStore: "true"`.
 
 ### Where the work runs
 
 | | `WorkflowWorker::inProcess($registry)` | `WorkflowWorker::dispatchingTo('http://127.0.0.1:8080')` |
 | --- | --- | --- |
-| Runs activities and workflow code in | the worker process | the web server of your app, one request per work item |
-| In parallel | up to `concurrency` (default 1), but only while an activity waits for a call of this SDK | up to `concurrency` (default 8), each in a PHP worker of its own |
-| New code is picked up | when the worker restarts | with the next request |
-| Good for | light or few activities, a container of its own | activities that block or compute, and apps on php-fpm |
+| Execution | Inside the worker process | On your app's web server (one HTTP request per work item) |
+| Parallelism | Up to `concurrency` (default 1), only while awaiting SDK I/O | Up to `concurrency` (default 8), each in its own PHP worker |
+| Code reloads | On worker restart | On the next request |
+| Best for | Lightweight or infrequent activities, dedicated containers | Blocking or CPU-bound activities, php-fpm deployments |
 
-For dispatching, register the same workflows with the app:
+For dispatched execution, register the same workflows in the app:
 
 ```php
 $handler = new \Dapr\AppCallback\DaprAppBuilder()->workflows($registry)->build();
 ```
 
-`DaprAppHandler` then serves `POST /dapr/workflow/work-item`. Set the same `APP_API_TOKEN` for the app, its worker and the
-sidecar: the worker signs every work item with it, and the app refuses anything else. The token itself would not be
-enough, because the sidecar also adds it to calls that other apps make through service invocation. To use a secret of its
-own, pass `secret:` to `dispatchingTo()` and `workflows()`.
+`DaprAppHandler` then serves `POST /dapr/workflow/work-item`. Configure the same `APP_API_TOKEN` on the app, worker,
+and sidecar: the worker signs every work item with it, and the app rejects unsigned or mismatched requests. The raw token
+alone would be insufficient because the sidecar also attaches it to service-invocation calls from other apps. To use a
+dedicated secret, pass `secret:` to both `dispatchingTo()` and `workflows()`.
 
-Keep `concurrency` below the number of PHP workers. A request may take an hour (`timeout:`), so also check the limits of
-your web server. While the app cannot be reached, the worker keeps asking. An activity that crashes the app five times fails
-with the error type `AppCrashed`.
+Keep `concurrency` below your PHP worker count. A work-item request may run for up to an hour (`timeout:`), so adjust
+web server timeouts accordingly. While the app is unreachable, the worker keeps retrying. An activity that crashes the
+app five times fails with error type `AppCrashed`.
 
 ### Symfony and Laravel
 
-List invokable services or classes by name, in the `dapr` configuration of Symfony or in `config/dapr.php`:
+Map names to invokable services or classes in Symfony's `dapr` config or Laravel's `config/dapr.php`:
 
 ```yaml
 dapr:
@@ -86,7 +86,7 @@ dapr:
   activities: { Charge: App\Workflow\Charge, Ship: App\Workflow\Ship }
 ```
 
-Then start the worker. Without `--dispatch` it runs the work itself:
+Then start the worker. Without `--dispatch`, it executes work items in-process:
 
 ```bash
 php artisan dapr:workflows --dispatch=http://127.0.0.1:8080 --concurrency=8   # Laravel
@@ -95,7 +95,7 @@ php bin/console dapr:workflows --dispatch=http://127.0.0.1:8080               # 
 
 ## Managing instances
 
-Starting, watching and steering instances goes over HTTP and needs no worker in the same process or language:
+Starting, inspecting, and controlling instances uses HTTP and requires no worker in the same process or language:
 
 ```php
 $client = \Dapr\Client\DaprClient::create();
@@ -110,9 +110,8 @@ match ($state->runtimeStatus) {
 
 ```
 
-The timeout bounds the polling: no pause between two status checks runs past it. A status request already in flight
-when it passes is still awaited, within the client's own request timeout, and returned when it shows the instance
-finished.
+The timeout bounds polling: no delay between status checks exceeds it. A status request already in flight when the
+timeout expires is still awaited (within the client's request timeout) and returned if it shows the instance completed.
 
 For running instances use `raiseEvent()`, `suspendWorkflow()`, `resumeWorkflow()` or `terminateWorkflow()`. Use `purgeWorkflow()` after completion.
 
@@ -194,9 +193,10 @@ Treat activity execution as at-least-once and make side effects idempotent (see 
 An activity can finish its side effects before the worker confirms completion with Dapr; a completion transport error
 causes the worker to reconnect to the work-item stream, and the sidecar may redeliver the task.
 
-Results can only be reported on the connection the work came from. When that connection closes, the worker therefore cancels
-the work in progress: `TaskCancelled` is thrown at the next SDK call or `Concurrent::delay()`, so `finally` blocks run.
-Code that never waits on the SDK runs to its end, and its result is discarded. The sidecar then hands the task out again.
+Results can only be reported over the connection that delivered the work item. When that connection closes, the worker
+cancels in-flight work: `TaskCancelled` is thrown at the next SDK call or `Concurrent::delay()`, allowing `finally`
+blocks to run. Code that never suspends runs to completion and its result is discarded; the sidecar then redelivers the
+task.
 
 ## Retry policies
 
@@ -295,8 +295,8 @@ with no task scheduled between them return the same ID. Do not change the versio
 
 ## Limits
 
-- **Size:** an input, a result or a history that is larger than the sidecar accepts (4 MiB by default,
-  `--max-body-size`) cannot be delivered. An activity or workflow with such a result fails with the error type
-  `ResultRefused`. Store large data elsewhere and pass a reference.
-- **Continue-as-new:** events that the workflow has not consumed go on to the next generation, in the order they arrived.
-- History, listing, rerun and schedules of workflows have no HTTP API and are not supported yet.
+- **Size:** Inputs, results, or histories exceeding the sidecar's limit (4 MiB by default, `--max-body-size`) cannot be
+  delivered. An activity or workflow returning an oversized result fails with error type `ResultRefused`. Store large
+  payloads externally and pass a reference.
+- **Continue-as-new:** Unconsumed external events carry over to the next generation in arrival order.
+- Workflow history, listing, rerun, and schedules have no HTTP API and are not yet supported.

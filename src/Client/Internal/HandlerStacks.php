@@ -62,33 +62,19 @@ final class HandlerStacks
             $next,
             $logger,
         ): PromiseInterface {
-            $started = hrtime(true);
-            $context = static fn(?int $status): array => [
-                'method' => $request->getMethod(),
-                // Log only the path; omit query values (state metadata, configuration keys).
-                'uri' => $request->getUri()->getPath(),
-                'status' => $status,
-                'ms' => round((hrtime(true) - $started) / 1e6, 1),
-            ];
-
+            $started = (int) hrtime(true);
+            $log = static function (mixed $outcome) use ($request, $logger, $started): void {
+                new CallLog($logger)->ended($request->getMethod(), $request->getUri()->getPath(), $started, $outcome);
+            };
             /** @var PromiseInterface $promise */
             $promise = $next($request, $options);
 
-            return $promise->then(static function (ResponseInterface $response) use (
-                $logger,
-                $context,
-            ): ResponseInterface {
-                $logger->debug(
-                    'Dapr {method} {uri} answered {status} in {ms} ms',
-                    $context($response->getStatusCode()),
-                );
+            return $promise->then(static function (ResponseInterface $response) use ($log): ResponseInterface {
+                $log($response);
 
                 return $response;
-            }, static function (\Throwable $reason) use ($logger, $context): never {
-                $logger->debug('Dapr {method} {uri} failed after {ms} ms: {error}', [
-                    ...$context(null),
-                    'error' => $reason::class,
-                ]);
+            }, static function (\Throwable $reason) use ($log): never {
+                $log($reason);
 
                 throw $reason;
             });

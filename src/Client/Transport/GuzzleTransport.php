@@ -4,16 +4,12 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Transport;
 
+use Dapr\Client\Internal\DirectCalls;
 use Dapr\Client\Internal\Transmission;
-use Dapr\Exceptions\ConnectionFailed;
+use Dapr\Client\Internal\TransportFailure;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\SidecarUnavailable;
 use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;
-use GuzzleHttp\Exception\BadResponseException;
-use GuzzleHttp\Exception\ConnectException;
-use GuzzleHttp\Exception\ResponseException;
-use GuzzleHttp\Exception\TransferException;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\RequestOptions;
 use GuzzleHttp\TransferStats;
@@ -27,9 +23,13 @@ final readonly class GuzzleTransport implements PollableTransport
 {
     public const string POLLED_OPTION = 'dapr_polled';
 
+    private ?DirectCalls $direct;
+
     public function __construct(
         private ClientInterface $client,
-    ) {}
+    ) {
+        $this->direct = $client instanceof Client ? DirectCalls::of($client) : null;
+    }
 
     /**
      * Returns `true` for clients created by {@see \Dapr\Client\DaprHttpClient}, whose cURL handle the scheduler polls.
@@ -43,6 +43,16 @@ final readonly class GuzzleTransport implements PollableTransport
 
     #[\Override]
     public function request(string $method, string $path, array $options = []): PromiseInterface
+    {
+        return $this->direct?->request($method, $path, $options) ?? $this->throughGuzzle($method, $path, $options);
+    }
+
+    /**
+     * @param array<string, mixed> $options as in {@see request()}
+     *
+     * @return PromiseInterface<ResponseInterface>
+     */
+    private function throughGuzzle(string $method, string $path, array $options): PromiseInterface
     {
         $guzzle = [];
         if (array_key_exists('body', $options)) {
@@ -74,7 +84,10 @@ final readonly class GuzzleTransport implements PollableTransport
                 3 => $options['forwarded'] ?? false ? $response : throw DaprException::fromResponse($response),
                 default => throw DaprException::fromResponse($response),
             },
-            static fn(\Throwable $failure): never => throw self::translate($failure, $transmission),
+            static fn(\Throwable $failure): never => throw TransportFailure::of(
+                $failure,
+                $transmission->certainlyNotSent(),
+            ),
         );
     }
 
@@ -93,45 +106,6 @@ final readonly class GuzzleTransport implements PollableTransport
                 $own($stats);
             }
         };
-    }
-
-    private static function translate(\Throwable $failure, Transmission $transmission): \Throwable
-    {
-        return match (true) {
-            $failure instanceof BadResponseException => DaprException::fromResponse($failure->getResponse(), $failure),
-            // Partial response (e.g., body timed out): the sidecar was reached and may have acted, so do not throw SidecarUnavailable.
-            $failure instanceof ResponseException => self::incomplete($failure),
-            $failure instanceof ConnectException && $transmission->certainlyNotSent() => new ConnectionFailed(
-                self::unreachable($failure),
-                previous: $failure,
-            ),
-            $failure instanceof TransferException => new SidecarUnavailable(
-                self::unreachable($failure),
-                previous: $failure,
-            ),
-            default => $failure,
-        };
-    }
-
-    private static function unreachable(\Throwable $failure): string
-    {
-        return "The Dapr sidecar could not be reached: {$failure->getMessage()}";
-    }
-
-    /**
-     * Translates a partial response failure (e.g., body timeout). The sidecar was reached and may have acted, so this
-     * is not a retry-safe {@see SidecarUnavailable}.
-     */
-    private static function incomplete(ResponseException $failure): DaprException
-    {
-        $status = $failure->getResponse()->getStatusCode();
-
-        return new DaprException(
-            "The Dapr sidecar's answer did not complete: {$failure->getMessage()}",
-            $status,
-            $failure,
-            statusCode: $status,
-        );
     }
 
     /**

@@ -38,11 +38,11 @@ final class TaskRegistry
     }
 
     /**
-     * @return list<Task>
+     * @return array<int, Task>
      */
-    public function ready(): array
+    public function live(): array
     {
-        return array_values(array_filter($this->live, static fn(Task $task): bool => $task->isReady()));
+        return $this->live;
     }
 
     public function current(): ?Task

@@ -53,7 +53,7 @@ final class IdempotentRetry
         )->start();
     }
 
-    private static function isRetryable(
+    public static function isRetryable(
         RequestInterface $request,
         ?ResponseInterface $response,
         ?\Throwable $failure,

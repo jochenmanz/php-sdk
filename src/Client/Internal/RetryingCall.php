@@ -113,7 +113,8 @@ final class RetryingCall
         return true;
     }
 
-    private static function backoff(int $retry): int
+    /** Milliseconds to wait before the given retry, counted from 1. */
+    public static function backoff(int $retry): int
     {
         return min(self::FIRST_BACKOFF_MS * (2 ** ($retry - 1)), self::LONGEST_BACKOFF_MS);
     }

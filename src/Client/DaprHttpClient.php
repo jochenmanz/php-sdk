@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
+use Dapr\Client\Internal\DirectCalls;
 use Dapr\Client\Internal\HandlerStacks;
 use Dapr\Client\Internal\TokenRequestOptions;
 use Dapr\Client\Transport\GuzzleTransport;
@@ -62,7 +63,12 @@ final class DaprHttpClient
         int $retries = 0,
         float $selectTimeout = self::DEFAULT_SELECT_TIMEOUT,
     ): Client {
-        return self::client($sidecar, $timeout, $connectTimeout, self::stack($logger, $retries, $selectTimeout));
+        $client = self::client($sidecar, $timeout, $connectTimeout, self::stack($logger, $retries, $selectTimeout));
+        if (HandlerStacks::curlUsable()) {
+            DirectCalls::speedUp($client, $logger, $retries);
+        }
+
+        return $client;
     }
 
     /**

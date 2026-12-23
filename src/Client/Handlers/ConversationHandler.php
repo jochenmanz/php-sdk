@@ -8,14 +8,11 @@ use Dapr\Client\Conversation\ConversationMessage;
 use Dapr\Client\Conversation\ConversationResponse;
 use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\PathSegment;
-use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
-use Dapr\Exceptions\MalformedResponse;
 use Dapr\Helpers\Internal\JsonHelper;
-use GuzzleHttp\Promise\PromiseInterface;
-use Psr\Http\Message\ResponseInterface;
+use Dapr\Helpers\Internal\MetadataValue;
 
 // @mago-expect lint:excessive-parameter-list — maps to Dapr conversation API request body
 class ConversationHandler
@@ -25,6 +22,8 @@ class ConversationHandler
     ) {}
 
     /**
+     * Sends messages to a language model.
+     *
      * @param list<ConversationMessage>|list<array<array-key, mixed>> $inputs messages (wrapped as one input) or raw
      *                                                                         Dapr `inputs` arrays; mixing both throws
      * @param ?array<array-key, mixed> $tools
@@ -42,41 +41,6 @@ class ConversationHandler
         ?array $tools = null,
         ?string $toolChoice = null,
     ): ConversationResponse {
-        return Await::on(
-            $this->converseRequest(
-                $componentName,
-                $inputs,
-                $contextId,
-                $temperature,
-                $scrubPii,
-                $parameters,
-                $metadata,
-                $tools,
-                $toolChoice,
-            ),
-            $this->transport,
-        );
-    }
-
-    /**
-     * @param list<ConversationMessage|array<array-key, mixed>> $inputs
-     * @param ?array<array-key, mixed> $tools
-     * @param array<array-key, mixed> $parameters
-     * @param array<array-key, mixed> $metadata
-     *
-     * @return PromiseInterface<ConversationResponse>
-     */
-    private function converseRequest(
-        string $componentName,
-        array $inputs,
-        ?string $contextId,
-        ?float $temperature,
-        bool $scrubPii,
-        array $parameters,
-        array $metadata,
-        ?array $tools,
-        ?string $toolChoice,
-    ): PromiseInterface {
         $messages = array_values(array_filter(
             $inputs,
             static fn(mixed $input): bool => $input instanceof ConversationMessage,
@@ -93,29 +57,18 @@ class ConversationHandler
             ...RequestFields::optional('contextId', $contextId),
             ...RequestFields::optional('temperature', $temperature),
             ...RequestFields::nonEmpty('parameters', $parameters),
-            ...($metadata === [] ? [] : ['metadata' => \Dapr\Helpers\Internal\MetadataValue::map($metadata)]),
+            ...($metadata === [] ? [] : ['metadata' => MetadataValue::map($metadata)]),
             ...RequestFields::optional('tools', $tools),
             ...RequestFields::optional('toolChoice', $toolChoice),
         ];
 
-        return PromiseHandler::handle(
-            $this->transport->request(
-                'POST',
-                '/v1.0-alpha2/conversation/' . PathSegment::encode($componentName, 'componentName') . '/converse',
-                [
-                    'body' => JsonHelper::encode($body),
-                ],
-            ),
-            static function (ResponseInterface $response): ConversationResponse {
-                $body = $response->getBody()->getContents();
-                // @mago-expect analysis:mixed-assignment — JsonHelper exposes mixed JSON values, which are narrowed immediately below.
-                $decoded = ResponseJson::parse($response, $body, 'a JSON object');
-                if (!is_array($decoded)) {
-                    throw MalformedResponse::expected('a JSON object', $response, $body);
-                }
-
-                return ConversationResponse::fromArray($decoded);
-            },
+        $response = Await::response(
+            $this->transport,
+            'POST',
+            '/v1.0-alpha2/conversation/' . PathSegment::encode($componentName, 'componentName') . '/converse',
+            ['body' => JsonHelper::encode($body)],
         );
+
+        return ConversationResponse::fromArray(ResponseJson::decode($response, 'a JSON object'));
     }
 }

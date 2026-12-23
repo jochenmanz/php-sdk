@@ -78,7 +78,7 @@ class DaprDemoController extends AbstractController
     public function actorIncrement(string $actorId): JsonResponse
     {
         $ref = new ActorReference($actorId, 'DemoActor');
-        $result = $this->dapr->actor->invokeActorMethod('POST', $ref, 'increment');
+        $result = $this->dapr->actor->invoke('POST', $ref, 'increment');
         return new JsonResponse(['actorId' => $actorId, 'counter' => $result]);
     }
 
@@ -86,7 +86,7 @@ class DaprDemoController extends AbstractController
     public function actorGet(string $actorId): JsonResponse
     {
         $ref = new ActorReference($actorId, 'DemoActor');
-        $counter = $this->dapr->actor->invokeActorMethod('GET', $ref, 'getCounter');
+        $counter = $this->dapr->actor->invoke('GET', $ref, 'getCounter');
         return new JsonResponse(['actorId' => $actorId, 'counter' => $counter]);
     }
 
@@ -95,7 +95,7 @@ class DaprDemoController extends AbstractController
     {
         $ref = new ActorReference($actorId, 'DemoActor');
         $reminder = new Reminder(name: $name, dueTime: new \DateInterval('PT5S'), period: new \DateInterval('PT10S'));
-        $this->dapr->actor->createActorReminder($ref, $reminder);
+        $this->dapr->actor->createReminder($ref, $reminder);
         return new JsonResponse(['reminder' => 'created', 'name' => $name]);
     }
 
@@ -109,7 +109,7 @@ class DaprDemoController extends AbstractController
             period: new \DateInterval('PT10S'),
             callback: 'increment',
         );
-        $this->dapr->actor->createActorTimer($ref, $timer);
+        $this->dapr->actor->createTimer($ref, $timer);
         return new JsonResponse(['timer' => 'created', 'name' => $name]);
     }
 
@@ -119,7 +119,7 @@ class DaprDemoController extends AbstractController
         $ref = new ActorReference($actorId, 'DemoActor');
         $transaction = new \Dapr\State\Transaction();
         $transaction->upsert('counter', 42);
-        $this->dapr->actor->saveActorState($ref, $transaction);
+        $this->dapr->actor->saveState($ref, $transaction);
         return new JsonResponse(['saved' => true]);
     }
 
@@ -238,7 +238,7 @@ class DaprDemoController extends AbstractController
     #[Route('/workflow/start/{workflowName}', methods: ['GET'])]
     public function workflowStart(string $workflowName): JsonResponse
     {
-        $instanceId = $this->dapr->workflow->scheduleNewWorkflow(
+        $instanceId = $this->dapr->workflow->schedule(
             $workflowName,
             [
                 'orderId' => 123,
@@ -253,7 +253,7 @@ class DaprDemoController extends AbstractController
     #[Route('/workflow/state/{instanceId}', methods: ['GET'])]
     public function workflowState(string $instanceId): JsonResponse
     {
-        $state = $this->dapr->workflow->getWorkflowState($instanceId);
+        $state = $this->dapr->workflow->getState($instanceId);
         return new JsonResponse([
             'instanceId' => $state->instanceId,
             'workflowName' => $state->workflowName,
@@ -265,14 +265,14 @@ class DaprDemoController extends AbstractController
     #[Route('/workflow/pause/{instanceId}', methods: ['GET'])]
     public function workflowPause(string $instanceId): JsonResponse
     {
-        $this->dapr->workflow->suspendWorkflow($instanceId);
+        $this->dapr->workflow->suspend($instanceId);
         return new JsonResponse(['paused' => true]);
     }
 
     #[Route('/workflow/resume/{instanceId}', methods: ['GET'])]
     public function workflowResume(string $instanceId): JsonResponse
     {
-        $this->dapr->workflow->resumeWorkflow($instanceId);
+        $this->dapr->workflow->resume($instanceId);
         return new JsonResponse(['resumed' => true]);
     }
 
@@ -286,14 +286,14 @@ class DaprDemoController extends AbstractController
     #[Route('/workflow/terminate/{instanceId}', methods: ['GET'])]
     public function workflowTerminate(string $instanceId): JsonResponse
     {
-        $this->dapr->workflow->terminateWorkflow($instanceId);
+        $this->dapr->workflow->terminate($instanceId);
         return new JsonResponse(['terminated' => true]);
     }
 
     #[Route('/workflow/purge/{instanceId}', methods: ['GET'])]
     public function workflowPurge(string $instanceId): JsonResponse
     {
-        $this->dapr->workflow->purgeWorkflow($instanceId);
+        $this->dapr->workflow->purge($instanceId);
         return new JsonResponse(['purged' => true]);
     }
 

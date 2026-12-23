@@ -3,7 +3,7 @@
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 $client = \Dapr\Client\DaprClient::create(timeout: 2.0, connectTimeout: 1.0);
-$client->sidecar->awaitSidecarStarted(retryIntervalMs: 1000, maxRetries: 30);
+$client->sidecar->awaitStarted(retryIntervalMs: 1000, maxAttempts: 30);
 
 $pubsubName = 'orderpubsub';
 $topic = 'orders';

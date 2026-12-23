@@ -89,14 +89,14 @@ class ActorTest extends DaprTests
         $transport->expects(self::never())->method('request');
 
         $this->expectException(\InvalidArgumentException::class);
-        new ActorHandler($transport)->invokeActorMethod('GET', new ActorReference($id, $type), $name);
+        new ActorHandler($transport)->invoke('GET', new ActorReference($id, $type), $name);
     }
 
     public function testActorPathPreservesThreeDots(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '[]')]);
         $client = new \GuzzleHttp\Client(['handler' => $stack->handlerStack, 'base_uri' => 'http://localhost:3500']);
-        $this->getNewActorHandler($client)->invokeActorMethod('GET', new ActorReference('...', '...'), '...');
+        $this->getNewActorHandler($client)->invoke('GET', new ActorReference('...', '...'), '...');
 
         $this->assertRequestUri('/v1.0/actors/.../.../method/...', $stack->history[0]['request']);
     }
@@ -149,8 +149,8 @@ class ActorTest extends DaprTests
         $handler = $this->getNewActorHandler($stack->client);
         $actor = new ActorReference('id', 'GoActor');
 
-        self::assertNull($handler->invokeActorMethod('POST', $actor, 'reset', ['x' => 1]));
-        self::assertNull($handler->invokeActorMethod('GET', $actor, 'touch'));
+        self::assertNull($handler->invoke('POST', $actor, 'reset', ['x' => 1]));
+        self::assertNull($handler->invoke('GET', $actor, 'touch'));
     }
 
     public function testActorProxyHydratesABackedEnumAndRefusesAVariadicCall(): void

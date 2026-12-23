@@ -66,10 +66,14 @@ final readonly class GuzzleTransport implements PollableTransport
             // Clients configured with `http_errors => false` resolve on error statuses; enforce the contract here.
             // The sidecar does not redirect and redirects are disabled, so any non-forwarded 3xx means the call was
             // not served and must not look like a confirmed write or publish.
-            static fn(ResponseInterface $response): ResponseInterface => $response->getStatusCode() >= 400
-                || $response->getStatusCode() >= 300 && !($options['forwarded'] ?? false)
-                    ? throw DaprException::fromResponse($response)
-                    : $response,
+            static fn(ResponseInterface $response): ResponseInterface => match (intdiv(
+                $response->getStatusCode(),
+                100,
+            )) {
+                2 => $response,
+                3 => $options['forwarded'] ?? false ? $response : throw DaprException::fromResponse($response),
+                default => throw DaprException::fromResponse($response),
+            },
             static fn(\Throwable $failure): never => throw self::translate($failure, $transmission),
         );
     }

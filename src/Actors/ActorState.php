@@ -137,7 +137,7 @@ abstract class ActorState
                 't' => $first->reference->getActorType(),
                 'i' => $first->reference->getActorId(),
             ]);
-            $first->actorHandler->saveActorState($first->reference, $transaction);
+            $first->actorHandler->saveState($first->reference, $transaction);
             self::acknowledge($states);
         } finally {
             self::setPhase($states, ActorStatePhase::Ready);
@@ -237,7 +237,7 @@ abstract class ActorState
             // Block instead of suspending: inside a property hook, PHP's recursion guard would cause sibling reads
             // of the same property to bypass the hook and race cache population.
             // @mago-expect analysis:mixed-assignment — actor state values are intentionally untyped payloads
-            $state = $this->actorHandler->getActorStateBlocking($this->reference, $key);
+            $state = $this->actorHandler->getState($this->reference, $key);
         } catch (KeyNotFound) {
             // @mago-expect analysis:mixed-assignment — reflected state defaults may have any declared type
             $state = self::absentValue($property);

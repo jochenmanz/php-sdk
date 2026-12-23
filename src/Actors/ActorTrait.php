@@ -28,12 +28,12 @@ trait ActorTrait
 
     public function createReminder(Reminder $reminder): void
     {
-        $this->actorHandler->createActorReminder($this->getActorReference(), $reminder);
+        $this->actorHandler->createReminder($this->getActorReference(), $reminder);
     }
 
     public function getReminder(string $name): ?Reminder
     {
-        return $this->actorHandler->getActorReminder($this->getActorReference(), $name);
+        return $this->actorHandler->getReminder($this->getActorReference(), $name);
     }
 
     /**
@@ -41,22 +41,22 @@ trait ActorTrait
      */
     public function listReminders(): array
     {
-        return $this->actorHandler->listActorReminders($this->getActorReference());
+        return $this->actorHandler->listReminders($this->getActorReference());
     }
 
     public function deleteReminder(string $name): void
     {
-        $this->actorHandler->deleteActorReminder($this->getActorReference(), $name);
+        $this->actorHandler->deleteReminder($this->getActorReference(), $name);
     }
 
     public function createTimer(Timer $timer): void
     {
-        $this->actorHandler->createActorTimer($this->getActorReference(), $timer);
+        $this->actorHandler->createTimer($this->getActorReference(), $timer);
     }
 
     public function getTimer(string $name): ?Timer
     {
-        return $this->actorHandler->getActorTimer($this->getActorReference(), $name);
+        return $this->actorHandler->getTimer($this->getActorReference(), $name);
     }
 
     /**
@@ -64,11 +64,11 @@ trait ActorTrait
      */
     public function listTimers(): array
     {
-        return $this->actorHandler->listActorTimers($this->getActorReference());
+        return $this->actorHandler->listTimers($this->getActorReference());
     }
 
     public function deleteTimer(string $name): void
     {
-        $this->actorHandler->deleteActorTimer($this->getActorReference(), $name);
+        $this->actorHandler->deleteTimer($this->getActorReference(), $name);
     }
 }

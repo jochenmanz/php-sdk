@@ -5,11 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers\Internal;
 
 use Dapr\Client\Internal\PathSegment;
-use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\Helpers\Internal\MetadataQuery;
-use GuzzleHttp\Promise\PromiseInterface;
-use Psr\Http\Message\ResponseInterface;
 
 /** @internal Request shapes shared by the alpha vector and search handlers. */
 final class AlphaRequest
@@ -27,18 +24,14 @@ final class AlphaRequest
 
     /**
      * @param array<string, mixed> $fields
-     * @return PromiseInterface<ResponseInterface>
+     * @return array{headers: array<string, string>, body: string}
      */
-    public static function json(
-        SidecarTransport $transport,
-        string $method,
-        string $path,
-        array $fields,
-    ): PromiseInterface {
-        return $transport->request($method, $path, [
+    public static function json(array $fields): array
+    {
+        return [
             'headers' => ['Content-Type' => 'application/json'],
             'body' => JsonHelper::encode((object) $fields),
-        ]);
+        ];
     }
 
     /**

@@ -43,7 +43,7 @@ class InvokeHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200)]);
         $handler = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
         $appId = new AppId('my-app');
-        $handler->invokeMethod('GET', $appId, 'check', metadata: ['X-Trace' => 'abc']);
+        $handler->invokeMethod('GET', $appId, 'check', headers: ['X-Trace' => 'abc']);
 
         $request = $stack->history[0]['request'];
         $this->assertSame('abc', $request->getHeaderLine('X-Trace'));

@@ -7,7 +7,6 @@ namespace Dapr\Client\Handlers;
 use Dapr\Client\BulkPublishFailedEntry;
 use Dapr\Client\BulkPublishResponse;
 use Dapr\Client\Internal\PathSegment;
-use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
@@ -15,16 +14,22 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\Helpers\Internal\MetadataQuery;
 use Dapr\Helpers\Internal\MetadataValue;
-use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
-// @mago-expect lint:cyclomatic-complexity — pubsub building block covers publish, publishBulk, and error-recovery logic
+// @mago-expect lint:cyclomatic-complexity — reads failed entries from both success and error responses
 class PubSubHandler
 {
     public function __construct(
         private SidecarTransport $transport,
     ) {}
 
+    /**
+     * Publishes one event. A string with a non-JSON `$contentType` is sent as is; everything else is JSON-encoded.
+     *
+     * @param array<array-key, mixed> $metadata
+     *
+     * @throws DaprException when the sidecar rejects the event or cannot be reached
+     */
     public function publish(
         string $pubsubName,
         string $topicName,
@@ -32,35 +37,15 @@ class PubSubHandler
         array $metadata = [],
         string $contentType = 'application/json',
     ): void {
-        Await::on($this->publishRequest($pubsubName, $topicName, $data, $metadata, $contentType), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<\Psr\Http\Message\ResponseInterface>
-     */
-    private function publishRequest(
-        string $pubsubName,
-        string $topicName,
-        mixed $data,
-        array $metadata = [],
-        string $contentType = 'application/json',
-    ): PromiseInterface {
         // Treat strings with non-JSON content types as raw payloads (text or binary).
         $raw = is_string($data) && !str_contains(strtolower($contentType), 'json');
-        $options = [
-            'query' => MetadataQuery::from($metadata),
-            'body' => $raw ? $data : JsonHelper::encode($data),
-            'headers' => [
-                'Content-Type' => $contentType,
-            ],
-        ];
         $pubsubName = PathSegment::encode($pubsubName, 'pubsubName');
         $topicName = PathSegment::encode($topicName, 'topicName');
-        return PromiseHandler::handle($this->transport->request(
-            'POST',
-            "/v1.0/publish/{$pubsubName}/{$topicName}",
-            $options,
-        ));
+        Await::response($this->transport, 'POST', "/v1.0/publish/{$pubsubName}/{$topicName}", [
+            'query' => MetadataQuery::from($metadata),
+            'body' => $raw ? $data : JsonHelper::encode($data),
+            'headers' => ['Content-Type' => $contentType],
+        ]);
     }
 
     /**
@@ -81,18 +66,6 @@ class PubSubHandler
         array $messages,
         array $metadata = [],
     ): BulkPublishResponse {
-        return Await::on($this->publishBulkRequest($pubsubName, $topicName, $messages, $metadata), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<\Dapr\Client\BulkPublishResponse>
-     */
-    private function publishBulkRequest(
-        string $pubsubName,
-        string $topicName,
-        array $messages,
-        array $metadata = [],
-    ): PromiseInterface {
         $pubsubName = PathSegment::encode($pubsubName, 'pubsubName');
         $topicName = PathSegment::encode($topicName, 'topicName');
         /** @var array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries */
@@ -121,24 +94,28 @@ class PubSubHandler
             },
             $messages,
         ));
-        $options = [
-            'body' => JsonHelper::encode($entries),
-            'query' => MetadataQuery::from($metadata),
-        ];
-        return PromiseHandler::handle(
-            $this->transport->request('POST', "/v1.0/publish/bulk/{$pubsubName}/{$topicName}", $options),
-            fn(ResponseInterface $response): BulkPublishResponse => $this->parseBulkResponse($response, $entries),
-            fn(\Throwable $exception): BulkPublishResponse => $this->parseBulkError($exception, $entries),
-        );
+        try {
+            $response = Await::response($this->transport, 'POST', "/v1.0/publish/bulk/{$pubsubName}/{$topicName}", [
+                'body' => JsonHelper::encode($entries),
+                'query' => MetadataQuery::from($metadata),
+            ]);
+        } catch (DaprException $failure) {
+            // The sidecar may answer with an error status and still report which entries failed; return those as data.
+            $failedEntries = self::reportedFailures($failure) ?? throw $failure;
+
+            return new BulkPublishResponse(self::matchFailedEntries($failedEntries, $entries));
+        }
+
+        return new BulkPublishResponse(self::matchFailedEntries(self::failedEntries($response), $entries));
     }
 
     /**
-     * @param array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries
+     * @return list<array{entryId?: string, error?: string}>
      */
-    private function parseBulkResponse(ResponseInterface $response, array $entries): BulkPublishResponse
+    private static function failedEntries(ResponseInterface $response): array
     {
         if ($response->getStatusCode() === 204) {
-            return new BulkPublishResponse();
+            return [];
         }
         $data = ResponseJson::decode(
             $response,
@@ -156,38 +133,20 @@ class PubSubHandler
                 )
             ),
         );
-        /** @var array{failedEntries?: list<array{entryId?: string, error?: string}>} $data */
+        /** @var array{failedEntries?: list<array{entryId?: string, error?: string}>|null} $data */
 
-        return new BulkPublishResponse($this->matchFailedEntries($data['failedEntries'] ?? [], $entries));
-    }
-
-    /**
-     * Sidecar may return an HTTP error status that still includes per-entry failure details; preserve those as data.
-     * Without a usable per-entry report, rethrow the original exception.
-     *
-     * @param array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries
-     *
-     * @throws \Throwable original exception when no per-entry failure report is present
-     */
-    private function parseBulkError(\Throwable $exception, array $entries): BulkPublishResponse
-    {
-        $failedEntries = $this->reportedFailures($exception);
-        if ($failedEntries === null) {
-            throw $exception;
-        }
-
-        return new BulkPublishResponse($this->matchFailedEntries($failedEntries, $entries));
+        return $data['failedEntries'] ?? [];
     }
 
     /**
      * @return list<array{entryId?: string, error?: string}>|null per-entry report from the error body, or `null` if
      *                                                              missing, empty, or lacking an entry ID
      */
-    private function reportedFailures(\Throwable $exception): ?array
+    private static function reportedFailures(DaprException $failure): ?array
     {
         try {
             // @mago-expect analysis:mixed-assignment — decoded JSON from an error body; checked below
-            $data = JsonHelper::decode($this->extractErrorBody($exception));
+            $data = JsonHelper::decode($failure->getResponseBody() ?? $failure->getMessage());
         } catch (\JsonException) {
             return null;
         }
@@ -222,7 +181,7 @@ class PubSubHandler
      * @param array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries
      * @return list<BulkPublishFailedEntry>
      */
-    private function matchFailedEntries(array $failedEntries, array $entries): array
+    private static function matchFailedEntries(array $failedEntries, array $entries): array
     {
         $sentById = [];
         foreach ($entries as $entry) {
@@ -237,12 +196,5 @@ class PubSubHandler
             ),
             $failedEntries,
         );
-    }
-
-    private function extractErrorBody(\Throwable $exception): string
-    {
-        return $exception instanceof DaprException
-            ? $exception->getResponseBody() ?? $exception->getMessage()
-            : $exception->getMessage();
     }
 }

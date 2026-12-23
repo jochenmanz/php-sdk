@@ -158,7 +158,7 @@ $actor = new ActorReference('work-1', 'MyActor');
 $fiber = new \Fiber(static function () use ($context, $actor, $client): void {
     $context->run(static function () use ($actor, $client): void {
         // the actor reentrancy token of the fiber that captured $context is visible here
-        $client->actor->invokeActorMethod('POST', $actor, 'work');
+        $client->actor->invoke('POST', $actor, 'work');
     });
 });
 

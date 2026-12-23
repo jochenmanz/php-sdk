@@ -4,14 +4,11 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
-use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
-use GuzzleHttp\Promise\PromiseInterface;
-use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -39,7 +36,7 @@ class SidecarHandler
     }
 
     /**
-     * Performs a single health probe. Both {@see isHealthy()} and {@see awaitSidecarStarted()} delegate here so
+     * Performs a single health probe. Both {@see isHealthy()} and {@see awaitStarted()} delegate here so
      * subclasses can customize readiness checks (throw {@see DaprException} when unreachable; the last failure is
      * attached as the timeout's previous exception).
      *
@@ -47,31 +44,22 @@ class SidecarHandler
      */
     protected function probeHealth(): bool
     {
-        return Await::on($this->isHealthyRequest(), $this->transport);
+        return Await::response($this->transport, 'GET', '/v1.0/healthz')->getStatusCode() === 204;
     }
 
     /**
-     * @return PromiseInterface<bool>
+     * Waits until the sidecar is healthy, probing it every `$retryIntervalMs` milliseconds.
+     *
+     * @throws SidecarUnavailable when still unhealthy after `$maxAttempts` attempts (minimum 1)
      */
-    private function isHealthyRequest(): PromiseInterface
-    {
-        return PromiseHandler::handle(
-            $this->transport->request('GET', '/v1.0/healthz'),
-            static fn(ResponseInterface $response): bool => $response->getStatusCode() === 204,
-        );
-    }
-
-    /**
-     * @throws SidecarUnavailable when still unhealthy after `$maxRetries` attempts (minimum 1)
-     */
-    public function awaitSidecarStarted(int $retryIntervalMs = 500, int $maxRetries = 10): void
+    public function awaitStarted(int $retryIntervalMs = 500, int $maxAttempts = 10): void
     {
         if ($retryIntervalMs < 0) {
             throw new \ValueError('Retry interval must be non-negative');
         }
 
         $lastFailure = null;
-        $attempts = max(1, $maxRetries);
+        $attempts = max(1, $maxAttempts);
         for ($i = 0; $i < $attempts; $i++) {
             if ($i > 0) {
                 Concurrent::delay($retryIntervalMs / 1000);
@@ -92,19 +80,13 @@ class SidecarHandler
     }
 
     /**
+     * Stops the sidecar.
+     *
      * @throws DaprException when the sidecar rejects the request or is unreachable
      */
     public function shutdown(): void
     {
-        Await::on($this->shutdownRequest(), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<ResponseInterface>
-     */
-    private function shutdownRequest(): PromiseInterface
-    {
-        return PromiseHandler::handle($this->transport->request('POST', '/v1.0/shutdown'));
+        Await::response($this->transport, 'POST', '/v1.0/shutdown');
     }
 
     /**

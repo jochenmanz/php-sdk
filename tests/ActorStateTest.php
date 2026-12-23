@@ -475,7 +475,7 @@ class ActorStateTest extends DaprTests
         $reference = new ActorReference('id', 'type');
         $transaction = new Transaction();
         $transaction->upsert('key', 'value');
-        $handler->saveActorState($reference, $transaction);
+        $handler->saveState($reference, $transaction);
         $this->assertCount(1, $stack->history);
     }
 
@@ -486,7 +486,7 @@ class ActorStateTest extends DaprTests
         $transaction->upsert('object', new \stdClass());
         $transaction->upsert('list', []);
 
-        $this->getNewActorHandler($stack->client)->saveActorState(new ActorReference('id', 'type'), $transaction);
+        $this->getNewActorHandler($stack->client)->saveState(new ActorReference('id', 'type'), $transaction);
 
         $this->assertSame(
             '[{"operation":"upsert","request":{"key":"object","value":{}}},'
@@ -511,7 +511,7 @@ class ActorStateTest extends DaprTests
             new Response(200, body: '{"dueTime":"0h0m1s0us","period":"R3/PT5S","data":' . $json . '}'),
         ]);
 
-        $reminder = $this->getNewActorHandler($stack->client)->getActorReminder(new ActorReference('id', 'type'), 'r');
+        $reminder = $this->getNewActorHandler($stack->client)->getReminder(new ActorReference('id', 'type'), 'r');
 
         $this->assertSame($expected, $reminder?->data);
         $this->assertSame(3, $reminder?->repetitions);
@@ -566,7 +566,7 @@ class ActorStateTest extends DaprTests
         $transaction = new Transaction();
         $transaction->upsert('key', 'value');
         $this->expectException(\Dapr\Exceptions\DaprException::class);
-        $handler->saveActorState($reference, $transaction);
+        $handler->saveState($reference, $transaction);
     }
 
     public function testGetActorStateWithAnUnexpectedSuccessStatusThrowsADaprExceptionWithTheStatus(): void
@@ -575,7 +575,7 @@ class ActorStateTest extends DaprTests
         $handler = $this->getNewActorHandler($stack->client);
 
         try {
-            $handler->getActorState(new ActorReference('id', 'type'), 'key');
+            $handler->getState(new ActorReference('id', 'type'), 'key');
             $this->fail('An unexpected status must not pass as a value.');
         } catch (\Dapr\Exceptions\DaprException $failure) {
             $this->assertSame(202, $failure->getStatusCode());
@@ -590,13 +590,13 @@ class ActorStateTest extends DaprTests
 
         foreach (['GET', 'DELETE'] as $verb) {
             try {
-                $handler->invokeActorMethod($verb, $reference, 'method', ['lost' => true]);
+                $handler->invoke($verb, $reference, 'method', ['lost' => true]);
                 $this->fail("{$verb} must reject a parameter");
             } catch (\InvalidArgumentException) {
             }
         }
         $this->assertCount(0, $stack->history, 'No request should be sent');
-        $handler->invokeActorMethod('GET', $reference, 'method');
+        $handler->invoke('GET', $reference, 'method');
         $this->assertCount(1, $stack->history, 'GET without a parameter should still succeed');
     }
 
@@ -606,7 +606,7 @@ class ActorStateTest extends DaprTests
         $handler = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('id', 'type');
         $reminder = new \Dapr\Actors\Reminder('test', new \DateInterval('PT1S'), []);
-        $handler->createActorReminder($reference, $reminder);
+        $handler->createReminder($reference, $reminder);
         $this->addToAssertionCount(1);
     }
 
@@ -616,7 +616,7 @@ class ActorStateTest extends DaprTests
         $handler = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('id', 'type');
         $timer = new \Dapr\Actors\Timer('test', new \DateInterval('PT1S'), new \DateInterval('PT1S'), 'method');
-        $handler->createActorTimer($reference, $timer);
+        $handler->createTimer($reference, $timer);
         $this->addToAssertionCount(1);
     }
 
@@ -625,7 +625,7 @@ class ActorStateTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('id', 'type');
-        $handler->deleteActorReminder($reference, 'test');
+        $handler->deleteReminder($reference, 'test');
         $this->addToAssertionCount(1);
     }
 
@@ -634,7 +634,7 @@ class ActorStateTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(204)]);
         $handler = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('id', 'type');
-        $handler->deleteActorTimer($reference, 'test');
+        $handler->deleteTimer($reference, 'test');
         $this->addToAssertionCount(1);
     }
 

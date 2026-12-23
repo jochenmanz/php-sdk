@@ -33,8 +33,8 @@ class HandlerResponseTypeTest extends DaprTests
         $reference = new ActorReference('id', 'Actor');
         $results = [
             (new StateHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client)))->get('store', 'key', \DateTimeImmutable::class)->value,
-            $actor->invokeActorMethod('POST', $reference, 'method', as: \DateTimeImmutable::class),
-            $actor->getActorState($reference, 'key', \DateTimeImmutable::class),
+            $actor->invoke('POST', $reference, 'method', as: \DateTimeImmutable::class),
+            $actor->getState($reference, 'key', \DateTimeImmutable::class),
             (new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client)))
                 ->send(new BindingRequest('binding', 'get'), \DateTimeImmutable::class)->data,
         ];
@@ -48,7 +48,7 @@ class HandlerResponseTypeTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, body: '{"name":"actor"}')]);
         $handler = $this->getNewActorHandler($stack->client);
 
-        $result = $handler->invokeActorMethod(
+        $result = $handler->invoke(
             'POST',
             new ActorReference('id', 'Actor'),
             'method',
@@ -76,7 +76,7 @@ class HandlerResponseTypeTest extends DaprTests
         $stack = $this->getHttpClientStack([new Response(200, body: '{"name":"actor-state"}')]);
         $handler = $this->getNewActorHandler($stack->client);
 
-        $result = $handler->getActorState(
+        $result = $handler->getState(
             new ActorReference('id', 'Actor'),
             'key',
             HandlerResponseDto::class,

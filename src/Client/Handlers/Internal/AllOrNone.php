@@ -7,15 +7,16 @@ namespace Dapr\Client\Handlers\Internal;
 use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
+use Psr\Http\Message\ResponseInterface;
 
-/** @internal Joins several null-valued writes into one promise that succeeds only when all of them do. */
+/** @internal Joins several writes into one promise that succeeds only when all of them do. */
 final class AllOrNone
 {
     /**
      * Settles once all members finish, rejecting with the first failure after cancelling remaining pending members.
      * Cancelling the returned promise cancels all members (Guzzle's `Utils::all()` leaves them running).
      *
-     * @param list<PromiseInterface<null>> $members
+     * @param list<PromiseInterface<ResponseInterface>> $members
      *
      * @return PromiseInterface<null>
      */
@@ -40,7 +41,7 @@ final class AllOrNone
     }
 
     /**
-     * @param list<PromiseInterface<null>> $promises
+     * @param list<PromiseInterface<ResponseInterface>> $promises
      */
     public static function cancelAll(array $promises): void
     {

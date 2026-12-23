@@ -7,12 +7,10 @@ namespace Dapr\Client\Handlers;
 use Dapr\Client\ConfigurationItem;
 use Dapr\Client\ConfigurationSubscription;
 use Dapr\Client\Internal\PathSegment;
-use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\MalformedResponse;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\Helpers\Internal\MetadataQuery;
@@ -35,36 +33,18 @@ class ConfigurationHandler
      */
     public function get(string $storeName, array $keys = [], array $metadata = []): array
     {
-        return Await::on($this->getRequest($storeName, $keys, $metadata), $this->transport);
-    }
-
-    /**
-     * @param array<array-key, string|int|float|bool|null> $keys
-     * @param array<array-key, string|int|float|bool|null> $metadata
-     * @return PromiseInterface<array<string, ConfigurationItem>>
-     */
-    private function getRequest(string $storeName, array $keys = [], array $metadata = []): PromiseInterface
-    {
-        $query = $this->buildQuery($keys, $metadata);
-        $storeName = PathSegment::encode($storeName, 'storeName');
-        return PromiseHandler::handle(
-            $this->transport->request('GET', "/v1.0/configuration/{$storeName}", ['query' => $query]),
-            static function (ResponseInterface $response): array {
-                // Sidecar returns 204 with no body when none of the requested keys exist.
-                if ($response->getStatusCode() === 204) {
-                    return [];
-                }
-
-                $body = $response->getBody()->getContents();
-                // @mago-expect analysis:mixed-assignment — JsonHelper::decode mirrors json_decode's mixed result before validation.
-                $configuration = ResponseJson::parse($response, $body, 'a JSON object');
-                if (!is_array($configuration)) {
-                    throw MalformedResponse::expected('a JSON object', $response, $body);
-                }
-
-                return ConfigurationItem::listFromArray($configuration);
-            },
+        $response = Await::response(
+            $this->transport,
+            'GET',
+            '/v1.0/configuration/' . PathSegment::encode($storeName, 'storeName'),
+            ['query' => self::query($keys, $metadata)],
         );
+        // Sidecar returns 204 with no body when none of the requested keys exist.
+        if ($response->getStatusCode() === 204) {
+            return [];
+        }
+
+        return ConfigurationItem::listFromArray(ResponseJson::decode($response, 'a JSON object'));
     }
 
     /**
@@ -83,12 +63,18 @@ class ConfigurationHandler
      */
     public function register(string $storeName, array $keys = [], array $metadata = []): ConfigurationSubscription
     {
-        $request = $this->registerRequest($storeName, $keys, $metadata);
+        $request = $this->transport->request(
+            'GET',
+            '/v1.0/configuration/' . PathSegment::encode($storeName, 'storeName') . '/subscribe',
+            ['query' => self::query($keys, $metadata)],
+        );
         try {
-            return Await::on($request, $this->transport);
+            $response = Await::on($request, $this->transport);
         } catch (TaskCancelled $cancelled) {
-            throw $this->abandonedRegistration($request, $cancelled);
+            throw $this->abandonedRegistration($storeName, $request, $cancelled);
         }
+
+        return self::subscription($storeName, $response);
     }
 
     /**
@@ -96,19 +82,23 @@ class ConfigurationHandler
      * to avoid leaking it, attaching the subscription to {@see TaskCancelled} if cleanup fails. Pending registrations
      * remain unknown, like any aborted request.
      *
-     * @param PromiseInterface<ConfigurationSubscription> $request
+     * @param PromiseInterface<ResponseInterface> $request
      */
-    private function abandonedRegistration(PromiseInterface $request, TaskCancelled $cancelled): TaskCancelled
-    {
+    private function abandonedRegistration(
+        string $storeName,
+        PromiseInterface $request,
+        TaskCancelled $cancelled,
+    ): TaskCancelled {
         if ($request->getState() !== PromiseInterface::FULFILLED) {
             return $cancelled;
         }
-        $subscription = $request->wait();
         try {
-            $confirmed = Await::on(
-                $this->unsubscribeRequest($subscription->storeName, $subscription->id),
-                $this->transport,
-            );
+            $subscription = self::subscription($storeName, $request->wait());
+        } catch (DaprException) {
+            return $cancelled; // without an ID there is nothing to unsubscribe
+        }
+        try {
+            $confirmed = $this->unsubscribe($subscription->storeName, $subscription->id);
         } catch (DaprException $failure) {
             return new TaskCancelled($subscription, $failure);
         }
@@ -124,35 +114,23 @@ class ConfigurationHandler
             );
     }
 
-    /**
-     * @param array<array-key, string|int|float|bool|null> $keys
-     * @param array<array-key, string|int|float|bool|null> $metadata
-     * @return PromiseInterface<ConfigurationSubscription>
-     */
-    private function registerRequest(string $storeName, array $keys = [], array $metadata = []): PromiseInterface
+    private static function subscription(string $storeName, ResponseInterface $response): ConfigurationSubscription
     {
-        return PromiseHandler::handle(
-            $this->transport->request('GET', self::subscribePath($storeName), [
-                'query' => $this->buildQuery($keys, $metadata),
-            ]),
-            static function (ResponseInterface $response) use ($storeName): ConfigurationSubscription {
-                $body = (string) $response->getBody();
-                // @mago-expect analysis:mixed-assignment — decoded JSON; the ID is checked below
-                $registration = ResponseJson::parse($response, $body, 'a JSON registration');
-                $id = is_array($registration) ? $registration['id'] ?? null : null;
-                if (!is_string($id) || $id === '') {
-                    throw new DaprException(
-                        "The sidecar answered the configuration subscription of store '{$storeName}' without a "
-                        . 'subscription ID, so it cannot be unsubscribed',
-                        $response->getStatusCode(),
-                        statusCode: $response->getStatusCode(),
-                        responseBody: $body,
-                    );
-                }
+        $body = (string) $response->getBody();
+        // @mago-expect analysis:mixed-assignment — decoded JSON; the ID is checked below
+        $registration = ResponseJson::parse($response, $body, 'a JSON registration');
+        $id = is_array($registration) ? $registration['id'] ?? null : null;
+        if (!is_string($id) || $id === '') {
+            throw new DaprException(
+                "The sidecar answered the configuration subscription of store '{$storeName}' without a "
+                . 'subscription ID, so it cannot be unsubscribed',
+                $response->getStatusCode(),
+                statusCode: $response->getStatusCode(),
+                responseBody: $body,
+            );
+        }
 
-                return new ConfigurationSubscription($storeName, $id);
-            },
-        );
+        return new ConfigurationSubscription($storeName, $id);
     }
 
     /**
@@ -165,50 +143,30 @@ class ConfigurationHandler
      */
     public function unsubscribe(string $storeName, string $subscriptionId): bool
     {
-        return Await::on($this->unsubscribeRequest($storeName, $subscriptionId), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<bool>
-     */
-    private function unsubscribeRequest(string $storeName, string $subscriptionId): PromiseInterface
-    {
-        $path =
+        $response = Await::response(
+            $this->transport,
+            'GET',
             '/v1.0/configuration/'
             . PathSegment::encode($storeName, 'storeName')
             . '/'
             . PathSegment::encode($subscriptionId, 'subscriptionId')
-            . '/unsubscribe';
-
-        return PromiseHandler::handle(
-            $this->transport->request('GET', $path),
-            static function (ResponseInterface $response): bool {
-                if (intdiv($response->getStatusCode(), 100) !== 2) {
-                    throw DaprException::fromResponse($response);
-                }
-
-                try {
-                    // @mago-expect analysis:mixed-assignment — decoded JSON; only a boolean `ok` of true confirms
-                    $result = JsonHelper::decode($response->getBody()->getContents());
-                } catch (\JsonException) {
-                    return false; // a 2xx without a readable confirmation does not confirm anything
-                }
-
-                return is_array($result) && ($result['ok'] ?? null) === true;
-            },
+            . '/unsubscribe',
         );
-    }
+        try {
+            // @mago-expect analysis:mixed-assignment — decoded JSON; only a boolean `ok` of true confirms
+            $result = JsonHelper::decode($response->getBody()->getContents());
+        } catch (\JsonException) {
+            return false; // a 2xx without a readable confirmation does not confirm anything
+        }
 
-    private static function subscribePath(string $storeName): string
-    {
-        return '/v1.0/configuration/' . PathSegment::encode($storeName, 'storeName') . '/subscribe';
+        return is_array($result) && ($result['ok'] ?? null) === true;
     }
 
     /**
      * @param array<array-key, string|int|float|bool|null> $keys
      * @param array<array-key, string|int|float|bool|null> $metadata
      */
-    private function buildQuery(array $keys, array $metadata): string
+    private static function query(array $keys, array $metadata): string
     {
         $query = ['key' => array_map(strval(...), array_values($keys))];
         $metadata = array_map(static fn(string|int|float|bool|null $value): string => (string) $value, $metadata);

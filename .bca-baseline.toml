@@ -37,24 +37,6 @@ metric = "wmc"
 value = 170.0
 
 [[entry]]
-path = "src/Client/Handlers/ActorHandler.php"
-qualified = "ActorHandler"
-metric = "nom"
-value = 35.0
-
-[[entry]]
-path = "src/Client/Handlers/StateHandler.php"
-qualified = "StateHandler"
-metric = "nom"
-value = 32.0
-
-[[entry]]
-path = "src/Client/Handlers/StateHandler.php"
-qualified = "StateHandler"
-metric = "wmc"
-value = 64.0
-
-[[entry]]
 path = "src/Grpc/Internal/Codec.php"
 qualified = "Codec"
 metric = "wmc"

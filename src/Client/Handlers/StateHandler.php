@@ -9,7 +9,6 @@ use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\Handlers\Internal\AllOrNone;
 use Dapr\Client\Handlers\Internal\AlphaRequest;
 use Dapr\Client\Internal\PathSegment;
-use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\StateQuery;
 use Dapr\Client\StateQueryResponse;
@@ -23,12 +22,11 @@ use Dapr\Exceptions\EtagConflict;
 use Dapr\Helpers\Internal\Hydrator;
 use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\Helpers\Internal\MetadataQuery;
+use Dapr\Helpers\Internal\MetadataValue;
 use Dapr\State\StateItem;
-use GuzzleHttp\Promise\PromiseInterface;
-use Psr\Http\Message\ResponseInterface;
 
 // @mago-expect lint:cyclomatic-complexity — Dapr state operations form one cohesive building block
-// @mago-expect lint:too-many-methods — expose the complete Dapr state API through this handler
+// @mago-expect lint:too-many-methods — one method per state operation, and the helpers they share
 class StateHandler
 {
     public function __construct(
@@ -49,30 +47,20 @@ class StateHandler
         ?Consistency $consistency = null,
         array $metadata = [],
     ): StateItem {
-        $response = Await::on($this->getRequest($storeName, $key, $consistency, $metadata), $this->transport);
-
-        // Hydrate after awaiting so user code runs in the calling task and sees its context.
-        return self::stateItem($response, $as, $key, $consistency, $metadata);
-    }
-
-    /**
-     * @param array<array-key, mixed> $metadata
-     *
-     * @return PromiseInterface<ResponseInterface>
-     */
-    private function getRequest(
-        string $storeName,
-        string $key,
-        ?Consistency $consistency,
-        array $metadata,
-    ): PromiseInterface {
-        $options = MetadataQuery::from($metadata);
+        $query = MetadataQuery::from($metadata);
         if ($consistency !== null) {
-            $options['consistency'] = $consistency->consistency();
-            $options['concurrency'] = $consistency->concurrency();
+            $query['consistency'] = $consistency->consistency();
+            $query['concurrency'] = $consistency->concurrency();
         }
+        $response = Await::response($this->transport, 'GET', self::keyPath($storeName, $key), ['query' => $query]);
+        // Dapr returns 204 with an empty body for missing keys.
+        /** @var mixed $value */
+        $value = $response->getStatusCode() === 204 ? null : ResponseJson::value($response, 'a JSON value');
+        /** @var mixed $value */
+        $value = Hydrator::hydrate($as, $value);
+        $etag = $response->getHeader('Etag')[0] ?? '';
 
-        return $this->transport->request('GET', self::keyPath($storeName, $key), ['query' => $options]);
+        return new StateItem($key, $value, $consistency, $etag === '' ? null : $etag, $metadata);
     }
 
     /**
@@ -86,66 +74,49 @@ class StateHandler
      */
     public function getBulk(string $storeName, array $keys, int $parallelism = 10, array $metadata = []): array
     {
-        return Await::on($this->getBulkRequest($storeName, $keys, $parallelism, $metadata), $this->transport);
-    }
-
-    /**
-     * @param list<string> $keys
-     * @param array<array-key, mixed> $metadata
-     *
-     * @return PromiseInterface<array<string, BulkStateItem>>
-     */
-    private function getBulkRequest(
-        string $storeName,
-        array $keys,
-        int $parallelism = 10,
-        array $metadata = [],
-    ): PromiseInterface {
         self::assertKeys($keys);
-
-        return PromiseHandler::handle(
-            $this->transport->request('POST', self::storePath($storeName, '/bulk'), [
-                'body' => JsonHelper::encode([
-                    'keys' => $keys,
-                    'parallelism' => $parallelism,
-                ]),
-                'query' => MetadataQuery::from($metadata),
+        $response = Await::response($this->transport, 'POST', self::storePath($storeName, '/bulk'), [
+            'body' => JsonHelper::encode([
+                'keys' => $keys,
+                'parallelism' => $parallelism,
             ]),
-            static function (ResponseInterface $response): array {
-                $items = ResponseJson::decode(
-                    $response,
-                    'a JSON list of state items with keys',
-                    static fn(array $items): bool => (
-                        array_is_list($items)
-                        && ResponseJson::records($items, ['key'], ['etag' => ['string', 'int'], 'error' => ['string']])
-                    ),
-                );
-                /** @var list<array{key: string, data?: mixed, etag?: string|int|null, error?: string}> $items */
-                return self::bulkItems($items);
-            },
+            'query' => MetadataQuery::from($metadata),
+        ]);
+        /** @var list<array{key: string, data?: mixed, etag?: string|int|null, error?: string|null}> $items */
+        $items = ResponseJson::decode(
+            $response,
+            'a JSON list of state items with keys',
+            static fn(array $items): bool => (
+                array_is_list($items)
+                && ResponseJson::records($items, ['key'], ['etag' => ['string', 'int'], 'error' => ['string']])
+            ),
         );
+        $results = [];
+        foreach ($items as $item) {
+            $error = $item['error'] ?? '';
+            $results[$item['key']] = new BulkStateItem(
+                key: $item['key'],
+                value: $item['data'] ?? null,
+                etag: self::etag($item),
+                found: array_key_exists('data', $item),
+                error: $error === '' ? null : $error,
+            );
+        }
+
+        return $results;
     }
 
     /**
+     * Writes items. Several items are not written atomically; use {@see transaction()} for that.
+     *
      * @throws EtagConflict when the sidecar returns `409 Conflict` for a stale ETag (stores using other status codes
      *                      surface as `DaprException`)
      * @throws DaprException when the store rejects the write for another reason
      */
     public function save(string $storeName, StateItem ...$items): void
     {
-        Await::on($this->saveRequest($storeName, ...$items), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<null>
-     */
-    private function saveRequest(string $storeName, StateItem ...$items): PromiseInterface
-    {
         self::assertKeys(array_map(static fn(StateItem $item): string => $item->key, $items));
-
-        return $this->writeRequest('POST', self::storePath($storeName), [
-            'body' => JsonHelper::encode(array_values($items)),
-        ]);
+        $this->write(self::storePath($storeName), ['body' => JsonHelper::encode(array_values($items))]);
     }
 
     /**
@@ -157,119 +128,104 @@ class StateHandler
      */
     public function delete(string $storeName, DeleteTransactionRequest|string ...$keys): void
     {
-        Await::on($this->deleteRequests($storeName, ...$keys), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<null>
-     */
-    private function deleteRequests(string $storeName, DeleteTransactionRequest|string ...$keys): PromiseInterface
-    {
-        $requests = array_map(static fn(DeleteTransactionRequest|string $key): DeleteTransactionRequest => is_string(
-            $key,
-        )
-                ? new DeleteTransactionRequest($key)
-                : $key, array_values($keys));
-        $prepared = [];
-        foreach ($requests as $request) {
-            // Validate all ETags before sending any request so a bad batch never partially executes.
-            if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $request->etag) === 1) {
-                throw new \InvalidArgumentException("The ETag of key \"{$request->key}\" is not a valid header value.");
-            }
-            $prepared[] = [self::keyPath($storeName, $request->key), $request];
+        $requests = [];
+        foreach ($keys as $key) {
+            $delete = is_string($key) ? new DeleteTransactionRequest($key) : $key;
+            // Validate every key before sending any request so a bad batch never partially executes.
+            $requests[] = [self::keyPath($storeName, $delete->key), self::deleteOptions($delete)];
         }
         $deletes = [];
         try {
-            foreach ($prepared as [$path, $request]) {
-                $deletes[] = $this->deleteRequest($path, $request);
+            foreach ($requests as [$path, $options]) {
+                $deletes[] = $this->transport->request('DELETE', $path, $options);
             }
         } catch (\Throwable $failure) {
             AllOrNone::cancelAll($deletes);
             throw $failure;
         }
-
-        return AllOrNone::settle($deletes);
+        try {
+            Await::on(AllOrNone::settle($deletes), $this->transport);
+        } catch (DaprException $failure) {
+            throw self::writeFailure($failure);
+        }
     }
 
     /**
-     * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
-     * @param array<array-key, mixed> $metadata
-     */
-    public function transaction(string $storeName, array $operations, array $metadata = []): void
-    {
-        Await::on($this->transactionRequest($storeName, $operations, $metadata), $this->transport);
-    }
-
-    /**
+     * Runs all operations in one transaction.
+     *
      * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
      * @param array<array-key, mixed> $metadata
      *
-     * @return PromiseInterface<null>
+     * @throws EtagConflict when the sidecar returns `409 Conflict` for a stale ETag
+     * @throws DaprException when the store rejects the transaction
      */
-    private function transactionRequest(string $storeName, array $operations, array $metadata = []): PromiseInterface
+    public function transaction(string $storeName, array $operations, array $metadata = []): void
     {
+        $operations = array_values($operations);
         self::assertKeys(array_map(
             static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): string => $operation->key,
-            array_values($operations),
+            $operations,
         ));
         $body = [
             'operations' => array_map(
                 static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): array => $operation->toArray(),
-                array_values($operations),
+                $operations,
             ),
         ];
-        // Cast to object so an empty metadata map encodes as `{}` rather than `[]`.
         if ($metadata !== []) {
-            $body['metadata'] = \Dapr\Helpers\Internal\MetadataValue::map($metadata);
+            $body['metadata'] = MetadataValue::map($metadata);
         }
-        return $this->writeRequest('POST', self::storePath($storeName, '/transaction'), [
-            'body' => JsonHelper::encode($body),
-        ]);
+        $this->write(self::storePath($storeName, '/transaction'), ['body' => JsonHelper::encode($body)]);
     }
 
     /**
-     * @param array<array-key, mixed>|StateQuery $query
-     * @param array<array-key, mixed> $metadata
-     */
-    public function query(string $storeName, array|StateQuery $query, array $metadata = []): StateQueryResponse
-    {
-        return Await::on($this->queryRequest($storeName, $query, $metadata), $this->transport);
-    }
-
-    /**
+     * Queries the values in a store that supports it (alpha API).
+     *
      * @param array<array-key, mixed>|StateQuery $query
      * @param array<array-key, mixed> $metadata
      *
-     * @return PromiseInterface<StateQueryResponse>
+     * @throws DaprException when the store cannot run the query
      */
-    private function queryRequest(string $storeName, array|StateQuery $query, array $metadata = []): PromiseInterface
+    public function query(string $storeName, array|StateQuery $query, array $metadata = []): StateQueryResponse
     {
-        return PromiseHandler::handle(
-            $this->transport->request('POST', AlphaRequest::path('state', $storeName, 'query'), [
-                'body' => JsonHelper::encode($query),
-                'query' => MetadataQuery::from($metadata),
-            ]),
-            static function (ResponseInterface $response): StateQueryResponse {
-                $data = ResponseJson::decode(
-                    $response,
-                    'a JSON object with a list of results',
-                    static fn(array $data): bool => (
-                        ResponseJson::optional($data, ['token' => ['string']])
-                        && ResponseJson::listOfRecords(
-                            $data,
-                            'results',
-                            [],
-                            [
-                                'key' => ['string'],
-                                'etag' => ['string', 'int'],
-                                'error' => ['string'],
-                            ],
-                        )
-                    ),
-                );
-                /** @var array<string, mixed> $data */
-                return self::queryResponse($data);
-            },
+        $response = Await::response($this->transport, 'POST', AlphaRequest::path('state', $storeName, 'query'), [
+            'body' => JsonHelper::encode($query),
+            'query' => MetadataQuery::from($metadata),
+        ]);
+        /** @var array{
+         *     token?: string|null,
+         *     results?: list<array{key?: string|null, data?: mixed, etag?: string|int|null, error?: string|null}>|null,
+         * } $data
+         */
+        $data = ResponseJson::decode(
+            $response,
+            'a JSON object with a list of results',
+            static fn(array $data): bool => (
+                ResponseJson::optional($data, ['token' => ['string']])
+                && ResponseJson::listOfRecords(
+                    $data,
+                    'results',
+                    [],
+                    [
+                        'key' => ['string'],
+                        'etag' => ['string', 'int'],
+                        'error' => ['string'],
+                    ],
+                )
+            ),
+        );
+
+        return new StateQueryResponse(
+            results: array_map(
+                static fn(array $item): StateQueryResult => new StateQueryResult(
+                    key: $item['key'] ?? '',
+                    data: $item['data'] ?? null,
+                    etag: self::etag($item),
+                    error: $item['error'] ?? null,
+                ),
+                $data['results'] ?? [],
+            ),
+            token: $data['token'] ?? null,
         );
     }
 
@@ -298,73 +254,23 @@ class StateHandler
     }
 
     /**
-     * @param array<array-key, mixed> $metadata
+     * @param array{etag?: string|int|null, ...} $item
      */
-    private static function stateItem(
-        ResponseInterface $response,
-        string $as,
-        string $key,
-        ?Consistency $consistency,
-        array $metadata,
-    ): StateItem {
-        // Dapr returns 204 with an empty body for missing keys.
-        /** @var mixed $value */
-        $value = $response->getStatusCode() === 204 ? null : ResponseJson::value($response, 'a JSON value');
-        /** @var mixed $value */
-        $value = Hydrator::hydrate($as, $value);
-
-        $etag = $response->getHeader('Etag')[0] ?? '';
-
-        return new StateItem($key, $value, $consistency, $etag === '' ? null : $etag, $metadata);
+    private static function etag(array $item): ?string
+    {
+        return ($item['etag'] ?? null) === null ? null : (string) $item['etag'];
     }
 
     /**
-     * @param list<array{key: string, data?: mixed, etag?: string|int|null, error?: string}> $items
+     * @return array{query: array<string, mixed>, headers?: array<string, string>}
      *
-     * @return array<string, BulkStateItem> the items by key
+     * @throws \InvalidArgumentException when the ETag cannot be sent in a header
      */
-    private static function bulkItems(array $items): array
+    private static function deleteOptions(DeleteTransactionRequest $delete): array
     {
-        $results = [];
-        foreach ($items as $result) {
-            $error = $result['error'] ?? '';
-            $results[$result['key']] = new BulkStateItem(
-                key: $result['key'],
-                value: $result['data'] ?? null,
-                etag: array_key_exists('etag', $result) && $result['etag'] !== null ? (string) $result['etag'] : null,
-                found: array_key_exists('data', $result),
-                error: $error === '' ? null : $error,
-            );
+        if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $delete->etag) === 1) {
+            throw new \InvalidArgumentException("The ETag of key \"{$delete->key}\" is not a valid header value.");
         }
-        return $results;
-    }
-
-    /**
-     * @param array<string, mixed> $data
-     */
-    private static function queryResponse(array $data): StateQueryResponse
-    {
-        /** @var list<array{key?: string, data?: mixed, etag?: string|int|null, error?: string|null}> $items */
-        $items = $data['results'] ?? [];
-        $results = array_map(
-            static fn(array $item): StateQueryResult => new StateQueryResult(
-                key: $item['key'] ?? '',
-                data: $item['data'] ?? null,
-                etag: ($item['etag'] ?? null) === null ? null : (string) $item['etag'],
-                error: $item['error'] ?? null,
-            ),
-            $items,
-        );
-        /** @var string|null $token */
-        $token = $data['token'] ?? null;
-        return new StateQueryResponse(results: $results, token: $token);
-    }
-
-    /**
-     * @return PromiseInterface<null>
-     */
-    private function deleteRequest(string $path, DeleteTransactionRequest $delete): PromiseInterface
-    {
         $consistency = $delete->consistency ?? Consistency::EventualLastWrite;
         $consistency = $delete->etag === '' ? $consistency : $consistency->withFirstWrite();
         $options = [
@@ -377,31 +283,29 @@ class StateHandler
         if ($delete->etag !== '') {
             $options['headers'] = ['If-Match' => $delete->etag];
         }
-        return $this->writeRequest('DELETE', $path, $options);
+
+        return $options;
     }
 
     /**
-     * Sends a write request, translating HTTP `409 Conflict` into {@see EtagConflict}.
+     * @param array{body: string} $options
      *
-     * @param array{body?: string, query?: array, headers?: array} $options
-     *
-     * @return PromiseInterface<null>
+     * @throws DaprException
      */
-    private function writeRequest(string $method, string $path, array $options): PromiseInterface
+    private function write(string $path, array $options): void
     {
-        return PromiseHandler::handle(
-            $this->transport->request($method, $path, $options),
-            static function (ResponseInterface $response): null {
-                if (intdiv($response->getStatusCode(), 100) !== 2) {
-                    throw DaprException::fromResponse($response);
-                }
-                return null;
-            },
-            static function (\Throwable $failure): never {
-                throw $failure instanceof DaprException && $failure->getStatusCode() === 409
-                    ? EtagConflict::from($failure)
-                    : $failure;
-            },
-        );
+        try {
+            Await::response($this->transport, 'POST', $path, $options);
+        } catch (DaprException $failure) {
+            throw self::writeFailure($failure);
+        }
+    }
+
+    /**
+     * Turns HTTP `409 Conflict` into {@see EtagConflict}.
+     */
+    private static function writeFailure(DaprException $failure): DaprException
+    {
+        return $failure->getStatusCode() === 409 ? EtagConflict::from($failure) : $failure;
     }
 }

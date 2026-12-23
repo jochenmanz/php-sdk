@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\Client\Internal\PathSegment;
-use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\MetadataResponse;
+use Dapr\Client\RegisteredActor;
+use Dapr\Client\RegisteredComponent;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
-use GuzzleHttp\Promise\PromiseInterface;
-use Psr\Http\Message\ResponseInterface;
+use Dapr\Exceptions\DaprException;
 
 class MetadataHandler
 {
@@ -20,45 +20,12 @@ class MetadataHandler
     ) {}
 
     /**
-     * @throws \Dapr\Exceptions\DaprException when the sidecar fails to report metadata
+     * @throws DaprException when the sidecar fails to report metadata
      */
     public function get(): MetadataResponse
     {
-        return Await::on($this->getRequest(), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<\Dapr\Client\MetadataResponse>
-     */
-    private function getRequest(): PromiseInterface
-    {
-        return PromiseHandler::handle($this->transport->request('GET', '/v1.0/metadata'), $this->parseMetadata(...));
-    }
-
-    /**
-     * @throws \Dapr\Exceptions\DaprException when the sidecar rejects the update
-     */
-    public function set(string $key, string $value): void
-    {
-        Await::on($this->setRequest($key, $value), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<null>
-     */
-    private function setRequest(string $key, string $value): PromiseInterface
-    {
-        $key = PathSegment::encode($key, 'key');
-        return PromiseHandler::handle($this->transport->request('PUT', "/v1.0/metadata/{$key}", [
-            'body' => $value,
-            'headers' => ['Content-Type' => 'text/plain'],
-        ]), static fn(ResponseInterface $response): null => null);
-    }
-
-    private function parseMetadata(ResponseInterface $response): MetadataResponse
-    {
         $data = ResponseJson::decode(
-            $response,
+            Await::response($this->transport, 'GET', '/v1.0/metadata'),
             'a JSON object with lists of typed actors and named components',
             static fn(array $data): bool => (
                 ResponseJson::optional($data, ['id' => ['string'], 'extended' => ['array']])
@@ -79,7 +46,7 @@ class MetadataHandler
         return new MetadataResponse(
             id: $data['id'] ?? '',
             actors: array_map(
-                static fn(array $actor): \Dapr\Client\RegisteredActor => new \Dapr\Client\RegisteredActor(
+                static fn(array $actor): RegisteredActor => new RegisteredActor(
                     type: $actor['type'],
                     count: $actor['count'] ?? 0,
                 ),
@@ -87,7 +54,7 @@ class MetadataHandler
             ),
             extended: $data['extended'] ?? [],
             components: array_map(
-                static fn(array $component): \Dapr\Client\RegisteredComponent => new \Dapr\Client\RegisteredComponent(
+                static fn(array $component): RegisteredComponent => new RegisteredComponent(
                     name: $component['name'],
                     type: $component['type'],
                     version: $component['version'] ?? '',
@@ -95,5 +62,18 @@ class MetadataHandler
                 $data['components'] ?? [],
             ),
         );
+    }
+
+    /**
+     * Sets a custom metadata attribute of the sidecar, reported by {@see get()} under `extended`.
+     *
+     * @throws DaprException when the sidecar rejects the update
+     */
+    public function set(string $key, string $value): void
+    {
+        Await::response($this->transport, 'PUT', '/v1.0/metadata/' . PathSegment::encode($key, 'key'), [
+            'body' => $value,
+            'headers' => ['Content-Type' => 'text/plain'],
+        ]);
     }
 }

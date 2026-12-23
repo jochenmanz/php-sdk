@@ -59,11 +59,14 @@ $client->state->save('statestore', new \Dapr\State\StateItem('key', 'value'));
 | `executeStateTransaction` | `$client->state->transaction` |
 | the `…Async` variants | the HTTP client has no `...Async` methods; use `Dapr\Concurrency\Concurrent::all()` |
 | `publishEvent` | `$client->pubsub->publish` |
-| `invokeMethod` | `$client->invoke->invokeMethod` (the PSR-7 response), or `$client->invoke->invoke` (the decoded body) |
-| `invokeBinding` | `$client->binding->send` |
+| `invokeMethod` | `$client->invoke->invokeMethod` (the PSR-7 response), or `$client->invoke->invoke` (the decoded body). The HTTP headers argument `metadata` is now `headers` |
+| `invokeBinding` | `$client->binding->send`; the argument `dataType` is now `as` |
 | `getSecret`, `getBulkSecret` | `$client->secret->get`, `getBulk` |
-| `invokeActorMethod`, `getActorState`, `saveActorState`, `createActorReminder`, `getActorReminder`, `deleteActorReminder`, `createActorTimer`, `deleteActorTimer` | `$client->actor->…` |
-| the actor reminder and timer methods (`createActorReminder`, `deleteActorReminder`, `createActorTimer`, `deleteActorTimer`, and the actor's `createReminder()`, `deleteReminder()`, `createTimer()`, `deleteTimer()`) | return `void` and throw a `DaprException` unless the sidecar answers `204`, where 1.x returned a bool; drop any `if (!$actor->createTimer(...))` check and catch `DaprException` instead |
+| `invokeActorMethod` | `$client->actor->invoke` |
+| `getActorState`, `saveActorState` | `$client->actor->getState`, `saveState` |
+| `createActorReminder`, `getActorReminder`, `deleteActorReminder` | `$client->actor->createReminder`, `getReminder`, `deleteReminder` |
+| `createActorTimer`, `deleteActorTimer` | `$client->actor->createTimer`, `deleteTimer` |
+| the results of `saveActorState` and of the reminder and timer methods (on the client, and the actor's `createReminder()`, `deleteReminder()`, `createTimer()`, `deleteTimer()`) | return `void` and throw a `DaprException` unless the sidecar answers `204`, where 1.x returned a bool; drop any `if (!$actor->createTimer(...))` check and catch `DaprException` instead |
 | `isDaprHealthy()` | `$client->sidecar->isHealthy()` |
 | `getMetadata()` | `$client->metadata->get()` |
 | `shutdown(afterRequest: …)` | `$client->sidecar->shutdown()`, or `register_shutdown_function($client->sidecar->createShutdownHandler())` |

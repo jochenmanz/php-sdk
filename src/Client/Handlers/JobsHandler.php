@@ -7,7 +7,6 @@ namespace Dapr\Client\Handlers;
 use Dapr\Client\Handlers\Internal\JobMessage;
 use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\PathSegment;
-use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Job;
 use Dapr\Client\JobFailurePolicy;
@@ -20,8 +19,6 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\MalformedResponse;
 use Dapr\Grpc\Internal\AnyValue;
 use Dapr\Helpers\Internal\JsonHelper;
-use GuzzleHttp\Promise\PromiseInterface;
-use Psr\Http\Message\ResponseInterface;
 
 // @mago-expect lint:excessive-parameter-list — maps to Dapr jobs API request body fields
 class JobsHandler
@@ -40,8 +37,14 @@ class JobsHandler
     }
 
     /**
+     * Schedules a job, which the sidecar delivers to the app when it is due. Give `$schedule`, `$dueTime` or both.
+     *
+     * @param mixed $data JSON-encodable payload for the job handler
      * @param ?string $schedule cron expression or `@every 1m`-style period
      * @param ?string $dueTime initial trigger time (RFC 3339 timestamp or Go duration such as `10s`)
+     * @param ?int $repeats number of triggers; unlimited when omitted
+     * @param ?string $ttl when the job expires (same formats as `$dueTime`)
+     * @param ?bool $overwrite replaces an existing job of the same name, which is an error otherwise
      * @param JobFailurePolicy|array<string, mixed>|null $failurePolicy policy applied when job execution fails
      */
     public function schedule(
@@ -54,41 +57,17 @@ class JobsHandler
         ?bool $overwrite = null,
         JobFailurePolicy|array|null $failurePolicy = null,
     ): void {
-        Await::on(
-            $this->scheduleRequest($name, $data, $schedule, $dueTime, $repeats, $ttl, $overwrite, $failurePolicy),
-            $this->transport,
-        );
-    }
-
-    /**
-     * @return PromiseInterface<null>
-     */
-    private function scheduleRequest(
-        string $name,
-        mixed $data,
-        ?string $schedule,
-        ?string $dueTime,
-        ?int $repeats,
-        ?string $ttl,
-        ?bool $overwrite,
-        JobFailurePolicy|array|null $failurePolicy,
-    ): PromiseInterface {
-        $body = [
-            ...RequestFields::optional('data', $data),
-            ...RequestFields::optional('schedule', $schedule),
-            ...RequestFields::optional('dueTime', $dueTime),
-            ...RequestFields::optional('repeats', $repeats),
-            ...RequestFields::optional('ttl', $ttl),
-            ...RequestFields::optional('overwrite', $overwrite),
-            ...RequestFields::optional('failure_policy', $failurePolicy),
-        ];
-
-        return PromiseHandler::handle(
-            $this->transport->request('POST', '/v1.0/jobs/' . PathSegment::encode($name, 'name'), [
-                'body' => JsonHelper::encode($body),
+        Await::response($this->transport, 'POST', self::path($name), [
+            'body' => JsonHelper::encode([
+                ...RequestFields::optional('data', $data),
+                ...RequestFields::optional('schedule', $schedule),
+                ...RequestFields::optional('dueTime', $dueTime),
+                ...RequestFields::optional('repeats', $repeats),
+                ...RequestFields::optional('ttl', $ttl),
+                ...RequestFields::optional('overwrite', $overwrite),
+                ...RequestFields::optional('failure_policy', $failurePolicy),
             ]),
-            static fn(ResponseInterface $response): null => null,
-        );
+        ]);
     }
 
     /**
@@ -100,24 +79,10 @@ class JobsHandler
      */
     public function get(string $name): ?Job
     {
-        return Await::on($this->getRequest($name), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<Job|null>
-     */
-    private function getRequest(string $name): PromiseInterface
-    {
-        return PromiseHandler::handle(
-            $this->transport->request('GET', '/v1.0/jobs/' . PathSegment::encode($name, 'name')),
-            static fn(ResponseInterface $response): ?Job => $response->getStatusCode() === 200
-                ? self::decodeJob($response)
-                : null,
-        );
-    }
-
-    private static function decodeJob(ResponseInterface $response): ?Job
-    {
+        $response = Await::response($this->transport, 'GET', self::path($name));
+        if ($response->getStatusCode() !== 200) {
+            return null;
+        }
         $body = $response->getBody()->getContents();
         // @mago-expect analysis:mixed-assignment — JSON decoding is mixed by contract; the result is narrowed below.
         $job = ResponseJson::parse($response, $body, 'a JSON object or null');
@@ -129,20 +94,12 @@ class JobsHandler
         };
     }
 
+    /**
+     * @throws DaprException when the sidecar rejects the call or cannot be reached
+     */
     public function delete(string $name): void
     {
-        Await::on($this->deleteRequest($name), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<null>
-     */
-    private function deleteRequest(string $name): PromiseInterface
-    {
-        return PromiseHandler::handle(
-            $this->transport->request('DELETE', '/v1.0/jobs/' . PathSegment::encode($name, 'name')),
-            static fn(ResponseInterface $response): null => null,
-        );
+        Await::response($this->transport, 'DELETE', self::path($name));
     }
 
     /**
@@ -172,5 +129,10 @@ class JobsHandler
             throw new \InvalidArgumentException('An empty prefix would delete every job of the app');
         }
         $this->rpc->call('dapr.proto.runtime.v1.Dapr/DeleteJobsByPrefix', ['name_prefix' => $prefix]);
+    }
+
+    private static function path(string $name): string
+    {
+        return '/v1.0/jobs/' . PathSegment::encode($name, 'name');
     }
 }

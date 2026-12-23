@@ -127,7 +127,7 @@ class CallbackActor extends AbstractActor implements CallbackActorApi
 
     public function relay(): mixed
     {
-        return $this->actors->invokeActorMethod('POST', new ActorReference('other', 'CallbackActor'), 'whoAmI', as: 'string');
+        return $this->actors->invoke('POST', new ActorReference('other', 'CallbackActor'), 'whoAmI', as: 'string');
     }
 
     public function tick(mixed $data = null): void

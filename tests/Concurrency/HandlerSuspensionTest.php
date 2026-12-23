@@ -142,14 +142,14 @@ final class HandlerSuspensionTest extends TestCase
             ),
         ];
         yield 'actor invoke' => [
-            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->invokeActorMethod(
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->invoke(
                 'POST',
                 new ActorReference('id', 'Type'),
                 'method',
             ),
         ];
         yield 'actor get state' => [
-            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->getActorState(
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->getState(
                 new ActorReference('id', 'Type'),
                 'key',
             ),
@@ -157,10 +157,10 @@ final class HandlerSuspensionTest extends TestCase
         yield 'actor create reminder' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler(
                 $sidecar,
-            )->createActorReminder(new ActorReference('id', 'Type'), new Reminder('r', new DateInterval('PT1S'), [])),
+            )->createReminder(new ActorReference('id', 'Type'), new Reminder('r', new DateInterval('PT1S'), [])),
         ];
         yield 'actor delete timer' => [
-            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->deleteActorTimer(
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->deleteTimer(
                 new ActorReference('id', 'Type'),
                 't',
             ),
@@ -174,30 +174,30 @@ final class HandlerSuspensionTest extends TestCase
         yield 'workflow schedule' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler(
                 $sidecar,
-            )->scheduleNewWorkflow('wf', ['a' => 1]),
+            )->schedule('wf', ['a' => 1]),
         ];
         yield 'workflow state' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler(
                 $sidecar,
-            )->getWorkflowState('wf'),
+            )->getState('wf'),
         ];
         yield 'workflow terminate' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler(
                 $sidecar,
-            )->terminateWorkflow('wf'),
+            )->terminate('wf'),
         ];
         yield 'workflow suspend' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler(
                 $sidecar,
-            )->suspendWorkflow('wf'),
+            )->suspend('wf'),
         ];
         yield 'workflow resume' => [
-            static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler($sidecar)->resumeWorkflow(
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler($sidecar)->resume(
                 'wf',
             ),
         ];
         yield 'workflow purge' => [
-            static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler($sidecar)->purgeWorkflow(
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new WorkflowHandler($sidecar)->purge(
                 'wf',
             ),
         ];

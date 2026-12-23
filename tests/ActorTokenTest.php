@@ -32,7 +32,7 @@ class ActorTokenTest extends TestCase
         $stack->push(Middleware::history($history));
 
         $handler = new ActorHandler(new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => $stack])), $context);
-        $handler->invokeActorMethod('POST', new ActorReference('actor-id', 'ActorType'), 'nestedCall');
+        $handler->invoke('POST', new ActorReference('actor-id', 'ActorType'), 'nestedCall');
 
         self::assertSame(
             ['token-one', 'token-two'],
@@ -65,7 +65,7 @@ class ActorTokenTest extends TestCase
             new \Dapr\Client\Transport\GuzzleTransport(new Client(['handler' => $stack])),
             new ReentrancyTokenContext(),
         );
-        $handler->invokeActorMethod('GET', new ActorReference('actor-id', 'ActorType'), 'nestedCall');
+        $handler->invoke('GET', new ActorReference('actor-id', 'ActorType'), 'nestedCall');
 
         self::assertFalse($history[0]['request']->hasHeader('Dapr-Reentrancy-Id'));
     }
@@ -95,7 +95,7 @@ class ActorTokenTest extends TestCase
         }
 
         $handler = $container->get(ActorHandler::class);
-        $handler->invokeActorMethod('GET', new ActorReference('actor-id', 'ActorType'), 'nestedCall');
+        $handler->invoke('GET', new ActorReference('actor-id', 'ActorType'), 'nestedCall');
 
         self::assertSame(['nested-token'], $history[0]['request']->getHeader('Dapr-Reentrancy-Id'));
 

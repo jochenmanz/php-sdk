@@ -10,7 +10,6 @@ use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\Internal\ActorSchedules;
 use Dapr\Client\Internal\PathSegment;
-use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Client\SidecarConfig;
@@ -23,10 +22,8 @@ use Dapr\Exceptions\KeyNotFound;
 use Dapr\Helpers\Internal\Hydrator;
 use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\State\Transaction;
-use GuzzleHttp\Promise\PromiseInterface;
-use Psr\Http\Message\ResponseInterface;
 
-// @mago-expect lint:too-many-methods — each actor operation has a public method and private request builder sharing one transport
+// @mago-expect lint:too-many-methods — one method per actor operation
 class ActorHandler
 {
     private RpcTransport $rpc;
@@ -53,36 +50,21 @@ class ActorHandler
     }
 
     /**
+     * Calls a method of an actor. {@see \Dapr\Actors\ActorProxy} does this through the actor's interface.
+     *
      * @param string $httpMethod `GET`, `POST`, `PUT` or `DELETE`
      *
      * @throws \InvalidArgumentException for unsupported HTTP methods, or when `$parameter` is passed with `GET` or
      *                                   `DELETE` (which carry no request body)
      * @throws DaprException when the sidecar or actor returns an error status
      */
-    public function invokeActorMethod(
+    public function invoke(
         string $httpMethod,
         ActorReference $actor,
         string $method,
         mixed $parameter = null,
         string $as = 'array',
     ): mixed {
-        // Hydrate after awaiting so user code runs in the calling task and sees its context.
-        return Hydrator::hydrate($as, Await::on(
-            $this->invokeActorMethodRequest($httpMethod, $actor, $method, $parameter),
-            $this->transport,
-        ));
-    }
-
-    /**
-     * @return PromiseInterface<mixed>
-     */
-    private function invokeActorMethodRequest(
-        string $httpMethod,
-        ActorReference $actor,
-        string $method,
-        mixed $parameter = null,
-    ): PromiseInterface {
-        $uri = $this->actorPath($actor, 'method', $method);
         $options = [];
         if ($this->reentrancyTokenContext?->hasToken()) {
             /** @var non-empty-array<string> $token */
@@ -104,39 +86,12 @@ class ActorHandler
         if ($carriesBody) {
             $options['body'] = JsonHelper::encode($parameter);
         }
-        $request = $this->transport->request($httpMethod, $uri, $options);
 
-        return PromiseHandler::handle($request, static function (ResponseInterface $response): mixed {
-            $body = $response->getBody()->getContents();
+        $response = Await::response($this->transport, $httpMethod, self::path($actor, 'method', $method), $options);
+        $body = $response->getBody()->getContents();
 
-            // Actors in other SDKs return an empty body for void methods.
-            return $body === '' ? null : ResponseJson::parse($response, $body, 'a JSON value');
-        });
-    }
-
-    /**
-     * Throws unless the sidecar confirmed the write with `204 No Content`.
-     *
-     * @throws DaprException for any other status
-     */
-    private static function confirmNoContent(ResponseInterface $response): null
-    {
-        if ($response->getStatusCode() !== 204) {
-            throw DaprException::fromResponse($response);
-        }
-
-        return null;
-    }
-
-    private function actorPath(ActorReference $actor, string ...$segments): string
-    {
-        $parts = [$actor->getActorType(), $actor->getActorId(), ...$segments];
-
-        return '/v1.0/actors/'
-        . implode('/', array_map(static fn(string $part): string => PathSegment::encode(
-            $part,
-            'actor path segment',
-        ), $parts));
+        // Actors in other SDKs return an empty body for void methods.
+        return Hydrator::hydrate($as, $body === '' ? null : ResponseJson::parse($response, $body, 'a JSON value'));
     }
 
     /**
@@ -144,82 +99,40 @@ class ActorHandler
      *
      * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
-    public function saveActorState(ActorReference $actor, Transaction $transaction): void
+    public function saveState(ActorReference $actor, Transaction $transaction): void
     {
         if ($transaction->isEmpty()) {
             return;
         }
 
-        Await::on($this->saveActorStateRequest($actor, $transaction), $this->transport);
+        $this->write('POST', self::path($actor, 'state'), $transaction->getTransaction());
     }
 
     /**
-     * @return PromiseInterface<null>
-     */
-    private function saveActorStateRequest(ActorReference $actor, Transaction $transaction): PromiseInterface
-    {
-        $options = ['body' => JsonHelper::encode($transaction->getTransaction())];
-        return PromiseHandler::handle(
-            $this->transport->request('POST', $this->actorPath($actor, 'state'), $options),
-            self::confirmNoContent(...),
-        );
-    }
-
-    public function getActorState(ActorReference $actor, string $key, string $as = 'array'): mixed
-    {
-        // Hydrate after awaiting so user code runs in the calling task and sees its context.
-        return Hydrator::hydrate($as, Await::on($this->getActorStateRequest($actor, $key), $this->transport));
-    }
-
-    /**
-     * Reads state like {@see getActorState()} but always blocks instead of suspending. Intended for code that must not
-     * suspend—such as {@see \Dapr\Actors\ActorState} property hooks, where PHP keeps the recursion guard active
-     * across suspension, causing sibling reads of the same property to bypass the hook.
+     * Reads one key of an actor's state.
      *
-     * @internal
+     * @param string $as class name or primitive type (`array`, `mixed`, `string`, `int`, `float`, `bool`)
      *
      * @throws KeyNotFound when the actor has no value for `$key`
      * @throws DaprException on any other error
      */
-    public function getActorStateBlocking(ActorReference $actor, string $key): mixed
+    public function getState(ActorReference $actor, string $key, string $as = 'array'): mixed
     {
-        return Hydrator::hydrate('array', $this->getActorStateRequest($actor, $key)->wait());
-    }
+        $response = Await::response($this->transport, 'GET', self::path($actor, 'state', $key));
 
-    /**
-     * @return PromiseInterface<mixed>
-     */
-    private function getActorStateRequest(ActorReference $actor, string $key): PromiseInterface
-    {
-        return PromiseHandler::handle(
-            $this->transport->request('GET', $this->actorPath($actor, 'state', $key)),
-            static fn(ResponseInterface $response): mixed => match ($response->getStatusCode()) {
-                KeyResponse::SUCCESS => ResponseJson::value($response, 'a JSON value'),
-                KeyResponse::KEY_NOT_FOUND => throw new KeyNotFound(),
-                default => throw DaprException::fromResponse($response),
-            },
-        );
+        return match ($response->getStatusCode()) {
+            KeyResponse::SUCCESS => Hydrator::hydrate($as, ResponseJson::value($response, 'a JSON value')),
+            KeyResponse::KEY_NOT_FOUND => throw new KeyNotFound(),
+            default => throw DaprException::fromResponse($response),
+        };
     }
 
     /**
      * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
-    public function createActorReminder(ActorReference $actor, Reminder $reminder): void
+    public function createReminder(ActorReference $actor, Reminder $reminder): void
     {
-        Await::on($this->createActorReminderRequest($actor, $reminder), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<null>
-     */
-    private function createActorReminderRequest(ActorReference $actor, Reminder $reminder): PromiseInterface
-    {
-        return PromiseHandler::handle(
-            $this->transport->request('POST', $this->actorPath($actor, 'reminders', $reminder->name), [
-                'body' => JsonHelper::encode($reminder),
-            ]),
-            self::confirmNoContent(...),
-        );
+        $this->write('POST', self::path($actor, 'reminders', $reminder->name), $reminder);
     }
 
     /**
@@ -228,21 +141,15 @@ class ActorHandler
      *
      * @throws DaprException when this app does not host the actor, or the sidecar cannot be reached
      */
-    public function getActorReminder(ActorReference $actor, string $name): ?Reminder
+    public function getReminder(ActorReference $actor, string $name): ?Reminder
     {
-        return Await::on($this->getActorReminderRequest($actor, $name), $this->transport);
-    }
+        try {
+            $response = Await::response($this->transport, 'GET', self::path($actor, 'reminders', $name));
+        } catch (DaprException $failure) {
+            return ActorSchedules::absent($failure);
+        }
 
-    /**
-     * @return PromiseInterface<\Dapr\Actors\Reminder|null>
-     */
-    private function getActorReminderRequest(ActorReference $actor, string $name): PromiseInterface
-    {
-        return PromiseHandler::handle(
-            $this->transport->request('GET', $this->actorPath($actor, 'reminders', $name)),
-            static fn(ResponseInterface $response): ?Reminder => ActorSchedules::reminders()->one($name, $response),
-            ActorSchedules::absent(...),
-        );
+        return ActorSchedules::reminders()->one($name, $response);
     }
 
     /**
@@ -253,40 +160,19 @@ class ActorHandler
      *
      * @throws DaprException when this app does not host the actor, or the sidecar cannot be reached
      */
-    public function listActorReminders(ActorReference $actor): array
+    public function listReminders(ActorReference $actor): array
     {
-        return Await::on($this->listActorRemindersRequest($actor), $this->transport);
-    }
+        $response = Await::response($this->transport, 'GET', self::path($actor, 'reminders'));
 
-    /**
-     * @return PromiseInterface<list<Reminder>>
-     */
-    private function listActorRemindersRequest(ActorReference $actor): PromiseInterface
-    {
-        return PromiseHandler::handle(
-            $this->transport->request('GET', $this->actorPath($actor, 'reminders')),
-            /** @return list<Reminder> */
-            static fn(ResponseInterface $response): array => ActorSchedules::reminders()->all($actor, $response),
-        );
+        return ActorSchedules::reminders()->all($actor, $response);
     }
 
     /**
      * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
-    public function deleteActorReminder(ActorReference $actor, string $name): void
+    public function deleteReminder(ActorReference $actor, string $name): void
     {
-        Await::on($this->deleteActorReminderRequest($actor, $name), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<null>
-     */
-    private function deleteActorReminderRequest(ActorReference $actor, string $name): PromiseInterface
-    {
-        return PromiseHandler::handle(
-            $this->transport->request('DELETE', $this->actorPath($actor, 'reminders', $name)),
-            self::confirmNoContent(...),
-        );
+        $this->write('DELETE', self::path($actor, 'reminders', $name));
     }
 
     /**
@@ -296,7 +182,7 @@ class ActorHandler
      * @throws \InvalidArgumentException when `$actorType` is empty
      * @throws DaprException when this app does not host the actor type, or the sidecar cannot be reached
      */
-    public function deleteActorReminders(string $actorType, ?string $actorId = null): void
+    public function deleteReminders(string $actorType, ?string $actorId = null): void
     {
         if ($actorType === '' || $actorId === '') {
             throw new \InvalidArgumentException('The actor type and ID must not be empty');
@@ -309,30 +195,17 @@ class ActorHandler
         // Dapr can do this in one call too, but looks the reminders up by a prefix: for the actor `a`, it would also delete
         // those of `a||b`.
         $actor = new ActorReference($actorId, $actorType);
-        foreach ($this->listActorReminders($actor) as $reminder) {
-            $this->deleteActorReminder($actor, $reminder->name);
+        foreach ($this->listReminders($actor) as $reminder) {
+            $this->deleteReminder($actor, $reminder->name);
         }
     }
 
     /**
      * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
-    public function createActorTimer(ActorReference $actor, Timer $timer): void
+    public function createTimer(ActorReference $actor, Timer $timer): void
     {
-        Await::on($this->createActorTimerRequest($actor, $timer), $this->transport);
-    }
-
-    /**
-     * @return PromiseInterface<null>
-     */
-    private function createActorTimerRequest(ActorReference $actor, Timer $timer): PromiseInterface
-    {
-        return PromiseHandler::handle(
-            $this->transport->request('POST', $this->actorPath($actor, 'timers', $timer->name), [
-                'body' => JsonHelper::encode($timer),
-            ]),
-            self::confirmNoContent(...),
-        );
+        $this->write('POST', self::path($actor, 'timers', $timer->name), $timer);
     }
 
     /**
@@ -340,21 +213,15 @@ class ActorHandler
      *
      * @throws DaprException when this sidecar does not own the actor, or cannot be reached
      */
-    public function getActorTimer(ActorReference $actor, string $name): ?Timer
+    public function getTimer(ActorReference $actor, string $name): ?Timer
     {
-        return Await::on($this->getActorTimerRequest($actor, $name), $this->transport);
-    }
+        try {
+            $response = Await::response($this->transport, 'GET', self::path($actor, 'timers', $name));
+        } catch (DaprException $failure) {
+            return ActorSchedules::absent($failure);
+        }
 
-    /**
-     * @return PromiseInterface<Timer|null>
-     */
-    private function getActorTimerRequest(ActorReference $actor, string $name): PromiseInterface
-    {
-        return PromiseHandler::handle(
-            $this->transport->request('GET', $this->actorPath($actor, 'timers', $name)),
-            static fn(ResponseInterface $response): ?Timer => ActorSchedules::timers()->one($name, $response),
-            ActorSchedules::absent(...),
-        );
+        return ActorSchedules::timers()->one($name, $response);
     }
 
     /**
@@ -364,39 +231,45 @@ class ActorHandler
      *
      * @throws DaprException when this sidecar does not own the actor, or cannot be reached
      */
-    public function listActorTimers(ActorReference $actor): array
+    public function listTimers(ActorReference $actor): array
     {
-        return Await::on($this->listActorTimersRequest($actor), $this->transport);
-    }
+        $response = Await::response($this->transport, 'GET', self::path($actor, 'timers'));
 
-    /**
-     * @return PromiseInterface<list<Timer>>
-     */
-    private function listActorTimersRequest(ActorReference $actor): PromiseInterface
-    {
-        return PromiseHandler::handle(
-            $this->transport->request('GET', $this->actorPath($actor, 'timers')),
-            /** @return list<Timer> */
-            static fn(ResponseInterface $response): array => ActorSchedules::timers()->all($actor, $response),
-        );
+        return ActorSchedules::timers()->all($actor, $response);
     }
 
     /**
      * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
-    public function deleteActorTimer(ActorReference $actor, string $name): void
+    public function deleteTimer(ActorReference $actor, string $name): void
     {
-        Await::on($this->deleteActorTimerRequest($actor, $name), $this->transport);
+        $this->write('DELETE', self::path($actor, 'timers', $name));
     }
 
     /**
-     * @return PromiseInterface<null>
+     * Sends a write, which the sidecar must confirm with `204 No Content`.
+     *
+     * @param mixed $body JSON-encodable; none when null
+     *
+     * @throws DaprException when the sidecar rejects the request or returns any other status
      */
-    private function deleteActorTimerRequest(ActorReference $actor, string $name): PromiseInterface
+    private function write(string $method, string $path, mixed $body = null): void
     {
-        return PromiseHandler::handle(
-            $this->transport->request('DELETE', $this->actorPath($actor, 'timers', $name)),
-            self::confirmNoContent(...),
-        );
+        $options = $body === null ? [] : ['body' => JsonHelper::encode($body)];
+        $response = Await::response($this->transport, $method, $path, $options);
+        if ($response->getStatusCode() !== 204) {
+            throw DaprException::fromResponse($response);
+        }
+    }
+
+    private static function path(ActorReference $actor, string ...$segments): string
+    {
+        $parts = [$actor->getActorType(), $actor->getActorId(), ...$segments];
+
+        return '/v1.0/actors/'
+        . implode('/', array_map(static fn(string $part): string => PathSegment::encode(
+            $part,
+            'actor path segment',
+        ), $parts));
     }
 }

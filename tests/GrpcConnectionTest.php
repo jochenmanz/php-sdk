@@ -17,8 +17,6 @@ use Dapr\Grpc\Internal\Http2\FrameSocket;
 use Dapr\Grpc\Internal\Http2\HeaderDecoder;
 use Dapr\Grpc\Internal\InsufficientStreamCapacity;
 use Dapr\Grpc\Internal\MalformedMessage;
-use Dapr\Mocks\BufferedPeer;
-use Dapr\Mocks\EndlessPeer;
 use Dapr\Mocks\GrpcServer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -166,24 +164,19 @@ class GrpcConnectionTest extends TestCase
         self::assertSame(66 * 105, $this->credited($server, 1), 'Reading should restore flow-control credit');
     }
 
+    /** A file never pauses either: each read returns more until its end. */
     public function testAServerThatNeverPausesDoesNotHoldUpTheReader(): void
     {
-        [$ours, $theirs] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0) ?: self::fail('No socket pair');
-        $endless = new ArrayObject(['peer' => $theirs, 'reads' => 0]);
-        // Refills the socket after every read, as a fast sender does
-        stream_filter_register('test.refill', EndlessPeer::class);
-        stream_filter_append($ours, 'test.refill', STREAM_FILTER_READ, $endless);
-        fwrite($theirs, str_repeat('x', 8192));
-        $socket = new FrameSocket($ours, 'sidecar:50001');
+        $file = self::fileWith(str_repeat('x', 8 << 20));
+        $socket = new FrameSocket($file, 'sidecar:50001');
         $socket->receive();
 
-        self::assertLessThan(EndlessPeer::LAST_READ, $endless['reads']);
+        self::assertLessThan(2 << 20, ftell($file));
         self::assertTrue($socket->wait(0.0)[0], 'The rest must be read without waiting for more');
     }
 
     public function testAnswersThatArrivedBeforeTheServerClosedAreKept(): void
     {
-        [$ours, $theirs] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0) ?: self::fail('No socket pair');
         $large = str_repeat('x', 600_000);
         $answers = Frame::encode(Frame::SETTINGS, 0, 0, '');
         foreach ([1, 3, 5] as $stream) {
@@ -193,13 +186,9 @@ class GrpcConnectionTest extends TestCase
             $end = GrpcServer::block(['grpc-status' => '0']);
             $answers .= Frame::encode(Frame::HEADERS, Frame::END_HEADERS | Frame::END_STREAM, $stream, $end);
         }
-        // Gives the whole answer in the first reads, although the server has closed its side
-        stream_filter_register('test.buffered', BufferedPeer::class);
-        stream_filter_append($ours, 'test.buffered', STREAM_FILTER_READ, new ArrayObject([$answers]));
-        $client = new Connection($ours, new Endpoint('sidecar', 50001));
+        // Writing to a file opened for reading fails, as it does once the server has closed the connection
+        $client = new Connection(self::fileWith($answers), new Endpoint('sidecar', 50001));
         $calls = array_map(static fn(): mixed => $client->call('/Service/Read', []), [1, 3, 5]);
-        fwrite($theirs, 'x');
-        fclose($theirs);
 
         foreach ($calls as $call) {
             self::assertTrue($call->next()->wait() === $large);
@@ -1035,6 +1024,17 @@ class GrpcConnectionTest extends TestCase
         $this->expectException(InsufficientStreamCapacity::class);
         $this->expectExceptionMessage('needs 2 concurrent HTTP/2 streams, the peer permits 1');
         $server->client->requireConcurrentStreams(2);
+    }
+
+    /** @return resource */
+    private static function fileWith(string $bytes): mixed
+    {
+        $name = tempnam(sys_get_temp_dir(), 'dapr') ?: self::fail('No temporary file');
+        file_put_contents($name, $bytes);
+        $file = fopen($name, 'r') ?: self::fail('The file cannot be read');
+        unlink($name);
+
+        return $file;
     }
 
     private function inTask(Closure $call): mixed

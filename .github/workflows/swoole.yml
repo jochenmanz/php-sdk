@@ -6,6 +6,7 @@ name: Swoole host check
 
 on:
   push:
+    branches: [ main ]
     paths:
       - 'composer.json'
       - 'composer.lock'
@@ -27,6 +28,11 @@ on:
       - '.github/workflows/swoole.yml'
   workflow_dispatch:
 
+# A new push to a pull request cancels its outdated run. Other runs each get their own group, so none is cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -36,6 +42,22 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # Building Swoole takes two minutes. setup-php uses the cached build, and builds again if that does not load.
+      - name: Find the extension cache
+        id: extensions
+        uses: shivammathur/cache-extensions@30ef46a0d5ab15b755ddba67f8240920d7f0e4ca # 1.15.14
+        with:
+          php-version: '8.5'
+          extensions: swoole-6.3.0
+          key: swoole
+
+      - name: Cache the Swoole build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.extensions.outputs.dir }}
+          key: ${{ steps.extensions.outputs.key }}
+
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
           php-version: '8.5'

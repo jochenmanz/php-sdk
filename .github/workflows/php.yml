@@ -112,7 +112,7 @@ jobs:
           mkdir bca && tar -xzf "$name.tar.gz" -C bca --strip-components=1
 
       - name: Check maintainability
-        run: '"$RUNNER_TEMP/bca/bca" check'
+        run: '"$RUNNER_TEMP/bca/bca" check --no-suppress'
 
   examples:
     runs-on: ubuntu-latest

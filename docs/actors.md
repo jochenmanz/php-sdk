@@ -103,13 +103,17 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
   state is not saved. Read, modify, and reassign instead: `$items = $this->state->items; $items[] = $item;
   $this->state->items = $items;`.
 - **Timers and reminders:** `AbstractActor` (or implementing `Actor` with `ActorTrait`) provides `createTimer()`,
-  `deleteTimer()`, `createReminder()`, `getReminder()`, and `deleteReminder()`, plus `onActivation()`,
+  `getTimer()`, `listTimers()`, `deleteTimer()`, and the same four for reminders, plus `onActivation()`,
   `onDeactivation()`, and `remind()` hooks. `createTimer()`, `deleteTimer()`, `createReminder()` and `deleteReminder()`
   return `void` and throw a `DaprException` unless the sidecar responds with `204`; inside `Concurrent::all()` they
   suspend the calling task. Timers are ephemeral and invoke a method on a marked interface; reminders are persisted by
   Dapr and invoke `remind()`. `Reminder::$dueTime` is always a `DateInterval`: for a reminder registered by another SDK
   with a timestamp, it represents the remaining time (zero once elapsed). The runtime binds these helpers to the
   activation's type and ID before `onActivation()` runs (unless the actor overrides `init()`).
+- **Reading timers and reminders:** `getTimer($name)` and `getReminder($name)` return `null` when there is none, and
+  `listTimers()` and `listReminders()` return all of the actor. Outside the actor, use
+  `$client->actor->listActorTimers($reference)` and its siblings, in an app that hosts the type. Dapr returns the values
+  that you registered: a due time is not the remaining time, and repetitions are not reported.
 - **Deleting many reminders:** `$client->actor->deleteActorReminders('Counter')` deletes the reminders of every actor of a
   type, and `deleteActorReminders('Counter', $id)` those of one actor. Only an app that hosts the type may do this. The
   call uses the sidecar's gRPC port.

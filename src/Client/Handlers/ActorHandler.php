@@ -8,6 +8,7 @@ use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\KeyResponse;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
+use Dapr\Client\Handlers\Internal\ActorSchedules;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
@@ -19,7 +20,6 @@ use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\KeyNotFound;
-use Dapr\Exceptions\MalformedResponse;
 use Dapr\Helpers\Hydrator;
 use Dapr\Helpers\JsonHelper;
 use Dapr\State\Transaction;
@@ -27,7 +27,6 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
 // @mago-expect lint:too-many-methods — each actor operation has a public method and private request builder sharing one transport
-// @mago-expect lint:cyclomatic-complexity — one small branch per operation and response check
 class ActorHandler
 {
     private RpcTransport $rpc;
@@ -223,6 +222,12 @@ class ActorHandler
         );
     }
 
+    /**
+     * @return Reminder|null null when the actor has no reminder with this name. The due time is the one it was created
+     *                       with, not the remaining time.
+     *
+     * @throws DaprException when this app does not host the actor, or the sidecar cannot be reached
+     */
     public function getActorReminder(ActorReference $actor, string $name): ?Reminder
     {
         return Await::on($this->getActorReminderRequest($actor, $name), $this->transport);
@@ -235,44 +240,32 @@ class ActorHandler
     {
         return PromiseHandler::handle(
             $this->transport->request('GET', $this->actorPath($actor, 'reminders', $name)),
-            static function (ResponseInterface $response) use ($name): ?Reminder {
-                if ($response->getStatusCode() !== 200) {
-                    return null;
-                }
-                $body = $response->getBody()->getContents();
-                // @mago-expect analysis:mixed-assignment — Dapr supplies reminder fields; validated below before Reminder::fromApi
-                $value = ResponseJson::parse($response, $body, 'a JSON object or null');
-                if (
-                    $value !== null
-                    && (
-                        !is_array($value)
-                        || !ResponseJson::optional($value, [
-                            'dueTime' => ['string'],
-                            'period' => ['string'],
-                            'repetitions' => ['int'],
-                        ])
-                    )
-                ) {
-                    throw MalformedResponse::expected('a JSON object of reminder fields or null', $response, $body);
-                }
+            static fn(ResponseInterface $response): ?Reminder => ActorSchedules::reminders()->one($name, $response),
+            ActorSchedules::absent(...),
+        );
+    }
 
-                // The API returns decoded JSON for `data`, whereas Reminder::fromApi() expects a JSON string (matching
-                // reminder callbacks); re-encode so string payloads like "hello" or "123" stay quoted.
-                if (is_array($value) && array_key_exists('data', $value)) {
-                    $value['data'] = JsonHelper::encode($value['data']);
-                }
+    /**
+     * Lists the reminders of an actor. Dapr does not report how many repetitions are left.
+     *
+     * @return list<Reminder>
+     *
+     * @throws DaprException when this app does not host the actor, or the sidecar cannot be reached
+     */
+    public function listActorReminders(ActorReference $actor): array
+    {
+        return Await::on($this->listActorRemindersRequest($actor), $this->transport);
+    }
 
-                try {
-                    // @mago-expect analysis:possibly-invalid-argument — fields were validated above
-                    return Reminder::fromApi($name, $value);
-                } catch (\InvalidArgumentException) {
-                    throw MalformedResponse::expected(
-                        'a reminder with a readable dueTime and period',
-                        $response,
-                        $body,
-                    );
-                }
-            },
+    /**
+     * @return PromiseInterface<list<Reminder>>
+     */
+    private function listActorRemindersRequest(ActorReference $actor): PromiseInterface
+    {
+        return PromiseHandler::handle(
+            $this->transport->request('GET', $this->actorPath($actor, 'reminders')),
+            /** @return list<Reminder> */
+            static fn(ResponseInterface $response): array => ActorSchedules::reminders()->all($response),
         );
     }
 
@@ -330,6 +323,53 @@ class ActorHandler
                 'body' => JsonHelper::encode($timer),
             ]),
             self::confirmNoContent(...),
+        );
+    }
+
+    /**
+     * @return Timer|null null when the actor has no timer with this name. The due time is the one it was created with, not
+     *                    the remaining time.
+     *
+     * @throws DaprException when this sidecar does not host the actor, or cannot be reached
+     */
+    public function getActorTimer(ActorReference $actor, string $name): ?Timer
+    {
+        return Await::on($this->getActorTimerRequest($actor, $name), $this->transport);
+    }
+
+    /**
+     * @return PromiseInterface<Timer|null>
+     */
+    private function getActorTimerRequest(ActorReference $actor, string $name): PromiseInterface
+    {
+        return PromiseHandler::handle(
+            $this->transport->request('GET', $this->actorPath($actor, 'timers', $name)),
+            static fn(ResponseInterface $response): ?Timer => ActorSchedules::timers()->one($name, $response),
+            ActorSchedules::absent(...),
+        );
+    }
+
+    /**
+     * Lists the timers of an actor. Only the sidecar that hosts the actor knows them.
+     *
+     * @return list<Timer>
+     *
+     * @throws DaprException when this app does not host the actor, or the sidecar cannot be reached
+     */
+    public function listActorTimers(ActorReference $actor): array
+    {
+        return Await::on($this->listActorTimersRequest($actor), $this->transport);
+    }
+
+    /**
+     * @return PromiseInterface<list<Timer>>
+     */
+    private function listActorTimersRequest(ActorReference $actor): PromiseInterface
+    {
+        return PromiseHandler::handle(
+            $this->transport->request('GET', $this->actorPath($actor, 'timers')),
+            /** @return list<Timer> */
+            static fn(ResponseInterface $response): array => ActorSchedules::timers()->all($response),
         );
     }
 

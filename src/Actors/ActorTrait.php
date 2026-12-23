@@ -36,6 +36,14 @@ trait ActorTrait
         return $this->actorHandler->getActorReminder($this->getActorReference(), $name);
     }
 
+    /**
+     * @return list<Reminder>
+     */
+    public function listReminders(): array
+    {
+        return $this->actorHandler->listActorReminders($this->getActorReference());
+    }
+
     public function deleteReminder(string $name): void
     {
         $this->actorHandler->deleteActorReminder($this->getActorReference(), $name);
@@ -44,6 +52,19 @@ trait ActorTrait
     public function createTimer(Timer $timer): void
     {
         $this->actorHandler->createActorTimer($this->getActorReference(), $timer);
+    }
+
+    public function getTimer(string $name): ?Timer
+    {
+        return $this->actorHandler->getActorTimer($this->getActorReference(), $name);
+    }
+
+    /**
+     * @return list<Timer>
+     */
+    public function listTimers(): array
+    {
+        return $this->actorHandler->listActorTimers($this->getActorReference());
     }
 
     public function deleteTimer(string $name): void

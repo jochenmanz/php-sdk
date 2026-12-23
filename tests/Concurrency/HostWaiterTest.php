@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+namespace Dapr\Tests\Concurrency;
+
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Transport\PollableTransport;
 use Dapr\Concurrency\Concurrent;
@@ -9,7 +11,7 @@ use Dapr\Concurrency\Internal\Ticker;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
-use Dapr\Mocks\VirtualSidecar;
+use Dapr\Tests\Mocks\VirtualSidecar;
 use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Mocks;
+namespace Dapr\Tests\Mocks;
 
 use Dapr\Workflow\Internal\Action\CompleteOrchestration;
 use Dapr\Workflow\Internal\Action\CreateActivityRetryTimer;
@@ -250,7 +250,7 @@ final class ReplayHarness
         $observed = new \ArrayObject();
         $orchestrator = $this->orchestrator;
 
-        $result = new \Dapr\Mocks\ArrayHistoryExecutor($this->instanceId, $this->executionId)->execute(
+        $result = new \Dapr\Tests\Mocks\ArrayHistoryExecutor($this->instanceId, $this->executionId)->execute(
             static fn(WorkflowContext $ctx, mixed $input): mixed => $orchestrator($ctx, $input, $observed),
             $this->input,
             $pastEvents,

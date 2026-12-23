@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Actors\AbstractActor;
@@ -26,7 +25,6 @@ class CounterState extends ActorState
     public int $count = 0;
 }
 
-// @mago-expect lint:single-class-per-file — keep the actor inline so the example reads top to bottom
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface CounterApi
 {
@@ -52,20 +50,6 @@ class Counter extends AbstractActor implements CounterApi
         return ++$this->state->count;
     }
 }
-
-// Process-level error policy is a host concern: turn PHP errors into a JSON 500, but leave @-suppressed ones alone.
-error_reporting(E_ALL ^ E_NOTICE ^ E_USER_NOTICE);
-// @mago-expect lint:no-ini-set
-ini_set('display_errors', '0');
-set_error_handler(static function (int $level, string $message): bool {
-    if (!(error_reporting() & $level)) {
-        return false;
-    }
-
-    $body = json_encode(['errorCode' => 'ERR_PHP_ERROR', 'message' => $message]);
-    new SapiEmitter()->emit(new Response(500, ['Content-Type' => 'application/json'], $body));
-    exit();
-});
 
 $onOrder = static function (TopicEvent $event): DeliveryStatus {
     error_log("order {$event->event->id}: " . json_encode($event->event->data));

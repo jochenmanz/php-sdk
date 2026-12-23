@@ -75,13 +75,12 @@ The full suite fails if any test is skipped.
 
 The alpha-data tests exercise the in-memory binary store and Meilisearch search/vector components.
 
-The actor and secrets example jobs use the prebuilt `serversideup/php:8.5-frankenphp` image, pinned
-to a tested digest. Prepare their dependencies with `php scripts/update-examples.php`, then start either
-example without building an image:
+## Examples
+
+CI starts every [example](examples/README.md) with the Dapr CLI and checks the result. With `dapr init` done, run the same
+locally, all of them or some by name:
 
 ```bash
-cd examples/actor # or examples/secrets
-docker compose -f docker-compose.yml -f ../docker-compose.common.yml up -d --no-build
-php test.php
-docker compose -f docker-compose.yml -f ../docker-compose.common.yml down -v
+examples/run.sh
+examples/run.sh actor workflow
 ```

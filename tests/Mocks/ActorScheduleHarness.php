@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Mocks;
+namespace Dapr\Tests\Mocks;
 
 use Closure;
 use Dapr\Actors\Actor;
@@ -12,17 +12,17 @@ use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Http\ActorBusy;
-use Dapr\Mocks\ActorSchedule\ActorWorld;
-use Dapr\Mocks\ActorSchedule\BrokenGuardRuntime;
-use Dapr\Mocks\ActorSchedule\ScheduleSession;
-use Dapr\Mocks\ActorSchedule\SeamActor;
-use Dapr\Mocks\ActorSchedule\SeamActorState;
-use Dapr\Mocks\ActorSchedule\SeamCache;
-use Dapr\Mocks\ActorSchedule\SeamLogger;
-use Dapr\Mocks\ActorSchedule\SeamObjectFactory;
-use Dapr\Mocks\ActorSchedule\Seams;
-use Dapr\Mocks\ActorSchedule\SeamSidecarTransport;
-use Dapr\Mocks\ActorSchedule\TurnOutcome;
+use Dapr\Tests\Mocks\ActorSchedule\ActorWorld;
+use Dapr\Tests\Mocks\ActorSchedule\BrokenGuardRuntime;
+use Dapr\Tests\Mocks\ActorSchedule\ScheduleSession;
+use Dapr\Tests\Mocks\ActorSchedule\SeamActor;
+use Dapr\Tests\Mocks\ActorSchedule\SeamActorState;
+use Dapr\Tests\Mocks\ActorSchedule\SeamCache;
+use Dapr\Tests\Mocks\ActorSchedule\SeamLogger;
+use Dapr\Tests\Mocks\ActorSchedule\SeamObjectFactory;
+use Dapr\Tests\Mocks\ActorSchedule\Seams;
+use Dapr\Tests\Mocks\ActorSchedule\SeamSidecarTransport;
+use Dapr\Tests\Mocks\ActorSchedule\TurnOutcome;
 use PHPUnit\Framework\Assert;
 use Throwable;
 

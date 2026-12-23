@@ -1,0 +1,83 @@
+name: Compatibility
+
+# Tests what composer.json promises: every allowed PHP version, the lowest and the newest allowed packages, and the
+# released archive with only the optional packages that each bridge needs (scripts/check-package.php).
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+# A new push to a pull request cancels its outdated run. Other runs each get their own group, so none is cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: PHP ${{ matrix.php }}, ${{ matrix.packages }} packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { php: '8.5', packages: lowest, command: composer update --prefer-lowest }
+          - { php: '8.6', packages: locked, command: composer install }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer
+      - name: Install dependencies
+        run: ${{ matrix.command }} --no-interaction --no-progress
+      - name: Run test suite
+        run: composer test
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.5'
+          # The SDK must load without these two.
+          extensions: :grpc, :protobuf
+          coverage: none
+          tools: composer
+      - name: Install the released archive with the lowest packages
+        run: php scripts/check-package.php --prefer-lowest
+
+  # Not in pull requests: a new release of a dependency must not fail an unrelated change.
+  newest:
+    name: PHP ${{ matrix.php }}, newest packages
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.5', '8.6']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: :grpc, :protobuf
+          coverage: none
+          tools: composer
+      - name: Install dependencies
+        run: composer update --no-interaction --no-progress
+      - name: Run test suite
+        run: composer test
+      - name: Install the released archive with the newest packages
+        run: php scripts/check-package.php

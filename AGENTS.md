@@ -223,12 +223,15 @@ instead of adding it to the baseline.
 
 ## Key Dependencies
 
-Runtime (`require`): `guzzlehttp/guzzle`, `guzzlehttp/psr7`, `guzzlehttp/promises`,
-`psr/http-message`, `psr/log`.
+Runtime (`require`): `guzzlehttp/guzzle`, `guzzlehttp/psr7`, `guzzlehttp/promises`, `psr/http-factory`,
+`psr/http-message`, `psr/http-server-handler`, `psr/log`, and the extensions `ctype`, `json` and `mbstring`.
 
 Optional, listed under `suggest` and installed through `require-dev` for tests:
 - `php-di/php-di`, `psr/container`: `src/Bridge/PhpDi`, `src/Bridge/Psr11`
 - `symfony/*`, `illuminate/*`: `src/Bridge/Symfony`, `src/Bridge/Laravel`
+
+A new optional package also needs an entry in `scripts/check-package.php`, which installs the released archive with only
+the packages of each bridge (see CONTRIBUTING.md).
 
 Test and example only (`require-dev`): `php-di/php-di`, `monolog/monolog`, `phpunit/phpunit`.
 
@@ -271,5 +274,5 @@ $value = $item->value;
 
 ## Version Requirements
 
-- PHP: ^8.5
+- PHP: ^8.5 (CI tests 8.5 and 8.6)
 - Dapr Runtime: 1.19.0+ (for integration tests)

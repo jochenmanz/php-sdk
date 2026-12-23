@@ -14,11 +14,12 @@ features, such as workflows and the framework bridges, are covered in the [chang
 | --- | --- | --- |
 | PHP | 8.4 | 8.5 |
 | Dapr runtime | 1.x | 1.19 (tested in CI) |
-| Guzzle | 7 | 8 (`guzzlehttp/psr7` 3) |
+| Guzzle | 7 | 8.8.1 (`guzzlehttp/psr7` 3.6.2) |
 | Required packages | php-di, php-di/invoker, nikic/fast-route, nyholm/psr7, nyholm/psr7-server, laminas-httphandlerrunner, monolog, nette/php-generator | Guzzle and PSR interfaces only |
+| PHP extensions | curl, json, mbstring | ctype, json, mbstring; curl recommended |
 
 Everything else is optional and required only for the feature that uses it (see `suggest` in `composer.json`):
-`php-di/php-di` for `Dapr\Bridge\PhpDi`, and the Symfony or Laravel components for their respective bridges. If your own
+`php-di/php-di` for `Dapr\Bridge\PhpDi`, and the Symfony (8.1 or later) or Laravel (13) components for their respective bridges. If your own
 code used Monolog or php-di transitively through the SDK, require them directly.
 
 ## 2. Upgrade the package

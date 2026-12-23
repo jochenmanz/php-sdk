@@ -10,6 +10,7 @@ use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Grpc\Internal\Codec;
+use Dapr\Helpers\Internal\Secret;
 use Dapr\Worker\Internal\AppTransport;
 use Dapr\Workflow\FailureDetails;
 use Psr\Http\Message\ResponseInterface;
@@ -143,5 +144,13 @@ final readonly class HttpExecutor implements WorkItemExecutor
             'body' => $workItem,
             'headers' => [WorkItemSignature::HEADER => WorkItemSignature::of($workItem, $this->secret)],
         ]), $this->app);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return [...get_object_vars($this), 'secret' => Secret::hide($this->secret)];
     }
 }

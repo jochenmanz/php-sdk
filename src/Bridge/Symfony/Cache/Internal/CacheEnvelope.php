@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\Cache\Internal;
 
+use Dapr\Helpers\Internal\Secret;
+
 /**
  * Envelope format for cached entries: serialized payload, codec version, and HMAC signature.
  *
@@ -179,5 +181,13 @@ final readonly class CacheEnvelope
         } finally {
             restore_error_handler();
         }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return [...get_object_vars($this), 'serializationKey' => Secret::hide($this->serializationKey)];
     }
 }

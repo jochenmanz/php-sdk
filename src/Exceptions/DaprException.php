@@ -78,4 +78,26 @@ class DaprException extends RuntimeException implements DaprThrowable
     {
         return $this->responseBody;
     }
+
+    /**
+     * Shows the cause as text only: Guzzle's exceptions hold the request, and with it the API token.
+     *
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        $cause = $this->getPrevious();
+
+        return [
+            'message' => $this->getMessage(),
+            'code' => $this->getCode(),
+            'file' => $this->getFile(),
+            'line' => $this->getLine(),
+            'daprErrorCode' => $this->daprErrorCode,
+            'statusCode' => $this->statusCode,
+            'responseBody' => $this->responseBody,
+            'trace' => $this->getTraceAsString(),
+            'previous' => $cause === null ? null : $cause::class . ": {$cause->getMessage()}",
+        ];
+    }
 }

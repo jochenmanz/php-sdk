@@ -13,9 +13,11 @@ use Dapr\Grpc\Internal\Codec;
 use Dapr\Grpc\Internal\Endpoint;
 use Dapr\Grpc\Internal\Http2\Connection;
 use Dapr\Grpc\Internal\Http2\Frame;
+use Dapr\Grpc\Internal\Http2\FrameSocket;
 use Dapr\Grpc\Internal\Http2\HeaderDecoder;
 use Dapr\Grpc\Internal\InsufficientStreamCapacity;
 use Dapr\Grpc\Internal\MalformedMessage;
+use Dapr\Mocks\EndlessPeer;
 use Dapr\Mocks\GrpcServer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -161,6 +163,35 @@ class GrpcConnectionTest extends TestCase
             }
         });
         self::assertSame(66 * 105, $this->credited($server, 1), 'Reading should restore flow-control credit');
+    }
+
+    public function testAServerThatNeverPausesDoesNotHoldUpTheReader(): void
+    {
+        [$ours, $theirs] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0) ?: self::fail('No socket pair');
+        $endless = new ArrayObject(['peer' => $theirs, 'reads' => 0]);
+        // Refills the socket after every read, as a fast sender does
+        stream_filter_register('test.refill', EndlessPeer::class);
+        stream_filter_append($ours, 'test.refill', STREAM_FILTER_READ, $endless);
+        fwrite($theirs, str_repeat('x', 8192));
+        $socket = new FrameSocket($ours, 'sidecar:50001');
+        $socket->receive();
+
+        self::assertLessThan(EndlessPeer::LAST_READ, $endless['reads']);
+        self::assertTrue($socket->wait(0.0)[0], 'The rest must be read without waiting for more');
+    }
+
+    public function testAServerThatIgnoresTheWindowOfACallLosesTheConnection(): void
+    {
+        $server = new GrpcServer();
+        $call = $server->client->call('/Service/Watch', []);
+        $server->respond(1, ...array_fill(0, 65, 'x'));
+        for ($sent = 0; $sent < 80 && $server->client->acceptsCalls(); $sent++) {
+            $server->message(1, str_repeat('y', 16_379));
+        }
+
+        self::assertFalse($server->client->acceptsCalls());
+        $this->expectException(MalformedMessage::class);
+        $this->inTask(static fn(): null => Await::polled($call->ended()));
     }
 
     public function testNoMoreIsSentThanTheServerAllows(): void
@@ -634,13 +665,13 @@ class GrpcConnectionTest extends TestCase
         $server = new GrpcServer();
         $stream = $server->client->call('/Service/Read', []);
         $large = str_repeat('x', 2 << 20);
-        $stream->receive(pack('CN', 0, strlen($large)) . $large, strlen($large) + 5);
+        $server->respond(1, $large, $large);
         $before = $this->credited($server, 1);
-        self::assertGreaterThan(0, $before);
-        $stream->receive(pack('CN', 0, strlen($large)) . $large, strlen($large) + 5);
+        self::assertGreaterThan(2 << 20, $before);
+        $server->message(1, 'small');
         self::assertSame($before, $this->credited($server, 1));
-        self::assertSame($large, $stream->next()->wait());
-        self::assertSame(2 * $before, $this->credited($server, 1));
+        self::assertTrue($stream->next()->wait() === $large);
+        self::assertSame((2 * strlen($large)) + strlen('small') + 15, $this->credited($server, 1));
     }
 
     public function testAnInterimResponseDoesNotEndTheCall(): void

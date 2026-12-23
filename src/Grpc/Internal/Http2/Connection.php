@@ -29,7 +29,7 @@ final class Connection implements Ticker
 {
     /** Receive windows granted to the server: for the whole connection and for each stream. */
     public const int WINDOW = 1 << 24;
-    private const int STREAM_WINDOW = 1 << 20;
+    public const int STREAM_WINDOW = 1 << 20;
 
     /** Poll wait (seconds) when idle vs. when other tasks are in flight. */
     private const float IDLE_WAIT = 0.02;

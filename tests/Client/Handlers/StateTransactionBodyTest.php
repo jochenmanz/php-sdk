@@ -32,6 +32,14 @@ class StateTransactionBodyTest extends DaprTests
         $eventual = Consistency::EventualLastWrite;
         $options = ['consistency' => 'strong', 'concurrency' => 'first-write'];
 
+        yield 'an event for the outbox' => [
+            [StateTransactionRequest::outboxEvent('k', ['id' => 1])],
+            [['operation' => 'upsert', 'request' => [
+                'key' => 'k',
+                'value' => ['id' => 1],
+                'metadata' => ['outbox.projection' => 'true', 'contentType' => 'application/json'],
+            ]]],
+        ];
         yield 'delete by key' => [
             [StateTransactionRequest::delete('k')],
             [['operation' => 'delete', 'request' => ['key' => 'k']]],

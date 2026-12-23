@@ -6,9 +6,11 @@ namespace Dapr\Testing;
 
 use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\PathSegment;
+use Dapr\Client\Transport\RpcTransport;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Exceptions\DaprException;
 use Dapr\Testing\Internal\FakeAnswers;
+use Dapr\Testing\Internal\FakeRpcs;
 use Dapr\Testing\Internal\FakeStateStore;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Promise\FulfilledPromise;
@@ -16,6 +18,7 @@ use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Response;
 use LogicException;
 use Psr\Http\Message\ResponseInterface;
+use Throwable;
 
 /**
  * In-memory sidecar for unit tests: `$client = new FakeSidecar()->client()` requires no Dapr process or network.
@@ -24,10 +27,15 @@ use Psr\Http\Message\ResponseInterface;
  * configured via {@see self::respond()}; unconfigured calls throw a `LogicException` so tests cannot pass silently.
  * Component behavior such as TTLs, state queries, and subscriber delivery is not simulated.
  */
-final class FakeSidecar implements SidecarTransport
+final class FakeSidecar implements SidecarTransport, RpcTransport
 {
     /** @var list<RecordedRequest> every call, in order */
     public private(set) array $requests = [];
+
+    /** @var list<array{method: string, request: array<string, mixed>}> every gRPC call, in order */
+    public private(set) array $rpcs = [];
+
+    private readonly FakeRpcs $fakeRpcs;
 
     /** @var list<PublishedEvent> */
     private array $published = [];
@@ -40,11 +48,12 @@ final class FakeSidecar implements SidecarTransport
     public function __construct()
     {
         $this->answers = new FakeAnswers();
+        $this->fakeRpcs = new FakeRpcs();
     }
 
     public function client(): DaprClient
     {
-        return DaprClient::create(transport: $this);
+        return DaprClient::create(transport: $this, rpc: $this);
     }
 
     /**
@@ -85,6 +94,31 @@ final class FakeSidecar implements SidecarTransport
         $path = '/v1.0/invoke/' . PathSegment::encode($appId) . '/method/' . PathSegment::encodePath($method);
 
         return $this->respond($httpMethod, $path, $answer);
+    }
+
+    /**
+     * Configures a persistent stub response for one of the operations the SDK calls over gRPC:
+     *
+     *     $sidecar->respondToRpc('TaskHubSidecarService/ListInstanceIDs', ['instanceIds' => ['order-1']]);
+     *
+     * @param string $method service and method, as recorded in {@see self::$rpcs}
+     * @param array<string, mixed>|Throwable $answer response fields keyed by their protobuf name, or a failure to throw
+     *
+     * @throws \InvalidArgumentException when the SDK does not call `$method`, or its response has other fields
+     */
+    public function respondToRpc(string $method, array|Throwable $answer): self
+    {
+        $this->fakeRpcs->set($method, $answer);
+
+        return $this;
+    }
+
+    #[\Override]
+    public function call(string $method, array $request): array
+    {
+        $this->rpcs[] = ['method' => $method, 'request' => $request];
+
+        return $this->fakeRpcs->call($method);
     }
 
     /**

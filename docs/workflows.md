@@ -127,6 +127,41 @@ For running instances use `raiseEvent()`, `suspendWorkflow()`, `resumeWorkflow()
 `getWorkflowState()` reports `WorkflowStatus::STALLED` (nonterminal) when an instance requires a workflow version the
 app does not provide. An unrecognized runtime status throws a `Dapr\Exceptions\DaprException` naming the status.
 
+### History and rerun
+
+Dapr offers these operations only over gRPC, so the sidecar's gRPC port must be reachable (`DAPR_GRPC_ENDPOINT`, or
+`DAPR_GRPC_PORT` on localhost). They need no worker in the same process and no PHP extension.
+
+`getHistory()` returns every recorded step of an instance, for example to find out why it failed. `rerun()` then starts a
+new instance from one of those steps: results recorded before it are reused, and the step and everything after it run
+again.
+
+```php
+$history = $client->workflow->getHistory($id);
+foreach ($history as $event) {
+    printf("%s %s %s\n", $event->timestamp->format('H:i:s'), $event->type, $event->name ?? $event->failure ?? '');
+}
+
+$failed = array_find($history, static fn($event): bool => $event->type === 'taskFailed');
+if ($failed !== null) {
+    $newId = $client->workflow->rerun($id, $failed->scheduledId);
+    $newId = $client->workflow->rerunWithInput($id, $failed->scheduledId, ['card' => 'other']); // or with a new input
+}
+```
+
+- `$event->id` identifies a scheduled activity, child workflow or timer. A completion or failure refers to it through
+  `$event->scheduledId`. `getInput()` and `getResult()` return the recorded payloads and accept a class to hydrate.
+- Only finished instances can be rerun. The original instance stays unchanged.
+
+`listInstanceIds()` iterates over the instances of the app, including finished ones that have not been purged. It fetches
+pages as needed, so stopping early saves requests:
+
+```php
+foreach ($client->workflow->listInstanceIds(prefix: 'order-') as $id) {
+    $state = $client->workflow->getWorkflowState($id);
+}
+```
+
 ## Determinism rules
 
 The engine replays your workflow function from the start on every turn, resolving yielded tasks from recorded history.
@@ -317,4 +352,5 @@ with no task scheduled between them return the same ID. Do not change the versio
   delivered. An activity or workflow returning an oversized result fails with error type `ResultRefused`. Store large
   payloads externally and pass a reference.
 - **Continue-as-new:** Unconsumed external events carry over to the next generation in arrival order.
-- Workflow history, listing, rerun, and schedules have no HTTP API and are not yet supported.
+- Workflow schedules are not supported: Dapr 1.19.0 does not serve them. Start a workflow from a [job](building-blocks.md#jobs)
+  instead.

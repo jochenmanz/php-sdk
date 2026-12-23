@@ -10,7 +10,8 @@ declare(strict_types=1);
  *
  * After modifying a .proto file, rebuild the descriptors first (protoc is required only for this step):
  *
- *     protoc -Iproto --include_imports --descriptor_set_out=proto/descriptors.binpb proto/orchestrator_service.proto
+ *     protoc -Iproto --include_imports --descriptor_set_out=proto/descriptors.binpb \
+ *         proto/orchestrator_service.proto proto/dapr/proto/runtime/v1/dapr.proto
  *
  * See proto/SOURCE.md for upstream versions.
  */
@@ -22,7 +23,16 @@ const RPCS = [
     'TaskHubSidecarService/GetWorkItems',
     'TaskHubSidecarService/CompleteActivityTask',
     'TaskHubSidecarService/CompleteWorkflowTask',
+    'TaskHubSidecarService/ListInstanceIDs',
+    'TaskHubSidecarService/GetInstanceHistory',
+    'TaskHubSidecarService/RerunWorkflowFromEvent',
+    'dapr.proto.runtime.v1.Dapr/ListJobs',
+    'dapr.proto.runtime.v1.Dapr/DeleteJobsByPrefix',
+    'dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType',
 ];
+
+// Messages that travel inside a google.protobuf.Any, which no RPC reaches by type.
+const EXTRA_MESSAGES = ['google.protobuf.Value'];
 
 // Subset of google/protobuf/descriptor.proto needed to parse a descriptor set with our own codec.
 const DESCRIPTORS = [
@@ -95,6 +105,9 @@ $reach = static function (string $name) use (&$reach, &$reached, $messages): voi
         }
     }
 };
+foreach (EXTRA_MESSAGES as $name) {
+    $reach(".{$name}");
+}
 foreach (RPCS as $rpc) {
     $method = $rpcs[$rpc] ?? throw new RuntimeException("Descriptor set is missing RPC {$rpc}");
     $reach($method['input']);
@@ -134,10 +147,15 @@ foreach ($plain as $name => $message) {
     }
     $lines[] = '        ],';
 }
-$rpcLines = array_map(
-    static fn(string $rpc): string => "        '/{$rpc}' => ['{$short($rpcs[$rpc]['input'])}', '{$short($rpcs[$rpc]['output'])}'],",
-    RPCS,
-);
+$rpcLines = array_map(static function (string $rpc) use ($rpcs, $short): string {
+    [$input, $output] = [$short($rpcs[$rpc]['input']), $short($rpcs[$rpc]['output'])];
+    $line = "        '/{$rpc}' => ['{$input}', '{$output}'],";
+
+    // Wrap where the formatter does
+    return strlen($line) <= 120
+        ? $line
+        : "        '/{$rpc}' => [\n            '{$input}',\n            '{$output}',\n        ],";
+}, RPCS);
 
 $php = <<<PHP
     <?php

@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Client\DaprClient;
+use Dapr\Workflow\HistoryEvent;
 use Dapr\Workflow\WorkflowState;
 use Dapr\Workflow\WorkflowStatus;
 use PHPUnit\Framework\TestCase;
@@ -62,6 +63,44 @@ class WorkflowIntegrationTest extends TestCase
 
         self::assertSame(WorkflowStatus::FAILED, $state->runtimeStatus);
         self::assertStringContainsString('too large', (string) $state->getFailureMessage());
+    }
+
+    public function testAFinishedWorkflowCanBeInspectedListedAndRerun(): void
+    {
+        $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php']);
+        $prefix = 'child-' . bin2hex(random_bytes(4));
+        $id = $this->client->workflow->scheduleNewWorkflow('Child', input: 3, instanceId: "{$prefix}-1");
+        $output = $this->finish($id)->getOutput();
+
+        $history = $this->client->workflow->getHistory($id);
+        $step = array_find($history, static fn(HistoryEvent $event): bool => $event->type === 'taskScheduled');
+        self::assertNotNull($step);
+        $done = array_find($history, static fn(HistoryEvent $event): bool => $event->scheduledId === $step->id);
+        self::assertSame('taskCompleted', $done?->type);
+
+        self::assertSame($output, $this->finish($this->client->workflow->rerun($id, $step->id))->getOutput());
+        $changed = $this->client->workflow->rerunWithInput($id, $step->id, 20, "{$prefix}-2");
+        self::assertSame(40, $this->finish($changed)->getOutput());
+
+        $ids = iterator_to_array($this->client->workflow->listInstanceIds($prefix, pageSize: 1), false);
+        self::assertEqualsCanonicalizing(["{$prefix}-1", "{$prefix}-2"], $ids);
+    }
+
+    public function testJobsAreListedAndDeletedByPrefix(): void
+    {
+        $prefix = 'job-' . bin2hex(random_bytes(4));
+        foreach (["{$prefix}-a", "{$prefix}-b"] as $name) {
+            $this->client->jobs->schedule($name, ['name' => $name], schedule: '@yearly');
+        }
+        $names = fn(): array => array_values(array_filter(
+            array_column($this->client->jobs->list(), 'name'),
+            static fn(string $name): bool => str_starts_with($name, $prefix),
+        ));
+
+        self::assertEqualsCanonicalizing(["{$prefix}-a", "{$prefix}-b"], $names());
+        self::assertSame(['name' => "{$prefix}-a"], $this->client->jobs->get("{$prefix}-a")?->getData());
+        $this->client->jobs->deleteByPrefix("{$prefix}-");
+        self::assertSame([], $names());
     }
 
     public function testAnotherWorkerTakesOverFromOneThatDied(): void

@@ -27,9 +27,11 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   failures to `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and `SidecarUnavailable`.
   The internal, static `PromiseHandler::handle()` only maps results with typed generics; it is never a constructor
   argument. Handlers never call the Guzzle client or catch its exceptions; they may import `GuzzleHttp\Promise` types
-  (`PromiseInterface`, `Utils`) and PSR-7 helpers such as `GuzzleHttp\Psr7\Query`.
+  (`PromiseInterface`, `Utils`) and PSR-7 helpers such as `GuzzleHttp\Psr7\Query`. An operation without an HTTP API
+  goes through `Client\Transport\RpcTransport::call($method, $request)`, which the handler takes as an optional last
+  argument; `GrpcTransport` is the default and opens a connection per call.
 - **Configuration.** `Client\SidecarConfig::fromEnvironment()` is the only reader of `DAPR_*` variables, for HTTP
-  (`DaprHttpClient`) and for gRPC (`Grpc\Internal\Channel`).
+  (`DaprHttpClient`) and for gRPC (`GrpcTransport`, `Grpc\Internal\Channel`).
 - **Typed promises.** Every private method that builds a promise for `Await::on()` declares `@return PromiseInterface<T>`, where `T` is what the blocking method returns; `mago analyze` checks it. Do
   not add `@var` casts or `@mago-expect` for `wait()` results. `Await::on()` is generic over the promise, so the
   blocking method needs no cast either.

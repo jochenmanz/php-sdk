@@ -21,6 +21,18 @@ final class Schema
         '/TaskHubSidecarService/GetWorkItems' => ['GetWorkItemsRequest', 'WorkItem'],
         '/TaskHubSidecarService/CompleteActivityTask' => ['ActivityResponse', 'CompleteTaskResponse'],
         '/TaskHubSidecarService/CompleteWorkflowTask' => ['WorkflowResponse', 'CompleteTaskResponse'],
+        '/TaskHubSidecarService/ListInstanceIDs' => ['ListInstanceIDsRequest', 'ListInstanceIDsResponse'],
+        '/TaskHubSidecarService/GetInstanceHistory' => ['GetInstanceHistoryRequest', 'GetInstanceHistoryResponse'],
+        '/TaskHubSidecarService/RerunWorkflowFromEvent' => [
+            'RerunWorkflowFromEventRequest',
+            'RerunWorkflowFromEventResponse',
+        ],
+        '/dapr.proto.runtime.v1.Dapr/ListJobs' => ['ListJobsRequest', 'ListJobsResponse'],
+        '/dapr.proto.runtime.v1.Dapr/DeleteJobsByPrefix' => ['DeleteJobsByPrefixRequest', 'DeleteJobsByPrefixResponse'],
+        '/dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType' => [
+            'UnregisterActorRemindersByTypeRequest',
+            'UnregisterActorRemindersByTypeResponse',
+        ],
     ];
 
     public const array MESSAGES = [
@@ -154,6 +166,12 @@ final class Schema
             1 => ['input', '@StringValue', 'optional'],
             2 => ['recurse', 'bool', ''],
         ],
+        'GetInstanceHistoryRequest' => [
+            1 => ['instanceId', 'string', ''],
+        ],
+        'GetInstanceHistoryResponse' => [
+            1 => ['events', '@HistoryEvent', 'list'],
+        ],
         'GetWorkItemsRequest' => [
             4 => ['capabilities', 'int', 'list'],
         ],
@@ -183,6 +201,15 @@ final class Schema
             32 => ['detachedWorkflowInstanceCreated', '@DetachedWorkflowInstanceCreatedEvent', 'optional', 0],
             30 => ['router', '@TaskRouter', 'optional', 1],
         ],
+        'ListInstanceIDsRequest' => [
+            1 => ['continuationToken', 'string', 'optional', 0],
+            2 => ['pageSize', 'int', 'optional', 1],
+            3 => ['instanceIdPrefix', 'string', 'optional', 2],
+        ],
+        'ListInstanceIDsResponse' => [
+            1 => ['instanceIds', 'string', 'list'],
+            2 => ['continuationToken', 'string', 'optional', 0],
+        ],
         'ParentInstanceInfo' => [
             1 => ['taskScheduledId', 'int', ''],
             2 => ['name', '@StringValue', 'optional'],
@@ -205,6 +232,19 @@ final class Schema
         ],
         'RerunParentInstanceInfo' => [
             1 => ['instanceID', 'string', ''],
+        ],
+        'RerunWorkflowFromEventRequest' => [
+            1 => ['sourceInstanceID', 'string', ''],
+            2 => ['eventID', 'int', ''],
+            3 => ['newInstanceID', 'string', 'optional', 0],
+            4 => ['input', '@StringValue', 'optional'],
+            5 => ['overwriteInput', 'bool', ''],
+            6 => ['newChildWorkflowInstanceID', 'string', 'optional', 1],
+            7 => ['router', '@TaskRouter', 'optional', 2],
+        ],
+        'RerunWorkflowFromEventResponse' => [
+            1 => ['newInstanceID', 'string', ''],
+            2 => ['staged', 'bool', ''],
         ],
         'RetryParentInstanceInfo' => [
             1 => ['instanceID', 'string', ''],
@@ -338,16 +378,69 @@ final class Schema
             2 => ['name', 'string', 'optional', 0],
         ],
         'WorkflowVersionNotAvailableAction' => [],
+        'JobFailurePolicy' => [
+            1 => ['drop', '@JobFailurePolicyDrop', 'optional', 0],
+            2 => ['constant', '@JobFailurePolicyConstant', 'optional', 0],
+        ],
+        'JobFailurePolicyConstant' => [
+            1 => ['interval', '@Duration', 'optional'],
+            2 => ['max_retries', 'int', 'optional', 0],
+        ],
+        'JobFailurePolicyDrop' => [],
+        'DeleteJobsByPrefixRequest' => [
+            1 => ['name_prefix', 'string', 'optional', 0],
+        ],
+        'DeleteJobsByPrefixResponse' => [],
+        'Job' => [
+            1 => ['name', 'string', ''],
+            2 => ['schedule', 'string', 'optional', 0],
+            3 => ['repeats', 'int', 'optional', 1],
+            4 => ['due_time', 'string', 'optional', 2],
+            5 => ['ttl', 'string', 'optional', 3],
+            6 => ['data', '@Any', 'optional', 4],
+            7 => ['failure_policy', '@JobFailurePolicy', 'optional', 5],
+        ],
+        'ListJobsRequest' => [],
+        'ListJobsResponse' => [
+            1 => ['jobs', '@Job', 'list'],
+        ],
+        'UnregisterActorRemindersByTypeRequest' => [
+            1 => ['actor_type', 'string', ''],
+            2 => ['actor_id', 'string', 'optional', 0],
+        ],
+        'UnregisterActorRemindersByTypeResponse' => [],
+        'Any' => [
+            1 => ['type_url', 'string', ''],
+            2 => ['value', 'bytes', ''],
+        ],
+        'Duration' => [
+            1 => ['seconds', 'int', ''],
+            2 => ['nanos', 'int', ''],
+        ],
         'Empty' => [],
         'Int32Value' => [
             1 => ['value', 'int', ''],
         ],
+        'ListValue' => [
+            1 => ['values', '@Value', 'list'],
+        ],
         'StringValue' => [
             1 => ['value', 'string', ''],
+        ],
+        'Struct' => [
+            1 => ['fields', '@Value', 'string'],
         ],
         'Timestamp' => [
             1 => ['seconds', 'int', ''],
             2 => ['nanos', 'int', ''],
+        ],
+        'Value' => [
+            1 => ['null_value', 'int', 'optional', 0],
+            2 => ['number_value', 'double', 'optional', 0],
+            3 => ['string_value', 'string', 'optional', 0],
+            4 => ['bool_value', 'bool', 'optional', 0],
+            5 => ['struct_value', '@Struct', 'optional', 0],
+            6 => ['list_value', '@ListValue', 'optional', 0],
         ],
     ];
 }

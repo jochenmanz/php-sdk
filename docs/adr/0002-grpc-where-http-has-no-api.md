@@ -7,8 +7,8 @@ instances but not execute them, which rules it out for many Dapr users. An earli
 duplicate client covering every building block, roughly 52,000 lines of generated message classes, and a dependency on
 either `ext-grpc` or a libcurl transport.
 
-We use gRPC only where no HTTP API exists, and nowhere else. `DaprClient` and its handlers remain HTTP-only so no
-building block is implemented twice.
+We use gRPC only where no HTTP API exists, and nowhere else. A handler of `DaprClient` calls HTTP for everything Dapr
+offers there and gRPC only for the operations it does not, such as workflow history, so nothing is implemented twice.
 
 - **Messages are arrays.** `Codec` encodes and decodes them using a single schema file generated from the protos,
   containing only the messages required for the calls we make. It produces the exact wire bytes of Google's library.

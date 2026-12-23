@@ -1,0 +1,251 @@
+<?php
+
+declare(strict_types=1);
+
+use Dapr\Client\DaprClient;
+use Dapr\Client\SidecarConfig;
+use Dapr\Client\Transport\GrpcTransport;
+use Dapr\Exceptions\ConnectionFailed;
+use Dapr\Exceptions\GrpcException;
+use Dapr\Exceptions\MalformedResponse;
+use Dapr\Grpc\GrpcStatus;
+use Dapr\Grpc\Internal\AnyValue;
+use Dapr\Grpc\Internal\Codec;
+use Dapr\Testing\FakeSidecar;
+use Dapr\Workflow\HistoryEvent;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Operations of the client that Dapr offers only over gRPC.
+ */
+class RpcHandlersTest extends TestCase
+{
+    use \Dapr\Mocks\CleanDaprEnvironment;
+
+    private FakeSidecar $sidecar;
+
+    private DaprClient $client;
+
+    protected function setUp(): void
+    {
+        $this->sidecar = new FakeSidecar();
+        $this->client = $this->sidecar->client();
+    }
+
+    public function testInstanceIdsAreFetchedPageByPageWhileIterating(): void
+    {
+        $pages = [
+            ['instanceIds' => ['order-1', 'refund-1'], 'continuationToken' => '2'],
+            ['instanceIds' => ['order-2']],
+        ];
+        $rpc = new class($pages) implements \Dapr\Client\Transport\RpcTransport {
+            /** @var list<array<string, mixed>> */
+            public array $requests = [];
+
+            public function __construct(
+                private array $pages,
+            ) {}
+
+            #[\Override]
+            public function call(string $method, array $request): array
+            {
+                $this->requests[] = array_filter($request, static fn(mixed $value): bool => $value !== null);
+
+                return array_shift($this->pages);
+            }
+        };
+        $ids = DaprClient::create(transport: $this->sidecar, rpc: $rpc)->workflow->listInstanceIds('order-', 2);
+
+        self::assertSame('order-1', $ids->current());
+        self::assertCount(1, $rpc->requests, 'The second page must not be requested before it is needed');
+        $ids->next();
+        self::assertSame('order-2', $ids->current(), 'Dapr 1.19 returns IDs with other prefixes too');
+        $ids->next();
+        self::assertFalse($ids->valid());
+        self::assertSame([
+            ['instanceIdPrefix' => 'order-', 'pageSize' => 2],
+            ['instanceIdPrefix' => 'order-', 'pageSize' => 2, 'continuationToken' => '2'],
+        ], $rpc->requests);
+    }
+
+    public function testTheHistoryTellsWhatHappenedAndWhatCanBeRerun(): void
+    {
+        $at = static fn(int $second): array => ['seconds' => $second, 'nanos' => 250_000_999];
+        $this->sidecar->respondToRpc('TaskHubSidecarService/GetInstanceHistory', ['events' => [
+            ['eventId' => -1, 'timestamp' => $at(0), 'executionStarted' => ['name' => 'Checkout', 'input' => ['value' => '{"id":7}']]],
+            ['eventId' => 1, 'timestamp' => $at(1), 'router' => ['sourceAppID' => 'shop'], 'taskScheduled' => ['name' => 'Charge', 'input' => ['value' => '7']]],
+            ['eventId' => -1, 'timestamp' => $at(2), 'taskFailed' => [
+                'taskScheduledId' => 1,
+                'failureDetails' => ['errorType' => 'Declined', 'errorMessage' => 'no money'],
+            ]],
+            ['eventId' => -1, 'timestamp' => $at(3), 'timerFired' => ['timerId' => 2]],
+            ['eventId' => -1, 'timestamp' => $at(4)],
+            ['eventId' => 3, 'timestamp' => $at(5), 'executionCompleted' => ['result' => ['value' => '"done"']]],
+        ]]);
+
+        $history = $this->client->workflow->getHistory('checkout-7');
+
+        self::assertSame(
+            ['executionStarted', 'taskScheduled', 'taskFailed', 'timerFired', 'unknown', 'executionCompleted'],
+            array_map(static fn(HistoryEvent $event): string => $event->type, $history),
+        );
+        [$started, $scheduled, $failed, $fired, , $completed] = $history;
+        self::assertSame(['Checkout', ['id' => 7]], [$started->name, $started->getInput()]);
+        self::assertSame('1970-01-01 00:00:01.250000', $scheduled->timestamp->format('Y-m-d H:i:s.u'));
+        self::assertSame([1, 'Charge', 7], [$scheduled->id, $scheduled->name, $scheduled->getInput('int')]);
+        self::assertSame([1, 'Declined: no money', null], [$failed->scheduledId, $failed->failure, $failed->name]);
+        self::assertSame(2, $fired->scheduledId);
+        self::assertSame('done', $completed->getResult());
+        self::assertSame(
+            [['method' => 'TaskHubSidecarService/GetInstanceHistory', 'request' => ['instanceId' => 'checkout-7']]],
+            $this->sidecar->rpcs,
+        );
+    }
+
+    public function testAPayloadThatIsNotJsonIsMalformed(): void
+    {
+        $this->expectException(MalformedResponse::class);
+        new HistoryEvent(1, 'taskScheduled', new DateTimeImmutable(), input: '{')->getInput();
+    }
+
+    public function testARerunKeepsOrReplacesTheInput(): void
+    {
+        $this->sidecar->respondToRpc('TaskHubSidecarService/RerunWorkflowFromEvent', ['newInstanceID' => 'again']);
+
+        self::assertSame('again', $this->client->workflow->rerun('checkout-7', 1));
+        $this->client->workflow->rerunWithInput('checkout-7', 1, null, 'again');
+
+        [$same, $replaced] = array_map(
+            static fn(array $rpc): array => array_filter($rpc['request'], static fn(mixed $value): bool => $value !== null),
+            $this->sidecar->rpcs,
+        );
+        self::assertSame(['sourceInstanceID' => 'checkout-7', 'eventID' => 1], $same);
+        self::assertSame(['value' => 'null'], $replaced['input']);
+        self::assertTrue($replaced['overwriteInput']);
+        self::assertSame('again', $replaced['newInstanceID']);
+    }
+
+    #[TestWith([-1, null])]
+    #[TestWith([1, '..'])]
+    public function testARerunThatCannotWorkIsRejectedBeforeItIsSent(int $event, ?string $newId): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        try {
+            $this->client->workflow->rerun('checkout-7', $event, $newId);
+        } finally {
+            self::assertSame([], $this->sidecar->rpcs);
+        }
+    }
+
+    public function testJobsAreListedAsTheHttpApiReturnsThem(): void
+    {
+        $data = new Codec()->encode('Value', ['struct_value' => ['fields' => ['format' => ['string_value' => 'pdf']]]]);
+        $this->sidecar->respondToRpc('dapr.proto.runtime.v1.Dapr/ListJobs', ['jobs' => [
+            [
+                'name' => 'nightly',
+                'schedule' => '@daily',
+                'repeats' => 3,
+                'due_time' => '10m',
+                'ttl' => '1h',
+                'data' => ['type_url' => 'type.googleapis.com/google.protobuf.Value', 'value' => $data],
+                'failure_policy' => ['constant' => ['interval' => ['seconds' => 1, 'nanos' => 500_000_000], 'max_retries' => 3]],
+            ],
+            ['name' => 'plain', 'failure_policy' => ['drop' => []]],
+        ]]);
+
+        [$nightly, $plain] = $this->client->jobs->list();
+
+        self::assertSame(['nightly', '@daily', 3, '10m', '1h'], [
+            $nightly->name,
+            $nightly->schedule,
+            $nightly->repeats,
+            $nightly->dueTime,
+            $nightly->ttl,
+        ]);
+        self::assertSame(['format' => 'pdf'], $nightly->getData());
+        self::assertSame(['constant' => ['interval' => '1.5s', 'maxRetries' => 3]], $nightly->failurePolicy);
+        self::assertSame([null, null, ['drop' => []]], [$plain->data, $plain->schedule, $plain->failurePolicy]);
+    }
+
+    #[DataProvider('payloads')]
+    public function testPayloadsAreReadAsJsonValues(string $type, string $bytes, mixed $expected): void
+    {
+        self::assertSame($expected, AnyValue::decode(['type_url' => $type, 'value' => $bytes]));
+    }
+
+    /** @return iterable<string, array{string, string, mixed}> */
+    public static function payloads(): iterable
+    {
+        $value = static fn(array $value): string => new Codec()->encode('Value', $value);
+        $type = 'type.googleapis.com/google.protobuf.Value';
+
+        yield 'null' => [$type, $value(['null_value' => 0]), null];
+        yield 'integer' => [$type, $value(['number_value' => 42.0]), 42];
+        yield 'fraction' => [$type, $value(['number_value' => 1.5]), 1.5];
+        yield 'number beyond the exact integers' => [$type, $value(['number_value' => 1e300]), 1e300];
+        yield 'false' => [$type, $value(['bool_value' => false]), false];
+        yield 'empty string' => [$type, $value(['string_value' => '']), ''];
+        yield 'list' => [$type, $value(['list_value' => ['values' => [['bool_value' => true], ['number_value' => 2.0]]]]), [true, 2]];
+        yield 'StringValue' => ['type.googleapis.com/google.protobuf.StringValue', new Codec()->encode('StringValue', ['value' => 'hi']), 'hi'];
+        yield 'untyped JSON' => ['', '{"a":1}', ['a' => 1]];
+        yield 'untyped bytes' => ['', "\xFF\x00", "\xFF\x00"];
+    }
+
+    public function testJobsAreDeletedByPrefixButNeverAllAtOnce(): void
+    {
+        $this->sidecar->respondToRpc('dapr.proto.runtime.v1.Dapr/DeleteJobsByPrefix', []);
+        $this->client->jobs->deleteByPrefix('report-');
+        self::assertSame(['name_prefix' => 'report-'], $this->sidecar->rpcs[0]['request']);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->client->jobs->deleteByPrefix('');
+    }
+
+    public function testRemindersAreDeletedForATypeOrOneActor(): void
+    {
+        $method = 'dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType';
+        $this->sidecar->respondToRpc($method, []);
+        $this->client->actor->deleteActorReminders('Counter');
+        $this->client->actor->deleteActorReminders('Counter', 'c1');
+        self::assertSame([
+            ['actor_type' => 'Counter', 'actor_id' => null],
+            ['actor_type' => 'Counter', 'actor_id' => 'c1'],
+        ], array_column($this->sidecar->rpcs, 'request'));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->client->actor->deleteActorReminders('Counter', '');
+    }
+
+    public function testTheFakeThrowsConfiguredFailuresAndNamesMissingResponses(): void
+    {
+        $method = 'TaskHubSidecarService/GetInstanceHistory';
+        $this->sidecar->respondToRpc($method, new GrpcException(GrpcStatus::NOT_FOUND, 'no such instance'));
+        try {
+            $this->client->workflow->getHistory('nope');
+            self::fail('Expected the configured failure');
+        } catch (GrpcException $failure) {
+            self::assertSame(GrpcStatus::NOT_FOUND, $failure->status);
+        }
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('ListJobs');
+        $this->client->jobs->list();
+    }
+
+    #[TestWith(['No/Such', []])]
+    #[TestWith(['TaskHubSidecarService/ListInstanceIDs', ['ids' => []]])]
+    public function testTheFakeRejectsResponsesNoSidecarCanGive(string $method, array $answer): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->sidecar->respondToRpc($method, $answer);
+    }
+
+    public function testCallsReachTheConfiguredGrpcPort(): void
+    {
+        $this->expectException(ConnectionFailed::class);
+        $this->expectExceptionMessage('gRPC port');
+        new GrpcTransport(new SidecarConfig(grpcEndpoint: '127.0.0.1:1'))->call('TaskHubSidecarService/Hello', []);
+    }
+}

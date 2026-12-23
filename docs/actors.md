@@ -110,6 +110,9 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
   Dapr and invoke `remind()`. `Reminder::$dueTime` is always a `DateInterval`: for a reminder registered by another SDK
   with a timestamp, it represents the remaining time (zero once elapsed). The runtime binds these helpers to the
   activation's type and ID before `onActivation()` runs (unless the actor overrides `init()`).
+- **Deleting many reminders:** `$client->actor->deleteActorReminders('Counter')` deletes the reminders of every actor of a
+  type, and `deleteActorReminders('Counter', $id)` those of one actor. Only an app that hosts the type may do this. The
+  call uses the sidecar's gRPC port.
 - **Actor configuration:** Pass `ActorConfig` to configure the constructor parameters `idleTimeout`, `scanInterval`,
   `drainTimeout`, `drainEnabled`, `remindersStoragePartitions`, `keepActive`, `cacheClass` (`MemoryCache` by default, or, without reentrancy, `FileCache`
   with a private `sys_temp_dir`/`TMPDIR`), and `reentrantConfig` (`ReentrantConfig`). The Symfony `actors_config` and

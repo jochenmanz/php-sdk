@@ -58,7 +58,7 @@ final readonly class Channel
      * @throws GrpcException when the sidecar returns an error status
      * @throws SidecarUnavailable when the connection is lost
      */
-    public function unary(string $path, array $request, float $timeout = 60.0): array
+    public function unary(string $path, array $request, ?float $timeout = 60.0): array
     {
         [$input, $output] = Schema::RPCS[$path];
 
@@ -71,7 +71,7 @@ final readonly class Channel
      * @throws GrpcException when the sidecar returns an error status
      * @throws SidecarUnavailable when the connection is lost
      */
-    public function send(string $path, string $request, float $timeout = 60.0): string
+    public function send(string $path, string $request, ?float $timeout = 60.0): string
     {
         $stream = $this->connection->call($path, $this->headers, $timeout);
         try {

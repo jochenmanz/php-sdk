@@ -21,7 +21,9 @@ use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\VectorHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
+use Dapr\Client\Transport\GrpcTransport;
 use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Client\Transport\RpcTransport;
 use Dapr\Client\Transport\SidecarTransport;
 use GuzzleHttp\ClientInterface;
 use Psr\Log\LoggerInterface;
@@ -62,6 +64,8 @@ class DaprClient
      * @param int $retries retry count for idempotent calls (GET, PUT, DELETE, HEAD, OPTIONS) on missing response or
      *                     `503` with exponential backoff. POST and PATCH are never retried. Deletes carrying an
      *                     ETag are retried only on `503`
+     * @param ?RpcTransport $rpc for the few operations without an HTTP API; connects to `DAPR_GRPC_ENDPOINT` or
+     *                           `DAPR_GRPC_PORT` when omitted
      *
      * @throws \InvalidArgumentException when `timeout`, `connectTimeout`, or `retries` is combined with `httpClient`
      *                                   or `transport`
@@ -75,6 +79,7 @@ class DaprClient
         float $connectTimeout = DaprHttpClient::DEFAULT_CONNECT_TIMEOUT,
         int $retries = 0,
         ?SidecarTransport $transport = null,
+        ?RpcTransport $rpc = null,
     ): self {
         $defaults =
             $timeout === DaprHttpClient::DEFAULT_TIMEOUT
@@ -99,22 +104,25 @@ class DaprClient
             ),
         );
 
+        $rpc ??= new GrpcTransport(SidecarConfig::fromEnvironment(), $timeout);
+
         return new self(
             state: new StateHandler($transport),
             actor: new ActorHandler(
                 $transport,
                 reentrancyTokenContext: $reentrancyTokenContext ?? new ReentrancyTokenContext(),
+                rpc: $rpc,
             ),
             pubsub: new PubSubHandler($transport),
             secret: new SecretsHandler($transport),
             binding: new BindingHandler($transport),
             invoke: new InvokeHandler($transport),
             sidecar: new SidecarHandler($transport, logger: $logger ?? new NullLogger()),
-            workflow: new WorkflowHandler($transport),
+            workflow: new WorkflowHandler($transport, $rpc),
             configuration: new ConfigurationHandler($transport),
             lock: new LockHandler($transport),
             metadata: new MetadataHandler($transport),
-            jobs: new JobsHandler($transport),
+            jobs: new JobsHandler($transport, $rpc),
             crypto: new CryptoHandler($transport),
             conversation: new ConversationHandler($transport),
             binaryStore: new BinaryStoreHandler($transport),

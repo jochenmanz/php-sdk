@@ -43,22 +43,35 @@ class StateManager
     }
 
     /**
-     * @param array<array-key, mixed> $metadata
+     * Reads a key, with a default for one that is missing.
+     *
+     * @template T of object
+     * @template D = null
+     *
+     * @param D $defaultValue
+     * @param array<string, string|int|float|bool> $metadata
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the value, as in {@see StateHandler::get()}
+     *
+     * @return StateItem<($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|D : ($as is 'string' ? string|D : ($as is 'int' ? int|D : ($as is 'float' ? float|D : ($as is 'bool' ? bool|D : T|D))))))>
+     *
+     * @throws \InvalidArgumentException when the value does not fit `$as`
      */
+    // @mago-expect lint:excessive-parameter-list — all arguments after the key are optional and named
     public function get(
         string $storeName,
         string $key,
         mixed $defaultValue = null,
         array $metadata = [],
         ?Consistency $consistency = null,
+        string $as = 'mixed',
     ): StateItem {
-        $item = $this->state->get($storeName, $key, consistency: $consistency, metadata: $metadata);
+        $item = $this->state->get($storeName, $key, $as, consistency: $consistency, metadata: $metadata);
         return new StateItem($key, $item->value ?? $defaultValue, $consistency, $item->etag ?? '', $metadata);
     }
 
     /**
      * @param list<string> $keys
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      */
     public function deleteKeys(string $storeName, array $keys, array $metadata = []): void
     {
@@ -72,7 +85,7 @@ class StateManager
     }
 
     /**
-     * @param array<array-key, mixed>|null $metadata
+     * @param array<string, string|int|float|bool>|null $metadata
      *
      * @throws \Dapr\Exceptions\IllegalStateTransition if `$item` is an open `TransactionalState` (use `commit()`)
      */
@@ -87,7 +100,7 @@ class StateManager
     }
 
     /**
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      *
      * @throws \Dapr\Exceptions\IllegalStateTransition if `$into` is an open `TransactionalState`
      */
@@ -99,7 +112,7 @@ class StateManager
 
     /**
      * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      */
     public function executeTransaction(string $storeName, array $operations, array $metadata = []): void
     {

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\AppId;
@@ -124,6 +126,17 @@ class InvokeHandlerTest extends DaprTests
 
         $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
         new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->invoke('orders', 'create');
+    }
+
+    public function testATextResponseIsNoObject(): void
+    {
+        $text = new Response(200, ['Content-Type' => 'text/html'], '<h1>Sign in</h1>');
+        $stack = $this->getHttpClientStack([$text, $text]);
+        $handler = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+
+        self::assertSame('<h1>Sign in</h1>', $handler->invoke('orders', 'get', as: 'string'));
+        $this->expectException(\InvalidArgumentException::class);
+        $handler->invoke('orders', 'get', as: AppId::class);
     }
 
     public function testInvokeReturnsTheDecodedBody(): void

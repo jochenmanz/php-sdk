@@ -13,8 +13,6 @@ use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Tests\Mocks\MockedHttpClientContainer;
 use DI\Container;
 use DI\ContainerBuilder;
-use DI\DependencyException;
-use DI\NotFoundException;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;

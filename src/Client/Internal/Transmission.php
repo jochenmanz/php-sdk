@@ -14,18 +14,20 @@ use GuzzleHttp\TransferStats;
  */
 final class Transmission
 {
-    private bool $attempted = false;
-
-    private bool $maybeSent = false;
-
-    private bool $repetitionRefused = false;
+    private TransmissionPhase $phase = TransmissionPhase::Unknown;
 
     public function record(TransferStats $stats): void
     {
-        $this->attempted = true;
         // Only cURL reports request_size; without it, assume the request may have been sent.
-        $this->maybeSent = $this->maybeSent || $stats->getHandlerStat('request_size') !== 0;
-        $this->repetitionRefused = $stats->getHandlerErrorData() === \CURLE_ABORTED_BY_CALLBACK;
+        $isSent =
+            $this->phase === TransmissionPhase::MaybeSent
+            || $this->phase === TransmissionPhase::RepetitionRefused
+            || $stats->getHandlerStat('request_size') !== 0;
+        $this->phase = match (true) {
+            $stats->getHandlerErrorData() === \CURLE_ABORTED_BY_CALLBACK => TransmissionPhase::RepetitionRefused,
+            $isSent => TransmissionPhase::MaybeSent,
+            default => TransmissionPhase::NotSent,
+        };
     }
 
     /**
@@ -33,11 +35,11 @@ final class Transmission
      */
     public function isRepetitionRefused(): bool
     {
-        return $this->repetitionRefused;
+        return $this->phase === TransmissionPhase::RepetitionRefused;
     }
 
     public function certainlyNotSent(): bool
     {
-        return $this->attempted && !$this->maybeSent;
+        return $this->phase === TransmissionPhase::NotSent;
     }
 }

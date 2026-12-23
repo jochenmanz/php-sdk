@@ -144,7 +144,8 @@ thing once and link to it, explain a term before you use it, and leave out inter
 
 `resources/boost/skills/dapr-php-sdk/SKILL.md` teaches coding agents to build apps with the SDK. It ships in the package;
 the path is the one Laravel Boost reads. Update it when an API it shows changes. `DocumentationTest` checks the PHP
-snippets and links of the skill, the readme and the guides, and builds and tests the app of `getting-started.md` from its text.
+snippets and links of the skill, the readme, the guides and `UPGRADE-2.0.md`, and builds and tests the app of
+`getting-started.md` from its text. It skips snippets that start with `// 1.x`.
 
 `examples/` holds small apps that each show one thing and start with `dapr run`. `examples/run.sh` runs them all; CI does too.
 `tests/HostLoops/` checks the concurrency scheduler in Amp, ReactPHP and Swoole.
@@ -183,14 +184,20 @@ composer test:coverage
 - `DaprTests.php`: Base test class that builds a php-di container from `tests/config.php` and offers HTTP mocking
   helpers. Pure unit tests may extend `PHPUnit\Framework\TestCase` instead.
 - Tests use Guzzle MockHandler for HTTP request mocking
-- Fixtures in `tests/Fixtures/` and mocks in `tests/Mocks/` (both are classmap-autoloaded: run
-  `composer dump-autoload` after adding a class there).
+- A long test class is split by topic (`WhenAllTest`, `EarlyEventTest`, ...); what several of them need is in an abstract
+  `...TestCase` next to them. Classes that only one test file uses may stay in that file, above the test class.
+- Shared fixtures are in `tests/Fixtures/`, stand-ins and harnesses in `tests/Mocks/`, one class per file (PSR-4).
+- The group `swoole` needs the Swoole extension and runs in its own workflow; `phpunit.xml` leaves it out.
 
 ### Writing Tests
 
 Users of the SDK test with `Dapr\Testing\FakeSidecar` (`src/Testing/`). Its state responses match Dapr 1.19's
 `state.in-memory`. `WorkflowTester` plays the sidecar for the real workflow engine; a new kind of action has to be added to
 its `Internal\WorkflowActions` too.
+
+Test what an application or the sidecar can observe, in the words of `GLOSSARY.md`. Do not test language features or the
+shape of the code: final or readonly classes, constructor properties, enum values, lists of methods. Do not repeat a rule on
+a second level unless it can fail there on its own.
 
 1. Extend `DaprTests` base class
 2. Use `getHttpClientStack([...responses])` to create a Guzzle client with mock responses and a request history
@@ -221,6 +228,10 @@ mago analyze
 ```
 
 Configuration: `mago.toml`
+
+`composer types` checks the types that applications see: PHPStan analyzes `tests/Types/`, which states the expected type of each
+call. Every parameter `$as` has the same conditional return type, and `Hydrator::hydrate()` guarantees it. PHP cannot express it,
+so copy it as it is.
 
 ### Maintainability
 

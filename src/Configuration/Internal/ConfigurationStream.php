@@ -27,13 +27,9 @@ use Throwable;
  * @internal
  */
 // @mago-expect lint:cyclomatic-complexity — one small branch per state of the stream and kind of change
-// @mago-expect lint:too-many-methods — one per step from a message to the callback
 final class ConfigurationStream implements StreamSession
 {
     private const string SUBSCRIBE = '/dapr.proto.runtime.v1.Dapr/SubscribeConfiguration';
-
-    /** Seconds until the first comparison, for changes made before the component had subscribed. */
-    private const float SETTLING = 2.0;
 
     /** Seconds between two looks at the clock and the connection. */
     private const float LOOK = 0.25;
@@ -46,21 +42,22 @@ final class ConfigurationStream implements StreamSession
     /** @var array<string, ConfigurationItem>|null what the callback has applied; null before the first update */
     private ?array $applied = null;
 
-    private bool $isComparisonDue = false;
-
     private string $subscriptionId = '';
 
     /**
      * @param array{store_name: string, keys: list<string>, metadata: array<string, string>} $request
      * @param Closure(ConfigurationUpdate): mixed $onUpdate
      * @param float $compareEvery seconds between two comparisons
+     * @param float $settling seconds until the first one, for changes made before the component had subscribed
      */
+    // @mago-expect lint:excessive-parameter-list — the two pauses are set by the worker and by tests
     public function __construct(
         private readonly array $request,
         private readonly Closure $onUpdate,
         private readonly ConfigurationHandler $configuration,
         private readonly LoggerInterface $logger,
         private readonly float $compareEvery = 60.0,
+        private readonly float $settling = 2.0,
     ) {}
 
     #[\Override]
@@ -68,9 +65,13 @@ final class ConfigurationStream implements StreamSession
     {
         $queue = new MessageQueue($channel, $channel->serverStream(self::SUBSCRIBE, $this->request));
         $this->queue = $queue;
+        $timer = new ComparisonTimer($this->settling, $this->compareEvery);
         try {
             // The end of the stream must not cancel a callback, so receive() notices it between two updates.
-            Concurrent::race(fn() => $this->receive($queue, $isRunning), fn(): never => $this->remind($queue));
+            Concurrent::race(
+                fn() => $this->receive($queue, $timer, $isRunning),
+                fn(): never => $this->remind($queue, $timer),
+            );
             if (!$queue->isOpen()) {
                 $queue->awaitEnd();
             }
@@ -94,16 +95,11 @@ final class ConfigurationStream implements StreamSession
     /**
      * Wakes receive() when a comparison is due, and when the sidecar starts to drain.
      */
-    private function remind(MessageQueue $queue): never
+    private function remind(MessageQueue $queue, ComparisonTimer $timer): never
     {
-        $next = self::now() + min(self::SETTLING, $this->compareEvery);
         while (true) {
             Concurrent::delay(min(self::LOOK, $this->compareEvery));
-            $this->isComparisonDue = $this->isComparisonDue || self::now() >= $next;
-            if (self::now() >= $next) {
-                $next = self::now() + $this->compareEvery;
-            }
-            if ($this->isComparisonDue || !$queue->isOpen()) {
+            if ($timer->isDue() || !$queue->isOpen()) {
                 $queue->release();
             }
         }
@@ -112,10 +108,9 @@ final class ConfigurationStream implements StreamSession
     /**
      * @param Closure(): bool $isRunning
      */
-    private function receive(MessageQueue $queue, Closure $isRunning): void
+    private function receive(MessageQueue $queue, ComparisonTimer $timer, Closure $isRunning): void
     {
         $isWanted = static fn(): bool => $isRunning() && $queue->isOpen();
-        $isSubscribed = false;
         while ($isWanted()) {
             $bytes = $queue->next($isWanted); // null at the end, or when a comparison is due
             $keys = [];
@@ -125,34 +120,30 @@ final class ConfigurationStream implements StreamSession
                 $this->subscriptionId = $message['id'];
                 $keys = array_map(strval(...), array_keys($message['items']));
             }
-            if (!$isSubscribed) {
+            if ($bytes !== null && !$timer->isRunning()) {
                 // The first message confirms the subscription. Before that, a change could be missed.
-                $isSubscribed = $bytes !== null;
-                $this->isComparisonDue = $isSubscribed;
+                $timer->start();
+                $this->compareAll($isRunning);
+                continue;
             }
-            if ($this->takeComparison()) {
-                $this->compare($this->request['keys'], array_keys($this->applied ?? []), $isRunning);
-            } elseif ($keys !== []) {
+            if ($timer->isDue()) {
+                $timer->restart();
+                $this->compareAll($isRunning);
+                continue;
+            }
+            if ($keys !== []) {
                 // Only the store tells the current value: a change may have waited here while a newer one was read.
                 $this->compare($keys, $keys, $isRunning);
             }
         }
     }
 
-    private static function now(): float
-    {
-        return hrtime(true) / 1e9;
-    }
-
     /**
-     * Whether a comparison is due. It then counts as done.
+     * @param Closure(): bool $isRunning
      */
-    private function takeComparison(): bool
+    private function compareAll(Closure $isRunning): void
     {
-        $isDue = $this->isComparisonDue;
-        $this->isComparisonDue = false;
-
-        return $isDue;
+        $this->compare($this->request['keys'], array_keys($this->applied ?? []), $isRunning);
     }
 
     /**

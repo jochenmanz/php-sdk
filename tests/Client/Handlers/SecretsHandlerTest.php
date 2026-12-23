@@ -1,12 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Dapr\Tests\Client\Handlers;
 
-use Dapr\Client\Handlers\SecretsHandler;
-use Dapr\Exceptions\DaprException;
 use Dapr\Tests\DaprTests;
-use DI\DependencyException;
-use DI\NotFoundException;
 
 class SecretsHandlerTest extends DaprTests
 {
@@ -65,5 +63,22 @@ class SecretsHandlerTest extends DaprTests
         $this->assertRequestUri('/v1.0/secrets/store/test', $request);
         $this->assertRequestMethod('GET', $request);
         $this->assertRequestBody('', $request);
+    }
+
+    public function testASecretWithoutValuesIsEmpty(): void
+    {
+        $answers = [new \GuzzleHttp\Psr7\Response(200, body: '{"a":null,"b":{"b":"1"}}')];
+        $handler = $this->getNewSecretsHandler($this->getHttpClientStack($answers)->client);
+
+        self::assertSame(['a' => [], 'b' => ['b' => '1']], $handler->getBulk('store'));
+    }
+
+    public function testASecretThatIsNoStringIsRefused(): void
+    {
+        $answers = [new \GuzzleHttp\Psr7\Response(200, body: '{"key":{"nested":1}}')];
+        $handler = $this->getNewSecretsHandler($this->getHttpClientStack($answers)->client);
+
+        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
+        $handler->get('store', 'key');
     }
 }

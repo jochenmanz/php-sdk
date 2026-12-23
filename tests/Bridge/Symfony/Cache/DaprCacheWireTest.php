@@ -8,6 +8,7 @@ use ArrayObject;
 use Dapr\Bridge\Symfony\Cache\Internal\DaprCacheItem;
 use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\State\StateItem;
 use DateTime;
 use DateTimeImmutable;
 use GuzzleHttp\Client;
@@ -217,4 +218,45 @@ class CacheWireHook
     }
 }
 
-class CacheWireDate extends DateTimeImmutable {}
+class CacheWireDate extends DateTimeImmutable {
+
+    public function testAuthenticatedWireRoundtrip(): void
+    {
+        $wire = null;
+        $state = $this->createStub(StateHandler::class);
+        $state
+            ->method('save')
+            ->willReturnCallback(static function (string $store, StateItem $item) use (&$wire): void {
+                $wire = json_encode($item->value, JSON_THROW_ON_ERROR);
+            });
+        $state
+            ->method('get')
+            ->willReturnCallback(static function () use (&$wire) {
+                return new StateItem('key', json_decode($wire, true, flags: JSON_THROW_ON_ERROR));
+            });
+        $pool = new DaprCachePool($state, serializationKey: 'test-secret');
+        foreach ([
+            null,
+            false,
+            42,
+            1.25,
+            "binary\xff",
+            ['nested' => [false, null]],
+            new DateTimeImmutable('2025-01-01'),
+        ] as $value) {
+            self::assertTrue($pool->save(new DaprCacheItem('wire')->set($value)));
+            self::assertTrue($pool->getItem('wire')->isHit());
+            self::assertEquals($value, $pool->getItem('wire')->get());
+        }
+        self::assertFalse(
+            new DaprCachePool($state)
+                ->getItem('wire')
+                ->isHit(),
+        );
+        self::assertFalse(
+            new DaprCachePool($state, serializationKey: 'wrong')
+                ->getItem('wire')
+                ->isHit(),
+        );
+    }
+}

@@ -38,6 +38,13 @@ final readonly class HistoryEvent
     /**
      * Input of a started workflow or scheduled step, or the payload of an external event.
      *
+     * @template T of object
+     *
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as
+     *
+     * @return ($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null)))))) `null` for an event without one
+     *
+     * @throws \InvalidArgumentException when it does not fit `$as`
      * @throws MalformedResponse when the recorded payload is not valid JSON
      */
     public function getInput(string $as = 'mixed'): mixed
@@ -46,6 +53,13 @@ final readonly class HistoryEvent
     }
 
     /**
+     * @template T of object
+     *
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as
+     *
+     * @return ($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null)))))) `null` for an event without one
+     *
+     * @throws \InvalidArgumentException when it does not fit `$as`
      * @throws MalformedResponse when the recorded payload is not valid JSON
      */
     public function getResult(string $as = 'mixed'): mixed

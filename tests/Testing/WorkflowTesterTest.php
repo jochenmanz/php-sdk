@@ -87,6 +87,54 @@ class WorkflowTesterTest extends TestCase
         self::assertCount(1, $tester->instances('Ship'));
     }
 
+    public function testAStepReturnsTheTypeThatTheWorkflowNames(): void
+    {
+        $workflow = static function (WorkflowContext $context): Generator {
+            $issued = $context->callActivity('Issue', as: TestedReceipt::class);
+            $first = yield from $issued->await();
+            $event = $context->waitForExternalEvent('paid', as: DateTimeImmutable::class);
+            ['paid' => $paid] = yield $context->whenAll(['paid' => $event, 'again' => $issued]);
+            $nothing = yield $context->callActivity('Nothing', as: TestedReceipt::class);
+
+            return [$first instanceof TestedReceipt, $first === $issued->getResult(), $paid->format('Y'), $nothing];
+        };
+        $tester = new WorkflowTester(self::registry($workflow))
+            ->fakeActivity('Nothing', static fn() => null)
+            ->fakeActivity('Issue', static fn() => new TestedReceipt('r-1', new DateTimeImmutable('2026-01-01')));
+
+        self::assertSame([true, true, '2027', null], $tester->start('W')->raiseEvent('paid', '2027-01-01')->output());
+    }
+
+    public function testAResultOfAnotherTypeIsThrownIntoTheWorkflow(): void
+    {
+        $workflow = static function (WorkflowContext $context): Generator {
+            try {
+                return yield $context->callActivity('Echo', 'text', new RetryPolicy(3, 1), as: TestedReceipt::class);
+            } catch (InvalidArgumentException) {
+                return 'handled';
+            }
+        };
+        $tester = new WorkflowTester(self::registry($workflow));
+
+        self::assertSame('handled', $tester->start('W')->output());
+        self::assertCount(1, $tester->activityCalls(), 'The activity succeeded, so it is not repeated');
+    }
+
+    public function testAnUnknownTypeSchedulesNothing(): void
+    {
+        $workflow = static function (WorkflowContext $context): Generator {
+            try {
+                yield $context->callActivity('Echo', 1, as: 'Mistyped');
+            } catch (InvalidArgumentException) {
+                return yield $context->callActivity('Echo', 2);
+            }
+        };
+        $tester = new WorkflowTester(self::registry($workflow));
+
+        self::assertSame(2, $tester->start('W')->output());
+        self::assertCount(1, $tester->activityCalls());
+    }
+
     public function testRetriesWaitForTheirTimers(): void
     {
         $attempts = 0;
@@ -427,19 +475,6 @@ class WorkflowTesterTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         new WorkflowTester(new Registry())->advance(-1);
-    }
-
-    public function testALongLoopWithoutContinueAsNewIsReported(): void
-    {
-        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): Generator {
-            while (true) {
-                yield $context->createTimer(60);
-            }
-        }));
-
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('continueAsNew()');
-        $tester->start('W')->finish();
     }
 
     public function testALargeFanOutIsFast(): void

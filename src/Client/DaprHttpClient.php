@@ -118,6 +118,11 @@ final class DaprHttpClient
         return TokenRequestOptions::client($config, $sidecar->apiToken);
     }
 
+    /**
+     * Builds a client from any Guzzle configuration, and adds the `DAPR_API_TOKEN` if there is one.
+     *
+     * @param array<string, mixed> $config options of the Guzzle client
+     */
     public static function create(#[\SensitiveParameter] array $config): Client
     {
         return TokenRequestOptions::client($config, SidecarConfig::fromEnvironment()->apiToken);

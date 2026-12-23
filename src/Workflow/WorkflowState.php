@@ -9,6 +9,9 @@ use Dapr\Helpers\Internal\JsonHelper;
 
 final readonly class WorkflowState
 {
+    /**
+     * @param array<array-key, mixed> $properties what Dapr reports besides, such as `dapr.workflow.output`
+     */
     // @mago-expect lint:excessive-parameter-list
     public function __construct(
         public string $instanceId,
@@ -19,11 +22,31 @@ final readonly class WorkflowState
         public array $properties = [],
     ) {}
 
+    /**
+     * @template T of object
+     *
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as
+     *
+     * @return ($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null)))))) `null` when Dapr has recorded none
+     *
+     * @throws \InvalidArgumentException when it does not fit `$as`
+     * @throws \Dapr\Exceptions\MalformedResponse when it is not valid JSON
+     */
     public function getInput(string $as = 'mixed'): mixed
     {
         return $this->decoded('dapr.workflow.input', $as);
     }
 
+    /**
+     * @template T of object
+     *
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as
+     *
+     * @return ($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null)))))) `null` when Dapr has recorded none, as for a workflow that is still running
+     *
+     * @throws \InvalidArgumentException when it does not fit `$as`
+     * @throws \Dapr\Exceptions\MalformedResponse when it is not valid JSON
+     */
     public function getOutput(string $as = 'mixed'): mixed
     {
         return $this->decoded('dapr.workflow.output', $as);

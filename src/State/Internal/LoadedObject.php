@@ -20,22 +20,25 @@ final readonly class LoadedObject
     ) {}
 
     /**
-     * Verifies that each loaded value matches its property's declared type under strict typing. Once a state object
-     * routes properties through `__set()`, PHP no longer enforces property types, so values are probed on a bare
-     * instance first.
+     * Converts each value to the type that its property declares, as PHP does without strict types: `"42"` fills an
+     * `int`. The object itself cannot do that, because `__set()` skips the type of the property.
      *
      * @param \ReflectionClass<object> $class
+     *
+     * @throws \TypeError if a value does not fit its property
      */
-    public function assertAssignableTo(\ReflectionClass $class): void
+    public function convertedTo(\ReflectionClass $class): self
     {
         $probe = $class->newInstanceWithoutConstructor();
-        // @mago-expect analysis:mixed-assignment — each value is the property's own type, which the assignment checks
+        $values = [];
+        // @mago-expect analysis:mixed-assignment — each value has the type of its property
         foreach ($this->values as $name => $value) {
-            // Direct assignment under strict_types: unlike ReflectionProperty::setValue(), this rejects coercion such
-            // as "42" for an int rather than letting __set() store the unconverted string.
-            // @mago-expect analysis:string-member-selector — targets a reflected declared property
-            // @mago-expect analysis:ambiguous-object-property-access — the state class is known only at runtime
-            $probe->$name = $value;
+            $property = $class->getProperty($name);
+            $property->setValue($probe, $value);
+            // @mago-expect analysis:mixed-assignment — each value has the type of its property
+            $values[$name] = $property->getValue($probe);
         }
+
+        return new self($values, $this->etags, $this->prefix);
     }
 }

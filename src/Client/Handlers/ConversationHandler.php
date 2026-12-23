@@ -24,11 +24,12 @@ class ConversationHandler
     /**
      * Sends messages to a language model.
      *
-     * @param list<ConversationMessage>|list<array<array-key, mixed>> $inputs messages (wrapped as one input) or raw
+     * @param list<ConversationMessage>|list<array<string, mixed>> $inputs messages (wrapped as one input) or raw
      *                                                                         Dapr `inputs` arrays; mixing both throws
-     * @param ?array<array-key, mixed> $tools
-     * @param array<array-key, mixed> $parameters
-     * @param array<array-key, mixed> $metadata
+     * @param ?list<array{function: array{name: string, description?: string, parameters?: mixed}}> $tools functions that
+     *        the model may call; `parameters` is their JSON schema
+     * @param array<string, mixed> $parameters of the model
+     * @param array<string, string|int|float|bool> $metadata
      */
     public function converse(
         string $componentName,

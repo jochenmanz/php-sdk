@@ -36,9 +36,9 @@ class MetadataHandler
 
         /** @var array{
          *     id?: string,
-         *     actors?: array<array-key, array{type: string, count?: int}>,
-         *     extended?: array<array-key, mixed>,
-         *     components?: array<array-key, array{name: string, type: string, version?: string}>
+         *     actors?: list<array{type: string, count?: int}>,
+         *     extended?: array<string, mixed>,
+         *     components?: list<array{name: string, type: string, version?: string}>
          * } $data
          */
 

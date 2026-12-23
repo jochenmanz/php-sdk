@@ -87,6 +87,7 @@
     "monolog/monolog": "^3.9",
     "orchestra/testbench": "^11.3",
     "php-di/php-di": "^7.1",
+    "phpstan/phpstan": "^2.4",
     "phpunit/phpunit": "^12.2.7",
     "psr/cache": "^3.0",
     "psr/container": "^1.1|^2.0",
@@ -111,11 +112,10 @@
     "psr-4": {
       "Dapr\\Tests\\": "tests"
     },
-    "classmap": [
-      "tests/Fixtures",
-      "tests/Mocks"
-    ],
     "exclude-from-classmap": [
+      "tests/Fixtures/actor-app.php",
+      "tests/Types",
+      "tests/HostLoops",
       "tests/integration"
     ]
   },
@@ -134,6 +134,7 @@
     ],
     "lint": "mago lint",
     "format": "mago fmt",
-    "analyze": "mago analyze"
+    "analyze": "mago analyze",
+    "types": "phpstan analyse --no-progress"
   }
 }

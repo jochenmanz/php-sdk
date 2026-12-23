@@ -38,10 +38,12 @@ abstract class TransactionalState
      *
      * @throws TransactionNotBegun if a property was assigned before the first `begin()` (such writes bypass change
      *                             tracking and would never be persisted)
+     *
+     * @param array<string, string|int|float|bool>|null $metadata
      */
     public function begin(int $parallelism = 10, ?array $metadata = null, string $prefix = ''): void
     {
-        $firstBegin = $this->phase === TransactionPhase::New;
+        $defaults = DeclaredProperties::defaults($this->reflectionClass);
         match ($this->phase) {
             TransactionPhase::New => $this->assertNothingWrittenYet(),
             TransactionPhase::Open, TransactionPhase::Committed => null,
@@ -52,21 +54,22 @@ abstract class TransactionalState
         };
 
         $previousPhase = $this->phase;
-        $previousValues = $this->values;
+        // Readers see these until the new values are there.
+        $previousValues = $previousPhase === TransactionPhase::New ? $defaults : $this->values;
         // Enable magic accessors before suspending so concurrent writes are rejected instead of overwritten on load.
         $this->phase = TransactionPhase::Hydrating;
         DeclaredProperties::take($this, $this->reflectionClass);
-        $this->values = DeclaredProperties::defaults($this->reflectionClass);
+        $this->values = $previousValues;
         $this->phase = TransactionPhase::Loading;
         try {
             $objects = $this->stateManager->objects();
             $loaded = $objects->read($this, $prefix, $parallelism, $metadata ?? []);
-            $loaded->assertAssignableTo($this->reflectionClass);
             $this->phase = TransactionPhase::Hydrating;
+            $this->values = $defaults;
             $objects->apply($this, $loaded);
         } catch (\Throwable $failure) {
             $this->phase = $previousPhase;
-            $this->values = $firstBegin ? DeclaredProperties::defaults($this->reflectionClass) : $previousValues;
+            $this->values = $previousValues;
             throw $failure;
         }
         $this->transaction = new Transaction();
@@ -104,7 +107,10 @@ abstract class TransactionalState
 
     public function __get(string $key): mixed
     {
-        return $this->values[$key] ?? null;
+        // A property whose delete is staged reads as it will after the next begin().
+        return array_key_exists($key, $this->values)
+            ? $this->values[$key]
+            : DeclaredProperties::defaults($this->reflectionClass)[$key] ?? null;
     }
 
     public function __set(string $key, mixed $value): void
@@ -182,6 +188,9 @@ abstract class TransactionalState
         unset($this->values[$key]);
     }
 
+    /**
+     * @param array<string, string|int|float|bool>|null $metadata
+     */
     public function commit(?array $metadata = null): void
     {
         $this->assertWritable('commit');

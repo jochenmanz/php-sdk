@@ -92,6 +92,9 @@ jobs:
       - name: Analyze
         run: composer run-script analyze
 
+      - name: Check the types that applications see
+        run: composer run-script types
+
   maintainability:
     runs-on: ubuntu-latest
     timeout-minutes: 5

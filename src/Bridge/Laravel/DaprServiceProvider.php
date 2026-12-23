@@ -197,6 +197,7 @@ final class DaprServiceProvider extends ServiceProvider
             $reader = new ActorSettingsReader(ProviderSettings::dapr($app));
 
             return new ActorConfig(
+                // @mago-expect analysis:possibly-invalid-argument — ActorConfig checks that the classes are actors
                 actors: $reader->actors(),
                 idleTimeout: $reader->interval('idle_timeout'),
                 scanInterval: $reader->interval('scan_interval'),
@@ -207,6 +208,7 @@ final class DaprServiceProvider extends ServiceProvider
                     $app,
                     'dapr.actors_config.reminders_storage_partitions',
                 ),
+                // @mago-expect analysis:possibly-invalid-argument — a setting, which names a class
                 cacheClass: ProviderSettings::string($app, 'dapr.actors_config.cache_class', MemoryCache::class),
                 keepActive: ProviderSettings::nullableBool($app, 'dapr.actors_config.keep_active') ?? false,
             );

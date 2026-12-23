@@ -1,11 +1,13 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Dapr\Tests\Actors;
 
 use Dapr\Actors\ActorConfig;
 use Dapr\Tests\DaprTests;
 use DateInterval;
-use Dapr\Tests\Fixtures\ActorClass;
+use Dapr\Tests\Fixtures\Actors\ActorClass;
 use InvalidArgumentException;
 
 // @mago-expect lint:too-many-methods — one test per registration rule; each is a separate failure mode
@@ -157,8 +159,8 @@ class ActorConfigTest extends DaprTests
 class DuplicateStateActor extends \Dapr\Actors\AbstractActor
 {
     public function __construct(
-        public \Dapr\Tests\Fixtures\TestActorState $first,
-        public \Dapr\Tests\Fixtures\TestActorState $second,
+        public \Dapr\Tests\Fixtures\Actors\TestActorState $first,
+        public \Dapr\Tests\Fixtures\Actors\TestActorState $second,
     ) {}
 
     public function getType(): string

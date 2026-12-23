@@ -25,7 +25,9 @@ final class Registry
     }
 
     /**
-     * @param callable|string $workflow `fn(WorkflowContext $context, mixed $input): mixed`, or a class name
+     * @template TInput of array<array-key, mixed>|scalar|null decoded JSON, never an object
+     *
+     * @param (callable(WorkflowContext, TInput): mixed)|string $workflow a function, usually a generator, or a class name
      *
      * @throws RegistryException when the name is taken
      * @throws IllegalStateTransition when the registry is in use already
@@ -42,8 +44,8 @@ final class Registry
      * before the workflow had versions. An instance whose version is missing here waits, with the status `STALLED`,
      * until this worker is replaced by one that has it.
      *
-     * @param non-empty-array<array-key, callable|string> $versions handlers as in {@see workflow()}, by version, such as
-     *                                                              `['v1' => CheckoutV1::class, 'v2' => CheckoutV2::class]`
+     * @param non-empty-array<array-key, (callable(WorkflowContext, never): mixed)|string> $versions handlers as in
+     *        {@see workflow()}, by version, such as `['v1' => CheckoutV1::class, 'v2' => CheckoutV2::class]`
      *
      * @throws RegistryException when the name is taken or there is no version
      * @throws IllegalStateTransition when the registry is in use already
@@ -56,7 +58,9 @@ final class Registry
     }
 
     /**
-     * @param callable|string $activity `fn(ActivityContext $context, mixed $input): mixed`, or a class name
+     * @template TInput of array<array-key, mixed>|scalar|null decoded JSON, never an object
+     *
+     * @param (callable(ActivityContext, TInput): mixed)|string $activity a function, or a class name
      *
      * @throws RegistryException when the name is taken
      * @throws IllegalStateTransition when the registry is in use already

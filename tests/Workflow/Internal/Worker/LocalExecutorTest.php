@@ -491,4 +491,30 @@ final class CountingActivity
     {
         return ++$this->uses;
     }
+
+    public function testTheOutputIsNewAlsoWhenTheWorkflowEndsDuringAReplay(): void
+    {
+        $output = new class implements \JsonSerializable {
+            public ?WorkflowContext $context = null;
+
+            #[\Override]
+            public function jsonSerialize(): array
+            {
+                return ['isReplaying' => $this->context?->isReplaying()];
+            }
+        };
+        $registry = new Registry()->workflow('W', static function (WorkflowContext $context) use ($output): object {
+            $output->context = $context;
+
+            return $output;
+        });
+        $item = new Codec()->encode('WorkItem', ['workflowRequest' => [
+            'instanceId' => 'w1',
+            'pastEvents' => [['eventId' => -1, 'executionStarted' => ['name' => 'W']]],
+        ]]);
+
+        $answer = new Codec()->decode('WorkflowResponse', (string) new LocalExecutor($registry, new NullLogger())->execute($item)?->message);
+
+        self::assertSame('{"isReplaying":false}', $answer['actions'][0]['completeWorkflow']['result']['value']);
+    }
 }

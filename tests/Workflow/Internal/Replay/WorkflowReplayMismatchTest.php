@@ -6,7 +6,6 @@ namespace Dapr\Tests\Workflow\Internal\Replay;
 
 use Dapr\Tests\Mocks\ReplayHarness;
 use Dapr\Workflow\Internal\Action\CreateTimer;
-use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\NonDeterministicWorkflowException;
 use Dapr\Workflow\WorkflowContext;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -201,7 +200,7 @@ class WorkflowReplayMismatchTest extends TestCase
         $this->assertSame([], $result->actions);
     }
 
-    public function testExceptionIsNotCaughtByRuntimeExceptionHandlersInTheOrchestrator(): void
+    public function testAWorkflowThatCatchesRuntimeExceptionsDoesNotCatchTheMismatch(): void
     {
         $history = [['type' => 'timerCreated', 'taskId' => 1]];
         $caught = false;
@@ -250,5 +249,23 @@ class WorkflowReplayMismatchTest extends TestCase
     private function replay(callable $orchestrator, array $history): \Dapr\Workflow\Internal\Replay\OrchestrationResult
     {
         return new \Dapr\Tests\Mocks\ArrayHistoryExecutor('mismatch-1')->execute($orchestrator, null, $history, []);
+    }
+
+    public function testTheFirstMismatchIsReportedAlsoWhenTheWorkflowGoesOn(): void
+    {
+        $this->expectException(NonDeterministicWorkflowException::class);
+        $this->expectExceptionMessage('First');
+        $this->replay(static function (WorkflowContext $ctx) {
+            foreach (['First', 'Second'] as $name) {
+                try {
+                    $ctx->callActivity($name);
+                } catch (\Throwable) {
+                }
+            }
+            yield $ctx->callActivity('Third');
+        }, [
+            ['type' => 'taskScheduled', 'taskId' => 1, 'name' => 'A'],
+            ['type' => 'taskScheduled', 'taskId' => 2, 'name' => 'B'],
+        ]);
     }
 }

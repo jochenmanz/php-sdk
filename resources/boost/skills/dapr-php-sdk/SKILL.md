@@ -252,11 +252,6 @@ class Counter extends AbstractActor implements ICounter
     }
 
     #[\Override]
-    public function getType(): string
-    {
-        return 'Counter';
-    }
-
     #[\Override]
     public function increment(int $amount): void
     {
@@ -322,6 +317,9 @@ $registry = new Registry()
 
 WorkflowWorker::inProcess($registry)->run(); // a long-running process: dapr run --app-id shop -- php worker.php
 ```
+
+Results arrive as decoded JSON. For an object with a known type, name its class and wait with `yield from`:
+`$receipt = yield from $ctx->callActivity('Charge', $order, as: Receipt::class)->await(); // Receipt|null`
 
 In Symfony and Laravel the container builds workflow and activity classes, with their dependencies.
 

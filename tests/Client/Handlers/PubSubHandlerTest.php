@@ -1,13 +1,13 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\PubSub\CloudEvent;
 use Dapr\PubSub\Topic;
 use Dapr\Tests\DaprTests;
 use DateTimeImmutable;
-use DI\DependencyException;
-use DI\NotFoundException;
 
 class PubSubHandlerTest extends DaprTests
 {
@@ -432,5 +432,14 @@ class PubSubHandlerTest extends DaprTests
 
         self::assertStringContainsString('orders', $logger->log);
         self::assertStringNotContainsString('4111', $logger->log);
+    }
+
+    public function testAStringIsEncodedForEverySpellingOfAJsonContentType(): void
+    {
+        $stack = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204)]);
+
+        $this->getNewPubSubHandler($stack->client)->publish('pubsub', 'topic', 'text', contentType: 'Application/JSON');
+
+        $this->assertRequestBody('"text"', $stack->history[0]['request']);
     }
 }

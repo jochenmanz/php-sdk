@@ -13,7 +13,7 @@ use Dapr\Helpers\Internal\MetadataValue;
 abstract class StateTransactionRequest
 {
     /**
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      */
     public static function upsert(
         string $key,
@@ -32,7 +32,7 @@ abstract class StateTransactionRequest
     }
 
     /**
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      */
     public static function delete(
         string $key,
@@ -47,7 +47,7 @@ abstract class StateTransactionRequest
      * Optional request fields omitted when unset. An ETag enforces `first-write`; without one, any requested
      * consistency is sent with `last-write` because some stores treat `first-write` without an ETag as insert-only.
      *
-     * @param array<array-key, mixed> $metadata
+     * @param array<string, string|int|float|bool> $metadata
      *
      * @return array<string, mixed>
      */

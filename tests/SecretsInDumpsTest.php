@@ -7,6 +7,8 @@ use Dapr\Bridge\Symfony\Cache\DaprCachePool;
 use Dapr\Client\DaprClient;
 use Dapr\Client\SidecarConfig;
 use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\GrpcException;
+use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Mocks\GrpcServer;
@@ -84,5 +86,7 @@ final class SecretsInDumpsTest extends TestCase
         self::assertStringContainsString('No such store', $dump);
         self::assertStringContainsString('RuntimeException: cause', $dump);
         self::assertStringContainsString('400', $dump);
+        self::assertStringContainsString('NOT_FOUND', print_r(new GrpcException(GrpcStatus::NOT_FOUND, ''), true));
+        self::assertArrayHasKey('status', new GrpcException(GrpcStatus::NOT_FOUND, '')->__debugInfo());
     }
 }

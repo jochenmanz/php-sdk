@@ -17,6 +17,7 @@ use Dapr\Grpc\Internal\Http2\FrameSocket;
 use Dapr\Grpc\Internal\Http2\HeaderDecoder;
 use Dapr\Grpc\Internal\InsufficientStreamCapacity;
 use Dapr\Grpc\Internal\MalformedMessage;
+use Dapr\Mocks\BufferedPeer;
 use Dapr\Mocks\EndlessPeer;
 use Dapr\Mocks\GrpcServer;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -178,6 +179,48 @@ class GrpcConnectionTest extends TestCase
 
         self::assertLessThan(EndlessPeer::LAST_READ, $endless['reads']);
         self::assertTrue($socket->wait(0.0)[0], 'The rest must be read without waiting for more');
+    }
+
+    public function testAnswersThatArrivedBeforeTheServerClosedAreKept(): void
+    {
+        [$ours, $theirs] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0) ?: self::fail('No socket pair');
+        $large = str_repeat('x', 600_000);
+        $answers = Frame::encode(Frame::SETTINGS, 0, 0, '');
+        foreach ([1, 3, 5] as $stream) {
+            foreach (str_split("\x00" . pack('N', strlen($large)) . $large, 16_384) as $chunk) {
+                $answers .= Frame::encode(Frame::DATA, 0, $stream, $chunk);
+            }
+            $end = GrpcServer::block(['grpc-status' => '0']);
+            $answers .= Frame::encode(Frame::HEADERS, Frame::END_HEADERS | Frame::END_STREAM, $stream, $end);
+        }
+        // Gives the whole answer in the first reads, although the server has closed its side
+        stream_filter_register('test.buffered', BufferedPeer::class);
+        stream_filter_append($ours, 'test.buffered', STREAM_FILTER_READ, new ArrayObject([$answers]));
+        $client = new Connection($ours, new Endpoint('sidecar', 50001));
+        $calls = array_map(static fn(): mixed => $client->call('/Service/Read', []), [1, 3, 5]);
+        fwrite($theirs, 'x');
+        fclose($theirs);
+
+        foreach ($calls as $call) {
+            self::assertTrue($call->next()->wait() === $large);
+        }
+    }
+
+    public function testAServerThatDoesNotReadItsAnswersLosesTheConnection(): void
+    {
+        [$ours, $theirs] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0) ?: self::fail('No socket pair');
+        $client = new Connection($ours, new Endpoint('sidecar', 50001));
+        fwrite($theirs, Frame::encode(Frame::SETTINGS, 0, 0, ''));
+        $client->tick();
+        $pings = str_repeat(Frame::encode(Frame::PING, 0, 0, '12345678'), 1_000);
+        for ($sent = 0; $sent < 200 && $client->acceptsCalls(); $sent++) {
+            fwrite($theirs, $pings);
+            $client->tick();
+        }
+
+        self::assertFalse($client->acceptsCalls());
+        $this->expectException(MalformedMessage::class);
+        $client->closing()->wait();
     }
 
     public function testAServerThatIgnoresTheWindowOfACallLosesTheConnection(): void

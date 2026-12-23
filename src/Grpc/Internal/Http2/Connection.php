@@ -216,6 +216,9 @@ final class Connection implements Ticker
             foreach ($this->socket->frames() as $frame) {
                 $this->handle($frame);
             }
+            if ($this->socket->isIgnored()) {
+                throw new MalformedMessage('The sidecar does not read the answers to its frames');
+            }
         } catch (MalformedMessage|InsufficientStreamCapacity $failure) {
             $this->lose($failure);
 

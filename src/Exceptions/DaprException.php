@@ -89,13 +89,7 @@ class DaprException extends RuntimeException implements DaprThrowable
         $cause = $this->getPrevious();
 
         return [
-            'message' => $this->getMessage(),
-            'code' => $this->getCode(),
-            'file' => $this->getFile(),
-            'line' => $this->getLine(),
-            'daprErrorCode' => $this->daprErrorCode,
-            'statusCode' => $this->statusCode,
-            'responseBody' => $this->responseBody,
+            ...get_object_vars($this), // the properties of subclasses too
             'trace' => $this->getTraceAsString(),
             'previous' => $cause === null ? null : $cause::class . ": {$cause->getMessage()}",
         ];

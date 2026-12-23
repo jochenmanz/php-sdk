@@ -279,7 +279,45 @@ class HydratorTest extends TestCase
         self::assertSame(10.0, \Dapr\Helpers\Internal\Hydrator::hydrate('float', 10));
         self::assertSame(10, \Dapr\Helpers\Internal\Hydrator::hydrate('int', 10));
     }
+
+    public function testARawTypeIsConvertedLikeAConstructorParameter(): void
+    {
+        self::assertSame(2, Hydrator::hydrate('int', '2'));
+        self::assertSame('2', Hydrator::hydrate('string', 2));
+        self::assertSame(1.5, Hydrator::hydrate('float', '1.5'));
+        self::assertTrue(Hydrator::hydrate('bool', 1));
+        self::assertNull(Hydrator::hydrate('int', null));
+        self::assertNull(Hydrator::hydrate('array', null));
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['int', 'two'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['int', 1.5])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['string', ['a']])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['array', 'text'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([HydratesToAnotherClass::class, []])]
+    #[\PHPUnit\Framework\Attributes\TestWith([IntervalOfTheApp::class, 'PT1H'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([DateOfTheApp::class, '2026-01-01'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([\DateTimeImmutable::class, 'nope'])]
+    #[\PHPUnit\Framework\Attributes\TestWith([\DateTimeImmutable::class, ['id' => 1]])]
+    #[\PHPUnit\Framework\Attributes\TestWith([HydrationTypes::class, ['raw' => []]])]
+    public function testAValueThatDoesNotFitTheTypeIsRejected(string $type, mixed $value): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        Hydrator::hydrate($type, $value);
+    }
 }
+
+class HydratesToAnotherClass
+{
+    public static function fromArray(array $data): \stdClass
+    {
+        return (object) $data;
+    }
+}
+
+class IntervalOfTheApp extends \DateInterval {}
+
+interface DateOfTheApp extends \DateTimeInterface {}
 
 class HydratableClass
 {

@@ -28,13 +28,18 @@ class InvokeHandler
      *
      * Passing a PSR-7 stream as `$data` blocks the calling group while sending (see {@see invokeMethod()}).
      *
+     * @template T of object
+     *
      * @param AppId|string $appId target app ID, or an {@see AppId} with a namespace
-     * @param string $as target type for JSON hydration (`mixed` returns decoded JSON). Non-JSON responses are returned
-     *                   verbatim; empty bodies return `null`.
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the response. `mixed` gives decoded
+     *        JSON, or the body as a string when it is not JSON. An empty body gives `null`.
      * @param array<string, string|non-empty-array<array-key, string>> $headers
      * @param array<string, string|list<string>> $query
      *
+     * @return ($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))
+     *
      * @throws DaprException when the sidecar or target app returns an error status
+     * @throws \InvalidArgumentException when the response does not fit `$as`
      * @throws \Dapr\Exceptions\MalformedResponse when a JSON (or unlabeled) response body is invalid JSON
      */
     // @mago-expect lint:excessive-parameter-list — target, body, and request options (all optional except target/method)
@@ -51,11 +56,11 @@ class InvokeHandler
         $body = (string) $response->getBody();
         $contentType = strtolower($response->getHeaderLine('Content-Type'));
 
-        return match (true) {
+        return Hydrator::hydrate($as, match (true) {
             $body === '' => null,
             $contentType !== '' && !str_contains($contentType, 'json') => $body,
-            default => Hydrator::hydrate($as, ResponseJson::parse($response, $body, 'a JSON value')),
-        };
+            default => ResponseJson::parse($response, $body, 'a JSON value'),
+        });
     }
 
     /**

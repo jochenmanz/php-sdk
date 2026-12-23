@@ -126,6 +126,17 @@ class InvokeHandlerTest extends DaprTests
         new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client))->invoke('orders', 'create');
     }
 
+    public function testATextResponseIsNoObject(): void
+    {
+        $text = new Response(200, ['Content-Type' => 'text/html'], '<h1>Sign in</h1>');
+        $stack = $this->getHttpClientStack([$text, $text]);
+        $handler = new InvokeHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+
+        self::assertSame('<h1>Sign in</h1>', $handler->invoke('orders', 'get', as: 'string'));
+        $this->expectException(\InvalidArgumentException::class);
+        $handler->invoke('orders', 'get', as: AppId::class);
+    }
+
     public function testInvokeReturnsTheDecodedBody(): void
     {
         $stack = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(200, body: '{"id":7}')]);

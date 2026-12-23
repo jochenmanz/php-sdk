@@ -52,11 +52,15 @@ See [Typed values](docs/client.md#typed-values).
 **New**
 
 - Values are read into nested classes, enums and dates according to the declared types, also through constructors.
+- Editors and static analysis know the type that `as` names: `$client->state->get('store', 'key', as: Order::class)->value` is
+  `Order|null`. This applies to every call with `as`, `valueAs()` or `dataAs()`.
 
 **Changed**
 
 - Implement PHP's `JsonSerializable` to control how a class is written, and a static `fromArray()` to control how it is read.
 - Dates are written with microseconds.
+- A value that does not fit the type in `as` throws an `InvalidArgumentException`. Scalars are converted by PHP's rules, so `"2"` is
+  read as the `int` `2`.
 
 **Removed**
 

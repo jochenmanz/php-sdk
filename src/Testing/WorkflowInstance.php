@@ -46,8 +46,13 @@ final readonly class WorkflowInstance
     }
 
     /**
-     * @param string $as class or built-in type to hydrate
+     * @template T of object
      *
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as class or built-in type to hydrate
+     *
+     * @return ($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|null : ($as is 'string' ? string|null : ($as is 'int' ? int|null : ($as is 'float' ? float|null : ($as is 'bool' ? bool|null : T|null))))))
+     *
+     * @throws \InvalidArgumentException when the output does not fit `$as`
      * @throws LogicException when the workflow has not completed
      */
     public function output(string $as = 'mixed'): mixed

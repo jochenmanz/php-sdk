@@ -43,16 +43,29 @@ class StateManager
     }
 
     /**
+     * Reads a key, with a default for one that is missing.
+     *
+     * @template T of object
+     * @template D = null
+     *
+     * @param D $defaultValue
      * @param array<array-key, mixed> $metadata
+     * @param class-string<T>|'mixed'|'array'|'string'|'int'|'float'|'bool' $as type of the value, as in {@see StateHandler::get()}
+     *
+     * @return StateItem<($as is 'mixed' ? mixed : ($as is 'array' ? array<array-key, mixed>|D : ($as is 'string' ? string|D : ($as is 'int' ? int|D : ($as is 'float' ? float|D : ($as is 'bool' ? bool|D : T|D))))))>
+     *
+     * @throws \InvalidArgumentException when the value does not fit `$as`
      */
+    // @mago-expect lint:excessive-parameter-list — all arguments after the key are optional and named
     public function get(
         string $storeName,
         string $key,
         mixed $defaultValue = null,
         array $metadata = [],
         ?Consistency $consistency = null,
+        string $as = 'mixed',
     ): StateItem {
-        $item = $this->state->get($storeName, $key, consistency: $consistency, metadata: $metadata);
+        $item = $this->state->get($storeName, $key, $as, consistency: $consistency, metadata: $metadata);
         return new StateItem($key, $item->value ?? $defaultValue, $consistency, $item->etag ?? '', $metadata);
     }
 

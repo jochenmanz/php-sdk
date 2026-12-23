@@ -38,11 +38,6 @@ class Counter extends AbstractActor implements ICounter
         parent::__construct($id);
     }
 
-    public function getType(): string
-    {
-        return 'Counter';
-    }
-
     public function increment(int $amount): void
     {
         $this->state->count += $amount; // saved when the call returns
@@ -267,7 +262,8 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()
 ```
 
 To use a container of your own, pass an adapter to `objectFactory()`: `Dapr\Bridge\PhpDi\PhpDiObjectFactory` for php-di, or
-`Dapr\Bridge\Psr11\Psr11ObjectFactory` for any PSR-11 container.
+`Dapr\Bridge\Psr11\Psr11ObjectFactory` for any PSR-11 container. With php-di, state objects need the definition
+`ActorHandler::class => fn(DaprClient $client) => $client->actor`.
 
 ## Generated proxy classes
 

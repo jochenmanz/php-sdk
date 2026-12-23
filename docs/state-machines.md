@@ -57,7 +57,8 @@ raw `\Fiber`. A sibling can fail there, so Running + Requested is reachable. A h
 The Tasks of one `all()` or `race()`, in `Concurrency\Internal\Group`.
 
 States: `GroupPhase` says whether the outcome is decided, `remaining` how many Tasks still have to end. The Group is
-settled when none is left (**implicit**: `Running` with nothing left means that all have succeeded).
+settled when none is left (**implicit**: `Running` with nothing left means that all have succeeded, or that
+the Group was cancelled from outside, and nobody reads its results).
 
 Invariants: the first failure, or the first success of a race, is the outcome and never changes; nobody reads the outcome
 before the Group has settled; no Task or call outlives its Group.
@@ -103,8 +104,8 @@ Invariants: at most one attempt is in flight; after Cancelled or Settled no othe
 | Cancelled | answer or failure | | Cancelled | ignored |
 | Settled | cancel | | Settled | Guzzle ignores it |
 
-Retries: only idempotent calls. `Transmission` knows whether any attempt may have been sent: nothing attempted,
-certainly not sent, or maybe sent. "Maybe sent" is final and rules out `ConnectionFailed`.
+Retries: only idempotent calls. `Transmission` knows whether any attempt may have been sent
+(`TransmissionPhase`): unknown, not sent, or maybe sent. Maybe sent is final and rules out `ConnectionFailed`.
 
 ## State
 
@@ -423,6 +424,22 @@ Reviewed, and simple enough as they are: `Workflow\Registry` (frozen by the firs
 `HeaderBlock` in `ResponseReader`, `EndSignal`, `HttpExecutor` (two counters in one loop), the `HostLoop` bridges (timer
 or none).
 
+Implicit on purpose, because an enum would only repeat the data that decides:
+
+- `StopSignals`: the workers in its two lists are needed anyway. Which list is empty, and the time of the stop, are the
+  state.
+- `SignalHandlers`: what to restore differs per signal. `tests/Fixtures/signalled-worker.php` pins the behavior.
+- `Activating`: `tests/Actors/Internal/KeyLedgerTest.php` runs its steps in every order, and each one is safe.
+- `ActorStream`: the number of running Turns is the state; the time of the stop only limits it.
+- `EventWaitTask`: a timer without a deadline is the only combination that makes no sense, and nothing creates one.
+- `OrchestrationExecutor::answer()`: the order of its conditions is the table above.
+- `FrameSocket`: what ends the socket, and what is left to read, change independently.
+- `Group`: settled is a question about the Tasks, not about the outcome.
+- `TestedWorkflow`: `WorkflowActions` sets the result and the failure together with the terminal status. `record()` only
+  moves between Running and Suspended.
+- The nullable queue of a session: it exists from the subscription until `serve()` ends. Apart from `ActorStream`, which
+  also looks at its running Turns, `release()` asks for nothing else.
+
 ## Findings
 
 What the code did against the tables above. Order: by impact. Confirmed means that a script or test against the real
@@ -432,13 +449,13 @@ classes shows it.
 
 | # | Machine | What happens | Impact | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Task, Group | A Task that is cancelled while it runs, and then makes a call or opens a Group, gets `TaskCancelled`, but the call or the Tasks go on without an owner. | A write that was reported as cancelled reaches the store later, during another Group; Tasks outlive their Group. In 5 % of random trees with a Group in a raw fiber, in none without. | open |
+| 1 | Task, Group | A Task that is cancelled while it runs, and then makes a call or opens a Group, gets `TaskCancelled`, but the call or the Tasks go on without an owner. | A write that was reported as cancelled reaches the store later, during another Group; Tasks outlive their Group. In 5 % of random trees with a Group in a raw fiber, in none without. | fixed |
 | 2 | Recorded history | A client suspends a Workflow instance twice and resumes it once. Dapr counts it as running, the replay as suspended. | The instance reports RUNNING and never goes on, until somebody resumes it again. | fixed |
 | 3 | End of a workflow turn | The function catches the mismatch with history and throws an exception of its own. The answer reports that one, and starts its Independent workflows. | Workflows are started that nobody may have asked for; the failure hides that the code has changed. | fixed |
-| 4 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | open |
-| 5 | Transactional state | A read during a reload returns the declared default: neither the value before nor the one in the store. A read after `unset()` of a typed property ends in a `TypeError`. | Decisions based on a value that never existed. | open |
-| 6 | Configuration stream | The 2 s of the settling step start with the connection. When the Sidecar confirms later than that, the step is skipped. | A change of that moment is noticed up to 60 s late. | open |
-| 7 | HTTP/2 connection, stream | A connection that is lost while it drains stays Draining. `send()` after `finish()` is accepted; it is lost once END_STREAM has left. | Wrong report only; no caller sends after `finish()`. | open |
+| 4 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | fixed |
+| 5 | Transactional state | A read during a reload returns the declared default: neither the value before nor the one in the store. A read after `unset()` of a typed property ends in a `TypeError`. | Decisions based on a value that never existed. | fixed, except for a property that has no default and cannot be null: reading it after `unset()` still ends in a `TypeError` |
+| 6 | Configuration stream | The 2 s of the settling step start with the connection. When the Sidecar confirms later than that, the step is skipped. | A change of that moment is noticed up to 60 s late. | fixed |
+| 7 | HTTP/2 connection, stream | A connection that is lost while it drains stays Draining. `send()` after `finish()` is accepted; it is lost once END_STREAM has left. | Wrong report only; no caller sends after `finish()`. | fixed |
 
 ### Latent
 
@@ -446,6 +463,10 @@ classes shows it.
   one would change what earlier turns have decided. Dapr 1.19 and later never store a second one of the same kind.
 - A stop signal that arrives between the last look at it and the end of the last worker is forgotten. It asks for a stop
   of the workers, and these have ended.
+
+- `begin()` of a `TransactionalState` with a hooked property fails, because PHP cannot unset it, and leaves the object
+  hydrating. Such a class has never worked.
+- The `taskId` of an event wait stays -1 when its timer is armed later. The SDK does not read it.
 
 ### Not confirmed
 

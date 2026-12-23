@@ -61,7 +61,7 @@ final class StateObjects
             $etags[$property] = $item->etag;
         }
 
-        return new LoadedObject($values, $etags, $prefix);
+        return new LoadedObject($values, $etags, $prefix)->convertedTo($reflection);
     }
 
     public function apply(object $into, LoadedObject $loaded): void

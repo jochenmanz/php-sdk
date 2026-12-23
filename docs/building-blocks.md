@@ -1,5 +1,8 @@
 # Building blocks
 
+Three building blocks have their own guides: [Workflows](workflows.md), [Actors](actors.md) and
+[Pub/Sub](pubsub.md). This page covers the others.
+
 Every operation below is available on `DaprClient` (see [Creating a Dapr Client](client.md#creating-a-dapr-client))
 as a single synchronous-looking method with no `...Async` twin. Run multiple calls concurrently with
 [`Concurrent::all()`](concurrency.md). Calls that pass a stream to or from your code (`binaryStore->getStream()`,

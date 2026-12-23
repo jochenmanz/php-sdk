@@ -65,7 +65,13 @@ final readonly class LockLease
             throw new LockAcquiringException('The Dapr lock release is unconfirmed. Retry release first.');
         }
 
-        return $this->expiresAt - microtime(true);
+        return $this->isUnanswered() ? 0.0 : $this->expiresAt - microtime(true);
+    }
+
+    /** Whether the sidecar may have granted the lock without the app having heard of it. */
+    public function isUnanswered(): bool
+    {
+        return $this->phase === LockLeasePhase::AcquisitionUncertain;
     }
 
     public function isActive(): bool

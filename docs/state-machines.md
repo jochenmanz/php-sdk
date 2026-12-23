@@ -36,7 +36,8 @@ ends before its Group does.
 | NotStarted, Suspended | `wake()` | cancellation is not Requested | Running | the fiber starts or goes on |
 | NotStarted, Suspended | `wake()` | Requested | Running, Delivered | `TaskCancelled` is thrown into the fiber |
 | Running | `suspendOn()` | not Requested | Suspended | |
-| Running | `suspendOn()` | Requested | Running, Delivered | throws `TaskCancelled` instead of waiting |
+| Running | `suspendOn()` a promise | Requested | Running, Delivered | the call is aborted; throws `TaskCancelled` instead of waiting |
+| Running | `suspendOn()` a Group | Requested | Suspended, Requested | that Group is cancelled first; `wake()` once it has settled |
 | NotStarted | cancel | | Finished | never runs |
 | Suspended on a promise | cancel | None | Running, Delivered | the call is aborted, then `wake()` |
 | Suspended on a Group | cancel | None | Suspended, Requested | the nested Group is cancelled first; `wake()` once it has settled |
@@ -130,7 +131,9 @@ Invariants: a write after `begin()` is staged or refused, never lost; nothing is
 Not allowed: a write is refused with `StateAlreadyCommitted` (Committed) or `IllegalStateTransition` (Loading,
 Committing). Before the first `begin()` a property is plain PHP, so a write is accepted, and `begin()` then throws
 `TransactionNotBegun`; after a failed first `begin()` the write itself does. `IllegalStateTransition` also answers `begin()` while loading or committing, and `saveObject()`/`loadObject()` between `begin()` and the end of `commit()`.
-Reads are allowed in every phase.
+Reads are allowed in every phase: while loading they show the
+values from before, and a property whose delete is staged reads as its declared default (without one,
+a property that cannot be null ends in PHP's `TypeError`).
 
 In between: both `begin()` and `commit()` suspend. After a lost answer to `commit()` the store may have the values; the
 next `commit()` then ends in `EtagConflict` if an operation carries an ETag, and writes the same values again otherwise.
@@ -152,8 +155,8 @@ before the write, the next save ends in `EtagConflict` instead of `StaleObjectEt
 
 ### Lock lease
 
-`Bridge\Symfony\Lock\DaprLockStore` keeps a `LockLease` in the Symfony key: none, Acquired, or ReleaseUncertain
-(`LockLeasePhase`). `PendingAcquisitions` holds the keys whose acquisition is under way; it is separate because it must
+`Bridge\Symfony\Lock\DaprLockStore` keeps a `LockLease` in the Symfony key: none, AcquisitionUncertain,
+Acquired, or ReleaseUncertain (`LockLeasePhase`). `PendingAcquisitions` holds the keys whose acquisition is under way; it is separate because it must
 not be serialized with the key.
 
 Invariants: a lease that the Sidecar may have granted can be released; one key has at most one acquisition under way.
@@ -162,9 +165,12 @@ Invariants: a lease that the Sidecar may have granted can be released; one key h
 | --- | --- | --- | --- | --- |
 | none, expired | `save()` | | pending | a new token is sent |
 | pending | granted | | Acquired | |
-| pending | held by another owner | | none | `LockConflictedException` |
+| pending | held by another owner | | none, or the expired lease | `LockConflictedException` |
 | pending | `save()`, `delete()` | | pending | `LockAcquiringException`, `LockReleasingException` |
-| pending | no answer, or cancelled | | none | **see finding 4** |
+| pending | certainly not sent (`ConnectionFailed`) | | none, or the expired lease | |
+| pending | any other failure, or cancelled | | AcquisitionUncertain | the token is kept |
+| AcquisitionUncertain | `save()` | | pending | unlocks with the old token first; if that fails, stays uncertain and throws `LockAcquiringException` |
+| AcquisitionUncertain | `delete()` | | ReleaseUncertain | unlock is sent |
 | Acquired | `save()` | time left | Acquired | nothing is sent |
 | Acquired | `delete()` | | ReleaseUncertain | unlock is sent |
 | ReleaseUncertain | an answer other than an internal error | the lease is still the same one | none | |
@@ -266,8 +272,8 @@ stream has ended.
 | Open | GOAWAY | error 0 | Draining | calls that the Sidecar did not take fail with `ConnectionFailed` |
 | Open | stream numbers used up | | Draining | |
 | Open | socket closed, protocol violation, GOAWAY with an error, too few streams, `close()` | | Lost | every stream fails |
-| Draining | the same | | Lost | every stream fails; **see finding 7** |
-| Lost | any | | Lost | |
+| Draining | the same | | Drained | every stream fails, as part of the shutdown |
+| Drained, Lost | any | | unchanged | |
 
 Not allowed: `call()` throws `ConnectionFailed`, so that the caller knows that nothing was sent.
 
@@ -284,14 +290,14 @@ Invariants: `ended()` settles once; messages that arrived are delivered before t
 | From | Trigger | Guard | To | Effect |
 | --- | --- | --- | --- | --- |
 | Open | `send()` | | Open | queued within the windows |
-| Open | `finish()` | bytes are queued | Open and finishing (**implicit**) | |
-| Open | `finish()`, or the last byte leaves | nothing is queued, and the server has permitted the stream | Finished | END_STREAM |
-| Open, Finished | the server ends or resets it, deadline, connection lost | | Ended | with the status, or the failure |
-| Open, Finished | `cancel()` | | Ended | reset, unread messages are dropped |
-| Ended | any | | Ended | |
+| Open | `finish()` | | Finishing | |
+| Finishing | the last byte leaves | the server has permitted the stream, and the windows are large enough | Finished | END_STREAM |
+| Open, Finishing, Finished | the server ends or resets it, deadline, connection lost | | Ended | with the status, or the failure |
+| Open, Finishing, Finished | `cancel()` | | Ended | reset, unread messages are dropped |
+| Ended | any | | Ended | a message is dropped |
 
-Not allowed: `send()` after `finish()`; **see finding 7**. In between: the server may end a stream while the client still
-sends. A worker therefore asks `MessageQueue::canAnswer()` after each suspension.
+Not allowed: `send()` after `finish()` throws `IllegalStateTransition`. In between: the
+server may end a stream while the client still sends, so a worker asks `MessageQueue::canAnswer()` after each suspension.
 
 ## Workers
 
@@ -343,7 +349,7 @@ What a worker does on one connection. They share `MessageQueue`: open → draini
 - `ActorStream` (**implicit**: a counter and a timestamp): serving → finishing (a stop or drain while Turns run; calls
   that these Turns may depend on are still served, after a stop for 10 s and then refused with 503) → closing. The end of
   the stream cancels the Turns. However a session ends, the Actors kept in memory are deactivated afterwards.
-- `ConfigurationStream` (**implicit**: a flag, a timer and a local variable):
+- `ConfigurationStream`, whose `ComparisonTimer` starts with the confirmation:
 
 | From | Trigger | To | Effect |
 | --- | --- | --- | --- |
@@ -353,7 +359,7 @@ What a worker does on one connection. They share `MessageQueue`: open → draini
 | watching | a minute has passed | watching | compares the whole store |
 
 The applied values outlive a connection, so a new one reports what was missed. An update counts as applied only after the
-callback has taken it. See finding 6 for the settling step.
+callback has taken it.
 
 ## Workflows
 

@@ -6,6 +6,7 @@ namespace Dapr\Grpc\Internal\Http2;
 
 use Closure;
 use Dapr\Exceptions\GrpcException;
+use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\MalformedMessage;
 use GuzzleHttp\Promise\Promise;
@@ -52,8 +53,6 @@ final class Stream
 
     private string $outgoing = '';
 
-    private bool $finishing = false;
-
     /** Inbound bytes withheld from WINDOW_UPDATE because the inbox is full. */
     private int $withheld = 0;
 
@@ -70,8 +69,19 @@ final class Stream
         $this->end = new EndSignal($wait);
     }
 
+    /**
+     * A message for a call that has ended is dropped: the server may end it at any time.
+     *
+     * @throws IllegalStateTransition after {@see finish()}
+     */
     public function send(string $message): void
     {
+        if ($this->phase === StreamPhase::Ended) {
+            return;
+        }
+        if ($this->phase !== StreamPhase::Open) {
+            throw IllegalStateTransition::of($this, $this->phase, 'send');
+        }
         $this->outgoing .= "\x00" . pack('N', strlen($message)) . $message;
         $this->streams->push($this);
     }
@@ -81,8 +91,10 @@ final class Stream
      */
     public function finish(): void
     {
-        $this->finishing = true;
-        $this->streams->push($this);
+        if ($this->phase === StreamPhase::Open) {
+            $this->phase = StreamPhase::Finishing;
+            $this->streams->push($this);
+        }
     }
 
     /**
@@ -150,11 +162,11 @@ final class Stream
      */
     public function take(int $limit): ?array
     {
-        if ($this->phase !== StreamPhase::Open) {
+        if ($this->phase !== StreamPhase::Open && $this->phase !== StreamPhase::Finishing) {
             return null;
         }
         $bytes = substr($this->outgoing, 0, max(0, min($limit, $this->sendWindow)));
-        $last = $this->finishing && strlen($bytes) === strlen($this->outgoing);
+        $last = $this->phase === StreamPhase::Finishing && strlen($bytes) === strlen($this->outgoing);
         if ($bytes === '' && !$last) {
             return null;
         }

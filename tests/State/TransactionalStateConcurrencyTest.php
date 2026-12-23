@@ -63,6 +63,21 @@ final class TransactionalStateConcurrencyTest extends TestCase
         self::assertSame(1, $state->visits, 'Reload should replace the value without losing concurrent writes');
     }
 
+    public function testAReadWhileAReloadIsPendingShowsTheValueFromBefore(): void
+    {
+        $state = $this->state();
+        $state->begin();
+        $state->visits = 5;
+        $seen = null;
+
+        Concurrent::all(static fn() => $state->begin(), static function () use ($state, &$seen): void {
+            $seen = [$state->visits, isset($state->visits)];
+        });
+
+        self::assertSame([5, true], $seen, 'Neither the declared default nor nothing');
+        self::assertSame(1, $state->visits);
+    }
+
     public function testAWriteWhileTheCommitIsBeingBuiltIsRefusedNotLost(): void
     {
         $state = $this->state();

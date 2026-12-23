@@ -438,6 +438,33 @@ class SymfonyBundleTest extends TestCase
         );
     }
 
+    public function testAnEmptyEnvironmentVariableLeavesAnOptionalSettingUnset(): void
+    {
+        $_ENV['BUNDLE_TEST_EMPTY'] = '';
+        try {
+            $response = $this->boot(['subscriptions' => [[
+                'pubsub_name' => 'bus',
+                'topic' => 'orders',
+                'dead_letter_topic' => '%env(BUNDLE_TEST_EMPTY)%',
+            ]]])->get('test.app_handler')->handle(new ServerRequest('GET', '/dapr/subscribe'));
+
+            self::assertSame(
+                [['pubsubname' => 'bus', 'topic' => 'orders', 'route' => '/dapr/pubsub/bus/orders']],
+                json_decode((string) $response->getBody(), true),
+            );
+        } finally {
+            unset($_ENV['BUNDLE_TEST_EMPTY']);
+        }
+    }
+
+    public function testWorkflowNamesMayBeNumbers(): void
+    {
+        $handler = $this->boot(['activities' => ['123' => 'app.job_handler'], 'workflows' => ['456' => 'app.job_handler']])
+            ->get('test.app_handler');
+
+        self::assertContains('/dapr/workflow/work-item', array_column($handler->routes(), 'path'));
+    }
+
     /**
      * @param array<string, mixed> $dapr
      */

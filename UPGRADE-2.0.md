@@ -343,7 +343,7 @@ The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserializ
   a named argument, and `$route` is optional.
 - A `CloudEvent` is complete when it is created and read-only afterwards. The constructor takes its attributes and throws
   `InvalidArgumentException` for an empty `id`, `source` or `type`, so `validate()` is gone. `$time` is a
-  `DateTimeImmutable`. The JSON of an event has not changed.
+  `DateTimeImmutable`. The names in the JSON have not changed.
 
   ```php
   // 1.x
@@ -392,7 +392,8 @@ container keys. `HttpMiddlewareConfiguration::defaults()` gives you the default 
 
 `RequestMiddleware::request()` takes and returns a `ServerRequestInterface` (1.x: `RequestInterface`); change the signature
 of your own request middleware. `Tracing` is no longer a response middleware: the app handler adds the trace headers to
-the response.
+the response. `new ActorToken($context)` takes the `ReentrancyTokenContext` that holds the token, instead of the static
+`ActorToken::$token`.
 
 ## 11. Renamed types
 

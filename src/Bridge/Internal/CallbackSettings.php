@@ -55,10 +55,10 @@ final readonly class CallbackSettings
     {
         $registry = new Registry($resolver);
         foreach (WorkflowSettings::workflows($this->config['workflows'] ?? []) as $name => $versions) {
-            $registry->versionedWorkflow($name, $versions);
+            $registry->versionedWorkflow((string) $name, $versions);
         }
         foreach (WorkflowSettings::activities($this->config['activities'] ?? []) as $name => $handler) {
-            $registry->activity($name, $handler);
+            $registry->activity((string) $name, $handler);
         }
 
         return $registry;

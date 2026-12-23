@@ -136,7 +136,7 @@ final class OrderHandler implements TopicHandler
 
         // ... must be idempotent: Dapr delivers at least once. $event->event->id identifies the event.
 
-        return DeliveryStatus::Success; // RETRY, or any exception, counts as failed: the event is delivered again
+        return DeliveryStatus::Success; // DeliveryStatus::Retry, or any exception, counts as failed: the event is delivered again
     }
 }
 ```

@@ -31,11 +31,12 @@ final class ConfigValue
     public static function optionalString(array $entry, string $key, string $path): ?string
     {
         return match (true) {
-            ($entry[$key] ?? null) === null => null,
-            is_string($entry[$key]) && $entry[$key] !== '' => $entry[$key],
+            // An environment variable that is set but empty arrives as an empty string
+            ($entry[$key] ?? '') === '' => null,
+            is_string($entry[$key]) => $entry[$key],
             // YAML reads a name such as `123` as an integer
             is_int($entry[$key]) => (string) $entry[$key],
-            default => throw new InvalidArgumentException("{$path}.{$key} must be a non-empty string"),
+            default => throw new InvalidArgumentException("{$path}.{$key} must be a string"),
         };
     }
 

@@ -42,10 +42,10 @@ final readonly class JobFailurePolicy implements JsonSerializable
      *
      * @internal reads the policy of a job that the sidecar returns
      */
-    public static function fromArray(array $policy): self
+    public static function fromArray(array $policy): ?self
     {
         if (!is_array($policy['constant'] ?? null)) {
-            return self::drop();
+            return array_key_exists('drop', $policy) ? self::drop() : null;
         }
         $constant = $policy['constant'];
 

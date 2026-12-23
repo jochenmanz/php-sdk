@@ -201,6 +201,76 @@ class GrpcConnectionTest extends TestCase
         self::assertSame(Frame::CANCEL, array_first($resets)?->number());
     }
 
+    public function testACallIsResetWhenItsTaskIsCancelled(): void
+    {
+        $server = new GrpcServer();
+        try {
+            Concurrent::all(
+                static fn(): string => new Channel($server->client)->send('/Service/Slow', ''),
+                static fn(): never => throw new \DomainException('the other task failed'),
+            );
+            self::fail('The failure must be thrown');
+        } catch (\Throwable) {
+            $this->settle();
+        }
+
+        self::assertSame(0, $server->client->inFlight());
+        self::assertSame([Frame::RST_STREAM], array_values(array_filter(
+            array_column($server->control, 'type'),
+            static fn(int $type): bool => $type === Frame::RST_STREAM,
+        )));
+    }
+
+    #[DataProvider('httpStatuses')]
+    public function testTheStatusOfAProxyIsTranslated(string $http, GrpcStatus $status): void
+    {
+        $server = new GrpcServer();
+        $call = $server->client->call('/Service/Watch', []);
+        $server->write(Frame::HEADERS, 5, 1, GrpcServer::block([':status' => $http]));
+
+        try {
+            $this->inTask(static fn(): ?string => Await::polled($call->next()));
+            self::fail('The call must fail');
+        } catch (GrpcException $failure) {
+            self::assertSame($status, $failure->status);
+        }
+    }
+
+    /** @return iterable<string, array{string, GrpcStatus}> */
+    public static function httpStatuses(): iterable
+    {
+        yield 'a missing token' => ['401', GrpcStatus::UNAUTHENTICATED];
+        yield 'no such path' => ['404', GrpcStatus::UNIMPLEMENTED];
+        yield 'a sidecar that is away' => ['503', GrpcStatus::UNAVAILABLE];
+        yield 'anything else' => ['302', GrpcStatus::UNKNOWN];
+    }
+
+    public function testAHostEventLoopIsNotHeldUp(): void
+    {
+        $server = new GrpcServer();
+        $call = $server->client->call('/Service/Watch', []);
+        $this->settle();
+        $round = static function () use ($server): float {
+            $began = hrtime(true);
+            for ($tick = 0; $tick < 10; $tick++) {
+                $server->client->tick();
+            }
+
+            return (hrtime(true) - $began) / 1e9;
+        };
+        $scheduler = \Dapr\Concurrency\Scheduler::get();
+        $scheduler->setWaiter(static function (): void {});
+        try {
+            $hosted = $round();
+        } finally {
+            $scheduler->setWaiter(null);
+        }
+
+        self::assertGreaterThan(0.15, $round(), 'on its own, a quiet connection waits instead of spinning');
+        self::assertLessThan(0.05, $hosted);
+        $call->cancel();
+    }
+
     public function testACallThatTakesTooLongIsGivenUp(): void
     {
         $server = new GrpcServer();

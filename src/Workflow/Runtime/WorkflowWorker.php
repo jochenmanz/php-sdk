@@ -72,7 +72,7 @@ final readonly class WorkflowWorker
         float $timeout = 3600.0,
     ): self {
         $secret ??= Environment::get('APP_API_TOKEN');
-        if ($secret === null) {
+        if ($secret === null || $secret === '') {
             throw new InvalidArgumentException(
                 'Set APP_API_TOKEN for the app and its worker: it protects the work items',
             );
@@ -117,12 +117,7 @@ final readonly class WorkflowWorker
      */
     public function run(): void
     {
-        $restore = $this->catchSignals();
-        try {
-            $this->loop->run();
-        } finally {
-            $restore();
-        }
+        $this->loop->run();
     }
 
     public function stop(): void
@@ -144,33 +139,5 @@ final readonly class WorkflowWorker
         return new self(
             new WorkItemLoop(static fn(): Channel => Channel::open($sidecar), $executor, $concurrency, $logger),
         );
-    }
-
-    /**
-     * @return \Closure(): void puts the previous handlers back
-     */
-    private function catchSignals(): \Closure
-    {
-        if (!function_exists('pcntl_async_signals')) {
-            return static function (): void {};
-        }
-        $async = pcntl_async_signals(true);
-        $previous = [];
-        foreach ([SIGTERM, SIGINT] as $signal) {
-            /** @var callable|int $handler */
-            $handler = pcntl_signal_get_handler($signal);
-            $previous[$signal] = $handler;
-            pcntl_signal($signal, function (int $signal): void {
-                pcntl_signal($signal, SIG_DFL);
-                $this->stop();
-            });
-        }
-
-        return static function () use ($previous, $async): void {
-            foreach ($previous as $signal => $handler) {
-                pcntl_signal($signal, $handler);
-            }
-            pcntl_async_signals($async);
-        };
     }
 }

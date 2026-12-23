@@ -249,6 +249,67 @@ class LocalExecutorTest extends TestCase
         self::assertSame('1', $this->activity($registry, ['name' => 'Count'])['result']['value']);
     }
 
+    /**
+     * The sidecar compares the names without regard to case when it cancels the timer of a wait.
+     */
+    public function testEventNamesMatchInAnyCase(): void
+    {
+        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => yield $context->whenAll([
+            $context->waitForExternalEvent('Approved', 60),
+            $context->waitForExternalEvent('approved', 60),
+            $context->waitForExternalEvent('APPROVED'),
+        ]));
+        $raised = fn(string $name, int $second): array => $this->event(-1, $second, 'eventRaised', [
+            'name' => $name,
+            'input' => ['value' => (string) $second],
+        ]);
+
+        // The first two arrived before the waits, so these need no timers
+        $answer = $this->turn($registry, [], [$this->started(), $raised('APPROVED', 1), $raised('approved', 2)]);
+        self::assertSame([], $answer['actions'] ?? []);
+
+        $answer = $this->turn($registry, [$this->started(), $raised('APPROVED', 1), $raised('approved', 2)], [
+            $raised('aPPROVED', 3),
+        ]);
+        self::assertSame('[1,2,3]', $answer['actions'][0]['completeWorkflow']['result']['value']);
+    }
+
+    public function testEventsThatWereNotConsumedGoOnToTheNextGeneration(): void
+    {
+        $registry = new Registry()->workflow('Loop', static function (WorkflowContext $context) {
+            $seen = yield $context->waitForExternalEvent('order');
+            $context->continueAsNew($seen);
+        });
+        $raised = fn(string $name, int $second, ?string $json): array => $this->event(-1, $second, 'eventRaised', [
+            'name' => $name,
+            'input' => $json === null ? null : ['value' => $json],
+        ]);
+        $events = [$raised('order', 1, '"a"'), $raised('Order', 2, '{"id":"b"}'), $raised('stop', 3, null), $raised('order', 4, '"c"')];
+
+        $answer = $this->turn($registry, [], [$this->started(name: 'Loop'), ...$events]);
+
+        $completed = $answer['actions'][0]['completeWorkflow'];
+        self::assertSame('"a"', $completed['result']['value']);
+        self::assertSame(
+            [['Order', '{"id":"b"}', 2], ['stop', null, 3], ['order', '"c"', 4]],
+            array_map(static fn(array $event): array => [
+                $event['eventRaised']['name'],
+                $event['eventRaised']['input']['value'] ?? null,
+                $event['timestamp']['seconds'] % 60,
+            ], $completed['carryoverEvents']),
+        );
+    }
+
+    public function testASuspendedWorkflowContinuesAsNewOnlyAfterItsResume(): void
+    {
+        $registry = new Registry()->workflow('Loop', static fn(WorkflowContext $context) => $context->continueAsNew(2));
+        $suspended = [$this->started(name: 'Loop'), $this->event(-1, 1, 'executionSuspended', [])];
+
+        self::assertSame([], $this->turn($registry, [], $suspended)['actions'] ?? []);
+        $resumed = $this->turn($registry, $suspended, [$this->event(-1, 2, 'executionResumed', [])]);
+        self::assertSame('2', $resumed['actions'][0]['completeWorkflow']['result']['value']);
+    }
+
     public function testANameThatCannotBeSentFailsTheWorkflow(): void
     {
         $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => yield $context->callActivity("\xFF"));

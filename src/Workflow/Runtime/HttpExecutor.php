@@ -11,6 +11,7 @@ use Dapr\Concurrency\Await;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
 use Dapr\Grpc\Internal\Codec;
+use Dapr\Helpers\Internal\Environment;
 use GuzzleHttp\Client;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -31,8 +32,8 @@ final readonly class HttpExecutor implements WorkItemExecutor
 
     private const float CONNECT_TIMEOUT = 5.0;
 
-    /** Seconds one scheduler round may wait for an answer; the sidecar's stream waits in the same round. */
-    private const float SELECT_TIMEOUT = 0.002;
+    /** The connection to the sidecar waits in the same scheduler round, so this one only looks for answers. */
+    private const float SELECT_TIMEOUT = 0.0;
 
     private const float LONGEST_DELAY = 30.0;
 
@@ -43,7 +44,9 @@ final readonly class HttpExecutor implements WorkItemExecutor
 
     /**
      * @param string $url where the app is served, such as `http://127.0.0.1:8080`
+     * @param string $secret signs the work items; the app must know it too
      * @param float $timeout seconds one work item may take
+     * @param float $firstDelay seconds until the second attempt; the pause doubles with each further one
      */
     public function __construct(
         string $url,
@@ -51,14 +54,20 @@ final readonly class HttpExecutor implements WorkItemExecutor
         private string $secret,
         float $timeout,
         private LoggerInterface $logger,
+        private float $firstDelay = 0.5,
     ) {
         $polled = HandlerStacks::curlUsable();
+        $token = Environment::get('APP_API_TOKEN');
         $this->app = new GuzzleTransport(new Client([
             'base_uri' => rtrim($url, '/'),
             'allow_redirects' => false,
             'connect_timeout' => self::CONNECT_TIMEOUT,
             'timeout' => $timeout,
-            'headers' => ['Content-Type' => 'application/protobuf', 'dapr-api-token' => $secret],
+            'headers' => [
+                'Content-Type' => 'application/protobuf',
+                // The app expects it on every callback, also when the work items have a secret of their own
+                ...($token === null ? [] : ['dapr-api-token' => $token]),
+            ],
             'handler' => $polled
                 ? HandlerStacks::polled(null, 0, self::SELECT_TIMEOUT)
                 : HandlerStacks::unpolled(null, 0),
@@ -90,11 +99,11 @@ final readonly class HttpExecutor implements WorkItemExecutor
                 if ($failed !== null) {
                     return $failed;
                 }
+                self::pause(min($this->firstDelay * (2 ** min($attempt - 1, 10)), self::LONGEST_DELAY), $isWanted);
                 if (!$isWanted()) {
                     throw $failure;
                 }
             }
-            self::pause(min(0.25 * (2 ** min($attempt, 10)), self::LONGEST_DELAY), $isWanted);
         }
     }
 

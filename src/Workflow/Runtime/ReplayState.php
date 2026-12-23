@@ -40,7 +40,11 @@ final class ReplayState
     /** @var array<int, array{failure: FailureDetails, at: TaskResolution}> */
     public private(set) array $completedTaskFailures = [];
 
-    /** @var array<string, list<array{value: mixed, at: TaskResolution}>> FIFO per event name */
+    /**
+     * Events that no wait has consumed yet, first in, first out per {@see eventKey()}.
+     *
+     * @var array<string, list<array{value: mixed, at: TaskResolution, event: HistoryEvent}>>
+     */
     public array $receivedEvents = [];
 
     public private(set) OrchestrationPhase $phase = OrchestrationPhase::Active;
@@ -123,15 +127,35 @@ final class ReplayState
                 'failure' => $data->failure,
                 'at' => $at,
             ],
-            $data instanceof EventRaised => $this->receivedEvents[$data->name][] = [
+            $data instanceof EventRaised => $this->receivedEvents[self::eventKey($data->name)][] = [
                 'value' => $data->data,
                 'at' => $at,
+                'event' => $event,
             ],
             $data instanceof ExecutionSuspended => $this->suspend(),
             $data instanceof ExecutionResumed => $this->resume(),
             $data instanceof ExecutionTerminated => $this->terminate($data->output),
             default => null, // `Unrecognized`, and a `WorkflowStarted` without a timestamp: only their place in the order counts
         };
+    }
+
+    /**
+     * Event names match in any case, as they do for the sidecar: it cancels a wait's timeout by the same rule.
+     */
+    public static function eventKey(string $name): string
+    {
+        return mb_strtolower($name);
+    }
+
+    /**
+     * @return list<HistoryEvent> in the order they arrived
+     */
+    public function unconsumedEvents(): array
+    {
+        $events = array_merge(...array_values($this->receivedEvents));
+        usort($events, static fn(array $a, array $b): int => $a['at']->order <=> $b['at']->order);
+
+        return array_column($events, 'event');
     }
 
     /**

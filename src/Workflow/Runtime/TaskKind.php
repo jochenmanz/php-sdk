@@ -7,8 +7,6 @@ namespace Dapr\Workflow\Runtime;
 /**
  * What a task waits for. The values are the strings that history comparisons, failure messages and orchestrator code
  * (`$task->type`) have always used.
- *
- * @internal
  */
 enum TaskKind: string
 {

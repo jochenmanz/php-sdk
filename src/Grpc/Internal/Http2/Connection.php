@@ -135,7 +135,7 @@ final class Connection implements Ticker
      */
     public function call(string $path, array $headers, ?float $timeout = null): Stream
     {
-        if ($this->socket === null || !$this->acceptsStreams) {
+        if (!$this->acceptsCalls()) {
             throw new ConnectionFailed('The gRPC connection to the sidecar is closed');
         }
         $stream = new Stream(
@@ -179,10 +179,24 @@ final class Connection implements Ticker
     #[\Override]
     public function tick(): void
     {
-        if ($this->streams !== []) {
-            $busy = Scheduler::get()->inFlight() > count($this->streams);
-            $this->poll($busy ? self::BUSY_WAIT : self::IDLE_WAIT);
+        if ($this->streams === []) {
+            return;
         }
+        $scheduler = Scheduler::get();
+        $this->poll(match (true) {
+            $scheduler->isHosted() => 0.0,
+            $scheduler->inFlight() > count($this->streams) => self::BUSY_WAIT,
+            default => self::IDLE_WAIT,
+        });
+    }
+
+    /**
+     * Whether new calls can be made. A sidecar or proxy that is about to close the connection finishes the open calls and
+     * takes no more.
+     */
+    public function acceptsCalls(): bool
+    {
+        return $this->socket !== null && $this->acceptsStreams;
     }
 
     public function close(): void
@@ -336,18 +350,29 @@ final class Connection implements Ticker
             return;
         }
         $code = $headers['grpc-status'] ?? null;
-        $status = $code === null ? null : GrpcStatus::tryFrom((int) $code) ?? GrpcStatus::UNKNOWN;
+        $http = $headers[':status'] ?? 'unknown';
+        [$status, $message] = $code === null
+            ? [self::statusOf($http), "The answer is no gRPC (HTTP status {$http})"]
+            : [GrpcStatus::tryFrom((int) $code) ?? GrpcStatus::UNKNOWN, rawurldecode($headers['grpc-message'] ?? '')];
         $this->finish(
             $this->streams[$block->stream] ?? null,
-            $status === GrpcStatus::OK
-                ? null
-                : new GrpcException(
-                    $status ?? GrpcStatus::UNKNOWN,
-                    $status === null
-                        ? 'The answer is no gRPC (HTTP status ' . ($headers[':status'] ?? 'unknown') . ')'
-                        : rawurldecode($headers['grpc-message'] ?? ''),
-                ),
+            $status === GrpcStatus::OK ? null : new GrpcException($status, $message),
         );
+    }
+
+    /**
+     * What an HTTP status means for a call, as gRPC defines it for proxies that answer themselves.
+     */
+    private static function statusOf(string $http): GrpcStatus
+    {
+        return match ($http) {
+            '400' => GrpcStatus::INTERNAL,
+            '401' => GrpcStatus::UNAUTHENTICATED,
+            '403' => GrpcStatus::PERMISSION_DENIED,
+            '404' => GrpcStatus::UNIMPLEMENTED,
+            '429', '502', '503', '504' => GrpcStatus::UNAVAILABLE,
+            default => GrpcStatus::UNKNOWN,
+        };
     }
 
     private function onSettings(Frame $frame): void

@@ -22,7 +22,7 @@ $registry = new Registry()
         return $receipt;
     })
     ->activity('Charge', static fn(ActivityContext $ctx, array $order): string => 'receipt-1')
-    ->activity('Ship', ShipOrder::class); // an invokable class, built when it is first needed
+    ->activity('Ship', ShipOrder::class); // an invokable class
 ```
 
 A class gets a new object for every activity and every turn of a workflow, or whatever object your container returns. Do not
@@ -186,7 +186,7 @@ try {
 }
 ```
 
-A timed `waitForExternalEvent()` that expires throws `ExternalEventTimeoutException`.
+Event names match in any case. A timed `waitForExternalEvent()` that expires throws `ExternalEventTimeoutException`.
 
 ### At-least-once execution and completion failures
 
@@ -247,8 +247,7 @@ $registry->activity('Charge', static function (ActivityContext $ctx, array $orde
 `callChildWorkflow($name, $input, retryPolicy: $policy)` applies the same rules with a few differences:
 
 - **Instance IDs:** Without an explicit `$instanceId`, each attempt gets a distinct replay-stable ID derived from the
-  parent's instance ID, execution ID and that attempt's sequence ID (unique across continue-as-new generations whenever
-  the sidecar supplies an execution ID, which Dapr v1.19.1 does on `executionStarted`). An explicit `$instanceId` is
+  parent's instance ID, execution ID and that attempt's sequence ID (unique across continue-as-new generations). An explicit `$instanceId` is
   reused across attempts (requiring Dapr to accept reusing a failed instance ID); omit it for a fresh instance per
   attempt.
 - **Retry linkage & timers:** Attempts 2+ carry `retryParentInstanceInfo` pointing to the first attempt's instance ID,
@@ -295,5 +294,5 @@ with no task scheduled between them return the same ID. Do not change the versio
 - **Size:** an input, a result or a history that is larger than the sidecar accepts (4 MiB by default,
   `--max-body-size`) cannot be delivered. An activity or workflow with such a result fails with the error type
   `ResultRefused`. Store large data elsewhere and pass a reference.
-- **Continue-as-new:** events that arrive meanwhile keep their order per event name, but not between different names.
+- **Continue-as-new:** events that the workflow has not consumed go on to the next generation, in the order they arrived.
 - History, listing, rerun and schedules of workflows have no HTTP API and are not supported yet.

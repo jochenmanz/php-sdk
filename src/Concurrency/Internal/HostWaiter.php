@@ -22,6 +22,11 @@ final class HostWaiter
         $this->waiter = $waiter;
     }
 
+    public function isInstalled(): bool
+    {
+        return $this->waiter !== null;
+    }
+
     /**
      * Waits for a top-level group using the host waiter when installed, falling back to pumping until settled.
      * If the waiter or pump throws, cancels the group and drives cleanup to settlement before rethrowing.

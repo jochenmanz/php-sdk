@@ -217,6 +217,17 @@ final class Scheduler
         $this->waiter->set($waiter);
     }
 
+    /**
+     * Whether a host event loop drives {@see pump()}. A ticker must not wait for the network then, or it would stop the
+     * whole loop.
+     *
+     * @internal
+     */
+    public function isHosted(): bool
+    {
+        return $this->waiter->isInstalled();
+    }
+
     public function inFlight(): int
     {
         $total = 0;

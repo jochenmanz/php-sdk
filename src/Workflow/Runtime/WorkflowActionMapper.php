@@ -15,6 +15,8 @@ use Dapr\Workflow\Runtime\Action\FailOrchestration;
 use Dapr\Workflow\Runtime\Action\OrchestrationAction;
 use Dapr\Workflow\Runtime\Action\ScheduleTask;
 use Dapr\Workflow\Runtime\Action\TerminateOrchestration;
+use Dapr\Workflow\Runtime\History\EventRaised;
+use Dapr\Workflow\Runtime\History\HistoryEvent;
 
 /**
  * Writes an `OrchestrationAction` as the `WorkflowAction` message that goes to the sidecar.
@@ -74,10 +76,7 @@ final class WorkflowActionMapper
     {
         return [
             // In milliseconds, the precision the executor computes deadlines with
-            'fireAt' => [
-                'seconds' => $action->fireAt->getTimestamp(),
-                'nanos' => (int) $action->fireAt->format('v') * 1_000_000,
-            ],
+            'fireAt' => self::timestamp($action->fireAt, 'v', 1_000_000),
             ...match (true) {
                 $action instanceof CreateTimer => ['createTimer' => []],
                 $action instanceof CreateEventTimeout => ['externalEvent' => ['name' => $action->eventName]],
@@ -101,13 +100,40 @@ final class WorkflowActionMapper
         return match (true) {
             $action instanceof CompleteOrchestration => self::ended(self::COMPLETED, $action->result),
             $action instanceof TerminateOrchestration => self::ended(self::TERMINATED, $action->output),
-            $action instanceof ContinueAsNew => self::ended(self::CONTINUED_AS_NEW, $action->newInput),
+            $action instanceof ContinueAsNew => [
+                ...self::ended(self::CONTINUED_AS_NEW, $action->newInput),
+                'carryoverEvents' => array_map(self::raisedEvent(...), $action->carriedEvents),
+            ],
             $action instanceof FailOrchestration => [
                 'workflowStatus' => self::FAILED,
                 'failureDetails' => FailureDetailsMapper::toMessage($action->failure),
             ],
             default => throw new \LogicException('No message for ' . $action::class),
         };
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function raisedEvent(HistoryEvent $event): array
+    {
+        return [
+            'eventId' => -1,
+            'timestamp' => $event->timestamp === null ? null : self::timestamp($event->timestamp, 'u', 1000),
+            'eventRaised' => $event->data instanceof EventRaised
+                ? ['name' => $event->data->name, 'input' => self::payload($event->data->data)]
+                : throw new \LogicException('Only raised events are carried over'),
+        ];
+    }
+
+    /**
+     * @param string $fraction the format of the fraction of a second, and how many nanoseconds one unit of it has
+     *
+     * @return array{seconds: int, nanos: int}
+     */
+    private static function timestamp(\DateTimeImmutable $time, string $fraction, int $nanos): array
+    {
+        return ['seconds' => $time->getTimestamp(), 'nanos' => (int) $time->format($fraction) * $nanos];
     }
 
     /**

@@ -50,9 +50,12 @@ final class WorkItemLoop implements Ticker
         GrpcStatus::DEADLINE_EXCEEDED,
         GrpcStatus::CANCELLED,
         GrpcStatus::INTERNAL,
+        GrpcStatus::UNKNOWN,
     ];
 
     private WorkerPhase $phase = WorkerPhase::Idle;
+
+    private ?Channel $channel = null;
 
     private ?Stream $workItems = null;
 
@@ -88,10 +91,12 @@ final class WorkItemLoop implements Ticker
             throw IllegalStateTransition::of($this, $this->phase, 'run');
         }
         $this->phase = WorkerPhase::Running;
+        StopSignals::watch($this);
         try {
             // In a task, so that every wait keeps the scheduler going, which also notices a stop
             Concurrent::all(fn() => $this->serve(new ReconnectBackoff(self::MAX_FAILURES, self::STABLE_AFTER_MS)));
         } finally {
+            StopSignals::unwatch($this);
             $this->phase = WorkerPhase::Idle;
         }
     }
@@ -111,7 +116,8 @@ final class WorkItemLoop implements Ticker
     #[\Override]
     public function tick(): void
     {
-        if ($this->phase === WorkerPhase::Stopping) {
+        // A connection that takes no new calls cannot carry results either: a new session begins instead
+        if ($this->phase === WorkerPhase::Stopping || $this->channel?->acceptsCalls() === false) {
             $this->workItems?->cancel();
         }
     }
@@ -158,10 +164,12 @@ final class WorkItemLoop implements Ticker
         try {
             $channel->unary(self::HELLO, [], self::HELLO_TIMEOUT);
             $stream = $channel->serverStream(self::GET_WORK_ITEMS, ['capabilities' => [self::HEALTH_PING]]);
+            $this->channel = $channel;
             $this->workItems = $stream;
             $this->logger->info('The workflow worker is connected');
             Concurrent::all(...array_fill(0, $this->concurrency, fn() => $this->work($channel, $stream)));
         } finally {
+            $this->channel = null;
             $this->workItems = null;
             $channel->close();
         }
@@ -174,9 +182,10 @@ final class WorkItemLoop implements Ticker
      */
     private function work(Channel $channel, Stream $stream): void
     {
-        while ($this->isRunning() && ($item = Await::polled($stream->next())) !== null) {
+        $isWanted = fn(): bool => $this->isRunning() && $channel->acceptsCalls();
+        while ($isWanted() && ($item = Await::polled($stream->next())) !== null) {
             try {
-                $result = $this->executor->execute($item, $this->isRunning(...));
+                $result = $this->executor->execute($item, $isWanted);
             } catch (DaprException $failure) {
                 $this->logger->error('A workflow item could not be executed: {message}', [
                     'message' => $failure->getMessage(),

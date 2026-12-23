@@ -69,16 +69,20 @@ final readonly class Channel
     public function send(string $path, string $request, float $timeout = 60.0): string
     {
         $stream = $this->connection->call($path, $this->headers(), $timeout);
-        $stream->send($request);
-        $stream->finish();
-        $response = Await::polled($stream->next()) ?? throw new GrpcException(
-            GrpcStatus::INTERNAL,
-            'The sidecar sent no response',
-        );
-        // The call has succeeded only when its status, which comes last, says so
-        Await::polled($stream->next());
+        try {
+            $stream->send($request);
+            $stream->finish();
+            $response = Await::polled($stream->next()) ?? throw new GrpcException(
+                GrpcStatus::INTERNAL,
+                'The sidecar sent no response',
+            );
+            // The call has succeeded only when its status, which comes last, says so
+            Await::polled($stream->next());
 
-        return $response;
+            return $response;
+        } finally {
+            $stream->cancel(); // does nothing unless the wait was cut short
+        }
     }
 
     /**
@@ -93,6 +97,11 @@ final readonly class Channel
         $stream->finish();
 
         return $stream;
+    }
+
+    public function acceptsCalls(): bool
+    {
+        return $this->connection->acceptsCalls();
     }
 
     public function close(): void

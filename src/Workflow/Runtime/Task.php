@@ -39,7 +39,9 @@ class Task
     }
 
     /**
-     * Resolve the task with a value. Called by the executor.
+     * Resolve the task with a value.
+     *
+     * @internal called by the executor
      *
      * @throws IllegalStateTransition When the task is already resolved. Its first outcome stays.
      */
@@ -50,7 +52,9 @@ class Task
 
     /**
      * Resolve the task as failed. Without an exception, getResult() throws a RuntimeException
-     * with the message `"<type>: <message>"`. Called by the executor.
+     * with the message `"<type>: <message>"`.
+     *
+     * @internal called by the executor
      *
      * @throws IllegalStateTransition When the task is already resolved. Its first outcome stays.
      */
@@ -121,6 +125,8 @@ class Task
 
     /**
      * The history event that resolved the task, or null while pending and for a task that needed none.
+     *
+     * @internal
      */
     public function getResolution(): ?TaskResolution
     {

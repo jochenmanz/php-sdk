@@ -189,6 +189,7 @@ class WorkflowWorkerTest extends TestCase
             env_vars: ['APP_API_TOKEN' => 'secret'] + getenv(),
         );
         self::assertIsResource($app);
+        putenv('APP_API_TOKEN=secret');
         try {
             $this->loop = $this->loop(
                 new HttpExecutor("http://{$address}/", 'secret', 10.0, new NullLogger()),
@@ -271,10 +272,8 @@ class WorkflowWorkerTest extends TestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('appAnswers')]
     public function testTheAppIsAskedAgainUntilItAnswers(array $answers, string $item, bool $wanted, ?string $outcome): void
     {
-        $executor = new HttpExecutor('http://app', 'secret', 1.0, new NullLogger());
-        $app = new ReflectionProperty($executor, 'app')->getValue($executor);
-        $client = new ReflectionProperty($app, 'client')->getValue($app);
-        $client->getConfig('handler')->setHandler($mock = new \GuzzleHttp\Handler\MockHandler($answers));
+        $mock = new \GuzzleHttp\Handler\MockHandler($answers);
+        $executor = self::dispatcher($mock);
 
         try {
             $result = $executor->execute($item, static fn(): bool => $wanted && $mock->count() > 0);
@@ -302,17 +301,10 @@ class WorkflowWorkerTest extends TestCase
 
     public function testAnActivityThatKeepsCrashingTheAppFails(): void
     {
-        $executor = new HttpExecutor('http://app', 'secret', 1.0, new NullLogger());
-        $app = new ReflectionProperty($executor, 'app')->getValue($executor);
-        $client = new ReflectionProperty($app, 'client')->getValue($app);
-        $client->getConfig('handler')->setHandler(new \GuzzleHttp\Handler\MockHandler(
+        $executor = self::dispatcher(new \GuzzleHttp\Handler\MockHandler(
             array_fill(0, 5, new \GuzzleHttp\Psr7\Response(500)),
         ));
-        // Wanted for the decision, but not for the pauses in between
-        $asked = 0;
-        $result = $executor->execute(self::activity('Charge', 9), static function () use (&$asked): bool {
-            return ++$asked % 2 === 1;
-        });
+        $result = $executor->execute(self::activity('Charge', 9), static fn(): bool => true);
 
         $answer = new Codec()->decode('ActivityResponse', (string) $result?->message);
         self::assertSame([9, 'token-9', 'AppCrashed'], [
@@ -320,6 +312,79 @@ class WorkflowWorkerTest extends TestCase
             $answer['completionToken'],
             $answer['failureDetails']['errorType'],
         ]);
+    }
+
+    public function testAStopDuringThePauseEndsTheAttempts(): void
+    {
+        $mock = new \GuzzleHttp\Handler\MockHandler([
+            new \GuzzleHttp\Psr7\Response(503),
+            new \GuzzleHttp\Psr7\Response(200, [HttpExecutor::KIND_HEADER => 'activity']),
+        ]);
+        $asked = 0;
+        try {
+            self::dispatcher($mock)->execute(self::activity('Charge', 1), static function () use (&$asked): bool {
+                return ++$asked === 1;
+            });
+            self::fail('The item must stay unanswered');
+        } catch (DaprException $failure) {
+            self::assertSame(503, $failure->getStatusCode());
+        }
+        self::assertCount(1, $mock);
+    }
+
+    public function testTheAppTokenIsSentBesideASeparateSecret(): void
+    {
+        putenv('APP_API_TOKEN=app-token');
+        $mock = new \GuzzleHttp\Handler\MockHandler([new \GuzzleHttp\Psr7\Response(204)]);
+        $item = self::activity('Charge', 1);
+
+        self::dispatcher($mock)->execute($item, static fn(): bool => true);
+
+        $request = $mock->getLastRequest();
+        self::assertSame('app-token', $request?->getHeaderLine('dapr-api-token'));
+        self::assertSame(WorkItemSignature::of($item, 'secret'), $request->getHeaderLine(WorkItemSignature::HEADER));
+
+        $this->expectException(InvalidArgumentException::class);
+        WorkflowWorker::dispatchingTo('http://127.0.0.1:1', secret: '');
+    }
+
+    /**
+     * A proxy that is about to close the connection finishes the open calls, but takes no results any more.
+     */
+    public function testAConnectionThatTakesNoNewCallsIsReplaced(): void
+    {
+        $draining = new GrpcServer(static function (GrpcServer $server, int $stream, string $path): void {
+            if ($path === self::HELLO) {
+                self::answer($server, $stream);
+
+                return;
+            }
+            $server->respond($stream);
+            $server->write(\Dapr\Grpc\Internal\Http2\Frame::GOAWAY, 0, 0, pack('NN', $stream, 0));
+        });
+        $registry = new Registry()->activity('Charge', static fn(): string => 'ok');
+
+        $this->serve($registry, [$draining, $this->sidecar([self::activity('Charge', 1)])], stopAfter: 1);
+
+        self::assertCount(1, $this->reported);
+    }
+
+    #[\PHPUnit\Framework\Attributes\RequiresPhpExtension('pcntl')]
+    public function testOneSignalStopsAllWorkersOfTheProcess(): void
+    {
+        $before = pcntl_signal_get_handler(SIGTERM);
+        $registry = new Registry()->activity('Signal', static function (): void {
+            Concurrent::delay(0.02);
+            posix_kill(posix_getpid(), SIGTERM);
+        });
+        $first = $this->loop($registry, [$busy = $this->sidecar([self::activity('Signal', 1)])]);
+        $second = $this->loop($registry, [$quiet = $this->sidecar([])]);
+        $this->sidecars = [$busy, $quiet];
+
+        Concurrent::all($first->run(...), $second->run(...));
+
+        self::assertCount(1, $this->reported);
+        self::assertSame($before, pcntl_signal_get_handler(SIGTERM));
     }
 
     public function testTheNumberOfWorkItemsAtATimeMustBePositive(): void
@@ -396,6 +461,16 @@ class WorkflowWorkerTest extends TestCase
                 $this->loop?->stop();
             }
         });
+    }
+
+    private static function dispatcher(\GuzzleHttp\Handler\MockHandler $app): HttpExecutor
+    {
+        $executor = new HttpExecutor('http://app', 'secret', 1.0, new NullLogger(), firstDelay: 0.001);
+        $transport = new ReflectionProperty($executor, 'app')->getValue($executor);
+        $client = new ReflectionProperty($transport, 'client')->getValue($transport);
+        $client->getConfig('handler')->setHandler($app);
+
+        return $executor;
     }
 
     private static function signed(string $workItem, string $secret = 'secret'): ServerRequest

@@ -60,8 +60,6 @@ const KINDS = [
     1 => 'double', 2 => 'float', 3 => 'int', 4 => 'int', 5 => 'int', 6 => 'fixed64', 7 => 'fixed32', 8 => 'bool',
     9 => 'string', 12 => 'bytes', 13 => 'int', 14 => 'int',
 ];
-const PHP_TYPES = ['double' => 'float', 'fixed32' => 'int', 'fixed64' => 'int', 'bytes' => 'string'];
-
 $set = new Dapr\Grpc\Internal\Codec(DESCRIPTORS)->decode(
     'Set',
     (string) file_get_contents(__DIR__ . '/../proto/descriptors.binpb'),

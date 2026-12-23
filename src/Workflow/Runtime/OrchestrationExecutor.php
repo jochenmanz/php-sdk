@@ -28,6 +28,8 @@ use Dapr\Workflow\Runtime\History\WorkflowStarted;
  * from the start. Completed tasks are immediately resolved from history,
  * allowing the generator to advance past them. Pending tasks cause the
  * generator to pause, and execution stops.
+ *
+ * @internal
  */
 // @mago-expect lint:cyclomatic-complexity — orchestrator replay engine with many event types
 // @mago-expect lint:kan-defect — follows from cyclomatic complexity
@@ -90,19 +92,24 @@ class OrchestrationExecutor
         }
         $this->state->isReplaying = false;
 
-        // Continuing as new discards whatever the generation had scheduled, and its custom status.
+        // A suspended workflow does nothing. Its next turn, after the resume, comes to the same result again.
+        if ($this->state->isSuspended) {
+            return new OrchestrationResult(customStatus: $this->state->customStatus);
+        }
+
+        // Continuing as new discards whatever the generation had scheduled, and its custom status. Events that it has
+        // not consumed go on to the next one.
         if ($this->state->continuation !== null) {
-            return new OrchestrationResult(actions: [0 => $this->state->continuation]);
+            return new OrchestrationResult(actions: [
+                0 => $this->state->continuation->carrying($this->state->unconsumedEvents()),
+            ]);
         }
 
         if ($completed) {
             $this->state->pendingActions[$this->state->nextTaskId++] = new CompleteOrchestration($output);
         }
 
-        return new OrchestrationResult(
-            actions: $this->state->isSuspended ? [] : $this->state->pendingActions,
-            customStatus: $this->state->customStatus,
-        );
+        return new OrchestrationResult(actions: $this->state->pendingActions, customStatus: $this->state->customStatus);
     }
 
     /**
@@ -452,15 +459,14 @@ class OrchestrationExecutor
     {
         $next = null;
 
-        $event = ($waitingForEvent[$wait->name] ?? null) !== null
-            ? null
-            : $this->state->receivedEvents[$wait->name][0] ?? null;
-        $waitingForEvent[$wait->name] = true;
+        $key = ReplayState::eventKey($wait->name);
+        $event = ($waitingForEvent[$key] ?? null) !== null ? null : $this->state->receivedEvents[$key][0] ?? null;
+        $waitingForEvent[$key] = true;
         if ($event !== null) {
             $next = [
                 'order' => $event['at']->order,
-                'apply' => function () use ($wait, $event): void {
-                    array_shift($this->state->receivedEvents[$wait->name]);
+                'apply' => function () use ($wait, $event, $key): void {
+                    array_shift($this->state->receivedEvents[$key]);
                     $wait->complete($event['value'], $event['at']);
                 },
             ];
@@ -732,11 +738,12 @@ class OrchestrationExecutor
      */
     private function hasEarlyEvent(string $eventName): bool
     {
+        $key = ReplayState::eventKey($eventName);
         $claimed = count(array_filter(
             $this->state->earlyEventWaits,
-            static fn(Task $wait): bool => $wait->name === $eventName && !$wait->isCompleted(),
+            static fn(Task $wait): bool => ReplayState::eventKey($wait->name) === $key && !$wait->isCompleted(),
         ));
-        $candidate = $this->state->receivedEvents[$eventName][$claimed] ?? null;
+        $candidate = $this->state->receivedEvents[$key][$claimed] ?? null;
         if ($candidate === null) {
             return false;
         }

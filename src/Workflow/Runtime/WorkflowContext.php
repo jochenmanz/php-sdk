@@ -193,7 +193,7 @@ class WorkflowContext
      * @param string $eventName Event name to wait for
      * @param int|null $timeoutSeconds Optional timeout in seconds. A timeout throws
      *                                  ExternalEventTimeoutException into the orchestrator.
-     * @return EventWaitTask Yield it to get the event data
+     * @return Task Yield it to get the event data
      * @throws ExternalEventTimeoutException When the timeout expires before the event is raised.
      * @throws \InvalidArgumentException When the timeout is negative.
      */

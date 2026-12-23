@@ -20,8 +20,8 @@ class SidecarHandler
     ) {}
 
     /**
-     * Returns whether the sidecar and the app are ready: the sidecar waits for an app with an `--app-port`. Unreachable sidecars and error responses return `false`
-     * instead of throwing; {@see \Dapr\Exceptions\TaskCancelled} still propagates.
+     * Returns whether the sidecar is ready. With an `--app-port`, that includes the app listening. Unreachable sidecars and
+     * error responses return `false` instead of throwing; {@see \Dapr\Exceptions\TaskCancelled} still propagates.
      */
     public function isHealthy(): bool
     {
@@ -48,8 +48,8 @@ class SidecarHandler
     }
 
     /**
-     * Waits until the sidecar accepts calls, probing it every `$retryIntervalMs` milliseconds. It does not wait for the app
-     * itself, so an app can call this before it serves requests.
+     * Waits until the sidecar accepts calls, probing it every `$retryIntervalMs` milliseconds. It does not wait for the app,
+     * so an app can call this before it serves requests. Actors and workflows need the app as well.
      *
      * @throws SidecarUnavailable when still unhealthy after `$maxAttempts` attempts (minimum 1)
      */

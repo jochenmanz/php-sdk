@@ -188,8 +188,9 @@ $client->sidecar->awaitStarted(retryIntervalMs: 500, maxAttempts: 20); // throws
 register_shutdown_function($client->sidecar->createShutdownHandler());
 ```
 
-`awaitStarted()` returns as soon as the sidecar accepts calls. An app that the sidecar calls may wait like this before it serves
-requests. `isHealthy()` also needs the app itself to be up, and actors to be ready.
+`awaitStarted()` returns as soon as the sidecar accepts calls. It does not wait for an app with an `--app-port`: actor types,
+subscriptions and input bindings come only once the app listens. So such an app can wait like this before it serves requests, but
+must not call actors or workflows yet. A script that needs the app as well repeats `isHealthy()` until it is `true`.
 
 ## API stability
 

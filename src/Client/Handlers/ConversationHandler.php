@@ -30,8 +30,10 @@ class ConversationHandler
      *        the model may call; `parameters` is their JSON schema
      * @param array<string, mixed> $parameters of the model
      * @param array<string, string|int|float|bool> $metadata
-     * @param ?int $maxTokens limit for the answer; it then ends with the finish reason `length`
-     * @param ?array<string, mixed> $responseFormat JSON schema that the answer has to follow. Not every component can do this.
+     * @param ?int $maxTokens limit for the answer. The finish reason of a cut-off answer depends on the component: `length` for
+     *        OpenAI, `max_tokens` for Anthropic.
+     * @param ?array<string, mixed> $responseFormat JSON schema that the answer has to follow, with a `type` at every level. Not
+     *        every component can do this.
      */
     public function converse(
         string $componentName,

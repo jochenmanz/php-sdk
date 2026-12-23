@@ -329,12 +329,17 @@ $reply = $client->conversation->converse('openai', [
 echo $reply->text();
 ```
 
-Two arguments shape the answer: `maxTokens: 200` limits its length, and `responseFormat: $jsonSchema` makes the model answer
-with JSON of that form, if the component supports it. `$reply->choices` tells why the model stopped, and
-`$reply->raw['outputs'][0]['usage']` how many tokens it took.
+Two arguments shape the answer. What they do depends on the component:
+
+- `maxTokens: 200` limits its length. `$reply->choices[0]->finishReason` tells whether it was cut off: `length` with OpenAI,
+  `max_tokens` with Anthropic.
+- `responseFormat: $jsonSchema` makes the model answer with JSON of that form. Give every level of the schema a `type`, or Dapr
+  ignores the whole schema. With Anthropic, do not combine it with `tools`, which would then never be called.
+
+`$reply->raw['outputs'][0]['usage'] ?? null` holds the number of tokens as strings, if the component reports them.
 
 To let the model use your code, describe functions with `tools`. The model does not run them: it answers with the calls it
-wants, and you send back the results:
+wants, and you send back the results. Limit the rounds, because each one costs money:
 
 ```php
 use Dapr\Client\Conversation\ConversationMessage;
@@ -347,15 +352,16 @@ $tools = [['function' => [
 $messages = [ConversationMessage::user('Do I need an umbrella in Berlin?')];
 $reply = $client->conversation->converse('openai', $messages, tools: $tools);
 
-while ($reply->toolCalls() !== []) {
+for ($round = 0; $round < 5 && $reply->toolCalls() !== []; $round++) {
     $messages[] = ConversationMessage::assistant($reply->text() ?? '', toolCalls: $reply->toolCalls());
     foreach ($reply->toolCalls() as $call) {
-        $arguments = json_decode($call['function']['arguments'], true); // written by the model: check them
-        $messages[] = ConversationMessage::tool($call['id'], $call['function']['name'], $weather->in($arguments['city'] ?? ''));
+        $arguments = json_decode($call['function']['arguments'] ?? '{}', true); // written by the model: check them
+        $result = $weather->in($arguments['city'] ?? '');
+        $messages[] = ConversationMessage::tool($call['id'] ?? '', $call['function']['name'], $result);
     }
     $reply = $client->conversation->converse('openai', $messages, tools: $tools);
 }
-echo $reply->text();
+echo $reply->text() ?? 'No answer'; // it may still ask for tools after the last round
 ```
 
 This is an alpha API of Dapr.

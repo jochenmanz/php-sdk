@@ -31,7 +31,8 @@ final class OrderHandler implements TopicHandler
 - **Framework-friendly.** Ships a Symfony bundle, a Laravel provider, and a container-free plain-PHP host. The only
   runtime dependencies are Guzzle and PSR interfaces—no PHP extension required.
 - **Workflows in PHP.** Author durable workflows as generator functions and run them from a worker.
-- **Testable.** `FakeSidecar` stores state and records published events in memory, so unit tests run without Dapr.
+- **Testable.** `FakeSidecar` stores state and records published events in memory, and `WorkflowTester` runs workflows with
+  fake activities and time, so unit tests run without Dapr.
 
 **Requirements and constraints:** PHP 8.5 and Dapr 1.19. See [What is supported](#what-is-supported) for details.
 

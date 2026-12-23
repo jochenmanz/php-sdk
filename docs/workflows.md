@@ -233,6 +233,39 @@ If a worker lacks the version or a patch of an instance, for example after a rol
 the status `WorkflowStatus::STALLED` and continues once you replace the worker with one that has the code. Stop the old
 worker first: Dapr looks at the instance again only after every worker of the sidecar has disconnected.
 
+## Testing a workflow
+
+`Dapr\Testing\WorkflowTester` runs workflows in a unit test, without Dapr and without waiting. It uses the engine of the
+worker and replays the workflow on every turn, so code that is not deterministic fails in the test as well:
+
+```php
+use Dapr\Testing\WorkflowTester;
+use Dapr\Workflow\Runtime\ActivityContext;
+
+$tester = new WorkflowTester($registry)
+    ->fakeActivity('Charge', static fn(ActivityContext $ctx, array $order): string => 'receipt-1');
+
+$checkout = $tester->start('Checkout', ['id' => 7]); // runs until it waits for an event or a timer
+$checkout->raiseEvent('approved');
+$checkout->finish(); // fires the remaining timers one after the other
+
+self::assertSame('receipt-1', $checkout->output());
+self::assertSame(['id' => 7], $tester->activityCalls('Charge')[0]->input);
+```
+
+- `$registry` holds your real workflows and activities. Fake the activities with side effects, and those of other apps.
+  `fakeWorkflow()` does the same for child workflows. A fake that throws makes the call fail, except that a failed PHPUnit
+  assertion in a fake ends the test.
+- Activities take no time in the test. To test a timeout, let the workflow wait for an event that does not come.
+- `$tester->advance(3600)` lets an hour pass instead of finishing the workflow, for example to test a timeout.
+- `$checkout->status()`, `failure()` and `customStatus()` tell how it went. `$tester->instances('Ship')` finds child
+  workflows and workflows that were started independently.
+- `$tester->deploy($newRegistry)` replaces the code while workflows are running. Use it to test that a
+  [changed workflow](#changing-a-workflow) still serves the instances that are under way.
+- In Symfony and Laravel, take the `Dapr\Workflow\Runtime\Registry` from the container.
+
+The tester does not check sizes, access policies or whether another app has the workflow that you call.
+
 ## Fan-out and fan-in
 
 `callActivity()`, `callChildWorkflow()`, `createTimer()` and `waitForExternalEvent()` return a `Task`. `createTimer()`

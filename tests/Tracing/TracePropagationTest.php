@@ -19,12 +19,14 @@ use Dapr\Tests\Client\Handlers\HandlerSuspensionTest;
 use Dapr\Tests\Mocks\GrpcListener;
 use Dapr\Tests\Mocks\VirtualSidecar;
 use Dapr\Tracing\Internal\CurrentTrace;
+use Dapr\Tracing\Internal\UnknownFiber;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Registry;
 use GuzzleHttp\Psr7\ServerRequest;
 use GuzzleHttp\Psr7\Utils;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanContext;
+use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\TraceFlags;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
@@ -155,6 +157,71 @@ class TracePropagationTest extends TestCase
             [...array_fill(0, 2, '00-' . str_repeat('ab', 16) . '-' . str_repeat('cd', 8) . '-01'), self::PARENT],
             array_column($this->sentTraces(), 'traceparent'),
         );
+    }
+
+    public function testOtherErrorsStillReachTheHandlerOfTheApp(): void
+    {
+        $seen = [];
+        set_error_handler(static function (int $_, string $message) use (&$seen): bool {
+            $seen[] = $message;
+
+            return true;
+        });
+        $fiber = new UnknownFiber();
+        trigger_error('something else', E_USER_DEPRECATED);
+        trigger_error('Access to not initialized OpenTelemetry context in fiber', E_USER_WARNING);
+        $fiber->stop();
+        trigger_error('afterwards', E_USER_WARNING);
+        restore_error_handler();
+
+        self::assertSame(['something else', 'afterwards'], $seen);
+        self::assertTrue($fiber->isDetected);
+    }
+
+    /**
+     * As in Amp or ReactPHP, where every request has a fiber of its own.
+     */
+    public function testTasksInheritTheSpanOfTheFiberThatStartsThem(): void
+    {
+        $main = self::span('aa')->activate();
+        try {
+            new \Fiber(function (): void {
+                $scope = @self::span('bb')->activate(); // OpenTelemetry warns about each new fiber
+                try {
+                    $this->publish();
+                    Concurrent::all(fn(): array => Concurrent::all($this->publish(...)));
+                    Concurrent::all(function (): void {
+                        $scope = @self::span('cc')->activate();
+                        Concurrent::all($this->publish(...));
+                        $scope->detach();
+                    });
+                } finally {
+                    $scope->detach();
+                }
+            })->start();
+        } finally {
+            $main->detach();
+        }
+
+        self::assertSame(['bb', 'bb', 'cc'], array_map(
+            static fn(array $trace): string => substr($trace['traceparent'] ?? '', 3, 2),
+            $this->sentTraces(),
+        ));
+    }
+
+    public function testACapturedContextLeavesTheTraceOfItsRunnerAlone(): void
+    {
+        $scope = self::span('aa')->activate();
+        Concurrent::capture()->run($this->publish(...));
+        $scope->detach();
+        $this->publish();
+
+        self::assertSame([['traceparent'], []], array_map(array_keys(...), $this->sentTraces()));
+    }
+
+    private static function span(string $byte): SpanInterface
+    {
+        return Span::wrap(SpanContext::create(str_repeat($byte, 16), str_repeat($byte, 8), TraceFlags::SAMPLED));
     }
 
     public function testAMalformedTraceIsNotPassedOn(): void

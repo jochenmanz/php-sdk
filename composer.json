@@ -85,7 +85,7 @@
     "jetbrains/phpstorm-attributes": "1.2",
     "laravel/framework": "^13.0",
     "monolog/monolog": "^3.9",
-    "open-telemetry/api": "^1.1",
+    "open-telemetry/api": "^1.6",
     "orchestra/testbench": "^11.3",
     "php-di/php-di": "^7.1",
     "guzzlehttp/guzzle": "^8.8.1",

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "41f5a0edea596a794e28a4219a75805d",
+    "content-hash": "ea73a3db44152ce3ea5b5baff24d69c8",
     "packages": [
         {
             "name": "guzzlehttp/promises",

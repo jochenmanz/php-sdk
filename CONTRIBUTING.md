@@ -28,14 +28,15 @@ lists every surviving mutant, and the first ten on tested lines are warnings in 
 fails if one is more than two points below `scripts/mutation-baseline.json`. Keep every area within these two points when you
 remove tests. `--record` writes new scores to that file.
 
-A surviving mutant is a diff that no test noticed. The script lists them in `var/infection/<area>.txt`. Ask what an
-application or the sidecar would see if the diff were real:
+The score is a hint where to look, not a goal, and CI requires no minimum. A surviving mutant is a diff that no test noticed;
+the script lists them in `var/infection/<area>.txt`. Ask whether a user or the business would notice if the diff were real:
 
-- **Wrong behavior:** a test is missing or checks too little. Add the case, or a stricter assertion, to an existing test.
-- **No difference**, such as a cast of a value that has that type already: leave it, or remove the code if it does nothing.
-- **"Not covered":** no unit test runs the line. Some code runs only in the integration tests or with Swoole.
+- **Yes:** add a test one level above the changed code, at the seam that callers use. It checks input and output, or the
+  outcome, and still passes when someone rewrites the code below it.
+- **No**, for example a log text or a cast of a value that has that type already: leave it alone, or remove code that does
+  nothing. A test of how a function works inside only describes the code and breaks with every change.
 
-Do not write a test only to detect a mutant that nobody would notice.
+"Not covered" means that no unit test runs the line. Some code runs only in the integration tests or with Swoole.
 
 ## Maintainability
 

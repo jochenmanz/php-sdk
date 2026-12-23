@@ -8,8 +8,7 @@ sidecar on `DAPR_HTTP_PORT` (default 3500). [Hosting the app callbacks](hosting.
 ```bash
 dapr init   # once: installs Dapr with a Redis state store `statestore` and message broker `pubsub`
 
-PHP_CLI_SERVER_WORKERS=16 dapr run --app-id orders --app-port 8080 --app-max-concurrency 8 -- \
-    php -S 127.0.0.1:8080 public/index.php
+PHP_CLI_SERVER_WORKERS=16 dapr run --app-id orders --app-port 8080 -- php -S 127.0.0.1:8080 public/index.php
 ```
 
 Give the built-in web server many workers. It has one by default, and a request that waits for the sidecar while the
@@ -73,8 +72,11 @@ Any server that runs PHP 8.5 works. What matters for Dapr:
 
 - **Workers.** A call to the sidecar can lead to a callback into the same app before it returns: an actor call always
   does when the app hosts the actor. When every worker waits for such a call, no worker is left to answer it, and all of
-  them time out. Have more workers than requests that wait like this at the same time, plus the callbacks you let the
-  sidecar make at once (`--app-max-concurrency`, or `dapr.io/app-max-concurrency` on Kubernetes; unlimited by default).
+  them time out. Have more workers than requests and callbacks that wait like this at the same time.
+- **Callback limit.** The sidecar makes any number of callbacks at once unless you set `--app-max-concurrency`
+  (`dapr.io/app-max-concurrency` on Kubernetes). The limit counts a callback until it returns, also while it waits for
+  another one, such as an actor that calls an actor. If waiting callbacks use it up, the app stalls however many workers
+  are free. Set it well above the number of callbacks that can wait at once, and below the number of workers.
 - **php-fpm.** Its `clear_env = yes` default hides environment variables from PHP. Pass on the ones you use in the
   pool file: `env[DAPR_HTTP_PORT] = $DAPR_HTTP_PORT`, and the same for `DAPR_HTTP_ENDPOINT`, `DAPR_API_TOKEN` and
   `APP_API_TOKEN`.
@@ -83,7 +85,9 @@ Any server that runs PHP 8.5 works. What matters for Dapr:
 - **Actors in several long-running workers.** Each worker keeps the actors it has activated in memory. The sidecar sends
   an actor's calls to any worker, so one of them would work on old state and overwrite what another saved. Set
   `new ActorConfig(..., keepActive: false)` (`actors_config.keep_active: false` in Symfony and Laravel): every call then
-  reads the state again. php-fpm and the built-in server start afresh for each request and need no setting.
+  reads the state again. Keep the default `MemoryCache` with it: a `FileCache` file can be older than the state store
+  after a commit whose answer was lost, or on another host. php-fpm and the built-in server start afresh for each
+  request and need no setting.
 - **Read-only file systems.** Actor proxies are generated PHP files. Generate them at build time: list the interfaces
   under `actor_proxies`, then run `cache:warmup` (Symfony) or `php artisan dapr:proxies` (Laravel).
 
@@ -97,7 +101,6 @@ metadata:
     dapr.io/enabled: "true"
     dapr.io/app-id: "orders"
     dapr.io/app-port: "8080"
-    dapr.io/app-max-concurrency: "8"             # callbacks at once: fewer than your PHP workers
     dapr.io/enable-app-health-check: "true"      # stops deliveries while the app does not answer
     dapr.io/app-health-check-path: "/healthz"    # served by DaprAppHandler
     dapr.io/api-token-secret: "dapr-api-token"

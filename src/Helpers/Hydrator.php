@@ -136,7 +136,7 @@ class Hydrator
         }
         if ($type->isBuiltin()) {
             // PHP would cut 1.5 down to 1, with no more than a deprecation notice
-            return $type->getName() === 'int' && is_float($data) && fmod($data, 1.0) !== 0.0
+            return $type->getName() === 'int' && is_numeric($data) && fmod((float) $data, 1.0) !== 0.0
                 ? throw new \InvalidArgumentException("{$data} is not an integer.")
                 : $data;
         }

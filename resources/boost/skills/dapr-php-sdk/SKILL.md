@@ -321,8 +321,8 @@ To test routing, build the `DaprAppHandler` and call `handle(new ServerRequest('
 ## Run it
 
 ```bash
-PHP_CLI_SERVER_WORKERS=16 dapr run --app-id orders --app-port 8080 --app-max-concurrency 8 \
-    --resources-path ./components -- php -S 127.0.0.1:8080 public/index.php
+PHP_CLI_SERVER_WORKERS=16 dapr run --app-id orders --app-port 8080 --resources-path ./components -- \
+    php -S 127.0.0.1:8080 public/index.php
 ```
 
 `dapr init` sets up Dapr, with a Redis `statestore` and `pubsub` in `~/.dapr/components`. For a throwaway setup use
@@ -330,13 +330,14 @@ PHP_CLI_SERVER_WORKERS=16 dapr run --app-id orders --app-port 8080 --app-max-con
 handles the previous event, so do not judge load behavior by it.
 
 **Have enough PHP workers.** A request that waits for the sidecar while the sidecar calls back into the same app (actors,
-self-invocation) holds one worker and needs another. You need more workers than such requests at the same time, plus the
-callbacks allowed by `--app-max-concurrency`. With too few, calls time out under load. This applies to php-fpm too.
+self-invocation) holds one worker and needs another. You need more workers than requests and callbacks that wait like this
+at the same time. With too few, calls time out under load. This applies to php-fpm too. Leave `--app-max-concurrency`
+unset unless you need it: waiting callbacks count against that limit, so a low one stalls the app.
 
 | Symptom | Cause |
 | --- | --- |
 | `SidecarUnavailable` | not started with `dapr run`, or `DAPR_HTTP_PORT` does not reach PHP (php-fpm `clear_env`) |
-| calls time out under load, but work one by one | every PHP worker waits for a callback; add workers |
+| calls time out under load, but work one by one | every PHP worker waits for a callback: add workers. Or waiting callbacks use up `--app-max-concurrency`: raise it |
 | events never arrive | no `--app-port`, wrong component or topic name; check `curl localhost:8080/dapr/subscribe` |
 | an event goes to the dead-letter topic after one failure | no `Resiliency` retry policy |
 | the same event arrives again and again | the handler throws or returns `RETRY`; read the app log |

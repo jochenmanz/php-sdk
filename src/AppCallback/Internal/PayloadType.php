@@ -41,7 +41,7 @@ final class PayloadType
         try {
             // @mago-expect analysis:mixed-assignment — checked right below
             $object = Hydrator::hydrate($type, $data);
-        } catch (InvalidArgumentException|\TypeError|\DateException $mismatch) {
+        } catch (InvalidArgumentException|\TypeError|\ValueError|\DateException $mismatch) {
             throw new MalformedRequest("The payload is no {$type}: {$mismatch->getMessage()}", previous: $mismatch);
         }
 

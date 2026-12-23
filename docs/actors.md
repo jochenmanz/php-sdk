@@ -154,6 +154,8 @@ type-hint services plus runtime arguments, and scalar parameters need default va
   retains durable state; keep `onActivation()` and `onDeactivation()` idempotent across process restarts.
 - **Several long-running workers:** Each would keep a copy of the same actor and overwrite the others' state. Pass
   `keepActive: false` to `ActorConfig` there, and an actor leaves memory after each outermost turn, as in per-request PHP.
+  Use it with the default `MemoryCache`, because the files of `FileCache` can be stale. `onActivation()` then runs before
+  every turn, so a timer created there starts over with each call; use a reminder for anything that must fire.
 - **One instance per activation:** Each live activation owns a fresh `Actor` instance. Factories must return a fresh
   instance of the registered class (returning an instance already held by another live activation fails activation with
   `404 ERR_ACTOR_NOT_FOUND`).

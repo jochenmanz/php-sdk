@@ -169,7 +169,8 @@ composer test:coverage
 ### Writing Tests
 
 Users of the SDK test with `Dapr\Testing\FakeSidecar` (`src/Testing/`). Its state responses match Dapr 1.19's
-`state.in-memory`.
+`state.in-memory`. `WorkflowTester` plays the sidecar for the real workflow engine; a new kind of action has to be added to
+its `Internal\WorkflowEngine` too.
 
 1. Extend `DaprTests` base class
 2. Use `getHttpClientStack([...responses])` to create a Guzzle client with mock responses and a request history

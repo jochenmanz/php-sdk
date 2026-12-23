@@ -300,6 +300,9 @@ Before you change a deployed workflow, guard the change with `if ($ctx->isPatche
 both implementations with `$registry->versionedWorkflow('Checkout', ['v1' => CheckoutV1::class, 'v2' => CheckoutV2::class])`.
 Otherwise running instances fail with `NonDeterministicWorkflowException`. Do not combine the two in one workflow.
 
+Test workflows with `Dapr\Testing\WorkflowTester`: `new WorkflowTester($registry)->fakeActivity('Charge', $closure)`, then
+`->start('Checkout', $order)->raiseEvent('approved')->finish()->output()`. Timers do not wait.
+
 In Symfony and Laravel, configure `workflows` and `activities` (name to invokable class) and run `dapr:workflows`
 (with `--dispatch=URL` for dispatched execution).
 

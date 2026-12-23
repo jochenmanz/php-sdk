@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>{{title}}</title>
+<style>
+    body { font: 12px/1.4 system-ui, sans-serif; margin: 16px; background: #fff; color: #222 }
+    #graph { position: relative }
+    button { position: absolute; height: 18px; padding: 0 3px; border: 1px solid #fff; border-radius: 3px; overflow: hidden;
+        font: 11px/16px ui-monospace, monospace; text-align: left; white-space: nowrap; color: #222; cursor: pointer }
+    button:hover, button:focus { outline: 2px solid #222; z-index: 1 }
+</style>
+<h1>{{title}}</h1>
+<p>A function stands on the one that called it. Its width is its share of the time. Orange is the SDK. Click to zoom in, and on a
+    lower one to zoom out. <label>Find <input id="find" type="search"></label></p>
+<div id="graph"></div>
+<script>
+    const root = {{tree}};
+    const graph = document.getElementById('graph'), find = document.getElementById('find');
+    let path = [root];
+    function draw() {
+        graph.replaceChildren();
+        const word = find.value.toLowerCase(), total = path.at(-1)[1];
+        let depth = 0;
+        const box = (parents, left, width) => {
+            const node = parents.at(-1), [name, samples, children] = node, element = document.createElement('button');
+            depth = Math.max(depth, parents.length);
+            element.textContent = name;
+            element.title = `${name}\n${samples} samples, ${(100 * samples / root[1]).toFixed(1)}% of all`;
+            const found = word !== '' && name.toLowerCase().includes(word);
+            element.style.cssText = `left:${left}%;width:${width}%;top:${20 * (parents.length - 1)}px;`
+                + `background:${found ? '#d7a6ff' : /^(Dapr\\|\{closure:src\/)/.test(name) ? '#ffb469' : '#d9dee5'}`;
+            element.onclick = () => { path = parents; draw(); };
+            graph.append(element);
+            const next = path[parents.length];
+            if (next && path[parents.length - 1] === node) {
+                return box([...parents, next], 0, 100);
+            }
+            for (const child of children) {
+                const share = 100 * child[1] / total;
+                if (share > 0.05) box([...parents, child], left, share);
+                left += share;
+            }
+        };
+        box([root], 0, 100);
+        graph.style.height = `${20 * depth}px`;
+    }
+    find.oninput = draw;
+    draw();
+</script>

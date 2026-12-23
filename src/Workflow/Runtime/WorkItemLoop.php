@@ -42,15 +42,6 @@ final class WorkItemLoop implements Ticker
     /** Minimum session uptime (ms) before resetting the consecutive failure streak. */
     private const int STABLE_AFTER_MS = 60_000;
 
-    /** Statuses where delivery of the result to the sidecar is ambiguous. */
-    private const array UNCERTAIN = [
-        GrpcStatus::UNAVAILABLE,
-        GrpcStatus::DEADLINE_EXCEEDED,
-        GrpcStatus::CANCELLED,
-        GrpcStatus::INTERNAL,
-        GrpcStatus::UNKNOWN,
-    ];
-
     private WorkerPhase $phase = WorkerPhase::Idle;
 
     private ?WorkItemQueue $queue = null;
@@ -118,6 +109,7 @@ final class WorkItemLoop implements Ticker
     #[\Override]
     public function tick(): void
     {
+        StopSignals::dispatch();
         if ($this->phase === WorkerPhase::Stopping) {
             $this->queue?->release();
             StopSignals::release();
@@ -215,6 +207,9 @@ final class WorkItemLoop implements Ticker
             try {
                 $result = $this->executor->execute($item, $isWanted);
             } catch (DaprException $failure) {
+                if ($failure instanceof DispatchFailure) {
+                    throw $failure;
+                }
                 if ($isWanted()) {
                     $this->logger->error('A workflow item could not be executed: {message}', [
                         'message' => $failure->getMessage(),
@@ -237,16 +232,13 @@ final class WorkItemLoop implements Ticker
         try {
             $channel->send($result->kind->rpc(), $result->message);
         } catch (GrpcException $refused) {
-            if (in_array($refused->status, self::UNCERTAIN, true)) {
-                throw $refused;
-            }
+            $failed = $result->refused($refused);
             $this->logger->error('The sidecar refused the result of a workflow item: {message}', [
                 'message' => $refused->getMessage(),
                 'exception' => $refused,
             ]);
             // Report a failure so the workflow does not hang forever retrying an oversized result.
-            if ($refused->status === GrpcStatus::RESOURCE_EXHAUSTED) {
-                $failed = $result->refused("The result is too large for the sidecar: {$refused->getMessage()}");
+            if ($failed !== null) {
                 $channel->send($failed->kind->rpc(), $failed->message);
             }
         }
@@ -257,6 +249,7 @@ final class WorkItemLoop implements Ticker
      */
     private function isRunning(): bool
     {
+        StopSignals::dispatch();
         return $this->phase === WorkerPhase::Running;
     }
 
@@ -265,11 +258,15 @@ final class WorkItemLoop implements Ticker
      */
     private static function isRefusal(DaprException $failure): bool
     {
-        return $failure instanceof GrpcException
-        && in_array(
-            $failure->status,
-            [GrpcStatus::UNAUTHENTICATED, GrpcStatus::PERMISSION_DENIED, GrpcStatus::UNIMPLEMENTED],
-            true,
+        return (
+            $failure instanceof DispatchFailure
+            && $failure->permanent
+            || $failure instanceof GrpcException
+            && in_array(
+                $failure->status,
+                [GrpcStatus::UNAUTHENTICATED, GrpcStatus::PERMISSION_DENIED, GrpcStatus::UNIMPLEMENTED],
+                true,
+            )
         );
     }
 

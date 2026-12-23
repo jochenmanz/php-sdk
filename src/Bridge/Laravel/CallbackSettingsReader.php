@@ -27,12 +27,12 @@ final readonly class CallbackSettingsReader
         private array $config,
     ) {}
 
-    public function callbacks(Registry $workflows): AppCallbacks
+    public function callbacks(?Registry $workflows = null): AppCallbacks
     {
         $callbacks = new AppCallbacks();
         // Only an app that has workflows gets the route a dispatching worker calls
         if (($this->config['workflows'] ?? []) !== [] || ($this->config['activities'] ?? []) !== []) {
-            $callbacks->workflows($workflows);
+            $callbacks->workflows($workflows ?? $this->workflows());
         }
         $this->registerSubscriptions($callbacks);
         foreach ($this->bindings() as $binding) {
@@ -48,7 +48,7 @@ final readonly class CallbackSettingsReader
         return $callbacks;
     }
 
-    public function workflows(HandlerResolver $resolver): Registry
+    public function workflows(?HandlerResolver $resolver = null): Registry
     {
         $registry = new Registry($resolver);
         foreach (self::handlersByName('workflows', $this->config['workflows'] ?? []) as $name => $handler) {

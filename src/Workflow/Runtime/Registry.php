@@ -11,7 +11,7 @@ use Dapr\Exceptions\IllegalStateTransition;
  * Registry of workflows and activities keyed by name.
  *
  * A workflow receives a {@see WorkflowContext} and its input; an activity receives an {@see ActivityContext} and its
- * input. Each may be a callable or the class name of an invokable object. Handlers are resolved fresh on every turn
+ * input. With a resolver, strings always identify services. Pass a closure for a PHP function. Handlers are resolved fresh on every turn
  * and activity invocation, so without a DI container a class starts with fresh state each time.
  */
 final class Registry
@@ -107,7 +107,7 @@ final class Registry
 
     private function callable(callable|string $handler): callable
     {
-        if (is_callable($handler)) {
+        if (!is_string($handler) || $this->resolver === null && is_callable($handler)) {
             return $handler;
         }
         $built = $this->resolver?->resolve($handler) ?? self::create($handler);

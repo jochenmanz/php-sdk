@@ -162,7 +162,7 @@ class WorkflowWorkerTest extends TestCase
     public function testAResultTheSidecarCannotTakeFailsTheActivity(): void
     {
         $registry = new Registry()->activity('Large', static fn(): string => 'large');
-        $sidecar = $this->sidecar([self::activity('Large', 7)], refuseFirst: 8);
+        $sidecar = $this->sidecar([self::activity('Large', 7)], refuseFirst: 8, reason: 'grpc: received message larger than max (5000000 vs. 4194304)');
 
         $this->serve($registry, [$sidecar], stopAfter: 1);
 
@@ -181,6 +181,71 @@ class WorkflowWorkerTest extends TestCase
         $this->serve($registry, [$sidecar], stopAfter: 1);
 
         self::assertSame([2], array_column($this->reported, 'taskId'));
+    }
+
+    public function testRejectedCredentialsOnCompletionStopTheWorker(): void
+    {
+        $items = [self::activity('Count', 1), self::activity('Count', 2)];
+        $this->expectException(GrpcException::class);
+        $this->expectExceptionMessage('UNAUTHENTICATED');
+        $this->serve(new Registry()->activity('Count', static fn() => 1), [$this->sidecar($items, refuseFirst: 16)], stopAfter: 1);
+    }
+
+    public function testQuotaExhaustionDoesNotTurnSuccessIntoPermanentFailure(): void
+    {
+        $items = [self::activity('Count', 1)];
+        $this->serve(new Registry()->activity('Count', static fn() => 1), [
+            $this->sidecar($items, refuseFirst: 8, reason: 'quota exceeded'),
+            $this->sidecar($items),
+        ], stopAfter: 1);
+        self::assertSame('1', $this->reported[0]['result']['value']);
+    }
+
+    public function testReusingTheBuilderDoesNotChangeAnExistingHandlersSecret(): void
+    {
+        $builder = new DaprAppBuilder();
+        $first = $builder->workflows(new Registry()->activity('Count', static fn() => 1), 'one')->build();
+        $second = $builder->workflows(new Registry()->activity('Count', static fn() => 2), 'two')->build();
+        $item = self::activity('Count', 1);
+        self::assertSame(401, $first->handle(self::signed($item, 'two'))->getStatusCode());
+        self::assertSame(200, $first->handle(self::signed($item, 'one'))->getStatusCode());
+        self::assertSame(200, $second->handle(self::signed($item, 'two'))->getStatusCode());
+    }
+
+    public function testBuildingAWorkerOnlyFreezesTheRegistryOnSuccess(): void
+    {
+        $registry = new Registry();
+        try {
+            WorkflowWorker::inProcess($registry, 0);
+            self::fail('Invalid concurrency accepted');
+        } catch (InvalidArgumentException) {
+            $registry->activity('Count', static fn() => 1);
+        }
+        WorkflowWorker::inProcess($registry);
+        $this->expectException(IllegalStateTransition::class);
+        $registry->activity('Late', static fn() => 2);
+    }
+
+    public function testFrameworkServiceIdsTakePrecedenceOverFunctionNames(): void
+    {
+        $resolver = new class implements \Dapr\AppCallback\HandlerResolver {
+            public function resolve(string $id): object
+            {
+                return static fn() => $id;
+            }
+        };
+        $services = new Registry($resolver)->activity('Count', 'count');
+        self::assertSame('count', $services->getActivity('Count')());
+        self::assertSame(2, new Registry()->activity('Count', 'count')->getActivity('Count')([1, 2]));
+    }
+
+    public function testTheWorkflowRouteRemainsAvailableToAppsWithoutWorkflows(): void
+    {
+        $callbacks = new \Dapr\Bridge\Laravel\CallbackSettingsReader([])->callbacks();
+        $app = new DaprAppBuilder()->callbacks($callbacks)->invocation('dapr/workflow/work-item', static fn() => 1)->build();
+        self::assertContains(HttpExecutor::PATH, array_column($app->routes(), 'path'));
+        $this->expectException(InvalidArgumentException::class);
+        new DaprAppBuilder()->workflows(new Registry())->invocation('dapr/workflow/work-item', static fn() => 1)->build();
     }
 
     public function testTheAppRunsTheWorkItemsItIsHanded(): void
@@ -317,13 +382,41 @@ class WorkflowWorkerTest extends TestCase
     public static function appAnswers(): iterable
     {
         $crash = new \GuzzleHttp\Psr7\Response(500);
-        $done = new \GuzzleHttp\Psr7\Response(200, [HttpExecutor::KIND_HEADER => 'activity']);
+        $done = self::activityAnswer();
         $activity = self::activity('Charge', 1);
         $turn = new Codec()->encode('WorkItem', ['workflowRequest' => ['instanceId' => 'a']]);
 
+        yield 'mismatched activity' => [[self::activityAnswer(2), $done], $activity, true, 'result'];
+        yield 'mismatched kind' => [[$done->withHeader(HttpExecutor::KIND_HEADER, 'workflow'), $done], $activity, true, 'result'];
+        yield 'missing result' => [[new \GuzzleHttp\Psr7\Response(204), $done], $activity, true, 'result'];
+        yield 'malformed result' => [[$done->withBody(\GuzzleHttp\Psr7\Utils::streamFor("\x80")), $done], $activity, true, 'result'];
+        yield 'too large' => [[new \GuzzleHttp\Psr7\Response(413)], $activity, true, 'RequestTooLarge'];
         yield 'non-workflow response' => [[new \GuzzleHttp\Psr7\Response(200), $done], $activity, true, 'result'];
         yield 'app stopping with worker' => [[new \GuzzleHttp\Psr7\Response(503)], $activity, false, null];
         yield 'workflow turn crashing app' => [[$crash], $turn, false, null];
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith([401, 1, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([403, 1, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([404, 1, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([204, 5, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([503, 5, false])]
+    public function testDispatchFailuresReleaseTheWorkerSlot(int $status, int $attempts, bool $permanent): void
+    {
+        $mock = new \GuzzleHttp\Handler\MockHandler(array_fill(0, $attempts, new \GuzzleHttp\Psr7\Response($status)));
+        try {
+            self::dispatcher($mock)->execute(self::activity('Charge', 1), static fn() => true);
+            self::fail('The item cannot be completed');
+        } catch (\Dapr\Workflow\Runtime\DispatchFailure $failure) {
+            self::assertSame($permanent, $failure->permanent);
+        }
+        self::assertCount(0, $mock);
+    }
+
+    public function testAHealthPingNeverReachesTheApp(): void
+    {
+        $executor = self::dispatcher(new \GuzzleHttp\Handler\MockHandler());
+        self::assertNull($executor->execute(new Codec()->encode('WorkItem', ['healthPing' => []]), static fn() => true));
     }
 
     public function testAnActivityThatKeepsCrashingTheAppFails(): void
@@ -362,7 +455,7 @@ class WorkflowWorkerTest extends TestCase
     public function testTheAppTokenIsSentBesideASeparateSecret(): void
     {
         putenv('APP_API_TOKEN=app-token');
-        $mock = new \GuzzleHttp\Handler\MockHandler([new \GuzzleHttp\Psr7\Response(204)]);
+        $mock = new \GuzzleHttp\Handler\MockHandler([self::activityAnswer()]);
         $item = self::activity('Charge', 1);
 
         self::dispatcher($mock)->execute($item, static fn(): bool => true);
@@ -696,13 +789,14 @@ class WorkflowWorkerTest extends TestCase
      * @param list<string> $items
      * @param int $refuseFirst gRPC status code returned for the first reported result
      */
-    private function sidecar(array $items, int $refuseFirst = 0, ?int $stopAfter = null): GrpcServer
+    private function sidecar(array $items, int $refuseFirst = 0, ?int $stopAfter = null, string $reason = 'refused'): GrpcServer
     {
         $this->stopAfter = $stopAfter;
 
         return new GrpcServer(function (GrpcServer $server, int $stream, string $path, string $message) use (
             $items,
             &$refuseFirst,
+            $reason,
         ): void {
             if ($path === self::GET_WORK_ITEMS) {
                 $server->respond($stream, ...$items);
@@ -711,7 +805,7 @@ class WorkflowWorkerTest extends TestCase
             }
             if ($path !== self::HELLO && $refuseFirst !== 0) {
                 [$status, $refuseFirst] = [$refuseFirst, 0];
-                $server->end($stream, $status, 'refused');
+                $server->end($stream, $status, $reason);
 
                 return;
             }
@@ -723,6 +817,12 @@ class WorkflowWorkerTest extends TestCase
                 $this->loop?->stop();
             }
         });
+    }
+
+    private static function activityAnswer(int $id = 1): \GuzzleHttp\Psr7\Response
+    {
+        return new \GuzzleHttp\Psr7\Response(200, [HttpExecutor::KIND_HEADER => 'activity'],
+            new Codec()->encode('ActivityResponse', ['taskId' => $id, 'completionToken' => "token-{$id}"]));
     }
 
     private static function dispatcher(\GuzzleHttp\Handler\MockHandler $app): HttpExecutor

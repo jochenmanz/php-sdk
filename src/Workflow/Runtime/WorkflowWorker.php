@@ -25,7 +25,7 @@ use Psr\Log\NullLogger;
  *     WorkflowWorker::inProcess($registry)->run();
  *
  * Connects to the sidecar via `DAPR_GRPC_ENDPOINT` or `DAPR_GRPC_PORT` (Dapr exposes workflow work-item streams
- * exclusively over gRPC). Requires no PHP extension.
+ * exclusively over gRPC). Requires no gRPC extension.
  */
 final readonly class WorkflowWorker
 {
@@ -45,14 +45,15 @@ final readonly class WorkflowWorker
         ?SidecarConfig $sidecar = null,
         LoggerInterface $logger = new NullLogger(),
     ): self {
+        $worker = self::with(new LocalExecutor($registry, $logger), $concurrency, $sidecar, $logger);
         $registry->freeze();
 
-        return self::with(new LocalExecutor($registry, $logger), $concurrency, $sidecar, $logger);
+        return $worker;
     }
 
     /**
      * Dispatches work items over HTTP to the app's web server, where workflows are registered via
-     * {@see \Dapr\AppCallback\DaprAppBuilder::workflows()}. Enables true parallel execution across web workers.
+     * {@see \Dapr\AppCallback\DaprAppBuilder::workflows()}. Install ext-curl for concurrent dispatch across web workers.
      *
      * @param string $url app base URL (e.g., `http://127.0.0.1:8080`)
      * @param int $concurrency max concurrent requests; keep below the app's PHP worker count

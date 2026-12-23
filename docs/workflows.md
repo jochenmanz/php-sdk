@@ -73,8 +73,14 @@ alone would be insufficient because the sidecar also attaches it to service-invo
 dedicated secret, pass `secret:` to both `dispatchingTo()` and `workflows()`.
 
 Keep `concurrency` below your PHP worker count. A work-item request may run for up to an hour (`timeout:`), so adjust
-web server timeouts accordingly. While the app is unreachable, the worker keeps retrying. An activity that crashes the
-app five times fails with error type `AppCrashed`.
+web server timeouts accordingly. Install `ext-curl` for concurrent HTTP dispatch. Without it, each HTTP request blocks
+the worker, including other activities and the work-item stream.
+
+The worker makes up to five dispatch attempts per session. A transient outage then ends the session so the sidecar can
+redeliver the item. Five HTTP 500 responses fail an activity with `AppCrashed`. HTTP 413 fails the item with
+`RequestTooLarge`. Authentication errors, missing routes and repeatedly invalid responses stop the worker so the
+configuration can be corrected. A response must match the request's kind, instance, completion token and activity ID
+when present.
 
 ### Symfony and Laravel
 
@@ -132,6 +138,12 @@ Workflow code must make the same calls in the same order on every replay:
    workflow input and task results.
 4. Do not change the order, kind or name of calls while instances are in flight; a mismatch fails the workflow
    with `NonDeterministicWorkflowException`. Finish or terminate in-flight instances first, or version the workflow.
+
+PHP runs `finally` when it releases a suspended generator. The worker discards actions and errors from that cleanup
+until the workflow reaches the block during execution. Keep external effects in activities even inside `finally`.
+
+A timer delay must be finite and its deadline must fall in years 0001 through 9999 UTC. An invalid deadline throws
+`InvalidArgumentException`. Awaiting an older result leaves the workflow clock at the latest point already reached.
 
 See also [Replay-stable random IDs](#replay-stable-random-ids).
 
@@ -192,6 +204,9 @@ Event names match in any case. A timed `waitForExternalEvent()` that expires thr
 Treat activity execution as at-least-once and make side effects idempotent (see [Task execution ID](#task-execution-id)).
 An activity can finish its side effects before the worker confirms completion with Dapr; a completion transport error
 causes the worker to reconnect to the work-item stream, and the sidecar may redeliver the task.
+
+A confirmed message-size rejection becomes a non-retriable `ResultRefused` failure. Quota exhaustion triggers a
+reconnect, and a rejected API token stops the worker. Stale or already-completed results are logged and skipped.
 
 Results can only be reported over the connection that delivered the work item. When that connection closes, the worker
 cancels in-flight work: `TaskCancelled` is thrown at the next SDK call or `Concurrent::delay()`, allowing `finally`

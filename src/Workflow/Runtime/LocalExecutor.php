@@ -34,51 +34,27 @@ final readonly class LocalExecutor implements WorkItemExecutor
     #[\Override]
     public function execute(string $workItem, ?Closure $isWanted = null): ?WorkItemResult
     {
-        /**
-         * @var array{
-         *     workflowRequest?: array{
-         *         instanceId: string,
-         *         executionId?: array{value: string},
-         *         pastEvents: list<array<string, mixed>>,
-         *         newEvents: list<array<string, mixed>>,
-         *     },
-         *     activityRequest?: array{
-         *         name: string,
-         *         input?: array{value: string},
-         *         workflowInstance?: array{instanceId: string},
-         *         taskId: int,
-         *         taskExecutionId: string,
-         *     },
-         *     completionToken: string,
-         * } $item
-         */
-        $item = $this->codec->decode('WorkItem', $workItem);
+        $item = WorkItemAddress::decode($this->codec, $workItem);
+        $address = WorkItemAddress::from($item);
+        if ($address === null) {
+            return null;
+        }
         if (array_key_exists('workflowRequest', $item)) {
             $request = $item['workflowRequest'];
 
-            return $this->result(
-                WorkItemKind::Workflow,
-                ['instanceId' => $request['instanceId'], 'completionToken' => $item['completionToken']],
-                "Workflow {$request['instanceId']}",
-                fn(): array => $this->turn(
-                    $request['instanceId'],
-                    $request['executionId']['value'] ?? '',
-                    $request['pastEvents'],
-                    $request['newEvents'],
-                ),
-            );
+            return $this->result($address, "Workflow {$request['instanceId']}", fn(): array => $this->turn(
+                $request['instanceId'],
+                $request['executionId']['value'] ?? '',
+                $request['pastEvents'],
+                $request['newEvents'],
+            ));
         }
         if (array_key_exists('activityRequest', $item)) {
             $request = $item['activityRequest'];
             $instanceId = $request['workflowInstance']['instanceId'] ?? '';
 
             return $this->result(
-                WorkItemKind::Activity,
-                [
-                    'instanceId' => $instanceId,
-                    'taskId' => $request['taskId'],
-                    'completionToken' => $item['completionToken'],
-                ],
+                $address,
                 "Activity {$request['name']} of workflow {$instanceId}",
                 fn(): array => $this->activity(new ActivityContext(
                     activityName: $request['name'],
@@ -94,13 +70,15 @@ final readonly class LocalExecutor implements WorkItemExecutor
     }
 
     /**
-     * @param array<string, mixed> $address fields identifying the work item
      * @param Closure(): array<string, mixed> $work returns the remaining payload fields
      */
-    private function result(WorkItemKind $kind, array $address, string $title, Closure $work): WorkItemResult
+    private function result(WorkItemAddress $address, string $title, Closure $work): WorkItemResult
     {
         try {
-            return new WorkItemResult($kind, $this->codec->encode($kind->message(), [...$address, ...$work()]));
+            return new WorkItemResult($address->kind, $this->codec->encode($address->kind->message(), [
+                ...$address->fields,
+                ...$work(),
+            ]));
         } catch (TaskCancelled $cancelled) {
             throw $cancelled;
         } catch (Throwable $failure) {
@@ -110,7 +88,7 @@ final readonly class LocalExecutor implements WorkItemExecutor
                 'exception' => $failure,
             ]);
 
-            return WorkItemResult::failed($kind, $address, FailureDetails::fromThrowable($failure));
+            return $address->failed(FailureDetails::fromThrowable($failure));
         }
     }
 

@@ -29,15 +29,20 @@ final class StopSignals
     /** Monotonic timestamp (`hrtime()`) of the last stop request. */
     private static ?int $stoppedAt = null;
 
+    private static ?int $pending = null;
+
     private static ?SignalHandlers $handlers = null;
 
     private function __construct() {}
 
     public static function watch(WorkItemLoop $loop): void
     {
+        self::dispatch();
         // Register before installing signal handlers so an immediate signal sees this loop.
         self::$running[spl_object_id($loop)] = $loop;
-        self::$handlers ??= new SignalHandlers(self::stop(...));
+        self::$handlers ??= new SignalHandlers(static function (int $signal): void {
+            self::$pending = $signal;
+        });
         self::$handlers->install();
     }
 
@@ -48,6 +53,7 @@ final class StopSignals
         if (self::$running === [] && self::$draining === []) {
             self::$handlers?->restore();
             self::$stoppedAt = null;
+            self::$pending = null;
 
             return;
         }
@@ -61,6 +67,7 @@ final class StopSignals
      */
     public static function awaitRepeats(): void
     {
+        self::dispatch();
         while (self::expectsRepeats()) {
             Concurrent::delay(0.05);
         }
@@ -81,8 +88,13 @@ final class StopSignals
      * Requests graceful shutdown of the running workers. When all of them are draining already, a signal after the
      * window terminates the process immediately.
      */
-    private static function stop(int $signal): void
+    public static function dispatch(): void
     {
+        $signal = self::$pending;
+        if ($signal === null) {
+            return;
+        }
+        self::$pending = null;
         if (self::expectsRepeats()) {
             return;
         }

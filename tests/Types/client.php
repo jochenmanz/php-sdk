@@ -47,6 +47,7 @@ function state(DaprClient $client, StateManager $manager): void
     assertType('int', $manager->get('store', 'key', 0, as: 'int')->value);
 
     $client->state->save('store', $order, new StateItem('count', 1));
+    assertType('Dapr\State\StateItem<int>', $order->withValue(2));
 }
 
 function calls(DaprClient $client, ActorReference $actor): void

@@ -27,7 +27,6 @@ use Throwable;
  * @internal
  */
 // @mago-expect lint:cyclomatic-complexity — one small branch per state of the stream and kind of change
-// @mago-expect lint:too-many-methods — one per step from a message to the callback
 final class ConfigurationStream implements StreamSession
 {
     private const string SUBSCRIBE = '/dapr.proto.runtime.v1.Dapr/SubscribeConfiguration';

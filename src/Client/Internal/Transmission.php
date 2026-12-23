@@ -14,19 +14,19 @@ use GuzzleHttp\TransferStats;
  */
 final class Transmission
 {
-    private bool $attempted = false;
-
-    private bool $maybeSent = false;
+    private TransmissionPhase $phase = TransmissionPhase::Unknown;
 
     public function record(TransferStats $stats): void
     {
-        $this->attempted = true;
         // Only cURL reports request_size; without it, assume the request may have been sent.
-        $this->maybeSent = $this->maybeSent || $stats->getHandlerStat('request_size') !== 0;
+        $this->phase =
+            $this->phase === TransmissionPhase::MaybeSent || $stats->getHandlerStat('request_size') !== 0
+                ? TransmissionPhase::MaybeSent
+                : TransmissionPhase::NotSent;
     }
 
     public function certainlyNotSent(): bool
     {
-        return $this->attempted && !$this->maybeSent;
+        return $this->phase === TransmissionPhase::NotSent;
     }
 }

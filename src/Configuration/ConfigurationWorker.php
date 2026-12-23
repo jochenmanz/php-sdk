@@ -6,7 +6,10 @@ namespace Dapr\Configuration;
 
 use Dapr\AppCallback\ConfigurationUpdate;
 use Dapr\Client\DaprClient;
+use Dapr\Client\DaprHttpClient;
+use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\SidecarConfig;
+use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Configuration\Internal\ConfigurationStream;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
@@ -19,10 +22,12 @@ use Psr\Log\NullLogger;
 /**
  * Keeps a long-running process up to date with a configuration store, without a port of its own.
  *
- * `$onUpdate` first receives the current values and then every change. After a reconnect it receives the current values
- * again, because changes may have been missed meanwhile, so the callback must tolerate values it already knows.
+ * `$onUpdate` first receives the current values and then every change. The worker also compares the store with what the
+ * callback has applied, after every connection and from then on regularly, because Dapr does not report every change. The
+ * callback then receives the differences.
  *
- * Connects to the sidecar via `DAPR_GRPC_ENDPOINT` or `DAPR_GRPC_PORT` and requires no PHP extension.
+ * Uses the gRPC port of the sidecar (`DAPR_GRPC_ENDPOINT` or `DAPR_GRPC_PORT`) for the changes and its HTTP port
+ * (`DAPR_HTTP_ENDPOINT` or `DAPR_HTTP_PORT`) to read the values. Requires no PHP extension.
  */
 final readonly class ConfigurationWorker
 {
@@ -30,10 +35,11 @@ final readonly class ConfigurationWorker
 
     /**
      * @param callable(ConfigurationUpdate): mixed $onUpdate runs in this process, one update at a time; an exception is
-     *                                                       logged, and the update is not delivered again
+     *                                                       logged, and the next comparison repeats the update
      * @param list<string> $keys omit to receive every key of the store
      * @param array<string, string> $metadata passed to the configuration store
-     * @param ?DaprClient $client reads the current values; created from the environment when omitted
+     * @param ?DaprClient $client reads the values; when omitted, one for `$sidecar` is created
+     * @param float $compareEvery seconds between two comparisons with the store
      */
     // @mago-expect lint:excessive-parameter-list — everything after the callback is optional and named
     public function __construct(
@@ -44,9 +50,13 @@ final readonly class ConfigurationWorker
         ?DaprClient $client = null,
         ?SidecarConfig $sidecar = null,
         LoggerInterface $logger = new NullLogger(),
+        float $compareEvery = 60.0,
     ) {
         if ($storeName === '') {
             throw new InvalidArgumentException('A configuration worker needs a store name');
+        }
+        if ($compareEvery <= 0.0) {
+            throw new InvalidArgumentException('The time between two comparisons must be positive');
         }
         $sidecar ??= SidecarConfig::fromEnvironment();
         $this->worker = new StreamWorker(
@@ -55,8 +65,11 @@ final readonly class ConfigurationWorker
             new ConfigurationStream(
                 ['store_name' => $storeName, 'keys' => $keys, 'metadata' => $metadata],
                 $onUpdate(...),
-                ($client ?? DaprClient::create())->configuration,
+                $client->configuration ?? new ConfigurationHandler(new GuzzleTransport(DaprHttpClient::forSidecar(
+                    $sidecar,
+                ))),
                 $logger,
+                $compareEvery,
             ),
             $logger,
         );

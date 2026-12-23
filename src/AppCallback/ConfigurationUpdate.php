@@ -16,7 +16,8 @@ use Dapr\Client\ConfigurationItem;
 final readonly class ConfigurationUpdate
 {
     /**
-     * @param array<string, ConfigurationItem> $items the current value of each changed key; an empty string is a value
+     * @param array<string, ConfigurationItem> $items the current value of each changed key; an empty string is a value. PHP
+     *                                                turns a key such as `"7"` into an integer.
      * @param list<string> $deletedKeys the keys the store reported as deleted (the Redis store sends an empty item)
      */
     public function __construct(

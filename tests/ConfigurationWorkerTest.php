@@ -38,14 +38,17 @@ class ConfigurationWorkerTest extends TestCase
         $this->receive([[
             ['beta' => ['value' => 'off', 'version' => '2', 'metadata' => ['by' => 'ada']]],
             ['gone' => [], 'empty' => ['value' => '', 'version' => '3']],
-        ]], [['beta' => ['value' => 'on', 'version' => '1']]], stopAfter: 3);
+        ]], [['beta' => ['value' => 'on', 'version' => '1'], 'gone' => ['value' => 'x', 'version' => '1']]], stopAfter: 3);
 
         self::assertEquals([
-            new ConfigurationUpdate('flags', 'sub-1', ['beta' => new ConfigurationItem('on', '1')], []),
+            new ConfigurationUpdate('flags', 'sub-1', [
+                'beta' => new ConfigurationItem('on', '1'),
+                'gone' => new ConfigurationItem('x', '1'),
+            ], []),
             new ConfigurationUpdate('flags', 'sub-1', ['beta' => new ConfigurationItem('off', '2', ['by' => 'ada'])], []),
             new ConfigurationUpdate('flags', 'sub-1', ['empty' => new ConfigurationItem('', '3')], ['gone']),
         ], $this->updates);
-        self::assertSame([['store_name' => 'flags', 'keys' => ['beta'], 'metadata' => ['x' => 'y']]], $this->requests);
+        self::assertSame([['store_name' => 'flags', 'keys' => ['beta'], 'metadata' => ['x' => 'y', 'pgNotifyChannel' => 'changes']]], $this->requests);
     }
 
     public function testAReconnectReportsWhatWasMissed(): void
@@ -78,6 +81,87 @@ class ConfigurationWorkerTest extends TestCase
         self::assertCount(2, $this->updates);
     }
 
+    public function testAComparisonFindsChangesThatDaprDidNotReport(): void
+    {
+        $item = static fn(string $value): array => ['value' => $value, 'version' => $value];
+        $this->receive(
+            [[]],
+            [['a' => $item('1'), 'b' => $item('1')], ['a' => $item('1'), 'b' => $item('1')], ['a' => $item('2')]],
+            stopAfter: 2,
+        );
+
+        self::assertEquals(
+            new ConfigurationUpdate('flags', 'sub-1', ['a' => new ConfigurationItem('2', '2')], ['b']),
+            $this->updates[1],
+        );
+    }
+
+    public function testAnUpdateThatFailedIsRepeated(): void
+    {
+        $values = ['a' => ['value' => '1', 'version' => '1']];
+        $this->receive([[]], [$values, $values], stopAfter: 2, onUpdate: function (): void {
+            count($this->updates) === 1 && throw new RuntimeException('cannot apply');
+        });
+
+        self::assertEquals($this->updates[0], $this->updates[1]);
+    }
+
+    public function testACallbackFinishesAlthoughTheConnectionIsLost(): void
+    {
+        $finished = [];
+        $this->receive(
+            [[['beta' => []]], []],
+            [['beta' => ['value' => 'on', 'version' => '1']], []],
+            stopAfter: null,
+            onUpdate: function (ConfigurationUpdate $update) use (&$finished): void {
+                if ($update->deletedKeys !== []) {
+                    $this->sidecars[0]->end(1, 14, 'going away');
+                    \Dapr\Concurrency\Concurrent::delay(0.02);
+                    $this->worker?->stop();
+                }
+                $finished[] = $update->deletedKeys;
+            },
+        );
+
+        self::assertSame([[], ['beta']], $finished);
+    }
+
+    public function testAStopDoesNotWaitForTheValues(): void
+    {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($socket);
+        $silent = 'http://' . stream_socket_get_name($socket, false);
+        $configuration = new \Dapr\Client\Handlers\ConfigurationHandler(new \Dapr\Client\Transport\GuzzleTransport(
+            \Dapr\Client\DaprHttpClient::forSidecar(new \Dapr\Client\SidecarConfig($silent), timeout: 5.0),
+        ));
+        $this->sidecars = [$this->sidecar([])];
+        $began = hrtime(true);
+        \Dapr\Concurrency\Concurrent::all(
+            fn() => $this->serve($configuration, null, static fn(): null => null),
+            function (): void {
+                \Dapr\Concurrency\Concurrent::delay(0.1);
+                $this->worker?->stop();
+            },
+        );
+
+        self::assertSame([], $this->updates);
+        self::assertLessThan(1.5, (hrtime(true) - $began) / 1e9);
+    }
+
+    public function testTheValuesAreReadFromTheGivenSidecarWithoutThePostgresChannel(): void
+    {
+        $http = new FakeSidecar();
+        $http->respond('GET', '/v1.0/configuration/flags', []);
+        $this->sidecars = [$this->sidecar([])];
+        $this->serve($http->client()->configuration, 1, static fn(): null => null);
+        self::assertStringNotContainsString('pgNotifyChannel', (string) json_encode($http->requests[0]));
+        self::assertSame('changes', $this->requests[0]['metadata']['pgNotifyChannel']);
+
+        $client = \Dapr\Client\DaprHttpClient::forSidecar(new \Dapr\Client\SidecarConfig('http://configured:9999', 'tok'));
+        self::assertSame('http://configured:9999', (string) $client->getConfig('base_uri'));
+        self::assertSame('tok', $client->getConfig('headers')['dapr-api-token'] ?? null);
+    }
+
     public function testARejectedSubscriptionEndsTheWorkerAfterSeveralAttempts(): void
     {
         $this->sidecars = array_map(static fn(): GrpcServer => new GrpcServer(
@@ -86,7 +170,7 @@ class ConfigurationWorkerTest extends TestCase
 
         $this->expectException(GrpcException::class);
         $this->expectExceptionMessage('no such store');
-        $this->serve(new FakeSidecar(), null, static function (): void {});
+        $this->serve(new FakeSidecar()->client()->configuration, null, static function (): void {});
     }
 
     public function testTheStoreNeedsAName(): void
@@ -99,23 +183,23 @@ class ConfigurationWorkerTest extends TestCase
      * @param list<list<array<string, array<string, mixed>>|null>> $changes by connection; null breaks the first one
      * @param list<array<string, array<string, string>>> $current values in the store at each connection
      */
-    private function receive(array $changes, array $current, int $stopAfter, ?Closure $onUpdate = null): void
+    private function receive(array $changes, array $current, ?int $stopAfter, ?Closure $onUpdate = null): void
     {
         $http = new FakeSidecar();
         foreach ($current as $values) {
             $http->respondOnce('GET', '/v1.0/configuration/flags', $values);
         }
         $this->sidecars = array_map($this->sidecar(...), $changes);
-        $this->serve($http, $stopAfter, $onUpdate ?? static fn(): null => null, [
+        $this->serve($http->client()->configuration, $stopAfter, $onUpdate ?? static fn(): null => null, [
             in_array(null, $changes[0], true),
         ]);
     }
 
-    private function serve(FakeSidecar $http, ?int $stopAfter, Closure $onUpdate, array $closing = []): void
+    private function serve(\Dapr\Client\Handlers\ConfigurationHandler $http, ?int $stopAfter, Closure $onUpdate, array $closing = []): void
     {
         $next = 0;
         $stream = new ConfigurationStream(
-            ['store_name' => 'flags', 'keys' => ['beta'], 'metadata' => ['x' => 'y']],
+            ['store_name' => 'flags', 'keys' => ['beta'], 'metadata' => ['x' => 'y', 'pgNotifyChannel' => 'changes']],
             function (ConfigurationUpdate $update) use ($stopAfter, $onUpdate, $closing): void {
                 $this->updates[] = $update;
                 if (count($this->updates) === $stopAfter) {
@@ -126,8 +210,9 @@ class ConfigurationWorkerTest extends TestCase
                     $this->sidecars[0]->end(1, 14, 'going away');
                 }
             },
-            $http->client()->configuration,
+            $http,
             new NullLogger(),
+            compareEvery: 0.05,
         );
         $this->worker = new StreamWorker('configuration', function () use (&$next): Channel {
             return new Channel($this->sidecars[$next++]->client);

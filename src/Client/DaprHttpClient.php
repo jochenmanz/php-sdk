@@ -36,9 +36,33 @@ class DaprHttpClient
         int $retries = 0,
         float $selectTimeout = self::DEFAULT_SELECT_TIMEOUT,
     ): Client {
-        [$stack, $polled] = self::stack($logger, $retries, $selectTimeout);
+        return self::forSidecar(
+            SidecarConfig::fromEnvironment(),
+            $timeout,
+            $connectTimeout,
+            $logger,
+            $retries,
+            $selectTimeout,
+        );
+    }
 
-        return self::client(SidecarConfig::fromEnvironment()->httpEndpoint, $timeout, $connectTimeout, $stack, $polled);
+    /**
+     * Uses the HTTP endpoint and the API token of `$sidecar` instead of the environment's.
+     *
+     * @param ?float $timeout total call timeout in seconds (`null` for no limit)
+     * @param int $retries retry count for idempotent calls on missing response or `503` with exponential backoff
+     * @param float $selectTimeout max seconds a scheduler poll waits (`0` returns immediately for host-loop timers)
+     */
+    // @mago-expect lint:excessive-parameter-list — optional named settings, as in fromEnvironment()
+    public static function forSidecar(
+        SidecarConfig $sidecar,
+        ?float $timeout = self::DEFAULT_TIMEOUT,
+        float $connectTimeout = self::DEFAULT_CONNECT_TIMEOUT,
+        ?LoggerInterface $logger = null,
+        int $retries = 0,
+        float $selectTimeout = self::DEFAULT_SELECT_TIMEOUT,
+    ): Client {
+        return self::client($sidecar, $timeout, $connectTimeout, self::stack($logger, $retries, $selectTimeout));
     }
 
     /**
@@ -54,9 +78,9 @@ class DaprHttpClient
         int $retries = 0,
     ): Client {
         $port = $httpPort === null || $httpPort === '' ? '3500' : (string) $httpPort;
-        [$stack, $polled] = self::stack($logger, $retries, self::DEFAULT_SELECT_TIMEOUT);
+        $sidecar = new SidecarConfig("http://localhost:{$port}", SidecarConfig::fromEnvironment()->apiToken);
 
-        return self::client('http://localhost:' . $port, $timeout, $connectTimeout, $stack, $polled);
+        return self::forSidecar($sidecar, $timeout, $connectTimeout, $logger, $retries);
     }
 
     /**
@@ -71,15 +95,13 @@ class DaprHttpClient
         );
     }
 
-    private static function client(
-        string $baseUri,
-        ?float $timeout,
-        float $connectTimeout,
-        HandlerStack $stack,
-        bool $polled,
-    ): Client {
+    /**
+     * @param array{HandlerStack, bool} $stack
+     */
+    private static function client(SidecarConfig $sidecar, ?float $timeout, float $connectTimeout, array $stack): Client
+    {
         $config = [
-            'base_uri' => $baseUri,
+            'base_uri' => $sidecar->httpEndpoint,
             'allow_redirects' => false,
             'connect_timeout' => $connectTimeout,
             'headers' => [
@@ -91,10 +113,9 @@ class DaprHttpClient
         if ($timeout !== null) {
             $config['timeout'] = $timeout;
         }
-        $config['handler'] = $stack;
-        $config[GuzzleTransport::POLLED_OPTION] = $polled;
+        [$config['handler'], $config[GuzzleTransport::POLLED_OPTION]] = $stack;
 
-        return self::create($config);
+        return TokenRequestOptions::client($config, $sidecar->apiToken);
     }
 
     public static function create(#[\SensitiveParameter] array $config): Client

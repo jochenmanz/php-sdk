@@ -96,7 +96,8 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
     the actor type from the interface name (`ICounter` → `Counter`).
 - **Configuration**
   - `ConfigurationWorker` passes the current values of a configuration store and every later change to a callback in a
-    long-running process, over a gRPC stream. It reports what changed while it was disconnected.
+    long-running process, over a gRPC stream. It also compares the store with the
+    applied values regularly, because Dapr does not report every change.
 - **Pub/sub**
   - `TopicWorker` receives events over gRPC streams in a process without a web server, using the subscriptions and handlers
     of the app handler. Symfony and Laravel run it with `dapr:topics`.

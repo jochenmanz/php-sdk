@@ -196,17 +196,25 @@ use Dapr\Configuration\ConfigurationWorker;
 
 $worker = new ConfigurationWorker('config', static function (ConfigurationUpdate $update) use ($flags): void {
     foreach ($update->items as $key => $item) {
-        $flags->set($key, $item->value);
+        $flags->set((string) $key, $item->value); // PHP turns a key such as "7" into an integer
     }
     array_map($flags->remove(...), $update->deletedKeys);
 }, keys: ['beta']);
 $worker->run(); // until SIGTERM or SIGINT, or stop()
 ```
 
-The callback first receives the current values, then every change, and after a reconnect the current values again, so nothing
-is missed. It runs in the worker process, so the values reach only that process. To follow the configuration inside another
-worker, run both: `Concurrent::all($topicWorker->run(...), $worker->run(...))`. It uses the sidecar's gRPC port and needs no
-PHP extension.
+The callback first receives the current values and then every change. It runs in the worker process, so the values reach only
+that process. To follow the configuration inside another worker, run both:
+`Concurrent::all($topicWorker->run(...), $worker->run(...))`. The worker uses the gRPC port and the HTTP port of the sidecar
+and needs no PHP extension.
+
+- **Missed changes:** Dapr does not report every change, for example while the worker reconnects or after the component was
+  reloaded. The worker therefore compares the store with the values your callback has applied, right after connecting and then
+  every 60 seconds (`compareEvery: 60.0`), and passes on the differences. A missed change arrives that much later.
+- **Failures:** an exception in the callback is logged, and the next comparison repeats the update.
+- **Deletions:** the Redis store reports them at once. With other stores, `$update->deletedKeys` is filled by the next
+  comparison, and until then a deleted key may arrive once more with its old value (Postgres) or not at all (Azure).
+- **Postgres:** pass the channel of your trigger as `metadata: ['pgNotifyChannel' => 'config']`.
 
 An app with a web server can receive changes as callbacks instead. `register()` instructs the sidecar to POST changes for the specified keys (or the entire store when no keys are given)
 to the app, returning a `ConfigurationSubscription` with the store name and opaque `id`. The sidecar requires an app

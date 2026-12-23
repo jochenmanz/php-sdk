@@ -97,6 +97,26 @@ class WorkflowContext
     }
 
     /**
+     * Whether this instance runs the changed code that you guard with the patch.
+     *
+     * Use it to change a workflow while instances are running:
+     *
+     *     if ($context->isPatched('fraud-check')) {
+     *         yield $context->callActivity('CheckFraud', $order);
+     *     }
+     *
+     * An instance takes the patch if it gets here for the first time with the new code, and then keeps it. An instance
+     * that had passed this point before stays on the old path. The answer for a patch stays the same until the instance
+     * continues as new, so use a new name for every change. Remove the guard once no instance without the patch is left.
+     *
+     * @throws \LogicException in a workflow with {@see Registry::versionedWorkflow() named versions}
+     */
+    public function isPatched(string $patch): bool
+    {
+        return $this->executor->isPatched($patch);
+    }
+
+    /**
      * Call an activity by name and return its result.
      *
      * Yield the returned task to get the activity's result. A failed activity throws
@@ -134,10 +154,9 @@ class WorkflowContext
         string $name,
         mixed $input = null,
         ?string $instanceId = null,
-        ?string $version = null,
         ?RetryPolicy $retryPolicy = null,
     ): Task {
-        return $this->executor->scheduleChildWorkflow($name, $input, $instanceId, $version, $retryPolicy);
+        return $this->executor->scheduleChildWorkflow($name, $input, $instanceId, $retryPolicy);
     }
 
     /**

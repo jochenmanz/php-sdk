@@ -72,10 +72,16 @@ final class ReplayState
     public int $resumedThrough = -1;
     public ?NonDeterministicWorkflowException $mismatch = null;
 
+    /** @var list<string> Patches taken in earlier turns, in the order the workflow reached them */
+    public private(set) array $recordedPatches = [];
+
+    /** @var array<string, bool> Whether the workflow takes each patch it has asked for in this turn */
+    public array $patches = [];
+
     public int $nextTaskId = 1;
     public int $randomIdSequence = 0;
 
-    /** @var list<array{0: HistoryEvent, 1: bool}> Events received while suspended, applied on resume */
+    /** @var list<HistoryEvent> Events received while suspended, applied on resume */
     private array $suspendedEvents = [];
 
     private ?\DateTimeImmutable $turnTime = null;
@@ -89,6 +95,9 @@ final class ReplayState
     {
         $data = $event->data;
 
+        if ($data instanceof WorkflowStarted) {
+            $this->recordedPatches = [...$this->recordedPatches, ...$data->patches];
+        }
         if ($data instanceof WorkflowStarted && $event->timestamp !== null) {
             $this->turnTime = $event->timestamp;
             return;
@@ -96,7 +105,7 @@ final class ReplayState
 
         if ($this->isSuspended && !$data instanceof ExecutionResumed && !$data instanceof ExecutionTerminated) {
             // Arrival order is not history order: the event takes its place when the orchestration resumes.
-            $this->suspendedEvents[] = [$event, $replay];
+            $this->suspendedEvents[] = $event;
             return;
         }
 
@@ -135,7 +144,7 @@ final class ReplayState
                 'event' => $event,
             ],
             $data instanceof ExecutionSuspended => $this->suspend(),
-            $data instanceof ExecutionResumed => $this->resume(),
+            $data instanceof ExecutionResumed => $this->resume($replay),
             $data instanceof ExecutionTerminated => $this->terminate($data->output),
             default => null, // `Unrecognized`, and a `WorkflowStarted` without a timestamp: only their place in the order counts
         };
@@ -184,7 +193,11 @@ final class ReplayState
         $this->suspendedEvents = [];
     }
 
-    private function resume(): void
+    /**
+     * @param bool $replay whether an earlier turn has resumed already. The workflow has not seen the buffered events
+     *                     otherwise, even if they arrived in an earlier turn.
+     */
+    private function resume(bool $replay): void
     {
         if ($this->phase !== OrchestrationPhase::Suspended) {
             return;
@@ -193,8 +206,8 @@ final class ReplayState
         $this->phase = OrchestrationPhase::Active;
         $buffered = $this->suspendedEvents;
         $this->suspendedEvents = [];
-        foreach ($buffered as [$bufferedEvent, $bufferedReplay]) {
-            $this->apply($bufferedEvent, $bufferedReplay);
+        foreach ($buffered as $event) {
+            $this->apply($event, $replay);
         }
     }
 

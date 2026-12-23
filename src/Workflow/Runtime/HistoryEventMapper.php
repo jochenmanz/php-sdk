@@ -91,7 +91,9 @@ final class HistoryEventMapper
     {
         // The codec validated each field against the protobuf schema.
         return match ($type) {
-            'workflowStarted' => new WorkflowStarted(),
+            'workflowStarted' => new WorkflowStarted(WorkflowVersion::recordedIn([[
+                'workflowStarted' => $event,
+            ]])->patches),
             'executionStarted' => self::started($event),
             'executionTerminated' => new ExecutionTerminated(self::payload($event, 'input')),
             'executionSuspended' => new ExecutionSuspended(),

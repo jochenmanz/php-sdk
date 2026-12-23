@@ -133,9 +133,12 @@ class WorkflowHandler
         return new WorkflowState(
             instanceId: $data['instanceID'],
             workflowName: $data['workflowName'] ?? '',
-            runtimeStatus: WorkflowStatus::tryFrom($data['runtimeStatus']) ?? throw new DaprException(
-                "Unknown workflow runtime status '{$data['runtimeStatus']}'",
-            ),
+            // Dapr 1.19 has a name for every status except STALLED, which it reports as UNKNOWN.
+            runtimeStatus: $data['runtimeStatus'] === 'UNKNOWN'
+                ? WorkflowStatus::STALLED
+                : WorkflowStatus::tryFrom($data['runtimeStatus']) ?? throw new DaprException(
+                    "Unknown workflow runtime status '{$data['runtimeStatus']}'",
+                ),
             createdAt: self::timestamp($response, $body, $data, 'createdAt'),
             lastUpdatedAt: self::timestamp($response, $body, $data, 'lastUpdatedAt'),
             properties: $data['properties'] ?? [],

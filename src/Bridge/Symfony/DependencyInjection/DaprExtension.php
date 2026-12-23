@@ -58,7 +58,7 @@ use Symfony\Component\DependencyInjection\Reference;
  *     subscriptions: list<SubscriptionConfig>,
  *     bindings: list<array{name: string, handler: string, route: string|null}>,
  *     jobs: list<array{name: string, handler: string}>,
- *     workflows: array<string, string>,
+ *     workflows: array<string, non-empty-array<array-key, string>>,
  *     activities: array<string, string>,
  *     invocations: list<array{method: string, handler: string, http_methods: non-empty-list<string>}>,
  *     pubsub: array{default: string},

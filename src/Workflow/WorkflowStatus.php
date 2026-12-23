@@ -14,6 +14,11 @@ enum WorkflowStatus: string
     case TERMINATED = 'TERMINATED';
     case PENDING = 'PENDING';
     case SUSPENDED = 'SUSPENDED';
+
+    /**
+     * Dapr stopped the instance until its workers are replaced, usually because they lack its version or one of its
+     * patches.
+     */
     case STALLED = 'STALLED';
 
     public function isTerminal(): bool

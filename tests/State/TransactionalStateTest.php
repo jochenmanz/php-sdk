@@ -487,6 +487,17 @@ class TransactionalStateTest extends DaprTests
         self::assertNull($state->without_initial);
     }
 
+    public function testAPropertyWhoseDeleteIsStagedReadsAsItsDefault(): void
+    {
+        $this->setupInitialLoad([$this->bulkLoad(['count' => 5, 'optional' => 'stored'])]);
+        $state = $this->make(TypedTestState::class);
+        $state->begin();
+
+        unset($state->count, $state->optional);
+
+        self::assertSame([0, 'old'], [$state->count, $state->optional], 'As after the next begin()');
+    }
+
     public function testBeginCanBeRetriedAfterAFirstLoadThatFailedHalfwayThrough(): void
     {
         $this->setupInitialLoad([

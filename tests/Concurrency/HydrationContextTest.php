@@ -57,7 +57,7 @@ final class HydrationContextTest extends TestCase
             ),
         ];
         yield 'actor invoke' => [
-            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->invokeActorMethod(
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->invoke(
                 'POST',
                 new ActorReference('id', 'Type'),
                 'm',
@@ -65,7 +65,7 @@ final class HydrationContextTest extends TestCase
             ),
         ];
         yield 'actor get state' => [
-            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->getActorState(
+            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->getState(
                 new ActorReference('id', 'Type'),
                 'key',
                 TokenProbe::class,

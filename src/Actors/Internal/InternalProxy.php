@@ -66,12 +66,7 @@ class InternalProxy
         }
 
         // @mago-expect analysis:mixed-assignment — the actor handler returns the remote method's unconstrained value
-        $result = $this->actorHandler->invokeActorMethod(
-            $httpMethod,
-            $this->getActorReference(),
-            $name,
-            $arguments[0] ?? null,
-        );
+        $result = $this->actorHandler->invoke($httpMethod, $this->getActorReference(), $name, $arguments[0] ?? null);
 
         $returnType = $method->getReturnType();
         if ($returnType instanceof \ReflectionNamedType) {

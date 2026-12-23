@@ -27,7 +27,7 @@ class WorkflowIntegrationTest extends TestCase
     protected function setUp(): void
     {
         $this->client = DaprClient::create(timeout: 20.0);
-        $this->client->sidecar->awaitSidecarStarted(maxRetries: 30);
+        $this->client->sidecar->awaitStarted(maxAttempts: 30);
     }
 
     #[\Override]
@@ -41,8 +41,8 @@ class WorkflowIntegrationTest extends TestCase
     public function testAWorkflowWithEverythingCompletes(): void
     {
         $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php']);
-        $id = $this->client->workflow->scheduleNewWorkflow('Everything', input: ['numbers' => [1, 2, 3]]);
-        $running = $this->client->workflow->waitForWorkflowStart($id, timeoutSeconds: 20);
+        $id = $this->client->workflow->schedule('Everything', input: ['numbers' => [1, 2, 3]]);
+        $running = $this->client->workflow->waitForStart($id, timeoutSeconds: 20);
         self::assertSame(WorkflowStatus::Running, $running->runtimeStatus);
 
         $this->client->workflow->raiseEvent($id, 'approved', ['by' => 'ada ü']);
@@ -60,7 +60,7 @@ class WorkflowIntegrationTest extends TestCase
     {
         $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php']);
 
-        $state = $this->finish($this->client->workflow->scheduleNewWorkflow('TooLarge'));
+        $state = $this->finish($this->client->workflow->schedule('TooLarge'));
 
         self::assertSame(WorkflowStatus::Failed, $state->runtimeStatus);
         self::assertStringContainsString('too large', (string) $state->getFailureMessage());
@@ -70,7 +70,7 @@ class WorkflowIntegrationTest extends TestCase
     {
         $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php']);
         $prefix = 'child-' . bin2hex(random_bytes(4));
-        $id = $this->client->workflow->scheduleNewWorkflow('Child', input: 3, instanceId: "{$prefix}-1");
+        $id = $this->client->workflow->schedule('Child', input: 3, instanceId: "{$prefix}-1");
         $output = $this->finish($id)->getOutput();
 
         $history = $this->client->workflow->getHistory($id);
@@ -107,8 +107,8 @@ class WorkflowIntegrationTest extends TestCase
     public function testAnotherWorkerTakesOverFromOneThatDied(): void
     {
         $first = $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php']);
-        $id = $this->client->workflow->scheduleNewWorkflow('Everything', input: ['numbers' => [5]]);
-        $this->client->workflow->waitForWorkflowStart($id, timeoutSeconds: 20);
+        $id = $this->client->workflow->schedule('Everything', input: ['numbers' => [5]]);
+        $this->client->workflow->waitForStart($id, timeoutSeconds: 20);
         proc_terminate($first, 9);
         $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php']);
         // Until the sidecar has noticed both changes, it may reject the event
@@ -129,7 +129,7 @@ class WorkflowIntegrationTest extends TestCase
         $http = getenv('DAPR_TEST_OTHER_HTTP_PORT') ?: '3502';
         $grpc = getenv('DAPR_TEST_OTHER_GRPC_PORT') ?: '3512';
         $other = DaprClient::create(httpClient: DaprHttpClient::sidecar($http, timeout: 20.0));
-        $other->sidecar->awaitSidecarStarted(maxRetries: 30);
+        $other->sidecar->awaitStarted(maxAttempts: 30);
         $worker = [PHP_BINARY, __DIR__ . '/workflow-worker.php'];
         $this->start($worker, ['TEST_APP' => 'other', 'DAPR_HTTP_PORT' => $http, 'DAPR_GRPC_PORT' => $grpc]);
         // Dapr holds a workflow back that calls an app without a connected worker. A request in the instant in which a
@@ -137,26 +137,26 @@ class WorkflowIntegrationTest extends TestCase
         $probe = DaprClient::create(httpClient: DaprHttpClient::sidecar($http, timeout: 2.0))->workflow;
         $this->waitUntil(static function () use ($probe): bool {
             try {
-                $id = $probe->scheduleNewWorkflow('AppId');
+                $id = $probe->schedule('AppId');
 
-                return $probe->waitForWorkflowCompletion($id, timeoutSeconds: 2)->getOutput() === 'other';
+                return $probe->waitForCompletion($id, timeoutSeconds: 2)->getOutput() === 'other';
             } catch (\Dapr\Exceptions\DaprException|\Dapr\Exceptions\WaitTimedOut) {
                 return false;
             }
         });
         $this->start($worker, ['TEST_APP' => 'this']);
 
-        $id = $this->client->workflow->scheduleNewWorkflow('AcrossApps', $other->metadata->get()->id);
+        $id = $this->client->workflow->schedule('AcrossApps', $other->metadata->get()->id);
         [$here, $activity, $child, $started] = $this->finish($id)->getOutput();
         self::assertSame(['this', 'other', 'other'], [$here, $activity, $child]);
-        $state = $other->workflow->waitForWorkflowCompletion($started, timeoutSeconds: 30);
+        $state = $other->workflow->waitForCompletion($started, timeoutSeconds: 30);
         self::assertSame('other', $state->getOutput());
     }
 
     public function testStartedWorkflowsSurviveContinueAsNew(): void
     {
         $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php'], ['TEST_APP' => 'this']);
-        $id = $this->client->workflow->scheduleNewWorkflow('Repeat', 2);
+        $id = $this->client->workflow->schedule('Repeat', 2);
 
         self::assertSame('done', $this->finish($id)->getOutput());
         foreach ([2, 1, 0] as $left) {
@@ -168,10 +168,10 @@ class WorkflowIntegrationTest extends TestCase
     {
         $workflows = $this->client->workflow;
         $first = $this->start([PHP_BINARY, __DIR__ . '/versioned-worker.php', 'first']);
-        $before = $workflows->scheduleNewWorkflow('Patched');
-        $old = $workflows->scheduleNewWorkflow('Versioned');
+        $before = $workflows->schedule('Patched');
+        $old = $workflows->schedule('Versioned');
         foreach ([$before, $old] as $id) {
-            $workflows->waitForWorkflowStart($id, timeoutSeconds: 20);
+            $workflows->waitForStart($id, timeoutSeconds: 20);
         }
         $this->waitUntil(fn(): bool => in_array(
             'taskCompleted',
@@ -181,8 +181,8 @@ class WorkflowIntegrationTest extends TestCase
         $this->stop($first);
 
         $second = $this->start([PHP_BINARY, __DIR__ . '/versioned-worker.php', 'second']);
-        $after = $workflows->scheduleNewWorkflow('Patched');
-        $new = $workflows->scheduleNewWorkflow('Versioned');
+        $after = $workflows->schedule('Patched');
+        $new = $workflows->schedule('Versioned');
         foreach ([$before, $after, $old, $new] as $id) {
             $workflows->raiseEvent($id, 'go');
         }
@@ -190,7 +190,7 @@ class WorkflowIntegrationTest extends TestCase
         self::assertSame(['start', 'late', 'end'], $this->finish($before)->getOutput());
         self::assertSame(['start', 'early', 'late', 'end'], $this->finish($after)->getOutput());
         self::assertSame('v2', $this->finish($new)->getOutput());
-        $this->waitUntil(static fn(): bool => $workflows->getWorkflowState($old)->runtimeStatus === WorkflowStatus::Stalled);
+        $this->waitUntil(static fn(): bool => $workflows->getState($old)->runtimeStatus === WorkflowStatus::Stalled);
 
         $this->stop($second);
         $this->start([PHP_BINARY, __DIR__ . '/versioned-worker.php', 'first']);
@@ -202,7 +202,7 @@ class WorkflowIntegrationTest extends TestCase
         $this->start([PHP_BINARY, '-S', self::APP, __DIR__ . '/workflow-app.php']);
         $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php', 'http://' . self::APP]);
 
-        $state = $this->finish($this->client->workflow->scheduleNewWorkflow('Where'));
+        $state = $this->finish($this->client->workflow->schedule('Where'));
 
         self::assertSame('cli-server', $state->getOutput());
     }
@@ -229,7 +229,7 @@ class WorkflowIntegrationTest extends TestCase
 
     private function finish(string $id): WorkflowState
     {
-        return $this->client->workflow->waitForWorkflowCompletion($id, timeoutSeconds: 30);
+        return $this->client->workflow->waitForCompletion($id, timeoutSeconds: 30);
     }
 
     /**

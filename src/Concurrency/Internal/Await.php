@@ -7,18 +7,39 @@ namespace Dapr\Concurrency\Internal;
 use Dapr\Client\Transport\PollableTransport;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Concurrent;
+use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
 use GuzzleHttp\Promise\PromiseInterface;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * Bridges promise-based client methods to Fiber concurrency: tasks inside {@see Concurrent::all()} or
  * {@see Concurrent::race()} suspend when the transport is polled by the scheduler; all other callers block.
+ *
+ * @phpstan-import-type RequestOptions from SidecarTransport
  *
  * @internal used by client handlers
  */
 final class Await
 {
     private function __construct() {}
+
+    /**
+     * Sends a request and awaits its response.
+     *
+     * @param RequestOptions $options see {@see SidecarTransport::request()}
+     *
+     * @throws DaprException when the sidecar returns an error status or cannot be reached
+     * @throws TaskCancelled in a task whose group was cancelled
+     */
+    public static function response(
+        SidecarTransport $transport,
+        string $method,
+        string $path,
+        array $options = [],
+    ): ResponseInterface {
+        return self::on($transport->request($method, $path, $options), $transport);
+    }
 
     /**
      * @template T

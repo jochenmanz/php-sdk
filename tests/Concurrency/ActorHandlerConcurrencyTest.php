@@ -88,7 +88,7 @@ final class ActivatingActor extends AbstractActor
     #[\Override]
     public function onActivation(): void
     {
-        $this->handler->invokeActorMethod('POST', new ActorReference('other', 'Ping'), 'ping');
+        $this->handler->invoke('POST', new ActorReference('other', 'Ping'), 'ping');
     }
 }
 
@@ -113,11 +113,11 @@ final class ActorHandlerConcurrencyTest extends TestCase
         Concurrent::all(
             fn() => $this->runtime->resolveActor(
                 new ActorReference('a', 'Ping'),
-                fn() => $this->handler->invokeActorMethod('POST', $other, 'ping'),
+                fn() => $this->handler->invoke('POST', $other, 'ping'),
             ),
             fn() => $this->runtime->resolveActor(
                 new ActorReference('b', 'Ping'),
-                fn() => $this->handler->invokeActorMethod('POST', $other, 'ping'),
+                fn() => $this->handler->invoke('POST', $other, 'ping'),
             ),
         );
 
@@ -132,8 +132,8 @@ final class ActorHandlerConcurrencyTest extends TestCase
         $other = new ActorReference('other', 'Ping');
 
         Concurrent::all(
-            fn() => $this->handler->invokeActorMethod('POST', $other, 'ping'),
-            fn() => Concurrent::all(fn() => $this->handler->invokeActorMethod('POST', $other, 'ping')),
+            fn() => $this->handler->invoke('POST', $other, 'ping'),
+            fn() => Concurrent::all(fn() => $this->handler->invoke('POST', $other, 'ping')),
         );
 
         self::assertCount(2, $this->sidecar->headers);
@@ -157,7 +157,7 @@ final class ActorHandlerConcurrencyTest extends TestCase
             ): mixed {
                 return $this->runtime->resolveActor($reference, function () use ($other, &$cancelledInTheTurn): mixed {
                     try {
-                        return $this->handler->invokeActorMethod('POST', $other, 'ping');
+                        return $this->handler->invoke('POST', $other, 'ping');
                     } catch (TaskCancelled $cancelled) {
                         $cancelledInTheTurn = true;
 
@@ -259,22 +259,22 @@ final class ActorHandlerConcurrencyTest extends TestCase
     public static function reminderAndTimerCalls(): iterable
     {
         yield 'create reminder' => [
-            static fn(ActorHandler $handler, ActorReference $actor) => $handler->createActorReminder(
+            static fn(ActorHandler $handler, ActorReference $actor) => $handler->createReminder(
                 $actor,
                 new Reminder('r', new DateInterval('PT1S'), []),
             ),
         ];
         yield 'delete reminder' => [
-            static fn(ActorHandler $handler, ActorReference $actor) => $handler->deleteActorReminder($actor, 'r'),
+            static fn(ActorHandler $handler, ActorReference $actor) => $handler->deleteReminder($actor, 'r'),
         ];
         yield 'create timer' => [
-            static fn(ActorHandler $handler, ActorReference $actor) => $handler->createActorTimer(
+            static fn(ActorHandler $handler, ActorReference $actor) => $handler->createTimer(
                 $actor,
                 new Timer('t', new DateInterval('PT1S'), new DateInterval('PT1S'), 'tick'),
             ),
         ];
         yield 'delete timer' => [
-            static fn(ActorHandler $handler, ActorReference $actor) => $handler->deleteActorTimer($actor, 't'),
+            static fn(ActorHandler $handler, ActorReference $actor) => $handler->deleteTimer($actor, 't'),
         ];
     }
 

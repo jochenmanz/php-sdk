@@ -33,7 +33,8 @@ use Psr\Log\NullLogger;
 class DaprClient
 {
     /**
-     * @internal use {@see create()}; framework bridges call this directly, and parameters are added per building block
+     * For dependency injection containers, which build the handlers themselves; anywhere else, use {@see create()}.
+     * Pass the handlers by name: every new building block adds a parameter.
      */
     public function __construct(
         public readonly StateHandler $state,

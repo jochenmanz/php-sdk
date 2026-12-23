@@ -23,7 +23,7 @@ class TopicWorkerIntegrationTest extends TestCase
     protected function setUp(): void
     {
         $this->client = DaprClient::create(timeout: 20.0);
-        $this->client->sidecar->awaitSidecarStarted(maxRetries: 30);
+        $this->client->sidecar->awaitStarted(maxAttempts: 30);
         $this->seen = (string) tempnam(sys_get_temp_dir(), 'topics');
     }
 

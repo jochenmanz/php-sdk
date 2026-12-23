@@ -74,7 +74,7 @@ event.
 
 ## Web servers
 
-Any server running PHP 8.5 works. Keep these Dapr-specific constraints in mind:
+Any server running PHP 8.5 or later works. Keep these Dapr-specific constraints in mind:
 
 - **Workers.** A sidecar call can trigger a callback into the same app before returning (actor calls always do when the
   app hosts the target actor). If every worker is blocked waiting for such a call, none remains to serve the callback
@@ -165,7 +165,7 @@ metadata:
 - **Health.** `/healthz` returns `200` while PHP is responsive. Pass a custom `Dapr\Actors\HealthCheck` to
   `DaprAppBuilder::healthCheck()` if the app is ready only once its own dependencies are.
 - **Startup.** The app may start before its sidecar. A worker or job that calls Dapr immediately should wait with
-  `$client->sidecar->awaitSidecarStarted()`.
+  `$client->sidecar->awaitStarted()`.
 - **Kubernetes Jobs.** A pod does not terminate while its sidecar is running. Shut down the sidecar when the job finishes;
   see [Waiting for and stopping the sidecar](client.md#waiting-for-and-stopping-the-sidecar).
 

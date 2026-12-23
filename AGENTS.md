@@ -21,24 +21,24 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 
 - **Errors.** Every SDK exception implements `Dapr\Exceptions\DaprThrowable`. `GuzzleTransport` turns an error response
   into `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and a request without a response
-  into `SidecarUnavailable`. Every public method awaits its private request through `Await::on()`, so no Guzzle exception reaches the caller.
+  into `SidecarUnavailable`. No Guzzle exception reaches the caller.
 - **Transport.** Handlers depend only on `Client\Transport\SidecarTransport::request($method, $path, $options)` with
   the SDK's own options (`body`, `query`, `headers`, `stream`); `GuzzleTransport` is the default and maps Guzzle's
   failures to `DaprException::fromResponse()` (HTTP status plus the sidecar's `errorCode`) and `SidecarUnavailable`.
-  The internal, static `PromiseHandler::handle()` only maps results with typed generics; it is never a constructor
-  argument. Handlers never call the Guzzle client or catch its exceptions; they may import `GuzzleHttp\Promise` types
+  Handlers never call the Guzzle client or catch its exceptions; they may import `GuzzleHttp\Promise` types
   (`PromiseInterface`, `Utils`) and PSR-7 helpers such as `GuzzleHttp\Psr7\Query`. An operation without an HTTP API
   goes through `Client\Transport\RpcTransport::call($method, $request)`, which the handler takes as an optional last
   argument; `GrpcTransport` is the default and opens a connection per call.
 - **Configuration.** `Client\SidecarConfig::fromEnvironment()` is the only reader of `DAPR_*` variables, for HTTP
   (`DaprHttpClient`) and for gRPC (`GrpcTransport`, `Grpc\Internal\Channel`).
-- **Typed promises.** Every private method that builds a promise for `Await::on()` declares `@return PromiseInterface<T>`, where `T` is what the blocking method returns; `mago analyze` checks it. Do
-  not add `@var` casts or `@mago-expect` for `wait()` results. `Await::on()` is generic over the promise, so the
-  blocking method needs no cast either.
-- **Concurrency.** A handler converted to the Fiber model has one public method per operation: it builds a promise in a
-  private method and returns `Await::on($promise, $this->transport)`, which suspends the calling task inside
-  `Concurrent::all()` when the transport is a `PollableTransport` that reports `isPolled()`, and waits (blocks)
-  otherwise. It has no `...Async` twin: every HTTP handler is converted. `Concurrency\Internal\Scheduler` (one per
+- **Requests.** An operation is one public method that reads top to bottom: it builds the request, gets the response from
+  `Await::response($this->transport, $method, $path, $options)`, and then reads that response as ordinary code in the
+  calling task. Do not process responses in promise callbacks or split the request into a private twin; add a private
+  method only for what several operations share. Use `Await::on($promise, $this->transport)` where the promise itself is
+  needed: several requests at once (`StateHandler::delete()`), or one that is inspected after a cancellation
+  (`ConfigurationHandler::register()`). Both are generic, so results need no `@var` cast or `@mago-expect`.
+- **Concurrency.** `Await` suspends the calling task inside `Concurrent::all()` when the transport is a
+  `PollableTransport` that reports `isPolled()`, and waits (blocks) otherwise. `Concurrency\Internal\Scheduler` (one per
   process) polls every `Ticker` (`DaprHttpClient` registers its cURL handle when `ext-curl` is available and marks its
   client `dapr_polled`; `GuzzleTransport::isPolled()` reads that option). A caller-supplied Guzzle client is not polled,
   so its calls block. `Client\Internal\RetryingCall` owns every attempt of a retried call, so cancelling it cancels any
@@ -50,8 +50,8 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
   handler with `Concurrent::delay()`, never `usleep()`; a `catch` around a suspending call should name `DaprException`,
   never `\Throwable` or `DaprThrowable`, so `TaskCancelled` propagates. A class that checks state, suspends on a call,
   and then acts (the lock store, the cache pool, `TransactionalState`, `ActorState`) must treat the suspension as an
-  interleaving point. Caller code (hydration into `$as`, callbacks) runs after `Await::on()` in the calling task, never
-  inside a promise callback. Entry points that pass a stream to or from the caller (`getStream()`, `encryptStream()`,
+  interleaving point. Caller code (hydration into `$as`, callbacks) runs in the calling task, never inside a promise
+  callback. Entry points that pass a stream to or from the caller (`getStream()`, `encryptStream()`,
   PSR-7 bodies) wait synchronously instead, and a PHP property hook (`ActorState::__get()`) never suspends because PHP
   holds its recursion guard while suspended—it runs inside `Scheduler::withoutSuspending()`, where every SDK wait blocks.
 - **Public API.** Classes in an `Internal` namespace may change, and so may members marked `@internal`; nothing public
@@ -227,12 +227,16 @@ instead of adding it to the baseline.
 
 ## Key Dependencies
 
-Runtime (`require`): `guzzlehttp/guzzle`, `guzzlehttp/psr7`, `guzzlehttp/promises`,
-`psr/http-message`, `psr/log`.
+Runtime (`require`): `guzzlehttp/guzzle`, `guzzlehttp/psr7`, `guzzlehttp/promises`, `psr/http-factory`,
+`psr/http-message`, `psr/http-server-handler`, `psr/log`, and the extensions `ctype`, `filter`, `json` and
+`mbstring`.
 
 Optional, listed under `suggest` and installed through `require-dev` for tests:
 - `php-di/php-di`, `psr/container`: `src/Bridge/PhpDi`, `src/Bridge/Psr11`
 - `symfony/*`, `illuminate/*`: `src/Bridge/Symfony`, `src/Bridge/Laravel`
+
+A new optional package also needs an entry in `scripts/check-package.php`, which installs the released archive with only
+the packages of each bridge (see CONTRIBUTING.md).
 
 Test and example only (`require-dev`): `php-di/php-di`, `monolog/monolog`, `phpunit/phpunit`.
 
@@ -275,5 +279,5 @@ $value = $item->value;
 
 ## Version Requirements
 
-- PHP: ^8.5
+- PHP: ^8.5 (CI tests 8.5 and 8.6)
 - Dapr Runtime: 1.19.0+ (for integration tests)

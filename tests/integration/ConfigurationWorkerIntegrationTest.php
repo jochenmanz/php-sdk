@@ -18,7 +18,7 @@ class ConfigurationWorkerIntegrationTest extends TestCase
     public function testTheWorkerFollowsTheStore(): void
     {
         $client = DaprClient::create(timeout: 20.0);
-        $client->sidecar->awaitSidecarStarted(maxRetries: 30);
+        $client->sidecar->awaitStarted(maxAttempts: 30);
         $key = 'followed-' . bin2hex(random_bytes(4));
         $this->redis("SET {$key} on||1");
 

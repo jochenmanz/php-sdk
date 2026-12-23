@@ -33,7 +33,7 @@ class MalformedResponseTest extends DaprTests
             static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
                 new GuzzleTransport($client),
                 new \Dapr\Client\ReentrancyTokenContext(),
-            )->getActorReminder(new ActorReference('1', 'Type'), 'reminder'),
+            )->getReminder(new ActorReference('1', 'Type'), 'reminder'),
             '5',
         ];
         yield 'secret' => [
@@ -103,13 +103,13 @@ class MalformedResponseTest extends DaprTests
         yield 'workflow start missing instance ID' => [
             static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\WorkflowHandler(
                 new GuzzleTransport($client),
-            )->scheduleNewWorkflow('wf'),
+            )->schedule('wf'),
             '{}',
         ];
         yield 'workflow state missing runtimeStatus' => [
             static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\WorkflowHandler(
                 new GuzzleTransport($client),
-            )->getWorkflowState('id'),
+            )->getState('id'),
             '{"instanceID":"id"}',
         ];
         yield 'secret, not JSON' => [
@@ -132,14 +132,14 @@ class MalformedResponseTest extends DaprTests
             static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
                 new GuzzleTransport($client),
                 new \Dapr\Client\ReentrancyTokenContext(),
-            )->getActorState(new ActorReference('1', 'Type'), 'key'),
+            )->getState(new ActorReference('1', 'Type'), 'key'),
             'not json at all',
         ];
         yield 'actor method, not JSON' => [
             static fn(\GuzzleHttp\Client $client): mixed => new \Dapr\Client\Handlers\ActorHandler(
                 new GuzzleTransport($client),
                 new \Dapr\Client\ReentrancyTokenContext(),
-            )->invokeActorMethod('GET', new ActorReference('1', 'Type'), 'm'),
+            )->invoke('GET', new ActorReference('1', 'Type'), 'm'),
             'not json at all',
         ];
         yield 'alpha search response' => [

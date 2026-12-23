@@ -57,7 +57,7 @@ final class SidecarHandlerConcurrencyTest extends TestCase
         Scheduler::get()->attach($sidecar);
 
         try {
-            new SidecarHandler($sidecar)->awaitSidecarStarted(retryIntervalMs: 1, maxRetries: 3);
+            new SidecarHandler($sidecar)->awaitStarted(retryIntervalMs: 1, maxAttempts: 3);
             self::fail('Expected SidecarUnavailable when sidecar never becomes healthy');
         } catch (SidecarUnavailable $failure) {
             self::assertInstanceOf(DaprException::class, $failure->getPrevious());
@@ -83,7 +83,7 @@ final class SidecarHandlerConcurrencyTest extends TestCase
         Scheduler::get()->attach($sidecar);
 
         Concurrent::all(
-            static fn() => new SidecarHandler($sidecar)->awaitSidecarStarted(retryIntervalMs: 50, maxRetries: 5),
+            static fn() => new SidecarHandler($sidecar)->awaitStarted(retryIntervalMs: 50, maxAttempts: 5),
             static function () use ($sidecar, &$events): void {
                 new StateHandler($sidecar)->get('s', 'quick');
                 $events[] = 'sibling';
@@ -115,7 +115,7 @@ final class SidecarHandlerConcurrencyTest extends TestCase
             }
         };
 
-        $handler->awaitSidecarStarted(retryIntervalMs: 0, maxRetries: 5);
+        $handler->awaitStarted(retryIntervalMs: 0, maxAttempts: 5);
 
         self::assertSame(3, $handler->probes, 'Readiness poll should invoke the overridable hook');
         self::assertTrue($handler->isHealthy(), 'isHealthy() should invoke the overridable hook');
@@ -128,7 +128,7 @@ final class SidecarHandlerConcurrencyTest extends TestCase
             }
         };
         try {
-            $never->awaitSidecarStarted(retryIntervalMs: 0, maxRetries: 2);
+            $never->awaitStarted(retryIntervalMs: 0, maxAttempts: 2);
             self::fail('Expected SidecarUnavailable when sidecar never becomes healthy');
         } catch (SidecarUnavailable $failure) {
             self::assertSame('still down', $failure->getPrevious()?->getMessage(), 'Last cause should be preserved');
@@ -143,9 +143,9 @@ final class SidecarHandlerConcurrencyTest extends TestCase
 
         try {
             Concurrent::all(
-                static fn() => new SidecarHandler($sidecar)->awaitSidecarStarted(
+                static fn() => new SidecarHandler($sidecar)->awaitStarted(
                     retryIntervalMs: 30_000,
-                    maxRetries: 5,
+                    maxAttempts: 5,
                 ),
                 static fn() => new StateHandler($sidecar)->get('s', 'bad'),
             );

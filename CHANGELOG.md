@@ -37,9 +37,9 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
     fibers created outside the SDK. `DaprHttpClient` owns and polls its cURL handle (`selectTimeout`, 0.02 s). All
     HTTP building-block handlers are converted: no `...Async` methods remain. `Concurrent::delay()` pauses a task
     without blocking siblings (it rejects negative, infinite, NaN or unrepresentable durations with
-    `InvalidArgumentException`), and `waitForWorkflowStart()`, `waitForWorkflowCompletion()` and `awaitSidecarStarted()`
-    use it. `bulk` publishing throws a `DaprException` for failures without a per-entry report; `unsubscribe()` throws
-    on error responses instead of returning `false`; a workflow state without a timestamp is rejected; `isHealthy()`
+    `InvalidArgumentException`), and `workflow->waitForStart()`, `workflow->waitForCompletion()` and
+    `sidecar->awaitStarted()` use it. `bulk` publishing throws a `DaprException` for failures without a per-entry
+    report; `unsubscribe()` throws on error responses instead of returning `false`; a workflow state without a timestamp is rejected; `isHealthy()`
     propagates cancellation and the shutdown handler logs errors instead of throwing. `DaprLockStore` rejects an acquire
     (with `LockAcquiringException`, not `LockConflictedException`) or release of a key with a pending acquisition,
     across equivalent store instances, and a late release response no longer removes a lease acquired in the meantime.
@@ -47,10 +47,10 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
     `DAPR_SCHEDULER_GET_JOB`) and returns `null` only on a successful empty response. Caller-supplied hydration (`$as`
     classes with `fromArray()` or a constructor) runs in the calling task after suspension resolves, so it sees that
     task's actor reentrancy token. A PSR-7 body passed to `invoke()` or `invokeMethod()` is sent synchronously.
-    `actor->saveActorState()` returns `void` and throws a `DaprException` unless the sidecar returns `204`;
-    `actor->getActorState()` throws a `DaprException` with the HTTP status on unexpected responses;
-    `actor->invokeActorMethod()` rejects parameters on `GET` and `DELETE` instead of silently dropping them.
-    `actor->createActorReminder()`, `deleteActorReminder()`, `createActorTimer()` and `deleteActorTimer()`, and the
+    `actor->saveState()` returns `void` and throws a `DaprException` unless the sidecar returns `204`;
+    `actor->getState()` throws a `DaprException` with the HTTP status on unexpected responses;
+    `actor->invoke()` rejects parameters on `GET` and `DELETE` instead of silently dropping them.
+    `actor->createReminder()`, `deleteReminder()`, `createTimer()` and `deleteTimer()`, and the
     actor's `createReminder()`, `deleteReminder()`, `createTimer()` and `deleteTimer()`, return `void` and throw a
     `DaprException` unless the sidecar returns `204`, instead of returning a `bool`.
   - Concurrency hardening: an empty or ID-less bulk failure report throws instead of being treated as success; an
@@ -59,7 +59,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
     instead of `NotFound`; streamed entry points (`binaryStore->getStream()`, `crypto->encryptStream()`,
     `decryptStream()`) and stream bodies passed to `binaryStore->set()` block; `TaskCancelled::$orphanedSubscription`
     carries any configuration subscription whose registration succeeded just before cancellation and could not be
-    unsubscribed; `SidecarHandler::awaitSidecarStarted()` polls through the protected `probeHealth()` hook.
+    unsubscribed; `SidecarHandler::awaitStarted()` polls through the protected `probeHealth()` hook.
   - Host loop adapters `Dapr\Bridge\Amp\HostLoop`, `Dapr\Bridge\React\HostLoop` and `Dapr\Bridge\Swoole\HostLoop` suspend
     a top-level `Concurrent::all()` on the host's loop and pump the scheduler from its timer instead of blocking it.
     Host libraries remain optional (`suggest`); `examples/{amp,react,swoole}` demonstrate the adapters.
@@ -70,7 +70,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   - Jobs (`schedule`, `get`, `delete`, typed `Job` and `JobFailurePolicy`), cryptography (`encrypt`, `decrypt`,
     `encryptStream`, `decryptStream`), conversation (`converse`, `ConversationMessage`, `ConversationResponse`),
     distributed lock (`lock`, `unlock`, `UnlockStatus`), metadata (`get`, `set`), sidecar (`isHealthy`,
-    `awaitSidecarStarted`, `shutdown`, `createShutdownHandler`), state queries (`StateQueryFilter::equals()`,
+    `awaitStarted`, `shutdown`, `createShutdownHandler`), state queries (`StateQueryFilter::equals()`,
     `in()`, `allOf()` and `anyOf()`), `delete` of several keys (with conditional
     `DeleteTransactionRequest`), `getBulk` (`BulkStateItem`), and bulk pub/sub publishing.
   - Service invocation: `$client->invoke->invoke()` returns the decoded body; `invokeMethod()`
@@ -120,12 +120,11 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
     Dapr never passed it on. An instance whose code is missing gets the status
     `STALLED`, which Dapr 1.19 reports as `UNKNOWN`.
   - `$client->workflow->getHistory()`, `rerun()`, `rerunWithInput()` and `listInstanceIds()`, `$client->jobs->list()` and
-    `deleteByPrefix()`, and `$client->actor->deleteActorReminders()`. Dapr offers these only over gRPC; the client uses
+    `deleteByPrefix()`, and `$client->actor->deleteReminders()`. Dapr offers these only over gRPC; the client uses
     it for them alone, through the replaceable `RpcTransport`. `FakeSidecar::respondToRpc()` stubs them.
   - `SidecarConfig` reads `DAPR_GRPC_ENDPOINT` and `DAPR_GRPC_PORT`; `GrpcException` carries the status of a failed gRPC call.
-  - HTTP workflow lifecycle management (`$client->workflow`: `scheduleNewWorkflow`, `waitForWorkflowStart`,
-    `waitForWorkflowCompletion`, `getWorkflowState`, `raiseEvent`, `suspendWorkflow`, `resumeWorkflow`,
-    `terminateWorkflow`, `purgeWorkflow`).
+  - HTTP workflow lifecycle management (`$client->workflow`: `schedule`, `waitForStart`, `waitForCompletion`,
+    `getState`, `raiseEvent`, `suspend`, `resume`, `terminate`, `purge`).
 - **Documentation**
   - Split documentation into focused guides under `docs/` with `readme.md` as the landing page.
   - `docs/concurrency.md` collects Fiber concurrency in one guide: `Concurrent::all()`, `Concurrent::race()` and
@@ -134,6 +133,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 
 ### Fixed
 
+- An entry of `publishBulk()` that is retried with its `originalMessage` keeps its metadata.
 - Opt-in retries (`DaprClient::create(retries: n)`) now also repeat idempotent calls whose connection was dropped or
   timed out before any response, as documented. Before, only refused connections were retried. Responses that timed
   out while arriving, non-idempotent calls, and effectful calls (including service invocations selected via
@@ -209,7 +209,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   both request bodies and `metadata.*` query parameters.
 - `TokenAuth` accepts the app API token as a constructor argument, falling back to `APP_API_TOKEN` in `getenv()`,
   `$_SERVER` or `$_ENV`.
-- `awaitSidecarStarted()` probes at least once and does not sleep after its final probe.
+- `sidecar->awaitStarted()` probes at least once and does not sleep after its final probe.
 - Workflow wait timeouts accept `INF` and reject `NAN`.
 - Actor intervals are normalized from their own fields, so a 45-day interval works and a day across a DST transition
   remains 24 hours; negative intervals throw `InvalidArgumentException`.
@@ -219,6 +219,9 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 - `isset()` on an undeclared `ActorState` property returns `false`, and `unset()` throws `InvalidArgumentException`.
 - `PubSubHandler::publish()` (and `Topic::publish()`) sends string payloads verbatim for non-JSON content types such as
   `text/plain` or `application/octet-stream`; previously they were JSON-encoded into quoted strings.
+- `PubSubHandler::publish()` and `publishBulk()` send a `CloudEvent` as `application/cloudevents+json`, as
+  `Topic::publish()` does. They sent it as `application/json`, which made Dapr wrap it into a second CloudEvent. An
+  entry of `publishBulk()` can still name its own `contentType`, and a `CloudEvent` can be passed without an envelope.
 - The Symfony bundle and the Laravel provider register the sidecar's Guzzle client under its own id,
   `dapr.http_client` (`DaprServiceProvider::HTTP_CLIENT`), instead of `GuzzleHttp\Client` and
   `GuzzleHttp\ClientInterface`. That client adds `DAPR_API_TOKEN` to every request, so an app service that had a
@@ -251,20 +254,21 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
     least one operation carried an ETag (committing only new, untagged properties leaves loaded ETags unspent).
 - Laravel config validation errors now throw `InvalidArgumentException` naming the key, matching the Symfony bridge,
   instead of a `TypeError` from deep inside the provider.
-- Requires PHP 8.5, Guzzle 8 and targets Dapr 1.19. Runtime dependencies are limited to Guzzle and PSR interfaces;
-  containers and frameworks are optional.
+- Requires PHP 8.5, Guzzle 8.8.1 and `ext-ctype` (which Guzzle uses without declaring it), and targets Dapr 1.19.
+  Runtime dependencies are limited to Guzzle and PSR interfaces; containers and frameworks are optional.
 - `DaprClient` groups calls by building block with short method names (`$client->state->save/get/delete/getBulk/transaction/query`,
   `$client->pubsub->publish`, `$client->secret->get/getBulk`, `$client->binding->send`, `$client->lock->lock/unlock`,
   `$client->invoke->invoke`, `$client->configuration->get`, `$client->jobs->schedule/get/delete`,
-  `$client->metadata->get/set`, `$client->workflow->scheduleNewWorkflow/suspendWorkflow/raiseEvent`), using camelCase
+  `$client->metadata->get/set`, `$client->workflow->schedule/suspend/raiseEvent`), using camelCase
   methods and named arguments throughout.
-- Handlers take a `SidecarTransport` instead of a Guzzle client and a `PromiseHandler`.
+- Handlers take a `SidecarTransport` instead of a Guzzle client.
 - Exceptions moved to `Dapr\Exceptions` (1.x: `Dapr\exceptions`).
 - Interfaces dropped the `I` prefix (`IActor` → `Actor`, base class `AbstractActor`; `IRequestMiddleware` /
   `IResponseMiddleware` → `RequestMiddleware` / `ResponseMiddleware`; `IActorReference` and `IManageState` removed in
   favor of `ActorReference` and `StateManager`).
 - Actor state caches are public under `Dapr\Actors\Cache\` (`CacheInterface`, `FileCache`, `MemoryCache`).
-- Hydration parameter renamed to `as` everywhere (replacing `asType`); values are JSON-encoded and hydrated from
+- `invoke->invokeMethod()` names its HTTP headers `headers` (1.x: `metadata`) and accepts the app ID as a string.
+- Hydration parameter renamed to `as` everywhere (replacing `asType`, and `dataType` of `binding->send()`); values are JSON-encoded and hydrated from
   declared types (`JsonSerializable` / `fromArray()`).
 - Consistency is now the `Dapr\Consistency\Consistency` enum, also in the `#[StateStore]` attribute, which took a string.
 - No client call silently hides failures: a write the sidecar rejects with `409 Conflict` because an ETag no longer matches throws

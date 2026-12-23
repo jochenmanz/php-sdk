@@ -132,7 +132,7 @@ class NonActorPathSegmentTest extends DaprTests
         )]);
         $handler = $this->getNewWorkflowHandler($stack->client);
 
-        $this->assertRejectedBeforeAnyRequest(static fn() => $handler->getWorkflowState($segment), $stack->history);
+        $this->assertRejectedBeforeAnyRequest(static fn() => $handler->getState($segment), $stack->history);
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('traversingMethodNames')]

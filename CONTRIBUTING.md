@@ -23,6 +23,24 @@ If the check fails, simplify or split the code. After an improvement or a rename
 lower. `bca report -p src` shows the hotspots, and `bca metrics <file>` everything about one file. The
 [releases](https://github.com/dekobon/big-code-analysis/releases) include the tool for all platforms.
 
+## Versions and the package
+
+The workflow `compatibility.yml` runs the unit tests with the lowest packages that `composer.json` allows and on PHP 8.6.
+On `main` and once a week it also runs them with the newest packages. To run the unit tests with the lowest packages
+yourself, use a separate copy of the repository, because this changes `composer.lock`:
+
+```bash
+composer update --prefer-lowest && composer test
+```
+
+`php scripts/check-package.php` builds the archive of your last commit, checks which files it contains, and installs it
+into empty projects: once alone, and once per bridge with only the packages that the bridge needs. Add `--prefer-lowest`
+for the lowest versions. After these changes it needs an update:
+
+- New file or folder in the repository root: add it to `.gitattributes` as `export-ignore`, or to `SHIPPED` in the script
+  if users need it.
+- New optional package: add it to `suggest` and `require-dev`, and to the project of its bridge in the script.
+
 ## gRPC messages
 
 `src/Grpc/Internal/Schema.php` is generated from the files in `proto/`. The header comment in

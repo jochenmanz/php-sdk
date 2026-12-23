@@ -114,12 +114,12 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
   activation's type and ID before `onActivation()` runs (unless the actor overrides `init()`).
 - **Reading timers and reminders:** `getTimer($name)` and `getReminder($name)` return `null` when there is none.
   `listTimers()` and `listReminders()` return all timers or reminders of the actor. Outside the actor, use
-  `$client->actor->listActorTimers($reference)` and its siblings. Reminders can be read by any app that hosts the actor type,
+  `$client->actor->listTimers($reference)` and its siblings. Reminders can be read by any app that hosts the actor type,
   timers only through the sidecar that owns the actor at the moment.
   A due time registered as an interval comes back unchanged, one registered as a timestamp as the time that remains. Dapr
   does not report the number of repetitions, so `Reminder::$repetitions` is `-1` even for a limited reminder.
-- **Deleting many reminders:** `$client->actor->deleteActorReminders('Counter')` deletes the reminders of every actor of a
-  type, and `deleteActorReminders('Counter', $id)` those of one actor. Only an app that hosts the type may do this.
+- **Deleting many reminders:** `$client->actor->deleteReminders('Counter')` deletes the reminders of every actor of a
+  type, and `deleteReminders('Counter', $id)` those of one actor. Only an app that hosts the type may do this.
   Deleting a whole type uses the sidecar's gRPC port. The reminders of one actor are deleted one by one, so after an
   exception some may be left; call the method again.
 - **Actor configuration:** Pass `ActorConfig` to configure the constructor parameters `idleTimeout`, `scanInterval`,
@@ -265,7 +265,7 @@ directory, list the interfaces in `actor_proxies` and monitor for that warning.
 You can also invoke an actor method by name without a proxy:
 
 ```php
-$client->actor->invokeActorMethod(
+$client->actor->invoke(
     httpMethod: 'POST',
     actor: new \Dapr\Actors\ActorReference(id: 'id', actorType: 'Counter'),
     method: 'increment',

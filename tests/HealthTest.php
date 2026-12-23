@@ -53,7 +53,7 @@ class HealthTest extends DaprTests
         ]);
         $handler = $this->getNewSidecarHandler($container->client);
 
-        $handler->awaitSidecarStarted(retryIntervalMs: 0, maxRetries: 3);
+        $handler->awaitStarted(retryIntervalMs: 0, maxAttempts: 3);
 
         self::assertCount(2, $container->history);
         foreach ($container->history as $call) {
@@ -73,14 +73,14 @@ class HealthTest extends DaprTests
         ]);
         $handler = $this->getNewSidecarHandler($container->client);
 
-        $handler->awaitSidecarStarted(retryIntervalMs: 0, maxRetries: 2);
+        $handler->awaitStarted(retryIntervalMs: 0, maxAttempts: 2);
     }
 
     public function testNegativeRetryIntervalIsRejectedWithoutRequests(): void
     {
         $container = $this->getHttpClientStack();
         try {
-            $this->getNewSidecarHandler($container->client)->awaitSidecarStarted(retryIntervalMs: -1);
+            $this->getNewSidecarHandler($container->client)->awaitStarted(retryIntervalMs: -1);
             self::fail('Expected ValueError');
         } catch (\ValueError) {
             self::assertCount(0, $container->history);
@@ -103,7 +103,7 @@ class HealthTest extends DaprTests
         $started = hrtime(true);
 
         try {
-            $handler->awaitSidecarStarted(retryIntervalMs: 300, maxRetries: 1);
+            $handler->awaitStarted(retryIntervalMs: 300, maxAttempts: 1);
             self::fail('Expected SidecarUnavailable when sidecar never becomes healthy');
         } catch (\Dapr\Exceptions\SidecarUnavailable) {
         }
@@ -111,9 +111,9 @@ class HealthTest extends DaprTests
         self::assertLessThan(0.25, (hrtime(true) - $started) / 1e9, 'Should not pause after the last probe');
         self::assertCount(1, $container->history);
         try {
-            $handler->awaitSidecarStarted(retryIntervalMs: 0, maxRetries: 0);
+            $handler->awaitStarted(retryIntervalMs: 0, maxAttempts: 0);
         } catch (\Dapr\Exceptions\SidecarUnavailable) {
         }
-        self::assertCount(2, $container->history, 'maxRetries: 0 still probes once');
+        self::assertCount(2, $container->history, 'maxAttempts: 0 still probes once');
     }
 }

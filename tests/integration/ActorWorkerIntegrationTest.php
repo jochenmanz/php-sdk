@@ -112,7 +112,7 @@ class ActorWorkerIntegrationTest extends TestCase
         );
         $port = (int) (getenv('DAPR_TEST_ACTOR_HTTP_PORT') ?: 3501);
         $client = DaprClient::create(httpClient: DaprHttpClient::sidecar($port, timeout: 20.0));
-        $client->sidecar->awaitSidecarStarted(maxRetries: 30);
+        $client->sidecar->awaitStarted(maxAttempts: 30);
         $app = new DaprAppBuilder()
             ->daprClient($client)
             ->actorConfig(new ActorConfig(['StreamedTally' => StreamedTallyActor::class]))
@@ -158,16 +158,16 @@ class ActorWorkerIntegrationTest extends TestCase
 
         $later = new DateInterval('PT1H');
         $reference = new ActorReference("a {$run}", 'StreamedTally');
-        $client->actor->createActorTimer($reference, new Timer('later', $later, $later, 'tick', ['n' => 1]));
-        $client->actor->createActorReminder($reference, new Reminder('later', $later, 'text'));
-        [$timer] = $client->actor->listActorTimers($reference);
-        [$reminder] = $client->actor->listActorReminders($reference);
+        $client->actor->createTimer($reference, new Timer('later', $later, $later, 'tick', ['n' => 1]));
+        $client->actor->createReminder($reference, new Reminder('later', $later, 'text'));
+        [$timer] = $client->actor->listTimers($reference);
+        [$reminder] = $client->actor->listReminders($reference);
         self::assertSame(['later', 1, 'tick', ['n' => 1]], [$timer->name, $timer->period->h, $timer->callback, $timer->data]);
         self::assertSame(['later', 1, 'text'], [$reminder->name, $reminder->dueTime->h, $reminder->data]);
-        $client->actor->deleteActorTimer($reference, 'later');
-        $client->actor->deleteActorReminder($reference, 'later');
-        self::assertNull($client->actor->getActorTimer($reference, 'later'));
-        self::assertNull($client->actor->getActorReminder($reference, 'later'));
+        $client->actor->deleteTimer($reference, 'later');
+        $client->actor->deleteReminder($reference, 'later');
+        self::assertNull($client->actor->getTimer($reference, 'later'));
+        self::assertNull($client->actor->getReminder($reference, 'later'));
 
         StreamedTallyActor::$fired = [];
         $tally('a')->schedule();

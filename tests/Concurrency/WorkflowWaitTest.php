@@ -25,7 +25,7 @@ final class WorkflowWaitTest extends TestCase
         $siblingDoneAt = null;
 
         $results = Concurrent::all(
-            static fn() => new WorkflowHandler($sidecar)->waitForWorkflowCompletion('wf', 10.0, 60),
+            static fn() => new WorkflowHandler($sidecar)->waitForCompletion('wf', 10.0, 60),
             static function () use ($sidecar, $started, &$siblingDoneAt): string {
                 new StateHandler($sidecar)->get('s', 'quick');
                 $siblingDoneAt = (hrtime(true) - $started) / 1e9;
@@ -49,7 +49,7 @@ final class WorkflowWaitTest extends TestCase
             Concurrent::all(
                 static function () use ($sidecar, &$cancelled): void {
                     try {
-                        new WorkflowHandler($sidecar)->waitForWorkflowCompletion('wf', 300.0, 20_000);
+                        new WorkflowHandler($sidecar)->waitForCompletion('wf', 300.0, 20_000);
                     } catch (TaskCancelled $thrown) {
                         $cancelled = true;
 
@@ -72,7 +72,7 @@ final class WorkflowWaitTest extends TestCase
         $sidecar = $this->sidecar(completesAfterPolls: 1_000_000);
 
         $this->expectException(WaitTimedOut::class);
-        new WorkflowHandler($sidecar)->waitForWorkflowCompletion('wf', 0.1, 20);
+        new WorkflowHandler($sidecar)->waitForCompletion('wf', 0.1, 20);
     }
 
     public function testAStateWithoutATimestampIsRefusedNotReadAsTheEpoch(): void
@@ -85,7 +85,7 @@ final class WorkflowWaitTest extends TestCase
         Scheduler::get()->attach($sidecar);
 
         try {
-            new WorkflowHandler($sidecar)->getWorkflowState('wf');
+            new WorkflowHandler($sidecar)->getState('wf');
             self::fail('Missing timestamp must not default to Unix epoch');
         } catch (DaprException $failure) {
             self::assertStringContainsString('createdAt', $failure->getMessage());
@@ -101,15 +101,15 @@ final class WorkflowWaitTest extends TestCase
             public array $reads = [];
 
             #[\Override]
-            public function getWorkflowState(string $instanceId): WorkflowState
+            public function getState(string $instanceId): WorkflowState
             {
                 $this->reads[] = $instanceId;
 
-                return parent::getWorkflowState($instanceId);
+                return parent::getState($instanceId);
             }
         };
 
-        $state = $handler->waitForWorkflowCompletion('wf', 10.0, 1);
+        $state = $handler->waitForCompletion('wf', 10.0, 1);
 
         self::assertSame(WorkflowStatus::Completed, $state->runtimeStatus);
         self::assertSame(['wf', 'wf'], $handler->reads);

@@ -14,7 +14,6 @@ use Dapr\Exceptions\MalformedResponse;
 use Dapr\Helpers\Internal\JsonHelper;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
-use Throwable;
 
 /**
  * Reads the timers or the reminders of an actor from the sidecar's responses.
@@ -74,11 +73,9 @@ final readonly class ActorSchedules
     /**
      * Turns the error for a timer or reminder that does not exist into null, and rethrows any other failure.
      */
-    public static function absent(Throwable $failure): null
+    public static function absent(DaprException $failure): null
     {
-        return $failure instanceof DaprException && in_array($failure->getDaprErrorCode(), self::NOT_FOUND, true)
-            ? null
-            : throw $failure;
+        return in_array($failure->getDaprErrorCode(), self::NOT_FOUND, true) ? null : throw $failure;
     }
 
     /**

@@ -229,6 +229,10 @@ mago analyze
 
 Configuration: `mago.toml`
 
+`composer types` checks the types that applications see: PHPStan analyzes `tests/Types/`, which states the expected type of each
+call. Every parameter `$as` has the same conditional return type, and `Hydrator::hydrate()` guarantees it. PHP cannot express it,
+so copy it as it is.
+
 ### Maintainability
 
 `bca check` ([big-code-analysis](https://github.com/dekobon/big-code-analysis)) runs in CI with the limits in `bca.toml`.

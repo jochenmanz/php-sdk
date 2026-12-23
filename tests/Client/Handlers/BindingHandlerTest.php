@@ -96,4 +96,13 @@ class BindingHandlerTest extends DaprTests
         $this->assertSame('42', $read());
         $this->assertSame(42, $read());
     }
+
+    public function testATextAnswerIsNoArray(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, ['Content-Type' => 'text/plain'], 'file contents')]);
+        $handler = new BindingHandler(new \Dapr\Client\Transport\GuzzleTransport($stack->client));
+
+        $this->expectException(\InvalidArgumentException::class);
+        $handler->send(new BindingRequest('files', 'get'), as: 'array');
+    }
 }

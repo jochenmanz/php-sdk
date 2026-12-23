@@ -37,12 +37,10 @@ final class PayloadType
             throw new InvalidArgumentException("{$type} cannot be built from a payload; name a concrete class");
         }
 
-        // @mago-expect analysis:avoid-catching-error — a constructor or property of another type raises a TypeError
-        // @mago-expect analysis:avoid-catching-error — and an unusable timezone name a ValueError
         try {
             // @mago-expect analysis:mixed-assignment — checked right below
             $object = Hydrator::hydrate($type, $data);
-        } catch (InvalidArgumentException|\TypeError|\ValueError|\DateException $mismatch) {
+        } catch (InvalidArgumentException $mismatch) {
             throw new MalformedPayload("The payload is no {$type}: {$mismatch->getMessage()}", previous: $mismatch);
         }
 

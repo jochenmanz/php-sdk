@@ -11,6 +11,7 @@ use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Tests\Mocks\VirtualSidecar;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
 use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\Exception\LockReleasingException;

@@ -348,7 +348,7 @@ What a worker does on one connection. They share `MessageQueue`: open → draini
 - `ActorStream` (**implicit**: a counter and a timestamp): serving → finishing (a stop or drain while Turns run; calls
   that these Turns may depend on are still served, after a stop for 10 s and then refused with 503) → closing. The end of
   the stream cancels the Turns. However a session ends, the Actors kept in memory are deactivated afterwards.
-- `ConfigurationStream` (**implicit**: a flag, a timer and a local variable):
+- `ConfigurationStream`, whose `ComparisonTimer` starts with the confirmation:
 
 | From | Trigger | To | Effect |
 | --- | --- | --- | --- |
@@ -358,7 +358,7 @@ What a worker does on one connection. They share `MessageQueue`: open → draini
 | watching | a minute has passed | watching | compares the whole store |
 
 The applied values outlive a connection, so a new one reports what was missed. An update counts as applied only after the
-callback has taken it. See finding 6 for the settling step.
+callback has taken it.
 
 ## Workflows
 

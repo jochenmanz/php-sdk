@@ -115,7 +115,7 @@ final class VirtualSidecar implements PollableTransport, Ticker
         if ($custom !== null) {
             return new Response($custom[0], $custom[2] ?? [], $custom[1]);
         }
-        if ($call['key'] === 'healthz') {
+        if (in_array($call['key'], ['healthz', 'outbound'], true)) {
             return new Response(204);
         }
         if (preg_match('#/v1\.0/actors/[^/]+/[^/]+/(reminders|timers)/[^/]+$#', $call['path']) === 1) {

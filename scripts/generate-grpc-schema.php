@@ -29,6 +29,7 @@ const RPCS = [
     'dapr.proto.runtime.v1.Dapr/StartWorkflowBeta1',
     'dapr.proto.runtime.v1.Dapr/ListJobs',
     'dapr.proto.runtime.v1.Dapr/DeleteJobsByPrefix',
+    'dapr.proto.runtime.v1.Dapr/RegisterActorReminder',
     'dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType',
     'dapr.proto.runtime.v1.Dapr/SubscribeTopicEventsAlpha1',
     'dapr.proto.runtime.v1.Dapr/SubscribeConfiguration',

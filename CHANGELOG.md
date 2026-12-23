@@ -121,6 +121,7 @@ See [Actors](docs/actors.md).
 
 - Actors can read their timers and reminders with `getTimer()`, `listTimers()` and `listReminders()`.
 - `$client->actor->deleteReminders()` deletes the reminders of an actor or of a whole type.
+- A reminder can say what Dapr does when it fails, with `failurePolicy`.
 - `ActorWorker` hosts actors in a process without a web server.
 - `ActorConfig(keepActive: true)` keeps actors in memory if one long-running process serves the app.
 - A busy actor answers `503` to a call that does not belong to the running one, so two calls cannot mix.

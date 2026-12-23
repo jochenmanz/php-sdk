@@ -360,7 +360,9 @@ $scenarios = [
         }
         check($lost === 0, "{$lost} confirmed writes lost");
         check($invented === 0, "{$invented} writes without a call");
-        foreach (array_filter(counts('calls'), static fn(string $times): bool => (int) $times > 1) as $call => $times) {
+        $twice = array_filter(counts('calls'), static fn(string $times): bool => (int) $times > 1);
+        check($twice === [], count($twice) . ' calls executed more than once');
+        foreach (array_slice($twice, 0, 10, preserve_keys: true) as $call => $times) {
             printf("        call %s was executed %d times; the caller got: %s\n", $call, $times, $outcomes[$call] ?? 'a result');
         }
         check(option('kill') !== '' || $failed === [], array_sum($failed) . ' calls failed');

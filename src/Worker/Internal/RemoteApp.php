@@ -30,8 +30,8 @@ final readonly class RemoteApp implements RequestHandlerInterface
     private const float FIRST_PAUSE = 0.5;
     private const float LONGEST_PAUSE = 5.0;
 
-    /** What a proxy answers while the app behind it is down. */
-    private const array PROXY_ERRORS = [502, 503, 504];
+    /** What a proxy answers while the app behind it is down. After a 504, the app may still be working. */
+    private const array PROXY_ERRORS = [502, 503];
 
     private GuzzleTransport $app;
 
@@ -60,7 +60,8 @@ final readonly class RemoteApp implements RequestHandlerInterface
             try {
                 return $this->forward($request);
             } catch (DaprException $failure) {
-                if (!$this->canRepeat($request, $failure) || ((hrtime(true) / 1e9) + $pause) > $giveUpAt) {
+                $left = $giveUpAt - (hrtime(true) / 1e9);
+                if (!$this->canRepeat($request, $failure) || $left <= 0.0) {
                     return self::answerOf($failure);
                 }
             }
@@ -70,7 +71,7 @@ final readonly class RemoteApp implements RequestHandlerInterface
                     'exception' => $failure,
                 ]);
             }
-            Concurrent::delay($pause);
+            Concurrent::delay(min($pause, $left));
             $pause = min(2 * $pause, self::LONGEST_PAUSE);
         }
     }

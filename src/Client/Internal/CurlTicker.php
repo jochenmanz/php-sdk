@@ -55,7 +55,7 @@ final class CurlTicker implements Ticker
 
     /**
      * Keeps cURL from repeating a call that must not run twice. If a connection that was used before ends without a response,
-     * cURL sends the request again over a new one and does not report it.
+     * cURL sends the request again over a new one and does not report it. Before version 7.80, this cannot be prevented.
      *
      * @param array<array-key, mixed> $options
      *
@@ -63,7 +63,7 @@ final class CurlTicker implements Ticker
      */
     private static function sentOnce(RequestInterface $request, array $options): array
     {
-        if (IdempotentRetry::mayArriveTwice($request)) {
+        if (!defined('CURLOPT_PREREQFUNCTION') || IdempotentRetry::mayArriveTwice($request)) {
             return $options;
         }
         $isSent = false;

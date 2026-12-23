@@ -16,7 +16,7 @@ Most changes make PHP or the SDK report an error. These do not, so read them fir
 | What changes | Step |
 | --- | --- |
 | Methods of yours that override `on_activation()`, `on_deactivation()` or `do_health_check()` are no longer called until you rename them. | [2](#2-rename-methods-with-rector) |
-| `onActivation()` runs before every call to an actor, not once. A timer that you create there starts again with every call. | [8](#8-actors) |
+| `onActivation()` runs before every call to an actor, not once. A timer that you create there starts again with every call, and a reminder that you deleted comes back. | [8](#8-actors) |
 | Methods that returned `true` on success return nothing and throw on failure. A check such as `if (!$this->create_timer(...))` now always takes the failure branch. | [4](#4-client), [8](#8-actors) |
 | `array` properties, parameters and return values hold decoded JSON. `#[ArrayOf]` no longer turns the elements into objects. | [5](#5-serialization) |
 | Reminders that 1.x created are still stored in Dapr. Their data arrives as JSON text. | [8](#8-actors) |
@@ -39,8 +39,9 @@ uses them, add them to your own `composer.json` in step 3.
 All methods, properties and named arguments are now in camelCase. [Rector](https://getrector.com/) renames most methods for
 you. **Do this while 1.2 is still installed**, because Rector needs the old classes to recognize the calls.
 
-Install it with `composer require --dev rector/rector`, or in a folder of its own if its requirements conflict with yours.
-Save this as `rector.php`, correct the paths, and run `vendor/bin/rector process`:
+Install it with `composer require --dev rector/rector`, or in a folder of its own if its requirements conflict with yours. In that
+case, add `--autoload-file vendor/autoload.php` when you run it. Save this as `rector.php`, list all folders with PHP code, and run
+`vendor/bin/rector process`:
 
 ```php
 use Rector\Config\RectorConfig;
@@ -83,7 +84,7 @@ return RectorConfig::configure()
     ->withConfiguredRule(RenameMethodRector::class, $renames);
 ```
 
-Rector misses calls on variables without a known type. This finds what is left:
+Rector misses calls on variables without a known type. This finds what is left; name your folders at the end:
 
 ```bash
 grep -rnE '(->|function )(get_id|on_(de)?activation|(create|get|delete)_(reminder|timer)|save_state|roll_back|load_state|delete_keys|(save|load)_object|do_health_check|get_actor_(id|type)|get_dapr_error_code)\(' src public tests
@@ -110,6 +111,7 @@ Then rename the classes. Search for the old names, also in configuration files. 
 | `Dapr\Actors\IActor` (the interface) | `Dapr\Actors\Actor` |
 | `Dapr\Actors\IActorReference` | `Dapr\Actors\ActorReference` |
 | `Dapr\State\IManageState` | `Dapr\State\StateManager` |
+| `Dapr\DaprClient` (the client before 1.2) | `Dapr\Client\DaprClient`, see [step 4](#4-client) |
 | `Dapr\Middleware\IRequestMiddleware`, `IResponseMiddleware` | `Dapr\Middleware\RequestMiddleware`, `ResponseMiddleware` |
 | `Dapr\exceptions\…` | `Dapr\Exceptions\…` |
 | `Dapr\consistency\…` | the enum `Dapr\Consistency\Consistency`, see [step 6](#6-state) |
@@ -150,7 +152,20 @@ $value = $client->state->get('statestore', 'key', as: 'string')->value;
 address, which 1.x took in `useHttpClient()`, pass
 `httpClient: \Dapr\Client\DaprHttpClient::create(['base_uri' => 'http://localhost:3501'])`.
 
-Calls are grouped by building block:
+The key, the value and all options of a write are in the `StateItem`:
+
+```php
+// 2.0
+$client->state->save('statestore', new \Dapr\State\StateItem(
+    key: 'order-1',
+    value: $order,
+    consistency: \Dapr\Consistency\Consistency::StrongFirstWrite, // optional, like the rest
+    etag: $etag,
+    metadata: ['ttlInSeconds' => 3600],
+));
+```
+
+Calls are grouped by building block. Unless the table says otherwise, arguments and results are the same as in 1.x:
 
 | 1.x method of `$client` | 2.0 |
 | --- | --- |
@@ -242,7 +257,8 @@ the attributes `#[ArrayOf]`, `#[AsClass]` and `#[AlwaysObject]`. Values are plai
 | --- | --- |
 | `ISerialize::serialize()` in your own class | `JsonSerializable::jsonSerialize()` |
 | `IDeserialize::deserialize()` in your own class | static `fromArray(array $data)` |
-| `#[ArrayOf(Line::class)]` | a `fromArray()` in the class that has the array |
+| `#[ArrayOf(Line::class)]` in a class of your own | a `fromArray()` in that class |
+| `#[ArrayOf(Line::class)]` in a state object or on a method of an actor interface | build the objects where you use them, see below |
 | `#[AlwaysObject]` | cast to `(object)` in `jsonSerialize()` |
 | a serializer registered for a class that is not yours | convert the value in the class that contains it |
 | `as` with an unknown class name, which returned the raw data | throws `InvalidArgumentException` |
@@ -258,10 +274,17 @@ class Order implements \JsonSerializable
     public array $lines = [];
     public array $labels = [];
     public ?Money $total = null;
+    public ?\DateTimeImmutable $placed_at = null;
 
     public function jsonSerialize(): array
     {
-        return ['id' => $this->id, 'lines' => $this->lines, 'labels' => (object) $this->labels, 'total' => $this->total];
+        return [
+            'id' => $this->id,
+            'lines' => $this->lines,
+            'labels' => (object) $this->labels, // was #[AlwaysObject]
+            'total' => $this->total,
+            'placed_at' => $this->placed_at,
+        ];
     }
 
     public static function fromArray(array $data): self
@@ -271,11 +294,17 @@ class Order implements \JsonSerializable
         $order->lines = array_map(Line::fromArray(...), $data['lines'] ?? []); // was #[ArrayOf(Line::class)]
         $order->labels = $data['labels'] ?? [];
         $order->total = isset($data['total']) ? Money::parse($data['total']) : null;
+        $order->placed_at = isset($data['placed_at']) ? new \DateTimeImmutable($data['placed_at']) : null;
 
         return $order;
     }
 }
 ```
+
+**Arrays of objects in state objects.** After loading, such a property holds plain arrays, and after you add an object, a mix of both.
+Convert it before you use the elements:
+`array_map(fn(Line|array $line) => is_array($line) ? Line::fromArray($line) : $line, $this->state->lines)`. In the same way, a
+proxy method that returns an `array` gives you decoded JSON.
 
 **Classes stored as text or a number.** `fromArray()` receives arrays only. If your class writes itself as a single value,
 such as `"12.50 EUR"`, the SDK cannot build it from that value and throws `InvalidArgumentException`. Backed enums, dates and
@@ -352,6 +381,7 @@ $statistics = new Statistics(new \Dapr\State\StateManager($client->state), $logg
   them in the constructor.
 - **Check your use of prefixes.** `begin(prefix: 'a-')` now writes to the keys with the prefix. 1.x read those keys, but wrote to
   the keys without it. Values that 1.x saved this way are still under the keys without the prefix.
+- Numbers and booleans are stored as such. 1.x stored them as text (`"1"`); 2.0 still reads those values.
 - A second `begin()` loads the state again and starts a new transaction. In 1.x it marked every loaded key for deletion.
 
 ## 7. Replace `App`
@@ -433,7 +463,7 @@ use Dapr\State\StateManager;
 use Psr\Log\LoggerInterface;
 
 return [
-    LoggerInterface::class => fn() => new \Monolog\Logger('app', [new \Monolog\Handler\ErrorLogHandler()]),
+    LoggerInterface::class => fn() => new \Monolog\Logger('app', [new \Monolog\Handler\ErrorLogHandler(level: \Monolog\Level::Warning)]),
     DaprClient::class => fn(LoggerInterface $logger, ReentrancyTokenContext $tokens) => DaprClient::create(
         logger: $logger,
         reentrancyTokenContext: $tokens,
@@ -480,7 +510,9 @@ What changes in the closures:
   `Line::fromArray(json_decode((string) $request->getBody(), true))`.
 - Return a PSR-7 response for another status, instead of `['code' => 201, 'body' => …]`, a `DaprResponse` or the injected
   `ResponseInterface`.
-- This is plain `json_encode()`: format a `DateTime` yourself in `jsonSerialize()`.
+- This is plain `json_encode()`, which writes a `DateTime` as an object. Format dates in `jsonSerialize()`, for example with
+  `DATE_ATOM`. That format then also applies to stored state and calls.
+- An exception in a route gives a response with status 500 and Dapr's error format. Catch it in `Routes` if you want another one.
 - `$app->run($callback)` becomes `$container->call($callback)`.
 - `App::create()` also set PHP's error level and turned warnings into responses with status 500. Configure
   `error_reporting` and `display_errors` yourself.
@@ -496,7 +528,9 @@ To keep a subscription in your own router for now, declare it without a handler,
 
 ### Middleware
 
-`request()` takes and returns a `ServerRequestInterface` (1.x: `RequestInterface`). To add your own to the defaults:
+`request()` takes and returns a `ServerRequestInterface` (1.x: `RequestInterface`). As in 1.x, middleware also runs
+for your own routes. The defaults are `Tracing`, `TokenAuth`, `ActorToken` and `ApplicationJson`, so you need not list them. To add your
+own:
 
 ```php
 // 2.0
@@ -565,7 +599,8 @@ new \Dapr\Actors\ActorProxy($client->actor)->get(ICounter::class, $id)->incremen
    there is no such reminder.
 5. **Make `onActivation()` safe to repeat.** By default an actor lives for one call, so that several PHP processes can serve it,
    and `onActivation()` runs before each one, including reminders, timers and deactivation. Creating a timer or reminder
-   again resets it, so check first:
+   again resets it, and one that you deleted comes back with the next call. It is best to create it in the method that needs
+   it. If it belongs to every activation, check first, which costs a request to the sidecar:
 
    ```php
    // 2.0
@@ -583,7 +618,6 @@ new \Dapr\Actors\ActorProxy($client->actor)->get(ICounter::class, $id)->incremen
    }
    ```
 
-   Every check is a request to the sidecar. If you can, create the timer in the method that needs it.
 6. **Accept the data of old reminders.** Dapr keeps reminders across deployments. The data of those that 1.x created is
    JSON text, while 2.0 delivers the value itself. Until the old ones are gone:
    `$data = is_string($reminder->data) ? json_decode($reminder->data, true) : $reminder->data;`
@@ -672,6 +706,9 @@ To test an actor on its own, create it as before. If the test reaches timers or 
 // 2.0
 $cart = new Cart('1', $state);
 $cart->init($sidecar->client()->actor, new \Dapr\Actors\ActorReference('1', 'Cart'));
+
+$sidecar->respond('GET', '/v1.0/actors/Cart/1/timers/autosave', new \GuzzleHttp\Psr7\Response(204)); // there is no such timer
+$sidecar->respond('POST', '/v1.0/actors/Cart/1/timers/autosave', new \GuzzleHttp\Psr7\Response(204)); // it can be created
 ```
 
 A state object needs two arguments, `new CartState($sidecar->client()->actor, new \Psr\Log\NullLogger())`. See
@@ -704,7 +741,7 @@ These classes are gone as well:
 - [ ] `grep -rnE 'Dapr\\(App\b|DaprClient|Serialization|Deserialization|consistency|exceptions|Mocks)' .` finds nothing outside
       `vendor` and `rector.php`.
 - [ ] Every actor interface is marked with `#[ActorInterface]` and contains the methods that timers call.
-- [ ] `onActivation()` creates no timer or reminder without checking for it first.
+- [ ] `onActivation()` creates no timer or reminder without checking for it first, and none that another method deletes.
 - [ ] `remind()` accepts the data of reminders that 1.x created.
 - [ ] Classes that 1.x stored can be read: load real data of every type once.
 - [ ] Monitoring and callers expect the [new status codes](#responses-that-changed).

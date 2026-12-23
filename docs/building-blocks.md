@@ -62,6 +62,7 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()
 | Read and write keys | `$client->state` |
 | Read and write an object whose properties are keys | [`StateManager`](#state-objects-statemanager) |
 | Change several keys together or not at all | [`transaction()` or `TransactionalState`](#transactional-state) |
+| Save data and publish an event about it, without losing either | [`outboxEvent()`](#data-and-event-together-outbox) |
 
 ### Key-value operations
 
@@ -195,6 +196,40 @@ $state->commit();      // writes both, or neither
 
 Assign whole values: `$state->items = [...$state->items, $item]`. A change inside an array or object, such as
 `$state->items[] = $item`, is not noticed.
+
+### Data and event together (outbox)
+
+Saving an order and publishing `order placed` are two calls, and a crash in between loses the event. With Dapr's
+[outbox](https://docs.dapr.io/developing-applications/building-blocks/state-management/howto-outbox/) the store publishes the
+event itself, once the transaction is written:
+
+```yaml
+# metadata of the state store component
+- name: outboxPublishPubsub
+  value: pubsub
+- name: outboxPublishTopic
+  value: orders
+```
+
+```php
+use Dapr\Client\StateTransactionRequest;
+
+$client->state->transaction('statestore', [
+    StateTransactionRequest::upsert(key: 'order-1', value: $order),
+    StateTransactionRequest::outboxEvent(key: 'order-1', data: ['id' => 'order-1', 'status' => 'placed']),
+]);
+```
+
+The first operation is stored, the second one is published. Subscribe to the topic [as usual](pubsub.md#subscribing).
+
+- Every upsert in a `transaction()` with such a store publishes an event. Give each one its `outboxEvent()`: without it, the event
+  holds the whole stored value, in a text form that is not JSON. For the same reason, do not use
+  [`TransactionalState`](#transactional-state) with this store.
+- `save()`, `saveObject()` and deletes publish nothing.
+- Do not combine the outbox with Dapr's [state encryption](https://docs.dapr.io/developing-applications/building-blocks/state-management/howto-encrypt-state/):
+  the events would be encrypted too.
+- Use a real broker, also for development. With `pubsub.in-memory`, a transaction with two events blocks.
+- Without the two settings, Dapr publishes nothing and reports no error. So check once that your events arrive.
 
 ## Secrets
 

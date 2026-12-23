@@ -39,7 +39,6 @@ final readonly class GuzzleTransport implements PollableTransport
         return $this->client instanceof Client && $this->client->getConfig(self::POLLED_OPTION) === true;
     }
 
-    // @mago-expect lint:halstead — one branch per request option
     #[\Override]
     public function request(string $method, string $path, array $options = []): PromiseInterface
     {
@@ -74,6 +73,7 @@ final readonly class GuzzleTransport implements PollableTransport
         );
     }
 
+    // @mago-expect lint:halstead — one branch per kind of failure
     private static function translate(\Throwable $failure): \Throwable
     {
         return match (true) {

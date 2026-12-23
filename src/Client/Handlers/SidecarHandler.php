@@ -20,13 +20,13 @@ class SidecarHandler
     ) {}
 
     /**
-     * Returns whether `/v1.0/healthz` responds with `204`. Unreachable sidecars and error responses return `false`
+     * Returns whether the sidecar and the app are ready: the sidecar waits for an app with an `--app-port`. Unreachable sidecars and error responses return `false`
      * instead of throwing; {@see \Dapr\Exceptions\TaskCancelled} still propagates.
      */
     public function isHealthy(): bool
     {
         try {
-            return $this->probeHealth();
+            return $this->probeHealth('/v1.0/healthz');
         } catch (DaprException $e) {
             // Treat only sidecar errors as unhealthy; let TaskCancelled propagate.
             $this->logger->debug('Sidecar health check failed: {message}', ['message' => $e->getMessage()]);
@@ -42,13 +42,14 @@ class SidecarHandler
      *
      * @throws DaprException when the sidecar is unreachable or returns an error status
      */
-    protected function probeHealth(): bool
+    protected function probeHealth(string $path): bool
     {
-        return Await::response($this->transport, 'GET', '/v1.0/healthz')->getStatusCode() === 204;
+        return Await::response($this->transport, 'GET', $path)->getStatusCode() === 204;
     }
 
     /**
-     * Waits until the sidecar is healthy, probing it every `$retryIntervalMs` milliseconds.
+     * Waits until the sidecar accepts calls, probing it every `$retryIntervalMs` milliseconds. It does not wait for the app
+     * itself, so an app can call this before it serves requests.
      *
      * @throws SidecarUnavailable when still unhealthy after `$maxAttempts` attempts (minimum 1)
      */
@@ -65,7 +66,7 @@ class SidecarHandler
                 Concurrent::delay($retryIntervalMs / 1000);
             }
             try {
-                if ($this->probeHealth()) {
+                if ($this->probeHealth('/v1.0/healthz/outbound')) {
                     return;
                 }
             } catch (DaprException $failure) {

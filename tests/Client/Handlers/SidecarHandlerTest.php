@@ -61,7 +61,7 @@ class SidecarHandlerTest extends DaprTests
         self::assertCount(2, $container->history);
         foreach ($container->history as $call) {
             self::assertSame('GET', $call['request']->getMethod());
-            self::assertSame('/v1.0/healthz', $call['request']->getUri()->getPath());
+            self::assertSame('/v1.0/healthz/outbound', $call['request']->getUri()->getPath());
         }
     }
 

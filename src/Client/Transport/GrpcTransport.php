@@ -15,15 +15,25 @@ use Dapr\Grpc\Internal\Schema;
  */
 final readonly class GrpcTransport implements RpcTransport
 {
+    /** What cURL uses when the connect timeout is 0. */
+    private const float LONGEST_CONNECT = 300.0;
+
+    private ?float $timeout;
+
+    private float $connectTimeout;
+
     /**
-     * @param ?float $timeout seconds a whole call may take, connecting included (`null` for no limit)
-     * @param float $connectTimeout seconds to wait for the connection
+     * @param ?float $timeout seconds a whole call may take, connecting included (`null` or `0` for no limit)
+     * @param float $connectTimeout seconds to wait for the connection (`0` for 300, as over HTTP)
      */
     public function __construct(
         private SidecarConfig $config,
-        private ?float $timeout = DaprHttpClient::DEFAULT_TIMEOUT,
-        private float $connectTimeout = DaprHttpClient::DEFAULT_CONNECT_TIMEOUT,
-    ) {}
+        ?float $timeout = DaprHttpClient::DEFAULT_TIMEOUT,
+        float $connectTimeout = DaprHttpClient::DEFAULT_CONNECT_TIMEOUT,
+    ) {
+        $this->timeout = $timeout === 0.0 ? null : $timeout;
+        $this->connectTimeout = $connectTimeout === 0.0 ? self::LONGEST_CONNECT : $connectTimeout;
+    }
 
     /**
      * @throws \InvalidArgumentException when the SDK has no message definitions for `$method`

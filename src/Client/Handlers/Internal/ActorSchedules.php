@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers\Internal;
 
 use Closure;
+use Dapr\Actors\ActorReference;
 use Dapr\Actors\Reminder;
 use Dapr\Actors\Timer;
 use Dapr\Client\Internal\ResponseJson;
@@ -22,6 +23,7 @@ use Throwable;
  *
  * @phpstan-type Fields array{
  *     name?: string,
+ *     actorID?: string,
  *     dueTime?: string,
  *     period?: string,
  *     repetitions?: int|null,
@@ -36,6 +38,7 @@ final readonly class ActorSchedules
     private const array NOT_FOUND = ['ERR_ACTOR_REMINDER_NOT_FOUND', 'ERR_ACTOR_TIMER_NOT_FOUND'];
 
     private const array TYPES = [
+        'actorID' => ['string'],
         'dueTime' => ['string'],
         'period' => ['string'],
         'repetitions' => ['int'],
@@ -110,7 +113,7 @@ final readonly class ActorSchedules
      *
      * @throws MalformedResponse
      */
-    public function all(ResponseInterface $response): array
+    public function all(ActorReference $actor, ResponseInterface $response): array
     {
         $body = $response->getBody()->getContents();
         $expected = "a JSON object with a list of {$this->kind}";
@@ -122,7 +125,13 @@ final readonly class ActorSchedules
         /** @var list<Fields> $list */
         $list = $value[$this->kind] ?? [];
 
-        return $this->create($list, $response, $body);
+        // Dapr looks reminders up by a prefix, so those of the actor `a||b` come along with those of `a`.
+        $own = array_values(array_filter(
+            $list,
+            static fn(array $fields): bool => ($fields['actorID'] ?? $actor->getActorId()) === $actor->getActorId(),
+        ));
+
+        return $this->create($own, $response, $body);
     }
 
     /**

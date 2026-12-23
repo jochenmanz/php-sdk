@@ -18,7 +18,12 @@ use Dapr\Helpers\Hydrator;
 #[AllowDynamicProperties]
 class InternalProxy
 {
-    use ActorTrait;
+    // An actor's interface may have methods of its own with these names, which the proxy has to call remotely.
+    use ActorTrait {
+        getTimer as private;
+        listTimers as private;
+        listReminders as private;
+    }
 
     private const HTTP_METHODS = [
         Get::class => 'GET',

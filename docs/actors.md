@@ -11,7 +11,8 @@ The runtime resolves method and timer names case-insensitively and returns `404 
 outside a marked interface. Dedicated lifecycle (`onActivation`, `onDeactivation`) and reminder (`remind`) callbacks work
 even without a marked interface.
 
-A marked interface exposes the instance methods it declares and inherits (SDK and magic methods remain reserved), across
+A marked interface exposes the instance methods it declares and inherits (magic methods and the SDK's own, such as
+`createTimer()`, `getTimer()`, `listTimers()` and `listReminders()`, remain reserved), across
 `DaprAppBuilder`, `ActorConfig`, Symfony and Laravel registrations. Proxy generation accepts any client interface, but
 the hosting actor must still expose the called method on a marked interface. Actor client calls reject empty path
 segments and the exact segments `.` and `..` with `InvalidArgumentException`.
@@ -106,14 +107,17 @@ See [Hosting the app callbacks](hosting.md#hosting-the-app-callbacks) for mounti
   `getTimer()`, `listTimers()`, `deleteTimer()`, and the same four for reminders, plus `onActivation()`,
   `onDeactivation()`, and `remind()` hooks. `createTimer()`, `deleteTimer()`, `createReminder()` and `deleteReminder()`
   return `void` and throw a `DaprException` unless the sidecar responds with `204`; inside `Concurrent::all()` they
-  suspend the calling task. Timers are ephemeral and invoke a method on a marked interface; reminders are persisted by
-  Dapr and invoke `remind()`. `Reminder::$dueTime` is always a `DateInterval`: for a reminder registered by another SDK
+  suspend the calling task. Timers invoke a method on a marked interface. The sidecar keeps them in memory: they
+  survive an idle deactivation, and activate the actor again, until you delete them, the actor moves to another host or the
+  sidecar stops. Reminders are persisted by Dapr and invoke `remind()`. `Reminder::$dueTime` is always a `DateInterval`: for a reminder registered by another SDK
   with a timestamp, it represents the remaining time (zero once elapsed). The runtime binds these helpers to the
   activation's type and ID before `onActivation()` runs (unless the actor overrides `init()`).
-- **Reading timers and reminders:** `getTimer($name)` and `getReminder($name)` return `null` when there is none, and
-  `listTimers()` and `listReminders()` return all of the actor. Outside the actor, use
-  `$client->actor->listActorTimers($reference)` and its siblings, in an app that hosts the type. Dapr returns the values
-  that you registered: a due time is not the remaining time, and repetitions are not reported.
+- **Reading timers and reminders:** `getTimer($name)` and `getReminder($name)` return `null` when there is none.
+  `listTimers()` and `listReminders()` return all timers or reminders of the actor. Outside the actor, use
+  `$client->actor->listActorTimers($reference)` and its siblings. Reminders can be read by any app that hosts the actor type,
+  timers only through the sidecar that owns the actor at the moment.
+  A due time registered as an interval comes back unchanged, one registered as a timestamp as the time that remains. Dapr
+  does not report the number of repetitions, so `Reminder::$repetitions` is `-1` even for a limited reminder.
 - **Deleting many reminders:** `$client->actor->deleteActorReminders('Counter')` deletes the reminders of every actor of a
   type, and `deleteActorReminders('Counter', $id)` those of one actor. Only an app that hosts the type may do this. The
   call uses the sidecar's gRPC port.

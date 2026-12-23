@@ -97,7 +97,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   - A call nests into a running turn only if it carries the reentrancy token of that turn. Others get `503 ERR_ACTOR_BUSY`,
     so a turn that Dapr has given up on can no longer mix with the next one.
   - Actors can read their timers and reminders with `getTimer()`, `listTimers()` and `listReminders()`; `ActorHandler`
-    offers the same for any hosted actor. `getReminder()` returns `null` for a missing reminder instead of throwing.
+    offers the same outside the actor. `getReminder()` returns `null` for a missing reminder instead of throwing.
   - `ActorWorker` hosts actors over a gRPC stream in a process without a web server, using the actors and settings of the
     app handler. Symfony and Laravel run it with `dapr:actors`.
 - **Configuration**

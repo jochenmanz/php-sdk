@@ -9,6 +9,13 @@ use GuzzleHttp\Psr7\Response;
 
 require_once __DIR__ . '/DaprTests.php';
 
+interface TraitTestCalendar
+{
+    public function listReminders(): array;
+
+    public function getTimer(): int;
+}
+
 class ActorTraitTest extends DaprTests
 {
     private function createActor(): TraitTestActor
@@ -68,13 +75,48 @@ class ActorTraitTest extends DaprTests
         );
     }
 
-    public function testOnlyAMissingTimerOrReminderIsNull(): void
+    public function testAProxyCallsAnActorsOwnMethodsWithTheSameNames(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '["dentist"]'), new Response(200, body: '7')]);
+        $calendar = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(TraitTestCalendar::class, 'i', 'T');
+
+        self::assertSame(['dentist'], $calendar->listReminders());
+        self::assertSame(7, $calendar->getTimer());
+        self::assertSame(
+            ['/v1.0/actors/T/i/method/listReminders', '/v1.0/actors/T/i/method/getTimer'],
+            array_map(static fn(array $call): string => $call['request']->getUri()->getPath(), $stack->history),
+        );
+    }
+
+    public function testRemindersOfAnActorWithASimilarIdAreLeftOut(): void
+    {
+        $stack = $this->getHttpClientStack([
+            new Response(200, body: '{"reminders":[{"name":"own","actorID":"i"},{"name":"other","actorID":"i||b"},{"name":"old"}]}'),
+        ]);
+        $reminders = $this->getNewActorHandler($stack->client)->listActorReminders(new ActorReference('i', 'T'));
+
+        self::assertSame(['own', 'old'], array_column($reminders, 'name'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['-5s'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['2020-01-01T00:00:00Z'])]
+    public function testADueTimeInThePastIsZero(string $dueTime): void
+    {
+        $stack = $this->getHttpClientStack([new Response(200, body: '{"dueTime":"' . $dueTime . '"}')]);
+        $timer = $this->getNewActorHandler($stack->client)->getActorTimer(new ActorReference('i', 'T'), 't');
+
+        self::assertEquals(new DateInterval('PT0S'), $timer?->dueTime);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['ERR_ACTOR_TIMER_NON_HOSTED'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['ERR_ACTOR_TIMER_NOT_OWNED'])]
+    public function testOnlyAMissingTimerOrReminderIsNull(string $code): void
     {
         $error = static fn(int $status, string $code): Response => new Response($status, body: json_encode(['errorCode' => $code]));
         $stack = $this->getHttpClientStack([
             $error(404, 'ERR_ACTOR_TIMER_NOT_FOUND'),
             $error(404, 'ERR_ACTOR_REMINDER_NOT_FOUND'),
-            $error(403, 'ERR_ACTOR_TIMER_NON_HOSTED'),
+            $error(403, $code),
         ]);
         $handler = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('i', 'T');

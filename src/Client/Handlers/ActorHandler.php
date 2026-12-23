@@ -223,8 +223,8 @@ class ActorHandler
     }
 
     /**
-     * @return Reminder|null null when the actor has no reminder with this name. The due time is the one it was created
-     *                       with, not the remaining time.
+     * @return Reminder|null null when the actor has no reminder with this name. Dapr does not report the number of
+     *                       repetitions, so `repetitions` is `-1`.
      *
      * @throws DaprException when this app does not host the actor, or the sidecar cannot be reached
      */
@@ -246,7 +246,8 @@ class ActorHandler
     }
 
     /**
-     * Lists the reminders of an actor. Dapr does not report how many repetitions are left.
+     * Lists the reminders of an actor. Dapr does not report the number of repetitions, so
+     * `repetitions` is `-1`.
      *
      * @return list<Reminder>
      *
@@ -265,7 +266,7 @@ class ActorHandler
         return PromiseHandler::handle(
             $this->transport->request('GET', $this->actorPath($actor, 'reminders')),
             /** @return list<Reminder> */
-            static fn(ResponseInterface $response): array => ActorSchedules::reminders()->all($response),
+            static fn(ResponseInterface $response): array => ActorSchedules::reminders()->all($actor, $response),
         );
     }
 
@@ -327,10 +328,9 @@ class ActorHandler
     }
 
     /**
-     * @return Timer|null null when the actor has no timer with this name. The due time is the one it was created with, not
-     *                    the remaining time.
+     * @return Timer|null null when the actor has no timer with this name
      *
-     * @throws DaprException when this sidecar does not host the actor, or cannot be reached
+     * @throws DaprException when this sidecar does not own the actor, or cannot be reached
      */
     public function getActorTimer(ActorReference $actor, string $name): ?Timer
     {
@@ -350,11 +350,11 @@ class ActorHandler
     }
 
     /**
-     * Lists the timers of an actor. Only the sidecar that hosts the actor knows them.
+     * Lists the timers of an actor. Only the sidecar that owns the actor knows them.
      *
      * @return list<Timer>
      *
-     * @throws DaprException when this app does not host the actor, or the sidecar cannot be reached
+     * @throws DaprException when this sidecar does not own the actor, or cannot be reached
      */
     public function listActorTimers(ActorReference $actor): array
     {
@@ -369,7 +369,7 @@ class ActorHandler
         return PromiseHandler::handle(
             $this->transport->request('GET', $this->actorPath($actor, 'timers')),
             /** @return list<Timer> */
-            static fn(ResponseInterface $response): array => ActorSchedules::timers()->all($response),
+            static fn(ResponseInterface $response): array => ActorSchedules::timers()->all($actor, $response),
         );
     }
 

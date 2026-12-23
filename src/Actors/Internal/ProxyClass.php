@@ -112,8 +112,9 @@ final class ProxyClass
         $base = new ReflectionClass(InternalProxy::class);
         $methods = [];
         foreach ($interface->getMethods() as $method) {
-            if ($base->hasMethod($method->getName()) && !$base->getMethod($method->getName())->isAbstract()) {
-                if (!self::inheritable($base->getMethod($method->getName()), $method)) {
+            $own = $base->hasMethod($method->getName()) ? $base->getMethod($method->getName()) : null;
+            if ($own !== null && !$own->isAbstract() && !$own->isPrivate()) {
+                if (!self::inheritable($own, $method)) {
                     throw new \InvalidArgumentException(sprintf(
                         "Cannot build an actor proxy for '%s': its method %s() conflicts with an internal proxy method of the same name and a different signature. Rename the method.",
                         $interface->getName(),

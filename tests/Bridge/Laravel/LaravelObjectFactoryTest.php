@@ -15,7 +15,7 @@ use Dapr\Exceptions\ObjectCreationFailed;
 use Dapr\Tests\Fixtures\ClockedWidget;
 use Dapr\Tests\Fixtures\ClockService;
 use Dapr\Tests\Fixtures\FixedClock;
-use Dapr\Tests\Fixtures\ActorClass;
+use Dapr\Tests\Fixtures\Actors\ActorClass;
 use Dapr\Tests\Fixtures\Laravel\Application;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;

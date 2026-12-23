@@ -16,7 +16,7 @@ use Dapr\Tests\Fixtures\HostedActors\HostedAliasActor;
 use Dapr\Tests\Fixtures\HostedActors\HostedBindingFactory;
 use Dapr\Tests\Fixtures\HostedActors\HostedOverriddenInitActor;
 use Dapr\Tests\Fixtures\HostedActors\HostedOwnInitActor;
-use Dapr\Tests\Fixtures\HostedPropertyNameActor;
+use Dapr\Tests\Fixtures\HostedActors\HostedPropertyNameActor;
 use DateInterval;
 use Fiber;
 use GuzzleHttp\Psr7\Response;

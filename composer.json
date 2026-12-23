@@ -111,11 +111,8 @@
     "psr-4": {
       "Dapr\\Tests\\": "tests"
     },
-    "classmap": [
-      "tests/Fixtures",
-      "tests/Mocks"
-    ],
     "exclude-from-classmap": [
+      "tests/Fixtures/actor-app.php",
       "tests/integration"
     ]
   },

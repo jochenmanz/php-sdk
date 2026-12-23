@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Dapr\Tests\State;
 
 use Dapr\Client\Handlers\StateHandler;

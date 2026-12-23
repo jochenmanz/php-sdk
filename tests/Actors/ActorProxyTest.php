@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Dapr\Tests\Actors;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Tests\Fixtures\ActorClass;
+use Dapr\Tests\Fixtures\Actors\ActorClass;
 use Dapr\Tests\Fixtures\Actors\IFullActor;
 use Dapr\Tests\Fixtures\Actors\IMultiArgumentActor;
-use Dapr\Tests\Fixtures\ITestActor;
+use Dapr\Tests\Fixtures\Actors\ITestActor;
 use GuzzleHttp\Psr7\Response;
 use Dapr\Tests\DaprTests;
 

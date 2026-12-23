@@ -11,8 +11,8 @@ use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Http\NotFound;
 use Dapr\Tests\DaprTests;
-use Dapr\Tests\Fixtures\ActorClass;
-use Dapr\Tests\Fixtures\BrokenActorWithState;
+use Dapr\Tests\Fixtures\Actors\ActorClass;
+use Dapr\Tests\Fixtures\Actors\BrokenActorWithState;
 use GuzzleHttp\Psr7\Response;
 use JetBrains\PhpStorm\Pure;
 
@@ -140,29 +140,29 @@ final class ActorRuntimeTest extends DaprTests
     public function testActivationHookRunsOncePerActorActivation(): void
     {
         class_exists(ActorClass::class);
-        \Dapr\Tests\Fixtures\ActivationCountingActor::$activationCount = 0;
-        $this->registerActor('TestActor', \Dapr\Tests\Fixtures\ActivationCountingActor::class, keepActive: true);
+        \Dapr\Tests\Fixtures\Actors\ActivationCountingActor::$activationCount = 0;
+        $this->registerActor('TestActor', \Dapr\Tests\Fixtures\Actors\ActivationCountingActor::class, keepActive: true);
         $runtime = $this->resolve(ActorRuntime::class);
         $reference = new ActorReference($this->actorId(), 'TestActor');
 
         $first = $runtime->resolveActor($reference, fn($actor) => $actor);
         $second = $runtime->resolveActor($reference, fn($actor) => $actor);
 
-        self::assertSame(1, \Dapr\Tests\Fixtures\ActivationCountingActor::$activationCount);
+        self::assertSame(1, \Dapr\Tests\Fixtures\Actors\ActivationCountingActor::$activationCount);
         self::assertSame($first, $second);
         self::assertSame('ready', $second->initialized);
 
         $runtime->resolveActor($reference, fn($actor) => $runtime->deactivateActor($actor));
         $third = $runtime->resolveActor($reference, fn($actor) => $actor);
 
-        self::assertSame(2, \Dapr\Tests\Fixtures\ActivationCountingActor::$activationCount);
+        self::assertSame(2, \Dapr\Tests\Fixtures\Actors\ActivationCountingActor::$activationCount);
         self::assertNotSame($first, $third);
     }
 
     public function testFailedActorTurnDoesNotRetainDirtyInstance(): void
     {
         class_exists(ActorClass::class);
-        $this->registerActor('TestActor', \Dapr\Tests\Fixtures\ActivationCountingActor::class);
+        $this->registerActor('TestActor', \Dapr\Tests\Fixtures\Actors\ActivationCountingActor::class);
         $runtime = $this->resolve(ActorRuntime::class);
         $reference = new ActorReference($this->actorId(), 'TestActor');
         $first = $runtime->resolveActor($reference, fn($actor) => $actor);

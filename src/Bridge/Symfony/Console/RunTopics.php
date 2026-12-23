@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Symfony\Console;
 
 use Dapr\AppCallback\DaprAppHandler;
-use Dapr\PubSub\TopicWorker;
+use Dapr\Worker\Internal\WorkerOptions;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -43,10 +43,8 @@ final class RunTopics extends Command
     #[\Override]
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        TopicWorker::fromOptions(
+        new WorkerOptions($input->getOption('dispatch'), $input->getOption('concurrency'))->topicWorker(
             $this->app,
-            $input->getOption('dispatch'),
-            $input->getOption('concurrency'),
             $this->logger,
         )->run();
 

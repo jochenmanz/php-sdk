@@ -278,8 +278,8 @@ class WorkflowWorkerTest extends TestCase
             }
         };
         $services = new Registry($resolver)->activity('Count', 'count');
-        self::assertSame('count', $services->getActivity('Count')());
-        self::assertSame(2, new Registry()->activity('Count', 'count')->getActivity('Count')([1, 2]));
+        self::assertSame('count', $services->handlers()->activity('Count')());
+        self::assertSame(2, new Registry()->activity('Count', 'count')->handlers()->activity('Count')([1, 2]));
     }
 
     public function testTheWorkflowRouteRemainsAvailableToAppsWithoutWorkflows(): void

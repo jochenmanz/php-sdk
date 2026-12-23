@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Laravel\Console;
 
-use Dapr\Actors\ActorWorker;
 use Dapr\AppCallback\DaprAppHandler;
+use Dapr\Worker\Internal\WorkerOptions;
 use Illuminate\Console\Command;
 use Psr\Log\LoggerInterface;
 
@@ -24,7 +24,7 @@ final class RunActors extends Command
 
     public function handle(DaprAppHandler $app, LoggerInterface $logger): int
     {
-        ActorWorker::fromOptions($app, $this->option('dispatch'), $this->option('concurrency'), $logger)->run();
+        new WorkerOptions($this->option('dispatch'), $this->option('concurrency'))->actorWorker($app, $logger)->run();
 
         return self::SUCCESS;
     }

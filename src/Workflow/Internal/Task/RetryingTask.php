@@ -6,7 +6,6 @@ namespace Dapr\Workflow\Internal\Task;
 
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Workflow\RetryPolicy;
-use Dapr\Workflow\Task;
 use Dapr\Workflow\TaskKind;
 
 /**
@@ -22,7 +21,7 @@ use Dapr\Workflow\TaskKind;
  *
  * @internal
  */
-final class RetryingTask extends Task
+final class RetryingTask extends ResolvableTask
 {
     private AttemptInFlight|RetryTimerInFlight $position;
 

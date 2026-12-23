@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Concurrency\Internal;
 
-use Dapr\Concurrency\Context;
 use Dapr\Exceptions\TaskCancelled;
 use GuzzleHttp\Promise\PromiseInterface;
 
@@ -24,7 +23,7 @@ final class TaskRunner
      */
     public function launch(Group $group, array $closures): void
     {
-        $context = Context::current();
+        $context = FiberLocal::captureAll();
         foreach ($closures as $key => $closure) {
             $task = Task::spawn($closure, $context, $group, $key);
             $this->tasks->add($task);

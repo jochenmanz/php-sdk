@@ -204,26 +204,29 @@ Your actor interfaces can keep their own method names, except for three that the
 `listTimers()` and `listReminders()`. An actor that you host cannot declare them for something else, neither in its class nor
 in its remote interface. You can still call them through a proxy on an actor that another SDK hosts.
 
-**`ActorRuntime` and `ActorStateManager` take an `ObjectFactory`** instead of a `DI\FactoryInterface`. Without a
-container, `ConstructorObjectFactory` fills constructor parameters from the runtime arguments and the services you
-register. With php-di, wrap the container:
+**`ActorRuntime` is internal.** `DaprAppBuilder` creates it, so no application calls `resolve_actor()`, `do_method()` or
+`deactivate_actor()` any more; to call an actor of your own app, use an `ActorProxy`. Actors, their states and caches come
+from an `ObjectFactory` instead of a `DI\FactoryInterface`. Without a container, `ConstructorObjectFactory` fills
+constructor parameters from the runtime arguments and the services you register. With php-di, wrap the container:
 
 ```php
 // 1.x
-$runtime = new \Dapr\Actors\ActorRuntime($config, new \Dapr\Actors\ActorStateManager($config, $container, $logger), $container, $logger);
+$runtime = new \Dapr\Actors\ActorRuntime($config, $factory, $container, $client);
 
 // 2.0
-$factory = new \Dapr\Bridge\PhpDi\PhpDiObjectFactory($container);
-$runtime = new \Dapr\Actors\ActorRuntime($config, new \Dapr\Actors\ActorStateManager($config, $factory, $logger), $factory, $logger);
+$handler = (new \Dapr\AppCallback\DaprAppBuilder())
+    ->actorConfig($config)
+    ->objectFactory(new \Dapr\Bridge\PhpDi\PhpDiObjectFactory($container))
+    ->logger($logger)
+    ->build();
 ```
 
-`DaprAppBuilder`, the Symfony bundle and the Laravel provider do this for you.
+The Symfony bundle and the Laravel provider do this for you.
 
 **State objects are stricter.**
 
-- `ActorState::init()` throws `Dapr\Exceptions\IllegalStateTransition` when a property was assigned before it, or when
-  it runs twice. 1.x silently discarded such writes. Declare defaults on properties instead of assigning them in the
-  constructor; otherwise every call to that actor type returns `404`.
+- An actor cannot be activated when its state object assigned a property in its constructor; 1.x silently discarded such
+  writes. Declare defaults on the properties instead; otherwise every call to that actor type returns `404`.
 - Each constructor parameter must use its own `ActorState` subclass. `ActorConfig` rejects two parameters of the same
   state class, because they would share one namespace and overwrite each other's cached keys.
 - A failed turn rolls back the whole activation. Deactivation clears the actor's file cache after the turn commits,
@@ -373,12 +376,8 @@ Methods moved to camelCase:
 
 | 1.x | 2.0 |
 | --- | --- |
-| `ActorRuntime::do_method()`, `deactivate_actor()`, `resolve_actor()` | `doMethod()`, `deactivateActor()`, `resolveActor()` |
 | `ActorConfig::get_actor_type_from_dapr_type()` | `getActorClass()` |
 | `ActorConfig::get_supported_actors()`, `get_idle_timeout()`, `get_scan_interval()`, `get_drain_timeout()`, `drain_enabled()` | `getSupportedActors()`, `getIdleTimeout()`, `getScanInterval()`, `getDrainTimeout()`, `drainEnabled()` |
-
-`ActorRuntime`'s protected 1.x helpers (`locate_actor()`, `get_states()` and the rest) are gone; the runtime is not
-meant to be extended.
 
 **Closed classes.** Value objects such as `StateItem`, `Subscription`, `Reminder` and `CloudEvent` are `final`, and most of
 them are read-only: create a new object instead of changing one. Middleware, `Topic` and `DaprAppBuilder` are `final` as

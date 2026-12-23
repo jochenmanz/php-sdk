@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
-use Dapr\Actors\ActorRuntime;
-use Dapr\Actors\ActorStateManager;
 use Dapr\Actors\Cache\CacheInterface;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\HealthCheck;
+use Dapr\Actors\Internal\ActorRuntime;
+use Dapr\Actors\Internal\ActorStateManager;
 use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\AppCallbacks;
 use Dapr\AppCallback\DaprAppHandler;

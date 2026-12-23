@@ -3,7 +3,7 @@
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorRuntime;
+use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Reminder;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Http\NotFound;

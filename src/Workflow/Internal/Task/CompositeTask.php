@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Internal\Task;
 
-use Dapr\Workflow\Task;
 use Dapr\Workflow\TaskKind;
 
 /**
@@ -17,9 +16,9 @@ use Dapr\Workflow\TaskKind;
  *
  * @internal
  */
-abstract class CompositeTask extends Task
+abstract class CompositeTask extends ResolvableTask
 {
-    /** @var array<array-key, Task> */
+    /** @var array<array-key, ResolvableTask> */
     private readonly array $children;
 
     /**
@@ -32,7 +31,7 @@ abstract class CompositeTask extends Task
         $seen = [];
         // @mago-expect analysis:mixed-assignment — the public array accepts runtime-invalid values so this loop can preserve its InvalidArgumentException; the value is narrowed immediately below.
         foreach ($tasks as $key => $task) {
-            if (!$task instanceof Task) {
+            if (!$task instanceof ResolvableTask) {
                 throw new \InvalidArgumentException(sprintf(
                     '%s accepts only Task objects returned by the WorkflowContext; element %s is %s.',
                     $kind->value,
@@ -56,7 +55,7 @@ abstract class CompositeTask extends Task
     }
 
     /**
-     * @return array<array-key, Task>
+     * @return array<array-key, ResolvableTask>
      */
     public function getChildren(): array
     {
@@ -71,7 +70,7 @@ abstract class CompositeTask extends Task
     /**
      * Evaluate nested composites, then return the children that are resolved at or before the cursor.
      *
-     * @return array<array-key, Task>
+     * @return array<array-key, ResolvableTask>
      */
     protected function resolvedChildren(int $cursor): array
     {
@@ -92,7 +91,7 @@ abstract class CompositeTask extends Task
      * History position of a resolved task. A task that needed no history event (an empty whenAll)
      * counts as resolved before everything else.
      */
-    protected static function orderOf(Task $task): int
+    protected static function orderOf(ResolvableTask $task): int
     {
         return $task->getResolution()->order ?? -1;
     }

@@ -8,7 +8,7 @@ use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\TaskCancelled;

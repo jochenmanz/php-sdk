@@ -127,7 +127,7 @@ suspends its closure (a PHP Fiber) instead of blocking, so the others make progr
 
 [Concurrency](concurrency.md) is the guide for the full behavior: results and nesting, `Concurrent::delay()`,
 cancellation with `TaskCancelled`, the calls that still block the group, `Concurrent::capture()` / `Context::run()`, and
-driving the scheduler from a host event loop with `Scheduler::pump()` and `Scheduler::setWaiter()`.
+driving the scheduler from a host event loop with `HostDriver::pump()` and `HostDriver::setWaiter()`.
 
 ## Serialization and typed responses
 

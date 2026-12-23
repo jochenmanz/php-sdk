@@ -9,7 +9,6 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Helpers\Internal\Environment;
-use Dapr\Worker\Internal\WorkerOptions;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Internal\Worker\WorkItemExecutor;
@@ -51,7 +50,7 @@ final readonly class WorkflowWorker
         LoggerInterface $logger = new NullLogger(),
     ): self {
         $worker = self::with(new LocalExecutor($registry, $logger), $concurrency, $sidecar, $logger);
-        $registry->freeze();
+        $registry->handlers()->freeze();
 
         return $worker;
     }
@@ -85,26 +84,6 @@ final readonly class WorkflowWorker
         }
 
         return self::with(new HttpExecutor($url, $secret, $timeout, $logger), $concurrency, $sidecar, $logger);
-    }
-
-    /**
-     * Constructs a worker from CLI command options.
-     *
-     * @throws InvalidArgumentException when concurrency is not a positive integer
-     *
-     * @internal used by framework bridges
-     */
-    public static function fromOptions(
-        Registry $registry,
-        mixed $dispatch,
-        mixed $concurrency,
-        LoggerInterface $logger,
-    ): self {
-        $options = new WorkerOptions($dispatch, $concurrency);
-
-        return $options->url === null
-            ? self::inProcess($registry, $options->concurrency ?? 1, logger: $logger)
-            : self::dispatchingTo($options->url, $options->concurrency ?? 8, logger: $logger);
     }
 
     /**

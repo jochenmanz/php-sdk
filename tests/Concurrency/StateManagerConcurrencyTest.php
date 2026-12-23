@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Consistency\Consistency;
 use Dapr\Mocks\VirtualSidecar;
 use Dapr\State\Attributes\StateStore;

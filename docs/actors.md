@@ -172,27 +172,20 @@ actor of the same in-process worker: the call waits for a process that is waitin
 
 ## Building actors without a container
 
-`ActorRuntime` creates actors, their state objects and their cache through `Dapr\Actors\ObjectFactory`. The default
+The SDK creates actors, their state objects and their cache through `Dapr\Actors\ObjectFactory`. The default
 `ConstructorObjectFactory` fills constructor parameters from runtime arguments (`id` and state objects), registered
-services, and parameter defaults without recursive autowiring:
+services, and parameter defaults without recursive autowiring. Register the services that your actors or states type-hint:
 
 ```php
-$factory = new \Dapr\Actors\ConstructorObjectFactory([
-    \Dapr\Client\Handlers\ActorHandler::class => $actorHandler,
-    \Psr\Log\LoggerInterface::class => $logger, // needed by every ActorState
-    Mailer::class => $mailer, // extra service type-hinted by your actor or state
-]);
-$config = new \Dapr\Actors\ActorConfig(['Counter' => Counter::class]);
-$runtime = new \Dapr\Actors\ActorRuntime(
-    $config,
-    new \Dapr\Actors\ActorStateManager($config, $factory, $logger),
-    $factory,
-    $logger,
-    $actorHandler, // binds timer/reminder helpers when the factory does not call init()
-);
+$handler = new \Dapr\AppCallback\DaprAppBuilder()
+    ->actors(['Counter' => Counter::class])
+    ->logger($logger)
+    ->service(Mailer::class, $mailer)
+    ->build();
 ```
 
-Hosts with a container bind `ObjectFactory` to an adapter so actors can type-hint their services:
+To build them with a container, pass an adapter to `DaprAppBuilder::objectFactory()`. The Symfony bundle and the Laravel
+provider bind theirs:
 
 | Host | Adapter | How actor dependencies resolve |
 | --- | --- | --- |

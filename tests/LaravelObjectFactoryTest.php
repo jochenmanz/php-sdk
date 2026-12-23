@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorRuntime;
+use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Cache\MemoryCache;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Bridge\Laravel\DaprServiceProvider;

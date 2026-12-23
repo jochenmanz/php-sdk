@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Internal;
 
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\Internal\Scheduler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\RequestInterface;

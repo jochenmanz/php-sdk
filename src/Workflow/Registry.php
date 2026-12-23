@@ -6,8 +6,7 @@ namespace Dapr\Workflow;
 
 use Dapr\AppCallback\HandlerResolver;
 use Dapr\Exceptions\IllegalStateTransition;
-use Dapr\Workflow\Internal\Worker\HandlerInstance;
-use Dapr\Workflow\Internal\Worker\VersionNotAvailable;
+use Dapr\Workflow\Internal\Worker\RegisteredHandlers;
 
 /**
  * Registry of workflows and activities keyed by name.
@@ -18,17 +17,12 @@ use Dapr\Workflow\Internal\Worker\VersionNotAvailable;
  */
 final class Registry
 {
-    /** @var array<string, non-empty-array<array-key, callable|string>> by name and version; `''` is the code without a version */
-    private array $workflows = [];
+    private readonly RegisteredHandlers $handlers;
 
-    /** @var array<string, callable|string> */
-    private array $activities = [];
-
-    private bool $frozen = false;
-
-    public function __construct(
-        private readonly ?HandlerResolver $resolver = null,
-    ) {}
+    public function __construct(?HandlerResolver $resolver = null)
+    {
+        $this->handlers = new RegisteredHandlers($resolver);
+    }
 
     /**
      * @param callable|string $workflow `fn(WorkflowContext $context, mixed $input): mixed`, or a class name
@@ -56,14 +50,7 @@ final class Registry
      */
     public function versionedWorkflow(string $name, array $versions): self
     {
-        $this->assertOpen();
-        if ($versions === []) {
-            throw new RegistryException("Workflow '{$name}' needs at least one version.");
-        }
-        if (array_key_exists($name, $this->workflows)) {
-            throw new RegistryException("Workflow '{$name}' is already registered.");
-        }
-        $this->workflows[$name] = $versions;
+        $this->handlers->addWorkflow($name, $versions);
 
         return $this;
     }
@@ -76,89 +63,16 @@ final class Registry
      */
     public function activity(string $name, callable|string $activity): self
     {
-        $this->assertOpen();
-        if (array_key_exists($name, $this->activities)) {
-            throw new RegistryException("Activity '{$name}' is already registered.");
-        }
-        $this->activities[$name] = $activity;
+        $this->handlers->addActivity($name, $activity);
 
         return $this;
     }
 
     /**
-     * Returns the version that a new instance of the workflow gets, or null when the workflow has no versions.
-     *
-     * @throws RegistryException when the workflow is not registered
-     *
-     * @internal
+     * @internal the workers and the app handler look the handlers up here
      */
-    public function currentVersion(string $name): ?string
+    public function handlers(): RegisteredHandlers
     {
-        $version = (string) array_key_last($this->versions($name));
-
-        return $version === '' ? null : $version;
-    }
-
-    /**
-     * @param ?string $version null for the code without a version
-     *
-     * @throws RegistryException when the workflow is not registered
-     * @throws VersionNotAvailable when this version of it is missing
-     *
-     * @internal
-     */
-    public function getWorkflow(string $name, ?string $version = null): callable
-    {
-        // An instance with a version waits even if the whole workflow is missing, as after a rollback.
-        $versions = $version === null ? $this->versions($name) : $this->workflows[$name] ?? [];
-
-        return HandlerInstance::of(
-            $this->resolver,
-            $versions[$version ?? ''] ?? throw new VersionNotAvailable(
-                $version === null
-                    ? "Workflow '{$name}' has only named versions, but the instance started without one."
-                    : "Version '{$version}' of workflow '{$name}' is not registered.",
-            ),
-        );
-    }
-
-    /**
-     * @throws RegistryException when the activity is not registered
-     *
-     * @internal
-     */
-    public function getActivity(string $name): callable
-    {
-        return HandlerInstance::of(
-            $this->resolver,
-            $this->activities[$name] ?? throw new RegistryException("Activity '{$name}' is not registered."),
-        );
-    }
-
-    /**
-     * Freezes registrations so every worker in the process serves the same set of names.
-     *
-     * @internal
-     */
-    public function freeze(): void
-    {
-        $this->frozen = true;
-    }
-
-    /**
-     * @return non-empty-array<array-key, callable|string>
-     */
-    private function versions(string $name): array
-    {
-        return $this->workflows[$name] ?? throw new RegistryException("Workflow '{$name}' is not registered.");
-    }
-
-    private function assertOpen(): void
-    {
-        if ($this->frozen) {
-            throw new IllegalStateTransition(
-                'Register workflows and activities before the worker or the app handler starts.',
-            );
-        }
+        return $this->handlers;
     }
 }

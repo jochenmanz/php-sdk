@@ -171,12 +171,13 @@ crosses the context like any other exception.
 ## Driving a host event loop
 
 A top-level `all()` or `race()` drives the scheduler itself: it pumps until its group has ended. Called from inside a
-host event loop (Revolt, ReactPHP, Swoole), that busy loop blocks the host. The scheduler exposes two seams so the host
-can drive it instead:
+host event loop (Revolt, ReactPHP, Swoole), that busy loop blocks the host. With `Dapr\Concurrency\HostDriver` the host
+drives the scheduler instead:
 
-- `Scheduler::get()->pump()` executes one scheduling round: it polls the clients' cURL handles, drains Guzzle's promise
+- `HostDriver::pump()` executes one scheduling round: it polls the clients' cURL handles, drains Guzzle's promise
   callbacks, and advances every runnable task. It is cheap and meant to be called from a short periodic host timer.
-- `Scheduler::get()->setWaiter($waiter)` controls how a top-level `all()` or `race()` waits for its group. The waiter
+- `HostDriver::isIdle()` tells whether no task is running and no call or delay is in flight, so that the timer may stop.
+- `HostDriver::setWaiter($waiter)` controls how a top-level `all()` or `race()` waits for its group. The waiter
   receives `$whenSettled`: calling `$whenSettled($wake)` arranges for `$wake` to run from `pump()` after the group has
   ended and Guzzle's promise queue has drained (or immediately when the group has already ended). `$wake` must schedule the host
   resumption through the host's own loop rather than resuming synchronously inside `pump()`. Pass `null` to restore the
@@ -184,11 +185,9 @@ can drive it instead:
   current PHP Fiber for Amp and React, not in a Swoole coroutine — so the scheduler falls back to its own pump loop.
 
 ```php
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\HostDriver;
 
-$scheduler = Scheduler::get();
-
-$scheduler->setWaiter(static function (\Closure $whenSettled): void {
+HostDriver::setWaiter(static function (\Closure $whenSettled): void {
     if (\Fiber::getCurrent() === null) {
         return; // not on the host loop: let all() pump the scheduler
     }
@@ -198,12 +197,9 @@ $scheduler->setWaiter(static function (\Closure $whenSettled): void {
 });
 
 // The host's periodic timer, every few milliseconds while anything is pending:
-$scheduler->pump();
-// and once $scheduler->liveTasks() === 0 && $scheduler->inFlight() === 0, stop that timer.
+HostDriver::pump();
+// and once HostDriver::isIdle() returns true, stop that timer.
 ```
-
-Two counters help a host timer decide when to stop: `liveTasks()` reports unfinished tasks, and `inFlight()` reports
-unsettled transfers and delays. Both return `0` when the SDK is idle.
 
 For the client, use a transport whose cURL handle does not block the host loop while it is polled:
 
@@ -222,9 +218,8 @@ The three ready-made adapters below install the waiter and the timer for you.
 
 ## Host adapters
 
-Each adapter is a thin wrapper around `Scheduler::get()->pump()` and `Scheduler::get()->setWaiter()`: it suspends a
-top-level `all()` or `race()` on its own loop and pumps the scheduler from a short timer until `liveTasks()` and
-`inFlight()` are both 0, then stops the timer again. They change nothing in the scheduler itself.
+Each adapter is a thin wrapper around `HostDriver`: it suspends a top-level `all()` or `race()` on its own loop and pumps
+the scheduler from a short timer until `isIdle()` is true, then stops the timer again. They change nothing in the scheduler itself.
 
 | Adapter | Needs | Suspends a group on | Pumps from |
 | --- | --- | --- | --- |

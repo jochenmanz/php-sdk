@@ -10,8 +10,10 @@ use Dapr\Client\Transport\RpcTransport;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Exceptions\DaprException;
 use Dapr\Testing\Internal\FakeAnswers;
+use Dapr\Testing\Internal\FakeBroker;
 use Dapr\Testing\Internal\FakeRpcs;
 use Dapr\Testing\Internal\FakeStateStore;
+use Dapr\Testing\Internal\RequestRecord;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Promise\FulfilledPromise;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -37,8 +39,7 @@ final class FakeSidecar implements SidecarTransport, RpcTransport
 
     private readonly FakeRpcs $fakeRpcs;
 
-    /** @var list<PublishedEvent> */
-    private array $published = [];
+    private readonly FakeBroker $broker;
 
     /** @var array<string, FakeStateStore> */
     private array $stores = [];
@@ -48,6 +49,7 @@ final class FakeSidecar implements SidecarTransport, RpcTransport
     public function __construct()
     {
         $this->answers = new FakeAnswers();
+        $this->broker = new FakeBroker();
         $this->fakeRpcs = new FakeRpcs();
     }
 
@@ -129,7 +131,7 @@ final class FakeSidecar implements SidecarTransport, RpcTransport
     public function published(?string $topic = null): array
     {
         return array_values(array_filter(
-            $this->published,
+            $this->broker->events,
             static fn(PublishedEvent $event): bool => $topic === null || $event->topic === $topic,
         ));
     }
@@ -137,7 +139,7 @@ final class FakeSidecar implements SidecarTransport, RpcTransport
     #[\Override]
     public function request(string $method, string $path, array $options = []): PromiseInterface
     {
-        $request = RecordedRequest::fromOptions($method, $path, $options);
+        $request = RequestRecord::of($method, $path, $options);
         $this->requests[] = $request;
 
         $answer =
@@ -170,10 +172,7 @@ final class FakeSidecar implements SidecarTransport, RpcTransport
             return $this->stores[$segments[3]]->answer($request, $segments[4] ?? null);
         }
         if ($segments[2] === 'publish' && $request->method === 'POST') {
-            $this->published = [
-                ...$this->published,
-                ...PublishedEvent::fromRequest($request, array_slice($segments, 3)),
-            ];
+            $this->broker->publish($request, array_slice($segments, 3));
 
             return new Response(204);
         }

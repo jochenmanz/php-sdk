@@ -25,14 +25,17 @@ final readonly class LocalExecutor implements WorkItemExecutor
 {
     private Codec $codec;
 
+    private RegisteredHandlers $handlers;
+
     private WorkflowTurn $turn;
 
     public function __construct(
-        private Registry $registry,
+        Registry $registry,
         private LoggerInterface $logger,
     ) {
         $this->codec = new Codec();
-        $this->turn = new WorkflowTurn($registry, $logger);
+        $this->handlers = $registry->handlers();
+        $this->turn = new WorkflowTurn($this->handlers, $logger);
     }
 
     #[\Override]
@@ -96,7 +99,7 @@ final readonly class LocalExecutor implements WorkItemExecutor
      */
     private function activity(ActivityContext $context): array
     {
-        $activity = $this->registry->getActivity($context->getActivityName());
+        $activity = $this->handlers->activity($context->getActivityName());
         $result = JsonPayload::encode($activity($context, $context->getInput()));
 
         return ['result' => $result === null ? null : ['value' => $result]];

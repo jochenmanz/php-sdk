@@ -7,7 +7,7 @@ use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Ticker;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\EtagConflict;
 use Dapr\Mocks\VirtualSidecar;

@@ -55,7 +55,7 @@ class ActorStateTest extends DaprTests
         $first->state = 'one';
         $second->other = 'two';
 
-        $this->resolve(\Dapr\Actors\ActorStateManager::class)->commit(['first' => $first, 'second' => $second]);
+        $this->resolve(\Dapr\Actors\Internal\ActorStateManager::class)->commit(['first' => $first, 'second' => $second]);
 
         $this->assertCount(1, $stack->history);
         $this->assertRequestUri('/v1.0/actors/actor/id/state', $stack->history[0]['request']);
@@ -73,7 +73,7 @@ class ActorStateTest extends DaprTests
         unset($first->state);
         $second->other = 'two';
 
-        $this->resolve(\Dapr\Actors\ActorStateManager::class)->commit([$first, $second]);
+        $this->resolve(\Dapr\Actors\Internal\ActorStateManager::class)->commit([$first, $second]);
 
         $this->assertRequestBody(
             json_encode([
@@ -97,7 +97,7 @@ class ActorStateTest extends DaprTests
         $second = $this->getSecondState($handler, $secondCache);
         $first->state = 'one';
         $second->other = 'two';
-        $manager = $this->resolve(\Dapr\Actors\ActorStateManager::class);
+        $manager = $this->resolve(\Dapr\Actors\Internal\ActorStateManager::class);
 
         try {
             $manager->commit([$first, $second]);
@@ -125,7 +125,7 @@ class ActorStateTest extends DaprTests
         $cache = $this->recordingCache('first');
         $state = $this->getStartedState('actor', 'id', $handler, $cache);
         $state->state = 'one';
-        $manager = $this->resolve(\Dapr\Actors\ActorStateManager::class);
+        $manager = $this->resolve(\Dapr\Actors\Internal\ActorStateManager::class);
 
         try {
             $manager->commit([$state]);
@@ -152,7 +152,7 @@ class ActorStateTest extends DaprTests
         $second->state = 'same';
 
         try {
-            $this->resolve(\Dapr\Actors\ActorStateManager::class)->commit([$first, $second]);
+            $this->resolve(\Dapr\Actors\Internal\ActorStateManager::class)->commit([$first, $second]);
             $this->fail('A key pending in two states must be rejected');
         } catch (InvalidArgumentException $exception) {
             $this->assertStringContainsString("'state'", $exception->getMessage());
@@ -183,7 +183,7 @@ class ActorStateTest extends DaprTests
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('same actor');
         try {
-            $this->resolve(\Dapr\Actors\ActorStateManager::class)->commit([$first, $other]);
+            $this->resolve(\Dapr\Actors\Internal\ActorStateManager::class)->commit([$first, $other]);
         } finally {
             $this->assertCount(0, $stack->history);
         }
@@ -200,7 +200,7 @@ class ActorStateTest extends DaprTests
         $second = $this->getSecondState($handler, $healthyCache);
         $first->state = 'one';
         $second->other = 'two';
-        $manager = $this->resolve(\Dapr\Actors\ActorStateManager::class);
+        $manager = $this->resolve(\Dapr\Actors\Internal\ActorStateManager::class);
 
         $manager->commit([$first, $second]);
 
@@ -224,7 +224,7 @@ class ActorStateTest extends DaprTests
         $cache->failFlushes = 2;
         $state = $this->getStartedState('actor', 'id', $handler, $cache);
         $state->state = 'one';
-        $manager = $this->resolve(\Dapr\Actors\ActorStateManager::class);
+        $manager = $this->resolve(\Dapr\Actors\Internal\ActorStateManager::class);
 
         $manager->commit([$state]);
         $manager->commit([$state]);

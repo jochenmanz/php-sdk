@@ -63,6 +63,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   - Host loop adapters `Dapr\Bridge\Amp\HostLoop`, `Dapr\Bridge\React\HostLoop` and `Dapr\Bridge\Swoole\HostLoop` suspend
     a top-level `Concurrent::all()` on the host's loop and pump the scheduler from its timer instead of blocking it.
     Host libraries remain optional (`suggest`); `examples/{amp,react,swoole}` demonstrate the adapters.
+    `Dapr\Concurrency\HostDriver` connects any other event loop.
   - Unified error contract: every SDK exception implements `Dapr\Exceptions\DaprThrowable`; `DaprException` carries the
     HTTP status and `errorCode`; `SidecarUnavailable` reports unreachable sidecars.
 - **Building blocks**
@@ -297,6 +298,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 - Deprecated 1.x classes: `Dapr\DaprClient`, `Dapr\Client`, `DaprClientBuilder`, `SecretManager`, `PubSub\Publish`,
   `PubSub\Subscriptions`, `StateManagerOld`, `TransactionalStateOld`.
 - Legacy actor proxy generators and the `#[DaprType]` attribute.
+- `Dapr\Actors\ActorRuntime` from the public API. `DaprAppBuilder` creates the runtime.
 - `Dapr\Client\DaprResponse`, which nothing returned.
 - The configurable serialization/deserialization framework and `Dapr\Formats`.
 - Config keys that nothing read: `grpc_port` and `log_level` (Symfony `dapr` config and Laravel `config/dapr.php`), and

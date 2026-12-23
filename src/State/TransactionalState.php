@@ -59,10 +59,11 @@ abstract class TransactionalState
         $this->values = DeclaredProperties::defaults($this->reflectionClass);
         $this->phase = TransactionPhase::Loading;
         try {
-            $loaded = $this->stateManager->readObject($this, $prefix, $parallelism, $metadata ?? []);
+            $objects = $this->stateManager->objects();
+            $loaded = $objects->read($this, $prefix, $parallelism, $metadata ?? []);
             $loaded->assertAssignableTo($this->reflectionClass);
             $this->phase = TransactionPhase::Hydrating;
-            $this->stateManager->applyObject($this, $loaded);
+            $objects->apply($this, $loaded);
         } catch (\Throwable $failure) {
             $this->phase = $previousPhase;
             $this->values = $firstBegin ? DeclaredProperties::defaults($this->reflectionClass) : $previousValues;
@@ -189,14 +190,15 @@ abstract class TransactionalState
         $this->phase = TransactionPhase::Committing;
         try {
             $store = DeclaredStore::of($this->reflectionClass);
+            $objects = $this->stateManager->objects();
             $operations = TransactionOperations::from(
                 $this->transaction,
                 $this->prefix,
-                $this->stateManager->getEtagsForObject($this),
+                $objects->etagsOf($this),
                 $store->consistency,
             );
             if ($operations !== []) {
-                $this->stateManager->executeObjectTransaction($this, $store->name, $operations, $metadata ?? []);
+                $objects->transact($this, $store->name, $operations, $metadata ?? []);
             }
         } catch (\Throwable $failure) {
             $this->phase = TransactionPhase::Open;

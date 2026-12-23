@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\Console;
 
-use Dapr\Actors\ActorWorker;
 use Dapr\AppCallback\DaprAppHandler;
+use Dapr\Worker\Internal\WorkerOptions;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -43,10 +43,8 @@ final class RunActors extends Command
     #[\Override]
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        ActorWorker::fromOptions(
+        new WorkerOptions($input->getOption('dispatch'), $input->getOption('concurrency'))->actorWorker(
             $this->app,
-            $input->getOption('dispatch'),
-            $input->getOption('concurrency'),
             $this->logger,
         )->run();
 

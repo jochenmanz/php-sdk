@@ -4,20 +4,26 @@ declare(strict_types=1);
 
 namespace Dapr\Worker\Internal;
 
+use Dapr\Actors\ActorWorker;
+use Dapr\PubSub\TopicWorker;
+use Dapr\Workflow\Registry;
+use Dapr\Workflow\WorkflowWorker;
 use InvalidArgumentException;
+use Psr\Http\Server\RequestHandlerInterface;
+use Psr\Log\LoggerInterface;
 
 /**
- * Options of the console commands that run a worker.
+ * Options of the console commands that run a worker, and the workers they describe.
  *
- * @internal
+ * @internal used by the framework bridges
  */
 final readonly class WorkerOptions
 {
     /** The app's base URL, or null to run in-process. */
-    public ?string $url;
+    private ?string $url;
 
-    /** Null for the worker's default. */
-    public ?int $concurrency;
+    /** @var array{concurrency?: int} empty for the worker's default */
+    private array $limit;
 
     /**
      * @throws InvalidArgumentException when concurrency is not a number
@@ -26,8 +32,40 @@ final readonly class WorkerOptions
     {
         $this->url = is_string($dispatch) && $dispatch !== '' ? $dispatch : null;
         $limit = $concurrency === null ? null : filter_var($concurrency, FILTER_VALIDATE_INT);
-        $this->concurrency = $limit === false
-            ? throw new InvalidArgumentException('The concurrency must be a number')
-            : $limit;
+        $this->limit = match ($limit) {
+            false => throw new InvalidArgumentException('The concurrency must be a number'),
+            null => [],
+            default => ['concurrency' => $limit],
+        };
+    }
+
+    /**
+     * @throws InvalidArgumentException when concurrency is less than 1
+     */
+    public function actorWorker(RequestHandlerInterface $app, LoggerInterface $logger): ActorWorker
+    {
+        return $this->url === null
+            ? ActorWorker::inProcess($app, ...$this->limit, logger: $logger)
+            : ActorWorker::dispatchingTo($this->url, ...$this->limit, logger: $logger);
+    }
+
+    /**
+     * @throws InvalidArgumentException when concurrency is less than 1
+     */
+    public function topicWorker(RequestHandlerInterface $app, LoggerInterface $logger): TopicWorker
+    {
+        return $this->url === null
+            ? TopicWorker::inProcess($app, ...$this->limit, logger: $logger)
+            : TopicWorker::dispatchingTo($this->url, ...$this->limit, logger: $logger);
+    }
+
+    /**
+     * @throws InvalidArgumentException when concurrency is less than 1
+     */
+    public function workflowWorker(Registry $registry, LoggerInterface $logger): WorkflowWorker
+    {
+        return $this->url === null
+            ? WorkflowWorker::inProcess($registry, ...$this->limit, logger: $logger)
+            : WorkflowWorker::dispatchingTo($this->url, ...$this->limit, logger: $logger);
     }
 }

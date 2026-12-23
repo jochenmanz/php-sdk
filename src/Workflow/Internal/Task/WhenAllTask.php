@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Internal\Task;
 
-use Dapr\Workflow\Task;
 use Dapr\Workflow\TaskKind;
 
 /**
@@ -53,12 +52,12 @@ final class WhenAllTask extends CompositeTask
         }
 
         if (count($resolved) === count($this->getChildren())) {
-            $last = array_reduce($resolved, static fn(?Task $latest, Task $child): Task => $latest === null
-                || self::orderOf($child) > self::orderOf($latest)
-                    ? $child
-                    : $latest);
+            $last = array_reduce($resolved, static fn(
+                ?ResolvableTask $latest,
+                ResolvableTask $child,
+            ): ResolvableTask => $latest === null || self::orderOf($child) > self::orderOf($latest) ? $child : $latest);
             $this->complete(array_map(
-                static fn(Task $child): mixed => $child->getResult(),
+                static fn(ResolvableTask $child): mixed => $child->getResult(),
                 $resolved,
             ), $last?->getResolution());
         }

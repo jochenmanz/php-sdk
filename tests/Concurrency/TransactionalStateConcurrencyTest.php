@@ -5,7 +5,7 @@ declare(strict_types=1);
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Mocks\SuspendingJson;
 use Dapr\Mocks\VirtualSidecar;

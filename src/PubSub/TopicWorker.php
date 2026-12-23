@@ -11,7 +11,6 @@ use Dapr\Grpc\Internal\Channel;
 use Dapr\PubSub\Internal\TopicStreams;
 use Dapr\Worker\Internal\RemoteApp;
 use Dapr\Worker\Internal\StreamWorker;
-use Dapr\Worker\Internal\WorkerOptions;
 use InvalidArgumentException;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
@@ -61,26 +60,6 @@ final readonly class TopicWorker
         float $timeout = 60.0,
     ): self {
         return self::with(new RemoteApp($url, $timeout), $concurrency, $sidecar, $logger);
-    }
-
-    /**
-     * Constructs a worker from CLI command options.
-     *
-     * @throws InvalidArgumentException when concurrency is not a positive integer
-     *
-     * @internal used by framework bridges
-     */
-    public static function fromOptions(
-        RequestHandlerInterface $app,
-        mixed $dispatch,
-        mixed $concurrency,
-        LoggerInterface $logger,
-    ): self {
-        $options = new WorkerOptions($dispatch, $concurrency);
-
-        return $options->url === null
-            ? self::inProcess($app, $options->concurrency ?? 1, logger: $logger)
-            : self::dispatchingTo($options->url, $options->concurrency ?? 8, logger: $logger);
     }
 
     /**

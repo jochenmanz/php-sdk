@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Laravel\Console;
 
+use Dapr\Worker\Internal\WorkerOptions;
 use Dapr\Workflow\Registry;
-use Dapr\Workflow\WorkflowWorker;
 use Illuminate\Console\Command;
 use Psr\Log\LoggerInterface;
 
@@ -24,7 +24,10 @@ final class RunWorkflows extends Command
 
     public function handle(Registry $registry, LoggerInterface $logger): int
     {
-        WorkflowWorker::fromOptions($registry, $this->option('dispatch'), $this->option('concurrency'), $logger)->run();
+        new WorkerOptions($this->option('dispatch'), $this->option('concurrency'))->workflowWorker(
+            $registry,
+            $logger,
+        )->run();
 
         return self::SUCCESS;
     }

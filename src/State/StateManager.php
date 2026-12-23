@@ -12,24 +12,16 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\DeleteStateFailure;
 use Dapr\Exceptions\EtagConflict;
 use Dapr\Exceptions\SaveStateFailure;
-use Dapr\Helpers\Internal\Hydrator;
-use Dapr\State\Internal\DeclaredProperties;
-use Dapr\State\Internal\DeclaredStore;
-use Dapr\State\Internal\LoadedObject;
-use Dapr\State\Internal\ObjectEtags;
-use Dapr\State\Internal\TransactionOperations;
+use Dapr\State\Internal\StateObjects;
 
-// @mago-expect lint:cyclomatic-complexity — all persistence failure paths are mapped to exceptions here
-// @mago-expect lint:too-many-methods — object, bulk, and transaction entry points share one ETag map
 class StateManager
 {
-    /** @var \WeakMap<object, ObjectEtags> */
-    private \WeakMap $objMap;
+    private readonly StateObjects $objects;
 
     public function __construct(
         private StateHandler $state,
     ) {
-        $this->objMap = new \WeakMap();
+        $this->objects = new StateObjects($state);
     }
 
     public function save(string $storeName, StateItem $item): void
@@ -91,34 +83,7 @@ class StateManager
         ?Consistency $consistency = null,
     ): void {
         TransactionalState::assertOutsideTransaction($item, 'saveObject');
-        $reflection = new \ReflectionClass($item);
-        $store = DeclaredStore::of($reflection);
-        // ETags apply only to the keys they were loaded under.
-        $loaded = $this->objMap[$item] ?? null;
-        $loaded = $loaded?->prefix === $prefix ? $loaded : null;
-        // An explicit last-write save sends no ETags. Every other one must not reuse spent ones.
-        $sent = $consistency?->isFirstWrite() === false ? null : $loaded;
-        $sent?->assertFresh($item::class);
-        $consistency ??= $store->consistency;
-
-        $items = [];
-        foreach (DeclaredProperties::of($reflection) as $property) {
-            $key = $property->getName();
-            $etag = $sent->etags[$key] ?? null;
-            $items[] = new StateItem(
-                $prefix . $key,
-                $property->getValue($item),
-                $consistency,
-                $etag === null ? null : (string) $etag,
-                $metadata ?? [],
-            );
-        }
-        try {
-            $this->state->save($store->name, ...$items);
-        } catch (DaprException $e) {
-            throw new SaveStateFailure("Failed to save object state to store '{$store->name}'", previous: $e);
-        }
-        $this->spend($item, $loaded);
+        $this->objects->save($item, $prefix, $metadata, $consistency);
     }
 
     /**
@@ -129,57 +94,7 @@ class StateManager
     public function loadObject(object $into, string $prefix = '', int $parallelism = 10, array $metadata = []): void
     {
         TransactionalState::assertOutsideTransaction($into, 'loadObject');
-        $this->applyObject($into, $this->readObject($into, $prefix, $parallelism, $metadata));
-    }
-
-    /**
-     * Read phase of {@see loadObject()}: fetches keys without mutating `$into`. Because the calling task may
-     * suspend here, callers guarding object state must reject writes until {@see applyObject()} completes.
-     *
-     * @param array<array-key, mixed> $metadata
-     *
-     * @internal part of {@see TransactionalState::begin()}
-     */
-    public function readObject(object $into, string $prefix, int $parallelism, array $metadata): LoadedObject
-    {
-        $reflection = new \ReflectionClass($into);
-        $store = DeclaredStore::of($reflection);
-        $properties = DeclaredProperties::of($reflection);
-        $keys = array_map(static fn(string $key): string => $prefix . $key, array_column($properties, 'name'));
-        $requestedKeys = array_fill_keys($keys, true);
-        $values = [];
-        $etags = [];
-        $results = $this->state->getBulk($store->name, $keys, $parallelism, $metadata);
-        foreach ($results as $key => $item) {
-            if (!array_key_exists($key, $requestedKeys)) {
-                continue;
-            }
-            if ($item->error !== null) {
-                throw new DaprException("Failed to load state '{$key}' from store '{$store->name}': {$item->error}");
-            }
-            if (!$item->found) {
-                continue;
-            }
-            $property = substr($key, strlen($prefix));
-            $values[$property] = Hydrator::resolveFromProperty($reflection->getProperty($property), $item->value);
-            $etags[$property] = $item->etag;
-        }
-
-        return new LoadedObject($values, $etags, $prefix);
-    }
-
-    /**
-     * @internal part of {@see TransactionalState::begin()}
-     */
-    public function applyObject(object $into, LoadedObject $loaded): void
-    {
-        foreach (array_keys($loaded->values) as $property) {
-            // @mago-expect analysis:string-member-selector — Hydration targets reflected public properties
-            // @mago-expect analysis:ambiguous-object-property-access — The target class is supplied at runtime
-            $into->$property = $loaded->values[$property];
-        }
-
-        $this->objMap[$into] = new ObjectEtags($loaded->etags, prefix: $loaded->prefix);
+        $this->objects->apply($into, $this->objects->read($into, $prefix, $parallelism, $metadata));
     }
 
     /**
@@ -191,36 +106,17 @@ class StateManager
         $this->state->transaction($storeName, $operations, $metadata);
     }
 
-    /**
-     * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
-     * @param array<array-key, mixed> $metadata
-     *
-     * @internal part of {@see TransactionalState::commit()}
-     */
-    public function executeObjectTransaction(object $obj, string $storeName, array $operations, array $metadata): void
-    {
-        $loaded = TransactionOperations::carriesEtag($operations) ? $this->objMap[$obj] ?? null : null;
-        $loaded?->assertFresh($obj::class);
-        $this->state->transaction($storeName, $operations, $metadata);
-        $this->spend($obj, $loaded);
-    }
-
-    /**
-     * Marks the ETags that a write has replaced as spent. A concurrent load may have brought newer ones while the write
-     * was suspended; those stay.
-     */
-    private function spend(object $object, ?ObjectEtags $loaded): void
-    {
-        if ($loaded !== null && ($this->objMap[$object] ?? null) === $loaded) {
-            $this->objMap[$object] = $loaded->spend();
-        }
-    }
-
     /** @return array<string, int|string|null> */
     public function getEtagsForObject(object $obj): array
     {
-        $loaded = $this->objMap[$obj] ?? null;
+        return $this->objects->etagsOf($obj);
+    }
 
-        return $loaded === null ? [] : $loaded->etags;
+    /**
+     * @internal {@see TransactionalState} loads and commits its keys here, in steps of its own
+     */
+    public function objects(): StateObjects
+    {
+        return $this->objects;
     }
 }

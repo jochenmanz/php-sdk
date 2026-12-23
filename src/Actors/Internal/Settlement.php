@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\ActorState;
-use Dapr\Actors\ActorStateManager;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\TaskCancelled;
 use Throwable;
@@ -107,11 +106,12 @@ final readonly class Settlement
     {
         try {
             $isCommit = $ticket->op === SettleOp::Commit;
-            $commitError = $isCommit ? $this->commit($ticket->states) : null;
+            $committed = $isCommit ? $this->commit($ticket->states) : true;
+            $commitError = $committed instanceof Throwable ? $committed : null;
             $clearTicket = $this->ledger->finishSettle(
                 $ticket,
                 ok: $isCommit ? $commitError === null : $this->stateManager->rollBack($ticket->states),
-                cacheClean: !$isCommit || $this->areCachesClean($ticket->states),
+                cacheClean: $committed === true,
             );
         } finally {
             $this->ledger->unwind($ticket);
@@ -124,25 +124,17 @@ final readonly class Settlement
 
     /**
      * @param array<string, ActorState> $states
+     *
+     * @return bool|Throwable whether every cache was flushed, or the failure of the commit
      */
-    private function commit(array $states): ?Throwable
+    private function commit(array $states): bool|Throwable
     {
         try {
-            $this->stateManager->commit($states);
-
-            return null;
+            return $this->stateManager->commit($states);
         } catch (Throwable $error) {
             $this->stateManager->rollBack($states);
 
             return $error;
         }
-    }
-
-    /**
-     * @param array<string, ActorState> $states
-     */
-    private function areCachesClean(array $states): bool
-    {
-        return array_all($states, static fn(ActorState $state): bool => $state->isLastCommitCacheClean());
     }
 }

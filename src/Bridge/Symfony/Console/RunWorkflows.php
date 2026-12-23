@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Bridge\Symfony\Console;
 
+use Dapr\Worker\Internal\WorkerOptions;
 use Dapr\Workflow\Registry;
-use Dapr\Workflow\WorkflowWorker;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -43,10 +43,8 @@ final class RunWorkflows extends Command
     #[\Override]
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        WorkflowWorker::fromOptions(
+        new WorkerOptions($input->getOption('dispatch'), $input->getOption('concurrency'))->workflowWorker(
             $this->registry,
-            $input->getOption('dispatch'),
-            $input->getOption('concurrency'),
             $this->logger,
         )->run();
 

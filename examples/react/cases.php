@@ -8,7 +8,7 @@ namespace Dapr\Examples\React\Cases;
 use Dapr\Bridge\React\HostLoop;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Scheduler;
+use Dapr\Concurrency\HostDriver;
 use React\EventLoop\Loop;
 use React\EventLoop\TimerInterface;
 use React\Promise\Deferred;
@@ -386,7 +386,7 @@ try {
 } catch (\Throwable $e) {
     $result = ['ok' => false, 'error' => $e::class . ': ' . $e->getMessage()];
 } finally {
-    Scheduler::get()->setWaiter(null);
+    HostDriver::setWaiter(null);
     Loop::stop();
 }
 echo 'RESULT ', json_encode($result === [] ? ['ok' => false] : $result), "\n";

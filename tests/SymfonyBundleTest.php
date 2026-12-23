@@ -73,6 +73,29 @@ class SymfonyBundleTest extends TestCase
         }
     }
 
+    public function testOperationsOverGrpcUseTheContainersTransportAndTheClientSettings(): void
+    {
+        $kernel = new SymfonyBridgeKernel(
+            ['client' => ['timeout' => 7, 'connect_timeout' => 1.5]],
+            static function (ContainerBuilder $container): void {
+                $container->setAlias('test.rpc', \Dapr\Client\Transport\RpcTransport::class)->setPublic(true);
+                $container->setAlias('test.client', \Dapr\Client\DaprClient::class)->setPublic(true);
+            },
+        );
+        $this->kernels[] = $kernel;
+        $kernel->boot();
+        $rpc = $kernel->getContainer()->get('test.rpc');
+        self::assertEquals(
+            new \Dapr\Client\Transport\GrpcTransport(\Dapr\Client\SidecarConfig::fromEnvironment(), 7.0, 1.5),
+            $rpc,
+        );
+
+        $client = $kernel->getContainer()->get('test.client');
+        foreach ([$client->actor, $client->jobs, $client->workflow] as $handler) {
+            self::assertSame($rpc, new ReflectionProperty($handler, 'rpc')->getValue($handler));
+        }
+    }
+
     public function testTheSidecarClientCarryingTheApiTokenIsNotTheAppsGuzzleClient(): void
     {
         $registered = [];

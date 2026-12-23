@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Laravel;
 
 use Dapr\Client\DaprHttpClient;
+use Dapr\Client\SidecarConfig;
+use Dapr\Client\Transport\GrpcTransport;
 use GuzzleHttp\Client;
+use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Psr\Log\LoggerInterface;
 
@@ -18,17 +21,12 @@ final class HttpClientFactory
     {
         $config = ProviderSettings::repository($app);
         // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
-        $timeout = $config->get('dapr.client.timeout', DaprHttpClient::DEFAULT_TIMEOUT);
-        // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
-        $connect = $config->get('dapr.client.connect_timeout', DaprHttpClient::DEFAULT_CONNECT_TIMEOUT);
-        // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
         $retries = $config->get('dapr.client.retries', 0);
 
         // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
         $port = $config->get('dapr.http_port');
         $options = [
-            'timeout' => $timeout === null ? null : self::seconds('dapr.client.timeout', $timeout),
-            'connectTimeout' => self::seconds('dapr.client.connect_timeout', $connect),
+            ...self::timeouts($config),
             'logger' => $config->get('dapr.client.log_calls', false) === true
                 ? $app->make(LoggerInterface::class)
                 : null,
@@ -39,6 +37,35 @@ final class HttpClientFactory
         return is_string($port) && $port !== '' || is_int($port)
             ? DaprHttpClient::sidecar($port, ...$options)
             : DaprHttpClient::fromEnvironment(...$options);
+    }
+
+    /**
+     * The client for the operations without an HTTP API.
+     */
+    public static function rpc(Container $app): GrpcTransport
+    {
+        return new GrpcTransport(
+            SidecarConfig::fromEnvironment(),
+            ...self::timeouts(ProviderSettings::repository($app)),
+        );
+    }
+
+    /**
+     * @return array{timeout: float|null, connectTimeout: float}
+     *
+     * @throws \InvalidArgumentException
+     */
+    private static function timeouts(Repository $config): array
+    {
+        // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
+        $timeout = $config->get('dapr.client.timeout', DaprHttpClient::DEFAULT_TIMEOUT);
+        // @mago-expect analysis:mixed-assignment — Laravel config values are untyped; checked below
+        $connect = $config->get('dapr.client.connect_timeout', DaprHttpClient::DEFAULT_CONNECT_TIMEOUT);
+
+        return [
+            'timeout' => $timeout === null ? null : self::seconds('dapr.client.timeout', $timeout),
+            'connectTimeout' => self::seconds('dapr.client.connect_timeout', $connect),
+        ];
     }
 
     /**

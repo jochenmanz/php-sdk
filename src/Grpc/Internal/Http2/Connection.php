@@ -112,40 +112,7 @@ final class Connection implements Ticker
      */
     public static function open(Endpoint $endpoint, float $timeout): self
     {
-        $context = stream_context_create([
-            'socket' => [
-                // Flush small frames immediately instead of waiting for Nagle/delayed ACK.
-                'tcp_nodelay' => true,
-                // Detect silently dropped peers even while PHP is busy.
-                'so_keepalive' => true,
-                'tcp_keepidle' => 30,
-                'tcp_keepintvl' => 10,
-                'tcp_keepcnt' => 3,
-            ],
-            'ssl' => ['alpn_protocols' => 'h2', 'peer_name' => trim($endpoint->host, '[]')],
-        ]);
-        $address = ($endpoint->tls ? 'tls' : 'tcp') . "://{$endpoint->authority()}";
-        $reason = '';
-        set_error_handler(static function (int $_, string $message) use (&$reason): bool {
-            $reason = $message;
-
-            return true;
-        });
-        try {
-            $socket = stream_socket_client($address, timeout: $timeout, context: $context);
-        } finally {
-            restore_error_handler();
-        }
-
-        if ($socket === false) {
-            throw new ConnectionFailed("The sidecar's gRPC port could not be reached: {$reason}");
-        }
-        if ($endpoint->tls && (stream_get_meta_data($socket)['crypto']['alpn_protocol'] ?? null) !== 'h2') {
-            fclose($socket);
-            throw new ConnectionFailed('The gRPC endpoint did not negotiate HTTP/2 over TLS');
-        }
-
-        return new self($socket, $endpoint);
+        return new self(new Dialer($endpoint, $timeout)->dial(), $endpoint);
     }
 
     /**
@@ -309,7 +276,8 @@ final class Connection implements Ticker
         $readable = [$this->socket];
         $writable = $this->outgoing === '' ? [] : [$this->socket];
         $except = [];
-        $wait = (int) ($seconds * 1_000_000);
+        // At most until the next deadline. A response that arrived in time while PHP was busy still counts.
+        $wait = (int) (max(0.0, min($seconds, $this->nextDeadline() - self::now())) * 1_000_000);
         // Signals interrupt stream_select() with a warning, which is not a failure.
         $ready = self::quietly(static function () use (&$readable, &$writable, &$except, $wait): int|false {
             return stream_select($readable, $writable, $except, 0, $wait);
@@ -587,6 +555,11 @@ final class Connection implements Ticker
             unset($this->streams[$stream->id], $this->waiting[$stream->id]);
             $stream->end($failure);
         }
+    }
+
+    private function nextDeadline(): float
+    {
+        return min([INF, ...array_map(static fn(Stream $stream): float => $stream->deadline ?? INF, $this->streams)]);
     }
 
     private function expire(): void

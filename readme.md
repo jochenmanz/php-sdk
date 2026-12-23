@@ -98,11 +98,12 @@ build applications with this SDK and ships with the package.
 | Configuration: subscribe (SSE stream) | Not supported | Deprecated `subscribe()` throws `ConfigurationStreamUnsupported`, because Dapr 1.19 returns a finite registration instead of a stream |
 | Distributed lock | Supported | Dapr alpha API (`/v1.0-alpha1/lock`) |
 | Cryptography: encrypt, decrypt, streams | Supported | Dapr alpha API (`/v1.0-alpha1/crypto`) |
-| Jobs (schedule, get, delete, callbacks) | Supported | |
+| Jobs (schedule, get, list, delete, callbacks) | Supported | |
 | Conversation (LLM) | Supported | Dapr alpha API (`/v1.0-alpha2/conversation`) |
 | Actors: host and typed client proxies | Supported | |
 | Workflows: write and run them, manage instances | Supported | Workers use gRPC and need no PHP extension |
-| Workflow history, listing, rerun and schedules | Not supported | Dapr offers them over gRPC only |
+| Workflow history, listing and rerun | Supported | Over gRPC, without a PHP extension |
+| Workflow schedules | Not supported | Dapr 1.19.0 defines but does not serve them |
 | Binary store, search, vector | Supported | Dapr 1.19 alpha APIs; provider capabilities vary |
 
 # Quick start

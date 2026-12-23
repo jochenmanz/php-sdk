@@ -24,13 +24,21 @@ final class ClientDefinition
             $definition->setArgument('$httpPort', $httpPort);
         }
 
-        $definition
-            ->setArgument('$timeout', $client['timeout'] > 0 ? $client['timeout'] : null)
-            ->setArgument('$connectTimeout', $client['connect_timeout'])
-            ->setArgument('$retries', $client['retries'])
-            ->setArgument(
-                '$logger',
-                $client['log_calls'] ? new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE) : null,
-            );
+        self::configureTimeouts($definition, $client);
+        $definition->setArgument('$retries', $client['retries'])->setArgument(
+            '$logger',
+            $client['log_calls'] ? new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE) : null,
+        );
+    }
+
+    /**
+     * @param array{timeout: float, connect_timeout: float, ...} $client
+     */
+    public static function configureTimeouts(Definition $definition, array $client): void
+    {
+        $definition->setArgument('$timeout', $client['timeout'] > 0 ? $client['timeout'] : null)->setArgument(
+            '$connectTimeout',
+            $client['connect_timeout'],
+        );
     }
 }

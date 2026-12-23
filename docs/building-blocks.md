@@ -241,7 +241,15 @@ $client->jobs->schedule(
 $client->jobs->schedule('remind-42', data: ['order' => 42], dueTime: '10m', overwrite: true); // once, in ten minutes
 $job = $client->jobs->get('nightly-report'); // Job: $job->schedule, $job->getData(); throws DaprException if there is none
 $client->jobs->delete('nightly-report');
+
+foreach ($client->jobs->list() as $job) {
+    echo $job->name;
+}
+$client->jobs->deleteByPrefix('report-');
 ```
+
+`list()` and `deleteByPrefix()` have no HTTP API in Dapr, so they use the sidecar's gRPC port (`DAPR_GRPC_ENDPOINT`, or
+`DAPR_GRPC_PORT` on localhost).
 
 ## Cryptography
 

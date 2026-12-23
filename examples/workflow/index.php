@@ -53,8 +53,28 @@ if ($status->runtimeStatus !== WorkflowStatus::TERMINATED) {
 }
 echo "   Status after termination: {$status->runtimeStatus->value}\n\n";
 
-echo "7. Purging workflow...\n";
+echo "7. Reading the history...\n";
+$history = $handler->getHistory($instanceId);
+foreach ($history as $event) {
+    echo "   {$event->type} {$event->name}\n";
+}
+echo "\n";
+
+echo "8. Running the workflow again from its first activity...\n";
+$assigned = array_find($history, static fn($event): bool => $event->type === 'taskScheduled');
+$secondId = $handler->rerun($instanceId, $assigned->id);
+$handler->waitForWorkflowStart($secondId);
+$handler->raiseEvent($secondId, 'approval', ['approved' => true]);
+$handler->raiseEvent($secondId, 'finish');
+$status = $handler->waitForWorkflowCompletion($secondId, timeoutSeconds: 60);
+if ($status->runtimeStatus !== WorkflowStatus::COMPLETED) {
+    throw new \RuntimeException("Expected a completed workflow, got {$status->runtimeStatus->value}");
+}
+echo "   Workflow {$secondId} completed\n\n";
+
+echo "9. Purging both workflows...\n";
 $handler->purgeWorkflow($instanceId);
-echo "   Workflow purged\n\n";
+$handler->purgeWorkflow($secondId);
+echo "   Workflows purged\n\n";
 
 echo "=== Example completed ===\n";

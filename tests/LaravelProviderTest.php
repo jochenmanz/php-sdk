@@ -64,6 +64,28 @@ class LaravelProviderTest extends TestCase
         self::assertInstanceOf(\GuzzleHttp\HandlerStack::class, $http->getConfig('handler'));
     }
 
+    public function testOperationsOverGrpcUseTheBoundTransportAndTheClientSettings(): void
+    {
+        $app = $this->app(['client' => ['timeout' => 7, 'connect_timeout' => 1.5]]);
+        self::assertEquals(
+            new \Dapr\Client\Transport\GrpcTransport(\Dapr\Client\SidecarConfig::fromEnvironment(), 7.0, 1.5),
+            $app->make(\Dapr\Client\Transport\RpcTransport::class),
+        );
+
+        $app = $this->app([]);
+        $fake = new \Dapr\Testing\FakeSidecar();
+        $fake->respondToRpc('dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType', []);
+        $fake->respondToRpc('dapr.proto.runtime.v1.Dapr/ListJobs', []);
+        $fake->respondToRpc('TaskHubSidecarService/GetInstanceHistory', []);
+        $app->instance(\Dapr\Client\Transport\RpcTransport::class, $fake);
+        $client = $app->make(\Dapr\Client\DaprClient::class);
+        $client->actor->deleteActorReminders('Demo');
+        $client->jobs->list();
+        $client->workflow->getHistory('a');
+
+        self::assertCount(3, $fake->rpcs, 'Every handler must use the transport of the container');
+    }
+
     public function testTheSidecarClientCarryingTheApiTokenIsNotTheAppsGuzzleClient(): void
     {
         $app = $this->app([]);

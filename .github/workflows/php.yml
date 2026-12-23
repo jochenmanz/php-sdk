@@ -45,7 +45,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/protoc"
           "$RUNNER_TEMP/protoc/bin/pip" install grpcio-tools==1.76.0
-          "$RUNNER_TEMP/protoc/bin/python" -m grpc_tools.protoc -Iproto --include_imports --descriptor_set_out="$RUNNER_TEMP/descriptors.binpb" proto/orchestrator_service.proto
+          "$RUNNER_TEMP/protoc/bin/python" -m grpc_tools.protoc -Iproto --include_imports --descriptor_set_out="$RUNNER_TEMP/descriptors.binpb" proto/orchestrator_service.proto proto/dapr/proto/runtime/v1/dapr.proto
           cmp proto/descriptors.binpb "$RUNNER_TEMP/descriptors.binpb"
 
       - name: Run test suite

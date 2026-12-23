@@ -99,6 +99,9 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
     events, fan-out and continue-as-new. It runs either in-process or by dispatching work items to the app's web server
     (`DaprAppBuilder::workflows()`). Symfony and Laravel configure `workflows` and `activities` and run them with
     `dapr:workflows`. Communication uses gRPC and requires neither a PHP extension nor an extra package.
+  - `$client->workflow->getHistory()`, `rerun()`, `rerunWithInput()` and `listInstanceIds()`, `$client->jobs->list()` and
+    `deleteByPrefix()`, and `$client->actor->deleteActorReminders()`. Dapr offers these only over gRPC; the client uses
+    it for them alone, through the replaceable `RpcTransport`. `FakeSidecar::respondToRpc()` stubs them.
   - `SidecarConfig` reads `DAPR_GRPC_ENDPOINT` and `DAPR_GRPC_PORT`; `GrpcException` carries the status of a failed gRPC call.
   - HTTP workflow lifecycle management (`$client->workflow`: `scheduleNewWorkflow`, `waitForWorkflowStart`,
     `waitForWorkflowCompletion`, `getWorkflowState`, `raiseEvent`, `suspendWorkflow`, `resumeWorkflow`,
@@ -128,6 +131,8 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 - The remaining handlers validate their responses too: a workflow state with an invalid timestamp, sidecar metadata, a
   state query, a bulk publish report or an actor reminder with a field of the wrong type throws `MalformedResponse`
   instead of a `\TypeError` or date-parser exception.
+- `$client->jobs->get()` returns the job's data itself. It used to return the protobuf envelope that Dapr wraps around it
+  (`{"@type": ..., "value": ...}`).
 - `getReminder()` parses reminders registered with an RFC 3339 timestamp, as other SDKs do; its `dueTime` is the
   remaining time. Previously it threw. Reminder callbacks carrying RFC 3339 timestamps are delivered as well, and
   unreadable `dueTime` or `period` values respond with `400` instead of `500`. Go duration formats such as `0`, `+5s`

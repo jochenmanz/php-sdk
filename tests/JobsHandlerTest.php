@@ -69,6 +69,17 @@ class JobsHandlerTest extends TestCase
         $this->assertSame(['task' => 'backup'], $result->data);
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['{"@type":"type.googleapis.com/google.protobuf.Value","value":{"n":1}}', ['n' => 1]])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['{"@type":"type.googleapis.com/google.protobuf.Value","value":null}', null])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['{"@type":"type.googleapis.com/shop.Order","value":1}', ['@type' => 'type.googleapis.com/shop.Order', 'value' => 1]])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['{"@type":"type.googleapis.com/google.protobuf.Custom","value":1}', ['@type' => 'type.googleapis.com/google.protobuf.Custom', 'value' => 1]])]
+    public function testGetRemovesTheEnvelopeDapr119PutsAroundTheData(string $data, mixed $expected): void
+    {
+        $handler = $this->createHandler([new Response(200, [], "{\"name\":\"my-job\",\"data\":{$data}}")]);
+
+        self::assertSame($expected, $handler->get('my-job')?->getData());
+    }
+
     public function testGetThrowsForAMissingJobAsDapr119ReportsIt(): void
     {
         // Dapr 1.19 returns HTTP 500 with this error code for a missing job.

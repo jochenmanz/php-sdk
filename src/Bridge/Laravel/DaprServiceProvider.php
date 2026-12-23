@@ -36,6 +36,7 @@ use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Client\Transport\GuzzleTransport;
+use Dapr\Client\Transport\RpcTransport;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\Defaults\Response\ApplicationJson;
@@ -159,6 +160,7 @@ class DaprServiceProvider extends ServiceProvider
 
             return new GuzzleTransport($client);
         });
+        $this->app->singleton(RpcTransport::class, HttpClientFactory::rpc(...));
     }
 
     private function registerSingletons(): void
@@ -172,6 +174,7 @@ class DaprServiceProvider extends ServiceProvider
             static fn(Container $app): ActorHandler => new ActorHandler(
                 $app->make(SidecarTransport::class),
                 $app->make(ReentrancyTokenContext::class),
+                $app->make(RpcTransport::class),
             ),
         );
         $this->app->singleton(

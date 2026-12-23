@@ -12,6 +12,9 @@ use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\ReentrancyTokenContext;
+use Dapr\Client\SidecarConfig;
+use Dapr\Client\Transport\GrpcTransport;
+use Dapr\Client\Transport\RpcTransport;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
@@ -24,12 +27,22 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
 // @mago-expect lint:too-many-methods — each actor operation has a public method and private request builder sharing one transport
+// @mago-expect lint:cyclomatic-complexity — one small branch per operation and response check
 class ActorHandler
 {
+    private RpcTransport $rpc;
+
+    /**
+     * @param ?RpcTransport $rpc for the operations without an HTTP API; connects to `DAPR_GRPC_ENDPOINT` or
+     *                           `DAPR_GRPC_PORT` when omitted
+     */
     public function __construct(
         private SidecarTransport $transport,
         private ?ReentrancyTokenContext $reentrancyTokenContext = null,
-    ) {}
+        ?RpcTransport $rpc = null,
+    ) {
+        $this->rpc = $rpc ?? new GrpcTransport(SidecarConfig::fromEnvironment());
+    }
 
     /**
      * Returns the context whose token is sent as `Dapr-Reentrancy-Id` on actor calls.
@@ -280,6 +293,23 @@ class ActorHandler
             $this->transport->request('DELETE', $this->actorPath($actor, 'reminders', $name)),
             self::confirmNoContent(...),
         );
+    }
+
+    /**
+     * Deletes all reminders of an actor type, or of a single actor.
+     *
+     * @throws \InvalidArgumentException when `$actorType` is empty
+     * @throws DaprException when this app does not host the actor type, or the sidecar cannot be reached
+     */
+    public function deleteActorReminders(string $actorType, ?string $actorId = null): void
+    {
+        if ($actorType === '' || $actorId === '') {
+            throw new \InvalidArgumentException('The actor type and ID must not be empty');
+        }
+        $this->rpc->call('dapr.proto.runtime.v1.Dapr/UnregisterActorRemindersByType', [
+            'actor_type' => $actorType,
+            'actor_id' => $actorId,
+        ]);
     }
 
     /**

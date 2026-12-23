@@ -71,7 +71,7 @@ wrong shape, is a `MalformedResponse`.
 | `DaprException` | The sidecar returned an error status or an unfollowed redirect (3xx). `getStatusCode()` returns the HTTP status, `getDaprErrorCode()` returns the sidecar's `errorCode` (such as `ERR_STATE_STORE_NOT_FOUND`), and `getResponseBody()` returns the raw error body including any building-block details. | Check configuration, retry, or report. |
 | `ConnectionFailed` (a `SidecarUnavailable`) | No connection was established and no bytes were sent on any attempt. Determined from cURL's sent-byte counter, so non-cURL clients and streamed calls report a plain `SidecarUnavailable`. | Retry, or wait with `awaitSidecarStarted()`. |
 | `SidecarUnavailable` (a `DaprException`) | No response arrived: the connection dropped or timed out. Unless it is a `ConnectionFailed`, a write or publish may have succeeded. | Retry only if idempotent; do not compensate as if it definitely failed. |
-| `GrpcException` (a `DaprException`) | The sidecar rejected a gRPC call (used only by [workflow workers](workflows.md)). `status` holds the gRPC status. | Inspect the message, and check `DAPR_API_TOKEN` for `UNAUTHENTICATED`. |
+| `GrpcException` (a `DaprException`) | The sidecar rejected a gRPC call. Only operations without an HTTP API use gRPC, such as [workflow workers](workflows.md) and `jobs->list()`. `status` holds the gRPC status. | Inspect the message, and check `DAPR_API_TOKEN` for `UNAUTHENTICATED`. |
 | `SaveStateFailure`, `DeleteStateFailure`, `StaleObjectEtags` (all `DaprException`) | A state write was rejected, for example due to an ETag conflict. | Reload the state and retry. |
 | `ConfigurationStreamUnsupported` (a `DaprException`) | Deprecated `configuration->subscribe()` received Dapr 1.19's finite registration instead of an SSE stream. `cleanedUp` indicates whether the sidecar confirmed unsubscription; otherwise `subscriptionId` (when known) gives the ID to unsubscribe. | Switch to `register()` with a mounted `ConfigurationReceiver`. |
 | `EtagConflict` (a `DaprException`) | A state write was rejected because the stored ETag no longer matched the one sent. | Reload the item and retry, or abort. |
@@ -193,6 +193,7 @@ self::assertSame(['id' => 'order-1'], $sidecar->published('orders')[0]->data);
 | --- | --- |
 | State: get, bulk get, save, delete, transaction | Stores values per state store. Stale ETags fail with the same status Dapr returns, so `EtagConflict` can be tested. TTLs and queries are not simulated. |
 | Publish, bulk publish | Records a `PublishedEvent` accessible via `published()`. Events are not delivered to subscribers. |
+| Operations over gRPC, such as `jobs->list()` | Return the fields configured via `respondToRpc()`. The fake checks them against Dapr's message definition and records each call in `$rpcs`. |
 | Everything else | Returns the response configured via `respond()` or `respondToInvoke()`. Unstubbed calls throw a `LogicException` naming the missing route. |
 
 ```php
@@ -212,6 +213,7 @@ $sidecar
 
 ```php
 $sidecar->respondOnce('POST', '/v1.0/state/statestore', new Response(409)); // the next save throws EtagConflict
+$sidecar->respondToRpc('dapr.proto.runtime.v1.Dapr/ListJobs', ['jobs' => [['name' => 'nightly']]]); // jobs->list()
 ```
 
 `$sidecar->requests` lists every call with its method, path, query, headers and body.

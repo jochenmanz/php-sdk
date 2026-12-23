@@ -4,16 +4,21 @@ declare(strict_types=1);
 
 namespace Dapr\Client\Handlers;
 
+use Dapr\Client\Handlers\Internal\JobMessage;
 use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\PromiseHandler;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Job;
 use Dapr\Client\JobFailurePolicy;
+use Dapr\Client\SidecarConfig;
+use Dapr\Client\Transport\GrpcTransport;
+use Dapr\Client\Transport\RpcTransport;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\MalformedResponse;
+use Dapr\Grpc\Internal\AnyValue;
 use Dapr\Helpers\JsonHelper;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -21,9 +26,18 @@ use Psr\Http\Message\ResponseInterface;
 // @mago-expect lint:excessive-parameter-list — maps to Dapr jobs API request body fields
 class JobsHandler
 {
+    private RpcTransport $rpc;
+
+    /**
+     * @param ?RpcTransport $rpc for the operations without an HTTP API; connects to `DAPR_GRPC_ENDPOINT` or
+     *                           `DAPR_GRPC_PORT` when omitted
+     */
     public function __construct(
         private SidecarTransport $transport,
-    ) {}
+        ?RpcTransport $rpc = null,
+    ) {
+        $this->rpc = $rpc ?? new GrpcTransport(SidecarConfig::fromEnvironment());
+    }
 
     /**
      * @param ?string $schedule cron expression or `@every 1m`-style period
@@ -110,7 +124,7 @@ class JobsHandler
 
         return match (true) {
             $job === null => null,
-            is_array($job) => Job::fromArray($job),
+            is_array($job) => Job::fromArray([...$job, 'data' => AnyValue::unwrap($job['data'] ?? null)]),
             default => throw MalformedResponse::expected('a JSON object or null', $response, $body),
         };
     }
@@ -129,5 +143,34 @@ class JobsHandler
             $this->transport->request('DELETE', '/v1.0/jobs/' . PathSegment::encode($name, 'name')),
             static fn(ResponseInterface $response): null => null,
         );
+    }
+
+    /**
+     * Lists every job of this app.
+     *
+     * @return list<Job>
+     *
+     * @throws DaprException when the sidecar rejects the call or cannot be reached
+     */
+    public function list(): array
+    {
+        /** @var array{jobs: list<array<string, mixed>>} $response */
+        $response = $this->rpc->call('dapr.proto.runtime.v1.Dapr/ListJobs', []);
+
+        return array_map(JobMessage::toJob(...), $response['jobs']);
+    }
+
+    /**
+     * Deletes every job of this app whose name starts with `$prefix`.
+     *
+     * @throws \InvalidArgumentException when `$prefix` is empty, which would delete all jobs
+     * @throws DaprException when the sidecar rejects the call or cannot be reached
+     */
+    public function deleteByPrefix(string $prefix): void
+    {
+        if ($prefix === '') {
+            throw new \InvalidArgumentException('An empty prefix would delete every job of the app');
+        }
+        $this->rpc->call('dapr.proto.runtime.v1.Dapr/DeleteJobsByPrefix', ['name_prefix' => $prefix]);
     }
 }

@@ -40,8 +40,8 @@ composer require dapr/php-sdk:dev-main
 | Start, inspect, or steer a workflow | `$client->workflow` | call |
 | Call an LLM | `$client->conversation` | call |
 
-**Not supported by this SDK:** streaming subscriptions (events arrive as HTTP callbacks), and workflow history,
-listing, rerun, or schedules. Report these limits rather than inventing APIs.
+**Not supported by this SDK:** streaming subscriptions (events arrive as HTTP callbacks), and workflow
+schedules (start a workflow from a job instead). Report these limits rather than inventing APIs.
 
 ## Call the sidecar
 
@@ -304,6 +304,7 @@ Start and steer instances from anywhere:
 $id = $client->workflow->scheduleNewWorkflow('Checkout', input: ['lines' => []]);
 $client->workflow->raiseEvent($id, 'approved', ['by' => 'ada']);
 $state = $client->workflow->waitForWorkflowCompletion($id, timeoutSeconds: 60); // $state->getOutput()
+$history = $client->workflow->getHistory($id); // rerun($id, $event->id) repeats from a scheduled step
 ```
 
 ## Errors

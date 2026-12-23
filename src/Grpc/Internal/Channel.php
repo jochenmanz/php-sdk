@@ -40,12 +40,9 @@ final readonly class Channel
     /**
      * @throws \Dapr\Exceptions\ConnectionFailed when the sidecar cannot be reached
      */
-    public static function open(SidecarConfig $config): self
+    public static function open(SidecarConfig $config, float $connectTimeout = self::CONNECT_TIMEOUT): self
     {
-        return new self(
-            Connection::open(Endpoint::parse($config->grpcEndpoint), self::CONNECT_TIMEOUT),
-            $config->apiToken,
-        );
+        return new self(Connection::open(Endpoint::parse($config->grpcEndpoint), $connectTimeout), $config->apiToken);
     }
 
     /**
@@ -58,7 +55,7 @@ final readonly class Channel
      * @throws GrpcException when the sidecar returns an error status
      * @throws SidecarUnavailable when the connection is lost
      */
-    public function unary(string $path, array $request, float $timeout = 60.0): array
+    public function unary(string $path, array $request, ?float $timeout = 60.0): array
     {
         [$input, $output] = Schema::RPCS[$path];
 
@@ -71,7 +68,7 @@ final readonly class Channel
      * @throws GrpcException when the sidecar returns an error status
      * @throws SidecarUnavailable when the connection is lost
      */
-    public function send(string $path, string $request, float $timeout = 60.0): string
+    public function send(string $path, string $request, ?float $timeout = 60.0): string
     {
         $stream = $this->connection->call($path, $this->headers, $timeout);
         try {

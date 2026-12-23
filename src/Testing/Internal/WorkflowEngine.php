@@ -68,7 +68,8 @@ final class WorkflowEngine
 
     private function turn(TestedWorkflow $workflow): void
     {
-        $events = $workflow->inbox;
+        $time = ['timestamp' => $this->clock->timestamp()];
+        $events = array_map(static fn(array $event): array => $event + $time, $workflow->inbox);
         $workflow->inbox = [];
         if (++$workflow->turns > self::MOST_TURNS) {
             throw new LogicException(
@@ -78,7 +79,7 @@ final class WorkflowEngine
                 . 'workflow has to call continueAsNew() from time to time.',
             );
         }
-        $turn = ['eventId' => -1, 'timestamp' => $this->clock->timestamp(), 'workflowStarted' => []];
+        $turn = ['eventId' => -1, ...$time, 'workflowStarted' => []];
         /** @var array{
          *     actions: list<array<string, mixed>>,
          *     customStatus?: array{value: string},
@@ -90,6 +91,7 @@ final class WorkflowEngine
             'executionId' => ['value' => $workflow->executionId],
             'pastEvents' => $workflow->history,
             'newEvents' => [$turn, ...$events],
+            'propagatedHistory' => $workflow->propagatedHistory,
         ]);
 
         $known = WorkflowVersion::recordedIn($workflow->history)->patches;

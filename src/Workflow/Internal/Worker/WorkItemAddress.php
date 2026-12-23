@@ -11,12 +11,14 @@ use Dapr\Workflow\FailureDetails;
 /**
  * Identifies the work item to which a completion belongs.
  *
+ * @phpstan-import-type PropagatedChunk from PropagatedHistories
  * @phpstan-type Item array{
  *     workflowRequest?: array{
  *         instanceId: string,
  *         executionId?: array{value: string},
  *         pastEvents: list<array<string, mixed>>,
  *         newEvents: list<array<string, mixed>>,
+ *         propagatedHistory?: array{chunks: list<PropagatedChunk>},
  *     },
  *     activityRequest?: array{
  *         name: string,
@@ -24,6 +26,7 @@ use Dapr\Workflow\FailureDetails;
  *         workflowInstance?: array{instanceId: string},
  *         taskId: int,
  *         taskExecutionId: string,
+ *         propagatedHistory?: array{chunks: list<PropagatedChunk>},
  *     },
  *     completionToken: string,
  * }

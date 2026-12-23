@@ -11,12 +11,17 @@ use Dapr\Helpers\Internal\Hydrator;
  */
 final readonly class ActivityContext
 {
+    /**
+     * @param list<PropagatedHistory> $propagatedHistory
+     */
+    // @mago-expect lint:excessive-parameter-list — what the protocol says about a call
     public function __construct(
         private string $activityName,
         private string $instanceId,
         private int $taskId,
         private mixed $input = null,
         private string $taskExecutionId = '',
+        private array $propagatedHistory = [],
     ) {}
 
     /**
@@ -52,6 +57,16 @@ final readonly class ActivityContext
     public function getTaskExecutionId(): string
     {
         return $this->taskExecutionId;
+    }
+
+    /**
+     * What the workflow that called this activity has recorded, if it shared that with `propagateHistory`.
+     *
+     * @return list<PropagatedHistory> the calling workflow last, after those that called it
+     */
+    public function getPropagatedHistory(): array
+    {
+        return $this->propagatedHistory;
     }
 
     /**

@@ -210,6 +210,9 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 - `isset()` on an undeclared `ActorState` property returns `false`, and `unset()` throws `InvalidArgumentException`.
 - `PubSubHandler::publish()` (and `Topic::publish()`) sends string payloads verbatim for non-JSON content types such as
   `text/plain` or `application/octet-stream`; previously they were JSON-encoded into quoted strings.
+- `PubSubHandler::publish()` and `publishBulk()` send a `CloudEvent` as `application/cloudevents+json`, as
+  `Topic::publish()` does. They sent it as `application/json`, which made Dapr wrap it into a second CloudEvent. An
+  entry of `publishBulk()` can still name its own `contentType`, and a `CloudEvent` can be passed without an envelope.
 - The Symfony bundle and the Laravel provider register the sidecar's Guzzle client under its own id,
   `dapr.http_client` (`DaprServiceProvider::HTTP_CLIENT`), instead of `GuzzleHttp\Client` and
   `GuzzleHttp\ClientInterface`. That client adds `DAPR_API_TOKEN` to every request, so an app service that had a

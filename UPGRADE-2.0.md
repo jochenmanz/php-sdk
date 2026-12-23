@@ -338,6 +338,9 @@ The configurable serializer is removed: `Dapr\Serialization\*`, `Dapr\Deserializ
   `publish()` argument `content_type` is now `contentType`, and it throws `DaprException` on failure instead of
   returning `false`.
 - Or publish directly with `$client->pubsub->publish(...)`. `publishBulk()` is new.
+- `$client->pubsub->publish()` sends a `CloudEvent` as `application/cloudevents+json` and ignores its `contentType`
+  argument for it, as `Topic` does. In 1.x, `publishEvent()` sent it as `application/json` unless told otherwise, and
+  Dapr wrapped it into a second CloudEvent. A subscriber that unwrapped the inner event must stop doing so.
 - Subscribing moved to `DaprAppBuilder::topic()` (see step 4).
 
 ## 9. Framework bridges and cache

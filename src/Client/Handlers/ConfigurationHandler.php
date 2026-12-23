@@ -117,8 +117,9 @@ class ConfigurationHandler
     private static function subscription(string $storeName, ResponseInterface $response): ConfigurationSubscription
     {
         $body = (string) $response->getBody();
-        // @mago-expect analysis:mixed-assignment — decoded JSON; the ID is checked below
+        // @mago-expect analysis:mixed-assignment — decoded JSON; its ID is read next
         $registration = ResponseJson::parse($response, $body, 'a JSON registration');
+        // @mago-expect analysis:mixed-assignment — checked right below
         $id = is_array($registration) ? $registration['id'] ?? null : null;
         if (!is_string($id) || $id === '') {
             throw new DaprException(

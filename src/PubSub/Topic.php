@@ -30,10 +30,6 @@ final class Topic
             'topic' => $this->topic,
         ]);
 
-        if ($event instanceof CloudEvent) {
-            $contentType = 'application/cloudevents+json';
-        }
-
         $this->pubSubHandler->publish($this->pubsub, $this->topic, $event, $metadata ?? [], $contentType);
     }
 }

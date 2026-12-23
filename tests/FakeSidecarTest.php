@@ -109,6 +109,18 @@ class FakeSidecarTest extends TestCase
         self::assertSame('plain', $sidecar->published()[1]->data);
     }
 
+    public function testPublishedCloudEventsAreRecordedAsTheyAreSent(): void
+    {
+        $sidecar = new FakeSidecar();
+        $attributes = ['id' => 'e', 'source' => 's', 'specversion' => '1.0', 'type' => 't', 'data' => ['id' => 1]];
+        $event = \Dapr\PubSub\CloudEvent::fromArray($attributes);
+        $sidecar->client()->pubsub->publish('bus', 'orders', $event);
+        $sidecar->client()->pubsub->publishBulk('bus', 'orders', [$event]);
+
+        $expected = new PublishedEvent('bus', 'orders', $attributes, 'application/cloudevents+json');
+        self::assertEquals([$expected, $expected], $sidecar->published());
+    }
+
     public function testInvokedMethodsAnswerWhatTheTestSet(): void
     {
         $sidecar = new FakeSidecar()

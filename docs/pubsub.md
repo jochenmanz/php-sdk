@@ -24,7 +24,11 @@ itself returned an error status. Failures without per-entry details (an unreacha
 error payload) throw a `DaprException`, matching single `publish()`.
 
 To publish to one topic repeatedly, `new \Dapr\PubSub\Topic('pubsub', 'orders', $client->pubsub, $logger)->publish($event)`
-binds the names once. A `CloudEvent` object is sent as `application/cloudevents+json`.
+binds the names once.
+
+A `CloudEvent` object is sent as `application/cloudevents+json`, so Dapr delivers it as it is. Dapr wraps every other
+event into a CloudEvent of its own. In a bulk call, pass the object as a message or as the `event` of an envelope; a
+`contentType` in the envelope takes precedence.
 
 ## Subscribing
 

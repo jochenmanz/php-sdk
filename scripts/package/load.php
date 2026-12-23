@@ -24,6 +24,8 @@ function known(string $name): bool
         || trait_exists($name)
         || function_exists($name)
         || str_starts_with($name, 'Swoole\\') && !extension_loaded('swoole')
+        // The core looks whether it is there
+        || str_starts_with($name, 'OpenTelemetry\\') && !Composer\InstalledVersions::isInstalled('open-telemetry/api')
     );
 }
 

@@ -14,6 +14,7 @@ use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\Helpers\Internal\MetadataQuery;
+use Dapr\Tracing\Internal\CurrentTrace;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Query;
 use Psr\Http\Message\ResponseInterface;
@@ -66,7 +67,7 @@ class ConfigurationHandler
         $request = $this->transport->request(
             'GET',
             '/v1.0/configuration/' . PathSegment::encode($storeName, 'storeName') . '/subscribe',
-            ['query' => self::query($keys, $metadata)],
+            CurrentTrace::onto(['query' => self::query($keys, $metadata)]),
         );
         try {
             $response = Await::on($request, $this->transport);

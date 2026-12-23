@@ -19,6 +19,9 @@ use Psr\Log\AbstractLogger;
 $log = static fn(string $line): int|false => file_put_contents((string) getenv('SEEN'), "{$line}\n", FILE_APPEND);
 $record = static function (TopicEvent $event) use ($log): ?DeliveryStatus {
     $data = $event->event->data;
+    if (is_array($data) && array_key_exists('trace', $data)) {
+        $data['trace'] = explode('-', $event->metadata['traceparent'] ?? '')[1] ?? null;
+    }
     $log("{$event->topic} " . json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
     if (is_array($data) && array_key_exists('slow', $data)) {
         Concurrent::delay(1.0);

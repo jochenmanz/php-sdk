@@ -9,6 +9,7 @@ use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
+use Dapr\Tracing\Internal\CurrentTrace;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -25,7 +26,7 @@ final class Await
     private function __construct() {}
 
     /**
-     * Sends a request and awaits its response.
+     * Sends a request, as a part of the current trace, and awaits its response.
      *
      * @param RequestOptions $options see {@see SidecarTransport::request()}
      *
@@ -38,7 +39,7 @@ final class Await
         string $path,
         array $options = [],
     ): ResponseInterface {
-        return self::on($transport->request($method, $path, $options), $transport);
+        return self::on($transport->request($method, $path, CurrentTrace::onto($options)), $transport);
     }
 
     /**

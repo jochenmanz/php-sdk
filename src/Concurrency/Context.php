@@ -40,7 +40,7 @@ final readonly class Context
      */
     public function run(\Closure $work): mixed
     {
-        $before = FiberLocal::captureAll();
+        $before = FiberLocal::saveAll();
         FiberLocal::restoreAll($this->values);
         try {
             return $work();

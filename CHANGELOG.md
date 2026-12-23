@@ -80,6 +80,8 @@ See [Hosting the app callbacks](docs/hosting.md) and [Deployment](docs/deploymen
 - For Symfony, also a transport for Messenger, a store for Lock and a PSR-6 cache.
 - Adapters for php-di and any PSR-11 container.
 - `dataAs()` on events, jobs, bindings and invoked methods reads the payload into your class.
+- What an app calls through the client belongs to the trace of the request, event or workflow that started it, or to the active span
+  of OpenTelemetry. See [Tracing](docs/hosting.md#tracing).
 - Static analysis reports closures, actor classes and middleware of the wrong type.
 
 **Changed**
@@ -99,6 +101,7 @@ See [State](docs/building-blocks.md#state).
 **New**
 
 - `$client->state->query()` searches stores that support queries.
+- `StateTransactionRequest::outboxEvent()` publishes an event together with a transaction, so that neither gets lost.
 - `save()` and `delete()` take several items in one call.
 - `StateItem::withValue()` replaces the value of a loaded item and keeps its ETag.
 
@@ -180,10 +183,12 @@ See [Workflows](docs/workflows.md).
 - Write workflows and activities in PHP, with retries, timers, child workflows, external events and parallel activities.
   `WorkflowWorker` runs them in its own process or in your web server.
 - Change a workflow while instances are running, with `isPatched()` or several registered versions.
-- Call activities and child workflows of other apps, and start independent workflows.
+- Call activities and child workflows of other apps, and start independent workflows. Share the history of a workflow with what it
+  calls.
 - Name the type of a result with `as`. `yield from $ctx->callActivity('Load', as: Order::class)->await()` returns it in a way that
   editors and static analysis understand.
-- Start, pause, resume, stop, repeat and delete workflows with `$client->workflow`, and read their state and history.
+- Start, pause, resume, stop, repeat and delete workflows with `$client->workflow`, and read their state and history. `forApp()` does
+  this for another app, and `startAt` starts a workflow later.
 - Test workflows without Dapr with `WorkflowTester`, including time and events.
 
 ### More building blocks (new)
@@ -194,7 +199,7 @@ See [Building blocks](docs/building-blocks.md).
 - **Configuration:** read values and subscribe to changes. `ConfigurationWorker` follows a store in a long-running process.
 - **Locks:** `$client->lock`.
 - **Cryptography:** encrypt and decrypt data and streams.
-- **Conversation:** talk to language models.
+- **Conversation:** talk to language models, let them call your functions, and limit or shape their answers.
 - **Binary store, search and vector stores:** alpha features of Dapr 1.19.
 - **Sidecar and metadata:** wait until the sidecar is ready, stop it, and read or extend its metadata.
 

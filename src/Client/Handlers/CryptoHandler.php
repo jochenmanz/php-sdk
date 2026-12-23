@@ -8,6 +8,7 @@ use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\DaprException;
+use Dapr\Tracing\Internal\CurrentTrace;
 use Psr\Http\Message\StreamInterface;
 
 // @mago-expect lint:excessive-parameter-list — maps to Dapr crypto API headers
@@ -120,11 +121,15 @@ class CryptoHandler
         StreamInterface $data,
         array $headers,
     ): StreamInterface {
-        $request = $this->transport->request('PUT', self::path($operation, $storeName), [
-            'headers' => [...$headers, 'Content-Type' => 'application/octet-stream'],
-            'body' => $data,
-            'stream' => true,
-        ]);
+        $request = $this->transport->request(
+            'PUT',
+            self::path($operation, $storeName),
+            CurrentTrace::onto([
+                'headers' => [...$headers, 'Content-Type' => 'application/octet-stream'],
+                'body' => $data,
+                'stream' => true,
+            ]),
+        );
 
         return $request->wait()->getBody();
     }

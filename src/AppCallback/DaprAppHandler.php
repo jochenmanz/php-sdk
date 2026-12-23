@@ -24,6 +24,7 @@ use Dapr\Exceptions\Http\Unauthorized;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
+use Dapr\Tracing\Internal\CurrentTrace;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Psr\Http\Message\ResponseInterface;
@@ -130,6 +131,15 @@ final class DaprAppHandler implements RequestHandlerInterface
 
     #[\Override]
     public function handle(ServerRequestInterface $request): ResponseInterface
+    {
+        return CurrentTrace::during(
+            $request->getHeader('traceparent')[0] ?? null,
+            $request->getHeader('tracestate')[0] ?? null,
+            fn(): ResponseInterface => $this->answer($request),
+        );
+    }
+
+    private function answer(ServerRequestInterface $request): ResponseInterface
     {
         try {
             try {

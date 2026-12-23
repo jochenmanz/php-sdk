@@ -67,7 +67,7 @@ The script uses these local ports, and cleans up its containers and PHP workers 
 | 3530 to 3532 | metrics of the sidecars |
 | 3540, 3541 | placement, scheduler |
 | 6379, 7700 | Redis, Meilisearch |
-| 9502, 9503 | test app, app of the workflow tests |
+| 9502 to 9504 | test app, app of the workflow tests, MCP server of the tests |
 
 Keep new ports below 32768: Linux may give the higher ones to outgoing connections.
 

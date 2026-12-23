@@ -442,6 +442,44 @@ Dapr drops the start of an instance that is still running, and replaces one that
 
 To send an event to another running workflow, call `$client->workflow->raiseEvent()` in an activity.
 
+## Tools of an MCP server
+
+[MCP](https://modelcontextprotocol.io/) servers offer tools to language models. Describe such a server to Dapr, and its tools
+become workflows that you call like any other. Dapr keeps the connection and the credentials, and repeats a call that was
+interrupted:
+
+```yaml
+# next to your components
+apiVersion: dapr.io/v1alpha1
+kind: MCPServer
+metadata:
+  name: weather
+spec:
+  endpoint:
+    streamableHTTP:
+      url: https://mcp.example.com/weather
+```
+
+```php
+use Dapr\Workflow\WorkflowContext;
+
+$registry->workflow('Forecast', static function (WorkflowContext $ctx, string $city): \Generator {
+    $result = yield $ctx->callChildWorkflow('dapr.internal.mcp.weather.CallTool.forecast', [
+        'mcpServerName' => 'weather',
+        'toolName' => 'forecast',
+        'arguments' => ['city' => $city],
+    ]);
+
+    return $result['content'][0]['text'];
+});
+```
+
+`dapr.internal.mcp.weather.ListTools` with the input `['mcpServerName' => 'weather']` returns the names, descriptions and schemas
+of all tools, in the form that a [language model](building-blocks.md#conversation) needs. Outside a workflow, start either one
+with `$client->workflow->schedule()`. The sidecar connects to the MCP server when it starts, and does not start if it
+cannot. For authentication, see
+[Dapr's guide](https://docs.dapr.io/developing-ai/mcp/).
+
 ## Long-running workflows
 
 A workflow that runs forever, such as a monitor, would collect an endless history. `continueAsNew()` starts it again with a new

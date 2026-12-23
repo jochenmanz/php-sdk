@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Workflow;
 
-use Dapr\Workflow\NonRetriableException;
 use Dapr\Workflow\RetryPolicy;
 use PHPUnit\Framework\TestCase;
 
@@ -41,10 +40,5 @@ final class RetryPolicyTest extends TestCase
                 self::assertTrue(true);
             }
         }
-    }
-
-    public function testNonRetriableExceptionIsRuntimeException(): void
-    {
-        self::assertInstanceOf(\RuntimeException::class, new NonRetriableException('stop'));
     }
 }

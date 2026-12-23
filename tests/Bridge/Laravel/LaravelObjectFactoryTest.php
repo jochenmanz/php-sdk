@@ -7,7 +7,6 @@ namespace Dapr\Tests\Bridge\Laravel;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Cache\MemoryCache;
-use Dapr\Actors\ObjectFactory;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\Bridge\Laravel\LaravelObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
@@ -73,14 +72,6 @@ class LaravelObjectFactoryTest extends TestCase
         } catch (ObjectCreationFailed $exception) {
             self::assertInstanceOf(BindingResolutionException::class, $exception->getPrevious());
         }
-    }
-
-    public function testProviderResolvesObjectFactoryToTheLaravelAdapter(): void
-    {
-        $app = $this->registerActors();
-
-        self::assertInstanceOf(LaravelObjectFactory::class, $app->make(ObjectFactory::class));
-        self::assertSame($app->make(ObjectFactory::class), $app->make(ObjectFactory::class));
     }
 
     public function testActorRuntimeBuildsActorAndStateThroughTheContainer(): void

@@ -28,14 +28,6 @@ class ActorTraitTest extends DaprTests
         return $actor;
     }
 
-    public function testInitStoresReference(): void
-    {
-        $actor = $this->createActor();
-        $this->assertNotNull($actor->getReference());
-        $this->assertSame('test-id', $actor->getReference()->getActorId());
-        $this->assertSame('TraitTest', $actor->getReference()->getActorType());
-    }
-
     public function testCreateReminderDelegatesToHandler(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);

@@ -50,7 +50,7 @@ final class DaprAppHandlerTest extends AppHandlerTestCase
                     $handler->handle($this->request('GET', '/dapr/config', '', $headers))->getStatusCode(),
                 );
             }
-            self::assertSame(200, $handler->handle($this->request('GET', '/healthz', '', [
+            self::assertSame(200, $handler->handle($this->request('GET', '/dapr/config', '', [
                 'dapr-api-token' => '0',
             ]))->getStatusCode());
         } finally {

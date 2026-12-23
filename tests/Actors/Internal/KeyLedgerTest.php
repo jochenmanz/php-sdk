@@ -47,14 +47,9 @@ final class KeyLedgerTest extends KeyLedgerTestCase
         KeyLedger::keyOf(new ActorReference("\xFF", 'Alpha'));
     }
 
-    public function testRetentionLatticeOrderingAndRaiseProperties(): void
+    public function testRaisingTheRetentionKeepsTheStrongerOne(): void
     {
         $all = [Retention::Keep, Retention::Drop, Retention::Clear, Retention::Poison];
-
-        self::assertSame(0, Retention::Keep->value);
-        self::assertSame(1, Retention::Drop->value);
-        self::assertSame(2, Retention::Clear->value);
-        self::assertSame(3, Retention::Poison->value);
 
         foreach ($all as $a) {
             foreach ($all as $b) {

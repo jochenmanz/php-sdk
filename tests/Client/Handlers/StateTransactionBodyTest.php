@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Tests\State;
+namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\StateTransactionRequest;
 use Dapr\Consistency\Consistency;

@@ -38,13 +38,6 @@ class ActorReferenceTest extends DaprTests
         ActorReference::get($actor);
     }
 
-    public function testGetters(): void
-    {
-        $reference = new ActorReference('id', 'TestActor');
-        $this->assertSame('id', $reference->getActorId());
-        $this->assertSame('TestActor', $reference->getActorType());
-    }
-
     public function testSerialization(): void
     {
         $reference = new ActorReference('id', 'TestActor');

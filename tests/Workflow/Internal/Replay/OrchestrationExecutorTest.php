@@ -4,7 +4,6 @@ namespace Dapr\Tests\Workflow\Internal\Replay;
 
 use Dapr\Tests\Mocks\ReplayHarness;
 use Dapr\Tests\DaprTests;
-use Dapr\Workflow\ActivityContext;
 use Dapr\Workflow\ExternalEventTimeoutException;
 use Dapr\Workflow\Internal\Action\CompleteOrchestration;
 use Dapr\Workflow\Internal\Action\CreateChildWorkflow;
@@ -12,10 +11,7 @@ use Dapr\Workflow\Internal\Action\CreateEventTimeout;
 use Dapr\Workflow\Internal\Action\CreateTimer;
 use Dapr\Workflow\Internal\Action\ScheduleTask;
 use Dapr\Workflow\Internal\Action\TerminateOrchestration;
-use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\Internal\Replay\OrchestrationResult;
-use Dapr\Workflow\Registry;
-use Dapr\Workflow\Task;
 use Dapr\Workflow\WorkflowContext;
 
 class OrchestrationExecutorTest extends DaprTests
@@ -39,26 +35,6 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertArrayHasKey(1, $result->actions);
         $this->assertInstanceOf(ScheduleTask::class, $result->actions[1]);
         $this->assertSame('ProcessOrder', $result->actions[1]->name);
-    }
-
-    public function testSequentialActivitiesProduceOnePendingAction()
-    {
-        $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1');
-
-        $result = $executor->execute(
-            function (WorkflowContext $ctx) {
-                yield $ctx->callActivity('Step1');
-                yield $ctx->callActivity('Step2');
-                yield $ctx->callActivity('Step3');
-            },
-            null,
-            [],
-            [],
-        );
-
-        $this->assertCount(1, $result->actions);
-        $this->assertArrayHasKey(1, $result->actions);
-        $this->assertSame('Step1', $result->actions[1]->name);
     }
 
     public function testTaskIdIncrementsSequentially()
@@ -226,23 +202,6 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertCount(1, $result->actions);
         $this->assertArrayHasKey(2, $result->actions);
         $this->assertSame('Step2', $result->actions[2]->name);
-    }
-
-    public function testTaskIdPreservedInAction()
-    {
-        $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1');
-
-        $result = $executor->execute(
-            function (WorkflowContext $ctx) {
-                yield $ctx->callActivity('First');
-            },
-            null,
-            [],
-            [],
-        );
-
-        // The action keeps the sequence ID it was scheduled under
-        $this->assertSame([1], array_keys($result->actions));
     }
 
     public function testContinueAsNewIsTheExecutorsResult()

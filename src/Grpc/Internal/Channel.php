@@ -138,9 +138,12 @@ final readonly class Channel
         return $this->connection->acceptsCalls();
     }
 
-    public function isDraining(): bool
+    /**
+     * Whether the sidecar has announced the end of the connection, which may have come since.
+     */
+    public function hasDrained(): bool
     {
-        return $this->connection->isDraining();
+        return $this->connection->hasDrained();
     }
 
     /**

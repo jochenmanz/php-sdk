@@ -271,8 +271,8 @@ stream has ended.
 | Open | GOAWAY | error 0 | Draining | calls that the Sidecar did not take fail with `ConnectionFailed` |
 | Open | stream numbers used up | | Draining | |
 | Open | socket closed, protocol violation, GOAWAY with an error, too few streams, `close()` | | Lost | every stream fails |
-| Draining | the same | | Lost | every stream fails; **see finding 7** |
-| Lost | any | | Lost | |
+| Draining | the same | | Drained | every stream fails, as part of the shutdown |
+| Drained, Lost | any | | unchanged | |
 
 Not allowed: `call()` throws `ConnectionFailed`, so that the caller knows that nothing was sent.
 
@@ -289,14 +289,14 @@ Invariants: `ended()` settles once; messages that arrived are delivered before t
 | From | Trigger | Guard | To | Effect |
 | --- | --- | --- | --- | --- |
 | Open | `send()` | | Open | queued within the windows |
-| Open | `finish()` | bytes are queued | Open and finishing (**implicit**) | |
-| Open | `finish()`, or the last byte leaves | nothing is queued, and the server has permitted the stream | Finished | END_STREAM |
-| Open, Finished | the server ends or resets it, deadline, connection lost | | Ended | with the status, or the failure |
-| Open, Finished | `cancel()` | | Ended | reset, unread messages are dropped |
-| Ended | any | | Ended | |
+| Open | `finish()` | | Finishing | |
+| Finishing | the last byte leaves | the server has permitted the stream, and the windows are large enough | Finished | END_STREAM |
+| Open, Finishing, Finished | the server ends or resets it, deadline, connection lost | | Ended | with the status, or the failure |
+| Open, Finishing, Finished | `cancel()` | | Ended | reset, unread messages are dropped |
+| Ended | any | | Ended | a message is dropped |
 
-Not allowed: `send()` after `finish()`; **see finding 7**. In between: the server may end a stream while the client still
-sends. A worker therefore asks `MessageQueue::canAnswer()` after each suspension.
+Not allowed: `send()` after `finish()` throws `IllegalStateTransition`. In between: the
+server may end a stream while the client still sends, so a worker asks `MessageQueue::canAnswer()` after each suspension.
 
 ## Workers
 

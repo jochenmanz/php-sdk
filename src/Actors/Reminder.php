@@ -4,17 +4,24 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
+use Dapr\Client\JobFailurePolicy;
 use Dapr\Helpers\Internal\IntervalHelper;
 use DateInterval;
 
 final readonly class Reminder implements \JsonSerializable
 {
+    /**
+     * @param ?JobFailurePolicy $failurePolicy what Dapr does when {@see Actor::remind()} fails. Without one, it repeats the call
+     *        three times and then gives up until the next period. Dapr does not report the policy of a stored reminder.
+     */
+    // @mago-expect lint:excessive-parameter-list — the fields of the Dapr reminder
     public function __construct(
         public string $name,
         public DateInterval $dueTime,
         public mixed $data = null,
         public ?DateInterval $period = null,
         public int $repetitions = -1,
+        public ?JobFailurePolicy $failurePolicy = null,
     ) {}
 
     /**

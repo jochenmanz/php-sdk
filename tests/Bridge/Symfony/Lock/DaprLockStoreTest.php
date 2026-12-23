@@ -246,7 +246,7 @@ class DaprLockStoreTest extends TestCase
      */
     private function losingTheFirstAnswer(?string &$owner): LockHandler
     {
-        $handler = $this->createMock(LockHandler::class);
+        $handler = $this->createStub(LockHandler::class);
         $calls = 0;
         $handler->method('lock')->willReturnCallback(static function (string $store, string $resource, string $token) use (
             &$owner,

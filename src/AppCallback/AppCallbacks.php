@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\AppCallback;
 
 use Closure;
+use Dapr\Helpers\Internal\Environment;
 use Dapr\PubSub\PubSubConfiguration;
 use Dapr\PubSub\Subscription;
 use Dapr\Workflow\Runtime\Registry;
@@ -32,6 +33,8 @@ final class AppCallbacks
     private array $invocations = [];
 
     private ?Registry $workflows = null;
+
+    private ?string $workflowSecret = null;
 
     /**
      * Registers a method other apps call through service invocation.
@@ -134,10 +137,13 @@ final class AppCallbacks
 
     /**
      * Registers the workflows and activities that a {@see \Dapr\Workflow\Runtime\WorkflowWorker} passes on to this app.
+     *
+     * @param string|null $secret the secret of the worker; `APP_API_TOKEN` when null. Without one the app refuses all work.
      */
-    public function workflows(Registry $registry): static
+    public function workflows(Registry $registry, #[\SensitiveParameter] ?string $secret = null): static
     {
         $this->workflows = $registry;
+        $this->workflowSecret = $secret;
 
         return $this;
     }
@@ -148,6 +154,14 @@ final class AppCallbacks
     public function workflowRegistry(): ?Registry
     {
         return $this->workflows;
+    }
+
+    /**
+     * @internal
+     */
+    public function workflowSecret(): ?string
+    {
+        return $this->workflowSecret ?? Environment::get('APP_API_TOKEN');
     }
 
     /**

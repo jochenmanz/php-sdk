@@ -19,7 +19,7 @@ trait CleanDaprEnvironment
     #[Before]
     protected function clearDaprEnvironment(): void
     {
-        foreach (['DAPR_HTTP_ENDPOINT', 'DAPR_HTTP_PORT', 'DAPR_API_TOKEN'] as $name) {
+        foreach (['DAPR_HTTP_ENDPOINT', 'DAPR_HTTP_PORT', 'DAPR_API_TOKEN', 'APP_API_TOKEN'] as $name) {
             $this->daprEnvironment[$name] = [getenv($name), $_SERVER[$name] ?? null, $_ENV[$name] ?? null];
             putenv($name);
             unset($_SERVER[$name], $_ENV[$name]);

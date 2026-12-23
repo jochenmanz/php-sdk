@@ -296,7 +296,8 @@ WorkflowWorker::inProcess($registry)->run(); // a long-running process: dapr run
 
 Activities that block or compute hold up `inProcess()`. Then use
 `WorkflowWorker::dispatchingTo('http://127.0.0.1:8080')`, and register the same workflows in the app with
-`DaprAppBuilder::workflows($registry)`: each work item becomes a request to the web server.
+`DaprAppBuilder::workflows($registry)`: each work item becomes a request to the web server. Set the same `APP_API_TOKEN` for
+the app, the worker and the sidecar; without it this is refused.
 
 In Symfony and Laravel configure `workflows` and `activities` (name to invokable class) and run the `dapr:workflows`
 command, with `--dispatch=URL` for the second form.

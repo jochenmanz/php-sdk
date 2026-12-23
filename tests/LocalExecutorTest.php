@@ -241,6 +241,41 @@ class LocalExecutorTest extends TestCase
         self::assertNull(new LocalExecutor(new Registry(), new NullLogger())->execute($ping));
     }
 
+    public function testEveryUseOfAClassGetsANewObject(): void
+    {
+        $registry = new Registry()->activity('Count', CountingActivity::class);
+
+        self::assertSame('1', $this->activity($registry, ['name' => 'Count'])['result']['value']);
+        self::assertSame('1', $this->activity($registry, ['name' => 'Count'])['result']['value']);
+    }
+
+    public function testANameThatCannotBeSentFailsTheWorkflow(): void
+    {
+        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => yield $context->callActivity("\xFF"));
+
+        $answer = $this->turn($registry, [], [$this->started()]);
+
+        self::assertSame(InvalidArgumentException::class, $answer['actions'][0]['completeWorkflow']['failureDetails']['errorType']);
+    }
+
+    public function testATurnLeavesNothingForTheGarbageCollector(): void
+    {
+        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => yield $context->whenAll([
+            $context->callActivity('Charge'),
+            $context->callActivity('Pack'),
+        ]));
+        $this->turn($registry, [], [$this->started()]);
+        gc_collect_cycles();
+
+        $this->turn($registry, [
+            $this->started(),
+            $this->event(1, 0, 'taskScheduled', ['name' => 'Charge']),
+            $this->event(2, 0, 'taskScheduled', ['name' => 'Pack']),
+        ], [$this->event(-1, 1, 'taskCompleted', ['taskScheduledId' => 1, 'result' => ['value' => '"large"']])]);
+
+        self::assertSame(0, gc_collect_cycles(), 'a worker would keep the results until PHP looks for cycles');
+    }
+
     public function testHandlersMayBeClassesThatAreBuiltOnFirstUse(): void
     {
         $registry = new Registry()->activity('Charge', InvokableActivity::class)->activity('Broken', stdClass::class);
@@ -330,5 +365,15 @@ final class InvokableActivity
     public function __invoke(): string
     {
         return 'charged';
+    }
+}
+
+final class CountingActivity
+{
+    private int $uses = 0;
+
+    public function __invoke(): int
+    {
+        return ++$this->uses;
     }
 }

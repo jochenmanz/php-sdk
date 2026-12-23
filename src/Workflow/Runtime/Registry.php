@@ -11,8 +11,8 @@ use Dapr\Exceptions\IllegalStateTransition;
  * The workflows and activities of an app, by name.
  *
  * A workflow is called with a {@see WorkflowContext} and its input, an activity with an {@see ActivityContext} and its
- * input. Either may be a callable, or an identifier from which the {@see HandlerResolver} builds an invokable object when
- * it is first needed.
+ * input. Either may be a callable or the name of an invokable class. Every turn and every activity asks for the object
+ * anew, so a class without a container starts without state each time.
  */
 final class Registry
 {
@@ -69,7 +69,7 @@ final class Registry
      */
     public function getWorkflow(string $name): callable
     {
-        return $this->workflows[$name] = $this->callable(
+        return $this->callable(
             $this->workflows[$name] ?? throw new RegistryException("Workflow '{$name}' is not registered."),
         );
     }
@@ -81,7 +81,7 @@ final class Registry
      */
     public function getActivity(string $name): callable
     {
-        return $this->activities[$name] = $this->callable(
+        return $this->callable(
             $this->activities[$name] ?? throw new RegistryException("Activity '{$name}' is not registered."),
         );
     }

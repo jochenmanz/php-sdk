@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+use Closure;
 use Dapr\Client\Internal\HandlerStacks;
 use Dapr\Client\Transport\GuzzleTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
+use Dapr\Grpc\Internal\Codec;
 use GuzzleHttp\Client;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -32,17 +34,22 @@ final readonly class HttpExecutor implements WorkItemExecutor
     /** Seconds one scheduler round may wait for an answer; the sidecar's stream waits in the same round. */
     private const float SELECT_TIMEOUT = 0.002;
 
-    private const int ATTEMPTS = 5;
+    private const float LONGEST_DELAY = 30.0;
+
+    /** How often an activity may crash the app before it counts as failed. */
+    private const int CRASHES = 5;
 
     private GuzzleTransport $app;
 
     /**
      * @param string $url where the app is served, such as `http://127.0.0.1:8080`
+     * @param float $timeout seconds one work item may take
      */
     public function __construct(
         string $url,
         #[SensitiveParameter]
-        ?string $appToken,
+        private string $secret,
+        float $timeout,
         private LoggerInterface $logger,
     ) {
         $polled = HandlerStacks::curlUsable();
@@ -50,10 +57,8 @@ final readonly class HttpExecutor implements WorkItemExecutor
             'base_uri' => rtrim($url, '/'),
             'allow_redirects' => false,
             'connect_timeout' => self::CONNECT_TIMEOUT,
-            'headers' => [
-                'Content-Type' => 'application/protobuf',
-                ...($appToken === null ? [] : ['dapr-api-token' => $appToken]),
-            ],
+            'timeout' => $timeout,
+            'headers' => ['Content-Type' => 'application/protobuf', 'dapr-api-token' => $secret],
             'handler' => $polled
                 ? HandlerStacks::polled(null, 0, self::SELECT_TIMEOUT)
                 : HandlerStacks::unpolled(null, 0),
@@ -62,35 +67,80 @@ final readonly class HttpExecutor implements WorkItemExecutor
     }
 
     /**
-     * Repeats a request the app did not answer properly, such as during a deployment.
-     *
-     * @throws DaprException when the app does not recover; the sidecar then hands the item out again
+     * An app that cannot be reached, such as during a deployment, is asked until it answers: neither the workflow nor the
+     * activity is at fault. Only an activity that keeps crashing the app fails, so that the workflow can react.
      */
     #[\Override]
-    public function execute(string $workItem): ?WorkItemResult
+    public function execute(string $workItem, Closure $isWanted): ?WorkItemResult
     {
-        $attempt = 1;
+        $attempt = 0;
+        $crashes = 0;
         while (true) {
+            $attempt++;
             try {
                 return self::result($this->post($workItem));
             } catch (DaprException $failure) {
-                $this->logger->warning('The app did not take a workflow item ({attempt}): {message}', [
+                $crashes += $failure->getStatusCode() === 500 ? 1 : 0;
+                $this->logger->warning('The app did not execute a workflow item ({attempt}): {message}', [
                     'attempt' => $attempt,
                     'message' => $failure->getMessage(),
                     'exception' => $failure,
                 ]);
-                if ($attempt === self::ATTEMPTS) {
+                $failed = $crashes >= self::CRASHES ? self::crashed($workItem, $failure) : null;
+                if ($failed !== null) {
+                    return $failed;
+                }
+                if (!$isWanted()) {
                     throw $failure;
                 }
             }
-            Concurrent::delay(0.25 * (2 ** $attempt));
-            $attempt++;
+            self::pause(min(0.25 * (2 ** min($attempt, 10)), self::LONGEST_DELAY), $isWanted);
         }
+    }
+
+    /**
+     * @param Closure(): bool $isWanted
+     */
+    private static function pause(float $seconds, Closure $isWanted): void
+    {
+        for ($left = $seconds; $left > 0 && $isWanted(); $left -= 0.1) {
+            Concurrent::delay(min(0.1, $left));
+        }
+    }
+
+    /**
+     * The failure of an activity. A workflow gets none: it would end for good over what may be a bug in one deployment.
+     */
+    private static function crashed(string $workItem, DaprException $failure): ?WorkItemResult
+    {
+        /** @var array{activityRequest?: array{taskId: int, workflowInstance?: array{instanceId: string}}, completionToken: string} $item */
+        $item = new Codec()->decode('WorkItem', $workItem);
+        $activity = $item['activityRequest'] ?? null;
+
+        return (
+            $activity === null
+                ? null
+                : WorkItemResult::failed(
+                    WorkItemKind::Activity,
+                    [
+                        'instanceId' => $activity['workflowInstance']['instanceId'] ?? '',
+                        'taskId' => $activity['taskId'],
+                        'completionToken' => $item['completionToken'],
+                    ],
+                    new FailureDetails(
+                        'AppCrashed',
+                        "The app failed to execute the activity: {$failure->getMessage()}",
+                    ),
+                )
+        );
     }
 
     private function post(string $workItem): ResponseInterface
     {
-        return Await::on($this->app->request('POST', self::PATH, ['body' => $workItem]), $this->app);
+        return Await::on($this->app->request('POST', self::PATH, [
+            'body' => $workItem,
+            'headers' => [WorkItemSignature::HEADER => WorkItemSignature::of($workItem, $this->secret)],
+        ]), $this->app);
     }
 
     private static function result(ResponseInterface $response): ?WorkItemResult

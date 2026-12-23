@@ -35,6 +35,8 @@ final class Connection implements Ticker
     private const int DEFAULT_WINDOW = 65_535;
     private const int DEFAULT_FRAME = 16_384;
 
+    private const int LARGEST_HEADERS = 1 << 18;
+
     /** How much the sidecar may send ahead, per call and in all. */
     private const int STREAM_WINDOW = 1 << 20;
     private const int CONNECTION_WINDOW = 1 << 24;
@@ -318,6 +320,9 @@ final class Connection implements Ticker
     {
         if ($block === null) {
             throw new MalformedMessage('A header block continues that never began');
+        }
+        if (strlen($block->bytes) > self::LARGEST_HEADERS) {
+            throw new MalformedMessage('The sidecar sent too many headers');
         }
         if (!$frame->has(Frame::END_HEADERS)) {
             $this->block = $block;

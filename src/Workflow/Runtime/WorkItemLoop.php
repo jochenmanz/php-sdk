@@ -25,7 +25,7 @@ use Psr\Log\LoggerInterface;
  *
  * @internal
  */
-// @mago-expect lint:too-many-methods — the life of a session, and the two hooks of the scheduler
+// @mago-expect lint:cyclomatic-complexity,too-many-methods — the life of a session, and the two hooks of the scheduler
 final class WorkItemLoop implements Ticker
 {
     private const string HELLO = '/TaskHubSidecarService/Hello';
@@ -43,6 +43,14 @@ final class WorkItemLoop implements Ticker
 
     /** How long a session must last for its failure to begin a new row. */
     private const int STABLE_AFTER_MS = 60_000;
+
+    /** Failures that do not say whether the sidecar has the result. */
+    private const array UNCERTAIN = [
+        GrpcStatus::UNAVAILABLE,
+        GrpcStatus::DEADLINE_EXCEEDED,
+        GrpcStatus::CANCELLED,
+        GrpcStatus::INTERNAL,
+    ];
 
     private WorkerPhase $phase = WorkerPhase::Idle;
 
@@ -159,10 +167,23 @@ final class WorkItemLoop implements Ticker
         }
     }
 
+    /**
+     * One item that cannot be executed must not disturb the others, so only the connection's failures end the session.
+     *
+     * @throws DaprException when the connection fails
+     */
     private function work(Channel $channel, Stream $stream): void
     {
         while ($this->isRunning() && ($item = Await::polled($stream->next())) !== null) {
-            $result = $this->executor->execute($item);
+            try {
+                $result = $this->executor->execute($item, $this->isRunning(...));
+            } catch (DaprException $failure) {
+                $this->logger->error('A workflow item could not be executed: {message}', [
+                    'message' => $failure->getMessage(),
+                    'exception' => $failure,
+                ]);
+                continue;
+            }
             if ($result !== null) {
                 $this->report($channel, $result);
             }
@@ -170,20 +191,23 @@ final class WorkItemLoop implements Ticker
     }
 
     /**
-     * @throws DaprException when the connection fails
+     * @throws DaprException when the result may not have arrived; in a new session the sidecar hands the item out again
      */
     private function report(Channel $channel, WorkItemResult $result): void
     {
         try {
             $channel->send($result->kind->rpc(), $result->message);
         } catch (GrpcException $refused) {
-            $this->logger->error('The sidecar refused the result of a work item: {message}', [
+            if (in_array($refused->status, self::UNCERTAIN, true)) {
+                throw $refused;
+            }
+            $this->logger->error('The sidecar refused the result of a workflow item: {message}', [
                 'message' => $refused->getMessage(),
                 'exception' => $refused,
             ]);
-            // Without any answer the workflow would wait forever, and a second attempt would be too large again
+            // Without any answer the workflow would wait forever, and the same answer would be too large again
             if ($refused->status === GrpcStatus::RESOURCE_EXHAUSTED) {
-                $failed = $result->asFailure("The result is too large for the sidecar: {$refused->getMessage()}");
+                $failed = $result->refused("The result is too large for the sidecar: {$refused->getMessage()}");
                 $channel->send($failed->kind->rpc(), $failed->message);
             }
         }

@@ -7,6 +7,7 @@ use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Workflow\Runtime\HttpExecutor;
 use Dapr\Workflow\Runtime\Registry;
+use Dapr\Workflow\Runtime\WorkItemSignature;
 use Fixtures\Laravel\Application;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -111,7 +112,11 @@ class WorkflowBridgeTest extends TestCase
             'taskId' => 1,
             'input' => ['value' => '"7"'],
         ]]);
-        $response = $handler->handle(new ServerRequest('POST', HttpExecutor::PATH, body: $item));
+        putenv('APP_API_TOKEN=secret');
+        $response = $handler->handle(new ServerRequest('POST', HttpExecutor::PATH, [
+            'dapr-api-token' => 'secret',
+            WorkItemSignature::HEADER => WorkItemSignature::of($item, 'secret'),
+        ], $item));
 
         self::assertSame(
             ['value' => '"charged 7"'],

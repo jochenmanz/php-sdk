@@ -19,6 +19,7 @@ use Dapr\Workflow\Runtime\WorkflowWorker;
 use Dapr\Workflow\Runtime\WorkItemExecutor;
 use Dapr\Workflow\Runtime\WorkItemKind;
 use Dapr\Workflow\Runtime\WorkItemLoop;
+use Dapr\Workflow\Runtime\WorkItemSignature;
 use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -26,6 +27,8 @@ use Psr\Log\NullLogger;
 // @mago-expect lint:too-many-methods — one test per event in the life of a worker
 class WorkflowWorkerTest extends TestCase
 {
+    use \Dapr\Mocks\CleanDaprEnvironment;
+
     private const string HELLO = '/TaskHubSidecarService/Hello';
     private const string GET_WORK_ITEMS = '/TaskHubSidecarService/GetWorkItems';
 
@@ -156,16 +159,16 @@ class WorkflowWorkerTest extends TestCase
     public function testTheAppRunsTheWorkItemsItIsHanded(): void
     {
         $registry = new Registry()->activity('Double', static fn($_, int $number): int => $number * 2);
-        $handler = new DaprAppBuilder()->workflows($registry)->build();
+        $handler = new DaprAppBuilder()->workflows($registry, 'secret')->build();
 
-        $done = $handler->handle(new ServerRequest('POST', HttpExecutor::PATH, body: self::activity('Double', 3, '21')));
+        $done = $handler->handle(self::signed(self::activity('Double', 3, '21')));
         self::assertSame(200, $done->getStatusCode());
         self::assertSame(WorkItemKind::Activity->value, $done->getHeaderLine(HttpExecutor::KIND_HEADER));
         self::assertSame('42', new Codec()->decode('ActivityResponse', (string) $done->getBody())['result']['value']);
 
         $ping = new Codec()->encode('WorkItem', ['healthPing' => []]);
-        self::assertSame(204, $handler->handle(new ServerRequest('POST', HttpExecutor::PATH, body: $ping))->getStatusCode());
-        self::assertSame(400, $handler->handle(new ServerRequest('POST', HttpExecutor::PATH, body: 'x'))->getStatusCode());
+        self::assertSame(204, $handler->handle(self::signed($ping))->getStatusCode());
+        self::assertSame(400, $handler->handle(self::signed('x'))->getStatusCode());
         self::assertSame(404, new DaprAppBuilder()->build()->handle(new ServerRequest('POST', HttpExecutor::PATH))->getStatusCode());
 
         $this->expectException(IllegalStateTransition::class);
@@ -188,7 +191,7 @@ class WorkflowWorkerTest extends TestCase
         self::assertIsResource($app);
         try {
             $this->loop = $this->loop(
-                new HttpExecutor("http://{$address}/", 'secret', new NullLogger()),
+                new HttpExecutor("http://{$address}/", 'secret', 10.0, new NullLogger()),
                 [$this->sidecar([self::activity('Where', 1)], stopAfter: 1)],
             );
             $this->loop->run();
@@ -198,6 +201,125 @@ class WorkflowWorkerTest extends TestCase
         }
 
         self::assertSame('"cli-server"', $this->reported[0]['result']['value']);
+    }
+
+    /**
+     * The sidecar adds the app token to every call it forwards, so the token alone proves nothing.
+     */
+    public function testWorkThatOurWorkerDidNotSignIsRefused(): void
+    {
+        $ran = false;
+        $registry = new Registry()->activity('Charge', static function () use (&$ran): void {
+            $ran = true;
+        });
+        $item = self::activity('Charge', 1);
+        $forwarded = new ServerRequest('POST', HttpExecutor::PATH, ['dapr-api-token' => 'secret'], $item);
+        $tampered = self::signed($item)->withBody(\GuzzleHttp\Psr7\Utils::streamFor(self::activity('Charge', 2)));
+
+        foreach ([$forwarded, $tampered, self::signed($item, 'guessed')] as $request) {
+            $handler = new DaprAppBuilder()->workflows($registry, 'secret')->build();
+            self::assertSame(401, $handler->handle($request)->getStatusCode());
+        }
+        // Without a secret there is no way to tell, so nothing is accepted
+        $open = new DaprAppBuilder()->workflows($registry)->build();
+        self::assertSame(401, $open->handle(self::signed($item, ''))->getStatusCode());
+        self::assertFalse($ran);
+
+        $this->expectException(InvalidArgumentException::class);
+        WorkflowWorker::dispatchingTo('http://127.0.0.1:1');
+    }
+
+    public function testAnItemThatCannotBeExecutedDoesNotDisturbTheOthers(): void
+    {
+        $executor = new class(new Registry()->activity('Good', static fn(): string => 'ok')) implements WorkItemExecutor {
+            public function __construct(
+                private readonly Registry $registry,
+            ) {}
+
+            #[\Override]
+            public function execute(string $workItem, Closure $isWanted): ?\Dapr\Workflow\Runtime\WorkItemResult
+            {
+                return str_contains($workItem, 'Bad')
+                    ? throw new DaprException('cannot be executed')
+                    : new LocalExecutor($this->registry, new NullLogger())->execute($workItem);
+            }
+        };
+        $sidecar = $this->sidecar([self::activity('Bad', 1), 'no work item', self::activity('Good', 2)], stopAfter: 1);
+        $this->loop = $this->loop($executor, [$sidecar]);
+        $this->loop->run();
+
+        self::assertSame([2], array_column($this->reported, 'taskId'));
+    }
+
+    public function testAResultThatMayNotHaveArrivedIsWorkedOutAgain(): void
+    {
+        $runs = 0;
+        $registry = new Registry()->activity('Count', static function () use (&$runs): int {
+            return ++$runs;
+        });
+        $item = self::activity('Count', 1);
+        $unavailable = $this->sidecar([$item], refuseFirst: 14);
+
+        $this->serve($registry, [$unavailable, $this->sidecar([$item])], stopAfter: 1);
+
+        self::assertSame('2', $this->reported[0]['result']['value']);
+    }
+
+    /**
+     * @param list<\GuzzleHttp\Psr7\Response|Throwable> $answers
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('appAnswers')]
+    public function testTheAppIsAskedAgainUntilItAnswers(array $answers, string $item, bool $wanted, ?string $outcome): void
+    {
+        $executor = new HttpExecutor('http://app', 'secret', 1.0, new NullLogger());
+        $app = new ReflectionProperty($executor, 'app')->getValue($executor);
+        $client = new ReflectionProperty($app, 'client')->getValue($app);
+        $client->getConfig('handler')->setHandler($mock = new \GuzzleHttp\Handler\MockHandler($answers));
+
+        try {
+            $result = $executor->execute($item, static fn(): bool => $wanted && $mock->count() > 0);
+            self::assertNotNull($result);
+            $message = new Codec()->decode($result->kind->message(), $result->message);
+            self::assertSame($outcome, $message['failureDetails']['errorType'] ?? 'result');
+        } catch (DaprException) {
+            self::assertNull($outcome, 'the item stays unanswered');
+        }
+        self::assertCount(0, $mock);
+    }
+
+    /** @return iterable<string, array{list<mixed>, string, bool, string|null}> */
+    public static function appAnswers(): iterable
+    {
+        $crash = new \GuzzleHttp\Psr7\Response(500);
+        $done = new \GuzzleHttp\Psr7\Response(200, [HttpExecutor::KIND_HEADER => 'activity']);
+        $activity = self::activity('Charge', 1);
+        $turn = new Codec()->encode('WorkItem', ['workflowRequest' => ['instanceId' => 'a']]);
+
+        yield 'an answer of something else' => [[new \GuzzleHttp\Psr7\Response(200), $done], $activity, true, 'result'];
+        yield 'an app that is stopping with its worker' => [[new \GuzzleHttp\Psr7\Response(503)], $activity, false, null];
+        yield 'a workflow turn that crashes the app' => [[$crash], $turn, false, null];
+    }
+
+    public function testAnActivityThatKeepsCrashingTheAppFails(): void
+    {
+        $executor = new HttpExecutor('http://app', 'secret', 1.0, new NullLogger());
+        $app = new ReflectionProperty($executor, 'app')->getValue($executor);
+        $client = new ReflectionProperty($app, 'client')->getValue($app);
+        $client->getConfig('handler')->setHandler(new \GuzzleHttp\Handler\MockHandler(
+            array_fill(0, 5, new \GuzzleHttp\Psr7\Response(500)),
+        ));
+        // Wanted for the decision, but not for the pauses in between
+        $asked = 0;
+        $result = $executor->execute(self::activity('Charge', 9), static function () use (&$asked): bool {
+            return ++$asked % 2 === 1;
+        });
+
+        $answer = new Codec()->decode('ActivityResponse', (string) $result?->message);
+        self::assertSame([9, 'token-9', 'AppCrashed'], [
+            $answer['taskId'],
+            $answer['completionToken'],
+            $answer['failureDetails']['errorType'],
+        ]);
     }
 
     public function testTheNumberOfWorkItemsAtATimeMustBePositive(): void
@@ -274,6 +396,13 @@ class WorkflowWorkerTest extends TestCase
                 $this->loop?->stop();
             }
         });
+    }
+
+    private static function signed(string $workItem, string $secret = 'secret'): ServerRequest
+    {
+        return new ServerRequest('POST', HttpExecutor::PATH, [
+            WorkItemSignature::HEADER => WorkItemSignature::of($workItem, $secret),
+        ], $workItem);
     }
 
     private static function answer(GrpcServer $server, int $stream): void

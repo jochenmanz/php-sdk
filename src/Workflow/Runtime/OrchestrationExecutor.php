@@ -207,18 +207,24 @@ class OrchestrationExecutor
     {
         /** @var \SplObjectStorage<Task, null> $leaves */
         $leaves = new \SplObjectStorage();
-        $collect = static function (Task $task) use (&$collect, $leaves): void {
-            if ($task instanceof CompositeTask && !$task->isCompleted()) {
-                foreach ($task->getChildren() as $child) {
-                    $collect($child);
-                }
-                return;
-            }
-            $leaves->offsetSet($task);
-        };
-        $collect($root);
+        self::collectLeaves($root, $leaves);
 
         return iterator_to_array($leaves, preserve_keys: false);
+    }
+
+    /**
+     * @param \SplObjectStorage<Task, null> $leaves
+     */
+    private static function collectLeaves(Task $task, \SplObjectStorage $leaves): void
+    {
+        if (!$task instanceof CompositeTask || $task->isCompleted()) {
+            $leaves->offsetSet($task);
+
+            return;
+        }
+        foreach ($task->getChildren() as $child) {
+            self::collectLeaves($child, $leaves);
+        }
     }
 
     /**

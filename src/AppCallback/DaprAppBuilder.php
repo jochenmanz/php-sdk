@@ -251,9 +251,9 @@ class DaprAppBuilder
     /**
      * Runs the workflows and activities that a worker passes on; see {@see AppCallbacks::workflows()}.
      */
-    public function workflows(Registry $registry): static
+    public function workflows(Registry $registry, #[\SensitiveParameter] ?string $secret = null): static
     {
-        $this->registry()->workflows($registry);
+        $this->registry()->workflows($registry, $secret);
 
         return $this;
     }

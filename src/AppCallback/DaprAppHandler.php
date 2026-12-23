@@ -91,7 +91,12 @@ class DaprAppHandler implements RequestHandlerInterface
         $registry = $callbacks->workflowRegistry();
         if ($registry !== null) {
             $registry->freeze();
-            $workflows = new WorkflowCallbacks(new LocalExecutor($registry, $logger), $responseFactory, $streamFactory);
+            $workflows = new WorkflowCallbacks(
+                new LocalExecutor($registry, $logger),
+                $callbacks->workflowSecret(...),
+                $responseFactory,
+                $streamFactory,
+            );
             $this->routes->add(new CallbackRoute(['POST'], HttpExecutor::PATH), $workflows->execute(...));
         }
 

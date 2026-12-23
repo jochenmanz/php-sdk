@@ -56,22 +56,29 @@ final readonly class WorkflowWorker
      *
      * @param string $url where the app is served, such as `http://127.0.0.1:8080`
      * @param int $concurrency how many requests may be open at the same time; keep it below the app's PHP workers
-     * @param string|null $appToken sent as `dapr-api-token`; `APP_API_TOKEN` when null
+     * @param string|null $secret what proves to the app that a request comes from its worker; `APP_API_TOKEN` when null
+     * @param float $timeout seconds one activity or workflow turn may take
+     *
+     * @throws InvalidArgumentException when there is no secret
      */
+    // @mago-expect lint:excessive-parameter-list — everything after the URL is optional and named
     public static function dispatchingTo(
         string $url,
         int $concurrency = 8,
         ?SidecarConfig $sidecar = null,
         LoggerInterface $logger = new NullLogger(),
         #[\SensitiveParameter]
-        ?string $appToken = null,
+        ?string $secret = null,
+        float $timeout = 3600.0,
     ): self {
-        return self::with(
-            new HttpExecutor($url, $appToken ?? Environment::get('APP_API_TOKEN'), $logger),
-            $concurrency,
-            $sidecar,
-            $logger,
-        );
+        $secret ??= Environment::get('APP_API_TOKEN');
+        if ($secret === null) {
+            throw new InvalidArgumentException(
+                'Set APP_API_TOKEN for the app and its worker: it protects the work items',
+            );
+        }
+
+        return self::with(new HttpExecutor($url, $secret, $timeout, $logger), $concurrency, $sidecar, $logger);
     }
 
     /**
@@ -100,7 +107,7 @@ final readonly class WorkflowWorker
 
     /**
      * Serves until {@see stop()}, or until `SIGTERM` or `SIGINT` where `ext-pcntl` is installed. The work in progress is
-     * finished first.
+     * finished first; a second signal ends the process at once.
      *
      * A lost connection is opened again. After five failures in a row the last one is thrown, so a process manager can
      * restart the worker.
@@ -153,7 +160,10 @@ final readonly class WorkflowWorker
             /** @var callable|int $handler */
             $handler = pcntl_signal_get_handler($signal);
             $previous[$signal] = $handler;
-            pcntl_signal($signal, $this->stop(...));
+            pcntl_signal($signal, function (int $signal): void {
+                pcntl_signal($signal, SIG_DFL);
+                $this->stop();
+            });
         }
 
         return static function () use ($previous, $async): void {

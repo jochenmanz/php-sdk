@@ -25,6 +25,9 @@ $registry = new Registry()
     ->activity('Ship', ShipOrder::class); // an invokable class, built when it is first needed
 ```
 
+A class gets a new object for every activity and every turn of a workflow, or whatever object your container returns. Do not
+keep state in it: the next turn may run in another process.
+
 Inputs and results travel as JSON, so an array arrives as an array and an object as an array of its public properties.
 
 ## Running a worker
@@ -64,10 +67,14 @@ For dispatching, register the same workflows with the app:
 $handler = new \Dapr\AppCallback\DaprAppBuilder()->workflows($registry)->build();
 ```
 
-`DaprAppHandler` then serves `POST /dapr/workflow/work-item`. The worker sends `APP_API_TOKEN` along, which protects
-the route like every other callback. Keep `concurrency` below the number of PHP workers, and give long activities enough
-time in the web server's own limits. An app that does not answer is asked again; if it stays away, the sidecar hands the
-work out once more.
+`DaprAppHandler` then serves `POST /dapr/workflow/work-item`. Set the same `APP_API_TOKEN` for the app, its worker and the
+sidecar: the worker signs every work item with it, and the app refuses anything else. The token itself would not be
+enough, because the sidecar also adds it to calls that other apps make through service invocation. To use a secret of its
+own, pass `secret:` to `dispatchingTo()` and `workflows()`.
+
+Keep `concurrency` below the number of PHP workers. A request may take an hour (`timeout:`), so also check the limits of
+your web server. While the app cannot be reached, the worker keeps asking. An activity that crashes the app five times fails
+with the error type `AppCrashed`.
 
 ### Symfony and Laravel
 

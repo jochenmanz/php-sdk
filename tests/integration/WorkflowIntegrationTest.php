@@ -99,7 +99,7 @@ class WorkflowIntegrationTest extends TestCase
     private function start(array $command)
     {
         $null = ['file', '/dev/null', 'w'];
-        $process = proc_open($command, [1 => $null, 2 => $null], $pipes);
+        $process = proc_open($command, [1 => $null, 2 => $null], $pipes, env_vars: ['APP_API_TOKEN' => 'secret'] + getenv());
         self::assertIsResource($process);
 
         return $this->processes[] = $process;

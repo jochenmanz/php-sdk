@@ -14,26 +14,44 @@ use Dapr\Workflow\Runtime\Action\FailOrchestration;
  */
 final readonly class WorkItemResult
 {
+    /** The fields of an answer that say which work item it is for. */
+    private const array ADDRESS = ['instanceId', 'taskId', 'completionToken'];
+
     public function __construct(
         public WorkItemKind $kind,
         public string $message,
     ) {}
 
     /**
-     * The answer that the same work failed, for a result that cannot be reported.
+     * The answer that the work failed.
+     *
+     * @param array<string, mixed> $address the fields that say which work item the answer is for
      */
-    public function asFailure(string $reason): self
+    public static function failed(WorkItemKind $kind, array $address, FailureDetails $failure): self
     {
-        $codec = new Codec();
-        $type = $this->kind->message();
-        $answer = $codec->decode($type, $this->message);
-        $failure = new FailureDetails('ResultRefused', $reason, isNonRetriable: true);
-        unset($answer['result'], $answer['customStatus']);
-        $outcome = match ($this->kind) {
-            WorkItemKind::Activity => ['failureDetails' => FailureDetailsMapper::toMessage($failure)],
-            WorkItemKind::Workflow => ['actions' => [WorkflowActionMapper::map(0, new FailOrchestration($failure))]],
-        };
+        return new self($kind, new Codec()->encode($kind->message(), [
+            ...$address,
+            ...match ($kind) {
+                WorkItemKind::Activity => ['failureDetails' => FailureDetailsMapper::toMessage($failure)],
+                WorkItemKind::Workflow => ['actions' => [WorkflowActionMapper::map(
+                    0,
+                    new FailOrchestration($failure),
+                )]],
+            },
+        ]));
+    }
 
-        return new self($this->kind, $codec->encode($type, [...$answer, ...$outcome]));
+    /**
+     * This answer as a failure, for a result that the sidecar does not take.
+     */
+    public function refused(string $reason): self
+    {
+        $answer = new Codec()->decode($this->kind->message(), $this->message);
+
+        return self::failed(
+            $this->kind,
+            array_intersect_key($answer, array_flip(self::ADDRESS)),
+            new FailureDetails('ResultRefused', $reason, isNonRetriable: true),
+        );
     }
 }

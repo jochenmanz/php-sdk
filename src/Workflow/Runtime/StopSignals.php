@@ -48,7 +48,11 @@ final class StopSignals
         if (self::$running === [] && self::$draining === []) {
             self::$handlers?->restore();
             self::$stoppedAt = null;
+
+            return;
         }
+        // The worker that ended may have been the only one still running.
+        self::release();
     }
 
     /**

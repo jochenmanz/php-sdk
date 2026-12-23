@@ -58,7 +58,10 @@ final class SignalHandlers
     public function release(): void
     {
         foreach (array_keys(array_diff_key($this->previous, $this->released)) as $signal) {
-            self::replace($signal, $this->handler, SIG_DFL);
+            // A library may have wrapped the handler for a moment; the next call tries again.
+            if (!self::replace($signal, $this->handler, SIG_DFL)) {
+                continue;
+            }
             $this->released[$signal] = true;
         }
     }
@@ -75,11 +78,9 @@ final class SignalHandlers
         [$this->previous, $this->released, $this->wasAsync] = [[], [], null];
     }
 
-    private static function replace(int $signal, callable|int $expected, callable|int $handler): void
+    private static function replace(int $signal, callable|int $expected, callable|int $handler): bool
     {
-        if (self::current($signal) === $expected) {
-            pcntl_signal($signal, $handler);
-        }
+        return self::current($signal) === $expected && pcntl_signal($signal, $handler);
     }
 
     private static function current(int $signal): callable|int

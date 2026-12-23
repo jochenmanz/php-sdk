@@ -82,6 +82,17 @@ match ($argv[1]) {
             Concurrent::delay(0.1);
         })->run();
     })->run(),
+    // A repeat of the first request must not stop a worker that started in between
+    'overlapping at once' => $worker(static function () use ($signal, $worker): void {
+        $signal();
+        $second = null;
+        $second = $worker(static function () use ($signal, &$second): void {
+            $signal();
+            echo new ReflectionProperty(WorkItemLoop::class, 'phase')->getValue($second)->name;
+            $second?->stop();
+        });
+        $second->run();
+    })->run(),
     // Once the second worker has ended, the next signal must end the first one again
     'hanging after an overlap' => $worker(static function () use ($signal, $worker, $hang): void {
         $signal();
@@ -91,10 +102,10 @@ match ($argv[1]) {
             $second?->stop();
         });
         $second->run();
-        Concurrent::delay(0.1);
         $hang();
     })->run(),
 };
+usleep(200_000); // a late repeat would now meet the default handler
 echo $state();
 $signal();
 echo 'survived';

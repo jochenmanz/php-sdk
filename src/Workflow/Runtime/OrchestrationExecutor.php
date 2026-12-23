@@ -6,13 +6,17 @@ namespace Dapr\Workflow\Runtime;
 
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Workflow\Runtime\Action\CompleteOrchestration;
+use Dapr\Workflow\Runtime\Action\ContinueAsNew;
 use Dapr\Workflow\Runtime\Action\CreateActivityRetryTimer;
 use Dapr\Workflow\Runtime\Action\CreateChildWorkflow;
 use Dapr\Workflow\Runtime\Action\CreateChildWorkflowRetryTimer;
 use Dapr\Workflow\Runtime\Action\CreateEventTimeout;
 use Dapr\Workflow\Runtime\Action\CreateTimer;
+use Dapr\Workflow\Runtime\Action\FailOrchestration;
 use Dapr\Workflow\Runtime\Action\OrchestrationAction;
+use Dapr\Workflow\Runtime\Action\PostponeContinueAsNew;
 use Dapr\Workflow\Runtime\Action\ScheduleTask;
+use Dapr\Workflow\Runtime\Action\StartIndependentWorkflow;
 use Dapr\Workflow\Runtime\Action\TerminateOrchestration;
 use Dapr\Workflow\Runtime\History\ExecutionStarted;
 use Dapr\Workflow\Runtime\History\HistoryEvent;
@@ -111,24 +115,11 @@ class OrchestrationExecutor
             throw $this->state->mismatch;
         }
         if ($completed || $this->state->continuation !== null) {
-            foreach ($this->state->scheduled as $id => $entry) {
-                if ($id >= $this->state->nextTaskId) {
-                    throw new NonDeterministicWorkflowException(
-                        $id,
-                        $entry['kind']->value,
-                        $entry['name'],
-                        'workflow exit',
-                        null,
-                    );
-                }
-            }
+            $this->assertNothingLeftInHistory();
         }
 
-        // Continue-as-new discards scheduled actions and custom status, carrying unconsumed events forward.
         if ($this->state->continuation !== null) {
-            return new OrchestrationResult(actions: [
-                0 => $this->state->continuation->carrying($this->state->unconsumedEvents()),
-            ]);
+            return $this->continuing($this->state->continuation);
         }
 
         if ($completed) {
@@ -147,6 +138,84 @@ class OrchestrationExecutor
     public static function hasStarted(array $pastEvents): bool
     {
         return array_any($pastEvents, static fn(HistoryEvent $event): bool => $event->data instanceof ExecutionStarted);
+    }
+
+    /**
+     * @throws NonDeterministicWorkflowException when history holds tasks that this run did not reach before it ended
+     */
+    private function assertNothingLeftInHistory(): void
+    {
+        foreach ($this->state->scheduled as $id => $entry) {
+            $isPostponed = $this->state->continuation !== null && $entry['name'] === PostponeContinueAsNew::NAME;
+            if ($id >= $this->state->nextTaskId && !$isPostponed) {
+                throw new NonDeterministicWorkflowException(
+                    $id,
+                    $entry['kind']->value,
+                    $entry['name'],
+                    'workflow exit',
+                    null,
+                );
+            }
+        }
+    }
+
+    /**
+     * Continue-as-new discards scheduled actions and custom status, and carries unconsumed events forward. Workflows
+     * started in this turn have to be saved first, so the workflow then continues in the next turn.
+     */
+    private function continuing(ContinueAsNew $continuation): OrchestrationResult
+    {
+        $starts = $this->pendingStarts();
+        if ($starts === []) {
+            return new OrchestrationResult(actions: [0 => $continuation->carrying($this->state->unconsumedEvents())]);
+        }
+        $starts[$this->freeTaskId()] = new PostponeContinueAsNew($this->getCurrentDateTime());
+
+        return new OrchestrationResult(actions: $starts, customStatus: $this->state->customStatus);
+    }
+
+    /**
+     * The answer for a workflow that failed. The workflows it has started before still start: it already has their IDs.
+     */
+    public function failed(\Throwable $failure): OrchestrationResult
+    {
+        // After a mismatch nobody knows what the workflow meant to start.
+        $starts = $failure instanceof NonDeterministicWorkflowException ? [] : $this->pendingStarts();
+
+        return new OrchestrationResult(
+            actions: $starts
+            + [
+                $starts === [] ? 0 : $this->freeTaskId() => new FailOrchestration(FailureDetails::fromThrowable(
+                    $failure,
+                )),
+            ],
+        );
+    }
+
+    /**
+     * @return array<int, OrchestrationAction>
+     */
+    private function pendingStarts(): array
+    {
+        return array_filter(
+            $this->state->pendingActions,
+            static fn(OrchestrationAction $action): bool => $action instanceof StartIndependentWorkflow,
+        );
+    }
+
+    /**
+     * The next sequence ID of which history knows nothing. Dapr may have kept a part of a turn that it repeats: the timer
+     * of a postponed continue-as-new, or only that it has fired. The same ID again would be rejected, or never fire.
+     */
+    private function freeTaskId(): int
+    {
+        do {
+            $id = $this->state->nextTaskId++;
+        } while (
+            array_key_exists($id, $this->state->scheduled) || array_key_exists($id, $this->state->completedTaskResults)
+        );
+
+        return $id;
     }
 
     /**
@@ -477,7 +546,7 @@ class OrchestrationExecutor
     private function retryAttempt(RetryingTask $chain, int $taskId): OrchestrationAction
     {
         if ($chain->kind === TaskKind::Activity) {
-            return new ScheduleTask($chain->name, $chain->input, $this->taskExecutionId($chain->taskId));
+            return new ScheduleTask($chain->name, $chain->input, $this->taskExecutionId($chain->taskId), $chain->appId);
         }
 
         return new CreateChildWorkflow(
@@ -485,6 +554,7 @@ class OrchestrationExecutor
             $chain->name,
             $chain->input,
             retryParentInstanceId: $this->childInstanceId($chain->taskId, $chain->instanceId),
+            appId: $chain->appId,
         );
     }
 
@@ -669,19 +739,31 @@ class OrchestrationExecutor
      * chain: only the first attempt is scheduled here, and the executor adds the retry timers and
      * later attempts as it reaches the failures in history.
      */
-    public function scheduleTask(string $name, mixed $input, ?RetryPolicy $retryPolicy = null): Task
-    {
+    public function scheduleTask(
+        string $name,
+        mixed $input,
+        ?RetryPolicy $retryPolicy = null,
+        ?string $appId = null,
+    ): Task {
         $taskId = $this->allocate(
             TaskKind::Activity,
             $name,
-            fn(int $id): OrchestrationAction => new ScheduleTask($name, $input, $this->taskExecutionId($id)),
+            fn(int $id): OrchestrationAction => new ScheduleTask($name, $input, $this->taskExecutionId($id), $appId),
         );
 
         if ($retryPolicy === null) {
             return new Task(taskId: $taskId, type: TaskKind::Activity, name: $name);
         }
 
-        return new RetryingTask($taskId, TaskKind::Activity, $name, $input, $retryPolicy, $this->getCurrentDateTime());
+        return new RetryingTask(
+            $taskId,
+            TaskKind::Activity,
+            $name,
+            $input,
+            $retryPolicy,
+            $this->getCurrentDateTime(),
+            appId: $appId,
+        );
     }
 
     /**
@@ -728,6 +810,7 @@ class OrchestrationExecutor
         mixed $input,
         ?string $instanceId = null,
         ?RetryPolicy $retryPolicy = null,
+        ?string $appId = null,
     ): Task {
         $taskId = $this->allocate(
             TaskKind::ChildWorkflow,
@@ -736,6 +819,7 @@ class OrchestrationExecutor
                 $this->childInstanceId($id, $instanceId),
                 $name,
                 $input,
+                appId: $appId,
             ),
         );
 
@@ -751,7 +835,37 @@ class OrchestrationExecutor
             $retryPolicy,
             $this->getCurrentDateTime(),
             $instanceId,
+            $appId,
         );
+    }
+
+    /**
+     * Start a workflow that does not report back, and return its instance ID. When history already started it, the
+     * recorded ID counts: after a rerun, this instance has another ID than the one that the new ID would be derived from.
+     */
+    public function startWorkflow(
+        string $name,
+        mixed $input,
+        ?string $instanceId,
+        ?\DateTimeImmutable $startAt,
+        ?string $appId,
+    ): string {
+        if ($startAt !== null) {
+            self::validateDeadline($startAt);
+        }
+        $taskId = $this->allocate(
+            TaskKind::IndependentWorkflow,
+            $name,
+            fn(int $id): OrchestrationAction => new StartIndependentWorkflow(
+                $this->derivedInstanceId('independent', $id, $instanceId),
+                $name,
+                $input,
+                $startAt,
+                $appId,
+            ),
+        );
+
+        return $this->state->startedInstances[$taskId] ?? $this->derivedInstanceId('independent', $taskId, $instanceId);
     }
 
     /**
@@ -765,6 +879,11 @@ class OrchestrationExecutor
      */
     private function childInstanceId(int $taskId, ?string $explicit): string
     {
+        return $this->derivedInstanceId('child', $taskId, $explicit);
+    }
+
+    private function derivedInstanceId(string $prefix, int $taskId, ?string $explicit): string
+    {
         if ($explicit !== null) {
             return $explicit;
         }
@@ -773,7 +892,7 @@ class OrchestrationExecutor
             ? "{$this->instanceId}-{$taskId}"
             : implode("\0", [$this->instanceId, $this->executionId, $taskId]);
 
-        return 'child-' . substr(hash('sha256', $seed), 0, 32);
+        return $prefix . '-' . substr(hash('sha256', $seed), 0, 32);
     }
 
     /**
@@ -859,7 +978,7 @@ class OrchestrationExecutor
      * regardless of delivery markers. On the initial run, nothing is recorded at the wait's sequence ID
      * yet, so the wait is early if an unclaimed event exists. On replay, the candidate event is early only
      * if it precedes whatever history recorded at that ID (the wait's own timer, or a later task if the wait
-     * was early).
+     * was early) and everything after it: a postponed continue-as-new leaves the wait's timer out of history.
      */
     private function hasEarlyEvent(string $key, int $claimed): bool
     {
@@ -868,9 +987,13 @@ class OrchestrationExecutor
             return false;
         }
 
-        $recorded = $this->state->scheduled[$this->state->nextTaskId] ?? null;
-
-        return $recorded === null || $candidate['at']->order < $recorded['order'];
+        return array_all(
+            $this->state->scheduled,
+            fn(array $recorded, int $id): bool => (
+                $id < $this->state->nextTaskId
+                || $candidate['at']->order < $recorded['order']
+            ),
+        );
     }
 
     /**

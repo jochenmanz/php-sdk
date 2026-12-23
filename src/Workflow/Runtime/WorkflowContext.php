@@ -23,7 +23,7 @@ namespace Dapr\Workflow\Runtime;
  * - Never call non-deterministic PHP functions directly in orchestrator code
  *
  * Sequence IDs and composites:
- * - Sequence IDs are allocated only by `callActivity()`, `callChildWorkflow()`, `createTimer()`,
+ * - Sequence IDs are allocated only by `callActivity()`, `callChildWorkflow()`, `scheduleNewWorkflow()`, `createTimer()`,
  *   timed `waitForExternalEvent()` calls, completions, and retry-chain transitions (each retry
  *   allocates one ID for its timer and one for the next attempt). `whenAll()` and `whenAny()`
  *   allocate none.
@@ -130,10 +130,17 @@ class WorkflowContext
      * @param string $name Activity name
      * @param mixed  $input Input to pass to the activity
      * @param ?RetryPolicy $retryPolicy Optional retry policy
+     * @param ?string $appId App that runs the activity, if it is not this one
+     *
+     * @throws \InvalidArgumentException When the app ID is empty
      */
-    public function callActivity(string $name, mixed $input = null, ?RetryPolicy $retryPolicy = null): Task
-    {
-        return $this->executor->scheduleTask($name, $input, $retryPolicy);
+    public function callActivity(
+        string $name,
+        mixed $input = null,
+        ?RetryPolicy $retryPolicy = null,
+        ?string $appId = null,
+    ): Task {
+        return $this->executor->scheduleTask($name, $input, $retryPolicy, self::checked('app', $appId));
     }
 
     /**
@@ -149,14 +156,56 @@ class WorkflowContext
      * back to the first attempt's instance ID. Only a yielded task advances.
      *
      * @param ?RetryPolicy $retryPolicy Optional retry policy
+     * @param ?string $appId App that runs the child workflow, if it is not this one
+     *
+     * @throws \InvalidArgumentException When the app ID is empty
      */
     public function callChildWorkflow(
         string $name,
         mixed $input = null,
         ?string $instanceId = null,
         ?RetryPolicy $retryPolicy = null,
+        ?string $appId = null,
     ): Task {
-        return $this->executor->scheduleChildWorkflow($name, $input, $instanceId, $retryPolicy);
+        return $this->executor->scheduleChildWorkflow(
+            $name,
+            $input,
+            $instanceId,
+            $retryPolicy,
+            self::checked('app', $appId),
+        );
+    }
+
+    /**
+     * Start another workflow without waiting for it, and return its instance ID.
+     *
+     * Unlike a child workflow, it is independent: its result or failure does not come back, and terminating this
+     * workflow does not end it. Nothing has to be yielded.
+     *
+     * Dapr may repeat a turn, so the workflow can start twice. If that matters, pass an `$instanceId` that is unique to the
+     * purpose, and make the workflow idempotent. Dapr drops the start of an instance that is running already, and restarts
+     * one that has finished.
+     *
+     * @param ?string $instanceId Instance ID; generated when omitted
+     * @param ?\DateTimeInterface $startAt Earliest start. Derive it from {@see getCurrentDateTime()}.
+     * @param ?string $appId App that runs the workflow, if it is not this one
+     *
+     * @throws \InvalidArgumentException When an ID is empty or the start time is out of range
+     */
+    public function scheduleNewWorkflow(
+        string $name,
+        mixed $input = null,
+        ?string $instanceId = null,
+        ?\DateTimeInterface $startAt = null,
+        ?string $appId = null,
+    ): string {
+        return $this->executor->startWorkflow(
+            $name,
+            $input,
+            self::checked('instance', $instanceId),
+            $startAt === null ? null : \DateTimeImmutable::createFromInterface($startAt),
+            self::checked('app', $appId),
+        );
     }
 
     /**
@@ -248,5 +297,13 @@ class WorkflowContext
     public function continueAsNew(mixed $newInput): never
     {
         $this->executor->continueAsNew($newInput);
+    }
+
+    /**
+     * @throws \InvalidArgumentException when the ID is empty
+     */
+    private static function checked(string $kind, ?string $id): ?string
+    {
+        return $id === '' ? throw new \InvalidArgumentException("The {$kind} ID must not be empty.") : $id;
     }
 }

@@ -157,6 +157,14 @@ _Avoid_: Job, message
 One execution of a **Workflow**. The **Client** starts, inspects, and controls it; a **Workflow worker** advances it.
 _Avoid_: Run, execution, job
 
+**Child workflow**:
+A **Workflow instance** that another one starts and waits for. Its result or failure comes back to the parent.
+_Avoid_: Sub-workflow, suborchestration
+
+**Independent workflow**:
+A **Workflow instance** that another one starts without waiting for it. Nothing comes back.
+_Avoid_: Detached workflow (the protocol's word), background workflow
+
 **Workflow version**:
 One of several implementations registered for a **Workflow**. A **Workflow instance** keeps the version it
 started with until it continues as new.

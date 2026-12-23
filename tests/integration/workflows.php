@@ -41,6 +41,24 @@ return new Registry()
 
         return compact('doubled', 'child', 'retried', 'event');
     })
+    ->activity('AppId', static fn(): string => (string) getenv('TEST_APP'))
+    ->workflow('AppId', static fn(WorkflowContext $context) => yield $context->callActivity('AppId'))
+    ->workflow('AcrossApps', static function (WorkflowContext $context, string $app): Generator {
+        return [
+            yield $context->callActivity('AppId'),
+            yield $context->callActivity('AppId', appId: $app),
+            yield $context->callChildWorkflow('AppId', appId: $app),
+            $context->scheduleNewWorkflow('AppId', appId: $app),
+        ];
+    })
+    ->workflow('Repeat', static function (WorkflowContext $context, int $left): string {
+        $context->scheduleNewWorkflow('AppId', instanceId: "{$context->getInstanceId()}-{$left}");
+        if ($left > 0) {
+            $context->continueAsNew($left - 1);
+        }
+
+        return 'done';
+    })
     ->workflow('Child', static fn(WorkflowContext $context, int $number) => yield $context->callActivity('Double', $number))
     ->workflow('Where', static fn(WorkflowContext $context) => yield $context->callActivity('Where'))
     ->workflow('TooLarge', static fn(WorkflowContext $context) => yield $context->callActivity('TooLarge'));

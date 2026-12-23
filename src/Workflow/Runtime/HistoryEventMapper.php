@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Runtime;
 
+use Dapr\Workflow\Runtime\Action\PostponeContinueAsNew;
 use Dapr\Workflow\Runtime\History\ChildWorkflowCreated;
 use Dapr\Workflow\Runtime\History\Completed;
 use Dapr\Workflow\Runtime\History\EventRaised;
@@ -14,6 +15,7 @@ use Dapr\Workflow\Runtime\History\ExecutionTerminated;
 use Dapr\Workflow\Runtime\History\Failed;
 use Dapr\Workflow\Runtime\History\HistoryEvent;
 use Dapr\Workflow\Runtime\History\HistoryEventData;
+use Dapr\Workflow\Runtime\History\IndependentWorkflowStarted;
 use Dapr\Workflow\Runtime\History\TaskScheduled;
 use Dapr\Workflow\Runtime\History\TimerCreated;
 use Dapr\Workflow\Runtime\History\Unrecognized;
@@ -49,6 +51,7 @@ final class HistoryEventMapper
         'childWorkflowInstanceCreated',
         'childWorkflowInstanceCompleted',
         'childWorkflowInstanceFailed',
+        'detachedWorkflowInstanceCreated',
         'eventRaised',
     ];
 
@@ -58,6 +61,7 @@ final class HistoryEventMapper
         /** @var array{name: string}|null $external */
         $external = $event['externalEvent'] ?? null;
         return match (true) {
+            ($event['name'] ?? null) === PostponeContinueAsNew::NAME => PostponeContinueAsNew::NAME,
             $external !== null => 'externalEvent:' . ReplayState::eventKey($external['name']),
             array_key_exists('activityRetry', $event) => 'activityRetry',
             array_key_exists('childWorkflowRetry', $event) => 'childWorkflowRetry',
@@ -102,6 +106,10 @@ final class HistoryEventMapper
             'timerCreated' => new TimerCreated($eventId, self::timerOrigin($event)),
             'timerFired' => new Completed((int) $event['timerId']),
             'childWorkflowInstanceCreated' => new ChildWorkflowCreated($eventId, (string) $event['name']),
+            'detachedWorkflowInstanceCreated' => new IndependentWorkflowStarted(
+                $eventId,
+                (string) $event['instanceId'],
+            ),
             'taskCompleted',
             'childWorkflowInstanceCompleted',
                 => new Completed((int) $event['taskScheduledId'], self::payload($event, 'result')),

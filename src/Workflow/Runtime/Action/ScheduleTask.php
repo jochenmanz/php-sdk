@@ -13,5 +13,6 @@ final readonly class ScheduleTask implements OrchestrationAction
         public string $name,
         public mixed $input,
         public string $taskExecutionId,
+        public ?string $appId = null,
     ) {}
 }

@@ -86,7 +86,11 @@ final class HistoryEventArrays
                 self::taskId($event, $type),
                 self::string($event, 'name'),
             ),
-            'timerCreated' => new TimerCreated(self::taskId($event, $type)),
+            'detachedWorkflowInstanceCreated' => new \Dapr\Workflow\Runtime\History\IndependentWorkflowStarted(
+                self::taskId($event, $type),
+                self::string($event, 'instanceId'),
+            ),
+            'timerCreated' => new TimerCreated(self::taskId($event, $type), self::string($event, 'origin')),
             'taskCompleted', 'childWorkflowInstanceCompleted', 'timerFired' => new Completed(
                 self::taskId($event, $type),
                 $event['result'] ?? null,

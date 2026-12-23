@@ -36,6 +36,7 @@ final class RetryingTask extends Task
         public readonly RetryPolicy $policy,
         public readonly \DateTimeImmutable $startedAt,
         public readonly ?string $instanceId = null,
+        public readonly ?string $appId = null,
     ) {
         parent::__construct($firstAttemptTaskId, $type, $name);
         if ($this->kind !== TaskKind::Activity && $this->kind !== TaskKind::ChildWorkflow) {

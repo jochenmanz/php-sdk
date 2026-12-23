@@ -60,6 +60,21 @@ final class TransactionalStateConcurrencyTest extends TestCase
         self::assertSame(1, $state->visits, 'Reload should replace the value without losing concurrent writes');
     }
 
+    public function testAReadWhileAReloadIsPendingShowsTheValueFromBefore(): void
+    {
+        $state = $this->state();
+        $state->begin();
+        $state->visits = 5;
+        $seen = null;
+
+        Concurrent::all(static fn() => $state->begin(), static function () use ($state, &$seen): void {
+            $seen = [$state->visits, isset($state->visits)];
+        });
+
+        self::assertSame([5, true], $seen, 'Neither the declared default nor nothing');
+        self::assertSame(1, $state->visits);
+    }
+
     public function testAWriteWhileTheCommitIsBeingBuiltIsRefusedNotLost(): void
     {
         $state = $this->state();
@@ -85,11 +100,11 @@ final class TransactionalStateConcurrencyTest extends TestCase
         self::assertStringContainsString('7', $this->sidecar->bodies[1]);
     }
 
-    public function testBeginRejectsAValueOfTheWrongTypeEvenWhenPhpCouldCoerceItAndKeepsTheOpenTransaction(): void
+    public function testBeginRejectsAValueOfTheWrongTypeAndKeepsTheOpenTransaction(): void
     {
         $mock = new MockTransport([
             new Response(200, body: '[{"key":"visits","data":1,"etag":"1"}]'),
-            new Response(200, body: '[{"key":"visits","data":"42","etag":"2"}]'),
+            new Response(200, body: '[{"key":"visits","data":"many","etag":"2"}]'),
             new Response(204),
         ]);
         $state = new VisitsState(new StateManager(new StateHandler($mock)), new NullLogger());
@@ -98,7 +113,7 @@ final class TransactionalStateConcurrencyTest extends TestCase
 
         try {
             $state->begin();
-            self::fail('String value must be rejected for an int property');
+            self::fail('Text must be rejected for an int property');
         } catch (\TypeError) {
         }
 

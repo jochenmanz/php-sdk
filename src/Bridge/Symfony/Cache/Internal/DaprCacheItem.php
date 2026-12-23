@@ -63,18 +63,6 @@ final class DaprCacheItem implements CacheItemInterface
         return $this;
     }
 
-    public function setHit(bool $isHit): static
-    {
-        $this->isHit = $isHit;
-
-        return $this;
-    }
-
-    public function getExpiration(): ?DateTimeImmutable
-    {
-        return $this->expiration;
-    }
-
     /**
      * Whole seconds until the item expires, zero or less once it has; null for an item that never does.
      */

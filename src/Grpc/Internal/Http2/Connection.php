@@ -149,9 +149,12 @@ final class Connection implements NetworkTicker
         return $this->responses->hasAnswered;
     }
 
-    public function isDraining(): bool
+    /**
+     * Whether the sidecar has announced the end of the connection, which may have come since.
+     */
+    public function hasDrained(): bool
     {
-        return $this->phase === ConnectionPhase::Draining;
+        return $this->phase === ConnectionPhase::Draining || $this->phase === ConnectionPhase::Drained;
     }
 
     /**
@@ -169,10 +172,11 @@ final class Connection implements NetworkTicker
      */
     private function leave(?Throwable $failure): void
     {
-        if ($this->phase !== ConnectionPhase::Open) {
-            return;
-        }
-        $this->phase = $failure === null ? ConnectionPhase::Draining : ConnectionPhase::Lost;
+        $this->phase = match ($this->phase) {
+            ConnectionPhase::Open => $failure === null ? ConnectionPhase::Draining : ConnectionPhase::Lost,
+            ConnectionPhase::Draining => $failure === null ? ConnectionPhase::Draining : ConnectionPhase::Drained,
+            ConnectionPhase::Drained, ConnectionPhase::Lost => $this->phase,
+        };
         $this->end->give($failure);
     }
 

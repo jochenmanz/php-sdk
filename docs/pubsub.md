@@ -194,7 +194,7 @@ The worker needs no PHP extension. For how to run it in production, see [Workers
   app's web server.
 - **Long handlers:** in-process, a handler must not block for more than about ten seconds. Dapr checks the connection that
   often and closes it when the busy process does not answer, and the event is then delivered again. Waiting for an SDK call
-  or in `Concurrent::delay()` does not block. Pass longer work on to the web server, with `ext-curl` in the worker.
+  or in `Concurrent::delay()` does not block. Pass longer work on to the web server.
 - **Stopping:** the worker finishes and confirms the events it is handling. Dapr does not count the others as failed, so the
   broker delivers them again.
 - **Restarting:** the worker reads the subscriptions when it connects. Restart it whenever they change, also when it passes

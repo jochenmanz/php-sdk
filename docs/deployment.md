@@ -100,8 +100,7 @@ no port of its own and needs no gRPC extension.
 | [`ActorWorker`](actors.md#hosting-actors-without-a-web-server) | actor calls | `dapr:actors` |
 | [`ConfigurationWorker`](building-blocks.md#configuration) | changes of the configuration | |
 
-- **Extensions:** install `ext-pcntl`, so that a worker finishes its current work on `SIGTERM` or `SIGINT`, and `ext-curl`, so that
-  it can do several things at the same time. Without `ext-pcntl`, only `stop()` ends it cleanly.
+- **Extensions:** install `ext-pcntl`, so that a worker finishes its current work on `SIGTERM` or `SIGINT`. Without it, only `stop()` ends it cleanly.
 - **Restarts:** a worker reconnects by itself. After five failures in a row `run()` throws, so let systemd, Supervisor or
   Kubernetes start it again. Restart it with every deployment, unless it is a workflow worker that dispatches to the web server.
 - **Time to stop:** give it at least as long as its longest activity, event or actor call takes.

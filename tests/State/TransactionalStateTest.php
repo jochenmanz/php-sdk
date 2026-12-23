@@ -29,6 +29,14 @@ final class PrefixTestState extends \Dapr\State\TransactionalState
     public static string $shared = 'class default';
 }
 
+#[\Dapr\State\Attributes\StateStore('store')]
+final class ScalarTestState extends \Dapr\State\TransactionalState
+{
+    public int $count = 0;
+    public ?float $ratio = null;
+    public bool $open = false;
+}
+
 #[\Dapr\State\Attributes\StateStore('store', \Dapr\Consistency\Consistency::StrongFirstWrite)]
 final class StrongTestState extends \Dapr\State\TransactionalState
 {
@@ -37,6 +45,20 @@ final class StrongTestState extends \Dapr\State\TransactionalState
 
 class TransactionalStateTest extends DaprTests
 {
+    public function testNumbersThatVersion1StoredAsTextAreConverted(): void
+    {
+        $stack = $this->getHttpClientStack([new Response(
+            200,
+            body: '[{"key":"count","data":"42"},{"key":"ratio","data":"1.5"},{"key":"open","data":"1"}]',
+        )]);
+        $state = new ScalarTestState(new \Dapr\State\StateManager($this->getNewStateHandler($stack->client)), new \Psr\Log\NullLogger());
+
+        $state->begin();
+
+        self::assertCount(1, $stack->history);
+        self::assertSame([42, 1.5, true], [$state->count, $state->ratio, $state->open]);
+    }
+
     public function testANewKeySendsTheConsistencyLevelOfTheClassWithLastWrite(): void
     {
         $stack = $this->setupInitialLoad([new Response(200, body: '[{"key":"name"}]'), new Response(204)]);
@@ -485,6 +507,17 @@ class TransactionalStateTest extends DaprTests
         self::assertFalse(isset($state->with_initial));
         self::assertFalse(isset($state->without_initial));
         self::assertNull($state->without_initial);
+    }
+
+    public function testAPropertyWhoseDeleteIsStagedReadsAsItsDefault(): void
+    {
+        $this->setupInitialLoad([$this->bulkLoad(['count' => 5, 'optional' => 'stored'])]);
+        $state = $this->make(TypedTestState::class);
+        $state->begin();
+
+        unset($state->count, $state->optional);
+
+        self::assertSame([0, 'old'], [$state->count, $state->optional], 'As after the next begin()');
     }
 
     public function testBeginCanBeRetriedAfterAFirstLoadThatFailedHalfwayThrough(): void

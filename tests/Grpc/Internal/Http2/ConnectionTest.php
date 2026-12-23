@@ -9,6 +9,7 @@ use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\GrpcException;
+use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Channel;
@@ -89,6 +90,41 @@ class ConnectionTest extends TestCase
             Await::polled($call->next()),
         ]));
         self::assertSame(0, $server->client->inFlight());
+    }
+
+    public function testNothingCanBeSentAfterTheClientHasFinished(): void
+    {
+        $server = new GrpcServer();
+        $server->write(Frame::SETTINGS, 0, 0, pack('nN', 4, 3)); // the bytes have to wait for the window
+        $call = $server->client->call('/Service/Chat', []);
+        $call->send('hello');
+        $call->finish();
+
+        foreach (['while bytes are left', 'after the last byte'] as $moment) {
+            try {
+                $call->send('late');
+                self::fail("Sending {$moment} should be refused");
+            } catch (IllegalStateTransition) {
+                $server->write(Frame::WINDOW_UPDATE, 0, 1, pack('N', 100));
+                $this->inTask(static fn() => Concurrent::delay(0.03));
+            }
+        }
+
+        self::assertSame(['hello'], $server->messages[1]);
+        self::assertArrayHasKey(1, $server->finished);
+    }
+
+    public function testWhatIsSentAfterTheServerHasEndedACallIsDropped(): void
+    {
+        $server = new GrpcServer();
+        $call = $server->client->call('/Service/Chat', []);
+        $server->end(1);
+        $this->inTask(static fn() => Await::polled($call->ended()));
+
+        $call->send('late'); // the caller cannot know yet
+
+        $this->inTask(static fn() => Concurrent::delay(0.03));
+        self::assertArrayNotHasKey(1, $server->messages);
     }
 
     public function testMessagesBeforeAFailureAreStillDelivered(): void
@@ -416,7 +452,7 @@ class ConnectionTest extends TestCase
             $server->client->tick();
         }
 
-        self::assertTrue($server->client->isDraining());
+        self::assertTrue($server->client->hasDrained());
         $this->expectException(ConnectionFailed::class);
         $call->next()->wait();
     }
@@ -779,7 +815,7 @@ class ConnectionTest extends TestCase
         $break($server);
 
         self::assertFalse($server->client->acceptsCalls());
-        self::assertFalse($server->client->isDraining());
+        self::assertFalse($server->client->hasDrained());
         self::assertSame(0, $server->client->inFlight());
         foreach ([$calls[0]->next(), $calls[1]->ended(), $server->client->closing()] as $promise) {
             try {
@@ -1004,7 +1040,7 @@ class ConnectionTest extends TestCase
         new ReflectionProperty($streams, 'nextId')->setValue($streams, 0x7FFF_FFFF);
         $last = $server->client->call('/Service/Watch', []);
 
-        self::assertTrue($server->client->isDraining());
+        self::assertTrue($server->client->hasDrained());
         self::assertNull($server->client->closing()->wait());
         $server->respond(0x7FFF_FFFF, 'one');
         self::assertSame('one', $last->next()->wait());

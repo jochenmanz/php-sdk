@@ -291,6 +291,17 @@ class StateManagerTest extends DaprTests
         $this->assertCount(1, $stack->history);
     }
 
+    public function testAnItemWithANewValueKeepsEverythingElse(): void
+    {
+        $item = new StateItem('a', 1, Consistency::StrongFirstWrite, '5', ['ttlInSeconds' => 60]);
+
+        $this->assertEquals(
+            new StateItem('a', 2, Consistency::StrongFirstWrite, '5', ['ttlInSeconds' => 60]),
+            $item->withValue(2),
+        );
+        $this->assertSame(1, $item->value);
+    }
+
     public function testSaveSendsEveryItemInOneRequest(): void
     {
         $stack = $this->getHttpClientStack([new Response(204)]);

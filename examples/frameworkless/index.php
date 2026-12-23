@@ -40,11 +40,6 @@ class Counter extends AbstractActor implements CounterApi
         parent::__construct($id);
     }
 
-    public function getType(): string
-    {
-        return 'Counter';
-    }
-
     public function increment(): int
     {
         return ++$this->state->count;

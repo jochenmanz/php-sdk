@@ -38,11 +38,6 @@ class Counter extends AbstractActor implements ICounter
         parent::__construct($id);
     }
 
-    public function getType(): string
-    {
-        return 'Counter';
-    }
-
     public function increment(int $amount): void
     {
         $this->state->count += $amount; // saved when the call returns
@@ -241,7 +236,6 @@ For how to run it in production, see [Workers](deployment.md#workers).
 
 - **No app port:** start its sidecar without `--app-port`. With one, Dapr calls the app over HTTP and refuses the stream with the message
   `actor callback streaming requires a gRPC app channel`.
-- **`ext-curl`:** without it, one call blocks the whole process, and an actor cannot call another one of the same worker.
 - **Parallelism:** up to 64 calls run at the same time (`concurrency`). An actor that calls another one of the same worker takes
   two of these places. In-process, another call proceeds only while an actor waits for the SDK.
 - **Blocking code:** for actors that compute or use a blocking library, `ActorWorker::dispatchingTo('http://127.0.0.1:8080')` or
@@ -267,7 +261,8 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()
 ```
 
 To use a container of your own, pass an adapter to `objectFactory()`: `Dapr\Bridge\PhpDi\PhpDiObjectFactory` for php-di, or
-`Dapr\Bridge\Psr11\Psr11ObjectFactory` for any PSR-11 container.
+`Dapr\Bridge\Psr11\Psr11ObjectFactory` for any PSR-11 container. With php-di, state objects need the definition
+`ActorHandler::class => fn(DaprClient $client) => $client->actor`.
 
 ## Generated proxy classes
 

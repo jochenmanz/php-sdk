@@ -12,23 +12,18 @@ use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
- * Symfony takes the first route that matches, so the routes get descending priorities that keep the handler's order,
- * literal paths before templated ones. Without them an application route such as `/{page}` could shadow
- * `/dapr/config`, or a binding's route.
+ * Symfony matches routes in priority order, so callback routes receive descending priorities matching the handler's
+ * table (literal paths before templates). Otherwise catch-all app routes like `/{page}` could shadow `/dapr/config`
+ * or binding endpoints.
  *
- * Symfony percent-decodes the path before it matches, so an actor ID or job name with `%2F` would gain a segment and
- * miss its route. The placeholders of the paths under `/actors/` and `/job/`, which the handler reserves for the
- * sidecar, therefore accept slashes. That is safe because the controller hands the original request to the handler,
- * which matches its own table against the encoded path and is the authority on what it owns. Placeholders of
- * application-defined routes keep Symfony's default, so such a route cannot swallow an application route that shares
- * its prefix.
+ * Because Symfony percent-decodes paths before matching, an actor ID or job name containing `%2F` would gain a segment
+ * and miss its route. Placeholders under sidecar-reserved prefixes (`/actors/`, `/job/`) therefore accept slashes; the
+ * controller forwards the original encoded request to the handler, which remains authoritative. Application-defined
+ * routes keep Symfony's default placeholder pattern so they cannot swallow sibling app routes.
  *
- * The same decoding applies to the literal segments: the default route of a subscription holds the `rawurlencode`d
- * pubsub and topic names, and the matcher compares them with the decoded path. Symfony would misread some decoded
- * literals, so these become a placeholder whose requirement is the escaped literal: braces would start a placeholder,
- * a slash would add a segment, trailing whitespace is trimmed from a route path, and `%` pairs are resolved as
- * container parameters by the router. A name with `%2F` is thereby routed whether or not the sidecar sends it
- * encoded, and the handler answers the split path with its own 404.
+ * Literal segments containing braces, slashes, `%` pairs, or trailing whitespace are converted to regex-constrained
+ * placeholders so Symfony neither treats them as placeholders/container parameters nor trims them. Names containing
+ * `%2F` are still routed to the handler, which rejects split paths with `404`.
  */
 final class DaprRouteLoader extends Loader
 {
@@ -65,23 +60,21 @@ final class DaprRouteLoader extends Loader
     }
 
     /**
-     * @return array{string, array<string, string>, ?bool} the path with decoded literals, the requirements of its
-     *                                                       placeholders (slash-accepting ones under a sidecar prefix,
-     *                                                       and the escaped literals that cannot stand in the path as
-     *                                                       they are), and the route's `utf8` option: null unless a
-     *                                                       literal has bytes beyond ASCII
+     * @return array{string, array<string, string>, ?bool} decoded route path, placeholder requirements (slash-allowing
+     *                                                       under sidecar prefixes, escaped literals otherwise), and
+     *                                                       `utf8` option (`null` for pure ASCII literals)
      */
     private static function pathAndRequirements(string $path): array
     {
         $acceptsSlashes = RouteTable::isSidecarPath($path);
 
-        // Symfony rejects a variable name used twice, so a generated name must avoid the route's own placeholders.
+        // Symfony rejects duplicate variable names; avoid colliding with existing route placeholders.
         $found = [];
         preg_match_all('/\{(\w+)\}/', $path, $found);
         $taken = array_fill_keys($found[1], true);
 
-        // A router may force `utf8` on its routes, which changes what a requirement's `\xNN` means, so a route with
-        // non-ASCII literals states its mode. Invalid UTF-8 can only be matched bytewise.
+        // Routers may force `utf8` mode, altering `\xNN` semantics; declare mode explicitly for non-ASCII literals.
+        // Invalid UTF-8 can only be matched bytewise.
         $validUtf8 = preg_match('//u', rawurldecode($path)) === 1;
         $utf8 = null;
 

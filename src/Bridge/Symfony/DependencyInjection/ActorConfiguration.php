@@ -78,7 +78,7 @@ final class ActorConfiguration
         $children
             ->booleanNode('keep_active')
             ->defaultFalse()
-            ->info('Keep actors in memory between calls; only when one long-running PHP process serves the app');
+            ->info('Keep actors in memory between turns; only for single-process runtimes');
         $children->append(self::reentrancy());
 
         return $actorsConfig;

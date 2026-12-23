@@ -21,9 +21,9 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
- * The actor, actor-config and health callbacks of the Dapr sidecar.
+ * Serves actor, actor-config, and health callbacks from the Dapr sidecar.
  *
- * The sidecar treats anything but exactly `200` as a failure of an actor callback, so every success answers `200`.
+ * The sidecar treats any status other than `200` as a failed actor callback, so all successes return `200`.
  *
  * @internal
  */
@@ -92,8 +92,8 @@ final readonly class ActorCallbacks
             default => throw new MalformedRequest("Reminder '{$name}' has invalid repetitions"),
         };
 
-        // Dapr embeds the reminder data as a JSON value. Reminder::fromApi() expects the JSON text of that value
-        // and decodes it, so encode it again to keep strings such as "hello" or "123" intact.
+        // Dapr embeds reminder data as a JSON value, whereas Reminder::fromApi() expects a JSON string; re-encode
+        // so string payloads like "hello" or "123" stay quoted.
         try {
             $reminder = Reminder::fromApi($name, [
                 'data' => JsonHelper::encode($body['data'] ?? []),
@@ -161,25 +161,24 @@ final readonly class ActorCallbacks
             // @mago-expect analysis:mixed-assignment — resolveActor returns whatever the loan returns; checked below
             $response = $this->runtime->resolveActor($run->reference, $run);
         } catch (NotFound $exception) {
-            // A 404 requires the base runtime to record the failure before this loan ran. A `NotFound` from
-            // inside the turn or from a runtime override fails the callback with 500.
+            // Only return 404 when the base runtime recorded the failure before this loan ran. A `NotFound` from
+            // inside the turn or from a runtime override returns 500.
             if (!$run->wasNotFoundWith($exception)) {
                 throw new CallbackFailed($exception);
             }
 
             return $this->responses->error(404, 'ERR_ACTOR_NOT_FOUND', $exception->getMessage());
         } catch (ActorBusy $exception) {
-            // Only the runtime's refusal of this very call, before the actor ran, is safe to repeat. Any other busy
-            // actor, one that the turn, a hook or a runtime override called, fails the call like any other exception:
-            // something may have changed already.
+            // Only an admission refusal of this call (before the actor ran) is safe to retry. Any `ActorBusy` raised
+            // inside the turn, hook, or runtime override fails the callback like any other exception.
             if (!$run->wasRefusedWith($exception)) {
                 throw $exception;
             }
 
             return $this->responses->error(503, 'ERR_ACTOR_BUSY', $exception->getMessage());
         } catch (HttpException $exception) {
-            // The request itself was fine: a `MalformedRequest` or `Unauthorized` from inside the turn is the actor's
-            // own failure, not the `400` or `401` of this callback.
+            // Treat `MalformedRequest` or `Unauthorized` from inside the turn as an actor failure (500), not a
+            // callback validation error (400/401).
             throw new CallbackFailed($exception);
         }
 

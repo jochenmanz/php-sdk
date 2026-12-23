@@ -11,9 +11,9 @@ enum ConnectionPhase
 {
     case Open;
 
-    /** Takes no new calls, and closes in good order: the server asked for it, or the stream IDs are used up. */
+    /** Stops accepting new calls and drains gracefully (triggered by server GOAWAY or exhausted stream IDs). */
     case Draining;
 
-    /** Broken, or closed by us. */
+    /** Broken or closed locally. */
     case Lost;
 }

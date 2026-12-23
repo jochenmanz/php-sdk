@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Grpc;
 
 /**
- * How a gRPC call ended, by the status codes of the gRPC protocol.
+ * gRPC status codes representing how a call ended.
  */
 enum GrpcStatus: int
 {

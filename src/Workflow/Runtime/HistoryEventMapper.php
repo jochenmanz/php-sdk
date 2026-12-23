@@ -20,10 +20,10 @@ use Dapr\Workflow\Runtime\History\Unrecognized;
 use Dapr\Workflow\Runtime\History\WorkflowStarted;
 
 /**
- * Reads a `HistoryEvent` message of the sidecar into the `HistoryEvent` that `OrchestrationExecutor` replays.
+ * Maps a sidecar `HistoryEvent` message to the `HistoryEvent` consumed by `OrchestrationExecutor`.
  *
- * The scheduled and created events take the event ID as their sequence ID. A completion refers to the sequence ID it
- * completes. An event of an unknown type becomes `Unrecognized`, so a newer sidecar does not stop a workflow.
+ * Scheduled/created events use the event ID as their sequence ID; completions reference the sequence ID
+ * they resolve. Unknown event types map to `Unrecognized` so newer sidecars remain forward-compatible.
  *
  * @phpstan-type Text array{value: string}
  * @phpstan-type Completion array{taskScheduledId: int, result?: Text}
@@ -75,7 +75,7 @@ final class HistoryEventMapper
      */
     private static function data(string $type, int $eventId, array $event): HistoryEventData
     {
-        // The codec has read each event by the schema, so the fields have the types given here
+        // The codec validated each field against the protobuf schema.
         return match ($type) {
             'workflowStarted' => new WorkflowStarted(),
             'executionStarted' => self::started($event),
@@ -145,7 +145,7 @@ final class HistoryEventMapper
      */
     private static function dateTime(?array $time): ?\DateTimeImmutable
     {
-        // Nanoseconds beyond a microsecond are dropped, which `DateTimeImmutable` cannot hold
+        // Truncate sub-microsecond precision, which DateTimeImmutable cannot represent.
         return $time === null
             ? null
             : new \DateTimeImmutable('@' . $time['seconds'])->modify(

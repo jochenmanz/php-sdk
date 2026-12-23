@@ -7,16 +7,16 @@ namespace Dapr\Client;
 use InvalidArgumentException;
 
 /**
- * A configuration subscription the sidecar registered. The sidecar POSTs each change to the app until
- * {@see \Dapr\Client\Handlers\ConfigurationHandler::unsubscribe()} ends it with this store and ID, or the sidecar
- * restarts. Keep the ID wherever the app can find it again to clean up.
+ * Handle for a registered configuration subscription. The sidecar POSTs updates to the app until
+ * {@see \Dapr\Client\Handlers\ConfigurationHandler::unsubscribe()} is called with this store name and ID, or until
+ * the sidecar restarts. Persist the ID if you need to unsubscribe later.
  */
 final readonly class ConfigurationSubscription
 {
     /**
-     * @param string $id the sidecar's opaque subscription ID; never empty
+     * @param string $id opaque non-empty subscription ID assigned by the sidecar
      *
-     * @throws InvalidArgumentException for an empty store name or ID
+     * @throws InvalidArgumentException when `$storeName` or `$id` is empty
      */
     public function __construct(
         public string $storeName,

@@ -28,7 +28,7 @@ final readonly class ActorProxyCacheWarmer implements CacheWarmerInterface
     }
 
     /**
-     * @return list<string> no classes to preload: opcache picks the proxy files up when they are required
+     * @return list<string> no classes to preload; OPcache compiles proxy files on first require
      */
     #[\Override]
     public function warmUp(string $cacheDir, ?string $buildDir = null): array
@@ -36,9 +36,9 @@ final readonly class ActorProxyCacheWarmer implements CacheWarmerInterface
         try {
             ProxyClass::warm($this->interfaces, $this->proxyCacheDir);
         } catch (CacheFailure $failure) {
-            // Normal in debug mode, whose cache anyone may write to. Elsewhere the app still works if it has a writable
-            // temporary directory at run time, so this is no reason to fail the build
-            $this->logger->warning('Actor proxies are not warmed up, each is generated on first use: {message}', [
+            // Expected in debug mode where the cache directory is world-writable; runtime falls back to the private
+            // temp directory, so do not fail cache warmup.
+            $this->logger->warning('Actor proxies not warmed up; each will be generated on first use: {message}', [
                 'message' => $failure->getMessage(),
                 'exception' => $failure,
             ]);

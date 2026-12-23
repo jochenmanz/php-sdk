@@ -7,7 +7,7 @@ namespace Dapr\Grpc\Internal\Http2;
 use Dapr\Grpc\Internal\MalformedMessage;
 
 /**
- * One HTTP/2 frame (RFC 9113, section 4).
+ * Represents a single HTTP/2 frame (RFC 9113, section 4).
  *
  * @internal
  */
@@ -28,7 +28,7 @@ final readonly class Frame
     private const int PADDED = 0x8;
     private const int PRIORITY = 0x20;
 
-    /** Error code of a stream that is given up. */
+    /** Error code sent when cancelling a stream. */
     public const int CANCEL = 8;
 
     private const int HEADER_BYTES = 9;
@@ -46,7 +46,7 @@ final readonly class Frame
     }
 
     /**
-     * Reads the frame at `$offset` and moves it past the frame. Null when the frame has not arrived completely.
+     * Reads the frame at `$offset` and advances `$offset` past it. Returns `null` if incomplete.
      */
     public static function read(string $bytes, int &$offset): ?self
     {
@@ -56,7 +56,7 @@ final readonly class Frame
         /** @var array{high: int, low: int, type: int, flags: int, stream: int} $header */
         $header = unpack('Chigh/nlow/Ctype/Cflags/Nstream', $bytes, $offset);
         $length = ($header['high'] << 16) | $header['low'];
-        // Longer frames were never allowed: hand the start over, so the caller sees that this is no HTTP/2 peer
+        // Frames larger than 16 KiB were never negotiated; yield a sentinel so the caller rejects non-HTTP/2 peers.
         $available = strlen($bytes) - $offset - self::HEADER_BYTES;
         if ($available < $length && $length <= 16_384) {
             return null;
@@ -75,7 +75,7 @@ final readonly class Frame
     }
 
     /**
-     * The payload of a data or header frame without its padding and priority.
+     * Returns the DATA or HEADERS payload without padding or priority fields.
      *
      * @throws MalformedMessage
      */
@@ -98,14 +98,14 @@ final readonly class Frame
     }
 
     /**
-     * The number a frame such as `WINDOW_UPDATE` or `GOAWAY` starts with.
+     * Reads the leading 32-bit integer from frames such as `WINDOW_UPDATE` or `GOAWAY`.
      *
      * @throws MalformedMessage
      */
     public function number(): int
     {
         if (strlen($this->payload) < 4) {
-            throw new MalformedMessage('A frame is cut off');
+            throw new MalformedMessage('Truncated HTTP/2 frame');
         }
         /** @var array{1: int} $number */
         $number = unpack('N', $this->payload);

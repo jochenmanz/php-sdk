@@ -8,13 +8,13 @@ use Dapr\Grpc\Internal\Codec;
 use Dapr\Workflow\Runtime\Action\FailOrchestration;
 
 /**
- * The answer to a work item: what kind of work it was, and the encoded request that reports it to the sidecar.
+ * Encoded response to a work item: its kind and the protobuf payload reporting the outcome to the sidecar.
  *
  * @internal
  */
 final readonly class WorkItemResult
 {
-    /** The fields of an answer that say which work item it is for. */
+    /** Fields identifying the work item a response belongs to. */
     private const array ADDRESS = ['instanceId', 'taskId', 'completionToken'];
 
     public function __construct(
@@ -23,9 +23,9 @@ final readonly class WorkItemResult
     ) {}
 
     /**
-     * The answer that the work failed.
+     * Build a failure response for the work item.
      *
-     * @param array<string, mixed> $address the fields that say which work item the answer is for
+     * @param array<string, mixed> $address fields identifying the work item
      */
     public static function failed(WorkItemKind $kind, array $address, FailureDetails $failure): self
     {
@@ -42,7 +42,7 @@ final readonly class WorkItemResult
     }
 
     /**
-     * This answer as a failure, for a result that the sidecar does not take.
+     * Convert this response into a non-retriable failure when the sidecar rejects the result.
      */
     public function refused(string $reason): self
     {

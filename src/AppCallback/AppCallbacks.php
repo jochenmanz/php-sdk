@@ -12,12 +12,12 @@ use Dapr\Workflow\Runtime\Registry;
 use InvalidArgumentException;
 
 /**
- * {@see DaprAppHandler} reads the registry once, when it is constructed. Registrations made afterwards do not reach
- * handlers that already exist.
+ * {@see DaprAppHandler} snapshots this registry once on construction; later registrations do not affect existing
+ * handlers.
  */
 final class AppCallbacks
 {
-    /** What an invoked method answers to unless it is registered with other HTTP methods. */
+    /** Default HTTP methods matched by registered invocation handlers. */
     public const array HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'];
 
     /** @var list<TopicRegistration> */
@@ -37,11 +37,11 @@ final class AppCallbacks
     private ?string $workflowSecret = null;
 
     /**
-     * Registers a method other apps call through service invocation.
+     * Registers a method callable by other apps through service invocation.
      *
-     * The handler is an {@see InvocationHandler}, a closure with the same shape (`fn(InvocationEvent): mixed`), or an
-     * identifier for the {@see HandlerResolver}. The sidecar forwards the call to `/{$method}`; `$method` may contain
-     * `/` and template segments such as `orders/{id}`.
+     * Accepts an {@see InvocationHandler}, a matching closure (`fn(InvocationEvent): mixed`), or an identifier for
+     * {@see HandlerResolver}. The sidecar forwards requests to `/{$method}`; templates such as `orders/{id}` are
+     * supported.
      *
      * @param non-empty-list<string> $httpMethods
      */
@@ -59,9 +59,9 @@ final class AppCallbacks
     /**
      * Registers a topic subscription.
      *
-     * The handler is a {@see TopicHandler}, a closure with the same shape (`fn(TopicEvent): ?DeliveryStatus`), or an
-     * identifier for the {@see HandlerResolver}. `null` only declares the subscription: discovery lists it, but its
-     * deliveries are not routed by the handler and go to the fallback.
+     * Accepts a {@see TopicHandler}, a matching closure (`fn(TopicEvent): ?DeliveryStatus`), or an identifier for
+     * {@see HandlerResolver}. Pass `null` to declare the subscription for discovery while routing deliveries to the
+     * fallback handler.
      */
     public function topic(Subscription $subscription, TopicHandler|Closure|string|null $handler = null): static
     {
@@ -73,14 +73,14 @@ final class AppCallbacks
     }
 
     /**
-     * Registers a handler class for every topic its {@see Subscription} attributes name. The {@see HandlerResolver}
-     * builds it when the first event arrives. A {@see self::topic()} for the same handler, component and topic takes the
-     * attribute's place, whichever is registered first.
+     * Registers a handler class for every topic declared via {@see Subscription} attributes. Instantiated lazily on
+     * first event through {@see HandlerResolver}. An explicit {@see self::topic()} for the same handler, component,
+     * and topic overrides the attribute regardless of registration order.
      *
      * @param class-string<TopicHandler> $handler
-     * @param string|null $id what the resolver knows the handler by, if not its class name
+     * @param string|null $id resolver identifier when different from the class name
      *
-     * @throws InvalidArgumentException when the class is no topic handler or declares no topic
+     * @throws InvalidArgumentException when `$handler` does not implement `TopicHandler` or declares no subscriptions
      */
     public function subscriber(string $handler, ?string $id = null): static
     {
@@ -92,12 +92,11 @@ final class AppCallbacks
     }
 
     /**
-     * Registers an input binding.
+     * Registers an input binding handler.
      *
-     * The handler is an {@see InputBindingHandler}, a closure with the same shape (`fn(BindingEvent): mixed`), or an
-     * identifier for the {@see HandlerResolver}. The sidecar probes and calls the binding at `$route`, which must match
-     * the component's `route` metadata. It defaults to `'/' . $name`, the path the sidecar uses without one. The
-     * sidecar accepts a route without a leading slash, so one is added here: `cron` and `/cron` are the same route.
+     * Accepts an {@see InputBindingHandler}, a matching closure (`fn(BindingEvent): mixed`), or an identifier for
+     * {@see HandlerResolver}. `$route` must match the component's `route` metadata (defaults to `'/' . $name`).
+     * A leading slash is prepended automatically if omitted (`cron` and `/cron` are equivalent).
      */
     public function binding(string $name, InputBindingHandler|Closure|string $handler, ?string $route = null): static
     {
@@ -110,14 +109,13 @@ final class AppCallbacks
     }
 
     /**
-     * Registers the handler of the job with this name.
+     * Registers a handler for the named job.
      *
-     * The handler is a {@see JobHandler}, a closure with the same shape (`fn(JobEvent): void`), or an identifier for
-     * the {@see HandlerResolver}. A name has one handler: {@see DaprAppHandler} rejects a second one when it is built.
+     * Accepts a {@see JobHandler}, a matching closure (`fn(JobEvent): void`), or an identifier for
+     * {@see HandlerResolver}. {@see DaprAppHandler} rejects duplicate names on build.
      *
-     * The name must arrive as one path segment of `/job/{name}`: the sidecar appends it to the path without escaping
-     * it. {@see DaprAppHandler} rejects an empty name, `.`, `..` and names containing `/`, `%`, `?`, `#` or a control
-     * character when it is built.
+     * Because the sidecar appends the job name verbatim to `/job/{name}`, empty names, `.`, `..`, and names
+     * containing `/`, `%`, `?`, `#`, or control characters are rejected on build.
      */
     public function job(string $name, JobHandler|Closure|string $handler): static
     {
@@ -136,9 +134,9 @@ final class AppCallbacks
     }
 
     /**
-     * Registers the workflows and activities that a {@see \Dapr\Workflow\Runtime\WorkflowWorker} passes on to this app.
+     * Registers workflows and activities dispatched by a {@see \Dapr\Workflow\Runtime\WorkflowWorker}.
      *
-     * @param string|null $secret the secret of the worker; `APP_API_TOKEN` when null. Without one the app refuses all work.
+     * @param string|null $secret shared signing secret (defaults to `APP_API_TOKEN`); if unset, all requests are rejected
      */
     public function workflows(Registry $registry, #[\SensitiveParameter] ?string $secret = null): static
     {

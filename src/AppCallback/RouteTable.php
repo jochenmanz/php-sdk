@@ -10,10 +10,9 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
- * The handler's routing table: exact segment matching, literal routes before templated ones.
+ * Routing table for sidecar callbacks: exact segment matching with literal routes prioritized over templates.
  *
- * Built once when the handler is constructed. Path parameters are percent-decoded once, and a trailing slash or an
- * empty segment never matches.
+ * Built once on construction. Path parameters are percent-decoded once; trailing slashes and empty segments never match.
  *
  * @internal
  */
@@ -123,8 +122,8 @@ final class RouteTable
     }
 
     /**
-     * Whether the path lies under a prefix the handler reserves for the sidecar's own callbacks. The framework bridges
-     * let the placeholders of these paths accept slashes, because no application route can live there.
+     * Returns whether `$path` sits under a prefix reserved for sidecar callbacks. Framework bridges allow slash-bearing
+     * placeholders under these prefixes since no application route may live there.
      */
     public static function isSidecarPath(string $path): bool
     {
@@ -133,7 +132,7 @@ final class RouteTable
 
     private static function isReserved(string $path): bool
     {
-        // Dispatch compares literal segments after percent-decoding, so `/%6Aob/x` is `/job/x`: check that spelling too
+        // Dispatch compares literal segments after percent-decoding (so `/%6Aob/x` matches `/job/x`); check both.
         $decoded = implode('/', array_map(rawurldecode(...), explode('/', $path)));
 
         return array_any(

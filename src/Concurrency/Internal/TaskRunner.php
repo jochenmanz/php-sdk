@@ -11,8 +11,7 @@ use GuzzleHttp\Promise\PromiseInterface;
 /**
  * @internal
  */
-// @mago-expect lint:kan-defect — starting, resuming, ending and cancelling a task recurse into each other (a failure cancels
-// the group, a cancellation resumes tasks), so they stay in one class instead of calling back across a split
+// @mago-expect lint:kan-defect — launching, resuming, ending, and cancelling tasks are mutually recursive (failures cancel groups, cancellations resume tasks)
 final class TaskRunner
 {
     public function __construct(
@@ -54,8 +53,8 @@ final class TaskRunner
     }
 
     /**
-     * Cancels every task of the group. A task that waits on a nested group stays suspended until that group has
-     * ended, cleanup included, and only then gets {@see TaskCancelled}: its descendants unwind first.
+     * Cancels every task in the group. Tasks suspended on a nested group wait until that group settles (including
+     * cleanup) before receiving {@see TaskCancelled}, so descendants unwind first.
      */
     public function cancelGroup(Group $group): void
     {
@@ -112,6 +111,6 @@ final class TaskRunner
         $this->cancelGroup($nested);
         if ($nested->isSettled()) {
             $this->advance($task);
-        } // else some descendant still cleans up: the pump delivers once the group has ended
+        } // Otherwise a descendant is still cleaning up; pump() will deliver once it settles.
     }
 }

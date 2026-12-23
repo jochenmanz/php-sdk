@@ -31,7 +31,7 @@ use Psr\Log\NullLogger;
 class DaprClient
 {
     /**
-     * @internal use {@see create()}; the framework bridges call this, and it gains a parameter per new building block
+     * @internal use {@see create()}; framework bridges call this directly, and parameters are added per building block
      */
     public function __construct(
         public readonly StateHandler $state,
@@ -55,19 +55,18 @@ class DaprClient
     ) {}
 
     /**
-     * @param ?ClientInterface $httpClient a Guzzle client to send through instead of the default one; configure its
-     *                                     timeouts, retries and logging yourself (combining it with those arguments
-     *                                     throws)
-     * @param ?LoggerInterface $logger also logs every sidecar call at debug level when the default client is used
-     * @param ?float $timeout seconds a whole call may take; null for no limit. Configuration subscriptions are never cut
-     * @param int $retries how often to retry an idempotent call (GET, PUT, DELETE, HEAD, OPTIONS) that got no response
-     *                     or a `503`, with exponential backoff; calls that may have changed something are never retried,
-     *                     and a delete with an ETag only after a `503`
+     * @param ?ClientInterface $httpClient custom Guzzle client to use instead of the default; configure its timeouts,
+     *                                     retries, and logging yourself (combining with those options throws)
+     * @param ?LoggerInterface $logger also logs every sidecar call at debug level when using the default client
+     * @param ?float $timeout total call timeout in seconds (`null` for no limit); configuration streams are exempt
+     * @param int $retries retry count for idempotent calls (GET, PUT, DELETE, HEAD, OPTIONS) on missing response or
+     *                     `503` with exponential backoff; mutating calls are never retried, and deletes carrying an
+     *                     ETag are retried only on `503`
      *
-     * @throws \InvalidArgumentException when `timeout`, `connectTimeout` or `retries` are combined with `httpClient`
-     *                                   or `transport`, which they cannot configure
+     * @throws \InvalidArgumentException when `timeout`, `connectTimeout`, or `retries` is combined with `httpClient`
+     *                                   or `transport`
      */
-    // @mago-expect lint:excessive-parameter-list — every argument is an optional, named setting
+    // @mago-expect lint:excessive-parameter-list — all arguments are optional named settings
     public static function create(
         ?ClientInterface $httpClient = null,
         ?LoggerInterface $logger = null,

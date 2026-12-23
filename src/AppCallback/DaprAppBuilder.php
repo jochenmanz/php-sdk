@@ -178,8 +178,9 @@ class DaprAppBuilder
     }
 
     /**
-     * Replaces the registry that {@see self::topic()}, {@see self::subscriber()}, {@see self::pubSubConfiguration()}, {@see self::binding()},
-     * {@see self::job()}, {@see self::anyJob()} and {@see self::invocation()} add to. Call it first: those methods then add to `$callbacks`.
+     * Replaces the registry used by {@see self::topic()}, {@see self::subscriber()},
+     * {@see self::pubSubConfiguration()}, {@see self::binding()}, {@see self::job()}, {@see self::anyJob()},
+     * {@see self::workflows()}, and {@see self::invocation()}. Call this before registering any callbacks.
      *
      * @throws IllegalStateTransition when a registry is already in use, since its registrations would be lost
      */
@@ -187,8 +188,9 @@ class DaprAppBuilder
     {
         if ($this->callbacks !== null && $this->callbacks !== $callbacks) {
             throw new IllegalStateTransition(
-                'callbacks() must come before topic(), subscriber(), pubSubConfiguration(), binding(), job(), anyJob(), invocation() and any '
-                . 'earlier callbacks(): their registrations would be dropped. Register everything on one AppCallbacks.',
+                'callbacks() must be called before topic(), subscriber(), pubSubConfiguration(), binding(), job(), '
+                . 'anyJob(), workflows(), invocation(), or any earlier callbacks(); otherwise their registrations '
+                . 'would be discarded. Register everything on a single AppCallbacks instance.',
             );
         }
         $this->callbacks = $callbacks;

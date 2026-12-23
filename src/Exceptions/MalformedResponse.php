@@ -7,16 +7,16 @@ namespace Dapr\Exceptions;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * The sidecar answered successfully, but the body has not the shape the call needs, such as a JSON string where an
- * object is documented. Usually a version mismatch between the SDK and the sidecar or a component that replies
- * unexpectedly. {@see getStatusCode()} and {@see getResponseBody()} show what arrived.
+ * The sidecar returned a successful status, but the response body does not match the expected schema (for example,
+ * a JSON string where an object is required). Typically indicates an SDK/sidecar version mismatch or unexpected
+ * component output. Inspect {@see getStatusCode()} and {@see getResponseBody()} for the raw response.
  */
 class MalformedResponse extends DaprException
 {
     /**
-     * @param string      $expected What the call needed, such as "a JSON object".
-     * @param string|null $body     The bytes already read from the response stream; omit only when the stream has not
-     *                              been consumed yet (a non-seekable stream cannot be read twice).
+     * @param string      $expected Description of the expected payload (e.g., "a JSON object").
+     * @param string|null $body     Already-read response body bytes; omit only if the stream has not yet been read
+     *                              (non-seekable streams cannot be read twice).
      */
     public static function expected(string $expected, ResponseInterface $response, ?string $body = null): self
     {

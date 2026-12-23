@@ -56,8 +56,8 @@ final class RemoteApi
     }
 
     /**
-     * Matches the proxy: a remote call carries one argument, so a method declaring more is rejected at registration
-     * rather than having its extra arguments dropped.
+     * Matches proxy semantics: remote calls accept at most one argument, so methods with extra parameters are rejected
+     * at registration rather than silently dropping arguments.
      *
      * @throws InvalidArgumentException
      */

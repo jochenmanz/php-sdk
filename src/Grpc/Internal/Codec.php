@@ -7,20 +7,19 @@ namespace Dapr\Grpc\Internal;
 use InvalidArgumentException;
 
 /**
- * Turns protobuf messages into PHP arrays and back, driven by {@see Schema}. This is all the SDK needs of protobuf, so
- * there are no generated message classes and no `google/protobuf`.
+ * Encodes and decodes protobuf messages as PHP arrays using {@see Schema}, eliminating generated message classes and
+ * any dependency on `google/protobuf`.
  *
- * An array holds a message's fields under their proto names. A decoded scalar, list or map is always there, with its
- * default when the message leaves it out; a submessage, `optional` or `oneof` field is there only when it was sent.
- * Unknown fields are skipped, as protobuf asks for. When encoding, a missing or null field is left out, and a key that
- * is no field is an error.
+ * Arrays map proto field names to values. Decoded scalars, lists, and maps are always populated with their default
+ * values when omitted on the wire; submessages, `optional`, and `oneof` fields appear only when present. Unknown
+ * fields are skipped per the protobuf spec. On encode, missing or `null` fields are omitted, and unknown keys throw.
  *
  * @phpstan-type Field array{string, string, string}
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one branch per wire format and field shape of protobuf
-// @mago-expect lint:kan-defect,too-many-methods — the same branches, each in its own method
+// @mago-expect lint:cyclomatic-complexity — one branch per protobuf wire type and field cardinality
+// @mago-expect lint:kan-defect,too-many-methods — separate methods per wire type and field cardinality
 final class Codec
 {
     private const int VARINT = 0;
@@ -28,7 +27,7 @@ final class Codec
     private const int LENGTH_DELIMITED = 2;
     private const int FIXED32 = 5;
 
-    /** Wire type and `pack()` format of the kinds that are not varints. */
+    /** Wire type and `pack()` format for fixed-width (non-varint) types. */
     private const array FIXED = [
         'double' => [self::FIXED64, 'e', 8],
         'fixed64' => [self::FIXED64, 'P', 8],
@@ -36,14 +35,14 @@ final class Codec
         'fixed32' => [self::FIXED32, 'V', 4],
     ];
 
-    /** @var array<string, array<string, mixed>> the fields a decoded message always has, by message */
+    /** @var array<string, array<string, mixed>> default field values per message */
     private array $defaults = [];
 
     /** @var array<string, array<string, int>> field numbers by message and name */
     private array $numbers = [];
 
     /**
-     * @param array<string, array<int, Field>> $messages by name: field number => name, type and shape
+     * @param array<string, array<int, Field>> $messages message name => [field number => [name, type, shape]]
      */
     public function __construct(
         private readonly array $messages = Schema::MESSAGES,
@@ -52,7 +51,7 @@ final class Codec
     /**
      * @param array<array-key, mixed> $value
      *
-     * @throws InvalidArgumentException when the value does not fit the message
+     * @throws InvalidArgumentException when `$value` does not match the message schema
      */
     public function encode(string $message, array $value): string
     {
@@ -75,7 +74,7 @@ final class Codec
     /**
      * @return array<string, mixed>
      *
-     * @throws MalformedMessage when the bytes are not this message
+     * @throws MalformedMessage when the bytes cannot be decoded as this message
      */
     public function decode(string $message, string $bytes): array
     {
@@ -161,7 +160,7 @@ final class Codec
         $bytes = '';
         while ($value < 0 || $value > 0x7F) {
             $bytes .= chr(($value & 0x7F) | 0x80);
-            // Shifts in zeros, unlike PHP's arithmetic shift: a negative number is ten bytes of two's complement
+            // Logical right shift (zero-fill): PHP's `>>` is arithmetic, and negative varints span 10 two's-complement bytes.
             $value = ($value >> 7) & 0x01FF_FFFF_FFFF_FFFF;
         }
 
@@ -176,7 +175,7 @@ final class Codec
     /**
      * @return array<string, mixed>
      *
-     * @mago-expect lint:halstead,no-else-clause — lists are appended to in place, because histories can be long
+     * @mago-expect lint:halstead,no-else-clause — append in place to avoid quadratic copies on long histories
      */
     private function decodeRange(string $message, string $bytes, int $offset, int $end): array
     {
@@ -187,7 +186,7 @@ final class Codec
             $wireType = $tag & 7;
             $length = $wireType === self::LENGTH_DELIMITED ? self::readVarint($bytes, $offset) : 0;
             if ($length < 0 || $length > ($end - $offset)) {
-                throw new MalformedMessage("{$message} is cut off");
+                throw new MalformedMessage("{$message} is truncated");
             }
             $field = $fields[$tag >> 3] ?? null;
             if ($field === null) {
@@ -200,7 +199,7 @@ final class Codec
                 $value[$name] = $this->decodeValue($type, $bytes, $offset, $length);
                 continue;
             }
-            // Appended in place: a copy of the list for each item would make long histories quadratically slow
+            // Append in place to avoid quadratic array copies on long histories.
             /** @var array<string, array<array-key, mixed>> $value */
             if ($shape !== 'list') {
                 [$key, $entry] = $this->decodeEntry($shape, $type, $bytes, $offset, $offset + $length);
@@ -215,7 +214,7 @@ final class Codec
             }
         }
 
-        return $offset === $end ? $value : throw new MalformedMessage("{$message} is cut off");
+        return $offset === $end ? $value : throw new MalformedMessage("{$message} is truncated");
     }
 
     /**
@@ -229,7 +228,7 @@ final class Codec
             $tag = self::readVarint($bytes, $offset);
             $length = ($tag & 7) === self::LENGTH_DELIMITED ? self::readVarint($bytes, $offset) : 0;
             if ($length < 0 || $length > ($end - $offset)) {
-                throw new MalformedMessage('A map entry is cut off');
+                throw new MalformedMessage('Truncated map entry');
             }
             $isKey = ($tag >> 3) === 1;
             $entry[$isKey ? 0 : 1] = $this->decodeValue($isKey ? $keyType : $type, $bytes, $offset, $length);
@@ -259,7 +258,7 @@ final class Codec
         }
         [, $format, $size] = $fixed;
         if (($offset + $size) > strlen($bytes)) {
-            throw new MalformedMessage("A {$type} is cut off");
+            throw new MalformedMessage("Truncated {$type} value");
         }
         $offset += $size;
 
@@ -273,7 +272,7 @@ final class Codec
     {
         $value = 0;
         for ($shift = 0; $shift < 70; $shift += 7) {
-            $byte = ord($bytes[$offset] ?? throw new MalformedMessage('A number is cut off'));
+            $byte = ord($bytes[$offset] ?? throw new MalformedMessage('Truncated varint'));
             $offset++;
             $value |= ($byte & 0x7F) << $shift;
             if ($byte < 0x80) {
@@ -281,7 +280,7 @@ final class Codec
             }
         }
 
-        throw new MalformedMessage('A number is too long');
+        throw new MalformedMessage('Varint exceeds maximum length');
     }
 
     private static function skip(int $wireType, string $bytes, int $offset, int $length): int

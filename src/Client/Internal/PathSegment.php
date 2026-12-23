@@ -5,11 +5,10 @@ declare(strict_types=1);
 namespace Dapr\Client\Internal;
 
 /**
- * Turns a caller-supplied identifier into one URL path segment.
+ * Encodes caller-supplied identifiers as URL path segments.
  *
- * `rawurlencode()` leaves `.` and `..` alone and encodes nothing for an empty string, so such a name would reach the
- * sidecar as a dot segment (which a proxy or the sidecar's router resolves, climbing out of the intended path) or as
- * an empty one. Both are rejected here, before any request is built.
+ * `rawurlencode()` leaves `.` and `..` intact and returns `""` for empty strings, which would let a caller traverse
+ * outside the intended API path. Both are rejected before building a request.
  *
  * @internal
  */
@@ -28,10 +27,10 @@ final class PathSegment
     }
 
     /**
-     * Encodes a multi-segment path such as an invoked method name: `/` separates segments and stays, every other
-     * reserved character is encoded, and a `.` or `..` segment is rejected so the name cannot leave its path.
+     * Encodes a multi-segment path such as an invoked method name: `/` delimiters are preserved, reserved characters
+     * within each segment are encoded, and `.`/`..` segments are rejected to prevent path traversal.
      *
-     * @throws \InvalidArgumentException for an empty name or one with a `.` or `..` segment
+     * @throws \InvalidArgumentException when empty or containing a `.` or `..` segment
      */
     public static function encodePath(string $value, string $name = 'path'): string
     {

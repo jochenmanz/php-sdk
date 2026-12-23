@@ -8,8 +8,8 @@ use Dapr\Grpc\GrpcStatus;
 use Throwable;
 
 /**
- * The sidecar ended a gRPC call with an error. Only features that have no HTTP API use gRPC, such as the workflow
- * worker.
+ * The sidecar terminated a gRPC call with an error status. Used only by features without an HTTP API (such as the
+ * workflow worker).
  */
 final class GrpcException extends DaprException
 {

@@ -45,7 +45,7 @@ class PubSubHandler
         array $metadata = [],
         string $contentType = 'application/json',
     ): PromiseInterface {
-        // A string for a content type other than JSON is the payload itself (text or binary), sent as is
+        // Treat strings with non-JSON content types as raw payloads (text or binary).
         $raw = is_string($data) && !str_contains(strtolower($contentType), 'json');
         $options = [
             'query' => MetadataQuery::from($metadata),
@@ -64,16 +64,16 @@ class PubSubHandler
     }
 
     /**
-     * Publishes several messages in one call. A message is an event as is, or an envelope
-     * `['event' => ..., 'entryId' => ..., 'contentType' => ..., 'metadata' => ...]`. The two cannot always be told
-     * apart: an array with an `event` key and no other keys than `entryId`, `contentType` and `metadata` is always read
-     * as an envelope, so wrap such a payload in an envelope of its own.
+     * Publishes multiple messages in one call. Each entry is either a raw event payload or an explicit envelope
+     * `['event' => ..., 'entryId' => ..., 'contentType' => ..., 'metadata' => ...]`. Because an array containing only
+     * `event` and optional `entryId`/`contentType`/`metadata` keys is always parsed as an envelope, wrap payloads
+     * matching that shape inside an outer envelope.
      *
-     * Entries the sidecar reports as failed come back in the result, with the original message, even when the call
-     * itself failed. A failure with no per-entry report (an unreachable sidecar, a non-JSON or malformed error body) is
-     * thrown as a {@see DaprException}, like a failed single publish.
+     * Entries reported as failed by the sidecar are returned in the result alongside their original messages, even on
+     * HTTP error responses. Failures without a usable per-entry report (unreachable sidecar, non-JSON or malformed
+     * error body) throw {@see DaprException}.
      *
-     * @throws DaprException when the whole request failed without naming the failed entries
+     * @throws DaprException when the request fails without reporting failed entries
      */
     public function publishBulk(
         string $pubsubName,
@@ -96,7 +96,7 @@ class PubSubHandler
         $pubsubName = PathSegment::encode($pubsubName, 'pubsubName');
         $topicName = PathSegment::encode($topicName, 'topicName');
         /** @var array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries */
-        // A list for the sidecar whatever the caller's keys: a sparse or keyed array would encode as a JSON object
+        // Re-index to guarantee a JSON array even when the caller passes sparse or associative keys.
         $entries = array_values(array_map(
             static function (array $message): array {
                 $envelope =
@@ -113,7 +113,7 @@ class PubSubHandler
                     'entryId' => $options['entryId'] ?? bin2hex(random_bytes(16)),
                     'event' => $envelope ? $message['event'] : $message,
                     'contentType' => $options['contentType'] ?? 'application/json',
-                    // The sidecar reads metadata as a string map: an empty one is `{}`, never `[]`
+                    // Sidecar expects metadata as a string map; object cast ensures empty maps encode as `{}`.
                     'metadata' => MetadataValue::map(
                         is_array($options['metadata'] ?? null) ? $options['metadata'] : [],
                     ),
@@ -162,12 +162,12 @@ class PubSubHandler
     }
 
     /**
-     * The sidecar may fail a bulk publish and still report which entries failed: those failures stay data. Without a
-     * usable per-entry report the whole request failed, and the failure is thrown like a single publish's.
+     * Sidecar may return an HTTP error status that still includes per-entry failure details; preserve those as data.
+     * Without a usable per-entry report, rethrow the original exception.
      *
      * @param array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries
      *
-     * @throws \Throwable the failure itself when it names no failed entries
+     * @throws \Throwable original exception when no per-entry failure report is present
      */
     private function parseBulkError(\Throwable $exception, array $entries): BulkPublishResponse
     {
@@ -180,8 +180,8 @@ class PubSubHandler
     }
 
     /**
-     * @return list<array{entryId?: string, error?: string}>|null the per-entry report of an error body, or null when
-     *                                                              there is none, it is empty, or an entry names no ID
+     * @return list<array{entryId?: string, error?: string}>|null per-entry report from the error body, or `null` if
+     *                                                              missing, empty, or lacking an entry ID
      */
     private function reportedFailures(\Throwable $exception): ?array
     {
@@ -193,7 +193,7 @@ class PubSubHandler
         }
         // @mago-expect analysis:mixed-assignment — decoded JSON from an error body; checked below
         $failedEntries = is_array($data) ? $data['failedEntries'] ?? null : null;
-        // An empty list or an entry without an ID names nothing to retry: it must not turn the HTTP error into success
+        // An empty list or missing entryId gives nothing to retry; do not downgrade the HTTP error to success.
         if (
             !is_array($failedEntries)
             || $failedEntries === []
@@ -215,8 +215,8 @@ class PubSubHandler
     }
 
     /**
-     * Pairs each failure the sidecar reports with the entry it sent, by entry id, so the caller can retry it.
-     * A failure for an id that was not sent keeps an empty original message.
+     * Matches each reported failure back to its original outgoing entry by `entryId` so callers can retry it.
+     * Unrecognized IDs retain an empty `originalMessage`.
      *
      * @param list<array{entryId?: string, error?: string}> $failedEntries
      * @param array<array-key, array{entryId: string, event: mixed, contentType: mixed, metadata: mixed}> $entries

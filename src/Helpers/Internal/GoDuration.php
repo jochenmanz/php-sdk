@@ -13,7 +13,7 @@ final class GoDuration
     private const array SECONDS_PER_UNIT = [
         'ns' => 1.0E-9,
         'us' => 0.000_001,
-        // The micro sign and the Greek letter mu
+        // Micro sign (U+00B5) and Greek letter mu (U+03BC)
         'µs' => 0.000_001,
         'μs' => 0.000_001,
         'ms' => 0.001,
@@ -23,14 +23,14 @@ final class GoDuration
     private function __construct() {}
 
     /**
-     * The same duration as an ISO-8601 duration with hours, minutes and (fractional) seconds. Hours and minutes keep
-     * their units, so `72h` stays 72 hours; a fractional hour or minute carries into the smaller units.
+     * Converts a Go duration string to an ISO-8601 duration with hours, minutes, and (fractional) seconds.
+     * Hours and minutes retain their units (e.g., `72h` stays 72 hours); fractional hours or minutes carry into smaller units.
      *
-     * @throws \InvalidArgumentException When the text is not a Go duration
+     * @throws \InvalidArgumentException When the string is not a valid Go duration
      */
     public static function toIso8601(string $duration): string
     {
-        // Go also reads a leading `+`, a bare `0` and a fraction without its leading or trailing digits
+        // Go accepts a leading `+`, bare `0`, and fractions without leading or trailing digits.
         $unsigned = str_starts_with($duration, '+') ? substr($duration, 1) : $duration;
         $unsigned = $unsigned === '0' ? '0s' : $unsigned;
         $parts = [];
@@ -52,7 +52,7 @@ final class GoDuration
         }
         $minutes += ($hours - floor($hours)) * 60;
         $seconds += ($minutes - floor($minutes)) * 60;
-        // Whole microseconds first, so a fraction that rounds up carries into the seconds instead of vanishing
+        // Convert to whole microseconds first so rounding carries into seconds instead of truncating.
         $microseconds = (int) round($seconds * 1_000_000);
         $fraction = rtrim(sprintf('%06d', $microseconds % 1_000_000), '0');
 
@@ -66,13 +66,12 @@ final class GoDuration
     }
 
     /**
-     * A day-and-time interval as Dapr's Go duration, `<hours>h<minutes>m<seconds>s<microseconds>us`. Read from the
-     * interval's own fields: adding it to today's date would make the result depend on the calendar (a 45-day interval
-     * spans a month boundary, a day spans a clock change).
+     * Formats a day-and-time interval as a Go duration (`<hours>h<minutes>m<seconds>s<microseconds>us`).
+     * Derived from the interval's own fields rather than adding to the current date, avoiding calendar dependencies
+     * such as month boundaries (45 days) or DST transitions.
      *
-     * @throws \LogicException for months or years, which have no fixed length
-     * @throws \InvalidArgumentException for a negative interval: a Go duration takes a sign only in front, and Dapr has
-     *                                   no use for one
+     * @throws \LogicException When the interval specifies months or years, which have no fixed duration
+     * @throws \InvalidArgumentException When the interval is negative (unsupported by Dapr Go durations)
      */
     public static function fromInterval(\DateInterval $interval): string
     {

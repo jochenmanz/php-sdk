@@ -18,8 +18,8 @@ use Psr\Log\LoggerInterface;
 use SensitiveParameter;
 
 /**
- * Hands work items to the app over HTTP, where {@see \Dapr\AppCallback\DaprAppHandler} runs them. Each one is a request
- * of its own, so they run in parallel in the app's web workers, with the app's own set-up and limits.
+ * Dispatches work items over HTTP to {@see \Dapr\AppCallback\DaprAppHandler} so each runs in its own web worker
+ * request with the app's normal runtime setup and limits.
  *
  * @internal
  */
@@ -32,7 +32,7 @@ final readonly class HttpExecutor implements WorkItemExecutor
 
     private const float CONNECT_TIMEOUT = 5.0;
 
-    /** The connection to the sidecar waits in the same scheduler round, so this one only looks for answers. */
+    /** The scheduler already waits on the sidecar gRPC socket, so this client polls non-blockingly. */
     private const float SELECT_TIMEOUT = 0.0;
 
     private const float LONGEST_DELAY = 30.0;
@@ -65,7 +65,7 @@ final readonly class HttpExecutor implements WorkItemExecutor
             'timeout' => $timeout,
             'headers' => [
                 'Content-Type' => 'application/protobuf',
-                // The app expects it on every callback, also when the work items have a secret of their own
+                // The app expects this header on every callback even when work items use a separate secret.
                 ...($token === null ? [] : ['dapr-api-token' => $token]),
             ],
             'handler' => $polled
@@ -76,8 +76,8 @@ final readonly class HttpExecutor implements WorkItemExecutor
     }
 
     /**
-     * An app that cannot be reached, such as during a deployment, is asked until it answers: neither the workflow nor the
-     * activity is at fault. Only an activity that keeps crashing the app fails, so that the workflow can react.
+     * Retries indefinitely while the app is unreachable (e.g., during deployments) because neither the workflow nor
+     * activity is at fault. Only repeated HTTP 500 responses fail an activity so the workflow can handle it.
      */
     #[\Override]
     public function execute(string $workItem, Closure $isWanted): ?WorkItemResult
@@ -118,7 +118,8 @@ final readonly class HttpExecutor implements WorkItemExecutor
     }
 
     /**
-     * The failure of an activity. A workflow gets none: it would end for good over what may be a bug in one deployment.
+     * Reports `AppCrashed` for activities only; failing a workflow turn permanently could kill long-running instances
+     * over a transient bug in one deployment.
      */
     private static function crashed(string $workItem, DaprException $failure): ?WorkItemResult
     {

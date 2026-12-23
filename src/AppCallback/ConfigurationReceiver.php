@@ -17,16 +17,15 @@ use Psr\Log\NullLogger;
 use Throwable;
 
 /**
- * Receives the configuration changes the sidecar POSTs for one store, after
- * {@see \Dapr\Client\Handlers\ConfigurationHandler::register()}, and passes each to `$onUpdate(ConfigurationUpdate)`.
+ * Handles configuration change callbacks POSTed by the sidecar for one store after
+ * {@see \Dapr\Client\Handlers\ConfigurationHandler::register()}, invoking `$onUpdate(ConfigurationUpdate)`.
  *
- * It serves `POST /configuration/{store}/` followed by anything: Dapr 1.19 appends the raw key, so a key with `/` adds
- * path segments and a key with `?` or `#` is cut short. The keys are therefore read from the JSON body only. Mount it
- * yourself, as the fallback of the {@see DaprAppHandler} or in a route of your framework; requests for other paths go
- * to `$fallback`, or get `404`. The receiver does no authentication: the host's middleware owns it.
+ * Matches any `POST /configuration/{store}/...` path because Dapr 1.19 appends raw keys without escaping `/`, `?`,
+ * or `#`; keys are read from the JSON body instead. Mount as {@see DaprAppHandler}'s fallback or as a framework route.
+ * Unmatched paths delegate to `$fallback` (or return `404`). Authentication is left to host middleware.
  *
- * Answers: `200` once `$onUpdate` returned, `500` when it threw (Dapr 1.19 logs it and does not redeliver), `400` for
- * a malformed payload and `405` for another method.
+ * Responses: `200` on success, `500` on handler exception (Dapr 1.19 logs and does not redeliver), `400` on malformed
+ * payloads, and `405` on non-POST methods.
  */
 final class ConfigurationReceiver implements RequestHandlerInterface
 {
@@ -96,7 +95,7 @@ final class ConfigurationReceiver implements RequestHandlerInterface
                 'exception' => $failure,
             ]);
 
-            // The message stays in the log: it is the app's own and may carry configuration values
+            // Keep app exception messages in logs only, since they may contain configuration values.
             return $this->responses->error(500, 'ERR_CALLBACK_FAILED', 'Callback failed');
         }
 

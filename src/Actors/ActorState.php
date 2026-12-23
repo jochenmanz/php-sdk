@@ -19,9 +19,9 @@ use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionProperty;
 
-// @mago-expect lint:cyclomatic-complexity — the magic accessors, the lifecycle guards and the commit sequence belong together
-// @mago-expect lint:too-many-methods — one guard per entry point plus the property interception
-// @mago-expect lint:kan-defect — the phase guard, the property hooks and the commit sequence share one lifecycle
+// @mago-expect lint:cyclomatic-complexity — magic accessors, lifecycle guards, and commit sequence belong together
+// @mago-expect lint:too-many-methods — one guard per entry point plus property interception
+// @mago-expect lint:kan-defect — phase guard, property hooks, and commit sequence share one lifecycle
 abstract class ActorState
 {
     private ActorStatePhase $phase = ActorStatePhase::Uninitialized;
@@ -45,10 +45,10 @@ abstract class ActorState
     }
 
     /**
-     * @internal called by {@see ActorStateManager}; application code never initializes a state itself
+     * @internal called by {@see ActorStateManager}; application code never initializes state directly
      *
-     * @throws IllegalStateTransition When the state is already initialized, or a property was assigned before: such a
-     *                                write is plain memory and would be discarded here
+     * @throws IllegalStateTransition if already initialized, or if a property was assigned beforehand (such writes
+     *                                bypass change tracking and would be discarded)
      */
     public function init(ActorReference $reference, CacheInterface $cache): void
     {
@@ -86,10 +86,10 @@ abstract class ActorState
     }
 
     /**
-     * Writes need a ready state. Reads are allowed while a commit is in flight too: the pending operations and the
-     * cache stay as they are until it has been acknowledged.
+     * Writes require `Ready`. Reads are also allowed during `Committing` because pending operations and the cache
+     * remain intact until the commit is acknowledged.
      *
-     * @throws IllegalStateTransition Before init(), and for a write while a commit is in flight
+     * @throws IllegalStateTransition before `init()`, or on writes while a commit is in flight
      */
     private function assertPhase(string $trigger, ActorStatePhase ...$allowed): void
     {
@@ -99,16 +99,15 @@ abstract class ActorState
     }
 
     /**
-     * Commits the pending operations of every state of one actor in a single actor-state transaction.
+     * Commits pending operations across all state objects of a single actor in one transaction.
      *
-     * Nothing is acknowledged, flushed or reset unless the sidecar accepts the transaction, so a failed commit can be
-     * retried with the same pending operations. A key that is pending in two states is rejected before any request,
-     * even when both values match, because the transaction has no defined order between states.
+     * Operations remain pending until acknowledged by the sidecar, so a failed commit can be retried. Duplicate keys
+     * across state objects are rejected upfront because operation order between state objects is undefined.
      *
      * @param array<ActorState> $states
      *
-     * @throws InvalidArgumentException when the states belong to different actors or queue the same key
-     * @throws \Dapr\Exceptions\DaprException when the sidecar refuses the transaction or does not acknowledge it
+     * @throws InvalidArgumentException when states belong to different actors or share a pending key
+     * @throws \Dapr\Exceptions\DaprException when the sidecar rejects or fails to acknowledge the transaction
      */
     public static function saveBatch(array $states): void
     {
@@ -127,8 +126,7 @@ abstract class ActorState
             }
         }
 
-        // The commit waits on the sidecar, and building and logging it may run caller code that suspends, so a
-        // sibling task can run meanwhile: refuse what would race it from the first step on
+        // Guard against sibling tasks mutating state while building, logging, or awaiting the commit.
         self::setPhase($states, ActorStatePhase::Committing);
         try {
             $transaction = Transaction::merge(...array_map(
@@ -157,14 +155,15 @@ abstract class ActorState
     }
 
     /**
-     * The sidecar holds the operations now, so they are never sent again, even when a cache cannot be written.
+     * Marks operations committed now that the sidecar has accepted them; they must not be resent even if cache
+     * flushing fails.
      *
      * @param array<ActorState> $states
      */
     private static function acknowledge(array $states): void
     {
-        // Every state forgets its operations before any cache flush, which may suspend: an error thrown into a flush
-        // must not leave a later state holding operations the sidecar already applied.
+        // Clear pending transactions on every state before any cache flush (which may suspend), so an exception
+        // during flush cannot leave later states holding already-applied operations.
         foreach ($states as $state) {
             $state->transaction = new Transaction();
         }
@@ -188,9 +187,8 @@ abstract class ActorState
             return null;
         }
 
-        // A property hook never suspends: PHP keeps its recursion guard up while the fiber is suspended, so a sibling's
-        // read of the same property would bypass the hook. Every wait in here, the cache's or a value's own
-        // hydration included, blocks instead.
+        // Property hooks must never suspend: PHP keeps the recursion guard active across suspension, so a sibling
+        // read of the same property would bypass the hook. Force blocking waits for cache access and hydration.
         return Scheduler::get()->withoutSuspending(fn(): mixed => Hydrator::resolveFromProperty(
             $this->reflection->getProperty($key),
             $this->currentValue($key),
@@ -198,8 +196,8 @@ abstract class ActorState
     }
 
     /**
-     * The value this turn sees. A pending delete reads like a key the sidecar does not hold. The sidecar keeps the old
-     * value until the commit, so it is neither fetched nor cached, and the flush after the commit cannot restore it.
+     * Returns the value visible to this turn. Pending deletes read as absent without fetching or caching the store's
+     * pre-commit value, so the post-commit flush cannot resurrect it.
      */
     private function currentValue(string $key): mixed
     {
@@ -236,9 +234,8 @@ abstract class ActorState
         $property = $this->reflection->getProperty($key);
 
         try {
-            // Waits for the answer instead of suspending the task: while this property hook runs, PHP's recursion guard
-            // makes a sibling's read of the same property bypass the hook, and a sibling could assign or delete the
-            // key before the fetched value is cached
+            // Block instead of suspending: inside a property hook, PHP's recursion guard would cause sibling reads
+            // of the same property to bypass the hook and race cache population.
             // @mago-expect analysis:mixed-assignment — actor state values are intentionally untyped payloads
             $state = $this->actorHandler->getActorStateBlocking($this->reference, $key);
         } catch (KeyNotFound) {

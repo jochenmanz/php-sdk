@@ -9,9 +9,9 @@ use ReflectionParameter;
 use ReflectionProperty;
 use ReflectionType;
 
-// @mago-expect lint:cyclomatic-complexity — hydration centralizes reflection and scalar/date dispatch to preserve one conversion contract
-// @mago-expect lint:too-many-methods — one small method per supported hydration form keeps each branch readable
-// @mago-expect lint:kan-defect — branches implement distinct supported hydration forms; splitting would obscure the shared conversion contract
+// @mago-expect lint:cyclomatic-complexity — centralizes reflection and scalar/date dispatch to preserve one conversion contract
+// @mago-expect lint:too-many-methods — one method per supported hydration form keeps each branch readable
+// @mago-expect lint:kan-defect — branches cover distinct hydration forms; splitting would obscure the shared conversion contract
 /**
  * @internal used by the SDK's own handlers; not part of the public API
  */
@@ -135,7 +135,7 @@ class Hydrator
             return $data;
         }
         if ($type->isBuiltin()) {
-            // PHP would cut 1.5 down to 1, with no more than a deprecation notice
+            // PHP truncates 1.5 to 1 with only a deprecation notice.
             return $type->getName() === 'int' && is_numeric($data) && fmod((float) $data, 1.0) !== 0.0
                 ? throw new \InvalidArgumentException("{$data} is not an integer.")
                 : $data;
@@ -152,7 +152,7 @@ class Hydrator
 
     public static function hydrate(string $type, mixed $data): mixed
     {
-        // JSON writes a whole float such as 10.0 as 10: a float target gets it back as a float
+        // JSON encodes whole floats such as 10.0 as 10; restore the float type when requested.
         if (in_array($type, ['float', 'double'], true) && is_int($data)) {
             return (float) $data;
         }

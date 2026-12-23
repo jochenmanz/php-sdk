@@ -23,7 +23,7 @@ use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Query;
 use Psr\Http\Message\ResponseInterface;
 
-// @mago-expect lint:too-many-methods — a public method and a private request builder per operation, plus the deprecated stream's migration
+// @mago-expect lint:too-many-methods — public method and request builder per operation, plus deprecated stream migration
 class ConfigurationHandler
 {
     public function __construct(
@@ -31,11 +31,11 @@ class ConfigurationHandler
     ) {}
 
     /**
-     * Reads configuration items; no `$keys` reads every item the store has.
+     * Reads configuration items; omitting `$keys` returns every item in the store.
      *
      * @param array<array-key, string|int|float|bool|null> $keys
      * @param array<array-key, string|int|float|bool|null> $metadata
-     * @return array<string, ConfigurationItem> the items by key
+     * @return array<string, ConfigurationItem> items keyed by name
      */
     public function get(string $storeName, array $keys = [], array $metadata = []): array
     {
@@ -54,7 +54,7 @@ class ConfigurationHandler
         return PromiseHandler::handle(
             $this->transport->request('GET', "/v1.0/configuration/{$storeName}", ['query' => $query]),
             static function (ResponseInterface $response): array {
-                // The sidecar answers 204 without a body when none of the requested keys exist
+                // Sidecar returns 204 with no body when none of the requested keys exist.
                 if ($response->getStatusCode() === 204) {
                     return [];
                 }
@@ -72,20 +72,18 @@ class ConfigurationHandler
     }
 
     /**
-     * Registers a subscription to configuration changes; no `$keys` subscribes to every key of the store. The sidecar
-     * then POSTs each change to the app's `/configuration/{store}/{key}` route, which a mounted
-     * {@see \Dapr\AppCallback\ConfigurationReceiver} serves, so the sidecar needs an app channel (`--app-port`).
+     * Registers a subscription for configuration changes (all keys when `$keys` is empty). The sidecar POSTs updates
+     * to `/configuration/{store}/{key}`, served by a mounted {@see \Dapr\AppCallback\ConfigurationReceiver}, so an
+     * app channel (`--app-port`) is required.
      *
-     * The subscription lasts until {@see unsubscribe()} ends it or the sidecar restarts. Keep its ID, or unsubscribe in
-     * a `finally` block: a subscription whose ID is lost keeps calling the app. A registration is never retried
-     * automatically, because a lost answer may still have registered one; when the call fails without a response,
-     * treat the outcome as unknown.
+     * Subscriptions persist until {@see unsubscribe()} is called or the sidecar restarts. Retain the returned ID (or
+     * unsubscribe in a `finally` block) to avoid leaked callbacks. Registration is never retried automatically; if a
+     * request fails without a response, treat the outcome as unknown.
      *
      * @param array<array-key, string|int|float|bool|null> $keys
      * @param array<array-key, string|int|float|bool|null> $metadata
      *
-     * @throws DaprException when the sidecar rejects it, for example `ERR_APP_CHANNEL_NIL` without an app channel, or
-     *                       answers without a subscription ID
+     * @throws DaprException when the sidecar rejects the request (e.g., `ERR_APP_CHANNEL_NIL`) or omits the ID
      */
     public function register(string $storeName, array $keys = [], array $metadata = []): ConfigurationSubscription
     {
@@ -98,9 +96,9 @@ class ConfigurationHandler
     }
 
     /**
-     * The cancellation of a task whose registration may already have been answered: when it was, the sidecar holds a
-     * subscription that nobody will ever be told about, so one attempt is made to unsubscribe it. When that fails the
-     * subscription travels on the exception. A registration still pending stays unknown, like any call that is aborted.
+     * Handles cancellation when registration may already have succeeded on the sidecar: attempts a single unsubscribe
+     * to avoid leaking it, attaching the subscription to {@see TaskCancelled} if cleanup fails. Pending registrations
+     * remain unknown, like any aborted request.
      *
      * @param PromiseInterface<ConfigurationSubscription> $request
      */
@@ -119,7 +117,7 @@ class ConfigurationHandler
             return new TaskCancelled($subscription, $failure);
         }
 
-        // An answer that does not confirm the unsubscription leaves the subscription possibly live: it travels too
+        // Unconfirmed unsubscribe may leave the subscription active; surface it on the exception.
         return $confirmed
             ? $cancelled
             : new TaskCancelled(
@@ -163,23 +161,23 @@ class ConfigurationHandler
 
     /**
      * Streams configuration changes to `$callback(SubscribeConfigurationResponse $event, SubscribeConfigurationStream
-     * $stream)` and blocks until the stream ends or the callback calls `$stream->stop()`, which also unsubscribes on
-     * the sidecar. No `$keys` subscribes to every key. This call blocks: run it in a worker process.
+     * $stream)` until the stream closes or `$stream->stop()` is called (which also unsubscribes). Omitting `$keys`
+     * subscribes to all keys.
      *
-     * It reads the stream with blocking I/O, which the scheduler cannot drive: inside `Concurrent::all()` it holds up
-     * every task, and a cancellation cannot interrupt it.
+     * Uses blocking I/O that the scheduler cannot drive: inside `Concurrent::all()` it blocks all tasks and cannot be
+     * cancelled, so run it in a dedicated worker process.
      *
-     * Dapr 1.19 does not stream over HTTP: it answers with a finite JSON registration and delivers changes to the app.
-     * This method then unsubscribes that registration and throws {@see ConfigurationStreamUnsupported}. Only a
-     * transport that really streams Server-Sent Events still works.
+     * Dapr 1.19 does not stream over HTTP—it returns a finite JSON registration and delivers changes via callbacks.
+     * This method unsubscribes that registration and throws {@see ConfigurationStreamUnsupported}. Only transports that
+     * genuinely stream Server-Sent Events remain supported.
      *
-     * @deprecated use {@see register()} with a mounted {@see \Dapr\AppCallback\ConfigurationReceiver}; the stream
-     *             is removed in the next major version
+     * @deprecated use {@see register()} with a mounted {@see \Dapr\AppCallback\ConfigurationReceiver}; removed in the
+     *             next major version
      *
      * @param array<array-key, string|int|float|bool|null> $keys
      * @param array<array-key, string|int|float|bool|null> $metadata
      *
-     * @throws ConfigurationStreamUnsupported when the sidecar answers with a finite JSON registration
+     * @throws ConfigurationStreamUnsupported when the sidecar returns a finite JSON registration
      */
     public function subscribe(
         string $storeName,
@@ -218,13 +216,13 @@ class ConfigurationHandler
     }
 
     /**
-     * Ends a subscription on the sidecar. {@see SubscribeConfigurationStream::stop()} calls it for you. It is never
-     * retried automatically: a repeat after a lost answer reports that the subscription does not exist, which hides
-     * whether the first call ended it. When the call fails without a response, treat the outcome as unknown.
+     * Cancels a configuration subscription on the sidecar (called automatically by
+     * {@see SubscribeConfigurationStream::stop()}). Never retried automatically: retrying after a lost response
+     * reports the subscription as missing, masking whether the first call succeeded.
      *
-     * @return bool true only when the sidecar answers with HTTP 2xx and a JSON boolean ok of true
+     * @return bool `true` only when the sidecar returns HTTP 2xx with JSON `{"ok": true}`
      *
-     * @throws DaprException when the sidecar answers with an error status
+     * @throws DaprException when the sidecar returns an error status
      */
     public function unsubscribe(string $storeName, string $subscriptionId): bool
     {
@@ -276,7 +274,7 @@ class ConfigurationHandler
     }
 
     /**
-     * A Server-Sent Events stream may come without a content type; Dapr's finite registration is always JSON.
+     * SSE streams may omit Content-Type; Dapr's finite registration always sends `application/json`.
      */
     private static function isFiniteRegistration(ResponseInterface $response): bool
     {
@@ -286,9 +284,8 @@ class ConfigurationHandler
     }
 
     /**
-     * Releases the response, unsubscribes the registration once when its ID is known, and builds the migration error.
-     * The unsubscribe is a call of the subscribing task like any other: it suspends that task alone, and a
-     * cancellation reaches it.
+     * Closes the response, attempts a single unsubscribe if an ID is present, and constructs the migration exception.
+     * The unsubscribe suspends only the calling task and respects cancellation.
      */
     private function unsupportedStream(string $storeName, ResponseInterface $response): ConfigurationStreamUnsupported
     {

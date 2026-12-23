@@ -34,9 +34,8 @@ abstract class StateTransactionRequest
     }
 
     /**
-     * The request fields after the value, each left out when it is not set. An ETag forces first-write. Without one
-     * there is nothing to compare, so a requested consistency is sent with last-write: some stores read first-write
-     * without an ETag as "insert only".
+     * Optional request fields omitted when unset. An ETag enforces `first-write`; without one, any requested
+     * consistency is sent with `last-write` because some stores treat `first-write` without an ETag as insert-only.
      *
      * @param array<array-key, mixed> $metadata
      *

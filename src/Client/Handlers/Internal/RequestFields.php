@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers\Internal;
 
 /**
- * Optional fields of a JSON request body, spread into its array literal so an unset field is left out:
+ * Helpers for omitting unset optional fields in JSON request bodies via array spread:
  * `[...RequestFields::optional('ttl', $ttl)]`.
  *
  * @internal

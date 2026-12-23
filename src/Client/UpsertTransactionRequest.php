@@ -19,7 +19,7 @@ class UpsertTransactionRequest extends StateTransactionRequest
     ) {}
 
     /**
-     * @return array{operation: string, request: array<string, mixed>} The operation as the transaction API takes it
+     * @return array{operation: string, request: array<string, mixed>} operation payload for the transaction API
      */
     public function toArray(): array
     {

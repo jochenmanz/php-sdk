@@ -7,14 +7,14 @@ namespace Dapr\Grpc\Internal\Http2;
 use Dapr\Grpc\Internal\MalformedMessage;
 
 /**
- * Reads HPACK header blocks (RFC 7541). It belongs to one connection, whose dynamic table it keeps.
+ * Decodes HPACK header blocks (RFC 7541), maintaining the connection's dynamic table.
  *
- * The SDK announces a dynamic table of size 0. A server may still use one until it has read that, so it is supported up
- * to the size HTTP/2 starts with.
+ * The SDK advertises a dynamic table size of 0, but a server may send indexed entries until it processes that
+ * `SETTINGS` frame, so entries up to the HTTP/2 default table size are supported.
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity — one small branch per representation HPACK defines
+// @mago-expect lint:cyclomatic-complexity — one branch per HPACK representation type
 final class HeaderDecoder
 {
     private const int MAX_TABLE_BYTES = 4096;
@@ -87,9 +87,9 @@ final class HeaderDecoder
     private array $table = [];
 
     /**
-     * @return array<string, string> a repeated header keeps its last value
+     * @return array<string, string> duplicate headers retain their last value
      *
-     * @throws MalformedMessage when the block is not HPACK
+     * @throws MalformedMessage when the block is not valid HPACK
      */
     public function decode(string $block): array
     {
@@ -121,7 +121,7 @@ final class HeaderDecoder
     }
 
     /**
-     * A header the server is asked not to remember. The SDK sends few headers, so it does not compress them.
+     * Encodes a header without indexing; the SDK sends few headers, so compression is unnecessary.
      */
     public static function encode(string $name, string $value): string
     {
@@ -149,7 +149,7 @@ final class HeaderDecoder
     {
         return (
             self::STATIC_TABLE[$index - 1] ?? $this->table[$index - 1 - count(self::STATIC_TABLE)] ?? throw new MalformedMessage(
-                "There is no header {$index}",
+                "Invalid HPACK header index {$index}",
             )
         );
     }
@@ -182,12 +182,12 @@ final class HeaderDecoder
             }
         }
 
-        throw new MalformedMessage('A header number is too long');
+        throw new MalformedMessage('HPACK integer exceeds maximum length');
     }
 
     private static function byte(string $block, int &$offset): int
     {
-        $byte = ord($block[$offset] ?? throw new MalformedMessage('A header block is cut off'));
+        $byte = ord($block[$offset] ?? throw new MalformedMessage('Truncated HPACK header block'));
         $offset++;
 
         return $byte;
@@ -199,7 +199,7 @@ final class HeaderDecoder
         $length = self::integer($block, $offset, 7);
         $text = substr($block, $offset, $length);
         if (strlen($text) !== $length) {
-            throw new MalformedMessage('A header block is cut off');
+            throw new MalformedMessage('Truncated HPACK header block');
         }
         $offset += $length;
 

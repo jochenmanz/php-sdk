@@ -57,7 +57,7 @@ class FileCache extends MemoryCache implements CacheInterface
             try {
                 // @mago-expect analysis:mixed-assignment — JSON can decode to any value; the array boundary is checked immediately below
                 $decoded = JsonHelper::decode((string) file_get_contents($this->cache_file));
-                // The cache only holds copies, so a file of another shape is discarded like a corrupt one
+                // The cache holds copies only; discard unexpected JSON shapes just like corrupt files.
                 $this->data = is_array($decoded) ? $decoded : [];
             } catch (\JsonException) {
                 $this->data = [];
@@ -111,7 +111,7 @@ class FileCache extends MemoryCache implements CacheInterface
         if (!is_file($entry) && !is_link($entry)) {
             throw new CacheFailure('Unable to clear actor cache entry');
         }
-        // A failed unlink is fine when the entry is gone anyway, as when another process removed it first
+        // Ignore unlink failures when the entry is already gone (e.g., removed concurrently by another process).
         if (!unlink($entry) && (file_exists($entry) || is_link($entry))) {
             throw new CacheFailure('Unable to clear actor cache entry');
         }
@@ -140,9 +140,9 @@ class FileCache extends MemoryCache implements CacheInterface
     }
 
     /**
-     * The file is a copy of what the sidecar holds. It goes with the first change, before the sidecar can have a newer
-     * value, and comes back when the runtime flushes after a confirmed commit. So a commit whose answer is lost, or a
-     * process that dies in between, leaves no stale file for the next activation, in this process or another.
+     * The cache file mirrors the sidecar's committed state. It is deleted on the first mutation, before the sidecar
+     * can hold a newer value, and rewritten only when the runtime flushes after a confirmed commit. A lost commit
+     * response or mid-turn crash therefore never leaves a stale file for the next activation in any process.
      */
     #[\Override]
     public function setKey(string $key, mixed $data): void

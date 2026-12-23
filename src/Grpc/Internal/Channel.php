@@ -14,8 +14,8 @@ use Dapr\Grpc\Internal\Http2\Stream;
 use GuzzleHttp\Promise\PromiseInterface;
 
 /**
- * The gRPC calls to the sidecar, over one connection. A lost connection stays lost: whoever owns the channel opens a
- * new one.
+ * Manages gRPC calls to the sidecar over a single HTTP/2 connection. Lost connections are not reopened; the owner must
+ * open a new channel.
  *
  * @internal
  */
@@ -45,13 +45,13 @@ final readonly class Channel
     }
 
     /**
-     * Calls a method that has one request and one response, and waits for it.
+     * Executes a unary RPC and awaits the response.
      *
      * @param array<string, mixed> $request
      *
      * @return array<string, mixed>
      *
-     * @throws GrpcException when the sidecar answers with an error
+     * @throws GrpcException when the sidecar returns an error status
      * @throws SidecarUnavailable when the connection is lost
      */
     public function unary(string $path, array $request, float $timeout = 60.0): array
@@ -62,9 +62,9 @@ final readonly class Channel
     }
 
     /**
-     * As {@see unary()}, for messages that are encoded already.
+     * Same as {@see unary()}, for pre-encoded protobuf payloads.
      *
-     * @throws GrpcException when the sidecar answers with an error
+     * @throws GrpcException when the sidecar returns an error status
      * @throws SidecarUnavailable when the connection is lost
      */
     public function send(string $path, string $request, float $timeout = 60.0): string
@@ -77,17 +77,17 @@ final readonly class Channel
                 GrpcStatus::INTERNAL,
                 'The sidecar sent no response',
             );
-            // The call has succeeded only when its status, which comes last, says so
+            // A gRPC call succeeds only once its trailing status arrives with OK.
             Await::polled($stream->next());
 
             return $response;
         } finally {
-            $stream->cancel(); // does nothing unless the wait was cut short
+            $stream->cancel(); // no-op if the call already completed
         }
     }
 
     /**
-     * Calls a method that answers one request with any number of messages.
+     * Initiates a server-streaming RPC.
      *
      * @param array<string, mixed> $request
      */
@@ -111,7 +111,7 @@ final readonly class Channel
     }
 
     /**
-     * Fulfilled once the channel takes no new calls although nothing went wrong, and rejected when it is lost.
+     * Fulfilled when the channel stops accepting new calls during a graceful drain; rejected if the connection is lost.
      *
      * @return PromiseInterface<null, mixed>
      */

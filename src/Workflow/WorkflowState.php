@@ -56,9 +56,9 @@ class WorkflowState
             // @mago-expect analysis:mixed-assignment — a workflow's JSON payload; hydrated next
             $value = JsonHelper::decode($raw);
         } catch (\JsonException $failure) {
-            // Written by the workflow worker, possibly of another SDK: not JSON is a malformed answer, not a caller error
+            // Written by the workflow worker (possibly another SDK); invalid JSON is a malformed response.
             throw new \Dapr\Exceptions\MalformedResponse(
-                "The workflow's {$property} property is not JSON.",
+                "The workflow's {$property} property is not valid JSON.",
                 previous: $failure,
             );
         }

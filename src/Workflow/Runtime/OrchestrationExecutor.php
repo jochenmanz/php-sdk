@@ -37,14 +37,14 @@ use Dapr\Workflow\Runtime\History\WorkflowStarted;
 // @mago-expect lint:too-many-methods — one method per replay phase
 class OrchestrationExecutor
 {
-    /** @var int Seconds of 9999-12-31T23:59:59Z, the last second a protobuf Timestamp can hold */
+    /** @var int Unix seconds for 9999-12-31T23:59:59Z, the maximum protobuf Timestamp */
     private const int MAX_TIMESTAMP_SECONDS = 253_402_300_799;
 
     private ReplayState $state;
 
     /**
-     * @param string $executionId `WorkflowRequest.executionId`. It changes on every continue-as-new
-     *                            generation, which keeps the generations' task execution IDs apart.
+     * @param string $executionId `WorkflowRequest.executionId`, which changes on each continue-as-new
+     *                            generation to keep generations' task execution IDs distinct.
      */
     public function __construct(
         private readonly string $instanceId,
@@ -54,8 +54,8 @@ class OrchestrationExecutor
     }
 
     /**
-     * Execute an orchestrator with history replay. Every call starts from a fresh `ReplayState`: nothing, custom
-     * status included, carries over from an earlier call on the same executor.
+     * Execute an orchestrator with history replay. Each call allocates a fresh `ReplayState`, so no state
+     * (including custom status) carries over from earlier calls on the same executor.
      *
      * @param callable $orchestrator The workflow function
      * @param mixed    $input        Workflow input
@@ -88,23 +88,22 @@ class OrchestrationExecutor
             // @mago-expect analysis:mixed-assignment — workflow outputs intentionally accept arbitrary application values
             [$completed, $output] = $this->run($orchestrator, $context, $input);
         } catch (ContinueAsNewException) {
-            // Recorded in the state when it was thrown; the check below decides, so a swallowed one counts too
+            // Recorded in state when thrown; checked below so swallowed exceptions still trigger continue-as-new.
             [$completed, $output] = [false, null];
         } catch (TaskCancelled $cancelled) {
             throw $cancelled;
         } catch (\Throwable $failure) {
-            // Suspended, the workflow may not end yet; the failure comes up again after the resume
+            // While suspended, the workflow cannot finish yet; the failure will recur on resume.
             [$completed, $output] = $this->state->isSuspended ? [false, null] : throw $failure;
         }
         $this->state->isReplaying = false;
 
-        // A suspended workflow does nothing. Its next turn, after the resume, comes to the same result again.
+        // A suspended workflow emits no actions; its next turn after resume produces the same result.
         if ($this->state->isSuspended) {
             return new OrchestrationResult(customStatus: $this->state->customStatus);
         }
 
-        // Continuing as new discards whatever the generation had scheduled, and its custom status. Events that it has
-        // not consumed go on to the next one.
+        // Continue-as-new discards scheduled actions and custom status, carrying unconsumed events forward.
         if ($this->state->continuation !== null) {
             return new OrchestrationResult(actions: [
                 0 => $this->state->continuation->carrying($this->state->unconsumedEvents()),
@@ -130,7 +129,7 @@ class OrchestrationExecutor
             return [true, $generator];
         }
 
-        // send()/throw() advance the generator themselves, so foreach would skip yields
+        // send()/throw() advance the generator directly; foreach would skip yields.
         while ($generator->valid()) {
             // @mago-expect analysis:mixed-assignment — generator yields are validated as Task immediately below
             $task = $generator->current();
@@ -138,7 +137,7 @@ class OrchestrationExecutor
                 throw new \LogicException('Orchestrators must only yield tasks returned by the WorkflowContext.');
             }
 
-            // A task that already has an outcome answers again without touching the clock or history.
+            // A settled task returns its cached outcome without touching the clock or history.
             if (!$task->isCompleted() && !$this->resolve($task)) {
                 return [false, null];
             }
@@ -155,13 +154,12 @@ class OrchestrationExecutor
     }
 
     /**
-     * Resolve the yielded task from history. Returns false when it stays pending.
+     * Resolve the yielded task from history. Returns false if it remains pending.
      *
-     * Every transition inside the yielded tree is applied in ascending history position across
-     * all of its leaves, and the walk stops as soon as the root is resolved. Tasks outside the
-     * tree are not advanced. Because the order follows history and never array position, the
-     * sequence IDs a transition allocates (a retry chain's timer and next attempt) come out the
-     * same on every replay.
+     * Transitions within the yielded tree are applied in ascending history order across all leaves,
+     * stopping as soon as the root settles. Tasks outside the tree are not advanced. Following history
+     * order rather than array order guarantees identical sequence IDs (such as retry timers and next
+     * attempts) on every replay.
      */
     private function resolve(Task $root): bool
     {
@@ -188,10 +186,10 @@ class OrchestrationExecutor
     }
 
     /**
-     * The earliest transition of any leaf in the tree under $root.
+     * Return the earliest transition across all leaves under `$root`.
      *
-     * A leaf that already has an outcome but lies beyond the cursor counts as a transition that
-     * only moves the cursor, so the composite sees it at its place in history.
+     * A settled leaf positioned past `$cursor` emits a no-op transition that advances the cursor
+     * so composites observe it at its actual position in history.
      *
      * @return ?array{order: int, apply: \Closure(): void}
      */
@@ -287,10 +285,9 @@ class OrchestrationExecutor
     }
 
     /**
-     * The next step of a retry chain, read from the history of the attempt or timer in flight:
-     * the attempt succeeded or failed, or the retry timer fired. Applying a step may allocate
-     * sequence IDs (the timer, or the next attempt), so the chain only moves when the executor
-     * reaches its step in ascending history position.
+     * Return the next step of a retry chain from the in-flight attempt or timer history.
+     * Applying a step may allocate sequence IDs (the timer or next attempt), so the chain advances
+     * only when the executor reaches it in ascending history order.
      *
      * @return ?array{order: int, apply: \Closure(): void}
      */
@@ -327,12 +324,12 @@ class OrchestrationExecutor
     }
 
     /**
-     * Attempt n failed: give up with its exception, or arm the retry timer.
+     * Handle a failed attempt by either terminating the chain with its exception or arming the retry timer.
      *
-     * The timer fires at the orchestration time of the turn that delivered the failure plus
-     * delay(n); no wall clock is read. A deadline past the last protobuf Timestamp
-     * (9999-12-31T23:59:59.999999999Z) cannot be sent, and a timer that far out is a retry that never
-     * happens, so the chain gives up with this attempt's failure instead of clamping.
+     * The timer fires at the orchestration time of the failure delivery turn plus `delay(n)`; the wall
+     * clock is never read. Deadlines past the maximum protobuf Timestamp (9999-12-31T23:59:59.999999999Z)
+     * cannot be encoded, and represent a retry that would never fire, so the chain fails immediately
+     * instead of clamping.
      *
      * @throws NonDeterministicWorkflowException When history holds another kind of task at the timer's ID
      */
@@ -512,11 +509,8 @@ class OrchestrationExecutor
     }
 
     /**
-     * Whether history already holds this sequence ID, so no action is emitted for it.
-     *
-     * A recorded ID must match what the code allocates it to now: same kind and, when both sides
-     * know one, same activity or child-workflow name. Otherwise replay would resolve the task
-     * from another task's history event.
+     * Whether a recorded entry matches the expected kind and (when both are known) name, preventing
+     * replay from resolving a task against a different task's history event.
      *
      * @throws NonDeterministicWorkflowException
      */
@@ -542,12 +536,11 @@ class OrchestrationExecutor
     }
 
     /**
-     * Takes the next sequence ID for a task of this kind and name, and queues its action unless history already holds
-     * the ID. Every task the orchestrator awaits gets its ID here, in the order the code reaches it: replays rely on
-     * that order.
+     * Allocate the next sequence ID for a task and queue its action unless history already records that ID.
+     * Every awaited task receives its ID here in execution order, which replays depend on.
      *
-     * The action is built lazily, because only an ID history has not recorded needs one: what it derives (a child
-     * instance ID, a task execution ID) must not be computed for a call that history already holds.
+     * The action closure runs lazily so derived identifiers (child instance IDs, task execution IDs) are not
+     * computed for already-recorded calls.
      *
      * @param \Closure(int): OrchestrationAction $action Receives the allocated ID
      *
@@ -584,15 +577,12 @@ class OrchestrationExecutor
     }
 
     /**
-     * The task execution ID of the activity call whose first attempt has this sequence ID.
+     * Derive the task execution ID for the activity call whose first attempt owns `$firstAttemptTaskId`.
      *
-     * The ID belongs to the logical call, so every attempt of a retrying call must pass the first
-     * attempt's sequence ID here, never its own. The value the sidecar recorded on that attempt's
-     * `taskScheduled` event wins (durabletask-go refreshes it from history the same way, which
-     * keeps reruns and old histories consistent). Otherwise the ID is derived from the instance
-     * ID, the execution ID and the sequence ID alone, so every replay computes the same value and
-     * continue-as-new generations, which restart the sequence IDs, get different ones. Nothing
-     * random or time-based goes into it.
+     * Because the ID identifies the logical call, every retry attempt passes the first attempt's sequence
+     * ID, never its own. A value recorded by the sidecar on that attempt's `taskScheduled` event takes
+     * precedence (matching durabletask-go). Otherwise the ID is derived deterministically from the instance
+     * ID, execution ID, and sequence ID so replays match and continue-as-new generations remain distinct.
      *
      * @internal Called by the retry chain; orchestrator code cannot reach it.
      */
@@ -660,14 +650,13 @@ class OrchestrationExecutor
     }
 
     /**
-     * The instance ID of the child scheduled at this sequence ID: the explicit ID when given,
-     * otherwise one derived from the parent's instance ID, its execution ID and the sequence ID.
+     * Derive the child workflow instance ID for `$taskId`: use `$explicit` when given, otherwise hash the
+     * parent's instance ID, execution ID, and sequence ID.
      *
-     * Continue-as-new restarts the sequence IDs under the same instance ID, so without the execution
-     * ID a later generation would address the children of an earlier one. A request that carries no
-     * execution ID keeps the original instance-ID-and-sequence-ID derivation, which cannot tell the
-     * generations apart. The ID is only ever emitted for a call that history has not recorded yet; a
-     * child that history already holds keeps the ID it was created with.
+     * Continue-as-new resets sequence IDs under the same instance ID, so including the execution ID prevents
+     * later generations from colliding with earlier children. Requests lacking an execution ID fall back to
+     * `instanceId-taskId`, which cannot distinguish generations. Already-recorded children keep the ID from
+     * history because this runs only for new actions.
      */
     private function childInstanceId(int $taskId, ?string $explicit): string
     {
@@ -726,17 +715,15 @@ class OrchestrationExecutor
     }
 
     /**
-     * Whether an unclaimed event is already in history at the point where the orchestrator reaches
-     * the wait, so the wait needs no timeout timer. Every earlier wait for the same event that is still pending
-     * claims one, whether it has a timer or not.
+     * Whether an unconsumed event is already present in history when the orchestrator reaches the wait,
+     * eliminating the need for a timeout timer. Earlier pending waits for the same event each claim one
+     * buffered event, whether timed or untimed.
      *
-     * The decision rests on history order alone, so it is the same on the first run and on every
-     * later replay, with or without delivery markers. The first run decides when nothing is recorded
-     * at the wait's sequence ID yet: the wait is early if an unclaimed event is already there.
-     * Whatever history records at that ID afterwards was scheduled after the events the first run
-     * saw. So on replay the next unclaimed event is early only if it precedes that record. An event
-     * that follows it was raised after the wait was reached, and the record is the wait's own timer
-     * (or, for an early wait, a later task that must not be mistaken for it).
+     * Relying on history order alone keeps this decision consistent across the initial run and replays,
+     * regardless of delivery markers. On the initial run, nothing is recorded at the wait's sequence ID
+     * yet, so the wait is early if an unclaimed event exists. On replay, the candidate event is early only
+     * if it precedes whatever history recorded at that ID (the wait's own timer, or a later task if the wait
+     * was early).
      */
     private function hasEarlyEvent(string $eventName): bool
     {

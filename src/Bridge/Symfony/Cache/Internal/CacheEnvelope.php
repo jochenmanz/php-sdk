@@ -7,11 +7,10 @@ namespace Dapr\Bridge\Symfony\Cache\Internal;
 use Dapr\Bridge\Symfony\Cache\DaprCacheItem;
 
 /**
- * The stored form of a cache entry: its serialized value, codec version and HMAC signature.
+ * Envelope format for cached entries: serialized payload, codec version, and HMAC signature.
  *
- * Every stored entry comes from a store anyone may have written to, so decoding checks its shape and signature and
- * restores only complete values. Encoding refuses values whose serialization the pool cannot vouch for. Performs no
- * I/O.
+ * Treats stored entries as untrusted input, verifying shape and signature before unserializing and rejecting values
+ * whose serialization cannot be safely validated. Performs no I/O.
  *
  * @internal
  */
@@ -37,7 +36,7 @@ final readonly class CacheEnvelope
     public function encode(DaprCacheItem $item): ?array
     {
         $payload = $item->toPayload();
-        // Without a serialization key an entry is data only: no object, an enum case included
+        // Without a serialization key, allow data-only values (reject all objects, including enum cases).
         if (
             self::hasUnsupportedValue($payload['value'])
             || $this->serializationKey === null && ValueGraph::any($payload['value'], is_object(...))
@@ -59,8 +58,8 @@ final readonly class CacheEnvelope
     }
 
     /**
-     * @return array{value: mixed, expiration: int|null}|null The entry's payload, or null when it is absent,
-     *     malformed, not authentic or corrupt
+     * @return array{value: mixed, expiration: int|null}|null entry payload, or `null` if absent, malformed,
+     *                                                        unauthenticated, or corrupt
      */
     public function decode(string $key, mixed $payload): ?array
     {
@@ -76,8 +75,7 @@ final readonly class CacheEnvelope
 
         $expiration = is_int($payload['expiration'] ?? null) ? $payload['expiration'] : null;
         if (!array_key_exists('codec', $payload)) {
-            // A codec-less entry carries no signature to verify. With a serialization key configured, anyone who can
-            // write to the store could plant one, so it is a miss; without a key the legacy read stays supported.
+            // Unsigned legacy entries without a codec cannot be authenticated; reject when a signing key is set.
             return (
                 $this->serializationKey === null ? ['value' => $payload['value'], 'expiration' => $expiration] : null
             );
@@ -94,8 +92,7 @@ final readonly class CacheEnvelope
     }
 
     /**
-     * The value graph holds something a cache entry must not carry: an object whose serialization the pool cannot
-     * vouch for, or a resource.
+     * Returns whether the value graph contains a resource or an object whose serialization cannot be validated.
      */
     private static function hasUnsupportedValue(mixed $value): bool
     {
@@ -149,7 +146,7 @@ final readonly class CacheEnvelope
             return null;
         }
         if ($this->serializationKey === null) {
-            // Unsigned bytes are restored without classes, and any object they hold is refused afterwards
+            // Unsigned bytes are restored without classes; objects are rejected below.
             return $serialized;
         }
 
@@ -171,8 +168,8 @@ final readonly class CacheEnvelope
         try {
             // @mago-expect analysis:mixed-assignment — Serialized cache values are intentionally mixed.
             $value = unserialize($serialized, ['allowed_classes' => $this->serializationKey !== null]);
-            // Unsigned, every object is refused: `allowed_classes => false` still restores enum cases, and turns other
-            // objects into incomplete classes. Signed, only a class that is not available is.
+            // Without a key, reject all objects (allowed_classes => false still restores enums and incomplete classes).
+            // With a key, reject only unavailable classes (__PHP_Incomplete_Class).
             $refused = $this->serializationKey === null
                 ? is_object(...)
                 : static fn(mixed $node): bool => $node instanceof \__PHP_Incomplete_Class;

@@ -10,7 +10,7 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Throwable;
 
 /**
- * Tells everybody who waits for the end of a call or a connection, once.
+ * Notifies all waiters once when a stream or connection ends.
  *
  * @internal
  */
@@ -30,14 +30,14 @@ final class EndSignal
     ) {}
 
     /**
-     * @return PromiseInterface<null, mixed> fulfilled at a good end, rejected at a failure
+     * @return PromiseInterface<null, mixed> fulfilled on graceful close, rejected on failure
      */
     public function promise(): PromiseInterface
     {
         if ($this->outcome !== null) {
             return $this->outcome;
         }
-        // One for each caller: a cancelled task cancels the promise it waits for
+        // Allocate a separate promise per caller so cancelling one task does not cancel other waiters.
         $wait = $this->wait;
         /** @var Promise<null, mixed> $promise */
         $promise = new Promise(static function () use (&$promise, $wait): void {
@@ -51,7 +51,7 @@ final class EndSignal
     }
 
     /**
-     * @param Throwable|null $failure null for a good end
+     * @param Throwable|null $failure null on graceful close
      */
     public function give(?Throwable $failure): void
     {

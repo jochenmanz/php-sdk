@@ -7,7 +7,7 @@ namespace Dapr\Grpc\Internal;
 use InvalidArgumentException;
 
 /**
- * Where the sidecar serves gRPC.
+ * Parsed gRPC endpoint address for the sidecar.
  *
  * @internal
  */
@@ -20,10 +20,10 @@ final readonly class Endpoint
     ) {}
 
     /**
-     * Reads the forms `DAPR_GRPC_ENDPOINT` may have in every Dapr SDK: `https://dapr.example.com`, `localhost:50001`,
-     * `dns:sidecar:50001` or `sidecar:443?tls=true`. Without a port it is 443.
+     * Parses `DAPR_GRPC_ENDPOINT` in any form supported by Dapr SDKs: `https://dapr.example.com`, `localhost:50001`,
+     * `dns:sidecar:50001`, or `sidecar:443?tls=true`. Defaults to port 443 when omitted.
      *
-     * @throws InvalidArgumentException when it names no host
+     * @throws InvalidArgumentException when the endpoint specifies no host
      */
     public static function parse(string $endpoint): self
     {
@@ -31,7 +31,7 @@ final readonly class Endpoint
         $parts = parse_url(str_contains($address, '://') ? $address : "tcp://{$address}");
         $host = is_array($parts) ? $parts['host'] ?? '' : '';
         if (!is_array($parts) || $host === '') {
-            throw new InvalidArgumentException("'{$endpoint}' is no gRPC endpoint, such as localhost:50001");
+            throw new InvalidArgumentException("'{$endpoint}' is not a valid gRPC endpoint (e.g., localhost:50001)");
         }
         $query = [];
         parse_str($parts['query'] ?? '', $query);

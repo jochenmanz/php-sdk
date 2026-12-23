@@ -36,10 +36,10 @@ class StateHandler
     ) {}
 
     /**
-     * Reads a key with its ETag, for a later conditional {@see save()} or {@see delete()}. A missing key has a null
-     * value and no ETag.
+     * Reads a key and its ETag for subsequent conditional {@see save()} or {@see delete()} calls.
+     * Missing keys return a `StateItem` with a `null` value and no ETag.
      *
-     * @param string $as a class name, or a raw type: `array`, `mixed`, `string`, `int`, `float`, `bool`
+     * @param string $as class name or primitive type (`array`, `mixed`, `string`, `int`, `float`, `bool`)
      * @param array<array-key, mixed> $metadata
      */
     public function get(
@@ -51,7 +51,7 @@ class StateHandler
     ): StateItem {
         $response = Await::on($this->getRequest($storeName, $key, $consistency, $metadata), $this->transport);
 
-        // After the wait, in the calling task: the hydration is the caller's code and may read the task's context
+        // Hydrate after awaiting so user code runs in the calling task and sees its context.
         return self::stateItem($response, $as, $key, $consistency, $metadata);
     }
 
@@ -76,13 +76,13 @@ class StateHandler
     }
 
     /**
-     * Reads several keys in one call. Check each item: `found` is false for a key without a value, and `error` holds
-     * the store's message for a key it failed to read.
+     * Reads multiple keys in one request. Inspect each item: `found` is `false` for missing keys, and `error` holds
+     * the store's error message for keys that failed to load.
      *
      * @param list<string> $keys
      * @param array<array-key, mixed> $metadata
      *
-     * @return array<string, BulkStateItem> the items by key
+     * @return array<string, BulkStateItem> items keyed by state key
      */
     public function getBulk(string $storeName, array $keys, int $parallelism = 10, array $metadata = []): array
     {
@@ -127,8 +127,8 @@ class StateHandler
     }
 
     /**
-     * @throws EtagConflict when the sidecar answers `409 Conflict`, which is how it reports a stale ETag on a save. A
-     *                      store may report a stale ETag some other way, which then surfaces as a `DaprException`.
+     * @throws EtagConflict when the sidecar returns `409 Conflict` for a stale ETag (stores using other status codes
+     *                      surface as `DaprException`)
      * @throws DaprException when the store rejects the write for another reason
      */
     public function save(string $storeName, StateItem ...$items): void
@@ -149,12 +149,11 @@ class StateHandler
     }
 
     /**
-     * Deletes keys, in parallel; to make them atomic, use {@see transaction()} with delete operations instead. A
-     * {@see DeleteTransactionRequest} with an ETag deletes only if the stored ETag still matches, and may set its own
-     * consistency and metadata.
+     * Deletes keys in parallel; use {@see transaction()} with delete operations for atomicity.
+     * A {@see DeleteTransactionRequest} with an ETag deletes conditionally and may override consistency or metadata.
      *
-     * @throws EtagConflict when the sidecar answers a delete with `409 Conflict` for a stale ETag
-     * @throws DaprException for the first delete the store rejects
+     * @throws EtagConflict when the sidecar returns `409 Conflict` for a stale ETag
+     * @throws DaprException for the first delete rejected by the store
      */
     public function delete(string $storeName, DeleteTransactionRequest|string ...$keys): void
     {
@@ -173,7 +172,7 @@ class StateHandler
                 : $key, array_values($keys));
         $prepared = [];
         foreach ($requests as $request) {
-            // Refuse before the first delete is sent: the sidecar never sees half of a batch that cannot be built
+            // Validate all ETags before sending any request so a bad batch never partially executes.
             if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $request->etag) === 1) {
                 throw new \InvalidArgumentException("The ETag of key \"{$request->key}\" is not a valid header value.");
             }
@@ -219,7 +218,7 @@ class StateHandler
                 array_values($operations),
             ),
         ];
-        // An empty PHP array would encode as a JSON list, but Dapr expects an object
+        // Cast to object so an empty metadata map encodes as `{}` rather than `[]`.
         if ($metadata !== []) {
             $body['metadata'] = \Dapr\Helpers\MetadataValue::map($metadata);
         }
@@ -275,7 +274,7 @@ class StateHandler
     }
 
     /**
-     * Keys that travel in a request body follow the same rule as keys in a path: no empty, `.` or `..` key.
+     * Keys sent in a request body follow the same segment rules as path keys (no empty, `.`, or `..`).
      *
      * @param array<array-key, string> $keys
      *
@@ -308,7 +307,7 @@ class StateHandler
         ?Consistency $consistency,
         array $metadata,
     ): StateItem {
-        // Dapr answers a missing key with 204 and an empty body
+        // Dapr returns 204 with an empty body for missing keys.
         /** @var mixed $value */
         $value = $response->getStatusCode() === 204 ? null : ResponseJson::value($response, 'a JSON value');
         /** @var mixed $value */
@@ -382,7 +381,7 @@ class StateHandler
     }
 
     /**
-     * Sends a write; the sidecar's ETag mismatch (`409 Conflict`) becomes {@see EtagConflict}.
+     * Sends a write request, translating HTTP `409 Conflict` into {@see EtagConflict}.
      *
      * @param array{body?: string, query?: array, headers?: array} $options
      *

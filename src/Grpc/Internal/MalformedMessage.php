@@ -7,7 +7,7 @@ namespace Dapr\Grpc\Internal;
 use Dapr\Exceptions\DaprException;
 
 /**
- * Bytes that are not the protobuf message or HTTP/2 frame they should be: the peer speaks another version or protocol.
+ * Received bytes that do not form a valid protobuf message or HTTP/2 frame (protocol or version mismatch).
  *
  * @internal
  */

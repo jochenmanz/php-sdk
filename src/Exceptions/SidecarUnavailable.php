@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Dapr\Exceptions;
 
 /**
- * The request never got an HTTP response: the sidecar is not running, not reachable on the configured port, or the
- * connection failed or timed out. The transport's exception is the previous exception.
+ * No HTTP response was received from the sidecar: it is not running, unreachable on the configured port, or the
+ * connection dropped or timed out. The underlying transport exception is attached as the previous exception.
  *
- * Whether a write took effect is unknown, unless this is the subclass {@see ConnectionFailed}.
+ * Unless this is a {@see ConnectionFailed}, whether a write took effect is unknown.
  */
 class SidecarUnavailable extends DaprException {}

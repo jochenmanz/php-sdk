@@ -7,8 +7,7 @@ namespace Dapr\Workflow\Runtime;
 use Dapr\Helpers\JsonHelper;
 
 /**
- * Inputs, outputs and event data cross the sidecar as JSON text. This is the one
- * place that turns them into PHP values and back.
+ * Serializes and deserializes workflow inputs, outputs, and event payloads across the sidecar JSON boundary.
  *
  * @psalm-type JsonValue = null|bool|int|float|string|array<array-key, mixed>
  *
@@ -19,7 +18,7 @@ final class JsonPayload
     private const int MAX_DEPTH = 512;
 
     /**
-     * An absent or empty payload is `null`. Text that is not valid JSON is kept as the raw string.
+     * Returns `null` for absent or empty payloads; preserves invalid JSON as its raw string.
      *
      * @return null|bool|int|float|string|array<array-key, mixed>
      */
@@ -38,7 +37,7 @@ final class JsonPayload
     }
 
     /**
-     * `null` stays absent.
+     * Returns `null` unchanged instead of encoding it.
      *
      * @throws \JsonException When the value cannot be encoded as JSON
      */
@@ -54,10 +53,10 @@ final class JsonPayload
     }
 
     /**
-     * Replaces each `DateInterval` with its ISO 8601 duration string, the form the hydrator reads back; json_encode
-     * would write its internal properties instead. Each `JsonSerializable` is materialized once so `json_encode`
-     * encodes that exact result rather than invoking `jsonSerialize()` a second time. Every other value is returned
-     * as it came, so it encodes as before.
+     * Replaces each `DateInterval` with its ISO 8601 duration string (the format the hydrator reads back), since
+     * `json_encode` would otherwise serialize internal properties. Each `JsonSerializable` is materialized once so
+     * `json_encode` uses that exact result instead of invoking `jsonSerialize()` twice. All other values pass through
+     * unchanged.
      *
      * @param array<int|string, bool> $active
      * @throws \JsonException When recursion or maximum depth is exceeded

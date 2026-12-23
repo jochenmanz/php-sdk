@@ -11,11 +11,9 @@ use Dapr\Exceptions\Http\ActorBusy;
 use Dapr\Exceptions\Http\NotFound;
 
 /**
- * The loan of one actor callback, passed to `ActorRuntime::resolveActor()` as its callable. The base runtime records
- * the `ActorBusy` with which its admission refused this very loan, or the `NotFound` with which lookup, registration,
- * method admission, or activation failed for the callback's own reference, where it throws it. The callback then tells those
- * callback-owned failures apart from any `ActorBusy` or `NotFound` that a subclass's `resolveActor()` override, a
- * logger, or a call inside the turn raised, possibly after something changed.
+ * Wraps an actor callback passed to `ActorRuntime::resolveActor()`. Records any admission `ActorBusy` or
+ * lookup/registration/activation `NotFound` thrown for the callback's own reference so the HTTP layer can distinguish
+ * callback-owned rejections from exceptions raised later by user code, overrides, or loggers.
  *
  * @internal
  */
@@ -39,9 +37,8 @@ final class CallbackLoan
     }
 
     /**
-     * Called by the base runtime's admission when it refuses this loan for `$reference`. Only a refusal for the
-     * callback's own reference object, before the loan ran, counts. A later refusal replaces an earlier one, as when
-     * an override catches the first and asks again.
+     * Records an admission refusal for `$reference` before the loan runs. A later refusal replaces an earlier one
+     * (e.g., if a subclass override catches and retries).
      */
     public function refuse(ActorReference $reference, ActorBusy $busy): void
     {
@@ -56,8 +53,7 @@ final class CallbackLoan
     }
 
     /**
-     * Called by the base runtime when lookup, registration, method admission, or activation fails with `NotFound` for `$reference`.
-     * Only a failure for the callback's own reference object, before the loan ran, counts.
+     * Records a lookup, registration, method admission, or activation `NotFound` for `$reference` before the loan runs.
      */
     public function notFound(ActorReference $reference, NotFound $notFound): void
     {

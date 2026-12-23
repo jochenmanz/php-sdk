@@ -88,7 +88,7 @@ final class HostWaiter
             if ($pump() > 0) {
                 continue;
             }
-            usleep(300); // do not spin while only a retry delay runs
+            usleep(300); // avoid busy-spinning while only a retry delay is pending
         }
     }
 }

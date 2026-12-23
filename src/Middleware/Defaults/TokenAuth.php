@@ -10,13 +10,13 @@ use Dapr\Middleware\RequestMiddleware;
 use Psr\Http\Message\RequestInterface;
 
 /**
- * Checks the sidecar's `dapr-api-token` header on every callback against the app API token: the one passed here, or
- * else `APP_API_TOKEN` from the environment. Without a token every callback is accepted.
+ * Validates the sidecar's `dapr-api-token` header on every callback against the configured token, or `APP_API_TOKEN`
+ * from the environment. When no token is configured, all callbacks are accepted.
  *
- * `GET /healthz` is accepted without a token, because the sidecar's app health checks do not send one.
+ * `GET /healthz` is exempt because Dapr app health checks do not send a token.
  *
- * The environment is read through `getenv()`, `$_SERVER` and `$_ENV`, so a token that php-fpm (`clear_env = yes`) or a
- * framework's `.env` loader only puts into one of them still counts.
+ * Reads `getenv()`, `$_SERVER`, and `$_ENV` so tokens populated by php-fpm (`clear_env = yes`) or a framework's
+ * `.env` loader are still discovered.
  */
 class TokenAuth implements RequestMiddleware
 {

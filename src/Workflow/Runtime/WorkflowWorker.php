@@ -14,7 +14,7 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
 /**
- * A long-running process that serves the workflows and activities of an app.
+ * Long-running worker process executing an app's workflows and activities.
  *
  *     $registry = new Registry()
  *         ->workflow('Checkout', static function (WorkflowContext $context, array $order): \Generator {
@@ -24,8 +24,8 @@ use Psr\Log\NullLogger;
  *
  *     WorkflowWorker::inProcess($registry)->run();
  *
- * It finds the sidecar's gRPC port through `DAPR_GRPC_ENDPOINT` or `DAPR_GRPC_PORT`. Workflows are the one part of Dapr
- * that a worker can only serve over gRPC; it needs no PHP extension for that.
+ * Connects to the sidecar via `DAPR_GRPC_ENDPOINT` or `DAPR_GRPC_PORT` (Dapr exposes workflow work-item streams
+ * exclusively over gRPC). Requires no PHP extension.
  */
 final readonly class WorkflowWorker
 {
@@ -34,10 +34,10 @@ final readonly class WorkflowWorker
     ) {}
 
     /**
-     * Runs the work in this process.
+     * Executes work items inside this process.
      *
-     * @param int $concurrency how many work items may be in progress at the same time. They share one thread: another
-     *                         one proceeds only while an activity waits for a call of this SDK.
+     * @param int $concurrency max concurrent work items (shared single thread: another item advances only while an
+     *                         activity suspends on an SDK call)
      */
     public static function inProcess(
         Registry $registry,
@@ -51,17 +51,17 @@ final readonly class WorkflowWorker
     }
 
     /**
-     * Passes the work on to the app's web server, where the workflows are registered with
-     * {@see \Dapr\AppCallback\DaprAppBuilder::workflows()}. Work items then run in parallel.
+     * Dispatches work items over HTTP to the app's web server, where workflows are registered via
+     * {@see \Dapr\AppCallback\DaprAppBuilder::workflows()}. Enables true parallel execution across web workers.
      *
-     * @param string $url where the app is served, such as `http://127.0.0.1:8080`
-     * @param int $concurrency how many requests may be open at the same time; keep it below the app's PHP workers
-     * @param string|null $secret what proves to the app that a request comes from its worker; `APP_API_TOKEN` when null
-     * @param float $timeout seconds one activity or workflow turn may take
+     * @param string $url app base URL (e.g., `http://127.0.0.1:8080`)
+     * @param int $concurrency max concurrent requests; keep below the app's PHP worker count
+     * @param string|null $secret shared signing secret (defaults to `APP_API_TOKEN`)
+     * @param float $timeout per-item execution timeout in seconds
      *
-     * @throws InvalidArgumentException when there is no secret
+     * @throws InvalidArgumentException when no secret is configured
      */
-    // @mago-expect lint:excessive-parameter-list — everything after the URL is optional and named
+    // @mago-expect lint:excessive-parameter-list — all arguments after URL are optional and named
     public static function dispatchingTo(
         string $url,
         int $concurrency = 8,
@@ -82,11 +82,11 @@ final readonly class WorkflowWorker
     }
 
     /**
-     * The worker that a console command describes with its options.
+     * Constructs a worker from CLI command options.
      *
-     * @throws InvalidArgumentException when the concurrency is no positive number
+     * @throws InvalidArgumentException when concurrency is not a positive integer
      *
-     * @internal used by the framework bridges
+     * @internal used by framework bridges
      */
     public static function fromOptions(
         Registry $registry,
@@ -106,15 +106,15 @@ final readonly class WorkflowWorker
     }
 
     /**
-     * Serves until {@see stop()}, or until `SIGTERM` or `SIGINT` where `ext-pcntl` is installed. The work in progress is
-     * finished first; another signal, a second or more after the
-     * first, ends the process at once.
+     * Runs until {@see stop()} is called or `SIGTERM`/`SIGINT` arrives (when `ext-pcntl` is installed).
+     * In-flight work drains gracefully on the first signal; a follow-up signal at least one second later terminates
+     * immediately.
      *
-     * A lost connection is opened again. After five failures in a row the last one is thrown, so a process manager can
-     * restart the worker.
+     * Reconnects automatically on dropped connections. After five consecutive failures, rethrows the last error so a
+     * process manager can restart the worker.
      *
-     * @throws DaprException when the sidecar stays unreachable or refuses the API token
-     * @throws IllegalStateTransition when the worker is running already
+     * @throws DaprException when the sidecar remains unreachable or rejects the API token
+     * @throws IllegalStateTransition if the worker is already running
      */
     public function run(): void
     {

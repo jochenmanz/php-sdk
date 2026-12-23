@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Dapr\Exceptions;
 
 /**
- * A write was refused because the stored ETag no longer matches the one the caller sent (HTTP 409 from the sidecar).
+ * A write was rejected because the stored ETag no longer matched the one sent (HTTP 409 from the sidecar).
  *
- * Read the item again and retry, or give up: the stored value changed after the caller read it.
+ * Reload the item and retry, or abort: the value changed concurrently after it was read.
  */
 class EtagConflict extends DaprException
 {

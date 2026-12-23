@@ -11,11 +11,11 @@ enum WorkerPhase
 {
     case Idle;
 
-    /** Asked to stop before it ran, such as by a signal: the next run returns at once. */
+    /** Stop requested before `run()` started (e.g., via signal); next `run()` returns immediately. */
     case StopPending;
 
     case Running;
 
-    /** Finishes the work in progress and takes no more. */
+    /** Draining in-flight work; no new work items are accepted. */
     case Stopping;
 }

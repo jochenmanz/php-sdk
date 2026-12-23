@@ -14,7 +14,7 @@ use Dapr\State\Internal\TransactionPhase;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 
-// @mago-expect lint:too-many-methods — the magic accessors, the lifecycle guards and commit share one phase
+// @mago-expect lint:too-many-methods — magic accessors, lifecycle guards, and commit share one phase state machine
 abstract class TransactionalState
 {
     use StateHelpers;
@@ -34,13 +34,12 @@ abstract class TransactionalState
     }
 
     /**
-     * Loads the keys and opens a new transaction.
+     * Loads keys from the state store and opens a new transaction.
      *
-     * Calling it again, whether the state is open or committed, reloads every key and starts over: operations that
-     * were still pending are discarded.
+     * Calling it again while open or committed reloads all keys and discards any pending operations.
      *
-     * @throws TransactionNotBegun When a property was assigned before the first `begin()`. Such a write is plain
-     *                             memory and would never be persisted.
+     * @throws TransactionNotBegun if a property was assigned before the first `begin()` (such writes bypass change
+     *                             tracking and would never be persisted)
      */
     public function begin(int $parallelism = 10, ?array $metadata = null, string $prefix = ''): void
     {
@@ -56,8 +55,7 @@ abstract class TransactionalState
 
         $previousPhase = $this->phase;
         $previousValues = $this->values;
-        // Route the properties through the accessors before waiting: a task that assigns one while the store is read
-        // is refused, instead of writing plain memory that the load replaces.
+        // Enable magic accessors before suspending so concurrent writes are rejected instead of overwritten on load.
         $this->phase = TransactionPhase::Hydrating;
         DeclaredProperties::take($this, $this->reflectionClass);
         $this->values = DeclaredProperties::defaults($this->reflectionClass);
@@ -78,9 +76,9 @@ abstract class TransactionalState
     }
 
     /**
-     * Refuses StateManager::loadObject() and saveObject() while a transaction is open (from begin() until commit()
-     * ends): the properties then go through the transaction, so a direct load would stage the loaded values as
-     * writes, and a direct save would bypass the transaction and spend its ETags.
+     * Rejects `StateManager::loadObject()` and `saveObject()` while a transaction is open (from `begin()` until
+     * `commit()` finishes): direct loads would stage loaded values as writes, and direct saves would bypass the
+     * transaction and spend its ETags.
      *
      * @internal called by {@see StateManager}
      *
@@ -115,7 +113,7 @@ abstract class TransactionalState
         $this->assertWritable('write');
         $this->assertDeclaredStateProperty($key);
         $this->values[$key] = $value;
-        // While hydrating, the store's values arrive through here. They are not changes to commit.
+        // During hydration, assignments come from the loaded snapshot and are not dirty writes.
         if ($this->phase === TransactionPhase::Open) {
             $this->transaction->upsert($key, $value);
         }
@@ -172,7 +170,7 @@ abstract class TransactionalState
 
     public function __unset(string $key): void
     {
-        // begin() unsets every declared property, including those a reload already unset. That is not a deletion.
+        // begin() unsets every declared property (including already-unset ones during reload); ignore those calls.
         if ($this->phase === TransactionPhase::Hydrating) {
             return;
         }
@@ -186,9 +184,8 @@ abstract class TransactionalState
     public function commit(?array $metadata = null): void
     {
         $this->assertWritable('commit');
-        // From here the snapshot is on its way, and building it may run caller code that suspends (a value's
-        // jsonSerialize()): a write now would succeed here and be missing from it, so it is refused until the outcome
-        // is known. A failed commit leaves the transaction open for another attempt.
+        // Snapshot serialization may invoke user code (e.g., jsonSerialize()) that suspends; lock out writes until
+        // commit settles so changes cannot be silently omitted. A failed commit reverts to Open for retry.
         $this->phase = TransactionPhase::Committing;
         try {
             $store = self::getDescription($this->reflectionClass);

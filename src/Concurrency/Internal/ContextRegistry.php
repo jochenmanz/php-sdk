@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Concurrency\Internal;
 
 /**
- * The carriers whose state follows a task. They are held weakly, so a collected service drops out.
+ * Tracks context carriers whose state propagates to child tasks. Carriers are held weakly so collected services drop out.
  *
  * @internal
  */

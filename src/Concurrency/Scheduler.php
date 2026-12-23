@@ -18,19 +18,18 @@ use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
 
 /**
- * The one scheduler of the process. It starts the tasks of {@see Concurrent::all()} and {@see Concurrent::race()},
- * polls the HTTP clients' cURL handles and resumes each task when the call it waits on has settled.
+ * Per-process scheduler driving {@see Concurrent::all()} and {@see Concurrent::race()} tasks: polls HTTP client
+ * cURL multi handles and resumes tasks as their awaited operations settle.
  *
- * PHP's cURL extension offers no readiness callback, so something has to poll. A top-level `all()` or `race()` does
- * that itself until its group has ended. A host that runs its own loop (Revolt, ReactPHP, Swoole) calls {@see pump()}
- * from a periodic timer instead.
+ * PHP's cURL extension provides no readiness callback, so polling is required. A top-level `all()` or `race()`
+ * polls in a loop until its group settles; host event loops (Revolt, ReactPHP, Swoole) call {@see pump()} from a
+ * periodic timer instead.
  *
- * Known limits: a call the scheduler cannot poll (a Guzzle client you supplied yourself, or a PHP without ext-curl) is
- * waited on blockingly, which stalls every task; a blocking call inside a host loop stalls that loop; cancellation
- * cannot reach a wait that a foreign fiber (`async()`, `new Fiber`) is suspended on; the scheduler uses Guzzle's
- * process-wide promise queue.
+ * Limits: non-polled transports (custom Guzzle clients or PHP builds without `ext-curl`) block all tasks; blocking
+ * calls inside a host loop stall that loop; cancellation cannot interrupt waits inside foreign fibers (`async()`,
+ * `new Fiber`); and the scheduler shares Guzzle's process-wide promise queue.
  */
-// @mago-expect lint:too-many-methods — one public entry per `Concurrent` operation (`all`, `race`, `delay`) beside the host hooks
+// @mago-expect lint:too-many-methods — one public entry per `Concurrent` operation (`all`, `race`, `delay`) alongside host hooks
 final class Scheduler
 {
     private static ?self $instance = null;
@@ -92,7 +91,7 @@ final class Scheduler
     }
 
     /**
-     * The task a wait may suspend: the current one, unless a {@see withoutSuspending()} section is open.
+     * Returns the current task if suspension is permitted, or `null` inside a {@see withoutSuspending()} section.
      *
      * @internal
      */
@@ -102,9 +101,9 @@ final class Scheduler
     }
 
     /**
-     * Runs `$section` so that every SDK wait inside it (a client call, `Concurrent::delay()`, a nested group) blocks
-     * instead of suspending the task. For code PHP must not see suspended, such as a property hook, whose recursion
-     * guard stays up while its fiber is suspended.
+     * Executes `$section` with suspension disabled so every SDK wait inside it (client calls, `Concurrent::delay()`,
+     * nested groups) blocks instead. Required for PHP property hooks, whose recursion guard stays active while the
+     * fiber is suspended.
      *
      * @template T
      *
@@ -126,8 +125,7 @@ final class Scheduler
         }
         Utils::queue()->run();
 
-        // A finished task can make its parent ready, and settled promises the next call: go on until nothing can
-        // advance without another tick.
+        // Completed tasks can unblock their parents and settled promises can trigger follow-up work; drain until idle.
         $advanced = 0;
         do {
             $round = $this->tasks->advanceReady();
@@ -151,8 +149,7 @@ final class Scheduler
         if ($closures === []) {
             return [];
         }
-        // Inside a withoutSuspending() section no task may run in a fiber of its own: waiting for one would pump the
-        // scheduler and resume the held fiber's siblings in the middle of the section. The closures run in turn instead.
+        // Inside withoutSuspending(), avoid spawning fibers: pumping them would resume held siblings mid-section.
         if ($this->holds->isHeld()) {
             return Internal\SuspensionHolds::allInTurn($closures);
         }
@@ -164,7 +161,7 @@ final class Scheduler
     /**
      * @param array<array-key, \Closure> $closures
      *
-     * @return mixed the first success; a failure before any success is thrown once the siblings have ended
+     * @return mixed first successful result; a failure before any success is thrown once siblings settle
      *
      * @internal use {@see Concurrent::race()}
      */
@@ -218,8 +215,8 @@ final class Scheduler
     }
 
     /**
-     * Whether a host event loop drives {@see pump()}. A ticker must not wait for the network then, or it would stop the
-     * whole loop.
+     * Returns whether a host event loop is driving {@see pump()}. Tickers must not block on network I/O when hosted,
+     * or they would stall the event loop.
      *
      * @internal
      */

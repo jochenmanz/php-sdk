@@ -19,19 +19,18 @@ use Dapr\Workflow\Runtime\History\TimerCreated;
 use Dapr\Workflow\Runtime\History\WorkflowStarted;
 
 /**
- * Everything one `OrchestrationExecutor::execute()` call knows: what history recorded, and where the replay of the
- * orchestrator has got to. The executor allocates a new one per call, so an execution never inherits anything from
- * the one before it.
+ * Snapshot of a single `OrchestrationExecutor::execute()` call: the recorded history and current replay position.
+ * Allocated fresh per call so executions never leak state into subsequent turns.
  *
- * `apply()` folds a history event in, in history order; the executor reads the result and moves the replay fields
- * (sequence IDs, pending actions, clock, status) itself.
+ * `apply()` folds history events in order; the executor updates the replay cursor fields (sequence IDs, pending
+ * actions, clock, status) from the resulting state.
  *
  * @internal
  */
 // @mago-expect lint:too-many-properties — the full state of one replay
 final class ReplayState
 {
-    /** @var array<int, array{kind: TaskKind, name: ?string, order: int, taskExecutionId: ?string}> What history recorded at each scheduled sequence ID, and its position */
+    /** @var array<int, array{kind: TaskKind, name: ?string, order: int, taskExecutionId: ?string}> Recorded history entry and position per scheduled sequence ID */
     public private(set) array $scheduled = [];
 
     /** @var array<int, array{value: mixed, at: TaskResolution}> */
@@ -41,7 +40,7 @@ final class ReplayState
     public private(set) array $completedTaskFailures = [];
 
     /**
-     * Events that no wait has consumed yet, first in, first out per {@see eventKey()}.
+     * Unconsumed events, FIFO per {@see eventKey()}.
      *
      * @var array<string, list<array{value: mixed, at: TaskResolution, event: HistoryEvent}>>
      */
@@ -140,7 +139,7 @@ final class ReplayState
     }
 
     /**
-     * Event names match in any case, as they do for the sidecar: it cancels a wait's timeout by the same rule.
+     * Event names match case-insensitively, matching the sidecar's rule for cancelling a wait's timeout.
      */
     public static function eventKey(string $name): string
     {
@@ -159,8 +158,8 @@ final class ReplayState
     }
 
     /**
-     * History is sidecar data, so lifecycle events that make no sense in the current phase (a suspend after the
-     * termination, a resume that was never suspended) are ignored instead of failing the orchestration.
+     * History comes from the sidecar, so out-of-phase lifecycle events (e.g., a suspend after termination or a resume
+     * when not suspended) are ignored rather than failing the orchestration.
      */
     public function continueAsNew(mixed $newInput): void
     {
@@ -178,7 +177,7 @@ final class ReplayState
     {
         $this->phase = OrchestrationPhase::Terminated;
         $this->terminationOutput = $output;
-        // The orchestration is over: whatever arrived while it was suspended never applies.
+        // The orchestration is finished; discard events that arrived while it was suspended.
         $this->suspendedEvents = [];
     }
 
@@ -197,10 +196,9 @@ final class ReplayState
     }
 
     /**
-     * Remember what history recorded at a sequence ID, and where. Timers of every origin are one kind and carry
-     * no name; an activity or child workflow without a name matches on kind only. An activity also keeps the task
-     * execution ID the sidecar recorded for it, if any. Only an empty string counts as none; every other value,
-     * "0" included, is preserved.
+     * Record the history entry and position for a sequence ID. Timers share one kind with no name; unnamed activities
+     * and child workflows match by kind alone. For activities, the task execution ID is preserved for any non-empty
+     * string (including `"0"`).
      */
     private function recordScheduled(
         int $taskId,

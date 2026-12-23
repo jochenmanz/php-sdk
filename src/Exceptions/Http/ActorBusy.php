@@ -7,10 +7,10 @@ namespace Dapr\Exceptions\Http;
 use Dapr\Actors\ActorReference;
 
 /**
- * The actor is being activated, or its outermost turn is committing its state or ending its activation, so no turn can
- * begin on it yet. The call did not run and changed nothing. Retry it: once that ended, it runs on the activation, or on
- * a fresh one if that turn deactivated the actor or failed. The actor callback answers `503 ERR_ACTOR_BUSY` when its
- * own call was refused.
+ * The actor is currently activating, committing, or deactivating its outermost turn, so a new turn cannot start yet.
+ * The rejected call did not execute and had no effect; retry once the transition completes (it will run on the
+ * existing activation, or on a fresh one if the turn deactivated the actor or failed). The callback handler responds
+ * with `503 ERR_ACTOR_BUSY`.
  */
 class ActorBusy extends HttpException
 {

@@ -71,8 +71,7 @@ final readonly class InvocationCallbacks
         } catch (TaskCancelled $cancelled) {
             throw $cancelled;
         } catch (MalformedPayload $malformed) {
-            // Normally the caller's mistake. The reason names classes of the app and may be a bug in one of them, so it
-            // goes to the log and not into the answer
+            // Log hydration details rather than returning them to the caller, since they expose internal class names.
             $this->logger->warning('Refusing a call of {method}: {message}', [
                 'method' => $invocation->method,
                 'message' => $malformed->getMessage(),

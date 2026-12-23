@@ -51,11 +51,11 @@ final readonly class RouteTemplate
     }
 
     /**
-     * A literal segment matches when it is equal after percent-decoding, so `a%3Ab` and `a:b` are the same segment.
+     * Matches literal segments after percent-decoding so `a%3Ab` and `a:b` are equivalent.
      *
      * @param list<string> $requested raw segments from {@see self::splitRequestPath()}
      *
-     * @return array<string, string>|null percent-decoded parameters, or null when the path does not fit
+     * @return array<string, string>|null percent-decoded parameters, or `null` if the path does not match
      */
     public function bind(array $requested): ?array
     {
@@ -67,7 +67,7 @@ final readonly class RouteTemplate
         foreach ($this->segments as $index => $segment) {
             $actual = $requested[$index];
             if (!self::isPlaceholder($segment)) {
-                // Decoded on both sides: a sidecar or proxy may send `:` where a route was declared as `%3A`.
+                // Decode both sides because a sidecar or proxy may send `:` for a route declared with `%3A`.
                 if ($segment !== $actual && rawurldecode($segment) !== rawurldecode($actual)) {
                     return null;
                 }
@@ -109,8 +109,8 @@ final readonly class RouteTemplate
     }
 
     /**
-     * One spelling for every encoding of a literal segment, so `/t/a%3Ab` and `/t/a:b` count as the same route. It also
-     * cannot contain braces, so it never collides with the `{}` placeholder mark.
+     * Normalizes literal segments to a single canonical encoding (so `/t/a%3Ab` and `/t/a:b` collide) and escapes
+     * braces so they cannot collide with `{}` placeholder markers.
      */
     private static function canonicalLiteral(string $segment): string
     {

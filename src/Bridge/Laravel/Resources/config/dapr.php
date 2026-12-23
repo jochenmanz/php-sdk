@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 // Published configuration reference: https://github.com/jochenmanz/php-sdk/blob/main/docs/hosting.md#laravel
 return [
-    // Port of a sidecar on localhost. Leave null to find it as every Dapr SDK does: `DAPR_HTTP_ENDPOINT`, then
-    // `DAPR_HTTP_PORT`, then 3500.
+    // Localhost sidecar port. Leave null to resolve via DAPR_HTTP_ENDPOINT, DAPR_HTTP_PORT, or default 3500.
     'http_port' => null,
-    // How the client reaches the sidecar. `timeout` is in seconds for a whole call (null for no limit); `retries`
-    // repeats idempotent calls that got no response or a 503; `log_calls` logs every call at debug level.
+    // Outbound client settings: `timeout` in seconds (null for no limit), `retries` for idempotent calls on missing
+    // response or 503, and `log_calls` for debug request logging.
     'client' => [
         'timeout' => 60.0,
         'connect_timeout' => 5.0,
@@ -19,8 +18,8 @@ return [
         'default' => env('DAPR_PUBSUB_NAME', 'pubsub'),
     ],
     'routes' => [
-        // Registers the routes that the sidecar calls (actors, subscriptions, bindings, jobs, health). They are
-        // outside the `web` group on purpose: its CSRF check would refuse the sidecar's POSTs.
+        // Registers sidecar callback routes (actors, subscriptions, bindings, jobs, health) outside the `web` group
+        // so CSRF verification does not reject sidecar POSTs.
         'enabled' => true,
         'middleware' => [],
     ],
@@ -35,17 +34,17 @@ return [
         'drain_enabled' => null,
         'reminders_storage_partitions' => null,
         'cache_class' => Dapr\Actors\Cache\MemoryCache::class,
-        // Keeps actors in memory between calls. Only when one long-running PHP process serves the app.
+        // Keep actors in memory between turns. Enable only for single-process runtimes.
         'keep_active' => false,
         'reentrancy' => ['enabled' => false, 'max_stack_depth' => null],
     ],
-    // Handler classes that carry the #[Subscription] attribute, or arrays with pubsub_name, topic, handler, ...
+    // Handler classes annotated with #[Subscription], or arrays with pubsub_name, topic, handler, ...
     'subscriptions' => [],
     'bindings' => [],
     'jobs' => [],
-    // Methods other apps invoke: method (a path such as 'orders/{id}'), handler, http_methods.
+    // Invoked methods: method path (e.g. 'orders/{id}'), handler, http_methods.
     'invocations' => [],
-    // Workflows and their activities by name, as invokable classes; `php artisan dapr:workflows` serves them.
+    // Workflows and activities keyed by name (invokable classes), served by `php artisan dapr:workflows`.
     'workflows' => [],
     'activities' => [],
 ];

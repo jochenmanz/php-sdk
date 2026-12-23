@@ -16,33 +16,33 @@ use Dapr\Grpc\Internal\Channel;
 use Psr\Log\LoggerInterface;
 
 /**
- * Takes work items from the sidecar, has them executed and reports the results, on one gRPC connection.
+ * Polls work items from the sidecar, dispatches them to an executor, and reports results over one gRPC connection.
  *
- * It alone reconnects: when the connection or a call on it fails, the whole session ends and a new one begins. The
- * sidecar hands out again what was not reported by then, so nothing is lost, and an activity may run twice.
+ * Sole owner of reconnection: if the connection or any RPC fails, the entire session terminates and a new one opens.
+ * Unreported work items are redelivered by the sidecar, so activities are at-least-once.
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity,too-many-methods — the life of a session, and the two hooks of the scheduler
+// @mago-expect lint:cyclomatic-complexity,too-many-methods — manages session lifecycle alongside scheduler ticker hooks
 final class WorkItemLoop implements Ticker
 {
     private const string HELLO = '/TaskHubSidecarService/Hello';
     private const string GET_WORK_ITEMS = '/TaskHubSidecarService/GetWorkItems';
 
-    /** The worker accepts health pings, which keep proxies from closing a quiet stream. */
+    /** Enable health pings so intermediaries do not drop an idle work-item stream. */
     private const int HEALTH_PING = 3;
 
     private const float HELLO_TIMEOUT = 10.0;
 
     private const int LONGEST_DELAY_MS = 30_000;
 
-    /** Sessions that may fail in a row before the loop gives up. */
+    /** Maximum consecutive session failures before exiting. */
     private const int MAX_FAILURES = 5;
 
-    /** How long a session must last for its failure to begin a new row. */
+    /** Minimum session uptime (ms) before resetting the consecutive failure streak. */
     private const int STABLE_AFTER_MS = 60_000;
 
-    /** Failures that do not say whether the sidecar has the result. */
+    /** Statuses where delivery of the result to the sidecar is ambiguous. */
     private const array UNCERTAIN = [
         GrpcStatus::UNAVAILABLE,
         GrpcStatus::DEADLINE_EXCEEDED,
@@ -57,8 +57,8 @@ final class WorkItemLoop implements Ticker
 
     /**
      * @param Closure(): Channel $connect
-     * @param positive-int $concurrency how many work items may be in progress at the same time
-     * @param int $firstDelayMs the pause before a new connection, which doubles with each failure
+     * @param positive-int $concurrency max concurrent work items
+     * @param int $firstDelayMs initial reconnect backoff in ms (doubles on each failure)
      */
     public function __construct(
         private readonly Closure $connect,
@@ -71,10 +71,10 @@ final class WorkItemLoop implements Ticker
     }
 
     /**
-     * Serves until {@see stop()}.
+     * Runs until {@see stop()} is called.
      *
-     * @throws IllegalStateTransition when it is running already
-     * @throws DaprException the last failure, when the sidecar refuses the credentials or stays unreachable
+     * @throws IllegalStateTransition if already running
+     * @throws DaprException the last failure when credentials are rejected or the sidecar stays unreachable
      */
     public function run(): void
     {
@@ -89,7 +89,7 @@ final class WorkItemLoop implements Ticker
         $this->phase = WorkerPhase::Running;
         StopSignals::watch($this);
         try {
-            // In a task, so that every wait keeps the scheduler going, which also notices a stop
+            // Run inside a task so waits keep pumping the scheduler and observe stop requests.
             Concurrent::all(fn() => $this->serve(new ReconnectBackoff(self::MAX_FAILURES, self::STABLE_AFTER_MS)));
         } finally {
             StopSignals::unwatch($this);
@@ -98,8 +98,8 @@ final class WorkItemLoop implements Ticker
     }
 
     /**
-     * Asks the loop to end after the work in progress. Only notes the request, so a signal handler may call it at any
-     * point; the next scheduler round acts on it.
+     * Requests a graceful drain after in-flight work completes. Safe to call from a signal handler; the next
+     * scheduler tick acts on it.
      */
     public function stop(): void
     {
@@ -144,7 +144,7 @@ final class WorkItemLoop implements Ticker
                 ]);
                 $delay = min($this->firstDelayMs * (2 ** ($attempt - 1)), self::LONGEST_DELAY_MS);
             }
-            // In short steps, so a stop does not wait for the whole delay
+            // Sleep in short slices so a stop request does not wait out the entire backoff.
             for ($until = self::now() + $delay; $this->isRunning() && self::now() < $until;) {
                 Concurrent::delay(min(0.1, $delay / 1000));
             }
@@ -167,10 +167,10 @@ final class WorkItemLoop implements Ticker
     }
 
     /**
-     * Ends with the connection or the stream of work items: the sidecar then takes no results, so work in progress is
-     * cancelled, and the sidecar hands it out again.
+     * Ends when either the connection or work-item stream closes: the sidecar stops accepting results for that
+     * session, so in-flight work is cancelled and redelivered by the sidecar.
      *
-     * @throws DaprException when the connection or a call on it fails, but not when it closes in good order
+     * @throws DaprException on connection or RPC failure (suppressed during graceful drain)
      */
     private function serveOver(Channel $channel): void
     {
@@ -187,20 +187,20 @@ final class WorkItemLoop implements Ticker
                 }
             });
         } catch (DaprException $failure) {
-            // A connection that closes in good order may refuse or break off the last calls
+            // A gracefully draining connection may reject or abort trailing calls.
             if (!$channel->isDraining() || self::isRefusal($failure)) {
                 throw $failure;
             }
         }
         if ($channel->isDraining()) {
-            $this->logger->info('The sidecar closed the workflow connection in good order');
+            $this->logger->info('Sidecar closed the workflow connection gracefully');
         }
     }
 
     /**
-     * One item that cannot be executed must not disturb the others, so only the connection's failures end the session.
+     * Isolates per-item execution failures so only transport errors terminate the session.
      *
-     * @throws DaprException when the connection fails
+     * @throws DaprException on connection failure
      */
     private function work(Channel $channel, WorkItemQueue $queue): void
     {
@@ -224,7 +224,7 @@ final class WorkItemLoop implements Ticker
     }
 
     /**
-     * @throws DaprException when the result may not have arrived; in a new session the sidecar hands the item out again
+     * @throws DaprException when delivery of the result is uncertain (the sidecar will redeliver in a new session)
      */
     private function report(Channel $channel, WorkItemResult $result): void
     {
@@ -238,7 +238,7 @@ final class WorkItemLoop implements Ticker
                 'message' => $refused->getMessage(),
                 'exception' => $refused,
             ]);
-            // Without any answer the workflow would wait forever, and the same answer would be too large again
+            // Report a failure so the workflow does not hang forever retrying an oversized result.
             if ($refused->status === GrpcStatus::RESOURCE_EXHAUSTED) {
                 $failed = $result->refused("The result is too large for the sidecar: {$refused->getMessage()}");
                 $channel->send($failed->kind->rpc(), $failed->message);
@@ -247,7 +247,7 @@ final class WorkItemLoop implements Ticker
     }
 
     /**
-     * Read through a method, because {@see stop()} may change the phase between any two statements.
+     * Read via method because {@see stop()} may transition `$phase` between statements.
      */
     private function isRunning(): bool
     {
@@ -255,7 +255,7 @@ final class WorkItemLoop implements Ticker
     }
 
     /**
-     * Whether trying again cannot help.
+     * Returns whether retrying cannot resolve the error.
      */
     private static function isRefusal(DaprException $failure): bool
     {

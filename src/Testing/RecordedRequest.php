@@ -9,14 +9,14 @@ use GuzzleHttp\Psr7\Query;
 use Psr\Http\Message\StreamInterface;
 
 /**
- * One call the code under test made to the {@see FakeSidecar}.
+ * A request recorded by {@see FakeSidecar}.
  */
 final readonly class RecordedRequest
 {
     /**
-     * @param string $path the API path as sent, percent-encoded, such as `/v1.0/invoke/orders/method/create`
+     * @param string $path percent-encoded API path as sent (e.g., `/v1.0/invoke/orders/method/create`)
      * @param array<array-key, mixed> $query
-     * @param array<string, string> $headers by lower-case name
+     * @param array<string, string> $headers keyed by lowercased header name
      */
     public function __construct(
         public string $method,
@@ -34,7 +34,7 @@ final readonly class RecordedRequest
      *     stream?: bool,
      *     unbounded?: bool,
      *     forwarded?: bool,
-     * } $options the options of {@see \Dapr\Client\Transport\SidecarTransport::request()}
+     * } $options transport options from {@see \Dapr\Client\Transport\SidecarTransport::request()}
      *
      * @internal
      */
@@ -58,9 +58,9 @@ final readonly class RecordedRequest
     }
 
     /**
-     * The body decoded from JSON; `null` for an empty one.
+     * Decodes the request body as JSON, returning `null` for an empty body.
      *
-     * @throws \JsonException when the body is not JSON
+     * @throws \JsonException when the body is not valid JSON
      */
     public function json(): mixed
     {

@@ -17,9 +17,8 @@ class DaprCachePool implements CacheItemPoolInterface
     private const string KEY_PATTERN = '/^[A-Za-z0-9_.-]+$/D';
 
     /**
-     * The deferred entries by key, each with the generation it was queued in. Another task may queue, replace or
-     * remove an entry while a commit waits for the sidecar; the generation tells a commit whether the entry it holds
-     * is still the one queued.
+     * Deferred entries keyed by cache key alongside their enqueue generation. Because another task may modify or
+     * delete an entry while a commit suspends, the generation lets commit() detect superseded entries.
      *
      * @var array<string, array{DaprCacheItem, int}>
      */
@@ -102,7 +101,7 @@ class DaprCachePool implements CacheItemPoolInterface
             return false;
         }
         $this->assertValidKey($item->getKey());
-        // This save is newer than an entry still queued for the key: a later commit() must not send the older one
+        // Supersede any deferred entry for this key so a subsequent commit() will not overwrite this save.
         unset($this->deferred[$item->getKey()]);
 
         return $this->write($item);
@@ -116,8 +115,7 @@ class DaprCachePool implements CacheItemPoolInterface
         }
         $ttl = $item->secondsLeft();
         if ($ttl !== null && $ttl <= 0) {
-            // A state store reads a TTL of 0 as "keep forever" (Redis persists the key), so an item that has already
-            // expired is removed instead of stored
+            // State stores interpret TTL 0 as persistent (no expiry), so delete already-expired items instead.
             $this->state->delete($this->storeName, $this->prefix . $item->getKey());
 
             return true;
@@ -158,13 +156,11 @@ class DaprCachePool implements CacheItemPoolInterface
     {
         $success = true;
         foreach ($this->deferred as $key => $queued) {
-            // An earlier save of this commit waited for the sidecar: another task may have removed or replaced the
-            // entry since. Only the entry still queued is sent.
+            // Another task may have modified or removed this key while an earlier save suspended.
             if (($this->deferred[$key] ?? null) !== $queued) {
                 continue;
             }
-            // Remove only acknowledged saves, and only the entry that was acknowledged. Exceptions leave this and
-            // later entries retryable.
+            // Clear only acknowledged saves matching the generation we wrote; exceptions keep entries retryable.
             if (!$this->write($queued[0])) {
                 $success = false;
                 continue;

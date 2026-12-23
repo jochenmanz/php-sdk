@@ -7,15 +7,15 @@ namespace Dapr\Grpc\Internal\Http2;
 use Dapr\Grpc\Internal\MalformedMessage;
 
 /**
- * The Huffman code of HPACK (RFC 7541, appendix B), which servers use for header values.
+ * Canonical HPACK Huffman decoder (RFC 7541, appendix B).
  *
- * The code is canonical: with the symbols in code order, the number of codes of each length describes all of it.
+ * Because the code is canonical, the code-length counts and ordered symbol table fully specify it.
  *
  * @internal
  */
 final class HuffmanCode
 {
-    /** Number of codes by their length in bits. */
+    /** Number of codes of each bit length. */
     private const array COUNTS = [
         5 => 10,
         6 => 26,
@@ -40,7 +40,7 @@ final class HuffmanCode
         30 => 3,
     ];
 
-    /** The byte that each code stands for, in code order. */
+    /** Decoded byte value for each code, in canonical code order. */
     private const array SYMBOLS = [
         48,
         49,
@@ -303,7 +303,7 @@ final class HuffmanCode
     private function __construct() {}
 
     /**
-     * @throws MalformedMessage when the bits are no Huffman code
+     * @throws MalformedMessage when the bit sequence is not valid Huffman coding
      */
     public static function decode(string $bytes): string
     {
@@ -324,11 +324,11 @@ final class HuffmanCode
                 $first += $count;
                 $position += $count;
                 if ($length > 30) {
-                    throw new MalformedMessage('A header is not Huffman-coded');
+                    throw new MalformedMessage('Invalid HPACK Huffman code');
                 }
             }
         }
 
-        return $text; // the rest is padding
+        return $text; // remaining bits are EOS padding
     }
 }

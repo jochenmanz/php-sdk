@@ -8,11 +8,11 @@ use Dapr\AppCallback\HandlerResolver;
 use Dapr\Exceptions\IllegalStateTransition;
 
 /**
- * The workflows and activities of an app, by name.
+ * Registry of workflows and activities keyed by name.
  *
- * A workflow is called with a {@see WorkflowContext} and its input, an activity with an {@see ActivityContext} and its
- * input. Either may be a callable or the name of an invokable class. Every turn and every activity asks for the object
- * anew, so a class without a container starts without state each time.
+ * A workflow receives a {@see WorkflowContext} and its input; an activity receives an {@see ActivityContext} and its
+ * input. Each may be a callable or the class name of an invokable object. Handlers are resolved fresh on every turn
+ * and activity invocation, so without a DI container a class starts with fresh state each time.
  */
 final class Registry
 {
@@ -63,7 +63,7 @@ final class Registry
     }
 
     /**
-     * @throws RegistryException when there is no such workflow
+     * @throws RegistryException when the workflow is not registered
      *
      * @internal
      */
@@ -75,7 +75,7 @@ final class Registry
     }
 
     /**
-     * @throws RegistryException when there is no such activity
+     * @throws RegistryException when the activity is not registered
      *
      * @internal
      */
@@ -87,7 +87,7 @@ final class Registry
     }
 
     /**
-     * Ends the registration, so every worker of a process serves the same names.
+     * Freezes registrations so every worker in the process serves the same set of names.
      *
      * @internal
      */
@@ -124,7 +124,7 @@ final class Registry
             throw new RegistryException("'{$class}' is neither callable nor a class.");
         }
 
-        // @mago-expect analysis:unknown-class-instantiation — checked right above
+        // @mago-expect analysis:unknown-class-instantiation — verified with class_exists() above
         return new $class();
     }
 }

@@ -7,37 +7,37 @@ namespace Dapr\Workflow\Runtime;
 use Closure;
 
 /**
- * Stops the workers of this process on `SIGTERM` or `SIGINT`, where `ext-pcntl` is installed. A process has one handler
- * per signal, so all of its workers share this one.
+ * Coordinates `SIGTERM` and `SIGINT` handling for all workflow workers in the process (when `ext-pcntl` is installed).
+ * Because PHP maintains one handler per signal, active workers share this registry.
  *
  * @internal
  */
 final class StopSignals
 {
     /**
-     * Nanoseconds in which further signals are the same request: Ctrl-C reaches the whole process group, and a parent
-     * such as `dapr run` passes it on once more.
+     * Deduplication window (ns): Ctrl-C signals the entire process group, and supervisors like `dapr run` forward it
+     * once more.
      */
     private const int SAME_REQUEST = 1_000_000_000;
 
     /** @var array<int, WorkItemLoop> the running workers, by object ID */
     private static array $loops = [];
 
-    /** @var array<int, callable|int> what handled the signals before, as long as we do */
+    /** @var array<int, callable|int> prior signal handlers while installed */
     private static array $previous = [];
 
     private static bool $wasAsync = false;
 
     private static ?Closure $handler = null;
 
-    /** When the first signal came, in nanoseconds of `hrtime()`. */
+    /** Monotonic timestamp (`hrtime()`) of the first stop signal. */
     private static ?int $stoppedAt = null;
 
     private function __construct() {}
 
     public static function watch(WorkItemLoop $loop): void
     {
-        // Registered before the handlers, so that a signal in between finds it
+        // Register before installing signal handlers so an immediate signal sees this loop.
         $isFirst = self::$loops === [];
         self::$loops[spl_object_id($loop)] = $loop;
         if (!$isFirst || !function_exists('pcntl_async_signals')) {
@@ -51,7 +51,7 @@ final class StopSignals
             /** @var callable|int $handler */
             $handler = pcntl_signal_get_handler($signal);
             if ($handler === $ours) {
-                continue; // left by an earlier worker, together with what it replaced
+                continue; // Installed by an earlier worker along with its saved predecessor.
             }
             self::$previous[$signal] = $handler;
             self::$wasAsync = $wasAsync;
@@ -65,7 +65,7 @@ final class StopSignals
         if (self::$loops !== []) {
             return;
         }
-        // After a signal the process is about to end, and the default handler would let a repeated one break that off
+        // Keep default handlers suppressed while shutting down so repeated signals within the grace window do not abort cleanup.
         $kept = self::$stoppedAt === null ? [] : self::defaults();
         foreach (array_diff_key(self::$previous, $kept) as $signal => $handler) {
             pcntl_signal($signal, $handler);
@@ -77,8 +77,8 @@ final class StopSignals
     }
 
     /**
-     * Gives the signals back to PHP once a further one is a new request, so that it also ends a process that hangs in a
-     * system call, where no handler runs.
+     * Restores PHP's default signal handlers once the grace window expires, so a subsequent signal can terminate a
+     * worker blocked in a system call where user handlers never run.
      */
     public static function release(): void
     {
@@ -91,7 +91,7 @@ final class StopSignals
     }
 
     /**
-     * Only asks the workers to stop. A later signal ends the process, for an activity that takes too long.
+     * Requests graceful shutdown on the first signal; terminates immediately on a follow-up signal after the window.
      */
     private static function stop(int $signal): void
     {
@@ -105,7 +105,7 @@ final class StopSignals
     }
 
     /**
-     * @return array<int, callable|int> those of the previous handlers that are PHP's own
+     * @return array<int, callable|int> prior handlers that were `SIG_DFL`
      */
     private static function defaults(): array
     {

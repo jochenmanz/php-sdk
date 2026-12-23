@@ -21,15 +21,15 @@ class ActorProxy
      * @template T of object
      *
      * @param class-string<T> $interface
-     * @param ?string $actorType the actor type the sidecar knows the actor by, as registered with `actors([...])`.
-     *                           Defaults to the interface's short name without an `I` prefix or `Interface` suffix
-     *                           (`ICounter` and `CounterInterface` both call `Counter`), which is also the type the
-     *                           framework bridges give an actor class named `Counter`.
+     * @param ?string $actorType actor type registered with `actors([...])`. Defaults to the interface's short name
+     *                           with any leading `I` prefix or trailing `Interface` suffix stripped (`ICounter` and
+     *                           `CounterInterface` both resolve to `Counter`), matching the framework bridges' default
+     *                           type for a class named `Counter`.
      *
      * @return T
      *
      * @throws \InvalidArgumentException when `$interface` is not an interface
-     * @throws \RuntimeException when the proxy class is not generated yet and the cache directory is not writable
+     * @throws \RuntimeException when the proxy class is not yet generated and the cache directory is not writable
      */
     public function get(string $interface, string $id, ?string $actorType = null): object
     {

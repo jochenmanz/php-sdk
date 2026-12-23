@@ -17,14 +17,14 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\StreamFactoryInterface;
 
 /**
- * Runs the work items that a {@see \Dapr\Workflow\Runtime\WorkflowWorker} passes on. The sidecar itself never calls this.
+ * Executes workflow work items dispatched by a {@see \Dapr\Workflow\Runtime\WorkflowWorker}. Not called by the sidecar.
  *
  * @internal
  */
 final readonly class WorkflowCallbacks
 {
     /**
-     * @param Closure(): (string|null) $secret read for each request, because a framework may set the environment late
+     * @param Closure(): (string|null) $secret evaluated per request in case a framework populates env vars late
      */
     public function __construct(
         private LocalExecutor $executor,
@@ -35,8 +35,8 @@ final readonly class WorkflowCallbacks
     ) {}
 
     /**
-     * @throws MalformedRequest when the body is no work item
-     * @throws Unauthorized when it does not come from the app's worker
+     * @throws MalformedRequest when the body is not a valid workflow work item
+     * @throws Unauthorized when the request signature does not match the worker secret
      */
     public function execute(ServerRequestInterface $request): ResponseInterface
     {

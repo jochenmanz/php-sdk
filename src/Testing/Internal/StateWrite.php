@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Testing\Internal;
 
 /**
- * One write to a {@see FakeStateStore}, read from the sidecar's wire format.
+ * Represents a single write operation in {@see FakeStateStore}, parsed from the sidecar wire format.
  *
  * @internal
  */
@@ -29,7 +29,7 @@ final readonly class StateWrite
      */
     public static function fromSave(string $body): array
     {
-        /** @var list<\stdClass> $items Objects stay objects, so `{}` is not read back as `[]` */
+        /** @var list<\stdClass> $items Keep JSON objects as stdClass so `{}` does not round-trip as `[]`. */
         $items = json_decode($body, flags: JSON_THROW_ON_ERROR);
 
         return array_map(self::upsert(...), $items);

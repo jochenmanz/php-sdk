@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Grpc\Internal\Http2;
 
 /**
- * The headers of one stream, which may arrive in several frames.
+ * Buffers a stream's HPACK header block across `HEADERS` and `CONTINUATION` frames.
  *
  * @internal
  */

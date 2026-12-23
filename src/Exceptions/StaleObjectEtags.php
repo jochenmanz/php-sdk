@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Exceptions;
 
 /**
- * A first-write save of an object that was already saved since it was loaded. The save spent the ETags it loaded, and
- * Dapr does not return new ones, so the store would reject the next save as a concurrent modification.
+ * Attempted a first-write save on an object whose loaded ETags were already spent by a previous save.
+ * Dapr does not return new ETags on write, so the store would reject the save as a conflict.
  */
 class StaleObjectEtags extends SaveStateFailure
 {

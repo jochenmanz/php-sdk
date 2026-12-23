@@ -12,8 +12,8 @@ use GuzzleHttp\Promise\Utils;
 final class AllOrNone
 {
     /**
-     * Settles when every member has, and rejects with the first failure after cancelling the members still pending.
-     * Cancelling the result cancels them too: Guzzle's own aggregate leaves its members running.
+     * Settles once all members finish, rejecting with the first failure after cancelling remaining pending members.
+     * Cancelling the returned promise cancels all members (Guzzle's `Utils::all()` leaves them running).
      *
      * @param list<PromiseInterface<null>> $members
      *

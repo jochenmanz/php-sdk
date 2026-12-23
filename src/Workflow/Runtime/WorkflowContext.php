@@ -23,24 +23,25 @@ namespace Dapr\Workflow\Runtime;
  * - Never call non-deterministic PHP functions directly in orchestrator code
  *
  * Sequence IDs and composites:
- * - Sequence IDs come only from callActivity(), callChildWorkflow(), createTimer(), a
- *   waitForExternalEvent() with a timeout, completion and retry-chain transitions (a retry takes one
- *   ID for its timer and one for the next attempt). whenAll() and whenAny() allocate none.
+ * - Sequence IDs are allocated only by `callActivity()`, `callChildWorkflow()`, `createTimer()`,
+ *   timed `waitForExternalEvent()` calls, completions, and retry-chain transitions (each retry
+ *   allocates one ID for its timer and one for the next attempt). `whenAll()` and `whenAny()`
+ *   allocate none.
  * - When a task is yielded, the executor resolves every task in the yielded tree in ascending
- *   history position, never by array position, iteration of unordered data, wall-clock time or
- *   randomness. Events are claimed in depth-first child order.
- * - All time inputs come from history. Whether an external event was already there when a timed
- *   wait began is decided by history order alone (the event against what history recorded at the
- *   wait's sequence ID), so replays allocate the same IDs.
- * - History only grows: IDs allocated in earlier turns are allocated identically on every replay.
- * - Predicates and orchestrator code must be pure functions of their inputs and of
- *   history-derived values.
+ *   history position, never by array position, unordered iteration, wall-clock time, or randomness.
+ *   Events are claimed in depth-first child order.
+ * - All time inputs come from history. Whether an external event had already arrived when a timed
+ *   wait began is determined solely by history order (comparing the event against the wait's
+ *   sequence ID), so replays allocate identical IDs.
+ * - History is append-only: IDs allocated in earlier turns remain identical on every replay.
+ * - Predicates and orchestrator code must be pure functions of their inputs and history-derived
+ *   values.
  */
 // @mago-expect lint:too-many-methods — workflow authoring APIs are exposed through this context
 class WorkflowContext
 {
     /**
-     * @internal the worker creates it
+     * @internal created by the worker
      */
     public function __construct(
         private readonly string $instanceId,
@@ -142,10 +143,10 @@ class WorkflowContext
     /**
      * Create a timer. Yield it to wait.
      *
-     * @param int|float|\DateInterval|\DateTimeInterface $delay seconds (fractions allowed) or an interval, both counted
-     *                                                       from {@see getCurrentDateTime()}, or the time to fire at.
-     *                                                       Never derive it from the wall clock: replays must compute
-     *                                                       the same value.
+     * @param int|float|\DateInterval|\DateTimeInterface $delay Delay in seconds (fractions allowed) or interval,
+     *                                                       measured from {@see getCurrentDateTime()}, or an explicit
+     *                                                       fire time. Never derive it from the wall clock: replays
+     *                                                       must compute the same value.
      */
     public function createTimer(int|float|\DateInterval|\DateTimeInterface $delay): Task
     {
@@ -160,13 +161,13 @@ class WorkflowContext
     }
 
     /**
-     * Wait for every task. Yield the result to get an array with the input's keys, in the input's
-     * order, mapped to each task's result.
+     * Wait for every task. Yield the result to get an array mapping the input keys, in input order,
+     * to each task's result.
      *
-     * It fails fast: when a task fails, the earliest failure in history order, not in array order,
-     * is rethrown unchanged (TaskFailedException, or ExternalEventTimeoutException for a timed
-     * event wait). Tasks that are still pending are left alone. `whenAll([])` resolves to `[]`
-     * without waiting. The tasks may be of any kind, including other composites.
+     * Fails fast: when any task fails, the earliest failure in history order (not array order) is
+     * rethrown unchanged (`TaskFailedException`, or `ExternalEventTimeoutException` for a timed
+     * event wait). Still-pending tasks are left alone. `whenAll([])` resolves immediately to `[]`.
+     * Tasks may be of any kind, including nested composites.
      *
      * @param array<array-key, Task> $tasks
      * @throws \InvalidArgumentException When an element is not a Task or the same Task appears twice
@@ -177,10 +178,9 @@ class WorkflowContext
     }
 
     /**
-     * Wait for the first task to resolve. Yield the result to get that Task object, so callers
-     * can compare it with `===` and read its outcome with `getResult()`. A failed winner is not
-     * thrown: `getResult()` throws it. The other tasks stay pending, and yielding one later
-     * continues it.
+     * Wait for the first task to settle. Yield the result to get the winning `Task` instance, which
+     * callers can compare with `===` and inspect via `getResult()`. A failed winner is not thrown
+     * here; `getResult()` rethrows it. The remaining tasks stay pending and can be awaited later.
      *
      * @param array<array-key, Task> $tasks
      * @throws \InvalidArgumentException When the array is empty, an element is not a Task, or the same Task appears twice

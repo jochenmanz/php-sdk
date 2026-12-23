@@ -7,8 +7,8 @@ namespace Dapr\Concurrency\Internal;
 use Fiber;
 
 /**
- * The {@see \Dapr\Concurrency\Scheduler::withoutSuspending()} sections each fiber has open. They count per fiber, so a
- * section in one fiber (a host loop's request, a task) never makes another fiber block.
+ * Tracks open {@see \Dapr\Concurrency\Scheduler::withoutSuspending()} sections per fiber so holding one fiber never
+ * forces unrelated fibers to block.
  *
  * @internal
  */
@@ -50,7 +50,7 @@ final class SuspensionHolds
     }
 
     /**
-     * {@see \Dapr\Concurrency\Scheduler::all()} inside a section: the closures run in turn in the held fiber.
+     * {@see \Dapr\Concurrency\Scheduler::all()} inside a held section: executes closures sequentially in the current fiber.
      *
      * @param array<array-key, \Closure> $closures
      *
@@ -62,8 +62,8 @@ final class SuspensionHolds
     }
 
     /**
-     * {@see \Dapr\Concurrency\Scheduler::race()} inside a section. Run in turn, the first closure always settles
-     * first, so its result or its failure settles the race and the others never run, as losers that never started.
+     * {@see \Dapr\Concurrency\Scheduler::race()} inside a held section: executes only the first closure, whose outcome
+     * settles the race without starting the others.
      *
      * @param non-empty-array<array-key, \Closure> $closures
      */

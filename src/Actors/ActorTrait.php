@@ -18,8 +18,8 @@ trait ActorTrait
     }
 
     /**
-     * The type and id the helpers address: the inbound reference of this activation, or the reference given to
-     * {@see init()}.
+     * Returns the actor reference targeted by timer and reminder helpers: the activation's inbound reference, or the
+     * one passed to {@see init()}.
      */
     protected function getActorReference(): ActorReference
     {

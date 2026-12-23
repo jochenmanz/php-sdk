@@ -74,7 +74,7 @@ class InternalProxy
             if ($typeName === 'void') {
                 return null;
             }
-            // A class, a backed enum or a date comes back in its JSON form: an object, a scalar or a string
+            // Classes, backed enums, and dates arrive in JSON form (array/object, scalar, or string).
             if (
                 !$returnType->isBuiltin()
                 && $result !== null

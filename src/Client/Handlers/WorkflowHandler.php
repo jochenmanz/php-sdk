@@ -19,8 +19,8 @@ use Dapr\Workflow\WorkflowStatus;
 use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
-// @mago-expect lint:too-many-methods — each workflow operation is a public method and a private request builder
-// @mago-expect lint:cyclomatic-complexity — the operations plus the shape checks of the answers they read
+// @mago-expect lint:too-many-methods — each workflow operation has a public method and private request builder
+// @mago-expect lint:cyclomatic-complexity — workflow operations and response shape validation
 class WorkflowHandler
 {
     public function __construct(
@@ -42,7 +42,7 @@ class WorkflowHandler
     ): PromiseInterface {
         $queryParams = [];
         if ($instanceId !== null) {
-            // Later workflow calls use this ID as a path segment; validate it before starting.
+            // Subsequent workflow operations use instanceId as a path segment; validate upfront.
             PathSegment::encode($instanceId, 'instanceId');
             $queryParams['instanceID'] = $instanceId;
         }
@@ -113,7 +113,7 @@ class WorkflowHandler
          * } $data
          */
 
-        // Dapr omits empty fields (e.g. workflowName while an instance is still PENDING)
+        // Dapr omits empty fields (e.g., workflowName while an instance is PENDING).
         return new WorkflowState(
             instanceId: $data['instanceID'],
             workflowName: $data['workflowName'] ?? '',
@@ -129,7 +129,7 @@ class WorkflowHandler
     /**
      * @param array{instanceID: string, ...} $data
      *
-     * @throws MalformedResponse when the state has no such time, or one that cannot be read
+     * @throws MalformedResponse when the field is missing or not a valid timestamp
      */
     private static function timestamp(
         ResponseInterface $response,
@@ -159,9 +159,8 @@ class WorkflowHandler
     }
 
     /**
-     * @param float $timeoutSeconds how long to poll in total. No pause runs past it, but a status request already in
-     *                              flight when it passes is awaited (the client's own timeout bounds it), and its answer
-     *                              is returned when it shows the goal reached
+     * @param float $timeoutSeconds total polling budget in seconds; no sleep extends past it, though an in-flight
+     *                              request is awaited (bounded by the client timeout) and returned if the goal is met
      *
      * @throws WaitTimedOut when the instance is still pending after `$timeoutSeconds`
      */
@@ -180,9 +179,8 @@ class WorkflowHandler
     }
 
     /**
-     * @param float $timeoutSeconds how long to poll in total. No pause runs past it, but a status request already in
-     *                              flight when it passes is awaited (the client's own timeout bounds it), and its answer
-     *                              is returned when it shows the goal reached
+     * @param float $timeoutSeconds total polling budget in seconds; no sleep extends past it, though an in-flight
+     *                              request is awaited (bounded by the client timeout) and returned if the goal is met
      *
      * @throws WaitTimedOut when the instance is still running after `$timeoutSeconds`
      */
@@ -214,7 +212,7 @@ class WorkflowHandler
             throw new \InvalidArgumentException('The timeout and the poll interval must not be negative');
         }
 
-        // A float, so INF (wait as long as it takes) and huge timeouts do not overflow the integer clock
+        // Use float so INF and large timeouts do not overflow the integer clock.
         $deadline = hrtime(true) + ($timeoutSeconds * 1e9);
         while (true) {
             $state = $this->getWorkflowState($instanceId);
@@ -226,7 +224,7 @@ class WorkflowHandler
                     "Workflow '{$instanceId}' did not {$goal} within {$timeoutSeconds}s; it is {$state->runtimeStatus->value}",
                 );
             }
-            // Never past the deadline: the next poll is the last one when the budget runs out first
+            // Clamp delay to the remaining budget so we never sleep past the deadline.
             Concurrent::delay(min($pollIntervalMs / 1000, max(0, $deadline - hrtime(true)) / 1e9));
         }
     }

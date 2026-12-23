@@ -17,41 +17,41 @@ use GuzzleHttp\Promise\Utils;
 use Throwable;
 
 /**
- * An HTTP/2 connection for gRPC (RFC 9113) on a PHP stream socket. All calls to the sidecar share it, and the scheduler
- * polls it, so a task that waits for a message lets the others run.
+ * HTTP/2 connection for gRPC (RFC 9113) over a PHP stream socket. Shared across all sidecar calls and polled by the
+ * scheduler so waiting tasks yield to siblings.
  *
- * It is not built on cURL, because libcurl does not report that a server ended a two-way call while our side is still
- * open, unless the server also resets the stream: such a call would hang.
+ * Built on stream sockets rather than cURL because libcurl does not signal when a server closes its half of a
+ * bidirectional stream unless it also sends RST_STREAM, which would hang the call.
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity,kan-defect — one small branch per frame type of the protocol
-// @mago-expect lint:too-many-methods,too-many-properties — one method per frame type, and the state HTTP/2 defines
+// @mago-expect lint:cyclomatic-complexity,kan-defect — one branch per HTTP/2 frame type
+// @mago-expect lint:too-many-methods,too-many-properties — one method per frame type alongside HTTP/2 connection state
 final class Connection implements Ticker
 {
-    /** HTTP/2 numbers the calls of a connection up to here; then it takes a new connection. */
+    /** Maximum HTTP/2 stream ID; open a new connection once exhausted. */
     private const int LAST_STREAM = 0x7FFF_FFFF;
 
     private const string PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 
-    /** The window HTTP/2 starts with, and the largest frame either side may send by default. */
+    /** Initial HTTP/2 flow-control window and default max frame size. */
     private const int DEFAULT_WINDOW = 65_535;
     private const int DEFAULT_FRAME = 16_384;
 
     private const int LARGEST_HEADERS = 1 << 18;
 
-    /** How much the sidecar may send ahead, per call and in all. */
+    /** Advertised receive windows (per stream and connection-wide). */
     private const int STREAM_WINDOW = 1 << 20;
     private const int CONNECTION_WINDOW = 1 << 24;
 
-    /** Seconds one scheduler round may wait here when nothing else is in flight, and when something is. */
+    /** Poll wait (seconds) when idle vs. when other tasks are in flight. */
     private const float IDLE_WAIT = 0.02;
     private const float BUSY_WAIT = 0.001;
 
-    /** @var resource|null null once the connection is lost */
+    /** @var resource|null null once closed or lost */
     private $socket;
 
-    /** @var array<int, Stream> the calls that have not ended, by stream ID */
+    /** @var array<int, Stream> active streams keyed by stream ID */
     private array $streams = [];
 
     private int $nextId = 1;
@@ -72,15 +72,15 @@ final class Connection implements Ticker
 
     private int $largestFrame = self::DEFAULT_FRAME;
 
-    /** Nothing can be sent any more, but there may be something left to read. */
+    /** Write failed; no further bytes can be sent, though buffered data may remain to read. */
     private bool $isBroken = false;
 
-    /** Received bytes the server has not been allowed to replace yet. */
+    /** Received bytes not yet returned to the connection flow-control window. */
     private int $uncredited = 0;
 
     private readonly HeaderDecoder $headers;
 
-    /** A header block that continues in the next frame. */
+    /** In-progress header block awaiting CONTINUATION frames. */
     private ?HeaderBlock $block = null;
 
     /**
@@ -95,7 +95,7 @@ final class Connection implements Ticker
         $this->end = new EndSignal($this->drive(...));
         $this->headers = new HeaderDecoder();
         $this->outgoing = self::PREFACE;
-        // No dynamic header table, no server push, and room to send ahead
+        // Disable dynamic header table and server push; raise initial stream window.
         $this->write(Frame::SETTINGS, 0, 0, pack('nNnNnN', 1, 0, 2, 0, 4, self::STREAM_WINDOW));
         $this->write(Frame::WINDOW_UPDATE, 0, 0, pack('N', self::CONNECTION_WINDOW - self::DEFAULT_WINDOW));
         Scheduler::get()->attach($this);
@@ -108,9 +108,9 @@ final class Connection implements Ticker
     {
         $context = stream_context_create([
             'socket' => [
-                // Small frames go out at once instead of waiting for an acknowledgement
+                // Flush small frames immediately instead of waiting for Nagle/delayed ACK.
                 'tcp_nodelay' => true,
-                // The kernel notices a peer that is gone without a goodbye, also while PHP is busy
+                // Detect silently dropped peers even while PHP is busy.
                 'so_keepalive' => true,
                 'tcp_keepidle' => 30,
                 'tcp_keepintvl' => 10,
@@ -137,10 +137,10 @@ final class Connection implements Ticker
     }
 
     /**
-     * @param array<string, string> $headers sent with the call, by lower-case name
-     * @param float|null $timeout seconds the whole call may take
+     * @param array<string, string> $headers request headers keyed by lowercased name
+     * @param float|null $timeout total call timeout in seconds
      *
-     * @throws ConnectionFailed when the connection takes no new calls; nothing was sent
+     * @throws ConnectionFailed when the connection is no longer accepting new calls (nothing was sent)
      */
     public function call(string $path, array $headers, ?float $timeout = null): Stream
     {
@@ -194,7 +194,7 @@ final class Connection implements Ticker
         if ($this->socket === null) {
             return;
         }
-        // Also without a call, because the server still sends pings and may close the connection
+        // Poll even with no active streams so server PING and GOAWAY frames are processed.
         $scheduler = Scheduler::get();
         $this->poll(match (true) {
             $scheduler->isHosted() => 0.0,
@@ -204,8 +204,7 @@ final class Connection implements Ticker
     }
 
     /**
-     * Whether new calls can be made. A sidecar or proxy that is about to close the connection finishes the open calls and
-     * takes no more.
+     * Returns whether new streams may be opened. Draining connections finish in-flight calls but reject new ones.
      */
     public function acceptsCalls(): bool
     {
@@ -218,7 +217,7 @@ final class Connection implements Ticker
     }
 
     /**
-     * Fulfilled once the connection takes no new calls although nothing went wrong, and rejected when it is lost.
+     * Fulfilled when the connection begins draining gracefully; rejected if the connection is lost.
      *
      * @return PromiseInterface<null, mixed>
      */
@@ -228,7 +227,7 @@ final class Connection implements Ticker
     }
 
     /**
-     * @param Throwable|null $failure null when the connection closes in good order
+     * @param Throwable|null $failure null for a graceful drain
      */
     private function leave(?Throwable $failure): void
     {
@@ -245,7 +244,7 @@ final class Connection implements Ticker
     }
 
     /**
-     * Blocks until the promise is settled: for a caller outside a task.
+     * Synchronously polls until `$promise` settles (for callers outside a task).
      */
     private function drive(PromiseInterface $promise): void
     {
@@ -266,12 +265,12 @@ final class Connection implements Ticker
         $writable = $this->outgoing === '' ? [] : [$this->socket];
         $except = [];
         $wait = (int) ($seconds * 1_000_000);
-        // A signal interrupts the wait with a warning, which is no failure
+        // Signals interrupt stream_select() with a warning, which is not a failure.
         $ready = self::quietly(static function () use (&$readable, &$writable, &$except, $wait): int|false {
             return stream_select($readable, $writable, $except, 0, $wait);
         });
         $isReady = $ready !== false && $ready > 0;
-        // Read first, and also when nothing can be sent any more: the server may have said why it closes
+        // Read first even after write failure so any trailing GOAWAY reason is captured.
         if ($this->isBroken || $isReady && $readable !== []) {
             $this->read();
         }
@@ -327,10 +326,10 @@ final class Connection implements Ticker
     private function handle(Frame $frame): void
     {
         $stream = $this->streams[$frame->stream] ?? null;
-        // Nothing may come between the frames of a header block
+        // No other frame type may interleave an incomplete header block.
         $continues = $frame->type === Frame::CONTINUATION ? $frame->stream : null;
         if ($continues !== $this->block?->stream) {
-            throw new MalformedMessage('The sidecar sent a header block in the wrong order');
+            throw new MalformedMessage('Unexpected frame interleaved in header block');
         }
         match ($frame->type) {
             Frame::DATA => $this->onData($frame, $stream),
@@ -350,14 +349,14 @@ final class Connection implements Ticker
             Frame::PING => $frame->has(Frame::ACK) ? null : $this->write(Frame::PING, Frame::ACK, 0, $frame->payload),
             Frame::GOAWAY => $this->onGoAway($frame),
             Frame::WINDOW_UPDATE => $this->onWindowUpdate($frame, $stream),
-            default => null, // unknown frames are ignored, as HTTP/2 asks for
+            default => null, // ignore unknown frame types per RFC 9113
         };
     }
 
     private function onData(Frame $frame, ?Stream $stream): void
     {
         $size = strlen($frame->payload);
-        // One call that nobody reads must not stop the others, so the connection's window opens at once
+        // Credit the connection window immediately so one unread stream cannot stall the connection.
         $this->uncredited += $size;
         if ($this->uncredited > (self::CONNECTION_WINDOW / 4)) {
             $this->write(Frame::WINDOW_UPDATE, 0, 0, pack('N', $this->uncredited));
@@ -378,10 +377,10 @@ final class Connection implements Ticker
     private function onHeaders(?HeaderBlock $block, Frame $frame): void
     {
         if ($block === null) {
-            throw new MalformedMessage('A header block continues that never began');
+            throw new MalformedMessage('Unexpected CONTINUATION frame with no open header block');
         }
         if (strlen($block->bytes) > self::LARGEST_HEADERS) {
-            throw new MalformedMessage('The sidecar sent too many headers');
+            throw new MalformedMessage('Header block exceeds maximum size');
         }
         if (!$frame->has(Frame::END_HEADERS)) {
             $this->block = $block;
@@ -389,21 +388,21 @@ final class Connection implements Ticker
             return;
         }
         $this->block = null;
-        // Decoded even for a call that is over, because the blocks build on each other
+        // Decode even for closed streams so the HPACK dynamic table stays synchronized.
         $headers = $this->headers->decode($block->bytes);
         $stream = $this->streams[$block->stream] ?? null;
         if ($stream === null || !$block->endsStream() && !self::isForeign($headers)) {
             return;
         }
         if (!$block->endsStream()) {
-            // A proxy answers itself; its page must not be read as messages
+            // An intermediary sent a non-gRPC response; reset so its body is not parsed as protobuf.
             $this->reset($stream);
         }
         $this->finish($stream, self::failureOf($headers));
     }
 
     /**
-     * Whether an answer begins that is no gRPC. Interim answers (1xx) say nothing yet.
+     * Returns whether response headers indicate a non-gRPC response. Interim 1xx headers are ignored.
      *
      * @param array<string, string> $headers
      */
@@ -419,7 +418,7 @@ final class Connection implements Ticker
     }
 
     /**
-     * The failure that the last headers of a call report, or null when it succeeded.
+     * Maps trailing headers to a `GrpcException`, or `null` for `GrpcStatus::OK`.
      *
      * @param array<string, string> $headers
      */
@@ -429,7 +428,7 @@ final class Connection implements Ticker
         if ($code === null) {
             $http = $headers[':status'] ?? 'unknown';
 
-            return new GrpcException(self::statusOf($http), "The answer is no gRPC (HTTP status {$http})");
+            return new GrpcException(self::statusOf($http), "Non-gRPC response (HTTP status {$http})");
         }
         $status = ctype_digit($code) ? GrpcStatus::tryFrom((int) $code) : null;
 
@@ -439,7 +438,7 @@ final class Connection implements Ticker
     }
 
     /**
-     * What an HTTP status means for a call, as gRPC defines it for proxies that answer themselves.
+     * Maps HTTP statuses from intermediaries to gRPC status codes per the gRPC-over-HTTP2 spec.
      */
     private static function statusOf(string $http): GrpcStatus
     {
@@ -569,13 +568,13 @@ final class Connection implements Ticker
             $bytes = $this->outgoing;
             $written = self::quietly(static fn(): int|false => fwrite($socket, $bytes));
             if ($written === false) {
-                $this->isBroken = true; // the next poll reads what is left, and closes
+                $this->isBroken = true; // next poll drains remaining reads and closes
                 $this->outgoing = '';
 
                 return;
             }
             if ($written === 0) {
-                return; // the socket is full; the next poll goes on
+                return; // socket buffer full; retry on next poll
             }
             $this->outgoing = substr($this->outgoing, $written);
         }

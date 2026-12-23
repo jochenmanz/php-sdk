@@ -12,35 +12,35 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Throwable;
 
 /**
- * One gRPC call on a {@see Connection}: messages go out and come in until each side is done.
+ * One bidirectional gRPC stream on a {@see Connection}.
  *
  * @internal
  */
-// @mago-expect lint:cyclomatic-complexity,too-many-methods — both directions of one call share its state
+// @mago-expect lint:cyclomatic-complexity,too-many-methods — both directions of the stream share its state
 final class Stream
 {
-    /** Before each message: whether it is compressed, and its length. */
-    /** Stands for the length of a message that cannot be read, since no compression was offered. */
+    /** Sentinel length for compressed frames (no compression was negotiated). */
     private const int COMPRESSED = PHP_INT_MAX;
 
+    /** Length-prefix header size: 1 compression flag byte + 4-byte message length. */
     private const int PREFIX_BYTES = 5;
 
     private const int LARGEST_MESSAGE = 128 * 1024 * 1024;
 
-    /** Messages that wait to be read before the server is asked to pause. */
+    /** Maximum queued inbound messages before applying backpressure (withholding WINDOW_UPDATE). */
     private const int INBOX_LIMIT = 64;
 
     private StreamPhase $phase = StreamPhase::Open;
 
     private ?Throwable $failure = null;
 
-    /** Received bytes that do not yet make a whole message. */
+    /** Partial inbound bytes awaiting completion of the next length-prefixed message. */
     private string $partial = '';
 
     /** @var list<string> */
     private array $inbox = [];
 
-    /** @var list<Promise> readers that wait for a message, first come first served */
+    /** @var list<Promise> pending readers, served FIFO */
     private array $readers = [];
 
     private readonly EndSignal $end;
@@ -49,16 +49,16 @@ final class Stream
 
     private bool $finishing = false;
 
-    /** Received bytes the server may not replace yet, because the inbox is full. */
+    /** Inbound bytes withheld from WINDOW_UPDATE because the inbox is full. */
     private int $withheld = 0;
 
     /**
-     * @param Closure(self, int): void $credit allows the server to send that many more bytes
-     * @param Closure(self): void $flush sends what the stream has queued
-     * @param Closure(self): void $reset tells the server that the stream is given up
-     * @param Closure(PromiseInterface): void $wait drives the connection until the promise is settled
+     * @param Closure(self, int): void $credit grants additional receive window bytes to the server
+     * @param Closure(self): void $flush flushes queued outbound bytes
+     * @param Closure(self): void $reset sends RST_STREAM to abort this stream
+     * @param Closure(PromiseInterface): void $wait drives the connection until `$promise` settles
      */
-    // @mago-expect lint:excessive-parameter-list — the stream's side of the connection
+    // @mago-expect lint:excessive-parameter-list — callbacks wiring the stream back to its connection
     public function __construct(
         public readonly int $id,
         private int $sendWindow,
@@ -78,7 +78,7 @@ final class Stream
     }
 
     /**
-     * Says that no more messages will be sent. The server may go on sending.
+     * Half-closes the client side; the server may continue sending messages.
      */
     public function finish(): void
     {
@@ -87,8 +87,8 @@ final class Stream
     }
 
     /**
-     * The next message, or null when the server ended the call without an error or {@see cancel()} did. Messages that
-     * arrived before an error are delivered first.
+     * Returns the next message, or `null` when the server closes cleanly or {@see cancel()} is called.
+     * Buffered messages are delivered before any trailing error.
      *
      * @return PromiseInterface<string|null, mixed>
      */
@@ -107,7 +107,7 @@ final class Stream
     }
 
     /**
-     * Fulfilled once the call has ended, even if messages wait to be read, and rejected when it failed.
+     * Fulfilled when the stream ends (even if unread messages remain); rejected if it failed.
      *
      * @return PromiseInterface<null, mixed>
      */
@@ -117,7 +117,7 @@ final class Stream
     }
 
     /**
-     * Gives the call up. What has not been read yet is dropped.
+     * Cancels the stream and discards any unread messages.
      */
     public function cancel(): void
     {
@@ -130,7 +130,7 @@ final class Stream
     }
 
     /**
-     * The server allows that many more bytes, or fewer when it is negative.
+     * Adjusts the stream send window by `$bytes` (may be negative after a SETTINGS change).
      */
     public function widen(int $bytes): void
     {
@@ -138,9 +138,9 @@ final class Stream
     }
 
     /**
-     * Takes at most `$limit` bytes that wait to be sent, as far as the server allows.
+     * Dequeues up to `$limit` outbound bytes, bounded by the send window.
      *
-     * @return array{string, bool}|null the bytes and whether they are the last ones; null when there is nothing to send
+     * @return array{string, bool}|null payload chunk and END_STREAM flag, or `null` if nothing is ready to send
      */
     public function take(int $limit): ?array
     {
@@ -184,14 +184,14 @@ final class Stream
             $this->inbox[] = substr($this->partial, self::PREFIX_BYTES, $length);
             $this->partial = substr($this->partial, self::PREFIX_BYTES + $length);
         }
-        // Credit the bytes now and not when a message is read: one larger than the window would never be complete
+        // Credit window bytes immediately so messages larger than the window can finish arriving.
         $this->withheld += $size;
         $this->deliver();
         $this->release();
     }
 
     /**
-     * @param Throwable|null $failure null for a call that ended well
+     * @param Throwable|null $failure null on graceful close
      */
     public function end(?Throwable $failure): void
     {
@@ -215,7 +215,7 @@ final class Stream
     }
 
     /**
-     * The length of the next message once it is complete, or at once when it cannot be accepted.
+     * Returns the next message length once complete, or immediately if the header is invalid/oversized.
      */
     private function nextLength(): ?int
     {
@@ -232,13 +232,13 @@ final class Stream
         return $complete || $prefix['length'] > self::LARGEST_MESSAGE ? $prefix['length'] : null;
     }
 
-    // @mago-expect lint:halstead — a reader gets a message, the failure or the end
+    // @mago-expect lint:halstead — resolves each reader with a message, failure, or EOF
     private function deliver(): void
     {
         while ($this->readers !== [] && ($this->inbox !== [] || $this->phase === StreamPhase::Ended)) {
             $reader = array_shift($this->readers);
             if ($reader->getState() !== PromiseInterface::PENDING) {
-                continue; // cancelled, with the task that waited
+                continue; // cancelled along with the awaiting task
             }
             match (true) {
                 $this->inbox !== [] => $reader->resolve(array_shift($this->inbox)),

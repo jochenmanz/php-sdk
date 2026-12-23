@@ -13,13 +13,13 @@ use Dapr\Grpc\Internal\Http2\Stream;
 use GuzzleHttp\Promise\PromiseInterface;
 
 /**
- * The work items of one session, taken by the slots of the worker.
+ * Distributes work items from a single session across worker concurrency slots.
  *
  * @internal
  */
 final class WorkItemQueue
 {
-    /** @var array<int, PromiseInterface<string|null, mixed>> what the idle slots wait for, by object ID */
+    /** @var array<int, PromiseInterface<string|null, mixed>> pending reads from idle slots, keyed by object ID */
     private array $idle = [];
 
     public function __construct(
@@ -28,7 +28,7 @@ final class WorkItemQueue
     ) {}
 
     /**
-     * Whether the sidecar still takes results. Once the stream ends, it ignores them and hands the work out again.
+     * Returns whether the sidecar is still accepting results. Once closed, in-flight work is discarded and redelivered.
      */
     public function isOpen(): bool
     {
@@ -49,11 +49,11 @@ final class WorkItemQueue
     }
 
     /**
-     * Waits for the next work item; null when there will be none, or none is wanted.
+     * Awaits the next work item, returning `null` when the stream closes or work is no longer wanted.
      *
      * @param Closure(): bool $isWanted
      *
-     * @throws DaprException when the connection fails
+     * @throws DaprException on connection failure
      */
     public function next(Closure $isWanted): ?string
     {
@@ -66,7 +66,7 @@ final class WorkItemQueue
         try {
             $item = Await::polled($next);
 
-            // Asked again, because another slot may have run in between
+            // Re-check after suspension in case another slot already stopped intake.
             return $isWanted() ? $item : null;
         } finally {
             unset($this->idle[$id]);
@@ -74,8 +74,7 @@ final class WorkItemQueue
     }
 
     /**
-     * Ends the wait of the idle slots. The stream itself stays open for the busy ones: their results
-     * need it.
+     * Wakes idle slots without closing the underlying stream, allowing in-flight work to report results while draining.
      */
     public function release(): void
     {

@@ -13,10 +13,10 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
- * Runs the registered workflows and activities in this process.
+ * Executes registered workflows and activities in-process.
  *
- * An exception they throw is part of the answer: it fails the activity or the workflow. Only a cancellation passes, and
- * the sidecar then hands the item out again.
+ * Exceptions thrown by user code are encoded into the failure result. {@see TaskCancelled} propagates so the sidecar
+ * redelivers the work item.
  *
  * @internal
  */
@@ -90,12 +90,12 @@ final readonly class LocalExecutor implements WorkItemExecutor
             );
         }
 
-        return null; // a health ping, or a kind of work this SDK did not ask for
+        return null; // health ping or unrecognized work-item kind
     }
 
     /**
-     * @param array<string, mixed> $address the fields that say which work item the answer is for
-     * @param Closure(): array<string, mixed> $work returns the other fields
+     * @param array<string, mixed> $address fields identifying the work item
+     * @param Closure(): array<string, mixed> $work returns the remaining payload fields
      */
     private function result(WorkItemKind $kind, array $address, string $title, Closure $work): WorkItemResult
     {

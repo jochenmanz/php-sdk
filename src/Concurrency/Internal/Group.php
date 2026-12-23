@@ -47,10 +47,9 @@ final class Group
     }
 
     /**
-     * Records how a task ended. A failure that the group's own cancellation caused does not count.
+     * Records a task's outcome. Exceptions caused by the group's own cancellation are ignored.
      *
-     * @return bool true when the group has to cancel the tasks still running: its first failure, or the first
-     *              success of a race
+     * @return bool true if the group must cancel remaining tasks (its first failure, or a race's first success)
      */
     public function taskEnded(Task $task, ?\Throwable $failure): bool
     {
@@ -129,8 +128,7 @@ final class Group
     }
 
     /**
-     * @return array<array-key, mixed> the results under the keys the tasks were added with, in that order; for a
-     *                                 race only the winner's
+     * @return array<array-key, mixed> results keyed in insertion order; for a race, only the winner's entry
      */
     public function results(): array
     {

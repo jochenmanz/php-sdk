@@ -7,19 +7,18 @@ namespace Dapr\Exceptions;
 use Dapr\Client\ConfigurationSubscription;
 
 /**
- * Thrown into a task that a {@see \Dapr\Concurrency\Concurrent::all()} group or a
- * {@see \Dapr\Concurrency\Concurrent::race()} cancelled, at the call it was suspended on, so its `finally` blocks run.
- * It is not a {@see DaprException}: `catch (DaprException)` never swallows it.
+ * Thrown into a task cancelled by {@see \Dapr\Concurrency\Concurrent::all()} or
+ * {@see \Dapr\Concurrency\Concurrent::race()} at its next suspension point so `finally` blocks run.
+ * Does not extend {@see DaprException}, so `catch (DaprException)` will not swallow it.
  *
- * Code that catches it may finish its cleanup, including further sidecar calls, but its result is discarded: an
- * `all()` group rethrows the failure that caused the cancellation, and a race returns the task that won.
+ * Cleanup code (including further sidecar calls) may run before returning, though the task's result is discarded:
+ * `all()` rethrows the originating failure and `race()` returns the winner.
  */
 final class TaskCancelled extends \Exception implements DaprThrowable
 {
     /**
-     * @param ConfigurationSubscription|null $orphanedSubscription a configuration subscription that the sidecar
-     *        registered while the task was being cancelled and that could not be unsubscribed: the previous exception
-     *        says why. Unsubscribe it with this store and ID.
+     * @param ConfigurationSubscription|null $orphanedSubscription configuration subscription registered by the sidecar
+     *        while the task was being cancelled that could not be unsubscribed (see `getPrevious()` for the reason)
      */
     public function __construct(
         public readonly ?ConfigurationSubscription $orphanedSubscription = null,

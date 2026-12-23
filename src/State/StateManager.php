@@ -19,8 +19,8 @@ use Dapr\State\Internal\ObjectEtags;
 use Dapr\State\Internal\StateHelpers;
 use Dapr\State\Internal\TransactionOperations;
 
-// @mago-expect lint:cyclomatic-complexity — every persistence failure path is reported as an exception here
-// @mago-expect lint:too-many-methods — the object, bulk and transaction entry points share one ETag map
+// @mago-expect lint:cyclomatic-complexity — all persistence failure paths are mapped to exceptions here
+// @mago-expect lint:too-many-methods — object, bulk, and transaction entry points share one ETag map
 class StateManager
 {
     use StateHelpers;
@@ -84,7 +84,7 @@ class StateManager
     /**
      * @param array<array-key, mixed>|null $metadata
      *
-     * @throws \Dapr\Exceptions\IllegalStateTransition for a TransactionalState that begin() has opened: commit() writes it
+     * @throws \Dapr\Exceptions\IllegalStateTransition if `$item` is an open `TransactionalState` (use `commit()`)
      */
     public function saveObject(
         object $item,
@@ -97,10 +97,10 @@ class StateManager
         $store = self::getDescription($reflection);
         $unconditional = $consistency?->isFirstWrite() === false;
         $consistency ??= $store->defaultConsistency();
-        // ETags belong to the keys they were loaded under: a save under another prefix has none to send
+        // ETags apply only to the keys they were loaded under.
         $loaded = $this->objMap[$item] ?? null;
         $loaded = $loaded?->prefix === $prefix ? $loaded : null;
-        // A save that sends the ETags, whether asked for first-write or defaulted to it, must not reuse spent ones
+        // Prevent reusing spent ETags whenever this save sends them (explicitly or by default).
         if (!$unconditional) {
             $loaded?->assertFresh($item::class);
         }
@@ -121,8 +121,7 @@ class StateManager
         } catch (DaprException $e) {
             throw new SaveStateFailure("Failed to save object state to store '{$store->name}'", previous: $e);
         }
-        // The save waited for the store: a load may have installed fresher ETags since. Only the ETags this save used
-        // are spent.
+        // A concurrent load may have replaced $loaded while suspended; mark only the snapshot we used as spent.
         if ($loaded !== null && ($this->objMap[$item] ?? null) === $loaded) {
             $this->objMap[$item] = $loaded->spend();
         }
@@ -131,7 +130,7 @@ class StateManager
     /**
      * @param array<array-key, mixed> $metadata
      *
-     * @throws \Dapr\Exceptions\IllegalStateTransition for a TransactionalState that begin() has opened
+     * @throws \Dapr\Exceptions\IllegalStateTransition if `$into` is an open `TransactionalState`
      */
     public function loadObject(object $into, string $prefix = '', int $parallelism = 10, array $metadata = []): void
     {
@@ -140,8 +139,8 @@ class StateManager
     }
 
     /**
-     * The waiting half of {@see loadObject()}: reads the keys and touches nothing of `$into`. Under the scheduler the
-     * calling task suspends here, so a caller that guards its object must refuse writes until {@see applyObject()}.
+     * Async read phase of {@see loadObject()}: fetches keys without mutating `$into`. Because the calling task may
+     * suspend here, callers guarding object state must reject writes until {@see applyObject()} completes.
      *
      * @param array<array-key, mixed> $metadata
      *
@@ -209,8 +208,7 @@ class StateManager
         $loaded = TransactionOperations::carriesEtag($operations) ? $this->objMap[$obj] ?? null : null;
         $loaded?->assertFresh($obj::class);
         $this->state->transaction($storeName, $operations, $metadata);
-        // The transaction waited for the store: a load may have installed fresher ETags since. Only a snapshot whose
-        // ETags were actually sent by this transaction is spent.
+        // A concurrent load may have replaced $loaded while suspended; mark only the snapshot we used as spent.
         if ($loaded !== null && ($this->objMap[$obj] ?? null) === $loaded) {
             $this->objMap[$obj] = $loaded->spend();
         }

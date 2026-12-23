@@ -19,7 +19,7 @@ use Dapr\Workflow\Runtime\History\EventRaised;
 use Dapr\Workflow\Runtime\History\HistoryEvent;
 
 /**
- * Writes an `OrchestrationAction` as the `WorkflowAction` message that goes to the sidecar.
+ * Serializes an `OrchestrationAction` into the `WorkflowAction` message sent to the sidecar.
  *
  * @internal
  */
@@ -34,11 +34,11 @@ final class WorkflowActionMapper
     private function __construct() {}
 
     /**
-     * @param int $id the sequence ID of the action: its key in `OrchestrationResult::$actions`
+     * @param int $id Sequence ID of the action (its key in `OrchestrationResult::$actions`)
      *
      * @return array<string, mixed>
      *
-     * @throws \LogicException when the action is a variant this mapper does not know
+     * @throws \LogicException when the action variant is unsupported
      */
     public static function map(int $id, OrchestrationAction $action): array
     {
@@ -127,7 +127,7 @@ final class WorkflowActionMapper
     }
 
     /**
-     * @param string $fraction the format of the fraction of a second, and how many nanoseconds one unit of it has
+     * @param string $fraction DateTime format specifier for the fractional second, and nanoseconds per unit
      *
      * @return array{seconds: int, nanos: int}
      */

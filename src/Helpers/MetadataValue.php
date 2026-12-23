@@ -10,8 +10,8 @@ namespace Dapr\Helpers;
 final class MetadataValue
 {
     /**
-     * Metadata for a request body, which the sidecar reads as a string map: a bool, int or float value becomes its
-     * text (`true`, `60`), other values pass as they are, and an empty map is `{}`, never `[]`.
+     * Normalizes request-body metadata to a JSON object whose scalar values are stringified (`true`, `60`).
+     * Returns an object so an empty map encodes as `{}` rather than `[]`.
      *
      * @param array<array-key, mixed> $metadata
      */

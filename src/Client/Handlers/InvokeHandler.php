@@ -24,20 +24,21 @@ class InvokeHandler
     ) {}
 
     /**
-     * Calls a method on another Dapr app and returns its decoded response body. Use {@see invokeMethod()} for the status and headers.
+     * Invokes a method on another Dapr app and returns the decoded response body. Use {@see invokeMethod()} to inspect
+     * the status code or headers.
      *
-     * A PSR-7 stream as `$data` is sent while the call blocks (see {@see invokeMethod()}).
+     * Passing a PSR-7 stream as `$data` blocks the calling group while sending (see {@see invokeMethod()}).
      *
-     * @param AppId|string $appId the target app ID, or an {@see AppId} with a namespace
-     * @param string $as the type to hydrate the JSON response into; `mixed` keeps decoded JSON. A body the app
-     *                   labels as something other than JSON comes back as the raw string, and an empty one as null
+     * @param AppId|string $appId target app ID, or an {@see AppId} with a namespace
+     * @param string $as target type for JSON hydration (`mixed` returns decoded JSON). Non-JSON responses are returned
+     *                   verbatim; empty bodies return `null`.
      * @param array<string, string|list<string>> $query
      * @param array<string, string|non-empty-array<array-key, string>> $headers
      *
-     * @throws DaprException when the sidecar or the called app answers with an error status
-     * @throws \Dapr\Exceptions\MalformedResponse when a JSON (or unlabelled) response body is not valid JSON
+     * @throws DaprException when the sidecar or target app returns an error status
+     * @throws \Dapr\Exceptions\MalformedResponse when a JSON (or unlabeled) response body is invalid JSON
      */
-    // @mago-expect lint:excessive-parameter-list — target, body and the request options, all but two optional
+    // @mago-expect lint:excessive-parameter-list — target, body, and request options (all optional except target/method)
     public function invoke(
         AppId|string $appId,
         string $methodName,
@@ -52,7 +53,7 @@ class InvokeHandler
             $this->invokeMethodRequest($httpMethod, $appId, $methodName, $data, $headers, $query),
             $data,
         );
-        // After the wait, in the calling task: the hydration is the caller's code and may read the task's context
+        // Hydrate after awaiting so user code runs in the calling task and sees its context.
         $body = (string) $response->getBody();
         $contentType = strtolower($response->getHeaderLine('Content-Type'));
 
@@ -64,19 +65,19 @@ class InvokeHandler
     }
 
     /**
-     * Calls a method on another Dapr app and returns the app's HTTP response.
+     * Invokes a method on another Dapr app and returns the raw PSR-7 response.
      *
-     * The body is sent as JSON. PSR-7 streams and strings with a non-JSON content type are sent unchanged. A PSR-7
-     * stream is the caller's own, which cURL reads while the scheduler polls, so a call that sends one blocks like one
-     * outside `Concurrent::all()`: the group's other tasks wait until it has been sent.
-     * `$contentType` overrides any Content-Type header in `$metadata`.
+     * Payloads are JSON-encoded; PSR-7 streams and strings with non-JSON content types are sent verbatim.
+     * Because cURL reads caller-owned streams outside the calling task while polling, sending a PSR-7 stream blocks
+     * the entire `Concurrent::all()` group until the request body is sent.
+     * `$contentType` overrides any `Content-Type` header in `$metadata`.
      *
-     * @param array<string, string|non-empty-array<array-key, string>> $metadata HTTP headers sent to the called app
+     * @param array<string, string|non-empty-array<array-key, string>> $metadata HTTP headers forwarded to the target app
      * @param array<string, string|list<string>> $query
      *
-     * @throws DaprException when the sidecar or the called app answers with an error status
+     * @throws DaprException when the sidecar or target app returns an error status
      */
-    // @mago-expect lint:excessive-parameter-list — mirrors the HTTP request: method, target, body, headers, query, type
+    // @mago-expect lint:excessive-parameter-list — mirrors HTTP request fields: method, target, body, headers, query, type
     public function invokeMethod(
         HttpMethod|string $httpMethod,
         AppId $appId,
@@ -93,8 +94,7 @@ class InvokeHandler
     }
 
     /**
-     * Waits for the call. A PSR-7 body is the caller's own stream, which cURL reads while it is polled, outside the
-     * caller's task: that call is waited on blockingly, so nothing else touches the stream meanwhile.
+     * Blocks when sending a caller-owned PSR-7 stream so nothing else touches the stream while cURL reads it.
      *
      * @param PromiseInterface<ResponseInterface> $request
      */
@@ -120,7 +120,7 @@ class InvokeHandler
         ?string $contentType = null,
     ): PromiseInterface {
         $headers = self::headers($metadata, $contentType);
-        // The status that comes back is the called app's own, so a 3xx is its answer, not an unserved call
+        // Preserve 3xx statuses from the invoked app rather than treating them as unserved sidecar responses.
         $options = ['headers' => $headers, 'forwarded' => true];
         $body = self::body($data, $headers);
         if ($body !== null) {

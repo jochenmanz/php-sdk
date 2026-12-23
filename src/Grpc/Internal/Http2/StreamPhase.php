@@ -9,10 +9,10 @@ namespace Dapr\Grpc\Internal\Http2;
  */
 enum StreamPhase
 {
-    /** Both sides may send. */
+    /** Both sides may send frames. */
     case Open;
 
-    /** Our side is done; the server may go on. */
+    /** Client sent END_STREAM; server may continue sending. */
     case Finished;
 
     case Ended;

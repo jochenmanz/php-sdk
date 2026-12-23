@@ -8,16 +8,15 @@ use Dapr\Exceptions\CacheFailure;
 use ReflectionClass;
 
 /**
- * Generates, once per interface, a subclass of {@see InternalProxy} that implements the actor interface, so a proxy
- * can be passed wherever the interface is type-hinted. Each interface method ({@see ProxyMethod}) forwards to the
- * remote actor. The class is a PHP file in a cache directory ({@see ProxyCache}), never `eval()`'d code, so opcache
- * compiles it once.
+ * Generates (once per interface) an {@see InternalProxy} subclass implementing the actor interface, forwarding each
+ * method ({@see ProxyMethod}) to the remote actor. Written as a PHP file via {@see ProxyCache} rather than `eval()`
+ * so OPcache compiles it once.
  *
  * @internal
  */
 final class ProxyClass
 {
-    /** Bump when the generated source changes, so cached files of an older SDK are not reused. */
+    /** Bump whenever the generated source changes so cached files from older SDK versions are invalidated. */
     private const string GENERATOR_VERSION = '2';
 
     /**
@@ -63,13 +62,13 @@ final class ProxyClass
     }
 
     /**
-     * The file of a proxy class, written when it is missing. A directory that cannot be used, such as a framework cache
-     * that others may write to, is never read from: the private directory of the current user takes its place.
+     * Returns the proxy file path, generating it if absent. Unusable directories (such as a world-writable framework
+     * cache) are never read from; the current user's private directory is used instead.
      *
-     * @param ?string $directory the preferred directory; the private one when null
-     * @param \Closure(): string $source the class's source, without the opening `<?php`
+     * @param ?string $directory preferred directory (uses the private directory when `null`)
+     * @param \Closure(): string $source generated PHP source without the opening `<?php` tag
      *
-     * @throws CacheFailure when neither directory can be used
+     * @throws CacheFailure when neither directory is usable
      */
     private static function file(?string $directory, string $shortClass, \Closure $source): string
     {
@@ -138,9 +137,8 @@ final class ProxyClass
     }
 
     /**
-     * Whether the proxy's own method can stand for the interface's: it is public and has the same parameters and return
-     * type, so PHP accepts the class and a call does what the interface promises (an `ActorTrait` helper such as
-     * `createReminder()` acts on the proxied actor).
+     * Returns whether the proxy's own method satisfies the interface declaration (public, matching parameter and
+     * return types), so `ActorTrait` helpers such as `createReminder()` operate on the proxied actor.
      */
     private static function inheritable(\ReflectionMethod $own, \ReflectionMethod $declared): bool
     {

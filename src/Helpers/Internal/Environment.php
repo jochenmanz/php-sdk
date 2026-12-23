@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Dapr\Helpers\Internal;
 
 /**
- * How the SDK reads an environment variable: from the process, else from `$_SERVER`, else from `$_ENV`. php-fpm and the
- * `.env` loaders of frameworks may put a variable into only one of them.
+ * Reads an environment variable from the process environment, falling back to `$_SERVER` and then `$_ENV`.
+ * php-fpm and framework `.env` loaders may populate only one of these sources.
  *
  * @internal
  */
@@ -15,7 +15,7 @@ final class Environment
     private function __construct() {}
 
     /**
-     * @return non-empty-string|null null when it is unset or empty everywhere
+     * @return non-empty-string|null null when unset or empty in all sources
      */
     public static function get(string $name): ?string
     {

@@ -15,7 +15,7 @@ use Dapr\State\Transaction;
 final class TransactionOperations
 {
     /**
-     * @param array<string, int|string|null> $etags indexed by bare property name, while the store holds the prefixed key
+     * @param array<string, int|string|null> $etags keyed by bare property name (without prefix)
      *
      * @return list<UpsertTransactionRequest|DeleteTransactionRequest>
      */
@@ -36,7 +36,7 @@ final class TransactionOperations
                 $operations[] = new DeleteTransactionRequest($prefix . $key, $etag, consistency: $consistency);
                 continue;
             }
-            // Transaction::upsert() always stores the value, null included: a missing one is a bug, not a null upsert
+            // Transaction::upsert() always stores a 'value' key (including null); its absence indicates a bug.
             if (!array_key_exists('value', $request)) {
                 throw new \LogicException("The upsert of state key '{$key}' carries no value");
             }

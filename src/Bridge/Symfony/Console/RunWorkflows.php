@@ -14,9 +14,9 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * Serves the workflows and activities of the `dapr` configuration until it is stopped.
+ * Runs the workflows and activities configured under `dapr` until stopped.
  */
-#[AsCommand('dapr:workflows', 'Serve the Dapr workflows and activities of this app')]
+#[AsCommand('dapr:workflows', 'Run the Dapr workflows and activities for this app')]
 final class RunWorkflows extends Command
 {
     public function __construct(
@@ -32,11 +32,11 @@ final class RunWorkflows extends Command
         $this->addOption(
             'dispatch',
             mode: InputOption::VALUE_REQUIRED,
-            description: 'Run the work in the web server at this URL instead of in this process',
+            description: 'Dispatch work items to the web server at this URL instead of running in-process',
         )->addOption(
             'concurrency',
             mode: InputOption::VALUE_REQUIRED,
-            description: 'How many work items may be in progress at the same time',
+            description: 'Maximum number of concurrent work items',
         );
     }
 

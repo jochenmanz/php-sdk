@@ -5,11 +5,10 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Runtime;
 
 /**
- * Counts how many times in a row the worker failed to keep a sidecar connection.
+ * Tracks consecutive workflow connection failures.
  *
- * A connection that stayed up for `$stableAfterMs` before it failed was healthy for a while, so its failure starts a
- * new streak instead of adding to the old one. Without that, a worker that outlives a handful of sidecar restarts
- * would die however long it served between them.
+ * A connection that stayed healthy for at least `$stableAfterMs` resets the streak, preventing long-lived workers from
+ * exiting after accumulating occasional sidecar restarts over time.
  *
  * @internal
  */

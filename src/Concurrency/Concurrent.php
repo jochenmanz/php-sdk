@@ -7,23 +7,24 @@ namespace Dapr\Concurrency;
 use Dapr\Exceptions\TaskCancelled;
 
 /**
- * Outside a group the same methods simply wait, so existing blocking code is unchanged. A few calls always wait, which
- * holds up the group while they run (streamed responses and PSR-7 request bodies); `docs/client.md` lists them.
+ * Fiber-based concurrency primitives for running SDK calls concurrently on a single thread.
+ *
+ * Outside a group, client methods block normally. Operations that cannot be polled (streamed responses and PSR-7
+ * request bodies) block the group while in flight; see `docs/concurrency.md`.
  */
 final class Concurrent
 {
     private function __construct() {}
 
     /**
-     * Runs the closures at the same time and returns their results under the keys of the arguments (argument order
-     * for positional ones, the names for named ones), whatever order they finished in. A closure may call `all()`
-     * itself; the groups then run together.
+     * Runs closures concurrently and returns their results keyed by argument position or name regardless of
+     * completion order. Nested `all()` calls share the same scheduler and run together.
      *
-     * The first failure cancels every sibling and descendant: their pending calls are aborted and
-     * {@see TaskCancelled} is thrown into them so `finally` blocks run. Once they have all ended, that first failure
-     * is rethrown; later ones are discarded.
+     * The first failure cancels all siblings and descendants: pending calls are aborted and {@see TaskCancelled} is
+     * thrown into them so `finally` blocks run. Once they finish, the first failure is rethrown and later failures
+     * are discarded.
      *
-     * A call that never answers keeps its group waiting: the HTTP client's timeout is what ends it.
+     * A call that never settles holds the group open until the HTTP client timeout expires.
      *
      * @template T
      *
@@ -37,14 +38,14 @@ final class Concurrent
     }
 
     /**
-     * Runs the closures at the same time and returns the result of the first one that succeeds. The other tasks, and
-     * their descendants, are cancelled the same way a failure cancels an `all()` group ({@see TaskCancelled} is
-     * thrown into them so `finally` blocks run); the group waits for their cleanup before returning the winner.
+     * Runs closures concurrently and returns the result of the first one to succeed. Remaining tasks and their
+     * descendants are cancelled as on an `all()` failure ({@see TaskCancelled} is thrown so `finally` blocks run);
+     * the winner is returned once cleanup finishes.
      *
-     * A failure before any success cancels the remaining tasks and is rethrown once they have ended, like the first
-     * failure of `all()`. A success that arrives first wins even when a slower sibling would have failed.
+     * A failure before any success cancels remaining tasks and is rethrown once they finish. A success that arrives
+     * first wins even if a slower sibling would later fail.
      *
-     * `race()` needs at least one closure (`\InvalidArgumentException`) and nests like `all()`.
+     * Requires at least one closure (throws `\InvalidArgumentException` if empty) and nests like `all()`.
      *
      * @template T
      *
@@ -54,19 +55,17 @@ final class Concurrent
      */
     public static function race(\Closure ...$tasks): mixed
     {
-        // @mago-expect analysis:mixed-return-statement — the closures share one untyped Group, so T is erased there
+        // @mago-expect analysis:mixed-return-statement — closures share an untyped Group, erasing T
         return Scheduler::get()->race($tasks);
     }
 
     /**
-     * Pauses for the given time. Inside a group only the calling task pauses: the others go on, and a failure elsewhere
-     * in the group cancels the delay at once ({@see TaskCancelled} is thrown at this call). Elsewhere it just sleeps.
+     * Pauses execution for `$seconds`. Inside a group, only the calling task suspends while siblings proceed;
+     * cancellation throws {@see TaskCancelled} immediately. Outside a group, falls back to `usleep()`.
      *
-     * @param float $seconds a finite duration from 0 up to the longest pause `usleep()` can express (about 292,000
-     *                       years)
+     * @param float $seconds finite duration between 0 and the maximum `usleep()` duration (~292,000 years)
      *
-     * @throws \InvalidArgumentException for a negative, infinite or NaN duration, or one `usleep()` cannot express:
-     *                                   such a delay would keep its group alive forever, or fail only at the sleep
+     * @throws \InvalidArgumentException when `$seconds` is negative, infinite, NaN, or exceeds `usleep()` range
      */
     public static function delay(float $seconds): void
     {

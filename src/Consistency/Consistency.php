@@ -17,8 +17,8 @@ enum Consistency: string
     }
 
     /**
-     * The same consistency level with `first-write` concurrency. A write that carries an ETag needs it, whatever the
-     * caller asked for: the store ignores the ETag of a `last-write`.
+     * Returns this consistency level with `first-write` concurrency. Writes carrying an ETag require `first-write`
+     * regardless of the requested concurrency, because the store ignores ETags under `last-write`.
      */
     public function withFirstWrite(): self
     {

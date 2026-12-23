@@ -13,16 +13,16 @@ use Psr\Http\Message\ResponseInterface;
 use Throwable;
 
 /**
- * The answers a test gave the {@see \Dapr\Testing\FakeSidecar}.
+ * Registry of stub responses configured on {@see \Dapr\Testing\FakeSidecar}.
  *
  * @internal
  */
 final class FakeAnswers
 {
-    /** @var array<string, mixed> by "METHOD path" */
+    /** @var array<string, mixed> keyed by "METHOD path" */
     private array $always = [];
 
-    /** @var array<string, list<mixed>> each serves one call, by "METHOD path" */
+    /** @var array<string, list<mixed>> FIFO one-shot responses keyed by "METHOD path" */
     private array $once = [];
 
     public function always(string $method, string $path, mixed $answer): void
@@ -36,7 +36,7 @@ final class FakeAnswers
     }
 
     /**
-     * @return ResponseInterface|Throwable|null `null` when the test set no answer to this call
+     * @return ResponseInterface|Throwable|null `null` when no stub response matches this request
      */
     public function for(RecordedRequest $request): ResponseInterface|Throwable|null
     {
@@ -60,7 +60,7 @@ final class FakeAnswers
 
         return match (true) {
             $answer instanceof Throwable => $answer,
-            // A copy with its own body: the same answer can be read by several calls
+            // Clone with a fresh body stream so the same response can be reused across calls.
             $answer instanceof ResponseInterface => new Response(
                 $answer->getStatusCode(),
                 $answer->getHeaders(),

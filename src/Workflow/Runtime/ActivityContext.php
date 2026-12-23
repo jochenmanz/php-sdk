@@ -44,9 +44,8 @@ class ActivityContext
     /**
      * Get the task execution ID: an idempotency key for the activity's side effects.
      *
-     * The ID belongs to one activity call. It is the same on every delivery of that call and on
-     * all retry attempts of it, while the task ID differs per attempt. Returns an empty string for
-     * a request that carries none.
+     * The ID identifies a single activity call across redeliveries and retries (while the task ID changes per
+     * attempt). Returns an empty string when the request omits it.
      */
     public function getTaskExecutionId(): string
     {

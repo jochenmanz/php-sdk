@@ -16,9 +16,8 @@ final class PromiseHandler
      * @template T
      *
      * @param PromiseInterface<TIn, mixed> $promise
-     * @param (callable(TIn): T)|null $map maps the fulfilled value; without one it passes through unchanged
-     * @param (callable(\Throwable): T)|null $recover turns a failure into a result, or rethrows it; without one the
-     *                                               failure propagates
+     * @param (callable(TIn): T)|null $map transforms the fulfilled value (pass-through when null)
+     * @param (callable(\Throwable): T)|null $recover handles or rethrows failures (propagates when null)
      *
      * @return ($map is null ? PromiseInterface<TIn, mixed> : PromiseInterface<T, mixed>)
      */

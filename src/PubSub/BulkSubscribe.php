@@ -10,11 +10,10 @@ use JsonSerializable;
 final readonly class BulkSubscribe implements JsonSerializable
 {
     /**
-     * @param int|null $maxMessagesCount most entries in one delivery; the sidecar's default applies when `null`
-     * @param int|null $maxAwaitDurationMs longest wait, in milliseconds, to fill a batch; the sidecar's default
-     *                                     applies when `null`
+     * @param int|null $maxMessagesCount maximum entries per delivery; uses the sidecar default when `null`
+     * @param int|null $maxAwaitDurationMs maximum wait (ms) to fill a batch; uses the sidecar default when `null`
      *
-     * @throws InvalidArgumentException when a limit is not positive
+     * @throws InvalidArgumentException when either limit is not positive
      */
     public function __construct(
         public bool $enabled = true,

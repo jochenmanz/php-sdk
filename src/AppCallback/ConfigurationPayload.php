@@ -10,7 +10,7 @@ use stdClass;
 
 /**
  * Decodes the body of a configuration callback, `{"id": "...", "items": {"<key>": {"value", "version", "metadata"}}}`.
- * JSON objects stay objects, so the empty item that marks a deletion is told apart from a list.
+ * JSON objects stay `stdClass` so an empty object marking a deletion is distinguishable from an empty list.
  *
  * @internal
  */
@@ -52,7 +52,7 @@ final class ConfigurationPayload
                 throw new MalformedRequest("Configuration item '{$key}' must be a JSON object");
             }
 
-            // Only the empty object the Redis store sends for a deleted key; an empty string value is a value
+            // Redis sends an empty object for a deleted key; an empty string value is still a present key.
             if (get_object_vars($item) === []) {
                 $deleted[] = $key;
                 continue;
@@ -65,7 +65,7 @@ final class ConfigurationPayload
     }
 
     /**
-     * Dapr omits an empty field, so only an omitted field takes its default; a present `null` is malformed.
+     * Dapr omits empty fields, so only an omitted field defaults; an explicit `null` is malformed.
      *
      * @throws MalformedRequest
      */

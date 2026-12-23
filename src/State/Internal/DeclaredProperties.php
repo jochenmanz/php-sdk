@@ -8,8 +8,8 @@ use ReflectionClass;
 use ReflectionProperty;
 
 /**
- * A state object declares its keys as public properties. To intercept reads and writes it unsets them, so the magic
- * accessors run instead. Until that happens the properties are plain memory.
+ * A state object declares its keys as public instance properties. Once initialized, those properties are unset so
+ * magic accessors intercept reads and writes; beforehand, they are plain PHP properties.
  *
  * @internal
  */
@@ -28,8 +28,8 @@ final class DeclaredProperties
     }
 
     /**
-     * Names of declared properties that hold something other than their declared default, that is, that were written
-     * while the object was still plain memory. A typed property without a default counts once it is initialized.
+     * Returns names of declared properties holding values other than their declared defaults—i.e., assigned before
+     * magic accessors were enabled. Typed properties without defaults count once initialized.
      *
      * @return list<string>
      */
@@ -41,7 +41,7 @@ final class DeclaredProperties
                 continue;
             }
 
-            // @mago-expect analysis:mixed-assignment — a declared default has any type; a property with none never equals the marker
+            // @mago-expect analysis:mixed-assignment — defaults have arbitrary types; uninitialized properties never match the sentinel object
             $default = $property->hasDefaultValue() ? $property->getDefaultValue() : new \stdClass();
             if ($property->getValue($state) === $default) {
                 continue;
@@ -71,11 +71,10 @@ final class DeclaredProperties
     }
 
     /**
-     * Returns the values of the properties that hold one by property name, and unsets every declared property so the
-     * magic accessors run. That includes a typed property without a default that nothing assigned: PHP does not call
-     * `__set` for it until it is unset, so a write to it would be plain memory again.
+     * Extracts initialized property values by name and unsets every declared property so magic accessors intercept
+     * subsequent access—including uninitialized typed properties without defaults, which otherwise bypass `__set()`.
      *
-     * Unsetting a property that is already unset runs the magic `__unset`, so the caller must ignore it meanwhile.
+     * Unsetting an already-unset property invokes `__unset()`, so the caller must suppress it during this call.
      *
      * @return array<string, mixed>
      */
@@ -88,7 +87,7 @@ final class DeclaredProperties
             }
 
             // @mago-expect analysis:string-member-selector — unset the reflected public property to enable magic access
-            // @mago-expect analysis:ambiguous-object-property-access — the state class is only known at runtime
+            // @mago-expect analysis:ambiguous-object-property-access — the state class is known only at runtime
             unset($state->{$property->getName()});
         }
 

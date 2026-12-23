@@ -18,11 +18,11 @@ use LogicException;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * An in-memory sidecar for unit tests: `$client = new FakeSidecar()->client()` needs no Dapr and no network.
+ * In-memory sidecar for unit tests: `$client = new FakeSidecar()->client()` requires no Dapr process or network.
  *
- * It keeps state (with ETags and transactions) and records published events. Every other API answers what
- * {@see self::respond()} was given; a call without an answer throws a `LogicException`, so a test cannot pass by
- * accident. Component behaviour such as TTLs, state queries and delivery to subscribers is not simulated.
+ * Simulates state stores (with ETags and transactions) and records published events. Other endpoints return responses
+ * configured via {@see self::respond()}; unconfigured calls throw a `LogicException` so tests cannot pass silently.
+ * Component behavior such as TTLs, state queries, and subscriber delivery is not simulated.
  */
 final class FakeSidecar implements SidecarTransport
 {
@@ -48,15 +48,14 @@ final class FakeSidecar implements SidecarTransport
     }
 
     /**
-     * Sets the answer to an API call, also for the state and publish calls the fake otherwise serves itself. It stays
-     * until it is replaced.
+     * Configures a persistent stub response for an API route, overriding simulated state and publish endpoints.
      *
-     * @param string $path the percent-encoded API path without the query, such as `/v1.0/secrets/vault/db`
-     * @param mixed $answer a value to send as JSON, `null` for an empty `204`, a PSR-7 response (an error status fails
-     *                      the call as it does with a real sidecar), a throwable such as `SidecarUnavailable` to fail
-     *                      with, or a closure that takes the {@see RecordedRequest} and returns one of these
+     * @param string $path percent-encoded API path without query string (e.g., `/v1.0/secrets/vault/db`)
+     * @param mixed $answer JSON-serializable value, `null` for an empty `204`, a PSR-7 response (error statuses fail
+     *                      the call just as with a real sidecar), a `Throwable` (such as `SidecarUnavailable`), or a
+     *                      closure accepting {@see RecordedRequest} and returning one of those
      *
-     * @throws \InvalidArgumentException for a path no call can have
+     * @throws \InvalidArgumentException when `$path` is not a valid queryless API path
      */
     public function respond(string $method, string $path, mixed $answer): self
     {
@@ -66,10 +65,10 @@ final class FakeSidecar implements SidecarTransport
     }
 
     /**
-     * Sets the answer to the next such call only; see {@see self::respond()}. Several are used up in the order they
-     * were set, before any other answer. So a call can fail once and then work:
+     * Queues a one-shot stub response for the next matching call; see {@see self::respond()}. Queued responses are
+     * consumed FIFO before any persistent response configured via `respond()`:
      *
-     *     $sidecar->respondOnce('POST', '/v1.0/state/statestore', new Response(409)); // the next save: EtagConflict
+     *     $sidecar->respondOnce('POST', '/v1.0/state/statestore', new Response(409)); // next save throws EtagConflict
      */
     public function respondOnce(string $method, string $path, mixed $answer): self
     {
@@ -79,7 +78,7 @@ final class FakeSidecar implements SidecarTransport
     }
 
     /**
-     * Sets the answer of another app's method to service invocation; see {@see self::respond()} for the answer.
+     * Configures a stub response for a service invocation call; see {@see self::respond()} for supported values.
      */
     public function respondToInvoke(string $appId, string $method, mixed $answer, string $httpMethod = 'POST'): self
     {
@@ -89,7 +88,7 @@ final class FakeSidecar implements SidecarTransport
     }
 
     /**
-     * The events published so far, in order, optionally of one topic only.
+     * Returns all published events in order, optionally filtered by topic name.
      *
      * @return list<PublishedEvent>
      */
@@ -114,7 +113,7 @@ final class FakeSidecar implements SidecarTransport
             );
         if ($answer instanceof ResponseInterface) {
             $status = $answer->getStatusCode();
-            // As GuzzleTransport does: a 3xx is a failure unless it is the invoked app's own answer
+            // Match GuzzleTransport: treat 3xx as a failure unless forwarded from an invoked app.
             if ($status < 300 || $status < 400 && ($options['forwarded'] ?? false)) {
                 return new FulfilledPromise($answer);
             }

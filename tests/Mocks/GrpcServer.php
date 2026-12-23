@@ -31,7 +31,7 @@ final class GrpcServer implements Ticker
     /** @var array<int, list<string>> received messages by stream */
     public array $messages = [];
 
-    /** @var array<int, true> the streams whose client side is done */
+    /** @var array<int, true> streams whose client side is closed */
     public array $finished = [];
 
     /** @var resource */
@@ -124,7 +124,7 @@ final class GrpcServer implements Ticker
     }
 
     /**
-     * @param string $lastBytes arrive together with the end of the connection
+     * @param string $lastBytes trailing bytes sent right before closing the connection
      */
     public function close(string $lastBytes = ''): void
     {

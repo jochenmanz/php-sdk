@@ -7,7 +7,7 @@ namespace Dapr\AppCallback;
 /**
  * Handles the events of one topic subscription. A bulk delivery calls it once per entry.
  *
- * A `Closure` with the same parameter and return shape is accepted wherever a handler is registered.
+ * A `Closure` with the same parameter and return types is accepted wherever a handler is registered.
  */
 interface TopicHandler
 {

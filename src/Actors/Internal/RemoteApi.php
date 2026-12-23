@@ -12,9 +12,8 @@ use ReflectionClass;
 use ReflectionMethod;
 
 /**
- * Builds an actor class's remote API: the methods of the #[ActorInterface] interfaces it
- * implements (including methods those interfaces inherit), minus static, magic and Actor
- * methods. Built once per registered class when ActorConfig boots.
+ * Builds an actor class's remote API from the `#[ActorInterface]` interfaces it implements (including inherited
+ * methods), excluding static, magic, and `Actor` methods. Built once per registered class when `ActorConfig` boots.
  *
  * @internal
  */
@@ -83,7 +82,7 @@ final class RemoteApi
             || new ReflectionClass(ActorTrait::class)->hasMethod($method->getName())
         ) {
             throw new InvalidArgumentException(
-                "{$interface->getName()}::{$method->getName()}() reuses an SDK actor method name and cannot be remote API",
+                "{$interface->getName()}::{$method->getName()}() reuses an SDK actor method name and cannot be part of the remote API",
             );
         }
     }

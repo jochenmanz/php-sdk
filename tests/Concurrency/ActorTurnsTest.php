@@ -103,8 +103,8 @@ final class ActorTurnsTest extends TestCase
 
         self::assertSame('a', $turns[0][0]);
         self::assertSame('b', $turns[1][0]);
-        self::assertSame(3, $this->sidecar?->now, 'both turns waited together, not one after the other');
-        self::assertSame(1, TurnActor::$activations, 'the turns shared one activation');
+        self::assertSame(3, $this->sidecar?->now, 'Both turns should suspend concurrently');
+        self::assertSame(1, TurnActor::$activations, 'Both turns should share one activation');
     }
 
     public function testCancelledTurnRollsBackItsChangesAndLeavesTheActorUsable(): void
@@ -134,10 +134,10 @@ final class ActorTurnsTest extends TestCase
                     }
                 });
             });
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
-        self::assertTrue($cancelledInsideTheTurn, 'the turn was cancelled while it waited');
+        self::assertTrue($cancelledInsideTheTurn, 'Turn should be cancelled while suspended');
 
         $result = $runtime->resolveActor($reference, static fn(TurnActor $actor): int => $runtime->doMethod(
             $actor,
@@ -145,7 +145,7 @@ final class ActorTurnsTest extends TestCase
             null,
         ));
 
-        self::assertSame(1, $result, 'the cancelled turn\'s write was rolled back: this is the first write');
+        self::assertSame(1, $result, 'Cancelled turn write must be rolled back');
     }
 
     /**

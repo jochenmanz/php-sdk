@@ -98,7 +98,7 @@ final class FileCachePathsTest extends TestCase
             self::assertInstanceOf(\Dapr\Exceptions\CacheFailure::class, $thrown);
             self::assertTrue(
                 new FileCache($reference, 'state')->hasKey('value'),
-                'stale file still exists after failed clear',
+                'Stale cache file should remain after failed clear',
             );
 
             rmdir($obstruction);
@@ -126,12 +126,12 @@ final class FileCachePathsTest extends TestCase
             self::assertInstanceOf(
                 \Dapr\Exceptions\DaprThrowable::class,
                 $ancestorError,
-                'non-directory type ancestor must fail clearActor() with a DaprThrowable',
+                'Non-directory type ancestor must fail clearActor() with DaprThrowable',
             );
             self::assertInstanceOf(
                 \Dapr\Exceptions\CacheFailure::class,
                 $ancestorError,
-                'non-directory type ancestor must fail clearActor()',
+                'Non-directory type ancestor must fail clearActor() with CacheFailure',
             );
 
             $repopulated = new FileCache($reference, 'state');
@@ -153,13 +153,13 @@ final class FileCachePathsTest extends TestCase
                     chmod($typeDir, 0o777);
                 }
                 if (!is_dir($baseDir)) {
-                    self::fail('untraversable type directory must not remove actor directory');
+                    self::fail('Untraversable type directory must not remove actor directory');
                 }
                 if ($restrictionEffective) {
                     self::assertInstanceOf(
                         RuntimeException::class,
                         $permissionError,
-                        sprintf('untraversable type directory (mode %04o) must fail clearActor()', $restrictedMode),
+                        sprintf('Untraversable type directory (mode %04o) must fail clearActor()', $restrictedMode),
                     );
                 }
             }

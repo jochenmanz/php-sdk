@@ -60,14 +60,14 @@ final class RetryCancellationTest extends TestCase implements Ticker
                 static fn(): mixed => $state->get('s', 'k'),
                 static fn(): mixed => new StateHandler($sidecar)->get('s', 'bad'),
             );
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
         for ($tick = 0; $tick < 10; ++$tick) {
             $this->tick();
         }
 
-        self::assertSame([1], $this->sent, 'only the first attempt was sent; the retry in backoff was cancelled');
+        self::assertSame([1], $this->sent, 'Only the first attempt should be sent; backoff retry was cancelled');
         self::assertSame([], $this->backingOff);
     }
 

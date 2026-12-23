@@ -7,9 +7,9 @@ use Dapr\Actors\ActorTrait;
 use Dapr\Actors\Reminder;
 
 /**
- * Uses `ActorTrait` and declares a property with a name the SDK once used inside the trait, with another type. The
- * trait keeps no such property, so the class composes. Kept in its own file: a trait that declared the property would
- * stop the file from loading, and only the test that uses this class would fail.
+ * Uses `ActorTrait` and declares a property with a name the SDK previously used inside the trait, with a different
+ * type. The trait no longer declares that property, so the class composes. Kept in its own file so a trait declaring
+ * the property only breaks loading for the test that uses this class.
  */
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface HostedPropertyNameActorApi

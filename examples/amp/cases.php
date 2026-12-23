@@ -336,7 +336,7 @@ function blockingStallsLoop(string $base): array
         $client = makeClient($base, selectTimeout: 0.02);
         $start = microtime(true);
         try {
-            // Outside Concurrent::all(), $client->state->get() waits blockingly and stalls the Revolt loop.
+            // Outside Concurrent::all(), $client->state->get() blocks and stalls the Revolt loop.
             Future\await(array_map(
                 static fn(int $i): Future => async(static fn(): string => $client->state->get('s', "k$i")->key),
                 range(1, 5),

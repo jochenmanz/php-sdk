@@ -20,8 +20,7 @@ abstract class IntegrationTestCase extends TestCase
         $this->baseUrl = getenv('DAPR_TEST_BASE_URL') ?: $this->baseUrl;
         $this->httpClient = new Client([
             'base_uri' => $this->baseUrl,
-            // A route that waits for a sidecar callback gives up after 20 seconds at most and reports; /do_tests,
-            // which runs them all, sets its own longer timeout.
+            // Routes waiting on a sidecar callback time out after at most 20 seconds; /do_tests uses its own timeout.
             'timeout' => 45.0,
             'connect_timeout' => 5.0,
             'headers' => [

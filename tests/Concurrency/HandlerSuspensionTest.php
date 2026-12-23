@@ -264,7 +264,7 @@ final class HandlerSuspensionTest extends TestCase
 
         Concurrent::all($call($sidecar), $call($sidecar));
 
-        self::assertSame(3, $sidecar->now, 'two calls of three ticks finish after three ticks, not six');
+        self::assertSame(3, $sidecar->now, 'Two 3-tick calls should finish in 3 ticks, not 6');
         self::assertCount(2, $sidecar->requested);
     }
 
@@ -279,13 +279,13 @@ final class HandlerSuspensionTest extends TestCase
 
         try {
             Concurrent::all($call($sidecar), static fn() => new StateHandler($sidecar)->get('s', 'bad'));
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException $failure) {
             self::assertStringContainsString('bad', $failure->getMessage());
         }
 
-        self::assertSame(1, $sidecar->cancelled, 'the pending call was aborted');
-        self::assertSame(1, $sidecar->now, 'the group did not wait for it');
+        self::assertSame(1, $sidecar->cancelled, 'Pending call should be cancelled');
+        self::assertSame(1, $sidecar->now, 'Group should not wait for cancelled call');
         self::assertSame(0, Scheduler::get()->liveTasks());
     }
 }

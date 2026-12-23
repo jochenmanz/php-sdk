@@ -991,7 +991,7 @@ class StateTest extends DaprTests
 
         try {
             $call($this->getNewStateHandler($stack->client));
-            self::fail('an empty, . or .. key must be rejected');
+            self::fail('An empty, "." or ".." key must be rejected');
         } catch (\InvalidArgumentException) {
         }
 

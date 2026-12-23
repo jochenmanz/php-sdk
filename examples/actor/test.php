@@ -12,7 +12,7 @@ $failed = false;
 for ($i = 0; $i < 5; $i++) {
 	$logs = shell_exec('GIT_SHA=t docker compose logs actor-daprd') ?? '';
 	if (str_contains($logs, 'placement tables updated, version: 1')) {
-		echo "Running Tests!\n";
+		echo "Running tests...\n";
 		break;
 	}
 	echo "Waiting for actors to be registered...\n";

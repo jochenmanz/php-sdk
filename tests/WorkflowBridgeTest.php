@@ -83,9 +83,9 @@ class WorkflowBridgeTest extends TestCase
     /** @return iterable<string, array{array<string, mixed>, string}> */
     public static function invalidHandlers(): iterable
     {
-        yield 'a list' => [['workflows' => ['app.charge']], 'workflows'];
-        yield 'no class name' => [['activities' => ['charge' => 1]], 'activities'];
-        yield 'no array' => [['activities' => 'charge'], 'activities'];
+        yield 'list instead of map' => [['workflows' => ['app.charge']], 'workflows'];
+        yield 'non-string class name' => [['activities' => ['charge' => 1]], 'activities'];
+        yield 'non-array value' => [['activities' => 'charge'], 'activities'];
     }
 
     public function testTheSymfonyCommandChecksItsOptions(): void

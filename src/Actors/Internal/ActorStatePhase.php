@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 /**
- * An `ActorState` is built first and initialized by the runtime second. Until `init()` its declared properties are
- * plain memory, so nothing it holds is tracked or saved. While a commit is in flight the state is `Committing`: reads
- * go on, but a write, rollback or second save would race the transaction that is on its way to the sidecar, so they
- * are refused.
+ * An `ActorState` is constructed before the runtime initializes it. Until `init()` runs, its declared properties are
+ * ordinary PHP properties, so reads and writes are not tracked or saved. While a commit is in flight the state is
+ * `Committing`: reads still proceed, but writes, rollbacks, and concurrent saves are rejected so they cannot race the
+ * in-flight transaction.
  *
  * @internal
  */

@@ -9,8 +9,8 @@ use Dapr\Workflow\Runtime\WorkflowContext;
 use PHPUnit\Framework\TestCase;
 
 /**
- * One executor can run many executions. Each starts from nothing: what an earlier execution set, scheduled or
- * left half-done must not show in the next one.
+ * One executor can run many executions. Each starts from a clean slate: status, actions, and partial state from an
+ * earlier execution must not leak into the next.
  */
 class OrchestrationExecutorReuseTest extends TestCase
 {

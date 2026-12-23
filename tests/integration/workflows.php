@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * The workflows of `WorkflowIntegrationTest`, in each of the processes that serve them.
+ * Workflows used by `WorkflowIntegrationTest`, shared across worker and app processes.
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';

@@ -122,7 +122,7 @@ final class RouteTable
     }
 
     /**
-     * Returns whether `$path` sits under a prefix reserved for sidecar callbacks. Framework bridges allow slash-bearing
+     * Returns whether `$path` is under a prefix reserved for sidecar callbacks. Framework bridges allow slash-bearing
      * placeholders under these prefixes since no application route may live there.
      */
     public static function isSidecarPath(string $path): bool

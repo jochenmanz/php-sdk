@@ -431,7 +431,11 @@ class DaprAppHandlerTest extends DaprTests
         $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/r1/method/remind/wake', $body));
 
         self::assertSame(200, $response->getStatusCode());
-        self::assertSame('0 00:00:00', $due?->format('%d %H:%I:%S'), 'a reminder that fires is due');
+        self::assertSame(
+            '0 00:00:00',
+            $due?->format('%d %H:%I:%S'),
+            'A triggered reminder should have zero dueTime',
+        );
     }
 
     /** @return iterable<string, array{string}> */
@@ -470,7 +474,7 @@ class DaprAppHandlerTest extends DaprTests
         self::assertSame('ERR_CALLBACK_FAILED', $this->json($response)['errorCode']);
         self::assertStringNotContainsString('secret detail', (string) $response->getBody());
         self::assertSame('00-abc-def-01', $response->getHeaderLine('traceparent'));
-        self::assertSame('seen', $response->getHeaderLine('X-Test'), 'the remaining middleware still runs');
+        self::assertSame('seen', $response->getHeaderLine('X-Test'), 'Remaining response middleware should still run');
     }
 
     public function testDeactivateAnswers200NotNoContent(): void
@@ -527,10 +531,10 @@ class DaprAppHandlerTest extends DaprTests
         self::assertSame(['GET'], array_map(
             static fn(array $call): string => $call['request']->getMethod(),
             $this->sidecar->history,
-        ), 'the failed turn only read state; it saved nothing');
+        ), 'Failed turn should only read state without saving');
 
         $next = $handler->handle($this->request('PUT', '/actors/CallbackActor/f1/method/bump'));
-        self::assertSame('1', (string) $next->getBody(), 'the failed increment was rolled back');
+        self::assertSame('1', (string) $next->getBody(), 'Failed increment should be rolled back');
     }
 
     public function testUnmatchedPathAnswers404Json(): void
@@ -576,7 +580,11 @@ class DaprAppHandlerTest extends DaprTests
         self::assertSame(202, $unmatched->getStatusCode());
         self::assertSame('GET /orders', (string) $unmatched->getBody());
         self::assertSame('POST /healthz', (string) $mismatch->getBody());
-        self::assertSame('application/json', $unmatched->getHeaderLine('Content-Type'), 'response middleware runs');
+        self::assertSame(
+            'application/json',
+            $unmatched->getHeaderLine('Content-Type'),
+            'Response middleware should run on fallback responses',
+        );
     }
 
     public function testExceptionInTheFallbackIsMappedLikeAnyOtherFailure(): void
@@ -819,7 +827,7 @@ class DaprAppHandlerTest extends DaprTests
 
         self::assertSame('"a1"', (string) $empty->getBody());
         self::assertSame('"a1"', (string) $null->getBody());
-        self::assertSame(500, $required->getStatusCode(), 'a required parameter is missing');
+        self::assertSame(500, $required->getStatusCode(), 'Missing required parameter should return 500');
     }
 
     public function testTimerKeepsFalseAndEmptyStringData(): void

@@ -19,8 +19,8 @@ class NonActorPathSegmentTest extends DaprTests
     /** @return iterable<string, array{string}> */
     public static function traversingMethodNames(): iterable
     {
-        yield 'climbs out of the invoke path' => ['../../state/store/key'];
-        yield 'dot segment after a slash' => ['x/../y'];
+        yield 'path traversal out of invoke path' => ['../../state/store/key'];
+        yield 'dot segment after slash' => ['x/../y'];
     }
 
     private function assertRejectedBeforeAnyRequest(callable $call, array &$history): void

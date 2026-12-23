@@ -39,8 +39,8 @@ final class SidecarHandlerConcurrencyTest extends TestCase
         } catch (DaprException) {
         }
 
-        self::assertTrue($cancelled, 'the cancellation reached the caller of isHealthy()');
-        self::assertFalse($reachedTheEnd, 'isHealthy() did not swallow it and answer false');
+        self::assertTrue($cancelled, 'Cancellation should reach the caller of isHealthy()');
+        self::assertFalse($reachedTheEnd, 'isHealthy() must not swallow cancellation and return false');
     }
 
     public function testAnUnreachableSidecarIsStillJustUnhealthy(): void
@@ -58,7 +58,7 @@ final class SidecarHandlerConcurrencyTest extends TestCase
 
         try {
             new SidecarHandler($sidecar)->awaitSidecarStarted(retryIntervalMs: 1, maxRetries: 3);
-            self::fail('the sidecar never became healthy');
+            self::fail('Expected SidecarUnavailable when sidecar never becomes healthy');
         } catch (SidecarUnavailable $failure) {
             self::assertInstanceOf(DaprException::class, $failure->getPrevious());
             self::assertStringContainsString('healthz', $failure->getPrevious()->getMessage());
@@ -93,9 +93,9 @@ final class SidecarHandlerConcurrencyTest extends TestCase
         self::assertSame(
             ['poll', 'sibling', 'poll', 'poll'],
             $events,
-            'the sibling completed in the pause after the first poll; the polls went on until the sidecar was healthy',
+            'Sibling should complete during the poll interval while polling continues until healthy',
         );
-        self::assertSame(0, $sidecar->blockingWaits, 'no call was driven by a blocking wait');
+        self::assertSame(0, $sidecar->blockingWaits, 'No call should block');
     }
 
     public function testASubclassHookDecidesWhatReadinessMeansAndItsFailureIsTheCause(): void
@@ -117,8 +117,8 @@ final class SidecarHandlerConcurrencyTest extends TestCase
 
         $handler->awaitSidecarStarted(retryIntervalMs: 0, maxRetries: 5);
 
-        self::assertSame(3, $handler->probes, 'the readiness poll asks the overridable hook');
-        self::assertTrue($handler->isHealthy(), 'and so does isHealthy()');
+        self::assertSame(3, $handler->probes, 'Readiness poll should invoke the overridable hook');
+        self::assertTrue($handler->isHealthy(), 'isHealthy() should invoke the overridable hook');
 
         $never = new class($sidecar) extends SidecarHandler {
             #[\Override]
@@ -129,9 +129,9 @@ final class SidecarHandlerConcurrencyTest extends TestCase
         };
         try {
             $never->awaitSidecarStarted(retryIntervalMs: 0, maxRetries: 2);
-            self::fail('the sidecar never became healthy');
+            self::fail('Expected SidecarUnavailable when sidecar never becomes healthy');
         } catch (SidecarUnavailable $failure) {
-            self::assertSame('still down', $failure->getPrevious()?->getMessage(), 'the last cause is kept');
+            self::assertSame('still down', $failure->getPrevious()?->getMessage(), 'Last cause should be preserved');
         }
     }
 
@@ -149,11 +149,11 @@ final class SidecarHandlerConcurrencyTest extends TestCase
                 ),
                 static fn() => new StateHandler($sidecar)->get('s', 'bad'),
             );
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
 
-        self::assertLessThan(0.5, (hrtime(true) - $started) / 1e9, 'a 30 s pause did not hold the group');
+        self::assertLessThan(0.5, (hrtime(true) - $started) / 1e9, '30 s poll interval should not hold the group open');
         self::assertSame(0, Scheduler::get()->liveTasks());
     }
 
@@ -209,7 +209,7 @@ final class SidecarHandlerConcurrencyTest extends TestCase
         } catch (DaprException) {
         }
 
-        self::assertTrue($cancelled, 'the cancellation reached the caller of the shutdown handler');
-        self::assertSame([], $logger->messages, 'a cancellation is not a failed shutdown');
+        self::assertTrue($cancelled, 'Cancellation should reach the caller of the shutdown handler');
+        self::assertSame([], $logger->messages, 'Cancellation must not be logged as a failed shutdown');
     }
 }

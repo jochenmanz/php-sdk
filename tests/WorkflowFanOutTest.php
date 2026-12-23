@@ -809,13 +809,13 @@ class WorkflowFanOutTest extends TestCase
      */
     public static function invalidCompositeArguments(): iterable
     {
-        yield 'whenAny of nothing' => [static fn(WorkflowContext $ctx) => $ctx->whenAny([]), 'whenAny'];
-        yield 'whenAll with a non-task' => [static fn(WorkflowContext $ctx) => $ctx->whenAll(['x']), 'Task'];
-        yield 'whenAny with a non-task' => [
+        yield 'empty whenAny' => [static fn(WorkflowContext $ctx) => $ctx->whenAny([]), 'whenAny'];
+        yield 'whenAll with non-task' => [static fn(WorkflowContext $ctx) => $ctx->whenAll(['x']), 'Task'];
+        yield 'whenAny with non-task' => [
             static fn(WorkflowContext $ctx) => $ctx->whenAny([$ctx->callActivity('A'), 42]),
             'Task',
         ];
-        yield 'whenAll with the same task twice' => [
+        yield 'whenAll with duplicate task' => [
             static function (WorkflowContext $ctx) {
                 $task = $ctx->callActivity('A');
 
@@ -823,7 +823,7 @@ class WorkflowFanOutTest extends TestCase
             },
             'twice',
         ];
-        yield 'whenAny with the same task twice' => [
+        yield 'whenAny with duplicate task' => [
             static function (WorkflowContext $ctx) {
                 $task = $ctx->createTimer(5);
 

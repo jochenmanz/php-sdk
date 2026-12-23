@@ -58,7 +58,7 @@ class BindingHandlerTest extends DaprTests
 
         $response = $handler->send(new BindingRequest('mail', 'create', 'hello'));
 
-        $this->assertNull($response->data, 'an empty binding response yields null data');
+        $this->assertNull($response->data, 'Empty binding response should yield null data');
         $this->assertSame(
             '{"data":"hello","metadata":{},"operation":"create"}',
             (string) $stack->history[0]['request']->getBody(),

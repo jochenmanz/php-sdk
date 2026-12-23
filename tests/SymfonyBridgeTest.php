@@ -94,7 +94,7 @@ class SymfonyBridgeTest extends TestCase
         self::assertContains([['POST'], '/dapr/pubsub/bus/orders'], $loaded);
         self::assertContains([['POST'], '/cron'], $loaded);
         self::assertContains([['POST'], '/job/{name}'], $loaded);
-        self::assertNotContains([['POST'], '/app/declared'], $loaded, 'a declaration-only subscription must not add a handler route');
+        self::assertNotContains([['POST'], '/app/declared'], $loaded, 'Declaration-only subscription must not add a handler route');
     }
 
     public function testLoaderOnlyServesTheDaprResourceType(): void
@@ -179,7 +179,7 @@ class SymfonyBridgeTest extends TestCase
         $response = $this->send('PUT', '/actors/Foo/x%2Fy/method/run', '{}', 'application/json');
 
         self::assertSame(200, $response->getStatusCode());
-        self::assertSame('"x\/y"', $response->getContent(), 'the actor was activated with the decoded id');
+        self::assertSame('"x\/y"', $response->getContent(), 'Actor should be activated with the decoded ID');
     }
 
     public function testTimerReminderAndDeactivateReachTheCoreForAnIdWithAnEncodedSlash(): void
@@ -194,7 +194,7 @@ class SymfonyBridgeTest extends TestCase
         $deactivate = $this->send('DELETE', '/actors/Foo/x%2Fy');
 
         self::assertSame([200, 200, 200], [$timer->getStatusCode(), $reminder->getStatusCode(), $deactivate->getStatusCode()]);
-        self::assertSame('"x\/y"', $timer->getContent(), 'the timer ran its callback on the decoded id');
+        self::assertSame('"x\/y"', $timer->getContent(), 'Timer should invoke its callback with the decoded ID');
     }
 
     public function testAJobNameWithAnEncodedSlashReachesTheCatchAllHandler(): void
@@ -341,17 +341,17 @@ class SymfonyBridgeTest extends TestCase
         yield 'config' => ['GET', '/dapr/config', ''];
         yield 'subscribe' => ['GET', '/dapr/subscribe', ''];
         yield 'method' => ['PUT', '/actors/Foo/plain/method/run', '{}'];
-        yield 'method, encoded id' => ['PUT', '/actors/Foo/x%2Fy/method/run', '{}'];
-        yield 'method, encoded colon' => ['PUT', '/actors/Foo/a%3Ab/method/run', '{}'];
-        yield 'method, extra segments' => ['PUT', '/actors/Foo/a/b/c/method/run', '{}'];
-        yield 'method, unknown type' => ['PUT', '/actors/Nope/x%2Fy/method/run', '{}'];
+        yield 'method with encoded id' => ['PUT', '/actors/Foo/x%2Fy/method/run', '{}'];
+        yield 'method with encoded colon' => ['PUT', '/actors/Foo/a%3Ab/method/run', '{}'];
+        yield 'method with extra segments' => ['PUT', '/actors/Foo/a/b/c/method/run', '{}'];
+        yield 'method with unknown type' => ['PUT', '/actors/Nope/x%2Fy/method/run', '{}'];
         yield 'timer' => ['PUT', '/actors/Foo/x%2Fy/method/timer/t1', '{"callback":"run"}'];
         yield 'reminder' => ['PUT', '/actors/Foo/x%2Fy/method/remind/r1', '{"dueTime":"0h0m5s0us","period":"0h0m5s0us","data":null}'];
         yield 'deactivate' => ['DELETE', '/actors/Foo/x%2Fy', ''];
         yield 'named job' => ['POST', '/job/nightly', '{}'];
         yield 'catch-all job' => ['POST', '/job/other', '{}'];
-        yield 'job, encoded slash' => ['POST', '/job/a%2Fb', '{}'];
-        yield 'job, split name' => ['POST', '/job/a/b', '{}'];
+        yield 'job with encoded slash' => ['POST', '/job/a%2Fb', '{}'];
+        yield 'job with split name' => ['POST', '/job/a/b', '{}'];
         yield 'topic' => ['POST', '/dapr/pubsub/bus/orders', self::CLOUD_EVENT];
         yield 'binding event' => ['POST', '/cron', '{"tick":1}'];
         yield 'binding probe' => ['OPTIONS', '/cron', ''];

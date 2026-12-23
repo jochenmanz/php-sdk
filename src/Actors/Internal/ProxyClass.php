@@ -115,7 +115,7 @@ final class ProxyClass
             if ($base->hasMethod($method->getName()) && !$base->getMethod($method->getName())->isAbstract()) {
                 if (!self::inheritable($base->getMethod($method->getName()), $method)) {
                     throw new \InvalidArgumentException(sprintf(
-                        "Cannot build an actor proxy for '%s': its method %s() has the name of a method the proxy has itself, with another signature. Rename the method.",
+                        "Cannot build an actor proxy for '%s': its method %s() conflicts with an internal proxy method of the same name and a different signature. Rename the method.",
                         $interface->getName(),
                         $method->getName(),
                     ));

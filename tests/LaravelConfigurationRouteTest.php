@@ -124,7 +124,7 @@ class LaravelConfigurationRouteTest extends TestCase
             $wrong->getStatusCode(),
             $right->getStatusCode(),
         ]);
-        self::assertCount(1, $this->updates, 'only the call with the token reaches the callback');
+        self::assertCount(1, $this->updates, 'Only requests with the valid token should reach the callback');
     }
 
     /**

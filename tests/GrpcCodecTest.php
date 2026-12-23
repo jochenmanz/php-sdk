@@ -63,23 +63,23 @@ class GrpcCodecTest extends TestCase
     /** @return iterable<string, array{array<string, mixed>, string}> */
     public static function encodings(): iterable
     {
-        yield 'nothing' => [[], ''];
+        yield 'empty message' => [[], ''];
         yield 'text' => [['text' => 'ü'], '0a02c3bc'];
-        yield 'bytes that are no text' => [['raw' => "\xFF\x00"], '1202ff00'];
-        yield 'a number of two bytes' => [['number' => 300], '18ac02'];
-        yield 'a negative number' => [['number' => -1], '18ffffffffffffffffff01'];
-        yield 'the largest number' => [['number' => PHP_INT_MAX], '18ffffffffffffffff7f'];
-        yield 'the smallest number' => [['number' => PHP_INT_MIN], '1880808080808080808001'];
+        yield 'arbitrary binary bytes' => [['raw' => "\xFF\x00"], '1202ff00'];
+        yield 'two-byte varint' => [['number' => 300], '18ac02'];
+        yield 'negative integer' => [['number' => -1], '18ffffffffffffffffff01'];
+        yield 'PHP_INT_MAX' => [['number' => PHP_INT_MAX], '18ffffffffffffffff7f'];
+        yield 'PHP_INT_MIN' => [['number' => PHP_INT_MIN], '1880808080808080808001'];
         yield 'true' => [['flag' => true], '2001'];
         yield 'floats' => [['real' => 1.5, 'small' => -0.5], '29000000000000f83f35000000bf'];
         yield 'fixed numbers' => [['fixed' => 1, 'fixed32' => 2], '390100000000000000850102000000'];
-        yield 'an optional zero is sent' => [['maybe' => 0], '4000'];
-        yield 'an empty child is sent' => [['child' => self::EMPTY], '4a00'];
-        yield 'a packed list' => [['numbers' => [1, 300]], '520301ac02'];
-        yield 'a list of texts' => [['texts' => ['a', '']], '5a01615a00'];
-        yield 'children' => [['children' => [[...self::EMPTY, 'number' => 1], self::EMPTY]], '620218016200'];
-        yield 'a map' => [['names' => ['a' => 'b']], '6a060a0161120162'];
-        yield 'a map by number' => [['byNumber' => [7 => [...self::EMPTY, 'flag' => true]]], '7206080712022001'];
+        yield 'explicit optional zero' => [['maybe' => 0], '4000'];
+        yield 'empty nested message' => [['child' => self::EMPTY], '4a00'];
+        yield 'packed repeated ints' => [['numbers' => [1, 300]], '520301ac02'];
+        yield 'repeated strings' => [['texts' => ['a', '']], '5a01615a00'];
+        yield 'repeated nested messages' => [['children' => [[...self::EMPTY, 'number' => 1], self::EMPTY]], '620218016200'];
+        yield 'string-keyed map' => [['names' => ['a' => 'b']], '6a060a0161120162'];
+        yield 'int-keyed map' => [['byNumber' => [7 => [...self::EMPTY, 'flag' => true]]], '7206080712022001'];
     }
 
     public function testFieldsMayComeInAnyOrderAndUnknownOnesAreSkipped(): void
@@ -132,12 +132,12 @@ class GrpcCodecTest extends TestCase
     /** @return iterable<string, array{array<string, mixed>}> */
     public static function misfits(): iterable
     {
-        yield 'no field of the message' => [['txet' => 'a']];
-        yield 'a text that is not UTF-8' => [['text' => "\xFF"]];
-        yield 'a number for a text' => [['text' => 5]];
-        yield 'a text for a number' => [['number' => '5']];
-        yield 'a scalar for a list' => [['numbers' => 5]];
-        yield 'a scalar for a child' => [['child' => 'x']];
+        yield 'unknown field' => [['txet' => 'a']];
+        yield 'invalid UTF-8 string' => [['text' => "\xFF"]];
+        yield 'int for string field' => [['text' => 5]];
+        yield 'string for int field' => [['number' => '5']];
+        yield 'scalar for repeated field' => [['numbers' => 5]];
+        yield 'scalar for nested message' => [['child' => 'x']];
     }
 
     public function testTheSchemaIsWhatTheProtosSay(): void

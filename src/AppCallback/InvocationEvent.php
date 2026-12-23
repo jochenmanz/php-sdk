@@ -30,7 +30,7 @@ final readonly class InvocationEvent
     ) {}
 
     /**
-     * The body as an object of this class, built like the `as` argument of the client's read methods.
+     * Hydrates the request body into an instance of `$type`, matching the `$as` parameter of client read methods.
      *
      * @template T of object
      *

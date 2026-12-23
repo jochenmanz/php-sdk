@@ -165,7 +165,7 @@ final class AppCallbacks
     }
 
     /**
-     * The registered subscriptions as the configuration object that apps can inject.
+     * Returns the registered subscriptions as an injectable configuration object.
      *
      * @internal used by the framework bridges
      */

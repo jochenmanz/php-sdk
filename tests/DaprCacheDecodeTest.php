@@ -32,15 +32,15 @@ class DaprCacheDecodeTest extends TestCase
         yield 'legacy envelope without value' => [['expiration' => null]];
         yield 'unknown codec' => [['codec' => 2, 'value' => base64_encode(serialize('a')), 'expiration' => null]];
         yield 'codec without value' => [['codec' => 1, 'expiration' => null]];
-        yield 'value that is not a string' => [['codec' => 1, 'value' => 7, 'expiration' => null]];
-        yield 'value that is not base64' => [['codec' => 1, 'value' => '***', 'expiration' => null]];
-        yield 'serialized object without a key' => [
+        yield 'non-string value' => [['codec' => 1, 'value' => 7, 'expiration' => null]];
+        yield 'invalid base64 value' => [['codec' => 1, 'value' => '***', 'expiration' => null]];
+        yield 'serialized object without key' => [
             ['codec' => 1, 'value' => base64_encode(serialize(new stdClass())), 'expiration' => null],
         ];
-        yield 'serialized enum without a key' => [
+        yield 'serialized enum without key' => [
             ['codec' => 1, 'value' => base64_encode(serialize(CacheDecodeStage::Ready)), 'expiration' => null],
         ];
-        yield 'serialized enum nested in an array without a key' => [
+        yield 'nested serialized enum without key' => [
             ['codec' => 1, 'value' => base64_encode(serialize(['s' => CacheDecodeStage::Ready])), 'expiration' => null],
         ];
     }
@@ -76,8 +76,8 @@ class DaprCacheDecodeTest extends TestCase
         );
         $pool = new DaprCachePool($this->state, serializationKey: self::SECRET);
 
-        self::assertFalse($pool->getItem('key')->isHit(), 'no signature');
-        self::assertFalse($pool->getItem('key')->isHit(), 'signature of the wrong type');
+        self::assertFalse($pool->getItem('key')->isHit(), 'missing signature');
+        self::assertFalse($pool->getItem('key')->isHit(), 'non-string signature');
         self::assertFalse($pool->getItem('key')->isHit(), 'wrong signature');
         self::assertSame('payload', $pool->getItem('key')->get());
     }
@@ -89,7 +89,7 @@ class DaprCacheDecodeTest extends TestCase
         self::assertInstanceOf(
             __PHP_Incomplete_Class::class,
             unserialize($serialized)[0],
-            'the fixture must be well-formed, so only the incomplete class can make it a miss',
+            'Fixture must be valid serialized data so only the incomplete class triggers a miss',
         );
         $this->state->method('get')->willReturn(new StateItem('key', self::signedEnvelope($serialized)));
 

@@ -151,7 +151,9 @@ abstract class TransactionalState
         match ($this->phase) {
             TransactionPhase::Open, TransactionPhase::Hydrating => null,
             TransactionPhase::Loading => throw IllegalStateTransition::of($this, $this->phase, $trigger),
-            TransactionPhase::New => throw new TransactionNotBegun(static::class . " cannot {$trigger} before begin()"),
+            TransactionPhase::New => throw new TransactionNotBegun(
+                "Cannot {$trigger} on " . static::class . ' before begin()',
+            ),
             TransactionPhase::Committed => $this->rejectCommitted(),
             TransactionPhase::Committing => throw IllegalStateTransition::of($this, $this->phase, $trigger),
         };

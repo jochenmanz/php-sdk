@@ -36,10 +36,10 @@ final class StateDeleteConstructionFailureTest extends TestCase
 
         try {
             new StateHandler($transport)->delete('s', 'a', 'b');
-            self::fail('the construction failure must surface');
+            self::fail('Construction failure must surface');
         } catch (\RuntimeException) {
         }
 
-        self::assertSame(['/v1.0/state/s/a'], $cancelled, 'the first delete was cancelled, not left running');
+        self::assertSame(['/v1.0/state/s/a'], $cancelled, 'First delete should be cancelled rather than left pending');
     }
 }

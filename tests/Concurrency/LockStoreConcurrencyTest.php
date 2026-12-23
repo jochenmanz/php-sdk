@@ -41,10 +41,10 @@ final class LockStoreConcurrencyTest extends TestCase
             }
         });
 
-        self::assertInstanceOf(LockReleasingException::class, $refused, 'the release did not pretend to succeed');
-        self::assertTrue($this->store->exists($key), 'the acquisition completed and the lock is held');
+        self::assertInstanceOf(LockReleasingException::class, $refused, 'Release must not report false success');
+        self::assertTrue($this->store->exists($key), 'Acquisition should complete and hold the lock');
         $this->store->delete($key);
-        self::assertFalse($this->store->exists($key), 'a release after the acquisition works');
+        self::assertFalse($this->store->exists($key), 'Release after acquisition should succeed');
     }
 
     public function testASecondAcquisitionOfTheSameKeyWhileOneIsPendingIsRefusedAndSendsNoSecondLock(): void
@@ -63,10 +63,10 @@ final class LockStoreConcurrencyTest extends TestCase
         self::assertInstanceOf(
             LockAcquiringException::class,
             $conflict,
-            'a pending local acquisition is an in-progress error: a conflict makes Symfony retry blockingly',
+            'Pending local acquisition must raise LockAcquiringException rather than LockConflictedException',
         );
         self::assertNotInstanceOf(LockConflictedException::class, $conflict);
-        self::assertCount(1, $this->sidecar->requested, 'one lock request, not two competing tokens');
+        self::assertCount(1, $this->sidecar->requested, 'Only one lock request should be sent');
         self::assertTrue($this->store->exists($key));
     }
 
@@ -88,7 +88,7 @@ final class LockStoreConcurrencyTest extends TestCase
             }
         });
 
-        self::assertSame([true, false], $acquired, 'the first acquisition could finish');
+        self::assertSame([true, false], $acquired, 'First acquisition should succeed');
         self::assertInstanceOf(LockAcquiringException::class, $second);
         self::assertCount(1, $this->sidecar->requested);
     }
@@ -109,8 +109,12 @@ final class LockStoreConcurrencyTest extends TestCase
             }
         });
 
-        self::assertSame(['delete', 'save'], $refused, 'the second store saw the acquisition the first one has pending');
-        self::assertCount(1, $this->sidecar->requested, 'no second lock and no unlock was sent');
+        self::assertSame(
+            ['delete', 'save'],
+            $refused,
+            'Second store must observe the pending acquisition from the first store',
+        );
+        self::assertCount(1, $this->sidecar->requested, 'No second lock or unlock request should be sent');
         self::assertTrue($this->store->exists($key));
     }
 
@@ -140,10 +144,10 @@ final class LockStoreConcurrencyTest extends TestCase
             }
         });
 
-        self::assertSame('refused', $acquisitionBetween, 'a release is unconfirmed until its last reply has come in');
+        self::assertSame('refused', $acquisitionBetween, 'Release remains unconfirmed until all responses arrive');
         self::assertFalse($this->store->exists($key));
         $this->store->save($key);
-        self::assertTrue($this->store->exists($key), 'once both replies are in, the key can be acquired again');
+        self::assertTrue($this->store->exists($key), 'Key should be acquirable again once both responses arrive');
     }
 
     public function testAnAcquisitionDuringAReleaseIsRefusedWhileTheReleaseIsUnconfirmed(): void
@@ -162,7 +166,7 @@ final class LockStoreConcurrencyTest extends TestCase
         });
 
         self::assertInstanceOf(LockAcquiringException::class, $refused);
-        self::assertCount(1, $this->sidecar->requested, 'only the unlock was sent');
+        self::assertCount(1, $this->sidecar->requested, 'Only the unlock request should be sent');
         self::assertFalse($this->store->exists($key));
     }
 

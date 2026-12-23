@@ -44,7 +44,7 @@ final readonly class BindingCallbacks
     }
 
     /**
-     * Answers the sidecar's startup `OPTIONS` probe (`2xx`/`405` subscribes the binding; `404` leaves it unbound).
+     * Responds to the sidecar's startup `OPTIONS` probe (`2xx`/`405` subscribes the binding; `404` leaves it unbound).
      */
     private function probe(): ResponseInterface
     {

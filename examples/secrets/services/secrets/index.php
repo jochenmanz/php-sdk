@@ -15,7 +15,7 @@ $builder->fallback(new class(new SecretsHandler(new \Dapr\Client\Transport\Guzzl
 			return $this->json(404, ['errorCode' => 'ERR_NOT_FOUND', 'message' => 'No such route']);
 		}
 
-		error_log('Fetching Secrets.');
+		error_log('Fetching secrets');
 		try {
 			$file_secrets = [
 				'simple-secret' => $this->handler->get('file-secrets', 'simple-secret')['simple-secret'] ?? null,

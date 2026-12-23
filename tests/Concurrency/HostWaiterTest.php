@@ -25,7 +25,7 @@ final class HostWaiterTest extends TestCase
     protected function tearDown(): void
     {
         Scheduler::get()->setWaiter(null);
-        self::assertSame(0, Scheduler::get()->liveTasks(), 'no task outlives its group');
+        self::assertSame(0, Scheduler::get()->liveTasks(), 'No task should outlive its group');
     }
 
     public function testHostWaiterSuspendsCallerWhileExternalPumpDrivesTheGroup(): void
@@ -52,7 +52,7 @@ final class HostWaiterTest extends TestCase
         ));
         $hostFiber->start();
 
-        self::assertTrue($hostFiber->isSuspended(), 'top-level all() yielded to the host instead of blocking');
+        self::assertTrue($hostFiber->isSuspended(), 'Top-level all() should suspend instead of blocking');
         self::assertSame(2, $scheduler->liveTasks());
         self::assertSame(2, $scheduler->inFlight());
 
@@ -62,7 +62,7 @@ final class HostWaiterTest extends TestCase
         }
 
         self::assertSame(['slow', 'fast'], $hostFiber->getReturn());
-        self::assertSame(1, $wakeups, 'settlement listener fires exactly once');
+        self::assertSame(1, $wakeups, 'Settlement listener should fire exactly once');
         self::assertSame(3, $pumps);
         self::assertSame(3, $sidecar->now);
     }
@@ -99,7 +99,7 @@ final class HostWaiterTest extends TestCase
 
         self::assertSame(['a', 'b'], $first->getReturn());
         self::assertSame(['c', 'd'], $second->getReturn());
-        self::assertSame(3, $sidecar->now, 'both host groups progressed together in three ticks');
+        self::assertSame(3, $sidecar->now, 'Both host groups should progress concurrently in 3 ticks');
     }
 
     public function testNestedGroupInsideTaskDoesNotInvokeTheHostWaiter(): void
@@ -127,7 +127,7 @@ final class HostWaiterTest extends TestCase
         }
 
         self::assertSame([['a'], 'b'], $host->getReturn());
-        self::assertSame(1, $waiterCalls, 'only the top-level group invokes the host waiter');
+        self::assertSame(1, $waiterCalls, 'Only the top-level group should invoke the host waiter');
     }
 
     public function testWaiterWakesOnlyAfterCancellationAndDescendantCleanupFinish(): void
@@ -295,7 +295,7 @@ final class HostWaiterTest extends TestCase
         }
 
         self::assertStringContainsString('bad', $host->getReturn());
-        self::assertSame(0, $observedInFlight, 'cancelled calls have already drained before the waiter wakes');
+        self::assertSame(0, $observedInFlight, 'Cancelled calls must drain before the waiter wakes');
         self::assertSame(0, $observedLiveTasks);
     }
 
@@ -316,7 +316,7 @@ final class HostWaiterTest extends TestCase
         self::assertNotSame(
             $taskFiber,
             $callbackFiber,
-            'an unrelated promise callback must not be drained inside the parent SDK task',
+            'Unrelated promise callback must not run inside the parent SDK task',
         );
     }
 
@@ -379,7 +379,7 @@ final class HostWaiterTest extends TestCase
             $groupA->resume();
         }
 
-        self::assertTrue($secondListenerRan, 'a throwing listener must not skip later listeners on the same group');
+        self::assertTrue($secondListenerRan, 'A throwing listener must not skip later listeners on the same group');
         self::assertSame(['c'], $groupCResult);
         self::assertSame(['b'], $groupB->getReturn(), 'Group B woke despite Group A wake throwing');
         self::assertSame(['a'], $groupA->getReturn());
@@ -406,13 +406,13 @@ final class HostWaiterTest extends TestCase
                     $cleanupFinished = true;
                 }
             });
-            self::fail('the waiter exception must propagate');
+            self::fail('Expected waiter exception to propagate');
         } catch (\RuntimeException $e) {
             self::assertSame('host cancelled', $e->getMessage());
         }
 
-        self::assertTrue($cleanupFinished, 'finally delay finished before the waiter exception reached the caller');
-        self::assertFalse($wakeCalled, 'listener was cleared before cancellation unwound the group');
+        self::assertTrue($cleanupFinished, 'Finally delay should finish before the waiter exception propagates');
+        self::assertFalse($wakeCalled, 'Settlement listener must be cleared before cancellation unwinds the group');
         self::assertSame(0, Scheduler::get()->liveTasks());
         self::assertSame(0, Scheduler::get()->inFlight());
         self::assertSame(1, $sidecar->cancelled);
@@ -456,13 +456,13 @@ final class HostWaiterTest extends TestCase
                     $finallyRan = true;
                 }
             });
-            self::fail('the waiter exception must propagate');
+            self::fail('Expected waiter exception to propagate');
         } catch (\RuntimeException $e) {
             self::assertSame('host cancelled', $e->getMessage());
         }
 
-        self::assertTrue($finallyRan, 'pending tasks were cancelled and unwound');
-        self::assertFalse($wakeCalled, 'listener was cleared before cancellation unwound the group');
+        self::assertTrue($finallyRan, 'Pending tasks should be cancelled and unwound');
+        self::assertFalse($wakeCalled, 'Settlement listener must be cleared before cancellation unwinds the group');
         self::assertSame(1, $sidecar->cancelled);
         self::assertSame(0, $sidecar->inFlight());
     }

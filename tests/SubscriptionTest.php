@@ -27,7 +27,7 @@ class SubscriptionTest extends TestCase
         self::assertSame(
             '/dapr/pubsub/ps/orders.v1_new-2~',
             new Subscription('ps', 'orders.v1_new-2~')->route,
-            'unreserved characters stay readable',
+            'Unreserved characters remain unencoded',
         );
     }
 

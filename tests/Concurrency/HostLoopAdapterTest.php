@@ -16,7 +16,8 @@ use PHPUnit\Framework\TestCase;
  * installs the scheduler waiter and pumps {@see Scheduler::pump()} from its own loop's timer.
  *
  * The tests that need a host library skip when it is missing, so the suite runs without the host-specific Composer
- * packages. The examples under `examples/{amp,react,swoole}` exercise the same adapters against a real sidecar in CI.
+ * packages. The examples under `examples/{amp,react,swoole}` exercise the same adapters against a local fixture server
+ * in CI.
  */
 final class HostLoopAdapterTest extends TestCase
 {
@@ -27,7 +28,7 @@ final class HostLoopAdapterTest extends TestCase
     protected function tearDown(): void
     {
         Scheduler::get()->setWaiter(null);
-        self::assertSame(0, Scheduler::get()->liveTasks(), 'no task outlives its group');
+        self::assertSame(0, Scheduler::get()->liveTasks(), 'No task should outlive its group');
     }
 
     public function testAmpHostLoopPumpsTheSchedulerFromARevoltTimer(): void
@@ -52,8 +53,8 @@ final class HostLoopAdapterTest extends TestCase
 
         self::assertSame(['a', 'b'], $result);
         self::assertSame(0, $sidecar->blockingWaits, 'both calls suspended instead of blocking');
-        self::assertGreaterThan(0, $observed['ticks'] ?? 0, 'the Revolt timer pumped the scheduler');
-        self::assertFalse($observed['running'] ?? true, 'the timer stops once nothing is pending');
+        self::assertGreaterThan(0, $observed['ticks'] ?? 0, 'Revolt timer should pump the scheduler');
+        self::assertFalse($observed['running'] ?? true, 'Timer should stop once idle');
         self::assertFalse($loop->running(), 'stop() cancels the timer');
     }
 
@@ -81,8 +82,8 @@ final class HostLoopAdapterTest extends TestCase
 
         self::assertSame(['a', 'b'], $result);
         self::assertSame(0, $sidecar->blockingWaits, 'both calls suspended instead of blocking');
-        self::assertGreaterThan(0, $observed['ticks'] ?? 0, 'the React timer pumped the scheduler');
-        self::assertFalse($observed['running'] ?? true, 'the timer stops once nothing is pending');
+        self::assertGreaterThan(0, $observed['ticks'] ?? 0, 'React timer should pump the scheduler');
+        self::assertFalse($observed['running'] ?? true, 'Timer should stop once idle');
         self::assertFalse($loop->running(), 'stop() cancels the timer');
     }
 
@@ -110,8 +111,8 @@ final class HostLoopAdapterTest extends TestCase
         }
 
         self::assertSame(['a', 'b'], $result);
-        self::assertGreaterThan(0, $observed['ticks'] ?? 0, 'the Swoole timer pumped the scheduler');
-        self::assertFalse($observed['running'] ?? true, 'the timer stops once nothing is pending');
+        self::assertGreaterThan(0, $observed['ticks'] ?? 0, 'Swoole timer should pump the scheduler');
+        self::assertFalse($observed['running'] ?? true, 'Timer should stop once idle');
         self::assertFalse($loop->running(), 'stop() cancels the timer');
     }
 
@@ -132,7 +133,7 @@ final class HostLoopAdapterTest extends TestCase
                 static fn(): string => $state->get('s', 'b')->key,
             );
             self::assertSame(['a', 'b'], $keys);
-            self::assertFalse($loop->running(), 'the timer was never needed');
+            self::assertFalse($loop->running(), 'Timer should not start outside the host loop');
         } finally {
             $loop->stop();
         }
@@ -156,7 +157,11 @@ final class HostLoopAdapterTest extends TestCase
 
         new \ReflectionMethod(SwooleHostLoop::class, 'dispatchReady')->invoke($loop);
 
-        self::assertSame(['first', 'second'], $woken, 'a wake that stops the loop must not drop the rest of the batch');
+        self::assertSame(
+            ['first', 'second'],
+            $woken,
+            'Stopping the loop during a wake must not drop remaining waiters',
+        );
     }
 
     /**

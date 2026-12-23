@@ -18,7 +18,7 @@ use ReflectionType;
 final class ProxyMethod
 {
     /**
-     * Methods of {@see \Dapr\Actors\Actor} that the runtime calls on the actor itself; a proxy has no business with them.
+     * Methods of {@see \Dapr\Actors\Actor} invoked only by the actor runtime, never through a proxy.
      */
     private const array RUNTIME_ONLY = ['remind', 'onactivation', 'ondeactivation'];
 

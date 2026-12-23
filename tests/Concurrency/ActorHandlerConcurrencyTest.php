@@ -121,7 +121,7 @@ final class ActorHandlerConcurrencyTest extends TestCase
             ),
         );
 
-        self::assertSame(3, $this->sidecar->now, 'two turns of three ticks finish after three, not six');
+        self::assertSame(3, $this->sidecar->now, 'Two 3-tick turns should finish in 3 ticks, not 6');
         self::assertSame(2, PingActor::$activations);
     }
 
@@ -165,14 +165,14 @@ final class ActorHandlerConcurrencyTest extends TestCase
                     }
                 });
             });
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
         self::assertTrue($cancelledInTheTurn);
 
         $answer = $this->runtime->resolveActor($reference, static fn(PingActor $actor): string => $actor->getId());
 
-        self::assertSame('a', $answer, 'a later turn runs on the same actor');
+        self::assertSame('a', $answer, 'Subsequent turn should run on the same actor');
     }
 
     public function testCancellationDuringActivationIsNotReportedAsNotFound(): void
@@ -194,14 +194,14 @@ final class ActorHandlerConcurrencyTest extends TestCase
                     throw $failure;
                 }
             });
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
 
-        self::assertInstanceOf(TaskCancelled::class, $thrown, 'the cancellation reaches the turn unchanged');
+        self::assertInstanceOf(TaskCancelled::class, $thrown, 'Cancellation must propagate to the turn unchanged');
         $this->sidecar->requested = [];
         $later = $this->runtime->resolveActor($reference, static fn(AbstractActor $actor): string => $actor->getId());
-        self::assertSame('a', $later, 'the key activates again afterwards');
+        self::assertSame('a', $later, 'Actor should reactivate on the next turn');
     }
 
     public function testATurnCancelledDuringItsCommitLeavesStateThatALaterTurnCanReadAndCommit(): void
@@ -243,14 +243,14 @@ final class ActorHandlerConcurrencyTest extends TestCase
                     throw $cancelled;
                 }
             });
-            self::fail('the failure must be rethrown');
+            self::fail('Expected failure to be rethrown');
         } catch (DaprException) {
         }
 
-        self::assertTrue($cancelledInTheCommit, 'the turn was cancelled while its commit was in flight');
-        self::assertSame([], $stored, 'the cancelled commit never reached the sidecar');
-        self::assertSame('initial', $write('fresh'), 'a later turn reads the state the sidecar holds');
-        self::assertSame(['value' => 'fresh'], $stored, 'and its own write commits');
+        self::assertTrue($cancelledInTheCommit, 'Turn should be cancelled while its commit is in flight');
+        self::assertSame([], $stored, 'Cancelled commit must not reach the sidecar');
+        self::assertSame('initial', $write('fresh'), 'Subsequent turn should read state from the sidecar');
+        self::assertSame(['value' => 'fresh'], $stored, 'Subsequent turn write should commit');
     }
 
     /**
@@ -289,8 +289,8 @@ final class ActorHandlerConcurrencyTest extends TestCase
 
         Concurrent::all(fn() => $call($this->handler, $actor), fn() => $call($this->handler, $actor));
 
-        self::assertSame(3, $this->sidecar->now, 'two calls of three ticks finish after three, not six');
-        self::assertSame(0, $this->sidecar->blockingWaits, 'the tasks were suspended, not blocked');
+        self::assertSame(3, $this->sidecar->now, 'Two 3-tick calls should finish in 3 ticks, not 6');
+        self::assertSame(0, $this->sidecar->blockingWaits, 'Tasks should suspend rather than block');
     }
 
     /**
@@ -303,7 +303,7 @@ final class ActorHandlerConcurrencyTest extends TestCase
 
         try {
             Concurrent::all(fn() => $call($this->handler, new ActorReference('a', 'Ping')));
-            self::fail('a 200 does not confirm the change');
+            self::fail('HTTP 200 must not confirm the change');
         } catch (DaprException $exception) {
             self::assertSame(200, $exception->getCode());
         }

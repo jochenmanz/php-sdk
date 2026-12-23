@@ -7,10 +7,10 @@ namespace Dapr\AppCallback;
 use Dapr\Client\ConfigurationItem;
 
 /**
- * One configuration change the sidecar delivered to a {@see ConfigurationReceiver}. Dapr 1.19 sends one update per
- * changed key, in no guaranteed order, and each subscription that covers the key gets its own update.
+ * One configuration change delivered by the sidecar to a {@see ConfigurationReceiver}. Dapr 1.19 sends one update per
+ * changed key, in no guaranteed order, and each subscription covering the key receives its own update.
  *
- * The keys come from the payload, never from the request path, which cannot carry every key faithfully.
+ * Keys are read from the payload, never from the request path, which cannot preserve every key verbatim.
  */
 final readonly class ConfigurationUpdate
 {

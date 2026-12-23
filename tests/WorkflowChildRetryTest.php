@@ -141,7 +141,7 @@ class WorkflowChildRetryTest extends TestCase
         $stopped = $harness->turn([ReplayHarness::childFailed(3, 'E', 'second')]);
 
         $this->assertSame([CompleteOrchestration::class], ReplayHarness::actionClasses($stopped->actions));
-        // Every turn replays the earlier failures, so the predicate asks about each attempt more than once.
+        // Every turn replays earlier failures, so the predicate runs for each attempt more than once.
         $this->assertSame(
             [
                 ['childWorkflow', 'Fulfil', 'first'],

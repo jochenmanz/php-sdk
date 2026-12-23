@@ -7,7 +7,7 @@ namespace Dapr\AppCallback;
 /**
  * Serves one method that other apps call through service invocation (`$client->invoke->invoke('this-app', 'method')`).
  *
- * A `Closure` with the same parameter and return shape is accepted wherever a handler is registered.
+ * A `Closure` with the same parameter and return types is accepted wherever a handler is registered.
  */
 interface InvocationHandler
 {

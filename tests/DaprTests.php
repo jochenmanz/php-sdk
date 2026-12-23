@@ -62,7 +62,7 @@ abstract class DaprTests extends TestCase
     public function assertRequestHasHeaders(array $expectedHeaders, \GuzzleHttp\Psr7\Request $request): void
     {
         foreach ($expectedHeaders as $name => $header) {
-            $this->assertTrue($request->hasHeader($name), 'Request does not have ' . $name);
+            $this->assertTrue($request->hasHeader($name), 'Request is missing header ' . $name);
             $actual = $request->getHeader($name);
             $this->assertTrue(in_array($header, $actual, strict: true), "Request missing '{$name}: {$header}', found '{$name}: {$actual[0]}'");
         }

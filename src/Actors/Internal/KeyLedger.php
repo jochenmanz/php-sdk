@@ -41,8 +41,8 @@ final class KeyLedger
     private int $nextStepId = 1;
 
     /**
-     * @param Retention $afterTurn what becomes of an activation whose outermost turn committed: `Keep` holds it for
-     *                             the next turn, `Drop` vacates it
+     * @param Retention $afterTurn what happens to an activation after its outermost turn commits: `Keep` retains it for
+     *                             the next turn; `Drop` removes it
      */
     public function __construct(
         private readonly Retention $afterTurn = Retention::Keep,

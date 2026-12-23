@@ -13,7 +13,7 @@ class StateSpentEtagTest extends DaprTests
 {
     public function testSecondSaveWithDefaultConsistencyDoesNotResendSpentEtags(): void
     {
-        // TestState's store defaults to eventual-last-write, so a save with no consistency still sends its ETags
+        // TestState's store defaults to eventual-last-write, so a save without consistency still sends its ETags.
         $stack = $this->getHttpClientStack([
             new Response(200, body: json_encode([['key' => 'with_initial', 'data' => 'initial', 'etag' => '24']])),
             new Response(204),
@@ -87,7 +87,7 @@ class StateSpentEtagTest extends DaprTests
 
         try {
             $manager->saveObject($state);
-            self::fail('a direct save would bypass the open transaction and spend its ETag');
+            self::fail('Direct save would bypass the open transaction and spend its ETag');
         } catch (\Dapr\Exceptions\IllegalStateTransition) {
         }
         $state->with_initial = 'changed';
@@ -100,9 +100,9 @@ class StateSpentEtagTest extends DaprTests
     /** @return iterable<string, array{list<array<string, mixed>>}> */
     public static function untaggedLoadResponses(): iterable
     {
-        yield 'no keys in store' => [[]];
-        yield 'key returned without an ETag' => [[['key' => 'with_initial', 'data' => 'initial']]];
-        yield 'key returned with an empty ETag' => [[['key' => 'with_initial', 'data' => 'initial', 'etag' => '']]];
+        yield 'missing key' => [[]];
+        yield 'key without ETag' => [[['key' => 'with_initial', 'data' => 'initial']]];
+        yield 'key with empty ETag' => [[['key' => 'with_initial', 'data' => 'initial', 'etag' => '']]];
     }
 
     /**

@@ -109,8 +109,16 @@ class WorkflowIntegrationTest extends TestCase
         $id = $this->client->workflow->scheduleNewWorkflow('Everything', input: ['numbers' => [5]]);
         $this->client->workflow->waitForWorkflowStart($id, timeoutSeconds: 20);
         proc_terminate($first, 9);
-        $this->client->workflow->raiseEvent($id, 'approved', true);
         $this->start([PHP_BINARY, __DIR__ . '/workflow-worker.php']);
+        // Until the sidecar has noticed both changes, it may reject the event
+        for ($try = 0; true; $try++) {
+            try {
+                $this->client->workflow->raiseEvent($id, 'approved', true);
+                break;
+            } catch (\Dapr\Exceptions\DaprException $failure) {
+                $try < 50 ? usleep(200_000) : throw $failure;
+            }
+        }
 
         self::assertSame([10], $this->finish($id)->getOutput()['doubled']);
     }

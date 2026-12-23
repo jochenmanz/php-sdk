@@ -283,10 +283,24 @@ class GrpcConnectionTest extends TestCase
         try {
             $this->inTask(static fn(): string => new Channel($server->client)->send('/Service/Slow', '', 0.05));
             self::fail('Expected call to time out');
-        } catch (GrpcException $failure) {
-            self::assertSame(GrpcStatus::DEADLINE_EXCEEDED, $failure->status);
+        } catch (SidecarUnavailable $unknown) {
+            self::assertStringContainsString('in time', $unknown->getMessage());
         }
         self::assertSame(0, $server->client->inFlight());
+    }
+
+    public function testACallThatIsResetHasNoAnswer(): void
+    {
+        $server = new GrpcServer(static fn(GrpcServer $server, int $stream) => $server->write(
+            Frame::RST_STREAM,
+            0,
+            $stream,
+            pack('N', 7),
+        ));
+
+        $this->expectException(SidecarUnavailable::class);
+        $this->expectExceptionMessage('reset without an answer');
+        $this->inTask(static fn(): string => new Channel($server->client)->send('/Service/Reset', ''));
     }
 
     public function testAShutdownRefusesOnlyTheCallsTheServerDidNotTake(): void
@@ -545,8 +559,8 @@ class GrpcConnectionTest extends TestCase
         $server->write(Frame::SETTINGS, 0, 0, pack('nN', 3, 1));
         $server->tick();
         self::assertSame([3], array_keys($server->headers));
-        $this->expectException(GrpcException::class);
-        $this->expectExceptionMessage('DEADLINE_EXCEEDED');
+        $this->expectException(SidecarUnavailable::class);
+        $this->expectExceptionMessage('in time');
         $expired->next()->wait();
     }
 

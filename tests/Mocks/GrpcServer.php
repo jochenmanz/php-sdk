@@ -46,11 +46,14 @@ final class GrpcServer implements Ticker
 
     /**
      * @param Closure(self, int, string, string): void|null $onMessage called with the stream, its path and a message
+     * @param resource|null $accepted a real connection to serve instead of `$client`
      */
     public function __construct(
         private readonly ?Closure $onMessage = null,
+        mixed $accepted = null,
     ) {
-        [$client, $this->socket] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0) ?: throw new \RuntimeException();
+        [$client, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0) ?: throw new \RuntimeException();
+        $this->socket = $accepted ?? $server;
         stream_set_blocking($this->socket, false);
         $this->client = new Connection($client, new Endpoint('sidecar', 50001));
         Scheduler::get()->attach($this);

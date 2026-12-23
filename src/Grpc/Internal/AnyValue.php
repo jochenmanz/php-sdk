@@ -28,6 +28,9 @@ final class AnyValue
 
     private const string PACKAGE = 'google.protobuf.';
 
+    /** Prefix of the type URL of a protobuf message. */
+    private const string MESSAGE = 'type.googleapis.com/';
+
     /**
      * @param array{type_url: string, value: string}|null $any
      *
@@ -45,8 +48,9 @@ final class AnyValue
         if ($name !== null) {
             return self::fromMessage($name, new Codec()->decode($name, $any['value']));
         }
-        // SDKs that schedule over gRPC put plain JSON or text into the payload, without a type or with a label.
-        $isText = !str_starts_with($type, self::PACKAGE) && mb_check_encoding($any['value'], 'UTF-8');
+        // SDKs that schedule over gRPC put plain JSON or text into the payload, without a type or with a label. The bytes
+        // of a real message must not be read as JSON, although some happen to be valid.
+        $isText = !str_starts_with($any['type_url'], self::MESSAGE) && mb_check_encoding($any['value'], 'UTF-8');
 
         return match (true) {
             $isText && json_validate($any['value']) => json_decode($any['value'], true),

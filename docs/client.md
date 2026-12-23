@@ -44,6 +44,9 @@ Retries of calls the sidecar makes to other apps and components are configured i
 [resiliency policy](https://docs.dapr.io/operations/resiliency/). The handlers reach the sidecar through a
 `Dapr\Client\Transport\SidecarTransport`; `GuzzleTransport` is the default, and `create(transport: ...)` swaps it.
 
+The few operations that Dapr offers only over gRPC, such as `jobs->list()` or `workflow->getHistory()`, use the two timeouts
+and the API token. Retries and logging do not apply to them.
+
 The Symfony bundle and the Laravel provider register a client for you; set the same timeout, retry and logging options
 under `dapr.client` in their configuration ([Symfony](hosting.md#symfony), [Laravel](hosting.md#laravel)).
 

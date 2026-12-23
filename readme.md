@@ -96,6 +96,7 @@ In another terminal, try `curl -X POST localhost:8080/order -d '{"item":"book"}'
 | [Actors](docs/actors.md) | Defining, hosting and calling actors; timers, reminders, typed proxies |
 | [Concurrency](docs/concurrency.md) | `Concurrent::all()`, `Concurrent::race()` and `delay()`, cancellation, what still blocks, context capture, driving a host event loop (Amp, ReactPHP, Swoole) |
 | [Workflows](docs/workflows.md) | Manage instances hosted by an external worker |
+| [Glossary](GLOSSARY.md) | The words this SDK and its guides use, and the ones that are easy to mix up |
 | [UPGRADE-2.0.md](UPGRADE-2.0.md) | Moving from `dapr/php-sdk` 1.x |
 
 # Contributing

@@ -60,4 +60,18 @@ class InvocationCallbackTest extends TestCase
 
         self::assertSame(500, $handler->handle(new ServerRequest('POST', '/boom'))->getStatusCode());
     }
+
+    public function testHttpMethodsAreRegisteredInAnyCase(): void
+    {
+        $handler = new DaprAppBuilder()
+            ->invocation('ping', static fn(InvocationEvent $event): string => $event->httpMethod, ['get', 'Post'])
+            ->build();
+
+        self::assertSame('"GET"', (string) $handler->handle(new ServerRequest('GET', '/ping'))->getBody());
+        self::assertSame('"POST"', (string) $handler->handle(new ServerRequest('POST', '/ping'))->getBody());
+        self::assertSame(
+            'GET, POST',
+            $handler->handle(new ServerRequest('PUT', '/ping'))->getHeaderLine('Allow'),
+        );
+    }
 }

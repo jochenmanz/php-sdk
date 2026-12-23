@@ -76,6 +76,9 @@ class CallbackActor extends AbstractActor implements CallbackActorApi
     /** @var list<array{string, mixed}> */
     public static array $log = [];
 
+    /** @var (Closure(Reminder): mixed)|null */
+    public static ?Closure $onRemind = null;
+
     public function __construct(
         protected string $id,
         private readonly CallbackActorState $state,
@@ -135,6 +138,9 @@ class CallbackActor extends AbstractActor implements CallbackActorApi
     #[\Override]
     public function remind(string $name, Reminder $data): void
     {
+        if (self::$onRemind !== null) {
+            (self::$onRemind)($data);
+        }
         self::$log[] = ['remind:' . $name, $data->data];
     }
 
@@ -218,6 +224,7 @@ class DaprAppHandlerTest extends DaprTests
     {
         parent::setUp();
         CallbackActor::$log = [];
+        CallbackActor::$onRemind = null;
         $this->logger = new RecordingLogger();
         $this->context = new ReentrancyTokenContext();
     }
@@ -392,6 +399,78 @@ class DaprAppHandlerTest extends DaprTests
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('', (string) $response->getBody());
         self::assertSame([['remind:wake', ['amount' => 3]]], CallbackActor::$log);
+    }
+
+    /** @return iterable<string, array{Throwable}> */
+    public static function httpExceptions(): iterable
+    {
+        yield 'malformed request' => [new \Dapr\Exceptions\Http\MalformedRequest('from the app')];
+        yield 'unauthorized' => [new \Dapr\Exceptions\Http\Unauthorized('from the app')];
+        yield 'not found' => [new \Dapr\Exceptions\Http\NotFound('from the app')];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('httpExceptions')]
+    public function testAnHttpExceptionFromInsideATurnIsAFailedTurn(Throwable $exception): void
+    {
+        CallbackActor::$onRemind = static fn() => throw $exception;
+
+        $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/a1/method/remind/wake', '{}'));
+
+        self::assertSame(500, $response->getStatusCode());
+        self::assertSame('ERR_CALLBACK_FAILED', $this->json($response)['errorCode']);
+    }
+
+    public function testAReminderRegisteredForATimestampIsDelivered(): void
+    {
+        $due = null;
+        CallbackActor::$onRemind = static function (Reminder $reminder) use (&$due): void {
+            $due = $reminder->dueTime;
+        };
+        $body = '{"data":null,"dueTime":"2020-01-01T10:00:00.5+01:00","period":""}';
+
+        $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/r1/method/remind/wake', $body));
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('0 00:00:00', $due?->format('%d %H:%I:%S'), 'a reminder that fires is due');
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function unreadableReminders(): iterable
+    {
+        yield 'due time' => ['{"dueTime":"zzz"}'];
+        yield 'period' => ['{"dueTime":"1s","period":"Pxx"}'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('unreadableReminders')]
+    public function testAReminderWithAnUnreadableIntervalIsMalformed(string $body): void
+    {
+        $response = $this->handler()->handle($this->request('PUT', '/actors/CallbackActor/r1/method/remind/wake', $body));
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame('ERR_MALFORMED_REQUEST', $this->json($response)['errorCode']);
+        self::assertSame([], CallbackActor::$log);
+    }
+
+    public function testAThrowingResponseMiddlewareAnswers500(): void
+    {
+        $broken = new class implements ResponseMiddleware {
+            public function response(ResponseInterface $response): ResponseInterface
+            {
+                throw new RuntimeException('secret detail');
+            }
+        };
+        $handler = $this->handler(fn(DaprAppBuilder $b) => $b->middleware(new HttpMiddlewareConfiguration(
+            requestMiddleware: [new Tracing()],
+            responseMiddleware: [$broken, new AddHeader()],
+        )));
+
+        $response = $handler->handle($this->request('GET', '/healthz', headers: ['traceparent' => '00-abc-def-01']));
+
+        self::assertSame(500, $response->getStatusCode());
+        self::assertSame('ERR_CALLBACK_FAILED', $this->json($response)['errorCode']);
+        self::assertStringNotContainsString('secret detail', (string) $response->getBody());
+        self::assertSame('00-abc-def-01', $response->getHeaderLine('traceparent'));
+        self::assertSame('seen', $response->getHeaderLine('X-Test'), 'the remaining middleware still runs');
     }
 
     public function testDeactivateAnswers200NotNoContent(): void

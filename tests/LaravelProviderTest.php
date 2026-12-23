@@ -19,6 +19,8 @@ interface LaravelCounterClient
 
 class LaravelProviderTest extends TestCase
 {
+    use \Dapr\Mocks\CleanDaprEnvironment;
+
     public function testDefaultMiddlewareHonorsContainerBindings(): void
     {
         $app = $this->app([]);

@@ -10,22 +10,7 @@ use PHPUnit\Framework\TestCase;
 
 class DaprHttpClientTest extends TestCase
 {
-    private string|false $originalToken;
-
-    protected function setUp(): void
-    {
-        $this->originalToken = getenv('DAPR_API_TOKEN');
-    }
-
-    protected function tearDown(): void
-    {
-        if ($this->originalToken === false) {
-            putenv('DAPR_API_TOKEN');
-            return;
-        }
-
-        putenv('DAPR_API_TOKEN=' . $this->originalToken);
-    }
+    use \Dapr\Mocks\CleanDaprEnvironment;
 
     public function testConfiguredTokenIsSentWithRequests(): void
     {
@@ -207,6 +192,36 @@ class DaprHttpClientTest extends TestCase
 
         $this->expectException(\GuzzleHttp\Exception\ServerException::class);
         $client->post('/v1.0/publish/p/t');
+    }
+
+    /** @return iterable<string, array{string, bool, int}> the ETag, whether an answer arrived, the calls made */
+    public static function deletes(): iterable
+    {
+        yield 'conditional, no answer' => ['e1', false, 1];
+        yield 'conditional, refused with a 503' => ['e1', true, 2];
+        yield 'unconditional, no answer' => ['', false, 2];
+        yield 'unconditional, refused with a 503' => ['', true, 2];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('deletes')]
+    public function testAConditionalDeleteWhoseAnswerIsLostIsNotRepeated(string $etag, bool $answered, int $calls): void
+    {
+        $client = DaprHttpClient::sidecar(retries: 2);
+        $sent = new \GuzzleHttp\Psr7\Request('DELETE', 'http://localhost/v1.0/state/store/key');
+        $mock = new MockHandler([
+            $answered ? new Response(503) : new \GuzzleHttp\Exception\ConnectException('connection reset', $sent),
+            new Response(204),
+        ]);
+        $client->getConfig('handler')->setHandler($mock);
+        $state = new \Dapr\Client\Handlers\StateHandler(new \Dapr\Client\Transport\GuzzleTransport($client));
+
+        try {
+            $state->delete('store', new \Dapr\Client\DeleteTransactionRequest('key', $etag));
+            self::assertSame(2, $calls);
+        } catch (\Dapr\Exceptions\SidecarUnavailable) {
+            self::assertSame(1, $calls);
+        }
+        self::assertCount(2 - $calls, $mock);
     }
 
     public function testANonSeekableRequestBodyIsNotRetried(): void

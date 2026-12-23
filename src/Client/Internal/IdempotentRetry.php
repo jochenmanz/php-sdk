@@ -28,7 +28,7 @@ final class IdempotentRetry
     /**
      * Retries a call that is safe to repeat when no response arrived or the sidecar answered `503`. Service invocation,
      * actor calls, output bindings and configuration subscribe and unsubscribe calls are never retried: their HTTP
-     * method does not describe their side effects.
+     * method does not describe their side effects. A conditional write (`If-Match`) is retried only after a `503`.
      */
     public static function middleware(int $retries): callable
     {
@@ -70,7 +70,13 @@ final class IdempotentRetry
             && !self::isEffectful($request, $path)
             // No response arrived: a refused, dropped or timed-out connection. A response that timed out while arriving
             // is a ResponseException, so the sidecar already served the call and it is not repeated.
-            && ($failure instanceof NetworkException || $response?->getStatusCode() === 503)
+            && (
+                $response?->getStatusCode() === 503
+                // A conditional write may have succeeded: its repeat would then compare against the changed key and
+                // report a conflict that never was
+                || $failure instanceof NetworkException
+                && !$request->hasHeader('If-Match')
+            )
             && self::rewindBody($request)
         );
     }

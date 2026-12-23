@@ -117,14 +117,7 @@ class StateHandler
                     'a JSON list of state items with keys',
                     static fn(array $items): bool => (
                         array_is_list($items)
-                        && ResponseJson::records($items, ['key'])
-                        && array_all(
-                            $items,
-                            static fn(array $item): bool => (
-                                in_array(get_debug_type($item['etag'] ?? null), ['null', 'string', 'int'], true)
-                                && in_array(get_debug_type($item['error'] ?? null), ['null', 'string'], true)
-                            ),
-                        )
+                        && ResponseJson::records($items, ['key'], ['etag' => ['string', 'int'], 'error' => ['string']])
                     ),
                 );
                 /** @var list<array{key: string, data?: mixed, etag?: string|int|null, error?: string}> $items */
@@ -262,8 +255,17 @@ class StateHandler
                     $response,
                     'a JSON object with a list of results',
                     static fn(array $data): bool => (
-                        ResponseJson::listOfRecords($data, 'results', [])
-                        && in_array(get_debug_type($data['token'] ?? null), ['null', 'string'], true)
+                        ResponseJson::optional($data, ['token' => ['string']])
+                        && ResponseJson::listOfRecords(
+                            $data,
+                            'results',
+                            [],
+                            [
+                                'key' => ['string'],
+                                'etag' => ['string', 'int'],
+                                'error' => ['string'],
+                            ],
+                        )
                     ),
                 );
                 /** @var array<string, mixed> $data */
@@ -343,13 +345,13 @@ class StateHandler
      */
     private static function queryResponse(array $data): StateQueryResponse
     {
-        /** @var list<array{key?: string, data?: mixed, etag?: string|null, error?: string|null}> $items */
+        /** @var list<array{key?: string, data?: mixed, etag?: string|int|null, error?: string|null}> $items */
         $items = $data['results'] ?? [];
         $results = array_map(
             static fn(array $item): StateQueryResult => new StateQueryResult(
                 key: $item['key'] ?? '',
                 data: $item['data'] ?? null,
-                etag: $item['etag'] ?? null,
+                etag: ($item['etag'] ?? null) === null ? null : (string) $item['etag'],
                 error: $item['error'] ?? null,
             ),
             $items,
@@ -364,14 +366,8 @@ class StateHandler
      */
     private function deleteRequest(string $path, DeleteTransactionRequest $delete): PromiseInterface
     {
-        $consistency =
-            $delete->consistency
-            ?? ($delete->etag !== '' ? Consistency::EventualFirstWrite : Consistency::EventualLastWrite);
-        if ($delete->etag !== '' && !$consistency->isFirstWrite()) {
-            $consistency = $consistency === Consistency::StrongLastWrite
-                ? Consistency::StrongFirstWrite
-                : Consistency::EventualFirstWrite;
-        }
+        $consistency = $delete->consistency ?? Consistency::EventualLastWrite;
+        $consistency = $delete->etag === '' ? $consistency : $consistency->withFirstWrite();
         $options = [
             'query' => [
                 'consistency' => $consistency->consistency(),

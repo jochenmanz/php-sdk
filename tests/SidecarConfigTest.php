@@ -7,15 +7,7 @@ use PHPUnit\Framework\TestCase;
 
 class SidecarConfigTest extends TestCase
 {
-    private const array VARIABLES = ['DAPR_HTTP_ENDPOINT', 'DAPR_HTTP_PORT', 'DAPR_API_TOKEN'];
-
-    #[\Override]
-    protected function tearDown(): void
-    {
-        foreach (self::VARIABLES as $name) {
-            putenv($name);
-        }
-    }
+    use \Dapr\Mocks\CleanDaprEnvironment;
 
     public function testDefaultsMatchTheDaprCli(): void
     {
@@ -41,5 +33,29 @@ class SidecarConfigTest extends TestCase
         $config = SidecarConfig::fromEnvironment();
 
         self::assertSame('https://dapr.example.com:8443', $config->httpEndpoint);
+    }
+
+    /** A framework's `.env` loader may fill only `$_SERVER` and `$_ENV`. */
+    public function testVariablesThatOnlyPhpKnowsCountToo(): void
+    {
+        $_SERVER['DAPR_HTTP_PORT'] = '3601';
+        $_ENV['DAPR_API_TOKEN'] = 'from-env';
+
+        self::assertEquals(new SidecarConfig('http://localhost:3601', 'from-env'), SidecarConfig::fromEnvironment());
+    }
+
+    public function testTheProcessEnvironmentWinsAndEmptyValuesDoNotCount(): void
+    {
+        putenv('DAPR_API_TOKEN=process');
+        $_SERVER['DAPR_API_TOKEN'] = 'server';
+        putenv('DAPR_HTTP_PORT=');
+        $_SERVER['DAPR_HTTP_PORT'] = '';
+        $_ENV['DAPR_HTTP_PORT'] = '3602';
+        $_SERVER['DAPR_HTTP_ENDPOINT'] = 'http://server:1';
+        $_ENV['DAPR_HTTP_ENDPOINT'] = 'http://env:1';
+
+        self::assertEquals(new SidecarConfig('http://server:1', 'process'), SidecarConfig::fromEnvironment());
+        unset($_SERVER['DAPR_HTTP_ENDPOINT'], $_ENV['DAPR_HTTP_ENDPOINT']);
+        self::assertSame('http://localhost:3602', SidecarConfig::fromEnvironment()->httpEndpoint);
     }
 }

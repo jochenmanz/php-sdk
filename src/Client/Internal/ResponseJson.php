@@ -62,28 +62,47 @@ final class ResponseJson
     }
 
     /**
-     * @param array<array-key, mixed> $value
-     * @param list<string> $strings
+     * Whether every named field is absent, null or of one of its types. Dapr omits zero values, so a field that is
+     * missing is never wrong.
+     *
+     * @param array<array-key, mixed> $record
+     * @param array<string, list<string>> $types `get_debug_type()` names by field
      */
-    public static function listOfRecords(array $value, string $key, array $strings): bool
+    public static function optional(array $record, array $types): bool
+    {
+        return array_all($types, static fn(array $allowed, string $field): bool => in_array(
+            get_debug_type($record[$field] ?? null),
+            ['null', ...$allowed],
+            true,
+        ));
+    }
+
+    /**
+     * @param array<array-key, mixed> $value
+     * @param list<string> $strings the fields that must be strings
+     * @param array<string, list<string>> $optional see {@see optional()}
+     */
+    public static function listOfRecords(array $value, string $key, array $strings, array $optional = []): bool
     {
         // @mago-expect analysis:mixed-assignment — checked right below
         $list = $value[$key] ?? [];
 
-        return is_array($list) && array_is_list($list) && self::records($list, $strings);
+        return is_array($list) && array_is_list($list) && self::records($list, $strings, $optional);
     }
 
     /**
      * @param array<array-key, mixed> $list
-     * @param list<string> $strings
+     * @param list<string> $strings the fields that must be strings
+     * @param array<string, list<string>> $optional see {@see optional()}
      */
-    public static function records(array $list, array $strings): bool
+    public static function records(array $list, array $strings, array $optional = []): bool
     {
         return array_all(
             $list,
             static fn(mixed $record): bool => (
                 is_array($record)
                 && array_all($strings, static fn(string $field): bool => is_string($record[$field] ?? null))
+                && self::optional($record, $optional)
             ),
         );
     }

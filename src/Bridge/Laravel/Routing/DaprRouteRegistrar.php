@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Laravel\Routing;
 
 use Dapr\AppCallback\DaprAppHandler;
+use Dapr\AppCallback\RouteTable;
 use Dapr\Bridge\Laravel\Controller\DaprCallbackController;
 use Illuminate\Routing\Router;
 
@@ -25,8 +26,6 @@ use Illuminate\Routing\Router;
  */
 final readonly class DaprRouteRegistrar
 {
-    private const array SIDECAR_PREFIXES = ['/actors/', '/job/'];
-
     /**
      * @param list<string> $middleware
      */
@@ -79,7 +78,7 @@ final readonly class DaprRouteRegistrar
      */
     private static function slashAcceptingPlaceholders(string $path): array
     {
-        if (!array_any(self::SIDECAR_PREFIXES, static fn(string $prefix): bool => str_starts_with($path, $prefix))) {
+        if (!RouteTable::isSidecarPath($path)) {
             return [];
         }
 

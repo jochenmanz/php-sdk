@@ -52,10 +52,9 @@ class DaprCacheItem implements CacheItemInterface
     {
         $this->expiration = match (true) {
             $time === null => null,
-            $time instanceof DateInterval => new DateTimeImmutable(
-                'now + ' . $this->intervalToSeconds($time) . ' seconds',
-            ),
-            default => new DateTimeImmutable("now + {$time} seconds"),
+            $time instanceof DateInterval => new DateTimeImmutable()->add($time),
+            // Zero or a negative number expires the item at once
+            default => new DateTimeImmutable(sprintf('%+d seconds', $time)),
         };
 
         return $this;
@@ -71,6 +70,14 @@ class DaprCacheItem implements CacheItemInterface
     public function getExpiration(): ?DateTimeImmutable
     {
         return $this->expiration;
+    }
+
+    /**
+     * Whole seconds until the item expires, zero or less once it has; null for an item that never does.
+     */
+    public function secondsLeft(): ?int
+    {
+        return $this->expiration === null ? null : $this->expiration->getTimestamp() - time();
     }
 
     public function isExpired(): bool
@@ -107,13 +114,5 @@ class DaprCacheItem implements CacheItemInterface
         $item->isHit = true;
 
         return $item;
-    }
-
-    private function intervalToSeconds(DateInterval $interval): int
-    {
-        $ref = new DateTimeImmutable();
-        $end = $ref->add($interval);
-
-        return (int) ($end->getTimestamp() - $ref->getTimestamp());
     }
 }

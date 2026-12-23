@@ -11,6 +11,7 @@ use Dapr\Client\Transport\SidecarTransport;
 use Dapr\Concurrency\Await;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprException;
+use Dapr\Exceptions\MalformedResponse;
 use Dapr\Exceptions\WaitTimedOut;
 use Dapr\Helpers\JsonHelper;
 use Dapr\Workflow\WorkflowState;
@@ -88,22 +89,29 @@ class WorkflowHandler
 
     private function parseWorkflowStateResponse(ResponseInterface $response): WorkflowState
     {
+        $expected = 'a JSON object with an instanceID and a runtimeStatus';
+        $body = $response->getBody()->getContents();
+        // @mago-expect analysis:mixed-assignment — decoded JSON; its shape is checked right below
+        $data = ResponseJson::parse($response, $body, $expected);
+        if (!ResponseJson::records(
+            [$data],
+            ['instanceID', 'runtimeStatus'],
+            [
+                'workflowName' => ['string'],
+                'properties' => ['array'],
+            ],
+        )) {
+            throw MalformedResponse::expected($expected, $response, $body);
+        }
         /** @var array{
          *     instanceID: string,
          *     workflowName?: string|null,
          *     runtimeStatus: string,
-         *     createdAt?: string|null,
-         *     lastUpdatedAt?: string|null,
+         *     createdAt?: mixed,
+         *     lastUpdatedAt?: mixed,
          *     properties?: array<array-key, mixed>|null,
          * } $data
          */
-        $data = ResponseJson::decode(
-            $response,
-            'a JSON object with an instanceID and a runtimeStatus',
-            static fn(array $data): bool => (
-                ResponseJson::records([$data], ['instanceID', 'runtimeStatus']) && is_array($data['properties'] ?? [])
-            ),
-        );
 
         // Dapr omits empty fields (e.g. workflowName while an instance is still PENDING)
         return new WorkflowState(
@@ -112,26 +120,42 @@ class WorkflowHandler
             runtimeStatus: WorkflowStatus::tryFrom($data['runtimeStatus']) ?? throw new DaprException(
                 "Unknown workflow runtime status '{$data['runtimeStatus']}'",
             ),
-            createdAt: self::timestamp($data, 'createdAt'),
-            lastUpdatedAt: self::timestamp($data, 'lastUpdatedAt'),
+            createdAt: self::timestamp($response, $body, $data, 'createdAt'),
+            lastUpdatedAt: self::timestamp($response, $body, $data, 'lastUpdatedAt'),
             properties: $data['properties'] ?? [],
         );
     }
 
     /**
-     * @param array<string, mixed> $data
+     * @param array{instanceID: string, ...} $data
+     *
+     * @throws MalformedResponse when the state has no such time, or one that cannot be read
      */
-    private static function timestamp(array $data, string $field): \DateTimeImmutable
-    {
+    private static function timestamp(
+        ResponseInterface $response,
+        string $body,
+        array $data,
+        string $field,
+    ): \DateTimeImmutable {
         // @mago-expect analysis:mixed-assignment — decoded JSON; checked below
         $value = $data[$field] ?? null;
-        if (!is_string($value) || $value === '') {
-            throw new DaprException(
-                "The sidecar's workflow state for '{$data['instanceID']}' has no {$field}, so it cannot be trusted.",
-            );
+        try {
+            if (is_string($value) && $value !== '') {
+                return new \DateTimeImmutable($value);
+            }
+            $previous = null;
+        } catch (\DateMalformedStringException $malformed) {
+            $previous = $malformed;
         }
 
-        return new \DateTimeImmutable($value);
+        $status = $response->getStatusCode();
+        throw new MalformedResponse(
+            "The sidecar's workflow state for '{$data['instanceID']}' has no readable {$field}, so it cannot be trusted.",
+            $status,
+            $previous,
+            statusCode: $status,
+            responseBody: $body,
+        );
     }
 
     /**

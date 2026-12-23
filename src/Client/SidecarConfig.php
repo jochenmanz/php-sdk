@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
+use Dapr\Helpers\Internal\Environment;
+
 final readonly class SidecarConfig
 {
     public function __construct(
@@ -14,22 +16,15 @@ final readonly class SidecarConfig
 
     public static function fromEnvironment(): self
     {
-        return new self(httpEndpoint: self::httpEndpoint(), apiToken: self::env('DAPR_API_TOKEN'));
+        return new self(httpEndpoint: self::httpEndpoint(), apiToken: Environment::get('DAPR_API_TOKEN'));
     }
 
     private static function httpEndpoint(): string
     {
-        $endpoint = self::env('DAPR_HTTP_ENDPOINT');
+        $endpoint = Environment::get('DAPR_HTTP_ENDPOINT');
 
         return $endpoint !== null
             ? rtrim($endpoint, '/')
-            : 'http://localhost:' . (self::env('DAPR_HTTP_PORT') ?? '3500');
-    }
-
-    private static function env(string $name): ?string
-    {
-        $value = getenv($name);
-
-        return $value === false || $value === '' ? null : $value;
+            : 'http://localhost:' . (Environment::get('DAPR_HTTP_PORT') ?? '3500');
     }
 }

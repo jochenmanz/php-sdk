@@ -29,8 +29,8 @@ class InvokeHandler
      * A PSR-7 stream as `$data` is sent while the call blocks (see {@see invokeMethod()}).
      *
      * @param AppId|string $appId the target app ID, or an {@see AppId} with a namespace
-     * @param string $as the type to hydrate the JSON response into; `mixed` keeps decoded JSON, and an empty or
-     *                   body the app labels as something other than JSON comes back as the raw string (an empty body as null)
+     * @param string $as the type to hydrate the JSON response into; `mixed` keeps decoded JSON. A body the app
+     *                   labels as something other than JSON comes back as the raw string, and an empty one as null
      * @param array<string, string|list<string>> $query
      * @param array<string, string|non-empty-array<array-key, string>> $headers
      *

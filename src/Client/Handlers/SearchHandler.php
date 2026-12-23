@@ -19,7 +19,7 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Psr\Http\Message\ResponseInterface;
 
 /** Dapr 1.19 search API (alpha1). Query/options arrays use protobuf JSON field names. */
-// @mago-expect lint:too-many-methods — each alpha search operation has blocking and async twins.
+// @mago-expect lint:too-many-methods — each alpha search operation is a public method and a private request builder.
 class SearchHandler
 {
     public function __construct(

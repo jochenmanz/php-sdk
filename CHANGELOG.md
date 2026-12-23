@@ -107,8 +107,34 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
   implements `DaprThrowable`, so one `catch (DaprThrowable)` covers it: `FileCache` and `FileWriter` throw
   `CacheFailure` (still a `\RuntimeException`).
 
+- The remaining handlers check their answers too: a workflow state with an unreadable time, sidecar metadata, a state
+  query, a bulk publish report or an actor reminder with a field of the wrong type throws `MalformedResponse`, not a
+  `\TypeError` or a date parser's exception.
+- `getReminder()` reads a reminder that was registered for an RFC 3339 time, as other SDKs can do; its `dueTime` is the
+  time left. It used to throw. A reminder callback that carries such a time is delivered as well, and one with an
+  unreadable `dueTime` or `period` answers `400` instead of `500`. Go durations such as `0`, `+5s` and `.5s` are read too.
+- `ActorState` treats only public instance properties as state. Assigning a protected or private property from outside
+  the class saved it to the state store, and a state class with a public static property could not be activated.
+- An `HttpException` thrown inside an actor turn (`MalformedRequest`, `Unauthorized`) answers `500` like any other
+  failed turn, instead of the `400` or `401` of a bad callback.
+- A response middleware that throws gives `500 ERR_CALLBACK_FAILED`; the exception used to leave `DaprAppHandler`.
+- `DaprAppBuilder::invocation()` accepts its `httpMethods` in any case. Lower-case methods were registered but never
+  matched.
+- `DaprCachePool`: an invalid key throws an exception that implements PSR-6's `InvalidArgumentException`, and a key with
+  a trailing newline is invalid; `expiresAfter()` accepts zero and negative values instead of failing; saving an expired
+  item deletes its key, where it was stored with a TTL of 0, which Redis keeps forever.
+- `Topic::publish()` no longer passes the event to the logger.
+- `CloudEvent::validate()` returns false for an event without an `id`, `source` or `type` instead of raising an `\Error`.
+
 ### Changed
 
+- `SidecarConfig` finds the `DAPR_*` variables in `$_SERVER` and `$_ENV` as well, after the process environment, as
+  `TokenAuth` does for `APP_API_TOKEN`. A `DAPR_API_TOKEN` that only a framework's `.env` loader set was ignored. PHP copies the shell's variables into `$_SERVER`, so `putenv()`
+  alone no longer unsets one that the process inherited.
+- A transaction operation with a consistency but no ETag sends the consistency level, with `last-write`; it used to be
+  dropped. This includes the `#[StateStore]` consistency of a `TransactionalState`.
+- With `retries`, a delete that carries an ETag is retried only after a `503`, no longer when its answer was lost: the
+  first call may have worked, and the repeat could report a conflict that never was.
 - `StateManager::loadObject()` and `saveObject()` refuse a `TransactionalState` whose transaction is open (from
   `begin()` until `commit()` ends) with `IllegalStateTransition`: such a load would stage writes, and such a save would
   bypass the transaction.
@@ -214,6 +240,7 @@ HTTP-only 2.0 release. Upgrading from 1.x requires code changes; see
 - Deprecated 1.x classes: `Dapr\DaprClient`, `Dapr\Client`, `DaprClientBuilder`, `SecretManager`, `PubSub\Publish`,
   `PubSub\Subscriptions`, `StateManagerOld`, `TransactionalStateOld`.
 - Legacy actor proxy generators and the `#[DaprType]` attribute.
+- `Dapr\Client\DaprResponse`, which nothing returned.
 - The configurable serialization/deserialization framework and `Dapr\Formats`.
 - Config keys that nothing read: `grpc_port` and `log_level` (Symfony `dapr` config and Laravel `config/dapr.php`), and
   `state.default_store`. Ports come from `DAPR_*` environment variables through `SidecarConfig`. Remove these keys from

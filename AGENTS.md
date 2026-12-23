@@ -72,8 +72,8 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 State that changes over an object's life is an enum or a small set of readonly variants, not a bool or a nullable
 field: `TransactionPhase` (`TransactionalState`), `ActorStatePhase`, `KeyLedger`, its slot variants (`Activating`,
 `Active`, `RollingBackNested`, `Settling`, `Clearing`, `Evicting`) and `Retention` (`ActorRuntime`),
-`TaskOutcome` and `TaskKind` (`Task`), `AttemptInFlight`/`RetryTimerInFlight` (`RetryingTask`), `ObjectEtags`
-(`StateManager`) and `LockKeyPhase` (`DaprLockStore`). The object that holds the state guards its transitions and throws
+`TaskPhase` and `Cancellation` (`Task`), `GroupPhase` (`Group`), `RetryPhase` (`RetryingCall`), `ObjectEtags`
+(`StateManager`) and `LockLeasePhase` (`LockLease`). The object that holds the state guards its transitions and throws
 `Dapr\Exceptions\IllegalStateTransition` for misuse by the caller; input from the sidecar (callbacks) is
 tolerated, never rejected.
 
@@ -93,6 +93,9 @@ blocking-looking method (see Concurrency above); there are no `...Async` methods
 parameters through `Helpers\MetadataQuery::from()`.
 
 ## Documentation
+
+`GLOSSARY.md` defines the project's words; use its terms in code, tests and docs, and update it when a term is added or
+changes meaning. `docs/adr/` records decisions that are hard to reverse.
 
 `readme.md` is the landing page (support matrix, quick start, guide index). The guides are in `docs/`: `client.md`
 (including serialization), `concurrency.md` (Fiber concurrency and host event loops), `building-blocks.md`

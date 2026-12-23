@@ -78,7 +78,8 @@ with a non-empty ETag use `first-write` concurrency at the requested consistency
 empty ETag can still be insert-only, as with Redis. Conditional deletes send the ETag for the store to check. A write
 the sidecar answers with `409 Conflict` because an ETag no longer matches throws `EtagConflict`. That is the boundary:
 a store may report a stale ETag differently. A Redis transaction upsert with a stale ETag, for example, comes back as
-HTTP 500, so `transaction()` throws a plain `DaprException` there.
+HTTP 500, so `transaction()` throws a plain `DaprException` there. A transaction operation without an ETag sends the
+consistency level you ask for, always with `last-write`; whether the level has an effect depends on the store.
 
 `delete()` takes any number of keys and runs the deletes in parallel; use `transaction()` for an atomic batch. A string
 is an unconditional key; pass a `DeleteTransactionRequest` to supply an ETag or per-item consistency and metadata.
@@ -146,6 +147,9 @@ $state->value = 'not-ok';
 $state->ok();
 $state->commit();
 ```
+
+Assign a whole value to stage it. As with [actor state](actors.md#state-timers-reminders-and-lifecycle), a change inside
+an array or object the state holds is not noticed.
 
 ## Secrets
 

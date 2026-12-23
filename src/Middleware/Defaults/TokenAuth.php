@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Middleware\Defaults;
 
 use Dapr\Exceptions\Http\Unauthorized;
+use Dapr\Helpers\Internal\Environment;
 use Dapr\Middleware\RequestMiddleware;
 use Psr\Http\Message\RequestInterface;
 
@@ -25,7 +26,7 @@ class TokenAuth implements RequestMiddleware
     #[\Override]
     public function request(RequestInterface $request): RequestInterface
     {
-        $token = $this->token ?? self::environmentToken();
+        $token = $this->token ?? Environment::get('APP_API_TOKEN');
         if ($token === null || $token === '') {
             return $request;
         }
@@ -39,20 +40,5 @@ class TokenAuth implements RequestMiddleware
         }
 
         return $request;
-    }
-
-    private static function environmentToken(): ?string
-    {
-        foreach ([
-            getenv('APP_API_TOKEN'),
-            $_SERVER['APP_API_TOKEN'] ?? null,
-            $_ENV['APP_API_TOKEN'] ?? null,
-        ] as $token) {
-            if (is_string($token) && $token !== '') {
-                return $token;
-            }
-        }
-
-        return null;
     }
 }

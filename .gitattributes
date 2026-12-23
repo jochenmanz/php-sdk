@@ -1,7 +1,6 @@
 # Keep development files out of the Composer package
 /.github export-ignore
 /examples export-ignore
-/proto export-ignore
 /stubs export-ignore
 /tests export-ignore
 /.dockerignore export-ignore

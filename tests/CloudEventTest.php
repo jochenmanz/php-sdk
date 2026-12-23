@@ -259,4 +259,13 @@ class CloudEventTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         CloudEvent::fromArray(['specversion' => '1.0', 'id' => '', 'source' => 'app', 'type' => 'test']);
     }
+
+    public function testAnEventWithoutItsRequiredAttributesIsNotValid(): void
+    {
+        $event = new CloudEvent();
+
+        self::assertFalse($event->validate());
+        $this->expectException(LogicException::class);
+        $event->jsonSerialize();
+    }
 }

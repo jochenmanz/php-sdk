@@ -61,8 +61,9 @@ class MetadataHandler
             $response,
             'a JSON object with lists of typed actors and named components',
             static fn(array $data): bool => (
-                ResponseJson::listOfRecords($data, 'actors', ['type'])
-                && ResponseJson::listOfRecords($data, 'components', ['name', 'type'])
+                ResponseJson::optional($data, ['id' => ['string'], 'extended' => ['array']])
+                && ResponseJson::listOfRecords($data, 'actors', ['type'], ['count' => ['int']])
+                && ResponseJson::listOfRecords($data, 'components', ['name', 'type'], ['version' => ['string']])
             ),
         );
 

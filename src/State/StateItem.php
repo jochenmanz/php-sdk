@@ -39,9 +39,10 @@ class StateItem implements \JsonSerializable
             && ($this->hasExplicitConsistency || $this->consistency !== Consistency::StrongLastWrite)
         ) {
             $consistency = $this->consistency ?? Consistency::StrongLastWrite;
+            $consistency = $hasEtag ? $consistency->withFirstWrite() : $consistency;
             $item['options'] = [
                 'consistency' => $consistency->consistency(),
-                'concurrency' => $hasEtag ? 'first-write' : $consistency->concurrency(),
+                'concurrency' => $consistency->concurrency(),
             ];
         }
 

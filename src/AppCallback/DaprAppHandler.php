@@ -120,7 +120,13 @@ class DaprAppHandler implements RequestHandlerInterface
             /** @var array<array-key, ResponseMiddleware> $responseMiddleware */
             $responseMiddleware = $this->middleware->responseMiddleware;
             foreach ($responseMiddleware as $middleware) {
-                $response = $middleware->response($response);
+                try {
+                    $response = $middleware->response($response);
+                } catch (TaskCancelled $cancelled) {
+                    throw $cancelled;
+                } catch (Throwable $exception) {
+                    $response = $this->propagateTraceHeaders($request, $this->failedResponse($exception));
+                }
             }
 
             return $response;

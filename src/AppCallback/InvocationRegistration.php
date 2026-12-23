@@ -12,14 +12,19 @@ use LogicException;
  */
 final readonly class InvocationRegistration
 {
+    /** @var non-empty-list<string> upper case, as a request carries them */
+    public array $httpMethods;
+
     /**
-     * @param non-empty-list<string> $httpMethods
+     * @param non-empty-list<string> $httpMethods in any case
      */
     public function __construct(
         public string $method,
-        public array $httpMethods,
+        array $httpMethods,
         public LazyHandler $handler,
-    ) {}
+    ) {
+        $this->httpMethods = array_map(strtoupper(...), $httpMethods);
+    }
 
     public function route(): string
     {

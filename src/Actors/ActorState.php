@@ -66,7 +66,7 @@ abstract class ActorState
 
         $this->reference = $reference;
         $this->reflection = $reflection;
-        foreach ($this->reflection->getProperties(ReflectionProperty::IS_PUBLIC) as $property) {
+        foreach (DeclaredProperties::of($reflection) as $property) {
             // @mago-expect analysis:string-member-selector — unset the reflected public property to enable magic access
             unset($this->{$property->name});
         }
@@ -184,7 +184,7 @@ abstract class ActorState
     public function __get(string $key): mixed
     {
         $this->assertPhase('read', ActorStatePhase::Ready, ActorStatePhase::Committing);
-        if (!$this->reflection->hasProperty($key)) {
+        if (!DeclaredProperties::includes($this->reflection, $key)) {
             return null;
         }
 
@@ -222,7 +222,7 @@ abstract class ActorState
     public function __set(string $key, mixed $value): void
     {
         $this->assertPhase('write', ActorStatePhase::Ready);
-        if (!$this->reflection->hasProperty($key)) {
+        if (!DeclaredProperties::includes($this->reflection, $key)) {
             throw new InvalidArgumentException(
                 "{$key} on " . static::class . ' is not defined and thus will not be stored.',
             );
@@ -254,7 +254,7 @@ abstract class ActorState
     public function __isset(string $key): bool
     {
         $this->assertPhase('read', ActorStatePhase::Ready, ActorStatePhase::Committing);
-        if (!$this->reflection->hasProperty($key)) {
+        if (!DeclaredProperties::includes($this->reflection, $key)) {
             return false;
         }
 
@@ -264,7 +264,7 @@ abstract class ActorState
     public function __unset(string $key): void
     {
         $this->assertPhase('unset', ActorStatePhase::Ready);
-        if (!$this->reflection->hasProperty($key)) {
+        if (!DeclaredProperties::includes($this->reflection, $key)) {
             throw new InvalidArgumentException(
                 "{$key} on " . static::class . ' is not defined and thus cannot be deleted.',
             );

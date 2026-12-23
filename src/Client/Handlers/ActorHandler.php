@@ -232,8 +232,18 @@ class ActorHandler
                 $body = $response->getBody()->getContents();
                 // @mago-expect analysis:mixed-assignment — Dapr supplies reminder fields; validated below before Reminder::fromApi
                 $value = ResponseJson::parse($response, $body, 'a JSON object or null');
-                if ($value !== null && !is_array($value)) {
-                    throw MalformedResponse::expected('a JSON object or null', $response, $body);
+                if (
+                    $value !== null
+                    && (
+                        !is_array($value)
+                        || !ResponseJson::optional($value, [
+                            'dueTime' => ['string'],
+                            'period' => ['string'],
+                            'repetitions' => ['int'],
+                        ])
+                    )
+                ) {
+                    throw MalformedResponse::expected('a JSON object of reminder fields or null', $response, $body);
                 }
 
                 // The sidecar embeds the data as a JSON value, while Reminder::fromApi() decodes the JSON text of it
@@ -242,8 +252,16 @@ class ActorHandler
                     $value['data'] = JsonHelper::encode($value['data']);
                 }
 
-                // @mago-expect analysis:possibly-invalid-argument — Dapr supplies reminder fields; Reminder::fromApi retains validation of their values
-                return Reminder::fromApi($name, $value);
+                try {
+                    // @mago-expect analysis:possibly-invalid-argument — the fields were checked above
+                    return Reminder::fromApi($name, $value);
+                } catch (\InvalidArgumentException) {
+                    throw MalformedResponse::expected(
+                        'a reminder with a readable dueTime and period',
+                        $response,
+                        $body,
+                    );
+                }
             },
         );
     }

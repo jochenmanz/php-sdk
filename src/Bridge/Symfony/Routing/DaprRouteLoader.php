@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Symfony\Routing;
 
 use Dapr\AppCallback\DaprAppHandler;
+use Dapr\AppCallback\RouteTable;
 use Dapr\Bridge\Symfony\Controller\DaprCallbackController;
 use Symfony\Component\Config\Loader\Loader;
 use Symfony\Component\Routing\Route;
@@ -31,8 +32,6 @@ use Symfony\Component\Routing\RouteCollection;
  */
 final class DaprRouteLoader extends Loader
 {
-    private const array SIDECAR_PREFIXES = ['/actors/', '/job/'];
-
     public function __construct(
         private readonly DaprAppHandler $handler,
     ) {
@@ -74,10 +73,7 @@ final class DaprRouteLoader extends Loader
      */
     private static function pathAndRequirements(string $path): array
     {
-        $acceptsSlashes = array_any(self::SIDECAR_PREFIXES, static fn(string $prefix): bool => str_starts_with(
-            $path,
-            $prefix,
-        ));
+        $acceptsSlashes = RouteTable::isSidecarPath($path);
 
         // Symfony rejects a variable name used twice, so a generated name must avoid the route's own placeholders.
         $found = [];

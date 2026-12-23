@@ -122,6 +122,15 @@ final class RouteTable
         return array_map(static fn(array $entry): CallbackRoute => $entry['route'], $this->entries);
     }
 
+    /**
+     * Whether the path lies under a prefix the handler reserves for the sidecar's own callbacks. The framework bridges
+     * let the placeholders of these paths accept slashes, because no application route can live there.
+     */
+    public static function isSidecarPath(string $path): bool
+    {
+        return array_any(self::RESERVED_PREFIXES, static fn(string $prefix): bool => str_starts_with($path, $prefix));
+    }
+
     private static function isReserved(string $path): bool
     {
         // Dispatch compares literal segments after percent-decoding, so `/%6Aob/x` is `/job/x`: check that spelling too
@@ -130,11 +139,7 @@ final class RouteTable
         return array_any(
             [$path, $decoded],
             static fn(string $spelling): bool => (
-                in_array($spelling, self::RESERVED_PATHS, true)
-                || array_any(self::RESERVED_PREFIXES, static fn(string $prefix): bool => str_starts_with(
-                    $spelling,
-                    $prefix,
-                ))
+                in_array($spelling, self::RESERVED_PATHS, true) || self::isSidecarPath($spelling)
             ),
         );
     }

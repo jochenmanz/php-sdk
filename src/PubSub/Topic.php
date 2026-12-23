@@ -24,7 +24,11 @@ class Topic
      */
     public function publish(mixed $event, ?array $metadata = null, string $contentType = 'application/json'): void
     {
-        $this->logger->debug('Sending {event} to {topic}', ['event' => $event, 'topic' => $this->topic]);
+        // Never the event itself: payloads stay out of the logs, as they do for every other call
+        $this->logger->debug('Publishing an event to {pubsub}/{topic}', [
+            'pubsub' => $this->pubsub,
+            'topic' => $this->topic,
+        ]);
 
         if ($event instanceof CloudEvent) {
             $contentType = 'application/cloudevents+json';

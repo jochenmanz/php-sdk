@@ -385,4 +385,22 @@ class PublishTest extends DaprTests
         $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
         $this->getNewPubSubHandler($container->client)->publishBulk('pubsub', 'test', [['x' => 1]]);
     }
+
+    public function testPublishingThroughATopicDoesNotLogTheEvent(): void
+    {
+        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(204)]);
+        $logger = new class extends \Psr\Log\AbstractLogger {
+            public string $log = '';
+
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                $this->log .= $message . json_encode($context);
+            }
+        };
+
+        new Topic('pubsub', 'orders', $this->getNewPubSubHandler($container->client), $logger)->publish(['card' => '4111']);
+
+        self::assertStringContainsString('orders', $logger->log);
+        self::assertStringNotContainsString('4111', $logger->log);
+    }
 }

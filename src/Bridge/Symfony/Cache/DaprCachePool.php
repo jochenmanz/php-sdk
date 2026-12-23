@@ -14,7 +14,7 @@ use Psr\Cache\CacheItemPoolInterface;
 // @mago-expect lint:cyclomatic-complexity — PSR-6 deferred entries are read back, superseded and committed per key
 class DaprCachePool implements CacheItemPoolInterface
 {
-    private const string KEY_PATTERN = '/^[A-Za-z0-9_.-]+$/';
+    private const string KEY_PATTERN = '/^[A-Za-z0-9_.-]+$/D';
 
     /**
      * The deferred entries by key, each with the generation it was queued in. Another task may queue, replace or
@@ -114,11 +114,26 @@ class DaprCachePool implements CacheItemPoolInterface
         if ($payload === null) {
             return false;
         }
-        $metadata = $this->resolveTtlMetadata($item);
+        $ttl = $item->secondsLeft();
+        if ($ttl !== null && $ttl <= 0) {
+            // A state store reads a TTL of 0 as "keep forever" (Redis persists the key), so an item that has already
+            // expired is removed instead of stored
+            $this->state->delete($this->storeName, $this->prefix . $item->getKey());
+
+            return true;
+        }
 
         $this->state->save(
             $this->storeName,
-            new StateItem($this->prefix . $item->getKey(), $payload, metadata: $metadata),
+            new StateItem(
+                $this->prefix . $item->getKey(),
+                $payload,
+                metadata: $ttl === null
+                    ? []
+                    : [
+                        'ttlInSeconds' => (string) $ttl,
+                    ],
+            ),
         );
 
         return true;
@@ -162,24 +177,10 @@ class DaprCachePool implements CacheItemPoolInterface
         return $success;
     }
 
-    private function resolveTtlMetadata(DaprCacheItem $item): array
-    {
-        $expiration = $item->getExpiration();
-
-        if ($expiration === null) {
-            return [];
-        }
-
-        $now = new \DateTimeImmutable();
-        $diff = $expiration->getTimestamp() - $now->getTimestamp();
-
-        return $diff > 0 ? ['ttlInSeconds' => (string) $diff] : ['ttlInSeconds' => '0'];
-    }
-
     private function assertValidKey(string $key): void
     {
         if (preg_match(self::KEY_PATTERN, $key) !== 1) {
-            throw new \InvalidArgumentException("Invalid cache key: {$key}");
+            throw new InvalidCacheKey("Invalid cache key: {$key}");
         }
     }
 }

@@ -19,6 +19,8 @@ interface SymfonyCounterClient
 
 class SymfonyBundleTest extends TestCase
 {
+    use \Dapr\Mocks\CleanDaprEnvironment;
+
     /** @var list<SymfonyBridgeKernel> */
     private array $kernels = [];
 

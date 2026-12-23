@@ -38,7 +38,7 @@ final class TokenRequestOptions
                 throw new \TypeError('Guzzle headers must be an array or null.');
             }
 
-            // @mago-expect analysis:mixed-argument — Guzzle's headers accept integer keys as well.
+            // @mago-expect analysis:less-specific-argument — Guzzle's headers accept integer keys as well.
             $headers = array_change_key_case($config['headers'] ?? [], CASE_LOWER);
             $headers[TokenGuard::HEADER] = $token;
             $config['headers'] = $headers;

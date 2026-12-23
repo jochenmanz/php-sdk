@@ -40,6 +40,7 @@ use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
+use Dapr\Client\Internal\LazyClient;
 use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Client\Transport\RpcTransport;
 use Dapr\Client\Transport\SidecarTransport;
@@ -80,7 +81,6 @@ final class DaprServiceProvider extends ServiceProvider
         \Dapr\Client\Handlers\BinaryStoreHandler::class,
         \Dapr\Client\Handlers\SearchHandler::class,
         \Dapr\Client\Handlers\VectorHandler::class,
-        DaprClient::class,
         ActorStateManager::class,
         ActorRuntime::class,
         HealthCheck::class,
@@ -158,6 +158,12 @@ final class DaprServiceProvider extends ServiceProvider
             $this->app->singleton($service);
         }
 
+        $this->app->singleton(
+            DaprClient::class,
+            static fn(Container $app): DaprClient => new LazyClient(
+                static fn(string $handler): object => $app->make($handler),
+            ),
+        );
         $this->app->singleton(
             ActorHandler::class,
             static fn(Container $app): ActorHandler => new ActorHandler(

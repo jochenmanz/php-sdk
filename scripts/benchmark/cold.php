@@ -26,7 +26,7 @@ if (PHP_SAPI === 'cli') {
     $start("-S 127.0.0.1:{$web} " . __FILE__, $web, ['-dopcache.enable=1', '-dopcache.enable_cli=1', '-dpcov.enabled=0']);
     foreach (SCENARIOS as $scenario) {
         $runs = [];
-        for ($i = 0; $i < 320; ++$i) {
+        for ($i = 0; $i < 220; ++$i) {
             $run = json_decode((string) file_get_contents("http://127.0.0.1:{$web}/{$scenario}"), true);
             if ($i >= 20) {
                 $runs[] = $run;
@@ -68,7 +68,8 @@ switch (trim($_SERVER['REQUEST_URI'], '/')) {
     case 'event':
         $app = new DaprAppBuilder()->topic(new Subscription('pubsub', 'orders'), static function (): void {})->build();
         $event = '{"id":"1","source":"s","type":"t","specversion":"1.0","datacontenttype":"application/json","data":{"a":1}}';
-        $status = $app->handle(new ServerRequest('POST', '/dapr/runtime/sub/pubsub/orders', [], $event))->getStatusCode();
+        $status = $app->handle(new ServerRequest('POST', '/dapr/pubsub/pubsub/orders', [], $event))->getStatusCode();
+        $status === 200 || throw new LogicException("The event got status {$status}");
         break;
 }
 echo json_encode([
@@ -76,5 +77,4 @@ echo json_encode([
     'cpu' => $cpu() - $startedCpu,
     'files' => count(get_included_files()) - 1,
     'kb' => memory_get_peak_usage() / 1024,
-    'status' => $status ?? null,
 ]);

@@ -21,6 +21,7 @@ use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\VectorHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
+use Dapr\Client\Internal\LazyClient;
 use Dapr\Client\Transport\CurlTransport;
 use Dapr\Client\Transport\GrpcTransport;
 use Dapr\Client\Transport\RpcTransport;
@@ -36,24 +37,24 @@ class DaprClient
      * Pass the handlers by name: every new building block adds a parameter.
      */
     public function __construct(
-        public readonly StateHandler $state,
-        public readonly ActorHandler $actor,
-        public readonly PubSubHandler $pubsub,
+        public protected(set) StateHandler $state,
+        public protected(set) ActorHandler $actor,
+        public protected(set) PubSubHandler $pubsub,
         #[\SensitiveParameter]
-        public readonly SecretsHandler $secret,
-        public readonly BindingHandler $binding,
-        public readonly InvokeHandler $invoke,
-        public readonly SidecarHandler $sidecar,
-        public readonly WorkflowHandler $workflow,
-        public readonly ConfigurationHandler $configuration,
-        public readonly LockHandler $lock,
-        public readonly MetadataHandler $metadata,
-        public readonly JobsHandler $jobs,
-        public readonly CryptoHandler $crypto,
-        public readonly ConversationHandler $conversation,
-        public readonly BinaryStoreHandler $binaryStore,
-        public readonly SearchHandler $search,
-        public readonly VectorHandler $vector,
+        public protected(set) SecretsHandler $secret,
+        public protected(set) BindingHandler $binding,
+        public protected(set) InvokeHandler $invoke,
+        public protected(set) SidecarHandler $sidecar,
+        public protected(set) WorkflowHandler $workflow,
+        public protected(set) ConfigurationHandler $configuration,
+        public protected(set) LockHandler $lock,
+        public protected(set) MetadataHandler $metadata,
+        public protected(set) JobsHandler $jobs,
+        public protected(set) CryptoHandler $crypto,
+        public protected(set) ConversationHandler $conversation,
+        public protected(set) BinaryStoreHandler $binaryStore,
+        public protected(set) SearchHandler $search,
+        public protected(set) VectorHandler $vector,
     ) {}
 
     /**
@@ -92,28 +93,17 @@ class DaprClient
         $transport ??= new CurlTransport($sidecar, $timeout, $connectTimeout, $logger, $retries);
         $rpc ??= new GrpcTransport($sidecar, $timeout, $connectTimeout);
 
-        return new self(
-            state: new StateHandler($transport),
-            actor: new ActorHandler(
+        return new LazyClient(static fn(string $handler): object => match ($handler) {
+            ActorHandler::class => new ActorHandler(
                 $transport,
                 reentrancyTokenContext: $reentrancyTokenContext ?? new ReentrancyTokenContext(),
                 rpc: $rpc,
             ),
-            pubsub: new PubSubHandler($transport),
-            secret: new SecretsHandler($transport),
-            binding: new BindingHandler($transport),
-            invoke: new InvokeHandler($transport),
-            sidecar: new SidecarHandler($transport, logger: $logger ?? new NullLogger()),
-            workflow: new WorkflowHandler($transport, $rpc),
-            configuration: new ConfigurationHandler($transport),
-            lock: new LockHandler($transport),
-            metadata: new MetadataHandler($transport),
-            jobs: new JobsHandler($transport, $rpc),
-            crypto: new CryptoHandler($transport),
-            conversation: new ConversationHandler($transport),
-            binaryStore: new BinaryStoreHandler($transport),
-            search: new SearchHandler($transport),
-            vector: new VectorHandler($transport),
-        );
+            SidecarHandler::class => new SidecarHandler($transport, logger: $logger ?? new NullLogger()),
+            JobsHandler::class => new JobsHandler($transport, $rpc),
+            WorkflowHandler::class => new WorkflowHandler($transport, $rpc),
+            // @mago-expect analysis:unknown-class-instantiation — LazyClient asks only for its own handlers
+            default => new $handler($transport),
+        });
     }
 }

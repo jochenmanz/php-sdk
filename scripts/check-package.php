@@ -48,6 +48,7 @@ $projects = [
     'core' => [[], ['.', 'Bridge/Internal', 'Bridge/Swoole'], 'smoke.php'],
     'amp' => [['amphp/amp'], ['Bridge/Amp'], null],
     'react' => [['react/async', 'react/event-loop'], ['Bridge/React'], null],
+    'opentelemetry' => [['open-telemetry/api'], ['Tracing'], null],
     'php-di' => [['php-di/php-di', 'psr/container'], ['Bridge/PhpDi'], null],
     'psr11' => [['psr/container'], ['Bridge/Psr11'], null],
     'http-foundation' => [['symfony/http-foundation'], ['Bridge/HttpFoundation'], null],

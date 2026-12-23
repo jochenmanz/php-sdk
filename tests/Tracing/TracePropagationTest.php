@@ -9,19 +9,26 @@ use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\Handlers\BinaryStoreHandler;
 use Dapr\Client\Handlers\CryptoHandler;
 use Dapr\Client\Handlers\StateHandler;
+use Dapr\Client\SidecarConfig;
+use Dapr\Client\Transport\GrpcTransport;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Exceptions\DaprThrowable;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Testing\FakeSidecar;
 use Dapr\Tests\Client\Handlers\HandlerSuspensionTest;
+use Dapr\Tests\Mocks\GrpcListener;
 use Dapr\Tests\Mocks\VirtualSidecar;
 use Dapr\Tracing\Internal\CurrentTrace;
 use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Registry;
 use GuzzleHttp\Psr7\ServerRequest;
 use GuzzleHttp\Psr7\Utils;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanContext;
+use OpenTelemetry\API\Trace\TraceFlags;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
+use PHPUnit\Framework\Attributes\WithoutErrorHandler;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -89,6 +96,16 @@ class TracePropagationTest extends TestCase
         self::assertSame([['traceparent' => self::PARENT, 'tracestate' => 'vendor=1']], $this->sentTraces());
     }
 
+    public function testACallOverGrpcCarriesTheTrace(): void
+    {
+        $listener = new GrpcListener();
+        $rpc = new GrpcTransport(new SidecarConfig(grpcEndpoint: "localhost:{$listener->port}", apiToken: 'secret'));
+        $this->serve(self::PARENT, static fn() => Concurrent::all(static fn(): array => $rpc->call('TaskHubSidecarService/Hello', [])));
+
+        [$sent] = array_values($listener->connections[0]->headers);
+        self::assertSame([self::PARENT, 'secret'], [$sent['traceparent'] ?? null, $sent['dapr-api-token'] ?? null]);
+    }
+
     public function testAnOwnTraceOfTheCallerWins(): void
     {
         $this->sidecar->respondToInvoke('billing', 'total', 1);
@@ -106,6 +123,37 @@ class TracePropagationTest extends TestCase
                 'headers' => [7 => 'x', 'A' => 'y'],
                 'body' => 'b',
             ])),
+        );
+    }
+
+    #[WithoutErrorHandler]
+    public function testReadingTheSpanInATaskRaisesNoWarning(): void
+    {
+        set_error_handler(static fn(int $_, string $message): never => throw new \ErrorException($message));
+        try {
+            Concurrent::all($this->publish(...));
+        } finally {
+            restore_error_handler();
+        }
+
+        self::assertCount(1, $this->sentTraces());
+    }
+
+    public function testAnActiveSpanOfOpenTelemetryComesFirst(): void
+    {
+        $span = SpanContext::create(str_repeat('ab', 16), str_repeat('cd', 8), TraceFlags::SAMPLED);
+        $scope = Span::wrap($span)->activate();
+        try {
+            $this->serve(self::PARENT, $this->publish(...));
+            Concurrent::all($this->publish(...));
+        } finally {
+            $scope->detach();
+        }
+        $this->serve(self::PARENT, $this->publish(...));
+
+        self::assertSame(
+            [...array_fill(0, 2, '00-' . str_repeat('ab', 16) . '-' . str_repeat('cd', 8) . '-01'), self::PARENT],
+            array_column($this->sentTraces(), 'traceparent'),
         );
     }
 

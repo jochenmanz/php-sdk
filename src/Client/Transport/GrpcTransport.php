@@ -7,6 +7,7 @@ namespace Dapr\Client\Transport;
 use Dapr\Client\SidecarConfig;
 use Dapr\Grpc\Internal\Channel;
 use Dapr\Grpc\Internal\Schema;
+use Dapr\Tracing\Internal\CurrentTrace;
 
 /**
  * Default {@see RpcTransport}. Opens a connection for each call: these calls are rare, and an idle connection would need
@@ -44,7 +45,11 @@ final readonly class GrpcTransport implements RpcTransport
             throw new \InvalidArgumentException("The SDK does not support the gRPC method {$method}");
         }
         $began = hrtime(true);
-        $channel = Channel::open($this->config, min($this->connectTimeout, $this->timeout ?? INF));
+        $channel = Channel::open(
+            $this->config,
+            min($this->connectTimeout, $this->timeout ?? INF),
+            CurrentTrace::headers(),
+        );
         try {
             $left = $this->timeout === null ? null : max(0.0, $this->timeout - ((hrtime(true) - $began) / 1e9));
 

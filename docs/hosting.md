@@ -419,6 +419,9 @@ callback or an activity calls through the client belongs to the same trace as th
 Services, topics and stores then appear in one picture. The same goes for your other controllers on servers that fill `$_SERVER`
 for every request, such as php-fpm and FrankenPHP.
 
+If your app records spans with [OpenTelemetry](https://opentelemetry.io/docs/languages/php/), the calls appear below the span that is
+active.
+
 To use a trace of your own for a call to another app, pass its header:
 `$client->invoke->invoke('billing', 'total', headers: ['traceparent' => $traceParent])`.
 
@@ -428,7 +431,6 @@ To use a trace of your own for a call to another app, pass its header:
 - A fiber that you start yourself inside a callback has no trace. Run its work through
   `Concurrent::capture()`, see [Concurrency](concurrency.md).
 - On Swoole without fibers, coroutines that run at the same time share one trace.
-- The few operations that use the gRPC port, such as listing jobs, are not part of the trace.
 
 ## Reference
 

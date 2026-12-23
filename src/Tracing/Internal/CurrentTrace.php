@@ -101,12 +101,14 @@ final class CurrentTrace
             return [];
         }
         $headers = [];
-        // In the fiber of a task, OpenTelemetry warns that it uses the context of the main program, which is what we want.
-        set_error_handler(static fn(): bool => true, E_USER_WARNING);
+        $fiber = new UnknownFiber();
         try {
             TraceContextPropagator::getInstance()->inject($headers);
         } finally {
-            restore_error_handler();
+            $fiber->stop();
+        }
+        if ($fiber->isDetected) {
+            return []; // a task has inherited the trace of the fiber that started it
         }
 
         /** @var array<string, string> */
@@ -151,6 +153,6 @@ final class CurrentTrace
         /** @var array<string, string> $none */
         $none = [];
 
-        return self::$ofWork ??= new FiberLocal($none);
+        return self::$ofWork ??= new FiberLocal($none, self::headers(...));
     }
 }

@@ -333,17 +333,19 @@ $scenarios = [
         insist(static fn(): int => $proxies[0]->get());
         [$confirmed, $attempts, $failed] = [array_fill(0, count($proxies), 0), array_fill(0, count($proxies), 0), []];
         $method = option('method');
+        $outcomes = [];
         $began = microtime(true);
         each(number('n'), number('callers'), static function (int $i) use (
-            $proxies, &$confirmed, &$attempts, &$failed, $method,
+            $proxies, &$confirmed, &$attempts, &$failed, &$outcomes, $method,
         ): void {
             $index = $i % count($proxies);
             $target = $method === 'relay' ? ($index + 1) % count($proxies) : $index;
             $attempts[$target]++;
             try {
-                $proxies[$index]->{$method}(...($method === 'relay' ? [RUN . "-{$target}"] : [1]));
+                $proxies[$index]->{$method}($method === 'relay' ? RUN . "-{$target}/{$i}" : (string) $i);
                 $confirmed[$target]++;
             } catch (DaprException $failure) {
+                $outcomes[$i] = date('H:i:s ') . $failure->getMessage();
                 $failed[$failure->getMessage()] = ($failed[$failure->getMessage()] ?? 0) + 1;
                 Concurrent::delay(0.1);
             }
@@ -358,6 +360,9 @@ $scenarios = [
         }
         check($lost === 0, "{$lost} confirmed writes lost");
         check($invented === 0, "{$invented} writes without a call");
+        foreach (array_filter(counts('calls'), static fn(string $times): bool => (int) $times > 1) as $call => $times) {
+            printf("        call %s was executed %d times; the caller got: %s\n", $call, $times, $outcomes[$call] ?? 'a result');
+        }
         check(option('kill') !== '' || $failed === [], array_sum($failed) . ' calls failed');
         arsort($failed);
         foreach (array_slice($failed, 0, 5) as $message => $times) {

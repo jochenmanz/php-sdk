@@ -115,7 +115,10 @@ function done(string $set, string $id): void
 {
     static $units = 0;
     static $every = (int) (getenv('REPORT') ?: 0);
-    redis()->call('HINCRBY', counter($set), $id, 1);
+    $times = redis()->call('HINCRBY', counter($set), $id, 1);
+    if ($times > 1) {
+        logger()->warning('{set} {id} handled {times} times', compact('set', 'id', 'times'));
+    }
     if ($every > 0 && (++$units % $every) === 0) {
         report((string) $units);
     }
@@ -139,9 +142,10 @@ function report(string $label): void
 #[ActorInterface]
 interface ILoadCounter
 {
-    public function add(int $amount): int;
+    /** @param string $call unique, to notice a call that is executed twice */
+    public function add(string $call): int;
 
-    public function addSlowly(int $amount): int;
+    public function addSlowly(string $call): int;
 
     public function relay(string $target): int;
 
@@ -169,27 +173,29 @@ final class LoadCounter extends AbstractActor implements ILoadCounter
         return 'LoadCounter';
     }
 
-    public function add(int $amount): int
+    public function add(string $call): int
     {
-        $this->state->count += $amount;
-        done('turns', $this->getId());
+        $this->state->count++;
+        done('calls', $call);
 
         return $this->state->count;
     }
 
-    public function addSlowly(int $amount): int
+    public function addSlowly(string $call): int
     {
         $count = $this->state->count;
         Concurrent::delay(0.05);
-        $this->state->count = $count + $amount;
-        done('turns', $this->getId());
+        $this->state->count = $count + 1;
+        done('calls', $call);
 
         return $this->state->count;
     }
 
     public function relay(string $target): int
     {
-        return new ActorProxy(client()->actor)->get(ILoadCounter::class, $target, 'LoadCounter')->add(1);
+        [$id, $call] = explode('/', $target);
+
+        return new ActorProxy(client()->actor)->get(ILoadCounter::class, $id, 'LoadCounter')->add($call);
     }
 
     public function get(): int

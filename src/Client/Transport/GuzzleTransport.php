@@ -106,7 +106,9 @@ final readonly class GuzzleTransport implements PollableTransport
                 previous: $failure,
             ),
             $failure instanceof TransferException => new SidecarUnavailable(
-                self::unreachable($failure),
+                $transmission->isRepetitionRefused()
+                    ? 'The connection was lost before an answer arrived. Whether the call was executed is unknown.'
+                    : self::unreachable($failure),
                 previous: $failure,
             ),
             default => $failure,

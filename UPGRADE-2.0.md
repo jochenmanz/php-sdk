@@ -604,16 +604,19 @@ new \Dapr\Actors\ActorProxy($client->actor)->get(ICounter::class, $id)->incremen
 
    ```php
    // 2.0
-   public function onActivation(): void
+   class Counter extends \Dapr\Actors\AbstractActor implements ICounter
    {
-       if ($this->getTimer('autosave') === null) {
-           $this->createTimer(new \Dapr\Actors\Timer(
-               name: 'autosave',
-               dueTime: new \DateInterval('PT30S'),
-               period: new \DateInterval('PT30S'),
-               callback: 'save',
-               data: 1,
-           ));
+       public function onActivation(): void
+       {
+           if ($this->getTimer('autosave') === null) {
+               $this->createTimer(new \Dapr\Actors\Timer(
+                   name: 'autosave',
+                   dueTime: new \DateInterval('PT30S'),
+                   period: new \DateInterval('PT30S'),
+                   callback: 'save',
+                   data: 1,
+               ));
+           }
        }
    }
    ```
@@ -629,7 +632,7 @@ constructor needs its own state class. As in all of 2.0, an `array` property hol
 **Failures.** If an actor method throws, all its changes are rolled back, including those of nested calls.
 
 **Proxies.** The four proxy modes, their classes in `Dapr\Actors\Generators` and scripts that compile proxies are gone. The SDK writes
-each proxy class to a file once. See [Calling an actor](docs/actors.md#calling-an-actor) for the folder.
+each proxy class to a file once. See [Generated proxy classes](docs/actors.md#generated-proxy-classes) for the folder.
 
 **Rarely used parts.**
 
@@ -712,7 +715,7 @@ $sidecar->respond('POST', '/v1.0/actors/Cart/1/timers/autosave', new \GuzzleHttp
 ```
 
 A state object needs two arguments, `new CartState($sidecar->client()->actor, new \Psr\Log\NullLogger())`. See
-[Testing code that uses the client](docs/client.md#testing-code-that-uses-the-client).
+[Testing](docs/testing.md).
 
 ## 11. Other classes
 

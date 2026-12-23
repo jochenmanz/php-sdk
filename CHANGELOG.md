@@ -31,7 +31,7 @@ See [Creating a Dapr client](docs/client.md).
   `MalformedResponse` for an unexpected answer. All exceptions of the SDK implement `DaprThrowable`. `DaprException` has the
   HTTP status and Dapr's error code.
 - `FakeSidecar` replaces the sidecar in unit tests. See
-  [Testing code that uses the client](docs/client.md#testing-code-that-uses-the-client).
+  [Testing](docs/testing.md).
 
 **Changed**
 
@@ -47,7 +47,7 @@ See [Creating a Dapr client](docs/client.md).
 
 ### Serialization
 
-See [Serialization and typed responses](docs/client.md#serialization-and-typed-responses).
+See [Typed values](docs/client.md#typed-values).
 
 **New**
 

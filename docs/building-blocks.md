@@ -1,13 +1,24 @@
 # Building blocks
 
-Three building blocks have their own guides: [Workflows](workflows.md), [Actors](actors.md) and
-[Pub/Sub](pubsub.md). This page covers the others.
+What you can do with the [client](client.md), one building block at a time. [Pub/sub](pubsub.md), [actors](actors.md) and
+[workflows](workflows.md) have guides of their own.
 
-Every operation below is available on `DaprClient` (see [Creating a Dapr Client](client.md#creating-a-dapr-client))
-as a single synchronous-looking method with no `...Async` twin. Run multiple calls concurrently with
-[`Concurrent::all()`](concurrency.md). Calls that pass a stream to or from your code (`binaryStore->getStream()`,
-`crypto->encryptStream()`, `crypto->decryptStream()`, or a stream body passed to `binaryStore->set()` or `invoke`)
-block the entire group while running; see [Concurrency](concurrency.md#what-still-blocks).
+| I want to... | Section |
+| --- | --- |
+| Call another app, or serve its calls | [Service invocation](#service-invocation) |
+| Store and read data | [State](#state) |
+| Read a password or a key | [Secrets](#secrets) |
+| Send to, or receive from, an outside system such as a mail server or a queue | [Bindings](#bindings) |
+| Read settings and follow their changes | [Configuration](#configuration) |
+| Let only one process do something | [Distributed lock](#distributed-lock) |
+| Run something later or regularly | [Jobs](#jobs) |
+| Encrypt data with a key that the app never sees | [Cryptography](#cryptography) |
+| Call a language model | [Conversation](#conversation) |
+| Store files, search text or compare vectors | [Alpha data APIs](#alpha-data-apis) |
+
+The first argument of most methods is the name of a component, such as `statestore`: the `metadata.name` in its YAML file.
+Dapr's [component reference](https://docs.dapr.io/reference/components-reference/) lists the products behind each building
+block and their settings.
 
 ## Service invocation
 
@@ -26,8 +37,9 @@ $response = $client->invoke->invokeMethod(
 );
 ```
 
-Serve methods that other apps call with `DaprAppBuilder::invocation()`. The handler returns a value to send as JSON,
-`null` for an empty `200`, or its own PSR-7 response:
+Serve methods for other apps with `DaprAppBuilder::invocation()`, or with `invocations` in the configuration of
+[Symfony](hosting.md#symfony) and [Laravel](hosting.md#laravel). The handler returns a value to send as JSON, `null` for an
+empty `200`, or a PSR-7 response:
 
 ```php
 $handler = new \Dapr\AppCallback\DaprAppBuilder()
@@ -45,47 +57,57 @@ $handler = new \Dapr\AppCallback\DaprAppBuilder()
 
 ## State
 
-| You want to... | Use | On failure |
-| --- | --- | --- |
-| Read and write keys | `$client->state` (`StateHandler`) | throws `DaprException`; a save or delete the sidecar rejects with `409 Conflict` for a stale ETag throws its subclass `EtagConflict` |
-| Map an object's public properties to keys | `StateManager::loadObject()` / `saveObject()` | throws `SaveStateFailure` / `DeleteStateFailure` / `StaleObjectEtags` |
-| Change several properties atomically | a `TransactionalState` subclass: `begin()` ... `commit()` | throws; nothing is written before `commit()` |
+| You want to... | Use |
+| --- | --- |
+| Read and write keys | `$client->state` |
+| Read and write an object whose properties are keys | [`StateManager`](#state-objects-statemanager) |
+| Change several keys together or not at all | [`transaction()` or `TransactionalState`](#transactional-state) |
 
 ### Key-value operations
 
 ```php
-use Dapr\Consistency\Consistency;
-
-use Dapr\Client\DeleteTransactionRequest;
 use Dapr\State\StateItem;
 
-$item = $client->state->get('statestore', 'key', as: SomeClass::class); // ->value, ->etag
-try {
-    $client->state->save('statestore', $item->withValue($newValue)); // keeps the ETag
-} catch (\Dapr\Exceptions\EtagConflict $conflict) {
-    // someone else changed the key since it was read; read it again, or give up
-}
-$value = $client->state->get('statestore', 'key', as: 'string', consistency: Consistency::StrongFirstWrite)->value;
+$client->state->save('statestore', new StateItem('order-1', $order)); // any JSON value or object
+$item = $client->state->get('statestore', 'order-1', as: Order::class);
+$item->value; // the Order, or null when the key does not exist
+$client->state->delete('statestore', 'order-1');
 
+$client->state->save('statestore', new StateItem('a', 1), new StateItem('b', 2)); // several items in one call
 foreach ($client->state->getBulk('statestore', keys: ['a', 'b']) as $key => $item) {
     // $item->found, $item->value (or $item->valueAs(SomeClass::class)), $item->etag, $item->error
 }
-
-$client->state->save('statestore', new StateItem('a', 1), new StateItem('b', 2)); // several items in one call
-$client->state->delete('statestore', 'a', new DeleteTransactionRequest(key: '0', etag: $etag));
 ```
 
-`save()` takes only `StateItem`s, and `get()` returns one, with its value and ETag. HTTP saves and transaction upserts
-with a non-empty ETag use `first-write` concurrency at the requested consistency level, even when the caller selects
-`last-write`. An empty ETag supplies no match condition. For saves, an explicitly requested `first-write` with an
-empty ETag can still be insert-only, as with Redis. Conditional deletes send the ETag for the store to check. A write
-the sidecar rejects with `409 Conflict` because an ETag no longer matches throws `EtagConflict`. That is the boundary:
-a store may report a stale ETag differently. A Redis transaction upsert with a stale ETag, for example, comes back as
-HTTP 500, so `transaction()` throws a plain `DaprException` there. A transaction operation without an ETag sends the
-consistency level you ask for, always with `last-write`; whether the level has an effect depends on the store.
+`delete()` takes several keys and deletes them one by one, in parallel.
 
-`delete()` takes any number of keys and runs the deletes in parallel; use `transaction()` for an atomic batch. A string
-is an unconditional key; pass a `DeleteTransactionRequest` to supply an ETag or per-item consistency and metadata.
+#### Two writers and one key
+
+`save()` overwrites whatever is there. To notice that somebody else changed the key since you read it, send the **ETag**, the
+store's version of the value, back with the write:
+
+```php
+use Dapr\Client\DeleteTransactionRequest;
+use Dapr\Exceptions\EtagConflict;
+use Dapr\State\StateItem;
+
+$item = $client->state->get('statestore', 'stock', as: 'int');
+try {
+    $client->state->save('statestore', $item->withValue($item->value - 1)); // sends the ETag
+} catch (EtagConflict) {
+    // somebody else changed the key: read it again and retry, or give up
+}
+$client->state->delete('statestore', new DeleteTransactionRequest(key: 'stock', etag: $item->etag));
+```
+
+A store may report a stale ETag in its own way. In a transaction on Redis it arrives as a plain `DaprException` with status
+500, not as `EtagConflict`.
+
+`StateItem` and `get()` also accept a `Dapr\Consistency\Consistency`. It combines how many replicas must have the value
+(`Strong...` or `Eventual...`) with what happens to a second writer (`...FirstWrite` rejects it, `...LastWrite` overwrites).
+A write with an ETag always uses first-write. Whether the store distinguishes the levels is up to the store.
+
+#### Queries
 
 Stores that support queries, such as MongoDB, find values by their fields. `query()` takes a `StateQuery`, or the query as an
 array in Dapr's own format:
@@ -130,67 +152,63 @@ class MyState
 
 $stateManager = new \Dapr\State\StateManager($client->state);
 
-$stateManager->save(storeName: 'statestore', item: new \Dapr\State\StateItem(key: $key, value: $body));
-$stateManager->saveObject(new MyState());
-
 $state = new MyState();
 $stateManager->loadObject($state); // fills the public properties from the store
-$item = $stateManager->get(storeName: 'statestore', key: $key);
-$value = $item->value;
+$state->increment();
+$stateManager->saveObject($state);
 ```
 
-`saveObject()` uses available ETags from `loadObject()` by default. Pass `Consistency::StrongLastWrite` or
-`Consistency::EventualLastWrite` to write the object's public instance properties unconditionally.
+Every public property is one key. Pass a prefix to keep several objects of a class: `loadObject($state, prefix: 'user-7:')`,
+and the same for `saveObject()`. `saveObject()` sends the ETags that `loadObject()` has read, and throws `SaveStateFailure` when
+another process saved the object in between. Load an object again before you save it a second time, or you get a `StaleObjectEtags`. Pass `Consistency::StrongLastWrite` or `Consistency::EventualLastWrite` to
+`saveObject()` to overwrite in any case. The same value in the attribute does not switch these checks off.
 
 ### Transactional state
 
-Commit operations directly on the client:
+The store applies all operations of a transaction or none:
 
 ```php
-$transaction = [
-    \Dapr\Client\StateTransactionRequest::upsert(key: 'key', value: $newValue),
-    \Dapr\Client\StateTransactionRequest::delete(key: 'other-key'),
-];
-$client->state->transaction(storeName: 'statestore', operations: $transaction);
+use Dapr\Client\StateTransactionRequest;
+
+$client->state->transaction('statestore', [
+    StateTransactionRequest::upsert(key: 'order-1', value: $order),
+    StateTransactionRequest::delete(key: 'cart-1'),
+]);
 ```
 
-Or extend `TransactionalState` to stage changes on a state object:
+To collect changes on an object and write them at the end, extend `TransactionalState`:
 
 ```php
 #[\Dapr\State\Attributes\StateStore('statestore', \Dapr\Consistency\Consistency::StrongFirstWrite)]
-class SomeState extends \Dapr\State\TransactionalState
+class OrderTotals extends \Dapr\State\TransactionalState
 {
-    public string $value;
-
-    public function ok(): void
-    {
-        $this->value = 'ok';
-    }
+    public int $placed = 0;
+    public int $cancelled = 0;
 }
 
-$state = new SomeState(new \Dapr\State\StateManager($client->state), $logger); // any PSR-3 logger
-$state->begin();
-$state->value = 'not-ok';
-$state->ok();
-$state->commit();
+$state = new OrderTotals(new \Dapr\State\StateManager($client->state), $logger); // any PSR-3 logger
+$state->begin();       // loads the current values
+$state->placed += 1;
+$state->cancelled = 0;
+$state->commit();      // writes both, or neither
 ```
 
-Assign a whole value to stage it. As with [actor state](actors.md#state-timers-reminders-and-lifecycle), a change inside
-an array or object the state holds is not noticed.
+Assign whole values: `$state->items = [...$state->items, $item]`. A change inside an array or object, such as
+`$state->items[] = $item`, is not noticed.
 
 ## Secrets
 
 ```php
-// retrieve a single secret
-$secret = $client->secret->get(storeName: 'kubernetes', key: 'test');
-
-// retrieve all secrets
-$all = $client->secret->getBulk(storeName: 'kubernetes');
+$password = $client->secret->get(storeName: 'vault', key: 'db')['password'] ?? null;
+$all = $client->secret->getBulk(storeName: 'vault'); // every secret that the app may read
 ```
+
+A secret is an array, because some stores keep several values under one name. In a store with single values, such as a local
+file, the only key is the name of the secret: `get('file-secrets', 'api-key')['api-key']`.
 
 ## Bindings
 
-Send to an output binding:
+An output binding sends to an outside system:
 
 ```php
 use Dapr\Client\BindingRequest;
@@ -200,16 +218,15 @@ $response = $client->binding->send(
 );
 ```
 
-Receive input bindings with `DaprAppBuilder::binding()` ([hosting](hosting.md#hosting-the-app-callbacks)).
+The operation, here `create`, and the metadata depend on the
+[component](https://docs.dapr.io/reference/components-reference/supported-bindings/). An input binding works the other way
+round: the sidecar calls your handler when something happens outside, see [Handlers](hosting.md#handlers).
 
 ## Configuration
 
 ```php
-$items = $client->configuration->get(storeName: 'config', keys: ['beta']); // ['beta' => ConfigurationItem]; [] when absent
-
-$subscription = $client->configuration->register(storeName: 'config', keys: ['beta']); // needs an app channel
-// ... keep $subscription->id; when done:
-$client->configuration->unsubscribe($subscription->storeName, $subscription->id);
+$items = $client->configuration->get(storeName: 'config', keys: ['beta']);
+$beta = $items['beta']->value ?? 'off'; // a key that does not exist is missing from the array
 ```
 
 To follow changes in a long-running process without a web server, use a `ConfigurationWorker`:
@@ -230,7 +247,7 @@ $worker->run(); // until SIGTERM or SIGINT, or stop()
 The callback first receives the current values and then every change. It runs in the worker process, so the values reach only
 that process. To follow the configuration inside another worker, run both:
 `Concurrent::all($topicWorker->run(...), $worker->run(...))`. The worker uses the gRPC port and the HTTP port of the sidecar
-and needs no PHP extension.
+and needs no PHP extension. For how to run it in production, see [Workers](deployment.md#workers).
 
 - **Missed changes:** Dapr does not report every change, for example while the worker reconnects or after the component was
   reloaded. The worker therefore compares the store with the values your callback has applied, right after connecting and then
@@ -242,21 +259,9 @@ and needs no PHP extension.
   comparison.
 - **Postgres:** pass the channel of your trigger as `metadata: ['pgNotifyChannel' => 'config']`.
 
-An app with a web server can receive changes as callbacks instead. `register()` instructs the sidecar to POST changes for the specified keys (or the entire store when no keys are given)
-to the app, returning a `ConfigurationSubscription` with the store name and opaque `id`. The sidecar requires an app
-channel (`--app-port`); without one, registration fails with `ERR_APP_CHANNEL_NIL`. Mount a
-`Dapr\AppCallback\ConfigurationReceiver` to handle updates ([hosting](hosting.md#configuration-updates)).
-
-- Subscriptions live until `unsubscribe($storeName, $id)` ends them or the sidecar restarts; keep the ID or unsubscribe
-  in a `finally` block.
-- Neither `register()` nor `unsubscribe()` is retried by the client's `retries` option. When either fails without a
-  response (`SidecarUnavailable`), treat the outcome as unknown.
-- `unsubscribe()` returns `true` only for an HTTP 2xx response with JSON `{"ok":true}`, `false` for a 2xx without that
-  confirmation, and throws a `DaprException` for an error status.
+An app with a web server can receive changes as [callbacks](hosting.md#configuration-updates) instead.
 
 ## Distributed lock
-
-Dapr alpha API (`/v1.0-alpha1/lock`):
 
 ```php
 if ($client->lock->lock(storeName: 'lockstore', resourceId: 'report', lockOwner: 'worker-1', expiryInSeconds: 30)) {
@@ -269,15 +274,15 @@ if ($client->lock->lock(storeName: 'lockstore', resourceId: 'report', lockOwner:
 }
 ```
 
-`lock()` is a POST and is never retried: if the response is lost, the sidecar may hold a lock the caller never saw
-confirmed, remaining held until `expiryInSeconds` elapses. Choose an expiry you can afford to wait out.
+`lock()` returns `false` when somebody else holds the lock. The owner is a name that you choose; it must be different in every
+process. A lock cannot be extended, and it ends after `expiryInSeconds` even while you work, so choose a time that is long
+enough. If the answer to `lock()` is lost, the lock may be held until then. This is an alpha API of Dapr.
 
-For Symfony Lock integration (`DaprLockStore`), see [Symfony integrations](hosting.md#symfony-integrations).
+[`DaprLockStore`](hosting.md#symfony-integrations) connects Symfony Lock to it.
 
 ## Jobs
 
-Schedule, inspect and delete jobs; the sidecar calls your `DaprAppBuilder::job()` handler when a job fires
-([hosting](hosting.md#hosting-the-app-callbacks)):
+Dapr stores a job and calls your [job handler](hosting.md#handlers) with the same name when it is due:
 
 ```php
 use Dapr\Client\JobFailurePolicy;
@@ -298,21 +303,21 @@ foreach ($client->jobs->list() as $job) {
 $client->jobs->deleteByPrefix('report-');
 ```
 
-`list()` and `deleteByPrefix()` have no HTTP API in Dapr, so they use the sidecar's gRPC port (`DAPR_GRPC_ENDPOINT`, or
-`DAPR_GRPC_PORT` on localhost).
+`schedule` accepts `@daily`, `@every 5m` or a cron expression with seconds, `0 30 2 * * *`. Scheduling a name that exists
+fails unless you pass `overwrite: true`. `list()` and `deleteByPrefix()` use the gRPC port of the sidecar.
 
 ## Cryptography
-
-Dapr alpha API (`/v1.0-alpha1/crypto`). Use `encryptStream()` and `decryptStream()` for large payloads:
 
 ```php
 $sealed = $client->crypto->encrypt(storeName: 'vault', keyName: 'app-key', data: 'secret', keyWrapAlgorithm: 'RSA');
 $plain = $client->crypto->decrypt(storeName: 'vault', keyName: 'app-key', data: $sealed);
 ```
 
+The key stays in the component. For large data use `encryptStream()` and `decryptStream()`. This is an alpha API of Dapr.
+
 ## Conversation
 
-Dapr alpha API (`/v1.0-alpha2/conversation`) for LLM components:
+Call a language model through a component, so that the provider is a matter of configuration:
 
 ```php
 use Dapr\Client\Conversation\ConversationMessage;
@@ -324,10 +329,12 @@ $reply = $client->conversation->converse('openai', [
 echo $reply->text(); // $reply->toolCalls(), $reply->choices, $reply->raw['usage']
 ```
 
+This is an alpha API of Dapr.
+
 ## Alpha data APIs
 
-The `binaryStore`, `search` and `vector` handlers target Dapr 1.19 alpha components. Component capabilities and query
-options vary by provider, and alpha contracts may change with the runtime.
+Dapr 1.19 added these three APIs. What a component can do and which options a query takes depends on the provider, and the
+APIs may change with a new Dapr version.
 
 ### Binary store
 
@@ -347,13 +354,9 @@ try {
 $client->binaryStore->delete('files', 'invoices/123.pdf');
 ```
 
-`set()` accepts a byte string or PSR stream and rejects an existing filename unless `overwrite: true`. `get()`
-materializes the response as a string; use `getStream()` for large objects and close the stream when done. Filenames
-(including slashes) are encoded as a single path segment. Streamed responses keep the client's finite timeout.
-
-`getStream()` and a stream passed to `set()` block every task of a `Concurrent::all()` group until the response has
-started or the stream has been sent (see [Concurrency](concurrency.md#what-still-blocks)): drain and close the stream before you
-start further work in the same group.
+`set()` accepts a string or a PSR-7 stream, and rejects a name that exists unless you pass `overwrite: true`. `get()` reads the
+whole object into memory; use `getStream()` for large ones and close the stream. The client's timeout also covers the time you
+take to read the stream.
 
 ### Search
 
@@ -375,12 +378,12 @@ foreach ($results->hits as $hit) {
 }
 ```
 
-Also exposes `getIndex`, `listIndexes`, `deleteIndex`, `getDocuments` and `deleteDocuments`. `SearchDocument::content`
-holds raw bytes (not base64); the SDK handles HTTP protobuf encoding. Request arrays preserve provider-specific query,
-metadata, indexing and continuation options. Configure filterable fields in the component/index before using filters.
+There are also `getIndex()`, `listIndexes()`, `deleteIndex()`, `getDocuments()` and `deleteDocuments()`. The content of a
+`SearchDocument` is a string of bytes; do not encode it yourself. Options that only your provider knows go into the request
+array. Before you filter by a field, configure it as filterable in the component or index.
 
-Writes may complete immediately or be queued; inspect `ack` and `failedItems` before retrying, since a 200 response can
-carry per-document failures. Large 64-bit counts remain strings rather than losing precision.
+A write may succeed for some documents only: check `$write->failedItems`. `$write->ack` tells whether the documents are
+indexed already or queued. Very large counts arrive as strings.
 
 ### Vector search
 
@@ -402,8 +405,6 @@ foreach ($result->matches as $match) {
 }
 ```
 
-Also exposes `getCollection`, `listCollections`, `deleteCollection`, `getVectors`, `deleteVectors` and
-`batchQueryVectors`. Queries accept an explicit vector or `byId` (providers may exclude the source record from by-ID
-results). The SDK does not compute embeddings; supply vectors matching the collection's dimensions. Payloads are raw
-byte strings encoded by the SDK for HTTP transport. Inspect per-record write failures and per-query batch errors before
-retrying.
+There are also `getCollection()`, `listCollections()`, `deleteCollection()`, `getVectors()`, `deleteVectors()` and
+`batchQueryVectors()`. A query takes a vector, or `byId` for records similar to an existing one. The SDK does not compute
+embeddings: supply vectors with the dimensions of the collection. As with search, check the result for records that failed.

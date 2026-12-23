@@ -19,7 +19,7 @@ use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Concurrency\Internal\Ticker;
 use Dapr\Grpc\Internal\Codec;
-use Dapr\Mocks\GrpcServer;
+use Dapr\Tests\Mocks\GrpcServer;
 use Dapr\PubSub\Subscription;
 use Dapr\Workflow\ActivityContext;
 use Dapr\Workflow\Registry;

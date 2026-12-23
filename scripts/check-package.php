@@ -101,6 +101,7 @@ if ($extra = preg_grep(SHIPPED, $files, PREG_GREP_INVERT)) {
     fail("The archive must not contain:\n  " . implode("\n  ", $extra));
 }
 $guides = array_map(static fn(string $path): string => 'docs/' . basename($path), glob("$root/docs/*.md"));
+$guides = array_diff($guides, ['docs/state-machines.md']); // for people who work on the SDK
 if ($missing = array_diff([...REQUIRED_FILES, ...$guides], $files)) {
     fail("The archive lacks:\n  " . implode("\n  ", $missing));
 }

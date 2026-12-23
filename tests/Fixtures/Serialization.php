@@ -1,7 +1,10 @@
 <?php
 
+namespace Dapr\Tests\Fixtures;
+
 use Dapr\Deserialization\Attributes\ArrayOf;
 use Dapr\Deserialization\Attributes\AsClass;
+use DateTime;
 
 function get_example_json(): string
 {

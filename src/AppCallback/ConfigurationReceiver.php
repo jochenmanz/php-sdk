@@ -9,12 +9,12 @@ use Dapr\AppCallback\Internal\ConfigurationPayload;
 use Dapr\AppCallback\Internal\JsonResponses;
 use Dapr\Exceptions\Http\MalformedRequest;
 use Dapr\Exceptions\TaskCancelled;
+use Dapr\Helpers\Internal\ErrorLogger;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 use Throwable;
 
 /**
@@ -51,7 +51,7 @@ final class ConfigurationReceiver implements RequestHandlerInterface
         }
 
         $this->onUpdate = $onUpdate(...);
-        $this->logger = $logger ?? new NullLogger();
+        $this->logger = $logger ?? new ErrorLogger();
     }
 
     #[\Override]

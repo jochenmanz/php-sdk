@@ -308,6 +308,26 @@ class GrpcConnectionTest extends TestCase
         }
     }
 
+    public function testAGoodbyeIsReadEvenWhenNothingCanBeSentAnyMore(): void
+    {
+        $server = new GrpcServer();
+        $this->settle();
+        // More than the socket takes at once, so the rest waits to be sent when the server closes
+        $call = $server->client->call('/Service/Large', []);
+        $call->send(str_repeat('x', 60_000));
+        $server->raw(Frame::encode(Frame::WINDOW_UPDATE, 0, 0, pack('N', 8 << 20)));
+        $server->raw(Frame::encode(Frame::WINDOW_UPDATE, 0, 1, pack('N', 8 << 20)));
+        $call->send(str_repeat('x', 8 << 20));
+        $server->close(Frame::encode(Frame::GOAWAY, 0, 0, pack('NN', 0, 0)));
+        for ($tick = 0; $tick < 5; $tick++) {
+            $server->client->tick();
+        }
+
+        self::assertTrue($server->client->isDraining());
+        $this->expectException(ConnectionFailed::class);
+        $call->next()->wait();
+    }
+
     public function testALostConnectionFailsEveryCall(): void
     {
         $server = new GrpcServer();
@@ -465,6 +485,7 @@ class GrpcConnectionTest extends TestCase
     {
         yield ['localhost:50001', 'localhost', 50001, false];
         yield ['http://localhost:50001', 'localhost', 50001, false];
+        yield ['http://dapr.example.com', 'dapr.example.com', 443, false];
         yield ['https://dapr.example.com', 'dapr.example.com', 443, true];
         yield ['https://dapr.example.com:8443', 'dapr.example.com', 8443, true];
         yield ['dns:sidecar:50001', 'sidecar', 50001, false];

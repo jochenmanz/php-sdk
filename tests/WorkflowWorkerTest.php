@@ -458,6 +458,48 @@ class WorkflowWorkerTest extends TestCase
         self::assertSame(['long', 'last'], $this->serveLongWork([$lost]));
     }
 
+    /**
+     * A proxy may end the stream alone and keep the connection. The sidecar takes no results then either.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith([0])]
+    #[\PHPUnit\Framework\Attributes\TestWith([14])]
+    public function testAStreamThatEndsAloneEndsTheWorkFromIt(int $status): void
+    {
+        $ended = new GrpcServer(static function (GrpcServer $server, int $stream, string $path) use ($status): void {
+            self::assertStringNotContainsString('Complete', $path);
+            if ($path === self::HELLO) {
+                self::answer($server, $stream);
+
+                return;
+            }
+            $server->respond($stream, self::activity('Long', 1), self::activity('Buffered', 2));
+            $server->end($stream, $status);
+        });
+
+        self::assertNotContains('buffered', $this->serveLongWork([$ended]));
+    }
+
+    public function testAnItemThatArrivesWithAStopIsLeftToTheNextWorker(): void
+    {
+        $ran = [];
+        $registry = new Registry()->activity('Stop', function (int|\Dapr\Workflow\Runtime\ActivityContext $_, int $number) use (&$ran): void {
+            $ran[] = $number;
+            Concurrent::delay(0.02);
+            // Not read before the round in which this slot goes on
+            $frame = pack('CNa*', 0, strlen($item = self::activity('Stop', 2, '2')), $item);
+            fwrite(
+                new ReflectionProperty(GrpcServer::class, 'socket')->getValue($this->sidecars[0]),
+                \Dapr\Grpc\Internal\Http2\Frame::encode(0, 0, 3, $frame),
+            );
+            $this->sidecars[0]->client->tick();
+            $this->loop?->stop();
+        });
+
+        $this->serve($registry, [$this->sidecar([self::activity('Stop', 1, '1')])], concurrency: 2);
+
+        self::assertSame([1], $ran);
+    }
+
     public function testConnectionsThatEndWithAnErrorAreFailures(): void
     {
         $broken = static fn(): GrpcServer => new GrpcServer(static function (GrpcServer $server, int $stream, string $path): void {

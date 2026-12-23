@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Runtime;
 
 use Closure;
-use Dapr\Concurrency\Await;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Ticker;
 use Dapr\Concurrency\Scheduler;
@@ -167,26 +166,23 @@ final class WorkItemLoop implements Ticker
     }
 
     /**
-     * Ends with the connection: results can only be reported on it, so work in progress is cancelled when it closes, and
-     * the sidecar hands it out again.
+     * Ends with the connection or the stream of work items: the sidecar then takes no results, so work in progress is
+     * cancelled, and the sidecar hands it out again.
      *
      * @throws DaprException when the connection or a call on it fails, but not when it closes in good order
      */
     private function serveOver(Channel $channel): void
     {
         try {
-            $queue = new WorkItemQueue($channel->serverStream(self::GET_WORK_ITEMS, ['capabilities' => [
+            $queue = new WorkItemQueue($channel, $channel->serverStream(self::GET_WORK_ITEMS, ['capabilities' => [
                 self::HEALTH_PING,
             ]]));
             $this->queue = $queue;
             $this->logger->info('The workflow worker is connected');
-            Concurrent::race(static fn(): null => Await::polled($channel->closing()), function () use (
-                $channel,
-                $queue,
-            ): void {
+            Concurrent::race($queue->awaitEnd(...), function () use ($channel, $queue): void {
                 Concurrent::all(...array_fill(0, $this->concurrency, fn() => $this->work($channel, $queue)));
-                if (!$channel->acceptsCalls()) {
-                    Await::polled($channel->closing());
+                if (!$queue->isOpen()) {
+                    $queue->awaitEnd();
                 }
             });
         } catch (DaprException $failure) {
@@ -207,8 +203,8 @@ final class WorkItemLoop implements Ticker
      */
     private function work(Channel $channel, WorkItemQueue $queue): void
     {
-        $isWanted = fn(): bool => $this->isRunning() && $channel->acceptsCalls();
-        while ($isWanted() && ($item = $queue->next()) !== null) {
+        $isWanted = fn(): bool => $this->isRunning() && $queue->isOpen();
+        while (($item = $queue->next($isWanted)) !== null) {
             try {
                 $result = $this->executor->execute($item, $isWanted);
             } catch (DaprException $failure) {
@@ -220,7 +216,7 @@ final class WorkItemLoop implements Ticker
                 }
                 continue;
             }
-            if ($result !== null && $channel->acceptsCalls()) {
+            if ($result !== null && $queue->isOpen()) {
                 $this->report($channel, $result);
             }
         }

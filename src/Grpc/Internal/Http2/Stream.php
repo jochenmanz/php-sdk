@@ -43,6 +43,8 @@ final class Stream
     /** @var list<Promise> readers that wait for a message, first come first served */
     private array $readers = [];
 
+    private readonly EndSignal $end;
+
     private string $outgoing = '';
 
     private bool $finishing = false;
@@ -65,7 +67,9 @@ final class Stream
         private readonly Closure $flush,
         private readonly Closure $reset,
         private readonly Closure $wait,
-    ) {}
+    ) {
+        $this->end = new EndSignal($wait);
+    }
 
     public function send(string $message): void
     {
@@ -100,6 +104,16 @@ final class Stream
         $this->deliver();
 
         return $promise;
+    }
+
+    /**
+     * Fulfilled once the call has ended, even if messages wait to be read, and rejected when it failed.
+     *
+     * @return PromiseInterface<null, mixed>
+     */
+    public function ended(): PromiseInterface
+    {
+        return $this->end->promise();
     }
 
     /**
@@ -187,6 +201,7 @@ final class Stream
         $this->phase = StreamPhase::Ended;
         $this->failure = $failure;
         $this->deliver();
+        $this->end->give($failure);
     }
 
     public function isEnded(): bool

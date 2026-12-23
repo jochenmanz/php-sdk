@@ -12,7 +12,6 @@ use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Endpoint;
 use Dapr\Grpc\Internal\MalformedMessage;
-use GuzzleHttp\Promise\Promise;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
 use Throwable;
@@ -59,11 +58,7 @@ final class Connection implements Ticker
 
     private ConnectionPhase $phase = ConnectionPhase::Open;
 
-    /** Why the connection was lost. */
-    private ?Throwable $loss = null;
-
-    /** @var list<Promise> settled when the connection leaves the open phase */
-    private array $watchers = [];
+    private readonly EndSignal $end;
 
     private bool $greeted = false;
 
@@ -76,6 +71,9 @@ final class Connection implements Ticker
     private int $streamSendWindow = self::DEFAULT_WINDOW;
 
     private int $largestFrame = self::DEFAULT_FRAME;
+
+    /** Nothing can be sent any more, but there may be something left to read. */
+    private bool $isBroken = false;
 
     /** Received bytes the server has not been allowed to replace yet. */
     private int $uncredited = 0;
@@ -94,6 +92,7 @@ final class Connection implements Ticker
     ) {
         stream_set_blocking($socket, false);
         $this->socket = $socket;
+        $this->end = new EndSignal($this->drive(...));
         $this->headers = new HeaderDecoder();
         $this->outgoing = self::PREFACE;
         // No dynamic header table, no server push, and room to send ahead
@@ -225,15 +224,7 @@ final class Connection implements Ticker
      */
     public function closing(): PromiseInterface
     {
-        $promise = new Promise(function () use (&$promise): void {
-            if ($promise instanceof PromiseInterface) {
-                $this->drive($promise);
-            }
-        });
-        $this->watchers[] = $promise;
-        $this->tellWatchers();
-
-        return $promise;
+        return $this->end->promise();
     }
 
     /**
@@ -245,23 +236,7 @@ final class Connection implements Ticker
             return;
         }
         $this->phase = $failure === null ? ConnectionPhase::Draining : ConnectionPhase::Lost;
-        $this->loss = $failure;
-        $this->tellWatchers();
-    }
-
-    private function tellWatchers(): void
-    {
-        if ($this->phase === ConnectionPhase::Open) {
-            return;
-        }
-        [$watchers, $this->watchers] = [$this->watchers, []];
-        foreach ($watchers as $watcher) {
-            match (true) {
-                $watcher->getState() !== PromiseInterface::PENDING => null, // cancelled, with the task that waited
-                $this->loss !== null => $watcher->reject($this->loss),
-                default => $watcher->resolve(null),
-            };
-        }
+        $this->end->give($failure);
     }
 
     public function close(): void
@@ -295,13 +270,13 @@ final class Connection implements Ticker
         $ready = self::quietly(static function () use (&$readable, &$writable, &$except, $wait): int|false {
             return stream_select($readable, $writable, $except, 0, $wait);
         });
-        if ($ready !== false && $ready > 0) {
-            if ($writable !== []) {
-                $this->flush();
-            }
-            if ($readable !== []) {
-                $this->read();
-            }
+        $isReady = $ready !== false && $ready > 0;
+        // Read first, and also when nothing can be sent any more: the server may have said why it closes
+        if ($this->isBroken || $isReady && $readable !== []) {
+            $this->read();
+        }
+        if ($isReady && $writable !== []) {
+            $this->flush();
         }
         $this->expire();
     }
@@ -323,7 +298,7 @@ final class Connection implements Ticker
 
             return;
         }
-        if ($closed) {
+        if ($closed || $this->isBroken) {
             $this->lose(new SidecarUnavailable('The sidecar closed the gRPC connection'));
         }
     }
@@ -594,7 +569,8 @@ final class Connection implements Ticker
             $bytes = $this->outgoing;
             $written = self::quietly(static fn(): int|false => fwrite($socket, $bytes));
             if ($written === false) {
-                $this->lose(new SidecarUnavailable('The gRPC connection to the sidecar broke'));
+                $this->isBroken = true; // the next poll reads what is left, and closes
+                $this->outgoing = '';
 
                 return;
             }

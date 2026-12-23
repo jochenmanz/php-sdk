@@ -18,3 +18,23 @@ php -d opcache.enable_cli=1 -d pcov.enabled=0 scripts/benchmark/client.php
 
 `server.php` is the HTTP server that the scripts start. For numbers that mean something, install without dev packages
 (`composer install --no-dev`) before you run `cold.php`.
+
+## Where the time goes
+
+`flamegraph.php` shows which functions use the time. It needs the extension
+[Excimer](https://github.com/wikimedia/mediawiki-php-excimer) (`pie install wikimedia/excimer` or `pecl install excimer`), which
+looks at the running code a thousand times per second and hardly slows it down.
+
+```bash
+php scripts/benchmark/flamegraph.php                                     # state->get(); also: save, publish, concurrent, event
+php scripts/benchmark/flamegraph.php scripts/benchmark/workflow-replay.php # any other script, with its arguments
+php scripts/benchmark/flamegraph.php --wall concurrent                   # elapsed time, waiting included, not CPU time
+```
+
+It prints the 15 most expensive functions and writes the flamegraph as an HTML file. The text file beside it has the same data
+in the format that other tools, such as [speedscope](https://www.speedscope.app), read. If the extension is not in the folder of
+the other extensions, put its path into the variable `EXCIMER`.
+
+- Time in a C function counts for the PHP function that calls it. When C calls PHP back, the callback gets the time that C needed
+  before. The callbacks of cURL in `CurlAttempt` are cheap, although they look expensive: most of it is cURL sending and receiving.
+- Compare percentages within one flamegraph. To see whether a change makes calls faster, use the benchmarks above.

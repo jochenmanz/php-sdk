@@ -89,7 +89,12 @@ final class Await
      */
     public static function suspendTask(Task $task, PromiseInterface $promise): mixed
     {
-        $task->suspendOn($promise);
+        try {
+            $task->suspendOn($promise);
+        } catch (TaskCancelled $cancelled) {
+            $promise->cancel(); // or the call would go on with nobody waiting for it
+            throw $cancelled;
+        }
         \Fiber::suspend();
 
         return $promise->wait();

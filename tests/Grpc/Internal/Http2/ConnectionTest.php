@@ -9,6 +9,7 @@ use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\GrpcException;
+use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\GrpcStatus;
 use Dapr\Grpc\Internal\Channel;
@@ -429,5 +430,40 @@ final class ConnectionTest extends ConnectionTestCase
 
         self::assertSame('one', $call->next()->wait());
         self::assertNull($call->next()->wait());
+    }
+
+    public function testNothingCanBeSentAfterTheClientHasFinished(): void
+    {
+        $server = new GrpcServer();
+        $server->write(Frame::SETTINGS, 0, 0, pack('nN', 4, 3)); // the bytes have to wait for the window
+        $call = $server->client->call('/Service/Chat', []);
+        $call->send('hello');
+        $call->finish();
+
+        foreach (['while bytes are left', 'after the last byte'] as $moment) {
+            try {
+                $call->send('late');
+                self::fail("Sending {$moment} should be refused");
+            } catch (IllegalStateTransition) {
+                $server->write(Frame::WINDOW_UPDATE, 0, 1, pack('N', 100));
+                $this->inTask(static fn() => Concurrent::delay(0.03));
+            }
+        }
+
+        self::assertSame(['hello'], $server->messages[1]);
+        self::assertArrayHasKey(1, $server->finished);
+    }
+
+    public function testWhatIsSentAfterTheServerHasEndedACallIsDropped(): void
+    {
+        $server = new GrpcServer();
+        $call = $server->client->call('/Service/Chat', []);
+        $server->end(1);
+        $this->inTask(static fn() => Await::polled($call->ended()));
+
+        $call->send('late'); // the caller cannot know yet
+
+        $this->inTask(static fn() => Concurrent::delay(0.03));
+        self::assertArrayNotHasKey(1, $server->messages);
     }
 }

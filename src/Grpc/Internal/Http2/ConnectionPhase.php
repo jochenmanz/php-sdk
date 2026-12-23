@@ -14,6 +14,9 @@ enum ConnectionPhase
     /** Stops accepting new calls and drains gracefully (triggered by server GOAWAY or exhausted stream IDs). */
     case Draining;
 
-    /** Broken or closed locally. */
+    /** Gone after it was draining, whatever ended it: calls that were cut off are part of the shutdown. */
+    case Drained;
+
+    /** Broken or closed locally, without a shutdown that the sidecar had announced. */
     case Lost;
 }

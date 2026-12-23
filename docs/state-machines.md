@@ -36,7 +36,8 @@ ends before its Group does.
 | NotStarted, Suspended | `wake()` | cancellation is not Requested | Running | the fiber starts or goes on |
 | NotStarted, Suspended | `wake()` | Requested | Running, Delivered | `TaskCancelled` is thrown into the fiber |
 | Running | `suspendOn()` | not Requested | Suspended | |
-| Running | `suspendOn()` | Requested | Running, Delivered | throws `TaskCancelled` instead of waiting |
+| Running | `suspendOn()` a promise | Requested | Running, Delivered | the call is aborted; throws `TaskCancelled` instead of waiting |
+| Running | `suspendOn()` a Group | Requested | Suspended, Requested | that Group is cancelled first; `wake()` once it has settled |
 | NotStarted | cancel | | Finished | never runs |
 | Suspended on a promise | cancel | None | Running, Delivered | the call is aborted, then `wake()` |
 | Suspended on a Group | cancel | None | Suspended, Requested | the nested Group is cancelled first; `wake()` once it has settled |
@@ -130,7 +131,9 @@ Invariants: a write after `begin()` is staged or refused, never lost; nothing is
 Not allowed: a write is refused with `StateAlreadyCommitted` (Committed) or `IllegalStateTransition` (Loading,
 Committing). Before the first `begin()` a property is plain PHP, so a write is accepted, and `begin()` then throws
 `TransactionNotBegun`; after a failed first `begin()` the write itself does. `IllegalStateTransition` also answers `begin()` while loading or committing, and `saveObject()`/`loadObject()` between `begin()` and the end of `commit()`.
-Reads are allowed in every phase.
+Reads are allowed in every phase: while loading they show the
+values from before, and a property whose delete is staged reads as its declared default (without one,
+a property that cannot be null ends in PHP's `TypeError`).
 
 In between: both `begin()` and `commit()` suspend. After a lost answer to `commit()` the store may have the values; the
 next `commit()` then ends in `EtagConflict` if an operation carries an ETag, and writes the same values again otherwise.
@@ -152,8 +155,8 @@ before the write, the next save ends in `EtagConflict` instead of `StaleObjectEt
 
 ### Lock lease
 
-`Bridge\Symfony\Lock\DaprLockStore` keeps a `LockLease` in the Symfony key: none, Acquired, or ReleaseUncertain
-(`LockLeasePhase`). `PendingAcquisitions` holds the keys whose acquisition is under way; it is separate because it must
+`Bridge\Symfony\Lock\DaprLockStore` keeps a `LockLease` in the Symfony key: none, AcquisitionUncertain,
+Acquired, or ReleaseUncertain (`LockLeasePhase`). `PendingAcquisitions` holds the keys whose acquisition is under way; it is separate because it must
 not be serialized with the key.
 
 Invariants: a lease that the Sidecar may have granted can be released; one key has at most one acquisition under way.
@@ -162,9 +165,12 @@ Invariants: a lease that the Sidecar may have granted can be released; one key h
 | --- | --- | --- | --- | --- |
 | none, expired | `save()` | | pending | a new token is sent |
 | pending | granted | | Acquired | |
-| pending | held by another owner | | none | `LockConflictedException` |
+| pending | held by another owner | | none, or the expired lease | `LockConflictedException` |
 | pending | `save()`, `delete()` | | pending | `LockAcquiringException`, `LockReleasingException` |
-| pending | no answer, or cancelled | | none | **see finding 4** |
+| pending | certainly not sent (`ConnectionFailed`) | | none, or the expired lease | |
+| pending | any other failure, or cancelled | | AcquisitionUncertain | the token is kept |
+| AcquisitionUncertain | `save()` | | pending | unlocks with the old token first; if that fails, stays uncertain and throws `LockAcquiringException` |
+| AcquisitionUncertain | `delete()` | | ReleaseUncertain | unlock is sent |
 | Acquired | `save()` | time left | Acquired | nothing is sent |
 | Acquired | `delete()` | | ReleaseUncertain | unlock is sent |
 | ReleaseUncertain | an answer other than an internal error | the lease is still the same one | none | |
@@ -266,8 +272,8 @@ stream has ended.
 | Open | GOAWAY | error 0 | Draining | calls that the Sidecar did not take fail with `ConnectionFailed` |
 | Open | stream numbers used up | | Draining | |
 | Open | socket closed, protocol violation, GOAWAY with an error, too few streams, `close()` | | Lost | every stream fails |
-| Draining | the same | | Lost | every stream fails; **see finding 7** |
-| Lost | any | | Lost | |
+| Draining | the same | | Drained | every stream fails, as part of the shutdown |
+| Drained, Lost | any | | unchanged | |
 
 Not allowed: `call()` throws `ConnectionFailed`, so that the caller knows that nothing was sent.
 
@@ -284,14 +290,14 @@ Invariants: `ended()` settles once; messages that arrived are delivered before t
 | From | Trigger | Guard | To | Effect |
 | --- | --- | --- | --- | --- |
 | Open | `send()` | | Open | queued within the windows |
-| Open | `finish()` | bytes are queued | Open and finishing (**implicit**) | |
-| Open | `finish()`, or the last byte leaves | nothing is queued, and the server has permitted the stream | Finished | END_STREAM |
-| Open, Finished | the server ends or resets it, deadline, connection lost | | Ended | with the status, or the failure |
-| Open, Finished | `cancel()` | | Ended | reset, unread messages are dropped |
-| Ended | any | | Ended | |
+| Open | `finish()` | | Finishing | |
+| Finishing | the last byte leaves | the server has permitted the stream, and the windows are large enough | Finished | END_STREAM |
+| Open, Finishing, Finished | the server ends or resets it, deadline, connection lost | | Ended | with the status, or the failure |
+| Open, Finishing, Finished | `cancel()` | | Ended | reset, unread messages are dropped |
+| Ended | any | | Ended | a message is dropped |
 
-Not allowed: `send()` after `finish()`; **see finding 7**. In between: the server may end a stream while the client still
-sends. A worker therefore asks `MessageQueue::canAnswer()` after each suspension.
+Not allowed: `send()` after `finish()` throws `IllegalStateTransition`. In between: the
+server may end a stream while the client still sends, so a worker asks `MessageQueue::canAnswer()` after each suspension.
 
 ## Workers
 
@@ -343,7 +349,7 @@ What a worker does on one connection. They share `MessageQueue`: open → draini
 - `ActorStream` (**implicit**: a counter and a timestamp): serving → finishing (a stop or drain while Turns run; calls
   that these Turns may depend on are still served, after a stop for 10 s and then refused with 503) → closing. The end of
   the stream cancels the Turns. However a session ends, the Actors kept in memory are deactivated afterwards.
-- `ConfigurationStream` (**implicit**: a flag, a timer and a local variable):
+- `ConfigurationStream`, whose `ComparisonTimer` starts with the confirmation:
 
 | From | Trigger | To | Effect |
 | --- | --- | --- | --- |
@@ -353,7 +359,7 @@ What a worker does on one connection. They share `MessageQueue`: open → draini
 | watching | a minute has passed | watching | compares the whole store |
 
 The applied values outlive a connection, so a new one reports what was missed. An update counts as applied only after the
-callback has taken it. See finding 6 for the settling step.
+callback has taken it.
 
 ## Workflows
 
@@ -365,7 +371,7 @@ read.
 | From | Trigger | To | Effect |
 | --- | --- | --- | --- |
 | Active | suspended | Suspended | |
-| Suspended | suspended | Suspended | **see finding 2** |
+| Suspended | suspended | Suspended | nothing: one resume ends any number of suspends, as in Dapr |
 | Suspended | a turn starts | Suspended | its patches and time count at once |
 | Suspended | any other event | Suspended | kept until the resume, in the order of arrival |
 | Suspended | resumed | Active | the kept events take their place in history now |
@@ -373,7 +379,7 @@ read.
 | Active | resumed | Active | ignored |
 | Terminated | any | Terminated | recorded, but nothing reads it; a second termination replaces the output |
 
-Redelivery: Dapr 1.19 drops a second outcome of the same Task before it is stored.
+Redelivery: Dapr 1.19 drops a second outcome of the same task before it is stored.
 
 ### Workflow task
 
@@ -397,7 +403,7 @@ Invariants: outcomes apply in the order of history; sequence IDs are allocated i
 | --- | --- |
 | the instance was terminated | terminated, without running the function |
 | the instance is suspended | nothing but the custom status |
-| a Task differed from history, even if the function caught it | failed as non-deterministic; nothing is started; **see finding 3** |
+| a Task differed from history, even if the function caught it | failed as non-deterministic; nothing is started |
 | the function threw | failed; Independent workflows that it started before still start |
 | it ended before all recorded Tasks were reached | failed as non-deterministic |
 | it asked to continue as new, even if it caught the exception | continued as new, after its starts are saved |
@@ -426,8 +432,8 @@ classes shows it.
 | # | Machine | What happens | Impact | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Task, Group | A Task that is cancelled while it runs, and then makes a call or opens a Group, gets `TaskCancelled`, but the call or the Tasks go on without an owner. | A write that was reported as cancelled reaches the store later, during another Group; Tasks outlive their Group. In 5 % of random trees with a Group in a raw fiber, in none without. | open |
-| 2 | Recorded history | A client suspends a Workflow instance twice and resumes it once. Dapr counts it as running, the replay as suspended. | The instance reports RUNNING and never goes on, until somebody resumes it again. | open |
-| 3 | End of a workflow turn | The function catches the mismatch with history and throws an exception of its own. The answer reports that one, and starts its Independent workflows. | Workflows are started that nobody may have asked for; the failure hides that the code has changed. | open |
+| 2 | Recorded history | A client suspends a Workflow instance twice and resumes it once. Dapr counts it as running, the replay as suspended. | The instance reports RUNNING and never goes on, until somebody resumes it again. | fixed |
+| 3 | End of a workflow turn | The function catches the mismatch with history and throws an exception of its own. The answer reports that one, and starts its Independent workflows. | Workflows are started that nobody may have asked for; the failure hides that the code has changed. | fixed |
 | 4 | Lock lease | The answer to an acquisition is lost, or its Task is cancelled. The token is forgotten. | `release()` reports success although the lock is held; nobody gets it until the lease ends, 300 s by default. | open |
 | 5 | Transactional state | A read during a reload returns the declared default: neither the value before nor the one in the store. A read after `unset()` of a typed property ends in a `TypeError`. | Decisions based on a value that never existed. | open |
 | 6 | Configuration stream | The 2 s of the settling step start with the connection. When the Sidecar confirms later than that, the step is skipped. | A change of that moment is noticed up to 60 s late. | open |
@@ -436,7 +442,7 @@ classes shows it.
 ### Latent
 
 - `RecordedHistory` keeps the last of several outcomes of one Task, and prefers a failure whatever its position. A second
-  one would change what earlier turns have decided. Dapr 1.19 and later never store a second one.
+  one would change what earlier turns have decided. Dapr 1.19 and later never store a second one of the same kind.
 - A stop signal that arrives between the last look at it and the end of the last worker is forgotten. It asks for a stop
   of the workers, and these have ended.
 

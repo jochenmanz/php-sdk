@@ -111,7 +111,7 @@ final class SettingsTest extends ConnectionTestCase
         $break($server);
 
         self::assertFalse($server->client->acceptsCalls());
-        self::assertFalse($server->client->isDraining());
+        self::assertFalse($server->client->hasDrained());
         self::assertSame(0, $server->client->inFlight());
         foreach ([$calls[0]->next(), $calls[1]->ended(), $server->client->closing()] as $promise) {
             try {

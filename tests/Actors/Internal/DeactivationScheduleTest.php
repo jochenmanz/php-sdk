@@ -333,4 +333,16 @@ final class DeactivationScheduleTest extends TestCase
         $this->assertTrue($harness->world->cacheClears($key)[1]['succeeded']);
         $harness->assertQuiescence($ref);
     }
+
+    public function testAFailedDeactivationReportsWhatTheActorThrewNotTheCacheThatFailedToo(): void
+    {
+        $harness = ActorScheduleHarness::create();
+        $unheld = $harness->createUnheldActor('two-failures');
+        $harness->seams->failOnce(Seams::ACTOR_ON_DEACTIVATION, new RuntimeException('hook boom'));
+        $harness->seams->failOnce(Seams::CACHE_CLEAR_ACTOR, new RuntimeException('disk full'));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('hook boom');
+        $harness->deactivate($unheld, 'SeamActor');
+    }
 }

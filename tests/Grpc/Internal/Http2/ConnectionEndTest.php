@@ -47,7 +47,7 @@ final class ConnectionEndTest extends ConnectionTestCase
             $server->client->tick();
         }
 
-        self::assertTrue($server->client->isDraining());
+        self::assertTrue($server->client->hasDrained());
         $this->expectException(ConnectionFailed::class);
         $call->next()->wait();
     }
@@ -132,7 +132,7 @@ final class ConnectionEndTest extends ConnectionTestCase
         new ReflectionProperty($streams, 'nextId')->setValue($streams, 0x7FFF_FFFF);
         $last = $server->client->call('/Service/Watch', []);
 
-        self::assertTrue($server->client->isDraining());
+        self::assertTrue($server->client->hasDrained());
         self::assertNull($server->client->closing()->wait());
         $server->respond(0x7FFF_FFFF, 'one');
         self::assertSame('one', $last->next()->wait());

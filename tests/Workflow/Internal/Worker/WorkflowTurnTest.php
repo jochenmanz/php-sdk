@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Workflow\Internal\Worker;
 
 use ArrayObject;
+use DomainException;
 use Dapr\Tests\Mocks\ReplayHarness;
 use Dapr\Workflow\ExternalEventTimeoutException;
 use Dapr\Workflow\Internal\Action\CompleteOrchestration;
@@ -173,6 +174,23 @@ final class WorkflowTurnTest extends TestCase
         });
         $h->turn();
         $name = 'b';
+        $this->expectException(NonDeterministicWorkflowException::class);
+        $h->turn([ReplayHarness::completed(1)]);
+    }
+
+    public function testAMismatchCountsAlthoughTheWorkflowThrowsAnExceptionOfItsOwn(): void
+    {
+        $name = 'a';
+        $h = new ReplayHarness(static function (WorkflowContext $ctx) use (&$name) {
+            try {
+                yield $ctx->callActivity($name);
+            } catch (Throwable $failure) {
+                throw new DomainException('The order failed', previous: $failure);
+            }
+        });
+        $h->turn();
+        $name = 'b';
+        // Independent workflows start with every other failure
         $this->expectException(NonDeterministicWorkflowException::class);
         $h->turn([ReplayHarness::completed(1)]);
     }

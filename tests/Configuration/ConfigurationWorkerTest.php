@@ -7,6 +7,7 @@ namespace Dapr\Tests\Configuration;
 use Closure;
 use Dapr\AppCallback\ConfigurationUpdate;
 use Dapr\Client\ConfigurationItem;
+use Dapr\Concurrency\Concurrent;
 use Dapr\Configuration\ConfigurationWorker;
 use Dapr\Configuration\Internal\ConfigurationStream;
 use Dapr\Exceptions\GrpcException;
@@ -139,6 +140,29 @@ class ConfigurationWorkerTest extends TestCase
         );
     }
 
+    public function testTheStoreIsComparedSoonAfterALateConfirmation(): void
+    {
+        $item = static fn(string $value): array => ['a' => ['value' => $value, 'version' => $value]];
+        $http = $this->store = new FakeSidecar();
+        $http->respondOnce('GET', '/v1.0/configuration/flags', $item('1'));
+        $http->respondOnce('GET', '/v1.0/configuration/flags', $item('2'));
+        $this->sidecars = [new GrpcServer()];
+
+        Concurrent::all(
+            fn() => $this->serve($http->client()->configuration, 2, static fn(): null => null, settling: 0.05),
+            function (): void {
+                Concurrent::delay(0.35); // longer than the pause that belongs to the confirmation
+                $this->sidecars[0]->respond(1, new Codec()->encode('SubscribeConfigurationResponse', ['id' => 'sub-1']));
+                Concurrent::delay(0.5);
+                $this->worker?->stop();
+            },
+        );
+
+        // Components may subscribe after they have confirmed it, so a change of that moment comes without a message
+        self::assertCount(2, $this->updates);
+        self::assertSame('2', $this->updates[1]->items['a']->value);
+    }
+
     public function testAnUpdateThatFailedIsRepeated(): void
     {
         $values = ['a' => ['value' => '1', 'version' => '1']];
@@ -238,7 +262,7 @@ class ConfigurationWorkerTest extends TestCase
         ], $compareEvery);
     }
 
-    private function serve(\Dapr\Client\Handlers\ConfigurationHandler $http, ?int $stopAfter, Closure $onUpdate, array $closing = [], float $compareEvery = 60.0): void
+    private function serve(\Dapr\Client\Handlers\ConfigurationHandler $http, ?int $stopAfter, Closure $onUpdate, array $closing = [], float $compareEvery = 60.0, float $settling = 2.0): void
     {
         $next = 0;
         $stream = new ConfigurationStream(
@@ -256,6 +280,7 @@ class ConfigurationWorkerTest extends TestCase
             $http,
             new NullLogger(),
             compareEvery: $compareEvery,
+            settling: $settling,
         );
         $this->worker = new StreamWorker('configuration', function () use (&$next): Channel {
             return new Channel($this->sidecars[$next++]->client);

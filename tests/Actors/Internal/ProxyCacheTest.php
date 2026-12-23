@@ -159,4 +159,14 @@ final class ProxyCacheTest extends DaprTests
             unlink($file);
         }
     }
+
+    public function testAnUpdateOfTheSdkThatGeneratesOtherProxiesDoesNotUseTheOldFiles(): void
+    {
+        $interface = new \ReflectionClass(IFullActor::class);
+
+        self::assertNotSame(
+            \Dapr\Actors\Internal\ProxyCache::version($interface, '1'),
+            \Dapr\Actors\Internal\ProxyCache::version($interface, '2'),
+        );
+    }
 }

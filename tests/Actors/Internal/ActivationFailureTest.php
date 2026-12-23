@@ -328,6 +328,8 @@ final class ActivationFailureTest extends HostedActorTestCase
         self::assertSame('onActivation failed', $failure->getPrevious()?->getMessage(), 'Root error should be preserved');
         self::assertSame(1, HostedFaultyFileCache::$clearAttempts, 'Leftover cache should be cleared once');
         if ($clearingFails) {
+            $record = array_find($logger->records, static fn(array $record): bool => $record['level'] === 'error');
+            self::assertSame(['type' => 'AliasA', 'id' => $this->id], array_diff_key($record['context'] ?? [], ['message' => 0]));
             self::assertSame(['value' => 'stale'], $this->cachedState('AliasA'), 'Failed clear must not be retried immediately');
             $this->put($runtime, $reference, 'r');
             self::assertSame(2, HostedFaultyFileCache::$clearAttempts, 'dirty key cleared before next activation');

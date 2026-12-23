@@ -85,9 +85,10 @@ class OrchestrationExecutor
         } catch (TaskCancelled $cancelled) {
             throw $cancelled;
         } catch (Throwable $failure) {
-            // While suspended, the workflow cannot finish yet; the failure will recur on resume.
+            // While suspended, the workflow cannot finish yet; the failure will recur on resume. A mismatch with history
+            // comes before the exception that the workflow made of it.
             if (!$history->isSuspended) {
-                throw $failure;
+                throw $this->replay->schedule->mismatch ?? $failure;
             }
         }
         $this->replay->clock->stopReplaying();

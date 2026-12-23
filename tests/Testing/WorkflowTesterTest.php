@@ -59,6 +59,17 @@ class WorkflowTesterTest extends TestCase
         self::assertSame(['Echo', 'a', 'order-a'], [$call->name, $call->input, $call->workflowId]);
     }
 
+    public function testOneResumeEndsASuspensionThatWasRequestedTwice(): void
+    {
+        $tester = new WorkflowTester(self::registry(
+            static fn(WorkflowContext $context) => yield $context->waitForExternalEvent('go'),
+        ));
+        $workflow = $tester->start('W')->suspend()->suspend()->raiseEvent('go', 'on')->resume();
+
+        self::assertSame(WorkflowStatus::Completed, $workflow->status());
+        self::assertSame('on', $workflow->output());
+    }
+
     public function testFakesReplaceActivitiesAndWorkflows(): void
     {
         $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => [

@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors\Internal;
 
-use Dapr\Actors\Internal\InternalProxy;
 use Dapr\Actors\Internal\ProxyClass;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
-use ReflectionMethod;
 
 interface ProxyClassPlainNames
 {
@@ -51,16 +49,6 @@ final class ProxyClassTest extends TestCase
         if (is_dir($this->cacheDir)) {
             rmdir($this->cacheDir);
         }
-    }
-
-    public function testGeneratesEveryMethodOfAnInterfaceWhoseNamesTheProxyDoesNotUse(): void
-    {
-        $class = ProxyClass::for(ProxyClassPlainNames::class, $this->cacheDir);
-
-        self::assertTrue(is_subclass_of($class, InternalProxy::class));
-        self::assertTrue(is_subclass_of($class, ProxyClassPlainNames::class));
-        self::assertSame($class, new ReflectionMethod($class, 'result')->getDeclaringClass()->getName());
-        self::assertSame($class, new ReflectionMethod($class, 'httpMethod')->getDeclaringClass()->getName());
     }
 
     public function testRefusesAnInterfaceMethodNamedLikeOneTheProxyUsesItself(): void

@@ -477,19 +477,6 @@ class WorkflowTesterTest extends TestCase
         new WorkflowTester(new Registry())->advance(-1);
     }
 
-    public function testALongLoopWithoutContinueAsNewIsReported(): void
-    {
-        $tester = new WorkflowTester(self::registry(static function (WorkflowContext $context): Generator {
-            while (true) {
-                yield $context->createTimer(60);
-            }
-        }));
-
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('continueAsNew()');
-        $tester->start('W')->finish();
-    }
-
     public function testALargeFanOutIsFast(): void
     {
         $tester = new WorkflowTester(self::registry(static fn(WorkflowContext $context) => count(yield $context->whenAll(

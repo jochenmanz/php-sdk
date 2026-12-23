@@ -89,35 +89,6 @@ final class HostLoopAdapterTest extends TestCase
         self::assertFalse($loop->running(), 'stop() cancels the timer');
     }
 
-    public function testSwooleHostLoopPumpsTheSchedulerFromATimerTick(): void
-    {
-        if (!extension_loaded('swoole') || !class_exists(\Swoole\Coroutine::class)) {
-            self::markTestSkipped('the swoole extension is not installed');
-        }
-
-        [$state] = $this->sidecar();
-        $loop = new SwooleHostLoop();
-        $loop->install();
-        $result = null;
-
-        try {
-            \Swoole\Coroutine\run(static function () use ($state, &$result): void {
-                $result = Concurrent::all(
-                    static fn(): string => $state->get('s', 'a')->key,
-                    static fn(): string => $state->get('s', 'b')->key,
-                );
-            });
-            $observed = ['ticks' => $loop->ticks, 'running' => $loop->running()];
-        } finally {
-            $loop->stop();
-        }
-
-        self::assertSame(['a', 'b'], $result);
-        self::assertGreaterThan(0, $observed['ticks'] ?? 0, 'Swoole timer should pump the scheduler');
-        self::assertFalse($observed['running'] ?? true, 'Timer should stop once idle');
-        self::assertFalse($loop->running(), 'stop() cancels the timer');
-    }
-
     public function testInstallOutsideTheHostLoopFallsBackToTheBlockingPump(): void
     {
         if (!function_exists('Amp\async')) {

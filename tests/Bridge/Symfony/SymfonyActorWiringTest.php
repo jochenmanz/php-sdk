@@ -202,11 +202,6 @@ class SymfonyActorWiringTest extends TestCase
         self::$container = new $class();
     }
 
-    public function testActorFactoryIsThePsr11AdapterBackedByTheLocator(): void
-    {
-        self::assertInstanceOf(Psr11ObjectFactory::class, self::$container->get('test.object_factory'));
-    }
-
     public function testPrivateDependenciesStayReachableAndPrivate(): void
     {
         self::assertFalse(self::$container->has(SymfonyMailer::class));

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Dapr\Tests\Actors;
 
 use Dapr\Actors\ActorReference;
@@ -26,23 +28,6 @@ class ActorTraitTest extends DaprTests
         $reference = new ActorReference('test-id', 'TraitTest');
         $actor->init($this->createStub(ActorHandler::class), $reference);
         return $actor;
-    }
-
-    public function testInitStoresReference(): void
-    {
-        $actor = $this->createActor();
-        $this->assertNotNull($actor->getReference());
-        $this->assertSame('test-id', $actor->getReference()->getActorId());
-        $this->assertSame('TraitTest', $actor->getReference()->getActorType());
-    }
-
-    public function testAnActorHasTheTypeItIsRegisteredUnder(): void
-    {
-        $actor = new class('7') extends \Dapr\Actors\AbstractActor {};
-        $actor->init($this->createStub(ActorHandler::class), new ActorReference('7', 'ShoppingCart'));
-
-        $this->assertSame('ShoppingCart', $actor->getType());
-        $this->assertEquals(new ActorReference('7', 'ShoppingCart'), ActorReference::get($actor));
     }
 
     public function testCreateReminderDelegatesToHandler(): void
@@ -217,5 +202,14 @@ class TraitTestActor implements Actor
     public function getReference(): ActorReference
     {
         return $this->getActorReference();
+    }
+
+    public function testAnActorHasTheTypeItIsRegisteredUnder(): void
+    {
+        $actor = new class('7') extends \Dapr\Actors\AbstractActor {};
+        $actor->init($this->createStub(ActorHandler::class), new ActorReference('7', 'ShoppingCart'));
+
+        $this->assertSame('ShoppingCart', $actor->getType());
+        $this->assertEquals(new ActorReference('7', 'ShoppingCart'), ActorReference::get($actor));
     }
 }

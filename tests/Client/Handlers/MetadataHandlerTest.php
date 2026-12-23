@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\MetadataResponse;

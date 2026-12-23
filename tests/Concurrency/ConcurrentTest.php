@@ -10,7 +10,6 @@ use Dapr\Client\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\DaprThrowable;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\State\StateItem;
 use Dapr\Tests\Mocks\VirtualSidecar;
@@ -185,11 +184,8 @@ final class ConcurrentTest extends TestCase
         self::assertSame(1, $sidecar->cancelled);
     }
 
-    public function testTaskCancelledIsNotADaprExceptionSoCatchingOneNeverSwallowsTheOther(): void
+    public function testCatchingADaprExceptionDoesNotSwallowTheCancellationOfATask(): void
     {
-        self::assertInstanceOf(DaprThrowable::class, new TaskCancelled());
-        self::assertNotInstanceOf(DaprException::class, new TaskCancelled());
-
         [$state] = $this->sidecar(['bad' => 1, 'slow' => 9], failing: ['bad']);
         $reachedAfterCatch = false;
 

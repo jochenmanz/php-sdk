@@ -29,7 +29,6 @@ use Dapr\Middleware\Defaults\ActorToken;
 use Dapr\Middleware\Defaults\TokenAuth;
 use Dapr\Middleware\Defaults\Tracing;
 use Dapr\Middleware\HttpMiddlewareConfiguration;
-use Dapr\State\StateManager;
 use GuzzleHttp\Client;
 use Monolog\Handler\ErrorLogHandler;
 use Monolog\Logger;

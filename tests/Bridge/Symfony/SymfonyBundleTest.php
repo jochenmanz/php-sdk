@@ -6,9 +6,9 @@ namespace Dapr\Tests\Bridge\Symfony;
 
 use Dapr\Actors\ActorConfig;
 use Dapr\Client\DaprClient;
-use Dapr\Tests\Fixtures\SymfonyBridgeActor;
-use Dapr\Tests\Fixtures\SymfonyBridgeKernel;
-use Dapr\Tests\Fixtures\SymfonyPlainActor;
+use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeActor;
+use Dapr\Tests\Fixtures\Symfony\SymfonyBridgeKernel;
+use Dapr\Tests\Fixtures\Symfony\SymfonyPlainActor;
 use DateInterval;
 use DateTimeImmutable;
 use GuzzleHttp\Psr7\ServerRequest;

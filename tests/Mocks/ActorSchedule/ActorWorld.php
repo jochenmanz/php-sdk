@@ -7,15 +7,6 @@ namespace Dapr\Tests\Mocks\ActorSchedule;
 use Dapr\Actors\ActorReference;
 use PHPUnit\Framework\Assert;
 
-enum TurnOutcome: string
-{
-    case Running = 'running';
-    case Succeeded = 'succeeded';
-    case Refused = 'refused';
-    case Failed = 'failed';
-    case Abandoned = 'abandoned';
-}
-
 final class ActorWorld
 {
     private int $sequence = 0;

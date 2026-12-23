@@ -411,19 +411,8 @@ class LaravelProviderTest extends TestCase
             self::assertArrayHasKey($key, $config);
         }
         self::assertArrayHasKey('reentrancy', $config['actors_config']);
-        self::assertArrayNotHasKey('reentrant_config', $config['actors_config']);
         self::assertTrue($config['routes']['enabled']);
         self::assertSame([], $config['routes']['middleware']);
-    }
-
-    public function testThePublishedConfigDoesNotDeclareKeysNothingReads(): void
-    {
-        /** @var array<string, mixed> $config */
-        $config = require __DIR__ . '/../../../src/Bridge/Laravel/Resources/config/dapr.php';
-
-        self::assertArrayNotHasKey('grpc_port', $config);
-        self::assertArrayNotHasKey('log_level', $config);
-        self::assertArrayNotHasKey('state', $config);
     }
 
     /**

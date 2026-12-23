@@ -15,6 +15,7 @@ on:
       - 'src/Bridge/Swoole/**'
       - 'src/Client/**'
       - 'src/Concurrency/**'
+      - 'tests/Bridge/Swoole/**'
       - '.github/workflows/swoole.yml'
   pull_request:
     paths:
@@ -25,6 +26,7 @@ on:
       - 'src/Bridge/Swoole/**'
       - 'src/Client/**'
       - 'src/Concurrency/**'
+      - 'tests/Bridge/Swoole/**'
       - '.github/workflows/swoole.yml'
   workflow_dispatch:
 
@@ -75,6 +77,9 @@ jobs:
 
       - name: Install dependencies
         run: composer install --prefer-dist --no-progress
+
+      - name: Run the unit tests that need Swoole
+        run: vendor/bin/phpunit -c phpunit.xml --group swoole --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Swoole cases
         run: |

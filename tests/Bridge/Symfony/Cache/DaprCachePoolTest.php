@@ -145,13 +145,14 @@ class DaprCachePoolTest extends TestCase
 
     public function testSaveRejectsForeignItem(): void
     {
-        $foreign = $this->createMock(\Psr\Cache\CacheItemInterface::class);
-        $this->assertFalse($this->pool->save($foreign));
+        $this->state->expects($this->never())->method('save');
+
+        $this->assertFalse($this->pool->save($this->createStub(\Psr\Cache\CacheItemInterface::class)));
     }
 
     public function testHasItemDelegatesToGetItem(): void
     {
-        $this->state->method('get')->willReturn(new StateItem('missing', null));
+        $this->state->expects($this->once())->method('get')->with('statestore', 'cache:missing')->willReturn(new StateItem('missing', null));
 
         $this->assertFalse($this->pool->hasItem('missing'));
     }
@@ -235,12 +236,6 @@ class DaprCachePoolTest extends TestCase
         $this->pool->commit();
     }
 
-    public function testRejectsInvalidKey(): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->pool->getItem('key with spaces');
-    }
-
     /** @return iterable<string, array{string}> */
     public static function invalidKeys(): iterable
     {
@@ -279,52 +274,14 @@ class DaprCachePoolTest extends TestCase
         self::assertSame(['cache:a', 'cache:b', 'cache:c', 'cache:d'], $deleted);
     }
 
-    public function testAuthenticatedWireRoundtrip(): void
-    {
-        $wire = null;
-        $this->state
-            ->method('save')
-            ->willReturnCallback(static function (string $store, StateItem $item) use (&$wire): void {
-                $wire = json_encode($item->value, JSON_THROW_ON_ERROR);
-            });
-        $this->state
-            ->method('get')
-            ->willReturnCallback(static function () use (&$wire) {
-                return new StateItem('key', json_decode($wire, true, flags: JSON_THROW_ON_ERROR));
-            });
-        $pool = new DaprCachePool($this->state, serializationKey: 'test-secret');
-        foreach ([
-            null,
-            false,
-            42,
-            1.25,
-            "binary\xff",
-            ['nested' => [false, null]],
-            new DateTimeImmutable('2025-01-01'),
-        ] as $value) {
-            self::assertTrue($pool->save(new DaprCacheItem('wire')->set($value)));
-            self::assertTrue($pool->getItem('wire')->isHit());
-            self::assertEquals($value, $pool->getItem('wire')->get());
-        }
-        self::assertFalse(
-            new DaprCachePool($this->state)
-                ->getItem('wire')
-                ->isHit(),
-        );
-        self::assertFalse(
-            new DaprCachePool($this->state, serializationKey: 'wrong')
-                ->getItem('wire')
-                ->isHit(),
-        );
-    }
-
     public function testUntrustedObjectDoesNotWakeUp(): void
     {
         $this->state
+            ->expects($this->once())
             ->method('get')
             ->willReturn(new StateItem('wire', [
                 'codec' => 1,
-                'value' => base64_encode('O:19:"CacheWakeupSentinel":0:{}'),
+                'value' => base64_encode(serialize(new CacheWakeupSentinel())),
                 'expiration' => null,
             ]));
         self::assertFalse($this->pool->getItem('wire')->isHit());

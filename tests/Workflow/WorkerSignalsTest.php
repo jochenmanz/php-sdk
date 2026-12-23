@@ -81,27 +81,43 @@ final class WorkerSignalsTest extends WorkflowWorkerTestCase
         }
     }
 
+    /** @return iterable<string, array{string, string}> the case of `signalled-worker.php` and what it prints */
+    private static function signalledWorkers(): iterable
+    {
+        yield 'repeated signals' => ['repeated', '[true,false]'];
+        yield 'a later signal' => ['hanging', ''];
+        yield 'a later signal, with a handler of the app' => ['hanging with a previous handler', ''];
+        yield 'a second worker' => ['overlapping', '[true,false]'];
+        yield 'a second worker right after the signal' => ['overlapping at once', '[true,false]'];
+        yield 'a later signal after a second worker' => ['hanging after an overlap', ''];
+    }
+
     /**
      * Repeated signals do not end the process while it stops, and a later one always does.
      */
     #[\PHPUnit\Framework\Attributes\RequiresPhpExtension('pcntl')]
-    #[\PHPUnit\Framework\Attributes\TestWith(['repeated', '[true,false]'])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['hanging', ''])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['hanging with a previous handler', ''])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['overlapping', '[true,false]'])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['overlapping at once', '[true,false]'])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['hanging after an overlap', ''])]
-    public function testALaterSignalEndsTheProcess(string $case, string $output): void
+    public function testALaterSignalEndsTheProcess(): void
     {
-        $process = proc_open(
-            ['timeout', '-s', 'KILL', '5', PHP_BINARY, __DIR__ . '/../Fixtures/signalled-worker.php', $case],
-            [1 => ['pipe', 'w']],
-            $pipes,
-        );
-        self::assertIsResource($process);
+        // Each process waits for real signals, so they all run at once.
+        $running = [];
+        foreach (self::signalledWorkers() as $name => [$case, $output]) {
+            $process = proc_open(
+                ['timeout', '-s', 'KILL', '10', PHP_BINARY, __DIR__ . '/../Fixtures/signalled-worker.php', $case],
+                [1 => ['pipe', 'w']],
+                $pipes,
+            );
+            self::assertIsResource($process);
+            $running[$name] = [$process, $pipes[1], $output];
+        }
 
-        self::assertSame($output, stream_get_contents($pipes[1]));
-        // `timeout` ends the way its child did, which PHP reports as the plain signal number or as the shell's status
-        self::assertContains(proc_close($process), [SIGTERM, 128 + SIGTERM]);
+        $ended = [];
+        foreach ($running as $name => [$process, $pipe, $output]) {
+            $ended[$name] = [stream_get_contents($pipe), proc_close($process)];
+        }
+        foreach ($running as $name => [, , $output]) {
+            self::assertSame($output, $ended[$name][0], $name);
+            // `timeout` ends the way its child did, which PHP reports as the plain signal number or as the shell's status
+            self::assertContains($ended[$name][1], [SIGTERM, 128 + SIGTERM], $name);
+        }
     }
 }

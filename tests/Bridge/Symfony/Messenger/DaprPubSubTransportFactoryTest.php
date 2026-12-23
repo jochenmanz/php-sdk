@@ -14,7 +14,7 @@ class DaprPubSubTransportFactoryTest extends TestCase
 {
     public function testSupportsDaprDsn(): void
     {
-        $factory = new DaprPubSubTransportFactory($this->createMock(PubSubHandler::class));
+        $factory = new DaprPubSubTransportFactory($this->createStub(PubSubHandler::class));
 
         $this->assertTrue($factory->supports('dapr://default', []));
         $this->assertFalse($factory->supports('amqp://localhost', []));

@@ -24,7 +24,7 @@ class DaprLockStoreTest extends TestCase
     {
         foreach ([null, 'namespace'] as $namespace) {
             $owner = null;
-            $handler = $this->createMock(LockHandler::class);
+            $handler = $this->createStub(LockHandler::class);
             $handler
                 ->method('lock')
                 ->willReturnCallback(static function (string $store, string $resource, string $token, int $ttl) use (
@@ -97,7 +97,7 @@ class DaprLockStoreTest extends TestCase
 
     public function testSaveThrowsOnConflicted(): void
     {
-        $lockHandler = $this->createMock(LockHandler::class);
+        $lockHandler = $this->createStub(LockHandler::class);
         $lockHandler->method('lock')->willReturn(false);
 
         $this->expectException(LockConflictedException::class);
@@ -124,7 +124,7 @@ class DaprLockStoreTest extends TestCase
 
     public function testDeleteThrowsOnUnlockFailure(): void
     {
-        $lockHandler = $this->createMock(LockHandler::class);
+        $lockHandler = $this->createStub(LockHandler::class);
         $lockHandler->method('unlock')->willReturn(\Dapr\Client\UnlockStatus::InternalError);
 
         $this->expectException(LockReleasingException::class);
@@ -139,7 +139,7 @@ class DaprLockStoreTest extends TestCase
 
     public function testExistsReflectsLocalOwnership(): void
     {
-        $lockHandler = $this->createMock(LockHandler::class);
+        $lockHandler = $this->createStub(LockHandler::class);
         $lockHandler->method('lock')->willReturn(true);
         $lockHandler->method('unlock')->willReturn(\Dapr\Client\UnlockStatus::Success);
         $store = new DaprLockStore($lockHandler);

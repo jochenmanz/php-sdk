@@ -12,58 +12,45 @@ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
 class DaprPubSubTransportTest extends TestCase
 {
-    private PubSubHandler $pubsub;
-    private SerializerInterface $serializer;
-
-    protected function setUp(): void
-    {
-        $this->pubsub = $this->createMock(PubSubHandler::class);
-        $this->serializer = $this->createMock(SerializerInterface::class);
-    }
-
     public function testSendPublishesViaDapr(): void
     {
-        $this->serializer->expects($this->once())
+        $serializer = $this->createMock(SerializerInterface::class);
+        $serializer->expects($this->once())
             ->method('encode')
             ->willReturn(['body' => ['msg' => 'hello'], 'headers' => ['type' => 'order']]);
 
-        $this->pubsub->expects($this->once())
+        $pubsub = $this->createMock(PubSubHandler::class);
+        $pubsub->expects($this->once())
             ->method('publish')
             ->with('pubsub', 'orders', ['msg' => 'hello'], ['type' => 'order']);
 
-        $transport = new DaprPubSubTransport($this->pubsub, $this->serializer, 'pubsub', 'orders');
+        $transport = new DaprPubSubTransport($pubsub, $serializer, 'pubsub', 'orders');
         $transport->send(new Envelope(new \stdClass()));
     }
 
     public function testSendUsesDefaults(): void
     {
-        $this->serializer->method('encode')->willReturn(['body' => []]);
+        $serializer = $this->createStub(SerializerInterface::class);
+        $serializer->method('encode')->willReturn(['body' => []]);
 
-        $this->pubsub->expects($this->once())
+        $pubsub = $this->createMock(PubSubHandler::class);
+        $pubsub->expects($this->once())
             ->method('publish')
             ->with('pubsub', 'messages', [], []);
 
-        $transport = new DaprPubSubTransport($this->pubsub, $this->serializer);
+        $transport = new DaprPubSubTransport($pubsub, $serializer);
         $transport->send(new Envelope(new \stdClass()));
     }
 
-    public function testGetReturnsEmpty(): void
+    /** Dapr delivers events to the app itself, so the transport has nothing to receive or to confirm. */
+    public function testTheTransportOnlySends(): void
     {
-        $transport = new DaprPubSubTransport($this->pubsub, $this->serializer);
+        $pubsub = $this->createMock(PubSubHandler::class);
+        $pubsub->expects($this->never())->method('publish');
+        $transport = new DaprPubSubTransport($pubsub, $this->createStub(SerializerInterface::class));
+
         $this->assertSame([], iterator_to_array($transport->get()));
-    }
-
-    public function testAckIsNoop(): void
-    {
-        $this->pubsub->expects($this->never())->method('publish');
-        $transport = new DaprPubSubTransport($this->pubsub, $this->serializer);
         $transport->ack(new Envelope(new \stdClass()));
-    }
-
-    public function testRejectIsNoop(): void
-    {
-        $this->pubsub->expects($this->never())->method('publish');
-        $transport = new DaprPubSubTransport($this->pubsub, $this->serializer);
         $transport->reject(new Envelope(new \stdClass()));
     }
 }

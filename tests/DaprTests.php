@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/../vendor/autoload.php';
+namespace Dapr\Tests;
 
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
@@ -10,7 +10,7 @@ use Dapr\Client\Handlers\LockHandler;
 use Dapr\Client\Handlers\MetadataHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\ReentrancyTokenContext;
-use Dapr\Mocks\MockedHttpClientContainer;
+use Dapr\Tests\Mocks\MockedHttpClientContainer;
 use DI\Container;
 use DI\ContainerBuilder;
 use DI\DependencyException;
@@ -21,6 +21,7 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
+use WeakMap;
 
 abstract class DaprTests extends TestCase
 {

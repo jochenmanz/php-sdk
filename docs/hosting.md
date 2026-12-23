@@ -359,7 +359,7 @@ final class ConfigurationController
 # Symfony: config/services.yaml. App\Dapr\ApplyFlagUpdate is an invokable class of yours that takes the ConfigurationUpdate
 services:
   Dapr\AppCallback\ConfigurationReceiver:
-    arguments: [configstore, !closure '@App\Dapr\ApplyFlagUpdate']
+    arguments: [configstore, '@App\Dapr\ApplyFlagUpdate']
 ```
 
 In Laravel, register the route in `bootstrap/app.php` inside `withRouting(then: ...)`, outside the groups `web` and `api`, and
@@ -400,7 +400,7 @@ Route::post('/configuration/configstore/{key?}', ConfigurationController::class)
 
 // app/Providers/AppServiceProvider.php (inside register())
 $this->app->singleton(ConfigurationReceiver::class, static fn(Application $app): ConfigurationReceiver =>
-    new ConfigurationReceiver('configstore', $app->make(\App\Dapr\ApplyFlagUpdate::class)(...)));
+    new ConfigurationReceiver('configstore', $app->make(\App\Dapr\ApplyFlagUpdate::class)));
 ```
 
 - An update holds a single key. Several changes arrive in no particular order.

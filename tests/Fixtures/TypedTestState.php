@@ -1,6 +1,6 @@
 <?php
 
-namespace Fixtures;
+namespace Dapr\Tests\Fixtures;
 
 use Dapr\Consistency\Consistency;
 use Dapr\State\Attributes\StateStore;

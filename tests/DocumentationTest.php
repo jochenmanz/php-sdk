@@ -2,9 +2,15 @@
 
 declare(strict_types=1);
 
+namespace Dapr\Tests;
+
 use Dapr\Client\DaprClient;
+use ParseError;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
+use ReflectionParameter;
+use ReflectionProperty;
 
 /**
  * Verifies PHP snippets in the readme, guides, and agent skill against the source code.

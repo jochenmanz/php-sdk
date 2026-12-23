@@ -180,10 +180,11 @@ composer test:coverage
 
 ### Test Structure
 
+- `tests/` mirrors `src/`: the tests of `Dapr\Actors\Internal\KeyLedger` are in `tests/Actors/Internal/`, in the namespace
+  `Dapr\Tests\Actors\Internal`. Tests of the client handlers are in `tests/Client/Handlers/`.
 - `DaprTests.php`: Base test class that builds a php-di container from `tests/config.php` and offers HTTP mocking
   helpers. Pure unit tests may extend `PHPUnit\Framework\TestCase` instead.
 - Tests use Guzzle MockHandler for HTTP request mocking
-- Each test file focuses on a specific component (StateTest, ActorTest, etc.)
 - Fixtures in `tests/Fixtures/` and mocks in `tests/Mocks/` (both are classmap-autoloaded: run
   `composer dump-autoload` after adding a class there).
 

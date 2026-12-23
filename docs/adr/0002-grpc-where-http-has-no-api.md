@@ -31,6 +31,6 @@ the same request the sidecar would send.
 ## Consequences
 
 - No new Composer packages or PHP extensions. CI still loads the SDK without the `grpc` or `protobuf` extensions.
-- We maintain roughly 1,400 lines of protocol code, header tables included. `GrpcConnectionTest` and `GrpcCodecTest`
+- We maintain roughly 1,400 lines of protocol code, header tables included. `ConnectionTest` and `CodecTest`
   verify it frame by frame.
 - Work items are self-contained, so a worker can also dispatch execution to the app's web server.

@@ -126,7 +126,7 @@ final class HostLoopAdapterTest extends TestCase
         $loop->install();
 
         try {
-            // the main fiber is not on Revolt, so the waiter returns early and all() pumps by itself
+            // the main fiber is not on Revolt, so the waiter returns early and all() pumps the scheduler
             $keys = Concurrent::all(
                 static fn(): string => $state->get('s', 'a')->key,
                 static fn(): string => $state->get('s', 'b')->key,

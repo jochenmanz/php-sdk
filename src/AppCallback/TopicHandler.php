@@ -13,7 +13,7 @@ interface TopicHandler
 {
     /**
      * @return DeliveryStatus|null `null` counts as {@see DeliveryStatus::SUCCESS}. Throwing makes the sidecar
-     *                             redeliver the event: the callback answers 500 (a bulk entry answers `RETRY`).
+     *                             redeliver the event: the callback returns 500 (or `RETRY` for a bulk entry).
      */
     public function handle(TopicEvent $event): ?DeliveryStatus;
 }

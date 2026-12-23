@@ -6,7 +6,7 @@ use GuzzleHttp\Client;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 
-// @mago-expect lint:too-many-methods — one test per sidecar callback the host answers
+// @mago-expect lint:too-many-methods — one test per sidecar callback served by the host
 class FrameworklessHostTest extends TestCase
 {
     /** @var resource|null */

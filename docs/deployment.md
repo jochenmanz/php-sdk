@@ -78,7 +78,8 @@ Any server running PHP 8.5 works. Keep these Dapr-specific constraints in mind:
 
 - **Workers.** A sidecar call can trigger a callback into the same app before returning (actor calls always do when the
   app hosts the target actor). If every worker is blocked waiting for such a call, none remains to serve the callback
-  and all requests time out. Provision more workers than concurrent reentrant request/callback pairs.
+  and all requests time out. Provision more workers than the number of
+  requests and callbacks that can be waiting at the same time.
 - **Callback limit.** The sidecar allows unlimited concurrent callbacks unless you set `--app-max-concurrency`
   (`dapr.io/app-max-concurrency` on Kubernetes). In-flight callbacks count against this limit until they return,
   including while waiting on nested calls (such as actor-to-actor calls). If waiting callbacks exhaust the limit, the
@@ -103,8 +104,8 @@ gRPC port and listens on no port of its own. Run it under a process manager that
 on every deployment unless it dispatches to the web server. On `SIGTERM` it drains in-flight work, so set the shutdown
 grace period to at least your longest activity's duration.
 
-With `dispatchingTo()`, the worker is lightweight enough to run as a sidecar container alongside the web server in the
-same pod, reaching both the sidecar and app over localhost.
+With `dispatchingTo()`, the worker is lightweight enough to run beside the web server, for example as a second container in
+the same pod, where it reaches both the Dapr sidecar and the app over localhost.
 
 ## Kubernetes
 
@@ -137,7 +138,7 @@ metadata:
   matching `dapr-api-token` header receives `401`. `GET /healthz` is exempt because Dapr and Kubernetes health probes
   send no token.
 - **Health.** `/healthz` returns `200` while PHP is responsive. Pass a custom `Dapr\Actors\HealthCheck` to
-  `DaprAppBuilder::healthCheck()` if readiness depends on app dependencies.
+  `DaprAppBuilder::healthCheck()` if the app is ready only once its own dependencies are.
 - **Startup.** The app may start before its sidecar. A worker or job that calls Dapr immediately should wait with
   `$client->sidecar->awaitSidecarStarted()`.
 - **Kubernetes Jobs.** A pod does not terminate while its sidecar is running. Shut down the sidecar when the job finishes;

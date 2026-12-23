@@ -16,7 +16,7 @@ use Dapr\Grpc\Internal\Channel;
 use Psr\Log\LoggerInterface;
 
 /**
- * Polls work items from the sidecar, dispatches them to an executor, and reports results over one gRPC connection.
+ * Receives work items from the sidecar, dispatches them to an executor, and reports results over one gRPC connection.
  *
  * Sole owner of reconnection: if the connection or any RPC fails, the entire session terminates and a new one opens.
  * Unreported work items are redelivered by the sidecar, so activities are at-least-once.

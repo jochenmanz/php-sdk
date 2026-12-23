@@ -74,7 +74,7 @@ final readonly class WorkflowWorker
         $secret ??= Environment::get('APP_API_TOKEN');
         if ($secret === null || $secret === '') {
             throw new InvalidArgumentException(
-                'Set APP_API_TOKEN for the app and its worker: it protects the work items',
+                'Set APP_API_TOKEN on both the app and its worker: it authenticates dispatched work items',
             );
         }
 

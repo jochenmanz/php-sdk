@@ -12,7 +12,7 @@ namespace Dapr\AppCallback;
 interface JobHandler
 {
     /**
-     * Throwing answers `500`, which fails the trigger. Whether it is retried depends on the scheduler's failure policy.
+     * Throwing returns `500`, which fails the trigger. Whether it is retried depends on the scheduler's failure policy.
      */
     public function handle(JobEvent $event): void;
 }

@@ -252,7 +252,7 @@ class ConfigurationHandler
                     // @mago-expect analysis:mixed-assignment — decoded JSON; only a boolean `ok` of true confirms
                     $result = JsonHelper::decode($response->getBody()->getContents());
                 } catch (\JsonException) {
-                    return false; // a 2xx without a readable confirmation is no confirmation
+                    return false; // a 2xx without a readable confirmation does not confirm anything
                 }
 
                 return is_array($result) && ($result['ok'] ?? null) === true;

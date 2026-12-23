@@ -485,16 +485,16 @@ final class Connection implements Ticker
         if (strlen($frame->payload) < 8) {
             throw new MalformedMessage('The sidecar closed the connection with an incomplete frame');
         }
-        /** @var array{last: int, error: int} $goodbye */
-        $goodbye = unpack('Nlast/Nerror', $frame->payload);
-        $last = $goodbye['last'] & self::LAST_STREAM;
+        /** @var array{last: int, error: int} $goAway */
+        $goAway = unpack('Nlast/Nerror', $frame->payload);
+        $last = $goAway['last'] & self::LAST_STREAM;
         $refused = array_filter($this->streams, static fn(Stream $stream): bool => $stream->id > $last);
         foreach ($refused as $stream) {
-            $this->finish($stream, new ConnectionFailed('The sidecar is shutting down and did not take the call'));
+            $this->finish($stream, new ConnectionFailed('The sidecar is shutting down and did not accept the call'));
         }
-        if ($goodbye['error'] !== 0) {
+        if ($goAway['error'] !== 0) {
             $this->lose(
-                new SidecarUnavailable("The sidecar ended the gRPC connection (HTTP/2 error {$goodbye['error']})"),
+                new SidecarUnavailable("The sidecar ended the gRPC connection (HTTP/2 error {$goAway['error']})"),
             );
 
             return;

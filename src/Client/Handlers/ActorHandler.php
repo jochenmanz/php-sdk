@@ -190,7 +190,7 @@ class ActorHandler
     }
 
     /**
-     * @throws DaprException when the sidecar refuses it, or answers with any status but `204 No Content`
+     * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
     public function createActorReminder(ActorReference $actor, Reminder $reminder): void
     {
@@ -264,7 +264,7 @@ class ActorHandler
     }
 
     /**
-     * @throws DaprException when the sidecar refuses it, or answers with any status but `204 No Content`
+     * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
     public function deleteActorReminder(ActorReference $actor, string $name): void
     {
@@ -283,7 +283,7 @@ class ActorHandler
     }
 
     /**
-     * @throws DaprException when the sidecar refuses it, or answers with any status but `204 No Content`
+     * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
     public function createActorTimer(ActorReference $actor, Timer $timer): void
     {
@@ -304,7 +304,7 @@ class ActorHandler
     }
 
     /**
-     * @throws DaprException when the sidecar refuses it, or answers with any status but `204 No Content`
+     * @throws DaprException when the sidecar rejects the request or does not return `204 No Content`
      */
     public function deleteActorTimer(ActorReference $actor, string $name): void
     {

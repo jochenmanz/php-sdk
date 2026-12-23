@@ -374,7 +374,7 @@ class SubscriberTest extends TestCase
         yield 'an unknown enum value' => [['id' => '1', 'status' => 'lost']];
         yield 'a fraction where an integer belongs' => [['id' => '1', 'quantity' => 1.5]];
         yield 'a fraction in text' => [['id' => '1', 'quantity' => '1.5']];
-        yield 'a timezone that is no text' => [['id' => '1', 'placedAt' => ['date' => '2026-01-01', 'timezone' => "x\0y"]]];
+        yield 'invalid timezone string' => [['id' => '1', 'placedAt' => ['date' => '2026-01-01', 'timezone' => "x\0y"]]];
         yield 'an unreadable interval' => [['id' => '1', 'within' => 'nope']];
         yield 'an unknown timezone' => [
             ['id' => '1', 'placedAt' => ['date' => '2026-01-01', 'timezone' => 'Mars/Base']],

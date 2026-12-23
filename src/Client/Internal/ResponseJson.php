@@ -19,7 +19,7 @@ final class ResponseJson
     private function __construct() {}
 
     /**
-     * @throws MalformedResponse when the body is not JSON
+     * @throws MalformedResponse when the body is not valid JSON
      */
     public static function value(ResponseInterface $response, string $expected): mixed
     {
@@ -27,7 +27,7 @@ final class ResponseJson
     }
 
     /**
-     * @throws MalformedResponse when the body is not JSON
+     * @throws MalformedResponse when the body is not valid JSON
      */
     public static function parse(ResponseInterface $response, string $body, string $expected): mixed
     {

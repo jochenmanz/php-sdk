@@ -21,7 +21,7 @@ These words carry multiple meanings here. Qualify them whenever context does not
 ## The two directions
 
 **Sidecar**:
-The Dapr process that runs next to the app. Everything the SDK does is a call to it or an answer to it.
+The Dapr process that runs next to the app. Every SDK operation is either a call to it or a response to it.
 _Avoid_: Daemon, daprd, runtime (that is the **Actor runtime**), server
 
 **App**:
@@ -131,7 +131,7 @@ A single step of a **Workflow** that performs side effects. Activities are at-le
 _Avoid_: Task (that is a **Task**), job, step
 
 **Workflow worker**:
-The long-running process that polls **Work items** from the **Sidecar**, executing them in-process or dispatching them
+The long-running process that receives **Work items** from the **Sidecar**, executing them in-process or dispatching them
 to the **App**'s web server.
 _Avoid_: Task hub, runtime, host
 
@@ -263,7 +263,7 @@ _Avoid_: Reminder, job
 A schedule the **Sidecar** stores for an **Actor**. It survives **Deactivation** and activates the actor when it fires.
 _Avoid_: Timer, job
 
-## Running calls at the same time
+## Concurrent calls
 
 **Task**:
 One closure that runs in a **Group**, on its own fiber.

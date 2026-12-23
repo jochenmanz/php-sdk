@@ -94,7 +94,7 @@ class SymfonyBridgeTest extends TestCase
         self::assertContains([['POST'], '/dapr/pubsub/bus/orders'], $loaded);
         self::assertContains([['POST'], '/cron'], $loaded);
         self::assertContains([['POST'], '/job/{name}'], $loaded);
-        self::assertNotContains([['POST'], '/app/declared'], $loaded, 'a declaration-only subscription is no handler route');
+        self::assertNotContains([['POST'], '/app/declared'], $loaded, 'a declaration-only subscription must not add a handler route');
     }
 
     public function testLoaderOnlyServesTheDaprResourceType(): void
@@ -304,7 +304,7 @@ class SymfonyBridgeTest extends TestCase
 
     /**
      * Symfony cannot tell `a%2Fb` from `a/b`, so the route of a name with a slash also takes the split path. The
-     * controller then hands the request to the core, which matches the encoded path and answers its own 404.
+     * controller then hands the request to the core, which matches the encoded path and returns its own 404.
      */
     public function testASplitPathNextToATopicWithAnEncodedSlashGetsTheCoreNotFound(): void
     {

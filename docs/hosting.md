@@ -1,7 +1,7 @@
 # Hosting the app callbacks
 
 The Dapr sidecar calls your app for actor invocations, actor config, health, pub/sub discovery and delivery, input
-bindings, scheduled jobs and invoked methods. `Dapr\AppCallback\DaprAppHandler` answers all of them. It is a PSR-15
+bindings, scheduled jobs and invoked methods. `Dapr\AppCallback\DaprAppHandler` serves all of them. It is a PSR-15
 `RequestHandlerInterface`, so any host that turns its request into a PSR-7 `ServerRequestInterface` can mount it
 without a container, router or framework.
 
@@ -135,7 +135,7 @@ dapr:
     - { name: cron, handler: App\Handler\CronHandler }  # route defaults to /cron
   jobs:
     - { name: nightly-report, handler: App\Handler\ReportHandler }
-    - { name: '*', handler: App\Handler\AnyJobHandler } # every job without a handler of its own
+    - { name: '*', handler: App\Handler\AnyJobHandler } # every job without a dedicated handler
   invocations:                                          # methods other apps call through service invocation
     - { method: 'orders/{id}', handler: App\Handler\GetOrder, http_methods: [GET] } # default: every common method
   transports:
@@ -274,7 +274,7 @@ return [
     ],
     'jobs' => [
         ['name' => 'nightly-report', 'handler' => App\Dapr\ReportHandler::class],
-        ['name' => '*', 'handler' => App\Dapr\AnyJobHandler::class],      // every job without a handler of its own
+        ['name' => '*', 'handler' => App\Dapr\AnyJobHandler::class],      // every job without a dedicated handler
     ],
     'invocations' => [                                   // methods other apps call through service invocation
         ['method' => 'orders/{id}', 'handler' => App\Dapr\GetOrder::class, 'http_methods' => ['GET']],
@@ -400,6 +400,6 @@ Contract notes:
 - **Deletions:** `deletedKeys` lists keys whose item arrived as `{}` (how Redis reports deletions—because Dapr omits
   empty fields, a Redis key set to `""` also arrives as `{}` and reads back as absent; an item with a present empty
   string value stays in `items`).
-- **Delivery & errors:** Returning normally answers `200`, throwing answers `500` (and logs), malformed payloads answer
+- **Delivery & errors:** Returning normally yields `200`, throwing yields `500` (and logs), malformed payloads yield
   `400`, and non-POST methods answer `405`. Delivery is best-effort—re-read current values with `configuration->get()`
   right after `register()` and after restarts, and `unsubscribe()` when shutting down.

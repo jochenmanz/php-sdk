@@ -8,7 +8,8 @@ use Dapr\Client\ConfigurationSubscription;
 
 /**
  * Thrown into a task cancelled by {@see \Dapr\Concurrency\Concurrent::all()} or
- * {@see \Dapr\Concurrency\Concurrent::race()} at its next suspension point so `finally` blocks run.
+ * {@see \Dapr\Concurrency\Concurrent::race()} at the call it is suspended on, or at its next
+ * one, so `finally` blocks run.
  * Does not extend {@see DaprException}, so `catch (DaprException)` will not swallow it.
  *
  * Cleanup code (including further sidecar calls) may run before returning, though the task's result is discarded:

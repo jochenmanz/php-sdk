@@ -120,7 +120,7 @@ class GuzzleTransportTest extends TestCase
     }
 
     /**
-     * cURL repeats a request by itself when a reused connection closes without an answer. The sidecar that read it is
+     * cURL transparently retries a request when a reused connection closes without a response. The sidecar that read it is
      * gone, so the repeat is refused, which looks like a request that was never sent.
      */
     public function testARequestLostOnAReusedConnectionIsNotReportedAsNeverSent(): void

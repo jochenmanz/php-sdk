@@ -65,7 +65,7 @@ class BinaryStoreHandler
      * Returns a response stream that the caller must close after reading.
      *
      * Blocks until response headers arrive instead of suspending: callers drain the stream outside the scheduler,
-     * and a sibling task running meanwhile could contend with the server while it streams this body.
+     * and a sibling task running meanwhile could end up waiting on a server that is still writing this body.
      */
     public function getStream(string $storeName, string $fileName): StreamInterface
     {

@@ -374,7 +374,7 @@ class PublishTest extends DaprTests
     {
         yield 'a string' => ['"ok"'];
         yield 'failed entries that are no list' => ['{"failedEntries":"bad"}'];
-        yield 'a failed entry that is no object' => ['{"failedEntries":["x"]}'];
+        yield 'failed entry that is not an object' => ['{"failedEntries":["x"]}'];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('malformedBulkAnswers')]

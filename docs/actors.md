@@ -72,7 +72,7 @@ class Counter extends AbstractActor implements ICounter
 
     public function flushEveryFiveMinutes(): void
     {
-        // Registering a timer again starts it over, so do it in a method of its own, not in onActivation()
+        // Registering a timer again resets it, so do this in a dedicated method, not in onActivation()
         $this->createTimer(new Timer('auto-flush', new DateInterval('PT5M'), new DateInterval('PT5M'), 'flush'));
     }
 

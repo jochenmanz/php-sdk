@@ -108,7 +108,7 @@ final class FakeSidecar implements SidecarTransport
 
         $answer =
             $this->answers->for($request) ?? $this->serve($request) ?? throw new LogicException(
-                "FakeSidecar has no answer to {$request->method} {$request->path}: set one with "
+                "FakeSidecar has no response for {$request->method} {$request->path}: configure one with "
                 . "respond('{$request->method}', '{$request->path}', ...)",
             );
         if ($answer instanceof ResponseInterface) {

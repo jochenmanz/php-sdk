@@ -30,8 +30,7 @@ final class OrderHandler implements TopicHandler
 - **Concurrent without promises.** `Concurrent::all()` runs blocking-style calls concurrently on a single thread.
 - **Framework-friendly.** Ships a Symfony bundle, a Laravel provider, and a container-free plain-PHP host. The only
   runtime dependencies are Guzzle and PSR interfaces—no PHP extension required.
-- **Workflows in PHP.** Author durable workflows as generator functions and run them from a worker, with no PHP
-  extension required.
+- **Workflows in PHP.** Author durable workflows as generator functions and run them from a worker.
 - **Testable.** `FakeSidecar` stores state and records published events in memory, so unit tests run without Dapr.
 
 **Requirements and constraints:** PHP 8.5 and Dapr 1.19. Events arrive as HTTP callbacks, not streams. See

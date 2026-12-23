@@ -54,7 +54,7 @@ final class FakeAnswers
     private static function resolve(mixed $answer, RecordedRequest $request): ResponseInterface|Throwable
     {
         if ($answer instanceof Closure) {
-            // @mago-expect analysis:mixed-assignment — an answer is any value the test chose
+            // @mago-expect analysis:mixed-assignment — stub responses are arbitrary test-supplied values
             $answer = $answer($request);
         }
 

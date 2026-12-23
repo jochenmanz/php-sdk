@@ -2,7 +2,7 @@
 
 `dapr/php-sdk` 2.0 continues `dapr/php-sdk` 1.2. The `Dapr\` namespace and most building-block APIs are
 the same, but 2.0 is a library, not an app framework: the `App` class, its php-di container and its router are gone.
-The SDK now answers the sidecar's callbacks through a PSR-15 handler that you mount in plain PHP, Symfony or Laravel.
+The SDK now serves the sidecar's callbacks through a PSR-15 handler that you mount in plain PHP, Symfony or Laravel.
 
 This guide lists every breaking change a 1.x application must make, in the order you will encounter them. New 2.0
 features, such as workflows and the framework bridges, are covered in the [changelog](CHANGELOG.md) and the
@@ -99,7 +99,7 @@ The deprecated 1.x classes are gone: `Dapr\DaprClient` and `Dapr\Client` (the ol
 ## 4. Replace `App` with the app callback handler
 
 1.x served your routes and the sidecar's callbacks from `Dapr\App`, configured through php-di keys such as
-`dapr.actors` and `dapr.subscriptions`. 2.0 only answers the sidecar. Your own routes belong to your framework, or to a
+`dapr.actors` and `dapr.subscriptions`. 2.0 serves only the sidecar. Your own routes belong to your framework, or to a
 fallback handler.
 
 ```php
@@ -147,7 +147,7 @@ The callbacks behave slightly differently:
 - A callback missing a valid `dapr-api-token` (when `APP_API_TOKEN` is set) returns `401 Unauthorized` instead of
   `404`. `TokenAuth` also checks `$_SERVER` and `$_ENV`, or accepts the token as a constructor argument.
 - A topic handler returns a `DeliveryStatus` (`SUCCESS`, `RETRY`, `DROP`), or `void`/`null` for success. A CloudEvent
-  missing `id`, `source`, or `type` is dropped.
+  whose `id`, `source`, or `type` is missing or empty is dropped.
 - Literal route segments match after percent-decoding, so `/t/a%3Ab` and `/t/a:b` collide as the same route. Registering
   both throws when building the handler.
 
@@ -221,7 +221,7 @@ $runtime = new \Dapr\Actors\ActorRuntime($config, new \Dapr\Actors\ActorStateMan
 
 - `ActorState::init()` throws `Dapr\Exceptions\IllegalStateTransition` when a property was assigned before it, or when
   it runs twice. 1.x silently discarded such writes. Declare defaults on properties instead of assigning them in the
-  constructor; otherwise every call to that actor type answers `404`.
+  constructor; otherwise every call to that actor type returns `404`.
 - Each constructor parameter must use its own `ActorState` subclass. `ActorConfig` rejects two parameters of the same
   state class, because they would share one namespace and overwrite each other's cached keys.
 - A failed turn rolls back the whole activation. Deactivation clears the actor's file cache after the turn commits,

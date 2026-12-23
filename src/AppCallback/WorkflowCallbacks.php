@@ -50,7 +50,7 @@ final readonly class WorkflowCallbacks
         try {
             $result = $this->executor->execute($workItem);
         } catch (MalformedMessage $malformed) {
-            throw new MalformedRequest('The body is no workflow item', previous: $malformed);
+            throw new MalformedRequest('The request body is not a valid workflow work item', previous: $malformed);
         }
 
         return $result === null

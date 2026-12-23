@@ -116,7 +116,7 @@ requests:
 
 ## Concurrency
 
-`Dapr\Concurrency\Concurrent::all()` runs closures at the same time on one thread: a client method called inside one
+`Dapr\Concurrency\Concurrent::all()` runs closures concurrently on a single thread: a client method called inside one
 suspends its closure (a PHP Fiber) instead of blocking, so the others make progress.
 
 ```php
@@ -208,7 +208,7 @@ $sidecar
     ->respond('POST', '/v1.0/publish/pubsub/orders', new SidecarUnavailable('down'));  // also instead of the simulation
 ```
 
-`respondOnce()` sets the answer to the next call only, so a retry can be tested:
+`respondOnce()` stubs only the next call, so a retry can be tested:
 
 ```php
 $sidecar->respondOnce('POST', '/v1.0/state/statestore', new Response(409)); // the next save throws EtagConflict

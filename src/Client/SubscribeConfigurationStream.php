@@ -8,7 +8,7 @@ use Psr\Http\Message\StreamInterface;
 
 /**
  * Server-Sent Events stream of configuration updates returned by the deprecated
- * {@see \Dapr\Client\Handlers\ConfigurationHandler::subscribe()}. Dapr 1.19 no longer streams over HTTP.
+ * {@see \Dapr\Client\Handlers\ConfigurationHandler::subscribe()}. Dapr 1.19 does not stream over HTTP.
  *
  * @deprecated use {@see \Dapr\Client\Handlers\ConfigurationHandler::register()} with a mounted
  *             {@see \Dapr\AppCallback\ConfigurationReceiver}; removed in the next major version

@@ -194,7 +194,7 @@ class DaprHttpClientTest extends TestCase
         $client->post('/v1.0/publish/p/t');
     }
 
-    /** @return iterable<string, array{0: string, 1: bool, 2: int, 3?: class-string}>  the ETag, whether an answer arrived, the calls made, the failure */
+    /** @return iterable<string, array{0: string, 1: bool, 2: int, 3?: class-string}>  ETag, whether a response arrived, number of calls, failure class */
     public static function deletes(): iterable
     {
         yield 'conditional, no answer' => ['e1', false, 1];

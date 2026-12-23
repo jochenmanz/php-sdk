@@ -84,7 +84,7 @@ the same method. A payload that fails hydration throws `Dapr\Exceptions\Http\Mal
 - An event, job, or binding counts as failed, like any uncaught exception. For topic events, catch `MalformedPayload`
   and return `DeliveryStatus::DROP`, because redelivery cannot fix an invalid payload.
 
-### The event and the answer
+### Events and acknowledgment
 
 `TopicEvent::$event` is the `CloudEvent`: `->data` holds the decoded payload, and `->id`, `->type`, `->source`, and
 `->data_content_type` hold its attributes. `$pubsubName`, `$topic`, and `$metadata` (request headers) identify the

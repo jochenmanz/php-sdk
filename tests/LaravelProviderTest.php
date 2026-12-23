@@ -76,7 +76,7 @@ class LaravelProviderTest extends TestCase
     /** @return iterable<string, array{array<string, mixed>}> */
     public static function invalidClientSettings(): iterable
     {
-        yield 'a timeout that is no number' => [['timeout' => 'typo']];
+        yield 'non-numeric timeout' => [['timeout' => 'typo']];
         yield 'a negative connect timeout' => [['connect_timeout' => -1]];
         yield 'retries that are no integer' => [['retries' => 'two']];
     }

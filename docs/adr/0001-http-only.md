@@ -11,4 +11,4 @@ not a permanent ban on gRPC.
 
 - Features Dapr offers only over gRPC are unavailable. The SDK can manage workflow instances but cannot run workflow
   workers, and it receives pub/sub events and configuration updates as callbacks rather than streams.
-- CI loads the SDK without the `grpc` or `protobuf` extensions to ensure neither dependency sneaks back in.
+- CI loads the SDK without the `grpc` or `protobuf` extensions so that a dependency on either cannot be reintroduced unnoticed.

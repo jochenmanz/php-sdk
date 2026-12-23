@@ -122,7 +122,7 @@ try {
   does not swallow it.
 - Code that catches it may still make cleanup calls, including sidecar calls; the group waits for them. A task that
   waits on a nested group is cancelled only after that group has ended, so cleanup in the descendants finishes first.
-- A call that never answers keeps its group waiting: the HTTP client's timeout is what ends it. There is no timeout for
+- A call that never completes keeps its group waiting until the HTTP client's timeout expires. There is no timeout for
   a group as a whole.
 
 ## What still blocks
@@ -191,7 +191,7 @@ $scheduler = Scheduler::get();
 
 $scheduler->setWaiter(static function (\Closure $whenSettled): void {
     if (\Fiber::getCurrent() === null) {
-        return; // not on the host loop: let all() pump by itself
+        return; // not on the host loop: let all() pump the scheduler
     }
 
     // Hand $whenSettled a callback that resumes this fiber through the host loop (a Revolt suspension,

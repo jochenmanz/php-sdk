@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * An app that runs the work of a dispatching worker. `WorkflowWorkerTest` serves it with PHP's built-in web server.
+ * App that executes work items from a dispatching worker; `WorkflowWorkerTest` runs it on PHP's built-in web server.
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';

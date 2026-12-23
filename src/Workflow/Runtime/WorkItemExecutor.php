@@ -8,7 +8,7 @@ use Closure;
 use Dapr\Exceptions\DaprException;
 
 /**
- * Does the work the sidecar hands out: one turn of a workflow, or one activity.
+ * Executes a work item from the sidecar: either one workflow turn or one activity.
  *
  * @internal
  */

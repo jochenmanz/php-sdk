@@ -208,7 +208,7 @@ class WorkflowWorkerTest extends TestCase
         self::assertIsResource($socket);
         $address = (string) stream_socket_get_name($socket, false);
         fclose($socket);
-        // The app starts only now, so the first attempts find nobody: the worker repeats them
+        // The app has only just started, so the first attempts fail to connect and are retried
         $app = proc_open(
             [PHP_BINARY, '-S', $address, __DIR__ . '/Fixtures/workflow-app.php'],
             [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
@@ -321,7 +321,7 @@ class WorkflowWorkerTest extends TestCase
         $activity = self::activity('Charge', 1);
         $turn = new Codec()->encode('WorkItem', ['workflowRequest' => ['instanceId' => 'a']]);
 
-        yield 'an answer of something else' => [[new \GuzzleHttp\Psr7\Response(200), $done], $activity, true, 'result'];
+        yield 'a response that is not a workflow result' => [[new \GuzzleHttp\Psr7\Response(200), $done], $activity, true, 'result'];
         yield 'an app that is stopping with its worker' => [[new \GuzzleHttp\Psr7\Response(503)], $activity, false, null];
         yield 'a workflow turn that crashes the app' => [[$crash], $turn, false, null];
     }
@@ -485,7 +485,7 @@ class WorkflowWorkerTest extends TestCase
         $registry = new Registry()->activity('Stop', function (int|\Dapr\Workflow\Runtime\ActivityContext $_, int $number) use (&$ran): void {
             $ran[] = $number;
             Concurrent::delay(0.02);
-            // Not read before the round in which this slot goes on
+            // Not read before the round in which this slot resumes
             $frame = pack('CNa*', 0, strlen($item = self::activity('Stop', 2, '2')), $item);
             fwrite(
                 new ReflectionProperty(GrpcServer::class, 'socket')->getValue($this->sidecars[0]),
@@ -530,7 +530,7 @@ class WorkflowWorkerTest extends TestCase
     }
 
     /**
-     * @param list<GrpcServer> $sidecars each hands out work that must not hold up the next connection
+     * @param list<GrpcServer> $sidecars each delivers work that must not delay the next connection
      *
      * @return list<string> the activities that began
      */

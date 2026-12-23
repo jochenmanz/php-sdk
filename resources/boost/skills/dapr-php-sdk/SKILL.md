@@ -163,10 +163,10 @@ $handler = new DaprAppBuilder()
     ->service(DaprClient::class, $client) // for constructors of handler and actor classes; register every one they need
     ->subscriber(OrderHandler::class)
     ->invocation('orders', static function (InvocationEvent $call) use ($client): mixed {
-        $order = $call->dataAs(Order::class); // or $call->data; a body that does not fit answers 400 by itself
+        $order = $call->dataAs(Order::class); // or $call->data; a body that does not match returns 400 automatically
         $client->state->save('statestore', new StateItem($order->id, $order));
 
-        return $order; // sent as JSON; null answers an empty 200
+        return $order; // sent as JSON; null returns an empty 200
     }, httpMethods: ['POST'])
     ->invocation('orders/{id}', static fn(InvocationEvent $call): mixed =>
         $client->state->get('statestore', $call->parameters['id'])->value ?? new Response(404), httpMethods: ['GET'])
@@ -377,8 +377,8 @@ use `state.in-memory` and `pubsub.in-memory`. Note that `pubsub.in-memory` block
 handles the previous event, so do not benchmark with it.
 
 **Provision enough PHP workers.** A request waiting on the sidecar while the sidecar calls back into the same app
-(actors, self-invocation) consumes two workers simultaneously. You need more workers than concurrent reentrant
-request/callback pairs, or calls will time out under load (including under php-fpm). Leave `--app-max-concurrency` unset
+(actors, self-invocation) consumes two workers simultaneously. You need more workers than the number of
+requests and callbacks that can be waiting at the same time, or calls will time out under load (including under php-fpm). Leave `--app-max-concurrency` unset
 unless needed: waiting callbacks count against it and a low limit can deadlock the app.
 
 | Symptom | Cause |

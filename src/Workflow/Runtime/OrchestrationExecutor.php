@@ -509,8 +509,9 @@ class OrchestrationExecutor
     }
 
     /**
-     * Whether a recorded entry matches the expected kind and (when both are known) name, preventing
-     * replay from resolving a task against a different task's history event.
+     * Whether history already records this sequence ID, in which case no action is emitted for it. The
+     * recorded entry must match the expected kind and, when both are known, name; otherwise replay would
+     * resolve the task from a different task's history event.
      *
      * @throws NonDeterministicWorkflowException
      */

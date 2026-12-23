@@ -79,7 +79,7 @@ final class ProxyClassTest extends TestCase
 
     public function testAProxyCacheThatCannotBeWrittenFailsWithADaprThrowable(): void
     {
-        // In a process of its own: its temporary directory, and so its private proxy directory, is unusable as well
+        // In a separate process: its temporary directory, and so its private proxy directory, is unusable as well
         touch($this->cacheDir);
         $script = <<<'PHP'
             require $argv[1];

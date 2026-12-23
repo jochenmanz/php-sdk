@@ -202,8 +202,8 @@ final class AlphaDataHandlersTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function malformedVectorRecords(): iterable
     {
-        yield 'a payload that is no base64' => ['{"records":[{"id":"x","payload":"***"}]}'];
-        yield 'a value that is no number' => ['{"records":[{"id":"x","values":["one"]}]}'];
+        yield 'invalid base64 payload' => ['{"records":[{"id":"x","payload":"***"}]}'];
+        yield 'non-numeric value' => ['{"records":[{"id":"x","values":["one"]}]}'];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('malformedVectorRecords')]

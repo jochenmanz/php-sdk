@@ -337,7 +337,7 @@ class GrpcConnectionTest extends TestCase
 
         foreach ([$first, $second] as $call) {
             try {
-                // Outside a task the call waits by itself
+                // Outside a task, the call blocks and drives the connection itself
                 $call->next()->wait();
                 self::fail('The call must fail');
             } catch (SidecarUnavailable $lost) {

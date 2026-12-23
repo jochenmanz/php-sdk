@@ -161,7 +161,7 @@ final readonly class HttpExecutor implements WorkItemExecutor
         $kind = WorkItemKind::tryFrom($response->getHeaderLine(self::KIND_HEADER));
 
         return $kind === null
-            ? throw new DaprException('The answer is no workflow result. Does the app register its workflows?')
+            ? throw new DaprException('The app did not return a workflow result. Are its workflows registered?')
             : new WorkItemResult($kind, (string) $response->getBody());
     }
 }

@@ -106,7 +106,7 @@ class CryptoHandler
 
     /**
      * Blocks until response headers arrive instead of suspending: callers read the stream outside the scheduler,
-     * and a sibling task running meanwhile could contend with the server while it writes this response.
+     * and a sibling task running meanwhile could end up waiting on a server that is still writing this response.
      *
      * @throws \Dapr\Exceptions\DaprException when the sidecar rejects the request
      */

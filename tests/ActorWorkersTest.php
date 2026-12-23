@@ -58,7 +58,7 @@ final class WorkersCounter extends AbstractActor implements WorkersCounterApi
 }
 
 /**
- * Two long-running workers that serve the same app: the sidecar sends each actor call to either of them.
+ * Two long-running workers serving the same app; the sidecar routes each actor call to either one.
  */
 class ActorWorkersTest extends TestCase
 {
@@ -80,7 +80,7 @@ class ActorWorkersTest extends TestCase
         $worker = fn(): DaprAppHandler => $this->worker($sidecar, cacheClass: FileCache::class);
         self::assertSame(1, $this->increment($worker(), $id));
 
-        // The sidecar applies the second increment, but its answer never arrives
+        // The sidecar applies the second increment, but its response is lost
         $sidecar->respondOnce('POST', "/v1.0/actors/Counter/{$id}/state", function (RecordedRequest $request): Throwable {
             $this->stored = $request->json()[0]['request']['value'];
 

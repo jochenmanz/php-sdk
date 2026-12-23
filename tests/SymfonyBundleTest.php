@@ -310,7 +310,7 @@ class SymfonyBundleTest extends TestCase
     public static function invalidConfigurations(): iterable
     {
         yield 'zero seconds' => [['actors_config' => ['idle_timeout' => 0]], 'dapr.actors_config.idle_timeout'];
-        yield 'text that is no duration' => [
+        yield 'invalid duration string' => [
             ['actors_config' => ['scan_interval' => 'soon']],
             'dapr.actors_config.scan_interval',
         ];

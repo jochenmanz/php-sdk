@@ -65,7 +65,7 @@ final class MalformedAnswerTest extends DaprTests
 
         try {
             $call(DaprClient::create(transport: new GuzzleTransport($stack->client)));
-            self::fail('the answer must be refused');
+            self::fail('the response must be rejected');
         } catch (MalformedResponse $malformed) {
             self::assertSame(200, $malformed->getStatusCode());
             self::assertSame($body, $malformed->getResponseBody());

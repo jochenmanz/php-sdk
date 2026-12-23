@@ -283,7 +283,7 @@ class ConfigurationHandlerTest extends DaprTests
 
     public function testAnUnconfirmedLegacyCleanupIsNotReportedAsCleanedUp(): void
     {
-        // An answer that is not `{"ok":true}` is no confirmation, so unsubscribe() returns false instead of throwing
+        // A response other than `{"ok":true}` does not confirm removal, so unsubscribe() returns false instead of throwing
         $stack = $this->getHttpClientStack([
             new Response(200, ['Content-Type' => 'application/json'], '{"id":"sub-1"}'),
             new Response(200, body: '{"ok":false}'),
@@ -307,7 +307,7 @@ class ConfigurationHandlerTest extends DaprTests
     }
 
     /**
-     * @return iterable<string, array{list<Response>, bool, bool}> the cleanup answers, then whether cleanup is confirmed
+     * @return iterable<string, array{list<Response>, bool, bool}> cleanup responses, then whether cleanup is confirmed
      *                                                             and whether its failure is the previous exception
      */
     public static function legacyCleanupOutcomes(): iterable

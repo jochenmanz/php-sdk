@@ -736,7 +736,7 @@ final class HostedActorIdentityTest extends DaprTests
     /** @return iterable<string, array{bool}> */
     public static function deactivateCallbacks(): iterable
     {
-        yield 'in a turn of its own' => [false];
+        yield 'in a separate turn' => [false];
         yield 'inside a turn on the same actor' => [true];
     }
 

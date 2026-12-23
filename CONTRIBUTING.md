@@ -14,13 +14,13 @@ composer test:coverage # Writes coverage.xml (requires Xdebug or PCOV)
 
 ## gRPC messages
 
-`src/Grpc/Internal/Schema.php` is generated from the files in `proto/`. The header of
-`scripts/generate-grpc-schema.php` says how to add a call or update the protos.
+`src/Grpc/Internal/Schema.php` is generated from the files in `proto/`. The header comment in
+`scripts/generate-grpc-schema.php` explains how to add a call or update the protos.
 
 ## Integration tests
 
 CI runs PHP 8.5 on the GitHub runner, with prebuilt Dapr, Redis and Meilisearch containers.
-It does not build or upload Docker images. On Linux, the same setup can be run with Docker Compose,
+It does not build or upload Docker images. On Linux, you can run the same setup with Docker Compose,
 PHP 8.5 (including `mbstring`, `curl`, `zip` and `pcntl`) and Composer installed:
 
 ```bash

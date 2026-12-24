@@ -52,7 +52,7 @@ final class StateManager
         $consistency ??= $store->consistency;
 
         $items = [];
-        foreach (DeclaredProperties::of($reflection) as $property) {
+        foreach (self::keys($reflection) as $property) {
             $key = $property->getName();
             $items[] = new StateItem(
                 $prefix . $key,
@@ -83,7 +83,7 @@ final class StateManager
         $reflection = new \ReflectionClass($into);
         $store = DeclaredStore::of($reflection);
         $properties = [];
-        foreach (DeclaredProperties::of($reflection) as $property) {
+        foreach (self::keys($reflection) as $property) {
             $properties[$prefix . $property->getName()] = $property;
         }
         // Takes the values first, so that one that does not fit its property leaves `$into` as it was.
@@ -117,5 +117,15 @@ final class StateManager
             $properties[$key]->setValue($into, $value);
         }
         $this->etags[$into] = new ObjectEtags($etags, prefix: $prefix);
+    }
+
+    /**
+     * A computed property is no key: its value follows from the others, and nothing could be loaded into it.
+     *
+     * @return list<\ReflectionProperty>
+     */
+    private static function keys(\ReflectionClass $reflection): array
+    {
+        return array_values(array_filter(DeclaredProperties::of($reflection), DeclaredProperties::isWritable(...)));
     }
 }

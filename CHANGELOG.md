@@ -112,6 +112,7 @@ See [State](docs/building-blocks.md#state).
 - A write with an ETag fails if the stored value has changed, even if last-write was requested.
 - `StateManager` only loads and saves objects; use `$client->state` for single keys. It throws when a write fails, and refuses to save
   an object twice with the same ETags.
+- `StateManager` can load objects with computed properties, and does not store these.
 - `StateItem` is read-only.
 
 **Removed**

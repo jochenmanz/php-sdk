@@ -173,7 +173,7 @@ $state->increment();
 $stateManager->saveObject($state);
 ```
 
-Pass a prefix to keep several objects of a class: `loadObject($state, prefix: 'user-7:')`,
+A computed property, which has only a `get` hook, is not stored. Pass a prefix to keep several objects of a class: `loadObject($state, prefix: 'user-7:')`,
 and the same for `saveObject()`. `saveObject()` sends the ETags that `loadObject()` has read, and throws `EtagConflict` when
 another process saved the object in between. Load an object again before you save it a second time, or you get an
 `IllegalStateTransition`. Pass `Consistency::StrongLastWrite` or `Consistency::EventualLastWrite` to

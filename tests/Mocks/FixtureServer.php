@@ -33,14 +33,14 @@ final class FixtureServer
             $pipes,
         );
         Assert::assertIsResource($process);
-        for ($attempt = 0; $attempt < 100; ++$attempt) {
+        for ($attempt = 0; $attempt < 2000; ++$attempt) {
             $probe = @stream_socket_client('tcp://127.0.0.1:' . $port, $connectErrno, $connectError, 0.1);
             if ($probe !== false) {
                 fclose($probe);
 
                 return new self($process, $port);
             }
-            usleep(50_000);
+            usleep(5_000);
         }
         proc_terminate($process);
         proc_close($process);

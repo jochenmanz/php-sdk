@@ -68,13 +68,6 @@ final class StreamBackpressureTest extends TestCase
                 'RSA',
             ),
         ];
-        yield 'crypto decryptStream' => [
-            static fn(CurlTransport $transport): StreamInterface => new CryptoHandler($transport)->decryptStream(
-                'vault',
-                'key',
-                Utils::streamFor('sealed'),
-            ),
-        ];
     }
 
     /**

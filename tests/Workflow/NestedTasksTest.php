@@ -19,11 +19,11 @@ final class NestedTasksTest extends TestCase
     public function testEventRaisedBeforeTheCompositeWasCreatedResolvesIt(): void
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            yield $ctx->callActivity('Prepare');
+            $ctx->callActivity('Prepare')->await();
 
             $approval = $ctx->waitForExternalEvent('approved');
             $deadline = $ctx->createTimer(3600);
-            $winner = yield $ctx->whenAny([$approval, $deadline]);
+            $winner = $ctx->whenAny([$approval, $deadline])->await();
 
             $seen[] = [$winner === $approval, $winner->getResult()];
         });
@@ -41,10 +41,10 @@ final class NestedTasksTest extends TestCase
     public function testTwoWaitsForOneEventNameInOneCompositeClaimEventsInChildOrder(): void
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            $seen[] = yield $ctx->whenAll([
+            $seen[] = $ctx->whenAll([
                 'first' => $ctx->waitForExternalEvent('go'),
                 'second' => $ctx->waitForExternalEvent('go'),
-            ]);
+            ])->await();
         });
 
         $harness->turn();
@@ -66,7 +66,7 @@ final class NestedTasksTest extends TestCase
             $timer = $ctx->createTimer(60);
             $both = $ctx->whenAll([$a, $b]);
 
-            $winner = yield $ctx->whenAny([$both, $timer]);
+            $winner = $ctx->whenAny([$both, $timer])->await();
 
             $seen[] = $winner === $both ? ['both', $winner->getResult()] : ['timer'];
         };
@@ -94,7 +94,7 @@ final class NestedTasksTest extends TestCase
             $b = $ctx->callActivity('B');
             $c = $ctx->callActivity('C');
 
-            $results = yield $ctx->whenAll([$ctx->whenAny([$a, $b]), $c]);
+            $results = $ctx->whenAll([$ctx->whenAny([$a, $b]), $c])->await();
 
             $seen[] = [$results[0] === $b, $results[0]->getResult(), $results[1]];
         });
@@ -115,18 +115,18 @@ final class NestedTasksTest extends TestCase
             $a = $ctx->callActivity('A');
             $b = $ctx->callActivity('B');
             try {
-                yield $a;
+                $a->await();
             } catch (TaskFailedException $e) {
                 $seen[] = $e->errorType;
             }
 
             try {
-                yield $ctx->whenAll([$a, $b]);
+                $ctx->whenAll([$a, $b])->await();
             } catch (TaskFailedException $e) {
                 $seen[] = 'all:' . $e->errorType;
             }
 
-            $winner = yield $ctx->whenAny([$a, $b]);
+            $winner = $ctx->whenAny([$a, $b])->await();
             $seen[] = 'any:' . ($winner === $b ? 'b' : 'a');
         };
         $harness = new ReplayHarness($orchestrator);
@@ -145,7 +145,7 @@ final class NestedTasksTest extends TestCase
             $unrelated = $ctx->callActivity('Unrelated');
             $a = $ctx->callActivity('A');
 
-            $seen[] = yield $ctx->whenAll([$a]);
+            $seen[] = $ctx->whenAll([$a])->await();
             $seen[] = $unrelated->isCompleted();
         });
 
@@ -164,16 +164,16 @@ final class NestedTasksTest extends TestCase
             $a = $ctx->callActivity('A');
             $b = $ctx->callActivity('B');
 
-            yield $ctx->whenAny([$a, $b]);
+            $ctx->whenAny([$a, $b])->await();
             $times['any'] = $ctx->getCurrentDateTime()->format('H:i');
             $flags['any'] = $ctx->isReplaying();
 
-            yield $ctx->whenAll([$a, $b]);
+            $ctx->whenAll([$a, $b])->await();
             $times['all'] = $ctx->getCurrentDateTime()->format('H:i');
             $flags['all'] = $ctx->isReplaying();
 
             // A is older than the clock now. Yielding a resolved task again is not a new resumption.
-            yield $a;
+            $a->await();
             $times['again'] = $ctx->getCurrentDateTime()->format('H:i');
             $flags['again'] = $ctx->isReplaying();
         };
@@ -237,7 +237,7 @@ final class NestedTasksTest extends TestCase
 
         new \Dapr\Tests\Mocks\ArrayHistoryExecutor('invalid-1')->execute(static function (WorkflowContext $ctx) use ($build) {
             $build($ctx);
-            yield $ctx->createTimer(1);
+            $ctx->createTimer(1)->await();
         }, null);
     }
 
@@ -247,7 +247,7 @@ final class NestedTasksTest extends TestCase
             $a = $ctx->callActivity('A');
             $ctx->whenAll([$a, $ctx->whenAny([$a])]);
             $ctx->whenAny([$ctx->whenAll([])]);
-            yield $ctx->callActivity('B');
+            $ctx->callActivity('B')->await();
         }, null);
 
         $this->assertSame([1, 2], array_keys($result->actions));

@@ -30,7 +30,7 @@ class WorkflowReplayMismatchTest extends TestCase
         );
 
         $this->replay(static function (WorkflowContext $ctx) {
-            yield $ctx->callActivity('Charge');
+            $ctx->callActivity('Charge')->await();
         }, $history);
     }
 
@@ -42,7 +42,7 @@ class WorkflowReplayMismatchTest extends TestCase
         $this->expectExceptionMessage("activity 'Charge', but the orchestrator code now produces activity 'Refund'");
 
         $this->replay(static function (WorkflowContext $ctx) {
-            yield $ctx->callActivity('Refund');
+            $ctx->callActivity('Refund')->await();
         }, $history);
     }
 
@@ -54,7 +54,7 @@ class WorkflowReplayMismatchTest extends TestCase
         $this->expectExceptionMessage("child workflow 'Fulfil'");
 
         $this->replay(static function (WorkflowContext $ctx) {
-            yield $ctx->callActivity('Fulfil');
+            $ctx->callActivity('Fulfil')->await();
         }, $history);
     }
 
@@ -69,7 +69,7 @@ class WorkflowReplayMismatchTest extends TestCase
             $this->replay(static function (WorkflowContext $ctx) {
                 $ctx->callActivity('A');
                 $ctx->createTimer(5);
-                yield $ctx->callActivity('B');
+                $ctx->callActivity('B')->await();
             }, $history);
             $this->fail('Expected a NonDeterministicWorkflowException.');
         } catch (NonDeterministicWorkflowException $e) {
@@ -90,7 +90,7 @@ class WorkflowReplayMismatchTest extends TestCase
         $this->expectException(NonDeterministicWorkflowException::class);
 
         $this->replay(static function (WorkflowContext $ctx) use ($call) {
-            yield $call($ctx);
+            $call($ctx)->await();
         }, $history);
     }
 
@@ -143,11 +143,11 @@ class WorkflowReplayMismatchTest extends TestCase
         ];
 
         $result = $this->replay(static function (WorkflowContext $ctx) {
-            yield $ctx->callActivity('A');
+            $ctx->callActivity('A')->await();
             $child = $ctx->callChildWorkflow('Child');
             $timer = $ctx->createTimer(5);
-            yield $child;
-            yield $timer;
+            $child->await();
+            $timer->await();
         }, $history);
 
         $this->assertSame([], $result->actions);
@@ -159,10 +159,10 @@ class WorkflowReplayMismatchTest extends TestCase
         $history = [['type' => 'timerCreated', 'taskId' => 1]];
 
         $asUserTimer = $this->replay(static function (WorkflowContext $ctx) {
-            yield $ctx->createTimer(5);
+            $ctx->createTimer(5)->await();
         }, $history);
         $asEventTimeout = $this->replay(static function (WorkflowContext $ctx) {
-            yield $ctx->waitForExternalEvent('go', 5);
+            $ctx->waitForExternalEvent('go', 5)->await();
         }, $history);
 
         $this->assertSame([], $asUserTimer->actions);
@@ -179,8 +179,8 @@ class WorkflowReplayMismatchTest extends TestCase
         $result = $this->replay(static function (WorkflowContext $ctx) {
             $activity = $ctx->callActivity('Anything');
             $child = $ctx->callChildWorkflow('AnythingElse');
-            yield $activity;
-            yield $child;
+            $activity->await();
+            $child->await();
         }, $history);
 
         $this->assertSame([], $result->actions);
@@ -194,7 +194,7 @@ class WorkflowReplayMismatchTest extends TestCase
         ];
 
         $result = $this->replay(static function (WorkflowContext $ctx) {
-            yield $ctx->callActivity('A');
+            $ctx->callActivity('A')->await();
         }, $history);
 
         $this->assertSame([], $result->actions);
@@ -208,7 +208,7 @@ class WorkflowReplayMismatchTest extends TestCase
         try {
             $this->replay(static function (WorkflowContext $ctx) use (&$caught) {
                 try {
-                    yield $ctx->callActivity('A');
+                    $ctx->callActivity('A')->await();
                 } catch (\RuntimeException) {
                     $caught = true;
                 }
@@ -227,7 +227,7 @@ class WorkflowReplayMismatchTest extends TestCase
                 $ctx->continueAsNew(['generation' => 1]);
             }
 
-            yield $ctx->createTimer(10);
+            $ctx->createTimer(10)->await();
         };
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('continued-1');
 
@@ -262,7 +262,7 @@ class WorkflowReplayMismatchTest extends TestCase
                 } catch (\Throwable) {
                 }
             }
-            yield $ctx->callActivity('Third');
+            $ctx->callActivity('Third')->await();
         }, [
             ['type' => 'taskScheduled', 'taskId' => 1, 'name' => 'A'],
             ['type' => 'taskScheduled', 'taskId' => 2, 'name' => 'B'],

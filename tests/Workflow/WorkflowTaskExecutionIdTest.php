@@ -94,10 +94,10 @@ class WorkflowTaskExecutionIdTest extends TestCase
         $harness = new ReplayHarness(static function (WorkflowContext $ctx) {
             $reserve = $ctx->callActivity('Reserve');
             $charge = $ctx->callActivity('Charge');
-            yield $reserve;
+            $reserve->await();
             $ship = $ctx->callActivity('Ship');
 
-            return yield $ctx->whenAll([$charge, $ship]);
+            return $ctx->whenAll([$charge, $ship])->await();
         }, executionId: 'exec-7');
 
         $first = $harness->turn();

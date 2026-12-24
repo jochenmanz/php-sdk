@@ -210,9 +210,9 @@ class WorkflowActivityRetryTest extends TestCase
     {
         // The activity is called after a 5 minute timer, so the window opens at 00:05:00.
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            yield $ctx->createTimer(300);
+            $ctx->createTimer(300)->await();
             try {
-                return yield $ctx->callActivity('Charge', retryPolicy: new RetryPolicy(5, 1, retryTimeout: 60));
+                return $ctx->callActivity('Charge', retryPolicy: new RetryPolicy(5, 1, retryTimeout: 60))->await();
             } catch (TaskFailedException $e) {
                 $seen[] = $e->errorMessage;
 
@@ -407,7 +407,7 @@ class WorkflowActivityRetryTest extends TestCase
             $a = $ctx->callActivity('A', retryPolicy: new RetryPolicy(1, 1));
             $b = $ctx->callActivity('B', retryPolicy: new RetryPolicy(3, 1));
             try {
-                return yield $ctx->whenAll([$a, $b]);
+                return $ctx->whenAll([$a, $b])->await();
             } catch (TaskFailedException $e) {
                 $seen[] = [$e->taskName, $e->errorMessage];
 
@@ -472,7 +472,7 @@ class WorkflowActivityRetryTest extends TestCase
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx) {
             $ctx->callActivity('Charge', retryPolicy: new RetryPolicy(5, 1));
-            yield $ctx->createTimer(60);
+            $ctx->createTimer(60)->await();
 
             return 'done';
         });
@@ -583,7 +583,7 @@ class WorkflowActivityRetryTest extends TestCase
         new \Dapr\Tests\Mocks\ArrayHistoryExecutor('replay-1', 'execution-1')->execute(
             static function (WorkflowContext $ctx) {
                 try {
-                    return yield $ctx->callActivity('Charge', retryPolicy: new RetryPolicy(3, 1));
+                    return $ctx->callActivity('Charge', retryPolicy: new RetryPolicy(3, 1))->await();
                 } catch (Throwable) {
                     return 'swallowed';
                 }
@@ -596,14 +596,14 @@ class WorkflowActivityRetryTest extends TestCase
     /**
      * One retrying call to 'Charge'; records the outcome and the orchestration time it resumed at.
      *
-     * @return Closure(WorkflowContext, mixed, ArrayObject): Generator
+     * @return Closure(WorkflowContext, mixed, ArrayObject): mixed
      */
     private static function singleCall(RetryPolicy $policy): Closure
     {
         return static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) use ($policy) {
             $clock = static fn(): string => $ctx->getCurrentDateTime()->format(DATE_RFC3339_EXTENDED);
             try {
-                $result = yield $ctx->callActivity('Charge', ['order' => 7], retryPolicy: $policy);
+                $result = $ctx->callActivity('Charge', ['order' => 7], retryPolicy: $policy)->await();
                 $seen[] = ['result', $result, $clock()];
 
                 return $result;
@@ -618,7 +618,7 @@ class WorkflowActivityRetryTest extends TestCase
     /**
      * Activities A and B, each retrying up to three times, awaited together.
      *
-     * @return Closure(WorkflowContext, mixed, ArrayObject): Generator
+     * @return Closure(WorkflowContext, mixed, ArrayObject): mixed
      */
     private static function fanOut(): Closure
     {
@@ -627,7 +627,7 @@ class WorkflowActivityRetryTest extends TestCase
             $a = $ctx->callActivity('A', 'a', retryPolicy: $policy);
             $b = $ctx->callActivity('B', 'b', retryPolicy: $policy);
 
-            return yield $ctx->whenAll(['a' => $a, 'b' => $b]);
+            return $ctx->whenAll(['a' => $a, 'b' => $b])->await();
         };
     }
 
@@ -635,14 +635,14 @@ class WorkflowActivityRetryTest extends TestCase
      * A retrying activity A against a 600 second deadline. When the deadline wins, the orchestrator
      * schedules a cleanup and then waits for A.
      *
-     * @return Closure(WorkflowContext, mixed, ArrayObject): Generator
+     * @return Closure(WorkflowContext, mixed, ArrayObject): mixed
      */
     private static function raceWithDeadline(): Closure
     {
         return static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             $a = $ctx->callActivity('A', retryPolicy: new RetryPolicy(3, 1));
             $deadline = $ctx->createTimer(600);
-            $winner = yield $ctx->whenAny([$a, $deadline]);
+            $winner = $ctx->whenAny([$a, $deadline])->await();
             if ($winner === $a) {
                 $seen[] = ['winner', $a->kind->value, $a->getResult()];
 
@@ -651,7 +651,7 @@ class WorkflowActivityRetryTest extends TestCase
 
             $seen[] = ['deadline'];
             $ctx->callActivity('Cleanup');
-            $late = yield $a;
+            $late = $a->await();
             $seen[] = ['late', $late];
 
             return $late;

@@ -25,7 +25,7 @@ final class WhenAllTest extends TestCase
             foreach (['b', 'a', 'c'] as $key) {
                 $tasks[$key] = $ctx->callActivity('Ship', $key);
             }
-            $results = yield $ctx->whenAll($tasks);
+            $results = $ctx->whenAll($tasks)->await();
             $seen[] = $results;
 
             return $results;
@@ -60,7 +60,7 @@ final class WhenAllTest extends TestCase
             for ($i = 1; $i <= 4; $i++) {
                 $tasks[] = $ctx->callActivity('Work', $i);
             }
-            $seen[] = yield $ctx->whenAll($tasks);
+            $seen[] = $ctx->whenAll($tasks)->await();
         });
 
         $started = $harness->turn();
@@ -81,7 +81,7 @@ final class WhenAllTest extends TestCase
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             $tasks = [$ctx->callActivity('A'), $ctx->callActivity('B'), $ctx->callActivity('C')];
             try {
-                yield $ctx->whenAll($tasks);
+                $ctx->whenAll($tasks)->await();
             } catch (TaskFailedException $e) {
                 $seen[] = [$e->taskName, $e->errorType];
             }
@@ -104,7 +104,7 @@ final class WhenAllTest extends TestCase
         $failing = static function (string $first, string $second): ReplayHarness {
             $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
                 try {
-                    yield $ctx->whenAll([$ctx->callActivity('A'), $ctx->callActivity('B')]);
+                    $ctx->whenAll([$ctx->callActivity('A'), $ctx->callActivity('B')])->await();
                 } catch (TaskFailedException $e) {
                     $seen[] = $e->errorType;
                 }
@@ -131,11 +131,11 @@ final class WhenAllTest extends TestCase
             $slow = $ctx->callActivity('Slow');
             $bad = $ctx->callActivity('Bad');
             try {
-                yield $ctx->whenAll([$slow, $bad]);
+                $ctx->whenAll([$slow, $bad])->await();
             } catch (TaskFailedException $e) {
                 $seen[] = 'failed:' . $e->taskName;
             }
-            $seen[] = yield $ctx->callActivity('Recover');
+            $seen[] = $ctx->callActivity('Recover')->await();
         });
 
         $harness->turn();
@@ -154,7 +154,7 @@ final class WhenAllTest extends TestCase
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             try {
-                yield $ctx->whenAll([$ctx->waitForExternalEvent('go', 30), $ctx->callActivity('Work')]);
+                $ctx->whenAll([$ctx->waitForExternalEvent('go', 30), $ctx->callActivity('Work')])->await();
             } catch (ExternalEventTimeoutException $e) {
                 $seen[] = $e->eventName;
             }
@@ -171,7 +171,7 @@ final class WhenAllTest extends TestCase
     public function testWhenAllOfNothingResolvesImmediately(): void
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            $seen[] = yield $ctx->whenAll([]);
+            $seen[] = $ctx->whenAll([])->await();
 
             return 'done';
         });
@@ -187,12 +187,12 @@ final class WhenAllTest extends TestCase
     public function testWhenAllMixesEveryTaskKind(): void
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
-            $results = yield $ctx->whenAll([
+            $results = $ctx->whenAll([
                 'activity' => $ctx->callActivity('Work'),
                 'child' => $ctx->callChildWorkflow('Sub'),
                 'timer' => $ctx->createTimer(10),
                 'event' => $ctx->waitForExternalEvent('go', 60),
-            ]);
+            ])->await();
             $seen[] = $results;
         });
 
@@ -215,7 +215,7 @@ final class WhenAllTest extends TestCase
             $wrapped = $ctx->whenAll([$a]);
 
             try {
-                yield $ctx->whenAll([$wrapped, $a]);
+                $ctx->whenAll([$wrapped, $a])->await();
             } catch (TaskFailedException $e) {
                 $seen[] = [$e->errorType, $e === $a->getException(), $e === $wrapped->getException()];
             }

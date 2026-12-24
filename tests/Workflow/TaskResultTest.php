@@ -19,7 +19,7 @@ final class TaskResultTest extends TestCase
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             try {
-                yield $ctx->callActivity('Charge');
+                $ctx->callActivity('Charge')->await();
             } catch (TaskFailedException $e) {
                 $seen[] = [
                     $e->taskName,
@@ -81,7 +81,7 @@ final class TaskResultTest extends TestCase
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             try {
-                yield $ctx->callChildWorkflow('Fulfil');
+                $ctx->callChildWorkflow('Fulfil')->await();
             } catch (TaskFailedException $e) {
                 $seen[] = [$e->taskName, $e->taskKind->value, $e->errorType, $e->errorMessage, $e->isNonRetriable];
             }
@@ -98,7 +98,7 @@ final class TaskResultTest extends TestCase
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             try {
-                yield $ctx->callActivity('Charge');
+                $ctx->callActivity('Charge')->await();
             } catch (RuntimeException $e) {
                 $seen[] = [$e::class, $e->getMessage()];
             }
@@ -120,7 +120,7 @@ final class TaskResultTest extends TestCase
             } catch (LogicException) {
                 $seen[] = 'logic';
             }
-            $seen[] = yield $task;
+            $seen[] = $task->await();
             $seen[] = [$task->isCompleted(), $task->isFailed(), $task->getResult()];
         });
 
@@ -137,7 +137,7 @@ final class TaskResultTest extends TestCase
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             $task = $ctx->callActivity('Work');
             try {
-                yield $task;
+                $task->await();
             } catch (TaskFailedException $e) {
                 $seen[] = [
                     $task->isCompleted(),
@@ -163,10 +163,10 @@ final class TaskResultTest extends TestCase
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             $work = $ctx->callActivity('Work');
-            $first = yield $work;
-            $second = yield $work;
+            $first = $work->await();
+            $second = $work->await();
             $seen[] = [$first, $second];
-            $seen[] = yield $ctx->callActivity('Next');
+            $seen[] = $ctx->callActivity('Next')->await();
         });
 
         $harness->turn();
@@ -186,7 +186,7 @@ final class TaskResultTest extends TestCase
             $caught = [];
             foreach ([1, 2] as $attempt) {
                 try {
-                    yield $work;
+                    $work->await();
                 } catch (TaskFailedException $e) {
                     $caught[] = $e;
                 }
@@ -205,9 +205,9 @@ final class TaskResultTest extends TestCase
     {
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             $wait = $ctx->waitForExternalEvent('go');
-            $first = yield $wait;
-            $again = yield $wait;
-            $next = yield $ctx->waitForExternalEvent('go');
+            $first = $wait->await();
+            $again = $wait->await();
+            $next = $ctx->waitForExternalEvent('go')->await();
             $seen[] = [$first, $again, $next];
         });
 

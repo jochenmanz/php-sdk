@@ -182,7 +182,7 @@ class WorkflowChildRetryTest extends TestCase
     {
         $plain = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             try {
-                return yield $ctx->callChildWorkflow('Fulfil', ['order' => 7]);
+                return $ctx->callChildWorkflow('Fulfil', ['order' => 7])->await();
             } catch (TaskFailedException) {
                 return 'failed';
             }
@@ -329,7 +329,7 @@ class WorkflowChildRetryTest extends TestCase
         $harness = new ReplayHarness(static function (WorkflowContext $ctx, mixed $input, ArrayObject $seen) {
             $child = $ctx->callChildWorkflow('Fulfil', ['order' => 7], retryPolicy: new RetryPolicy(3, 1));
             $deadline = $ctx->createTimer(600);
-            $winner = yield $ctx->whenAny([$child, $deadline]);
+            $winner = $ctx->whenAny([$child, $deadline])->await();
             $seen[] = [$winner === $child ? 'child' : 'deadline', $winner->kind->value];
 
             return $winner->getResult();
@@ -387,7 +387,7 @@ class WorkflowChildRetryTest extends TestCase
         $ids = [];
         foreach (['execution-1', 'execution-2'] as $execution) {
             $harness = new ReplayHarness(
-                static fn(WorkflowContext $ctx) => yield $ctx->callChildWorkflow('Fulfil', ['order' => 7]),
+                static fn(WorkflowContext $ctx) => $ctx->callChildWorkflow('Fulfil', ['order' => 7])->await(),
                 executionId: $execution,
             );
             $ids[] = $harness->turn()->actions[1]->instanceId;
@@ -428,7 +428,7 @@ class WorkflowChildRetryTest extends TestCase
         ];
 
         $actions = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('replay-1', 'execution-1')->execute(
-            static fn(WorkflowContext $ctx) => yield $ctx->callChildWorkflow('Fulfil', ['order' => 7]),
+            static fn(WorkflowContext $ctx) => $ctx->callChildWorkflow('Fulfil', ['order' => 7])->await(),
             null,
             $history,
         )->actions;
@@ -464,7 +464,7 @@ class WorkflowChildRetryTest extends TestCase
     /**
      * One 'Fulfil' call (child instance derived for task 1) retrying up to three times, and its outcome.
      *
-     * @return Closure(WorkflowContext, mixed, ArrayObject): Generator
+     * @return Closure(WorkflowContext, mixed, ArrayObject): mixed
      */
     private static function singleCall(
         RetryPolicy $policy,
@@ -476,12 +476,12 @@ class WorkflowChildRetryTest extends TestCase
         ) {
             $clock = static fn(): string => $ctx->getCurrentDateTime()->format(DATE_RFC3339_EXTENDED);
             try {
-                $result = yield $ctx->callChildWorkflow(
+                $result = $ctx->callChildWorkflow(
                     'Fulfil',
                     ['order' => 7],
                     instanceId: $instanceId,
                     retryPolicy: $policy,
-                );
+                )->await();
                 $seen[] = ['result', $result, $clock()];
 
                 return $result;
@@ -496,7 +496,7 @@ class WorkflowChildRetryTest extends TestCase
     /**
      * A retrying child workflow (task 1) and a retrying activity (task 2), awaited together.
      *
-     * @return Closure(WorkflowContext, mixed, ArrayObject): Generator
+     * @return Closure(WorkflowContext, mixed, ArrayObject): mixed
      */
     private static function childAndActivity(): Closure
     {
@@ -505,7 +505,7 @@ class WorkflowChildRetryTest extends TestCase
             $child = $ctx->callChildWorkflow('Fulfil', ['order' => 7], retryPolicy: $policy);
             $charge = $ctx->callActivity('Charge', 'c', retryPolicy: $policy);
 
-            return yield $ctx->whenAll(['child' => $child, 'charge' => $charge]);
+            return $ctx->whenAll(['child' => $child, 'charge' => $charge])->await();
         };
     }
 
@@ -554,11 +554,11 @@ class WorkflowChildRetryTest extends TestCase
         $registry = new Registry();
         $registry->addNamedOrchestrator(
             'Checkout',
-            static fn(WorkflowContext $ctx) => yield $ctx->callChildWorkflow(
+            static fn(WorkflowContext $ctx) => $ctx->callChildWorkflow(
                 'Fulfil',
                 'order-1',
                 retryPolicy: new RetryPolicy(3, 2),
-            ),
+            )->await(),
         );
 
         return $registry;

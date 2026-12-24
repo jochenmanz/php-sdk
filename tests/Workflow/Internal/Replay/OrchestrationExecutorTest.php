@@ -25,7 +25,7 @@ class OrchestrationExecutorTest extends DaprTests
 
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
-                $result = yield $ctx->callActivity('ProcessOrder', ['orderId' => 1]);
+                $result = $ctx->callActivity('ProcessOrder', ['orderId' => 1])->await();
                 return $result;
             },
             ['orderId' => 1],
@@ -47,8 +47,8 @@ class OrchestrationExecutorTest extends DaprTests
         // First run: yields task 1
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
-                yield $ctx->callActivity('Step1');
-                yield $ctx->callActivity('Step2');
+                $ctx->callActivity('Step1')->await();
+                $ctx->callActivity('Step2')->await();
             },
             null,
             [],
@@ -66,8 +66,8 @@ class OrchestrationExecutorTest extends DaprTests
 
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
-                yield $ctx->callActivity('Step1');
-                yield $ctx->callActivity('Step2');
+                $ctx->callActivity('Step1')->await();
+                $ctx->callActivity('Step2')->await();
             },
             null,
             $pastEvents,
@@ -90,8 +90,8 @@ class OrchestrationExecutorTest extends DaprTests
 
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
-                $r1 = yield $ctx->callActivity('Step1');
-                $r2 = yield $ctx->callActivity('Step2');
+                $r1 = $ctx->callActivity('Step1')->await();
+                $r2 = $ctx->callActivity('Step2')->await();
                 return [$r1, $r2];
             },
             null,
@@ -111,7 +111,7 @@ class OrchestrationExecutorTest extends DaprTests
 
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
-                yield $ctx->callChildWorkflow('ChildWorkflow', ['value' => 42]);
+                $ctx->callChildWorkflow('ChildWorkflow', ['value' => 42])->await();
             },
             null,
             [],
@@ -139,7 +139,7 @@ class OrchestrationExecutorTest extends DaprTests
 
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
-                $childResult = yield $ctx->callChildWorkflow('ChildWorkflow', ['value' => 42]);
+                $childResult = $ctx->callChildWorkflow('ChildWorkflow', ['value' => 42])->await();
                 return ['childResult' => $childResult];
             },
             null,
@@ -167,7 +167,7 @@ class OrchestrationExecutorTest extends DaprTests
 
         $executor->execute(
             function (WorkflowContext $ctx) {
-                yield $ctx->callChildWorkflow('ChildWorkflow');
+                $ctx->callChildWorkflow('ChildWorkflow')->await();
             },
             null,
             $pastEvents,
@@ -192,8 +192,8 @@ class OrchestrationExecutorTest extends DaprTests
 
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
-                $r1 = yield $ctx->callActivity('Step1');
-                $r2 = yield $ctx->callActivity('Step2', ['prev' => $r1]);
+                $r1 = $ctx->callActivity('Step1')->await();
+                $r2 = $ctx->callActivity('Step2', ['prev' => $r1])->await();
                 return [$r1, $r2];
             },
             null,
@@ -268,7 +268,7 @@ class OrchestrationExecutorTest extends DaprTests
         try {
             $executor->execute(
                 function (WorkflowContext $ctx) {
-                    $result = yield $ctx->callActivity('FailingActivity');
+                    $result = $ctx->callActivity('FailingActivity')->await();
                     return $result;
                 },
                 null,
@@ -290,7 +290,7 @@ class OrchestrationExecutorTest extends DaprTests
 
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
-                yield $ctx->createTimer(5);
+                $ctx->createTimer(5)->await();
             },
             null,
             [],
@@ -316,12 +316,12 @@ class OrchestrationExecutorTest extends DaprTests
                     $now->add(new \DateInterval('PT2M')),
                     new \DateTimeImmutable('2030-01-01T00:00:00Z'),
                 ];
-                yield $ctx->whenAll([
+                $ctx->whenAll([
                     $ctx->createTimer(5),
                     $ctx->createTimer(1.5),
                     $ctx->createTimer(new \DateInterval('PT2M')),
                     $ctx->createTimer(new \DateTime('2030-01-01T00:00:00Z')),
-                ]);
+                ])->await();
             },
             null,
             [],
@@ -341,7 +341,7 @@ class OrchestrationExecutorTest extends DaprTests
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
                 $ctx->setCustomStatus('processing');
-                yield $ctx->callActivity('Step1');
+                $ctx->callActivity('Step1')->await();
             },
             null,
             [],
@@ -365,9 +365,9 @@ class OrchestrationExecutorTest extends DaprTests
 
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
-                $r1 = yield $ctx->callActivity('Step1');
-                $r2 = yield $ctx->callActivity('Step2');
-                $r3 = yield $ctx->callActivity('Step3');
+                $r1 = $ctx->callActivity('Step1')->await();
+                $r2 = $ctx->callActivity('Step2')->await();
+                $r3 = $ctx->callActivity('Step3')->await();
                 return [$r1, $r2, $r3];
             },
             null,
@@ -387,8 +387,8 @@ class OrchestrationExecutorTest extends DaprTests
 
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
-                yield $ctx->callActivity('Step1');
-                yield $ctx->callActivity('Step2');
+                $ctx->callActivity('Step1')->await();
+                $ctx->callActivity('Step2')->await();
             },
             null,
             [['type' => 'taskScheduled', 'taskId' => 1, 'name' => 'Step1']],
@@ -404,9 +404,9 @@ class OrchestrationExecutorTest extends DaprTests
 
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
-                $a = yield $ctx->callActivity('A');
-                $b = yield $ctx->callActivity('B');
-                $c = yield $ctx->callActivity('C');
+                $a = $ctx->callActivity('A')->await();
+                $b = $ctx->callActivity('B')->await();
+                $c = $ctx->callActivity('C')->await();
                 return [$a, $b, $c];
             },
             null,
@@ -431,8 +431,8 @@ class OrchestrationExecutorTest extends DaprTests
 
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
-                $approval = yield $ctx->waitForExternalEvent('approve');
-                return yield $ctx->callActivity('Ship', $approval);
+                $approval = $ctx->waitForExternalEvent('approve')->await();
+                return $ctx->callActivity('Ship', $approval)->await();
             },
             null,
             [],
@@ -448,8 +448,8 @@ class OrchestrationExecutorTest extends DaprTests
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1');
 
         $result = $executor->execute(
-            static function (WorkflowContext $ctx): \Generator {
-                yield $ctx->waitForExternalEvent('approve', timeoutSeconds: 30);
+            static function (WorkflowContext $ctx): void {
+                $ctx->waitForExternalEvent('approve', timeoutSeconds: 30)->await();
             },
             null,
             [[
@@ -469,8 +469,8 @@ class OrchestrationExecutorTest extends DaprTests
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1');
 
         $result = $executor->execute(
-            static function (WorkflowContext $ctx): \Generator {
-                $event = yield $ctx->waitForExternalEvent('approve', timeoutSeconds: 30);
+            static function (WorkflowContext $ctx): mixed {
+                $event = $ctx->waitForExternalEvent('approve', timeoutSeconds: 30)->await();
                 return ['event' => $event];
             },
             null,
@@ -487,15 +487,15 @@ class OrchestrationExecutorTest extends DaprTests
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1');
 
         $result = $executor->execute(
-            static function (WorkflowContext $ctx): \Generator {
+            static function (WorkflowContext $ctx): mixed {
                 try {
-                    yield $ctx->waitForExternalEvent('approve', timeoutSeconds: 30);
+                    $ctx->waitForExternalEvent('approve', timeoutSeconds: 30)->await();
                     return 'event received before timeout';
                 } catch (ExternalEventTimeoutException $exception) {
                     $timedOutEvent = $exception->eventName;
                 }
 
-                $laterEvent = yield $ctx->waitForExternalEvent('approve');
+                $laterEvent = $ctx->waitForExternalEvent('approve')->await();
                 return [$timedOutEvent, $laterEvent];
             },
             null,
@@ -515,9 +515,9 @@ class OrchestrationExecutorTest extends DaprTests
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1');
 
         $result = $executor->execute(
-            static function (WorkflowContext $ctx): \Generator {
-                yield $ctx->waitForExternalEvent('approve', timeoutSeconds: 30);
-                yield $ctx->callActivity('Ship');
+            static function (WorkflowContext $ctx): void {
+                $ctx->waitForExternalEvent('approve', timeoutSeconds: 30)->await();
+                $ctx->callActivity('Ship')->await();
             },
             null,
             [],
@@ -534,8 +534,8 @@ class OrchestrationExecutorTest extends DaprTests
         $this->expectExceptionMessage('non-negative');
 
         (new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1'))->execute(
-            static function (WorkflowContext $ctx): \Generator {
-                yield $ctx->waitForExternalEvent('approve', timeoutSeconds: -1);
+            static function (WorkflowContext $ctx): void {
+                $ctx->waitForExternalEvent('approve', timeoutSeconds: -1)->await();
             },
             null,
             [],
@@ -549,7 +549,7 @@ class OrchestrationExecutorTest extends DaprTests
 
         $result = $executor->execute(
             function (WorkflowContext $ctx) {
-                yield $ctx->callActivity('Never');
+                $ctx->callActivity('Never')->await();
             },
             null,
             [['type' => 'taskScheduled', 'taskId' => 1]],
@@ -562,8 +562,8 @@ class OrchestrationExecutorTest extends DaprTests
     public function testSuspendedWorkflowBuffersEventsUntilResumed()
     {
         $orchestrator = function (WorkflowContext $ctx) {
-            yield $ctx->callActivity('Step1');
-            yield $ctx->callActivity('Step2');
+            $ctx->callActivity('Step1')->await();
+            $ctx->callActivity('Step2')->await();
         };
         $past = [['type' => 'taskScheduled', 'taskId' => 1], ['type' => 'executionSuspended']];
         $completion = ['type' => 'taskCompleted', 'taskId' => 1, 'result' => null];
@@ -585,9 +585,9 @@ class OrchestrationExecutorTest extends DaprTests
         $times = [];
         $orchestrator = function (WorkflowContext $ctx) use (&$times) {
             $times[] = $ctx->getCurrentDateTime()->format('H:i');
-            yield $ctx->callActivity('Step1');
+            $ctx->callActivity('Step1')->await();
             $times[] = $ctx->getCurrentDateTime()->format('H:i');
-            yield $ctx->callActivity('Step2');
+            $ctx->callActivity('Step2')->await();
         };
 
         new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1')->execute($orchestrator, null, [
@@ -605,7 +605,7 @@ class OrchestrationExecutorTest extends DaprTests
         // Verify that scheduledTime from history events is used consistently
         $orchestrator = function (WorkflowContext $ctx) {
             $ts = $ctx->getCurrentDateTime();
-            yield $ctx->callActivity('Log', ['time' => $ts->format('c')]);
+            $ctx->callActivity('Log', ['time' => $ts->format('c')])->await();
         };
 
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-scheduled-time');
@@ -626,13 +626,13 @@ class OrchestrationExecutorTest extends DaprTests
     {
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-random');
 
-        $orchestrator = static function (WorkflowContext $context): \Generator {
-            yield $context->callActivity('Capture', [
+        $orchestrator = static function (WorkflowContext $context): void {
+            $context->callActivity('Capture', [
                 'ids' => [
                     $context->getRandomId('purpose'),
                     $context->getRandomId('purpose'),
                 ],
-            ]);
+            ])->await();
         };
 
         $firstRun = $executor->execute($orchestrator, null, [], []);
@@ -652,8 +652,8 @@ class OrchestrationExecutorTest extends DaprTests
     public function testRandomIdsDependOnlyOnInstancePurposeAndCall(): void
     {
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('default');
-        $orchestrator = static function (WorkflowContext $context): \Generator {
-            yield $context->callActivity('Capture', [$context->getRandomId('entity'), $context->getRandomId('entity')]);
+        $orchestrator = static function (WorkflowContext $context): void {
+            $context->callActivity('Capture', [$context->getRandomId('entity'), $context->getRandomId('entity')])->await();
         };
 
         $ids = $executor->execute($orchestrator, null)->actions[1]->input;
@@ -670,7 +670,7 @@ class OrchestrationExecutorTest extends DaprTests
         $orchestratorStates = [];
         $orchestrator = function (WorkflowContext $ctx) use (&$orchestratorStates) {
             $orchestratorStates[] = $ctx->isReplaying();
-            yield $ctx->callActivity('Step1');
+            $ctx->callActivity('Step1')->await();
             $orchestratorStates[] = $ctx->isReplaying();
         };
 
@@ -697,7 +697,7 @@ class OrchestrationExecutorTest extends DaprTests
         $times = [];
         new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1')->execute(function (WorkflowContext $ctx) use (&$times) {
             $times[] = $ctx->getCurrentDateTime()->format('H:i');
-            yield $ctx->callActivity('Step1');
+            $ctx->callActivity('Step1')->await();
             $times[] = $ctx->getCurrentDateTime()->format('H:i');
         }, null, [
             ['type' => 'executionStarted', 'timestamp' => new \DateTimeImmutable('2026-01-01T09:00:00Z')],
@@ -732,7 +732,7 @@ class OrchestrationExecutorTest extends DaprTests
     {
         $wait = static fn(int $seconds): array => new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1')->execute(
             static function (WorkflowContext $ctx) use ($seconds) {
-                yield $ctx->waitForExternalEvent('Approved', $seconds);
+                $ctx->waitForExternalEvent('Approved', $seconds)->await();
             },
             null,
             [['type' => 'workflowStarted', 'timestamp' => new \DateTimeImmutable('2026-01-01T10:00:00Z')]],

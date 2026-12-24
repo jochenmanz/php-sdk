@@ -12,6 +12,18 @@ composer format        # Mago formatter
 composer test:coverage # Writes coverage.xml (requires Xdebug or PCOV)
 ```
 
+## The public API
+
+`scripts/public-api.txt` lists everything that applications may rely on: classes, their members, and settings. CI fails when
+the code no longer matches it. After 2.0 a symbol can be added but not removed, so add one only when an application needs it.
+
+```bash
+composer api             # shows the difference and counts the symbols
+composer api -- --update # accepts it
+```
+
+Everything else belongs into an `Internal` namespace, or gets `@internal` if it must stay on a public class.
+
 ## Mutation testing
 
 [Infection](https://infection.github.io) changes the code in small ways and runs the tests that cover it. If a test fails,

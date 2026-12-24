@@ -147,7 +147,8 @@
     "lint": "mago lint",
     "format": "mago fmt",
     "analyze": "mago analyze",
-    "types": "phpstan analyse --no-progress"
+    "types": "phpstan analyse --no-progress",
+    "api": "@php scripts/public-api.php"
   },
   "config": {
     "allow-plugins": {

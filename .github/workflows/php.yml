@@ -95,6 +95,9 @@ jobs:
       - name: Check the types that applications see
         run: composer run-script types
 
+      - name: Check that the public API did not change by accident
+        run: composer run-script api
+
   maintainability:
     runs-on: ubuntu-latest
     timeout-minutes: 5

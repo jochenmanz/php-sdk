@@ -166,7 +166,7 @@ Calls are grouped by building block. Unless the table says otherwise, arguments 
 | `getBulkState()` | `state->getBulk()`, with a `BulkStateItem` per key: `value` and `etag` instead of array keys |
 | `saveState()`, `trySaveState()`, `saveBulkState()` | `state->save($storeName, ...$items)` with one or more `StateItem`s |
 | `deleteState()`, `tryDeleteState()` | `state->delete($storeName, ...$keys)`; to check the ETag, pass the `StateItem` instead of the key |
-| `executeStateTransaction()` | `state->transaction()`, with `StateTransactionRequest::upsert()` and `::delete()` instead of the two request classes |
+| `executeStateTransaction()` | `state->transaction()`, with `StateTransactionRequest::upsert($key, $value, $consistency, $etag, $metadata)` and `::delete($key, $consistency, $etag, $metadata)` instead of the two request classes. The consistency moved before the ETag, as in `StateItem` |
 | `publishEvent()` | `pubsub->publish()` |
 | `invokeMethod()` | `invoke->invokeMethod($appId, $methodName, $data, $httpMethod)`: the HTTP method moved behind the data and is `POST` by default, `metadata` is now `headers`, and an app in another namespace is `'app.namespace'` instead of an `AppId`. `invoke->invoke()` returns the decoded body |
 | `invokeBinding()` | `binding->send($bindingName, $operation, json_encode($data), $metadata)` |

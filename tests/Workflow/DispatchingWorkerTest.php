@@ -5,13 +5,18 @@ declare(strict_types=1);
 namespace Dapr\Tests\Workflow;
 
 use Dapr\Tests\Mocks\MockTransport;
+use Closure;
 use Dapr\AppCallback\DaprAppBuilder;
+use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\Internal\Codec;
 use Dapr\Worker\Internal\AppTransport;
+use Dapr\Workflow\Internal\Worker\DispatchFailure;
 use Dapr\Workflow\Internal\Worker\HttpExecutor;
+use Dapr\Workflow\Internal\Worker\LocalExecutor;
 use Dapr\Workflow\Internal\Worker\WorkItemKind;
+use Dapr\Workflow\Internal\Worker\WorkItemResult;
 use Dapr\Workflow\Internal\Worker\WorkItemSignature;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\WorkflowWorker;
@@ -62,31 +67,76 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
 
     public function testADispatchingWorkerHandsTheWorkToTheApp(): void
     {
-        $socket = stream_socket_server('tcp://127.0.0.1:0');
-        self::assertIsResource($socket);
-        $address = (string) stream_socket_get_name($socket, false);
-        fclose($socket);
-        // The app has just started, so initial connection attempts fail and are retried.
-        $app = proc_open(
-            [PHP_BINARY, '-S', $address, __DIR__ . '/../Fixtures/workflow-app.php'],
-            [['null'], ['null'], ['null']],
-            $pipes,
-            env_vars: ['APP_API_TOKEN' => 'secret'] + getenv(),
-        );
-        self::assertIsResource($app);
-        putenv('APP_API_TOKEN=secret');
-        try {
+        $this->withApp(function (SidecarTransport $app): void {
             $this->loop = $this->loop(
-                new HttpExecutor(AppTransport::to("http://{$address}/", 10.0), 'secret', new NullLogger()),
+                new HttpExecutor($app, 'secret', new NullLogger()),
                 [$this->sidecar([self::activity('Where', 1)], stopAfter: 1)],
             );
             $this->loop->run();
-        } finally {
-            proc_terminate($app);
-            proc_close($app);
-        }
+        });
 
         self::assertSame('"cli-server"', $this->reported[0]['result']['value']);
+    }
+
+    /**
+     * The web server runs each turn in a request of its own. That must not change what Dapr is told, also not when the
+     * turn ends inside a `finally` block or fails.
+     */
+    public function testTurnsHaveTheSameAnswersInTheWebServerAsInTheWorker(): void
+    {
+        $event = static fn(int $id, string $type, array $data): array => ['eventId' => $id, 'timestamp' => ['seconds' => 1_767_225_600 + abs($id)], $type => $data];
+        $started = static fn(string $name): array => $event(-1, 'executionStarted', ['name' => $name, 'input' => ['value' => '7']]);
+        $charged = [
+            $started('Order'),
+            $event(1, 'taskScheduled', ['name' => 'Charge']),
+            $event(-1, 'taskCompleted', ['taskScheduledId' => 1, 'result' => ['value' => '"receipt"']]),
+        ];
+        $unlocked = [
+            ...$charged,
+            $event(2, 'timerCreated', []),
+            $event(-1, 'timerFired', ['timerId' => 2]),
+            $event(3, 'taskScheduled', ['name' => 'Unlock']),
+            $event(-1, 'taskCompleted', ['taskScheduledId' => 3]),
+        ];
+        $turns = [
+            'waits for the activity' => ['scheduleTask', [], [$started('Order')]],
+            'waits for the timer' => ['createTimer', array_slice($charged, 0, 2), [$charged[2]]],
+            'waits in the finally block' => ['scheduleTask', array_slice($unlocked, 0, 4), [$unlocked[4]]],
+            'ends' => ['completeWorkflow', array_slice($unlocked, 0, 6), [$unlocked[6]]],
+            'fails, because it waits in another fiber' => ['completeWorkflow', [], [$started('WrongWait')]],
+        ];
+        $inWorker = new LocalExecutor(require __DIR__ . '/../Fixtures/workflow-registry.php', new NullLogger());
+
+        $this->withApp(static function (SidecarTransport $app) use ($turns, $inWorker): void {
+            $inWebServer = new HttpExecutor($app, 'secret', new NullLogger());
+            foreach ($turns as $title => [$action, $past, $new]) {
+                $item = self::turn($past, $new);
+                $answer = self::response($inWebServer->execute($item, static fn(): bool => true));
+
+                self::assertSame([$action], array_map(static fn(array $asked): string => array_keys($asked)[1], $answer['actions']), $title);
+                self::assertSame(self::response($inWorker->execute($item)), $answer, $title);
+            }
+        });
+    }
+
+    /**
+     * The process that ends is only the request here, so the worker and the other work items go on.
+     */
+    public function testAnEndlessWorkflowEndsItsRequestAndNotTheWorker(): void
+    {
+        $this->withApp(static function (SidecarTransport $app): void {
+            $executor = new HttpExecutor($app, 'secret', new NullLogger(), firstDelay: 0.001);
+            $started = ['eventId' => -1, 'executionStarted' => ['name' => 'Endless']];
+            // The first item waits until the app has started.
+            self::assertNotNull(new HttpExecutor($app, 'secret', new NullLogger())->execute(self::activity('Where', 1), static fn(): bool => true));
+            try {
+                $executor->execute(self::turn([], [$started]), static fn(): bool => true);
+                self::fail('The app cannot answer.');
+            } catch (DispatchFailure $failure) {
+                self::assertSame([500, false], [$failure->getStatusCode(), $failure->permanent]);
+            }
+            self::assertNotNull($executor->execute(self::activity('Where', 2), static fn(): bool => true));
+        });
     }
 
     /**
@@ -225,6 +275,55 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
 
         $this->expectException(InvalidArgumentException::class);
         WorkflowWorker::dispatchingTo('http://127.0.0.1:1', secret: '');
+    }
+
+    /**
+     * @param Closure(SidecarTransport): void $test reaches the app on PHP's web server
+     */
+    private function withApp(Closure $test): void
+    {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($socket);
+        $address = (string) stream_socket_get_name($socket, false);
+        fclose($socket);
+        // The app has just started, so initial connection attempts fail and are retried.
+        $app = proc_open(
+            [PHP_BINARY, '-S', $address, __DIR__ . '/../Fixtures/workflow-app.php'],
+            [['null'], ['null'], ['null']],
+            $pipes,
+            env_vars: ['APP_API_TOKEN' => 'secret'] + getenv(),
+        );
+        self::assertIsResource($app);
+        putenv('APP_API_TOKEN=secret');
+        try {
+            $test(AppTransport::to("http://{$address}/", 10.0));
+        } finally {
+            proc_terminate($app);
+            proc_close($app);
+        }
+    }
+
+    /**
+     * @param list<array<string, mixed>> $past
+     * @param list<array<string, mixed>> $new
+     */
+    private static function turn(array $past, array $new): string
+    {
+        return new Codec()->encode('WorkItem', [
+            'workflowRequest' => ['instanceId' => 'order-1', 'pastEvents' => $past, 'newEvents' => $new],
+            'completionToken' => 'token',
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed> without the stack trace of a failure, which names the web server
+     */
+    private static function response(?WorkItemResult $result): array
+    {
+        $answer = new Codec()->decode('WorkflowResponse', (string) $result?->message);
+        unset($answer['actions'][0]['completeWorkflow']['failureDetails']['stackTrace']);
+
+        return $answer;
     }
 
     private static function activityAnswer(int $id = 1): \GuzzleHttp\Psr7\Response

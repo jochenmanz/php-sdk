@@ -398,7 +398,7 @@ class OrchestrationExecutorTest extends DaprTests
         $this->assertSame([], $result->actions);
     }
 
-    public function testEveryYieldIsResolvedInOrder()
+    public function testEveryWaitIsResolvedInOrder()
     {
         $executor = new \Dapr\Tests\Mocks\ArrayHistoryExecutor('test-1');
 

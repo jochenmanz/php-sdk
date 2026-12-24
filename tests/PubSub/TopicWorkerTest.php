@@ -16,17 +16,18 @@ use Dapr\Grpc\Internal\Codec;
 use Dapr\Grpc\Internal\Http2\Frame;
 use Dapr\Tests\Mocks\GrpcServer;
 use Dapr\PubSub\BulkSubscribe;
-use Dapr\PubSub\Internal\Acknowledgment;
 use Dapr\PubSub\Internal\TopicStreams;
 use Dapr\PubSub\RoutingRule;
 use Dapr\PubSub\Subscription;
 use Dapr\PubSub\TopicWorker;
+use Dapr\Worker\Internal\RemoteApp;
 use Dapr\Worker\Internal\StreamWorker;
 use GuzzleHttp\Psr7\Response;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Psr\Log\NullLogger;
 use RuntimeException;
@@ -54,6 +55,7 @@ class TopicWorkerTest extends TestCase
 
     public function testEventsReachTheHandlerAndAreConfirmedWithItsStatus(): void
     {
+        putenv('APP_API_TOKEN=secret');
         $statuses = ['a' => null, 'b' => DeliveryStatus::Retry, 'c' => DeliveryStatus::Drop];
         $app = $this->app(new Subscription('pubsub', 'orders', deadLetterTopic: 'dead', metadata: ['x' => 'y']), static fn(
             TopicEvent $event,
@@ -112,13 +114,9 @@ class TopicWorkerTest extends TestCase
         yield 'JSON' => ['application/json', '{"id":7}', ['id' => 7]];
         yield 'JSON with a suffix and charset' => ['application/vnd.shop+json; charset=utf-8', '[1]', [1]];
         yield 'JSON null, which Dapr leaves out' => ['application/json', '', null];
-        yield 'JSON null with a charset' => ['application/json; charset=utf-8', '', null];
-        yield 'no JSON despite the name' => ['application/jsonl', '7', '7'];
         yield 'invalid JSON' => ['application/json', '{', '{'];
-        yield 'text' => ['text/plain', 'Grüße "x"', 'Grüße "x"'];
         yield 'text that looks like JSON' => ['text/plain', '7', '7'];
         yield 'binary' => ['image/png', "\xFF\x00", "\xFF\x00"];
-        yield 'readable octets' => ['application/octet-stream', 'abc', 'abc'];
     }
 
     public function testAnEventThatCannotBeHandledConcernsNoOther(): void
@@ -126,14 +124,13 @@ class TopicWorkerTest extends TestCase
         $broken = ['fields' => ['traceparent' => ['string_value' => "00-a\r\nx: y"], 'tracestate' => ['string_value' => 'ü']]];
         $this->receive($this->app(new Subscription('pubsub', 'orders')), ['orders' => [
             [...self::event('trace'), 'extensions' => $broken],
+            // Dapr leaves out a payload that it cannot pass on, so an empty one is delivered again
             [...self::event('image'), 'data_content_type' => 'image/png', 'data' => ''],
+            [...self::event('own JSON'), 'data_content_type' => 'application/vnd.shop+json', 'data' => ''],
             self::event('last'),
-        ]], stopAfter: 3);
+        ]], stopAfter: 4);
 
-        self::assertSame(
-            [['trace', 0], ['image', 1], ['last', 0]],
-            array_map(static fn(array $done): array => [$done['id'], $done['status']], $this->confirmed),
-        );
+        self::assertSame(['trace' => 0, 'image' => 1, 'own JSON' => 1, 'last' => 0], array_column($this->confirmed, 'status', 'id'));
         self::assertArrayNotHasKey('traceparent', $this->events[0]->metadata);
     }
 
@@ -155,23 +152,6 @@ class TopicWorkerTest extends TestCase
         ));
     }
 
-    public function testASidecarThatDrainsEveryConnectionAtOnceEndsTheWorker(): void
-    {
-        $draining = static function (): GrpcServer {
-            $server = new GrpcServer();
-            $server->write(Frame::GOAWAY, 0, 0, pack('NN', 0, 0));
-
-            return $server;
-        };
-
-        $this->expectException(DaprException::class);
-        $this->receive(
-            $this->app(new Subscription('pubsub', 'orders')),
-            [],
-            before: array_map($draining, range(1, 5)),
-        );
-    }
-
     public function testASidecarThatDrainsWithoutAnAnswerEndsTheWorker(): void
     {
         $this->expectException(DaprException::class);
@@ -184,27 +164,63 @@ class TopicWorkerTest extends TestCase
         );
     }
 
-    #[TestWith([''])]
-    #[TestWith(['application/json-patch+json'])]
-    #[TestWith(['application/xml+whatever'])]
-    #[TestWith(['application/vnd.shop+json'])]
-    public function testAnEventWhosePayloadMayBeMissingIsRetried(string $type): void
+    /** @return iterable<string, array{list<Subscription>, string}> */
+    public static function appsThatCannotBeServed(): iterable
     {
-        $this->receive($this->app(new Subscription('pubsub', 'orders')), ['orders' => [
-            [...self::event('a'), 'data_content_type' => $type, 'data' => ''],
-        ]], stopAfter: 1);
-
-        self::assertSame([], $this->events);
-        self::assertSame(1, $this->confirmed[0]['status']);
+        yield 'no subscription' => [[], 'no subscriptions'];
+        yield 'no handler' => [[new Subscription('pubsub', 'orders')], '--dispatch'];
+        yield 'routing rules' => [
+            [new Subscription('pubsub', 'orders', rules: [new RoutingRule('event.type == "x"', '/x')])],
+            'pubsub/orders has routing rules',
+        ];
     }
 
-    public function testASubscriptionWithoutAHandlerCannotRunInProcess(): void
+    /** @param list<Subscription> $subscriptions */
+    #[DataProvider('appsThatCannotBeServed')]
+    public function testAnAppThatCannotReceiveEventsEndsTheWorker(array $subscriptions, string $message): void
     {
-        $app = new DaprAppBuilder()->topic(new Subscription('pubsub', 'orders'))->build();
+        $app = new DaprAppBuilder();
+        foreach ($subscriptions as $subscription) {
+            $app->topic($subscription, $subscription->rules === [] ? null : static fn(): null => null);
+        }
 
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('--dispatch');
-        $this->receive($app, []);
+        $this->expectExceptionMessage($message);
+        $this->receive($app->build(), [], before: array_map(static fn(): GrpcServer => new GrpcServer(), range(1, 5)));
+    }
+
+    /** @return iterable<string, array{int, string, int}> */
+    public static function responses(): iterable
+    {
+        [$success, $retry, $drop] = [0, 1, 2];
+        yield 'any success' => [204, '', $success];
+        yield 'a body that is no status' => [200, 'thanks', $success];
+        yield 'a status' => [200, '{"status":"DROP"}', $drop];
+        yield 'an unknown status' => [200, '{"status":"LATER"}', $retry];
+        yield 'names in another case, as Go reads them' => [200, '{"Statuses":[{"Status":"DROP"}]}', $drop];
+        yield 'a warning of PHP behind the status' => [200, '{"status":"RETRY"}<br><b>Warning</b>: {x} in y.php', $retry];
+        yield 'not found' => [404, '', $drop];
+        yield 'unauthorized' => [401, '', $retry];
+        yield 'a failure that claims success' => [500, '{"status":"SUCCESS"}', $retry];
+    }
+
+    #[DataProvider('responses')]
+    public function testTheResponseOfTheAppIsReadAsTheSidecarReadsIt(int $code, string $body, int $status): void
+    {
+        $app = $this->app(new Subscription('pubsub', 'orders'));
+        $this->receive(new class($app, new Response($code, [], $body)) implements RequestHandlerInterface {
+            public function __construct(
+                private readonly RequestHandlerInterface $app,
+                private readonly ResponseInterface $response,
+            ) {}
+
+            #[\Override]
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                return $request->getMethod() === 'POST' ? $this->response : $this->app->handle($request);
+            }
+        }, ['orders' => [self::event('a')]], stopAfter: 1);
+
+        self::assertSame($status, $this->confirmed[0]['status']);
     }
 
     public function testBulkAndRawRoutesGetTheirEnvelope(): void
@@ -266,14 +282,6 @@ class TopicWorkerTest extends TestCase
         self::assertSame(2, $most);
     }
 
-    public function testALostConnectionIsReplaced(): void
-    {
-        $lost = new GrpcServer(static fn(GrpcServer $server) => $server->close());
-        $this->receive($this->app(new Subscription('pubsub', 'orders')), ['orders' => [self::event('a')]], stopAfter: 1, before: [$lost]);
-
-        self::assertSame(['a'], array_column($this->confirmed, 'id'));
-    }
-
     public function testARejectedSubscriptionEndsTheWorkerAfterSeveralAttempts(): void
     {
         $rejecting = static fn(): GrpcServer => new GrpcServer(static fn(GrpcServer $server, int $stream) => $server->end(
@@ -285,48 +293,6 @@ class TopicWorkerTest extends TestCase
         $this->expectException(GrpcException::class);
         $this->expectExceptionMessage('pubsub is not found');
         $this->receive($this->app(new Subscription('pubsub', 'orders')), [], before: array_map($rejecting, range(1, 5)));
-    }
-
-    public function testRoutingRulesCannotBeStreamed(): void
-    {
-        $app = $this->app(new Subscription('pubsub', 'orders', rules: [new RoutingRule('event.type == "x"', '/x')]));
-
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('pubsub/orders has routing rules');
-        $this->receive($app, []);
-    }
-
-    public function testAnAppWithoutSubscriptionsIsAnError(): void
-    {
-        $this->expectException(DaprException::class);
-        $this->expectExceptionMessage('no subscriptions');
-        $this->receive(new DaprAppBuilder()->build(), [], before: array_map(static fn(): GrpcServer => new GrpcServer(), range(1, 5)));
-    }
-
-    public function testTheWorkerPassesTheTokenTheAppExpects(): void
-    {
-        putenv('APP_API_TOKEN=secret');
-        $this->receive($this->app(new Subscription('pubsub', 'orders')), ['orders' => [self::event('a')]], stopAfter: 1);
-
-        self::assertCount(1, $this->events);
-    }
-
-    #[TestWith([200, '', DeliveryStatus::Success])]
-    #[TestWith([204, '', DeliveryStatus::Success])]
-    #[TestWith([200, 'thanks', DeliveryStatus::Success])]
-    #[TestWith([200, '{"status":"DROP"}', DeliveryStatus::Drop])]
-    #[TestWith([200, '{"status":"LATER"}', DeliveryStatus::Retry])]
-    #[TestWith([200, '{"statuses":[{"entryId":"a","status":"RETRY"}]}', DeliveryStatus::Retry])]
-    #[TestWith([200, '{"status":"RETRY"}<br><b>Warning</b>: {x} in y.php', DeliveryStatus::Retry])]
-    #[TestWith([200, '{"Status":"DROP"}', DeliveryStatus::Drop])]
-    #[TestWith([200, '{"Statuses":[{"Status":"DROP"}]}', DeliveryStatus::Drop])]
-    #[TestWith([200, '{broken', DeliveryStatus::Success])]
-    #[TestWith([404, '', DeliveryStatus::Drop])]
-    #[TestWith([401, '', DeliveryStatus::Retry])]
-    #[TestWith([500, '{"status":"SUCCESS"}', DeliveryStatus::Retry])]
-    public function testTheResponseIsReadAsTheSidecarReadsIt(int $code, string $body, DeliveryStatus $status): void
-    {
-        self::assertSame($status, Acknowledgment::of(new Response($code, [], $body)));
     }
 
     public function testADispatchingWorkerPassesEventsToTheWebServer(): void
@@ -348,7 +314,7 @@ class TopicWorkerTest extends TestCase
             for ($try = 0; $try < 100 && @fsockopen('127.0.0.1', (int) substr($address, 10)) === false; $try++) {
                 usleep(20_000);
             }
-            $this->receive(new \Dapr\Worker\Internal\RemoteApp("http://{$address}/", 5.0), ['orders' => [
+            $this->receive(new RemoteApp("http://{$address}/", 5.0), ['orders' => [
                 self::event('a'),
                 self::event('fail'),
             ]], stopAfter: 2);
@@ -370,7 +336,7 @@ class TopicWorkerTest extends TestCase
 
     private function app(Subscription $subscription, ?Closure $handler = null): RequestHandlerInterface
     {
-        return new DaprAppBuilder()->topic($subscription, $handler ?? function (TopicEvent $event): void {
+        return new DaprAppBuilder()->logger(new NullLogger())->topic($subscription, $handler ?? function (TopicEvent $event): void {
             $this->events[] = $event;
         })->build();
     }

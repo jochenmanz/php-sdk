@@ -8,6 +8,7 @@ use Dapr\Tests\Mocks\MockTransport;
 use Closure;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\Internal\Transport\SidecarTransport;
+use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Grpc\Internal\Codec;
@@ -20,13 +21,20 @@ use Dapr\Workflow\Internal\Worker\WorkItemResult;
 use Dapr\Workflow\Internal\Worker\WorkItemSignature;
 use Dapr\Workflow\Registry;
 use Dapr\Workflow\WorkflowWorker;
+use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
+use GuzzleHttp\Psr7\Utils;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Psr\Log\NullLogger;
-use ReflectionProperty;
+use Throwable;
 
 final class DispatchingWorkerTest extends WorkflowWorkerTestCase
 {
+    /** PCOV would only slow down the endless workflow. The limit shows that its loop does not fill the memory. */
+    private const array SETTINGS = ['-d', 'pcov.enabled=0', '-d', 'memory_limit=64M', '-d', 'log_errors=1', '-d', 'error_log='];
+
     public function testReusingTheBuilderDoesNotChangeAnExistingHandlersSecret(): void
     {
         $builder = new DaprAppBuilder();
@@ -63,19 +71,6 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
 
         $this->expectException(IllegalStateTransition::class);
         $registry->activity('Late', static fn(): null => null);
-    }
-
-    public function testADispatchingWorkerHandsTheWorkToTheApp(): void
-    {
-        $this->withApp(function (SidecarTransport $app): void {
-            $this->loop = $this->loop(
-                new HttpExecutor($app, 'secret', new NullLogger()),
-                [$this->sidecar([self::activity('Where', 1)], stopAfter: 1)],
-            );
-            $this->loop->run();
-        });
-
-        self::assertSame('"cli-server"', $this->reported[0]['result']['value']);
     }
 
     /**
@@ -120,23 +115,40 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
     }
 
     /**
-     * The process that ends is only the request here, so the worker and the other work items go on.
+     * PHP cannot stop a loop that catches everything, so the process ends and says why. For a dispatching worker that is only
+     * the request, and the worker goes on.
      */
-    public function testAnEndlessWorkflowEndsItsRequestAndNotTheWorker(): void
+    public function testAnEndlessWorkflowEndsItsProcessWithAnExplanation(): void
     {
-        $this->withApp(static function (SidecarTransport $app): void {
+        // Both loops need a second of CPU time, so they run at once.
+        $worker = proc_open(
+            [PHP_BINARY, ...self::SETTINGS, __DIR__ . '/../Fixtures/endless-workflow.php'],
+            [['null'], ['pipe', 'w'], ['pipe', 'w']],
+            $pipes,
+        );
+        self::assertIsResource($worker);
+        $log = $this->withApp(function (SidecarTransport $app): void {
             $executor = new HttpExecutor($app, 'secret', new NullLogger(), firstDelay: 0.001);
             $started = ['eventId' => -1, 'executionStarted' => ['name' => 'Endless']];
-            // The first item waits until the app has started.
-            self::assertNotNull(new HttpExecutor($app, 'secret', new NullLogger())->execute(self::activity('Where', 1), static fn(): bool => true));
             try {
-                $executor->execute(self::turn([], [$started]), static fn(): bool => true);
+                // Not wanted any more after the first attempt; "testTheAppIsAskedAgainUntilItAnswers" has the others.
+                $executor->execute(self::turn([], [$started]), static fn(): bool => false);
                 self::fail('The app cannot answer.');
-            } catch (DispatchFailure $failure) {
-                self::assertSame([500, false], [$failure->getStatusCode(), $failure->permanent]);
+            } catch (DaprException $failure) {
+                self::assertSame(500, $failure->getStatusCode());
             }
-            self::assertNotNull($executor->execute(self::activity('Where', 2), static fn(): bool => true));
+
+            $this->loop = $this->loop($executor, [$this->sidecar([self::activity('Where', 1)], stopAfter: 1)]);
+            $this->loop->run();
         });
+
+        self::assertSame('"cli-server"', $this->reported[0]['result']['value']);
+        $explanation = 'Workflow order-1 waits in an endless loop';
+        self::assertStringContainsString($explanation, $log);
+
+        self::assertSame('', stream_get_contents($pipes[1]), 'nothing else runs in the worker');
+        self::assertStringContainsString($explanation, (string) stream_get_contents($pipes[2]));
+        self::assertSame(1, proc_close($worker));
     }
 
     /**
@@ -150,7 +162,7 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
         });
         $item = self::activity('Charge', 1);
         $forwarded = new ServerRequest('POST', HttpExecutor::PATH, ['dapr-api-token' => 'secret'], $item);
-        $tampered = self::signed($item)->withBody(\GuzzleHttp\Psr7\Utils::streamFor(self::activity('Charge', 2)));
+        $tampered = self::signed($item)->withBody(Utils::streamFor(self::activity('Charge', 2)));
 
         foreach ([$forwarded, $tampered, self::signed($item, 'guessed')] as $request) {
             $handler = new DaprAppBuilder()->workflows($registry, 'secret')->build();
@@ -161,146 +173,108 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
         self::assertSame(401, $open->handle(self::signed($item, ''))->getStatusCode());
         self::assertFalse($ran);
 
-        $this->expectException(InvalidArgumentException::class);
-        WorkflowWorker::dispatchingTo('http://127.0.0.1:1');
+        foreach ([null, ''] as $missing) {
+            try {
+                WorkflowWorker::dispatchingTo('http://127.0.0.1:1', secret: $missing);
+                self::fail('A worker without a secret cannot sign.');
+            } catch (InvalidArgumentException $refused) {
+                self::assertStringContainsString('APP_API_TOKEN', $refused->getMessage());
+            }
+        }
     }
 
     /**
-     * @param list<\GuzzleHttp\Psr7\Response|Throwable> $answers
+     * @param list<Response|Throwable> $answers
+     * @param string|null $outcome the error type of the reported failure, or null when the item stays unanswered
      */
-    #[\PHPUnit\Framework\Attributes\DataProvider('appAnswers')]
+    #[DataProvider('appAnswers')]
     public function testTheAppIsAskedAgainUntilItAnswers(array $answers, string $item, bool $wanted, ?string $outcome): void
     {
         $mock = new MockTransport($answers);
-        $executor = self::dispatcher($mock);
-
         try {
-            $result = $executor->execute($item, static fn(): bool => $wanted && $mock->count() > 0);
+            $result = self::dispatcher($mock)->execute($item, static fn(): bool => $wanted);
             self::assertNotNull($result);
             $message = new Codec()->decode($result->kind->message(), $result->message);
-            self::assertSame($outcome, $message['failureDetails']['errorType'] ?? 'result');
+            self::assertSame([$outcome, 1, 'token-1'], [
+                $message['failureDetails']['errorType'] ?? 'result',
+                $message['taskId'],
+                $message['completionToken'],
+            ]);
         } catch (DaprException) {
-            self::assertNull($outcome, 'Item should remain unanswered');
+            self::assertNull($outcome, 'The sidecar must get an answer');
         }
         self::assertCount(0, $mock);
     }
 
-    /** @return iterable<string, array{list<mixed>, string, bool, string|null}> */
+    /** @return iterable<string, array{list<Response|Throwable>, string, bool, string|null}> */
     public static function appAnswers(): iterable
     {
-        $crash = new \GuzzleHttp\Psr7\Response(500);
+        $crash = new Response(500);
         $done = self::activityAnswer();
         $activity = self::activity('Charge', 1);
-        $turn = new Codec()->encode('WorkItem', ['workflowRequest' => ['instanceId' => 'a']]);
 
-        yield 'mismatched activity' => [[self::activityAnswer(2), $done], $activity, true, 'result'];
-        yield 'mismatched kind' => [[$done->withHeader(HttpExecutor::KIND_HEADER, 'workflow'), $done], $activity, true, 'result'];
-        yield 'missing result' => [[new \GuzzleHttp\Psr7\Response(204), $done], $activity, true, 'result'];
-        yield 'malformed result' => [[$done->withBody(\GuzzleHttp\Psr7\Utils::streamFor("\x80")), $done], $activity, true, 'result'];
-        yield 'too large' => [[new \GuzzleHttp\Psr7\Response(413)], $activity, true, 'RequestTooLarge'];
-        yield 'non-workflow response' => [[new \GuzzleHttp\Psr7\Response(200), $done], $activity, true, 'result'];
-        yield 'app stopping with worker' => [[new \GuzzleHttp\Psr7\Response(503)], $activity, false, null];
-        yield 'workflow turn crashing app' => [[$crash], $turn, false, null];
+        yield 'app not started yet' => [[new ConnectionFailed('refused'), $done], $activity, true, 'result'];
+        yield 'answer for another activity' => [[self::activityAnswer(2), $done], $activity, true, 'result'];
+        yield 'answer of another kind' => [[$done->withHeader(HttpExecutor::KIND_HEADER, 'workflow'), $done], $activity, true, 'result'];
+        yield 'malformed answer' => [[$done->withBody(Utils::streamFor("\x80")), $done], $activity, true, 'result'];
+        yield 'page of the app' => [[new Response(200), $done], $activity, true, 'result'];
+        yield 'item too large for the app' => [[new Response(413)], $activity, true, 'RequestTooLarge'];
+        yield 'activity that always crashes' => [array_fill(0, 5, $crash), $activity, true, 'AppCrashed'];
+        yield 'app and worker stop' => [[new Response(503)], $activity, false, null];
+        yield 'workflow that always crashes' => [array_fill(0, 5, $crash), self::turn([], []), true, null];
     }
 
-    #[\PHPUnit\Framework\Attributes\TestWith([401, 1, true])]
-    #[\PHPUnit\Framework\Attributes\TestWith([403, 1, true])]
-    #[\PHPUnit\Framework\Attributes\TestWith([404, 1, true])]
-    #[\PHPUnit\Framework\Attributes\TestWith([204, 5, true])]
-    #[\PHPUnit\Framework\Attributes\TestWith([503, 5, false])]
+    #[TestWith([401, 1, true])]
+    #[TestWith([403, 1, true])]
+    #[TestWith([404, 1, true])]
+    #[TestWith([204, 5, true])]
+    #[TestWith([503, 5, false])]
     public function testDispatchFailuresReleaseTheWorkerSlot(int $status, int $attempts, bool $permanent): void
     {
-        $mock = new MockTransport(array_fill(0, $attempts, new \GuzzleHttp\Psr7\Response($status)));
+        $mock = new MockTransport(array_fill(0, $attempts, new Response($status)));
         try {
-            self::dispatcher($mock)->execute(self::activity('Charge', 1), static fn() => true);
+            self::dispatcher($mock)->execute(self::activity('Charge', 1), static fn(): bool => true);
             self::fail('The item cannot be completed');
-        } catch (\Dapr\Workflow\Internal\Worker\DispatchFailure $failure) {
+        } catch (DispatchFailure $failure) {
             self::assertSame($permanent, $failure->permanent);
         }
         self::assertCount(0, $mock);
     }
 
-    public function testAHealthPingNeverReachesTheApp(): void
-    {
-        $executor = self::dispatcher(new MockTransport());
-        self::assertNull($executor->execute(new Codec()->encode('WorkItem', ['healthPing' => []]), static fn() => true));
-    }
-
-    public function testAnActivityThatKeepsCrashingTheAppFails(): void
-    {
-        $executor = self::dispatcher(new MockTransport(
-            array_fill(0, 5, new \GuzzleHttp\Psr7\Response(500)),
-        ));
-        $result = $executor->execute(self::activity('Charge', 9), static fn(): bool => true);
-
-        $answer = new Codec()->decode('ActivityResponse', (string) $result?->message);
-        self::assertSame([9, 'token-9', 'AppCrashed'], [
-            $answer['taskId'],
-            $answer['completionToken'],
-            $answer['failureDetails']['errorType'],
-        ]);
-    }
-
-    public function testAStopDuringThePauseEndsTheAttempts(): void
-    {
-        $mock = new MockTransport([
-            new \GuzzleHttp\Psr7\Response(503),
-            new \GuzzleHttp\Psr7\Response(200, [HttpExecutor::KIND_HEADER => 'activity']),
-        ]);
-        $asked = 0;
-        try {
-            self::dispatcher($mock)->execute(self::activity('Charge', 1), static function () use (&$asked): bool {
-                return ++$asked === 1;
-            });
-            self::fail('Item must remain unanswered');
-        } catch (DaprException $failure) {
-            self::assertSame(503, $failure->getStatusCode());
-        }
-        self::assertCount(1, $mock);
-    }
-
-    public function testTheAppTokenIsSentBesideASeparateSecret(): void
-    {
-        putenv('APP_API_TOKEN=app-token');
-        $transport = AppTransport::to('http://app', 1.0);
-        self::assertSame('app-token', new ReflectionProperty($transport, 'sidecar')->getValue($transport)->apiToken);
-
-        $mock = new MockTransport([self::activityAnswer()]);
-        $item = self::activity('Charge', 1);
-
-        self::dispatcher($mock)->execute($item, static fn(): bool => true);
-
-        $request = $mock->lastRequest();
-        self::assertSame(WorkItemSignature::of($item, 'secret'), $request?->getHeaderLine(WorkItemSignature::HEADER));
-
-        $this->expectException(InvalidArgumentException::class);
-        WorkflowWorker::dispatchingTo('http://127.0.0.1:1', secret: '');
-    }
-
     /**
      * @param Closure(SidecarTransport): void $test reaches the app on PHP's web server
+     *
+     * @return string what the web server has logged
      */
-    private function withApp(Closure $test): void
+    private function withApp(Closure $test): string
     {
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         self::assertIsResource($socket);
         $address = (string) stream_socket_get_name($socket, false);
         fclose($socket);
-        // The app has just started, so initial connection attempts fail and are retried.
         $app = proc_open(
-            [PHP_BINARY, '-S', $address, __DIR__ . '/../Fixtures/workflow-app.php'],
-            [['null'], ['null'], ['null']],
+            [PHP_BINARY, ...self::SETTINGS, '-S', $address, __DIR__ . '/../Fixtures/workflow-app.php'],
+            [['null'], ['null'], ['pipe', 'w']],
             $pipes,
             env_vars: ['APP_API_TOKEN' => 'secret'] + getenv(),
         );
         self::assertIsResource($app);
         putenv('APP_API_TOKEN=secret');
         try {
+            $giveUp = hrtime(true) + 10e9;
+            while (($started = @stream_socket_client("tcp://{$address}")) === false && hrtime(true) < $giveUp) {
+                usleep(5_000);
+            }
+            self::assertIsResource($started, 'The web server has not started.');
+            fclose($started);
             $test(AppTransport::to("http://{$address}/", 10.0));
         } finally {
             proc_terminate($app);
+            $log = (string) stream_get_contents($pipes[2]);
             proc_close($app);
         }
+
+        return $log;
     }
 
     /**
@@ -326,9 +300,9 @@ final class DispatchingWorkerTest extends WorkflowWorkerTestCase
         return $answer;
     }
 
-    private static function activityAnswer(int $id = 1): \GuzzleHttp\Psr7\Response
+    private static function activityAnswer(int $id = 1): Response
     {
-        return new \GuzzleHttp\Psr7\Response(200, [HttpExecutor::KIND_HEADER => 'activity'],
+        return new Response(200, [HttpExecutor::KIND_HEADER => 'activity'],
             new Codec()->encode('ActivityResponse', ['taskId' => $id, 'completionToken' => "token-{$id}"]));
     }
 

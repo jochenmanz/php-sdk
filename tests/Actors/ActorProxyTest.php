@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors;
 
+use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorReference;
 use Dapr\Tests\Fixtures\Actors\ActorClass;
 use Dapr\Tests\Fixtures\Actors\IFullActor;
@@ -11,6 +12,7 @@ use Dapr\Tests\Fixtures\Actors\IMultiArgumentActor;
 use Dapr\Tests\Fixtures\Actors\ITestActor;
 use GuzzleHttp\Psr7\Response;
 use Dapr\Tests\DaprTests;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 enum ActorTestStage: string
 {
@@ -22,8 +24,31 @@ interface ActorTestTypedApi
     public function stage(): ActorTestStage;
 
     public function since(): \DateTimeInterface;
+}
 
-    public function tag(string ...$tags): void;
+interface ProxyShapes
+{
+    public static function make(): self;
+
+    public function byReferenceParameter(array &$values): void;
+
+    public function variadic(string ...$names): void;
+
+    public function optional(?string $name = 'x'): ?array;
+
+    public function untyped($value);
+
+    public function fails(): never;
+}
+
+interface ProxyCollidingName
+{
+    public function invokeRemote(): void;
+}
+
+interface ProxyOtherSignature
+{
+    public function init(): void;
 }
 
 interface PlainNames
@@ -35,26 +60,49 @@ interface PlainNames
 
 final class ActorProxyTest extends DaprTests
 {
-    public function testActorProxyImplementsTheInterface(): void
+    public function testACallOfTheInterfaceBecomesARequestAndItsAnswerTheResult(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '["ok"]')]);
-        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(
-            ITestActor::class,
-            'id-1',
-            'TestActor',
-        );
+        $proxy = new ActorProxy($this->getNewActorHandler($stack->client))->get(ITestActor::class, 'id-1', 'TestActor');
 
         self::assertInstanceOf(ITestActor::class, $proxy);
-        $typed = static fn(ITestActor $actor): array => $actor->aFunction(['foo' => 'bar']);
-        self::assertSame(['ok'], $typed($proxy));
+        self::assertSame(['ok'], $proxy->aFunction(['foo' => 'bar']));
+        $request = $stack->history[0]['request'];
+        $this->assertRequestMethod('POST', $request);
+        $this->assertRequestUri('/v1.0/actors/TestActor/id-1/method/aFunction', $request);
+        $this->assertRequestBody('{"foo":"bar"}', $request);
+    }
+
+    public function testEverySignatureOfAnInterfaceCanBeCalled(): void
+    {
+        $stack = $this->getHttpClientStack(array_map(
+            static fn(): Response => new Response(200, body: '[1]'),
+            range(1, 5),
+        ));
+        $proxy = new ActorProxy($this->getNewActorHandler($stack->client))->get(ProxyShapes::class, 'i', 'T');
+        $values = ['v'];
+
+        $proxy->byReferenceParameter($values);
+        $proxy->optional();
+        $proxy->optional('given');
+        self::assertSame([1], $proxy->untyped(['x' => 1]));
+        try {
+            $proxy->fails();
+        } catch (\LogicException $returned) {
+            self::assertSame('fails() returned', $returned->getMessage());
+        }
+
         self::assertSame(
-            \get_class($proxy),
-            \get_class(new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(
-                ITestActor::class,
-                'id-2',
-                'TestActor',
-            )),
+            ['byReferenceParameter["v"]', 'optionalnull', 'optional"given"', 'untyped{"x":1}', 'failsnull'],
+            array_map(
+                static fn(array $call): string => (
+                    basename($call['request']->getUri()->getPath()) . $call['request']->getBody()
+                ),
+                $stack->history,
+            ),
         );
+        $this->expectException(\BadMethodCallException::class);
+        $proxy::make();
     }
 
     public function testAnEmptyAnswerToAnActorCallIsNull(): void
@@ -67,13 +115,13 @@ final class ActorProxyTest extends DaprTests
         self::assertNull($handler->invoke($actor, 'touch'));
     }
 
-    public function testActorProxyHydratesABackedEnumAndRefusesAVariadicCall(): void
+    public function testAnswersAreConvertedToTheDeclaredEnumOrDate(): void
     {
         $stack = $this->getHttpClientStack([
             new Response(200, body: '"ready"'),
             new Response(200, body: '"2026-01-02T03:04:05+00:00"'),
         ]);
-        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(
+        $proxy = new ActorProxy($this->getNewActorHandler($stack->client))->get(
             ActorTestTypedApi::class,
             'id-1',
             'Typed',
@@ -81,18 +129,12 @@ final class ActorProxyTest extends DaprTests
 
         self::assertSame(ActorTestStage::Ready, $proxy->stage());
         self::assertSame('2026-01-02', $proxy->since()->format('Y-m-d'));
-        $this->expectException(\BadMethodCallException::class);
-        $proxy->tag('a', 'b');
     }
 
-    public function testActorProxyImplementsActorInterfaces(): void
+    public function testTheMethodsOfEveryActorAnswerLocallyOrAreRefused(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '3'), new Response(200, body: 'null')]);
-        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(
-            IFullActor::class,
-            'id-1',
-            'Full',
-        );
+        $proxy = new ActorProxy($this->getNewActorHandler($stack->client))->get(IFullActor::class, 'id-1', 'Full');
 
         self::assertSame('id-1', $proxy->getId());
         self::assertSame('Full', $proxy->getType());
@@ -109,72 +151,54 @@ final class ActorProxyTest extends DaprTests
     public function testTheActorTypeDefaultsToTheInterfaceName(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '3')]);
-        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(IFullActor::class, 'id-1');
+        $proxy = new ActorProxy($this->getNewActorHandler($stack->client))->get(IFullActor::class, 'id-1');
 
         self::assertSame('FullActor', $proxy->getType());
         $proxy->count(1);
         $this->assertRequestUri('/v1.0/actors/FullActor/id-1/method/count', $stack->history[0]['request']);
     }
 
-    public function testActorProxyRejectsAClass(): void
+    /** @return iterable<string, array{class-string, string}> */
+    public static function unusableInterfaces(): iterable
+    {
+        yield 'class' => [ActorClass::class, 'it is not an interface'];
+        yield 'method that the proxy has itself' => [ProxyCollidingName::class, 'invokeRemote()'];
+        yield 'method of every actor with another signature' => [ProxyOtherSignature::class, 'init()'];
+    }
+
+    #[DataProvider('unusableInterfaces')]
+    public function testAnInterfaceThatNoProxyCanImplementIsRefused(string $interface, string $reason): void
     {
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('it is not an interface');
-        new \Dapr\Actors\ActorProxy($this->getNewActorHandler($this->getHttpClientStack([])->client))->get(
-            ActorClass::class,
-            'id-1',
-            'TestActor',
-        );
+        $this->expectExceptionMessage($reason);
+        new ActorProxy($this->getNewActorHandler($this->getHttpClientStack([])->client))->get($interface, 'id-1', 'T');
     }
 
-    public function testActorProxyInvokesRemoteMethod(): void
+    /** @return iterable<string, array{class-string, string}> */
+    public static function methodsWithSeveralArguments(): iterable
     {
-        $stack = $this->getHttpClientStack([new Response(200, body: '["ok"]')]);
-        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger())->get(
-            ITestActor::class,
-            'id-1',
-            'TestActor',
-        );
-
-        $this->assertSame(['ok'], $proxy->aFunction(['foo' => 'bar']));
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0/actors/TestActor/id-1/method/aFunction', $request);
-        $this->assertRequestBody('{"foo":"bar"}', $request);
+        yield 'two parameters' => [IMultiArgumentActor::class, 'withTwoArguments'];
+        yield 'variadic' => [ProxyShapes::class, 'variadic'];
     }
 
-    public function testActorProxyRejectsUnknownMethod(): void
+    #[DataProvider('methodsWithSeveralArguments')]
+    public function testACallWithSeveralArgumentsIsRefused(string $interface, string $method): void
     {
-        $stack = $this->getHttpClientStack([]);
-        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger())->get(
-            ITestActor::class,
-            'id-1',
-            'TestActor',
+        $proxy = new ActorProxy($this->getNewActorHandler($this->getHttpClientStack([])->client))->get(
+            $interface,
+            'i',
+            'T',
         );
 
         $this->expectException(\BadMethodCallException::class);
-        $proxy->notOnInterface();
-    }
-
-    public function testActorProxyRejectsMethodsWithMultipleArguments(): void
-    {
-        $stack = $this->getHttpClientStack([]);
-        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client), new \Psr\Log\NullLogger())->get(
-            IMultiArgumentActor::class,
-            'id-1',
-            'TestActor',
-        );
-
-        $this->expectException(\BadMethodCallException::class);
-        $this->expectExceptionMessage('Dapr actor calls support only one argument');
-        $proxy->withTwoArguments('first', 'second');
+        $this->expectExceptionMessage('support only one argument');
+        $proxy->{$method}('first', 'second');
     }
 
     public function testMethodsNamedLikeInternalsOfTheProxyReachTheActor(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '5'), new Response(200, body: '"PUT"')]);
-        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(PlainNames::class, 'a', 'T');
+        $proxy = new ActorProxy($this->getNewActorHandler($stack->client))->get(PlainNames::class, 'a', 'T');
 
         self::assertSame(5, $proxy->result());
         self::assertSame('PUT', $proxy->httpMethod('update'));
@@ -185,7 +209,7 @@ final class ActorProxyTest extends DaprTests
     public function testAnAnswerOfAnotherTypeThanTheMethodDeclaresIsRefusedNotConverted(): void
     {
         $stack = $this->getHttpClientStack([new Response(200, body: '"5"')]);
-        $proxy = new \Dapr\Actors\ActorProxy($this->getNewActorHandler($stack->client))->get(PlainNames::class, 'a', 'T');
+        $proxy = new ActorProxy($this->getNewActorHandler($stack->client))->get(PlainNames::class, 'a', 'T');
 
         $this->expectException(\TypeError::class);
         $proxy->result();

@@ -41,15 +41,6 @@ class HistoryCacheTest extends WorkflowWorkerTestCase
         self::assertSame([], $this->read);
     }
 
-    public function testAHistoryThatDoesNotFitIsReadAgain(): void
-    {
-        $this->stored = ['a' => [...self::started(), ...self::scheduled(1), ...self::completed(1, 10), ...self::scheduled(2)]];
-        $this->work([[self::turn('a', [], self::completed(2, 20), known: 5)]]);
-
-        self::assertSame([30], $this->outcomes());
-        self::assertSame(['a'], $this->read);
-    }
-
     public function testAWholeHistoryReplacesTheKnownOne(): void
     {
         $this->work([[

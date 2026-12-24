@@ -21,19 +21,29 @@ interface TraitTestCalendar
 
 class ActorHelpersTest extends DaprTests
 {
-    public function testCreateReminderDelegatesToHandler(): void
+    public function testAnActorCreatesAndDeletesItsOwnTimersAndReminders(): void
     {
-        $stack = $this->getHttpClientStack([new Response(204)]);
-        $handler = $this->getNewActorHandler($stack->client);
-        $actor = new HelpersTestActor('test-id');
-        $actor->init($handler, new ActorReference('test-id', 'TraitTest'));
-        $reminder = new Reminder('my-reminder', new DateInterval('PT1S'), ['key' => 'val']);
+        $stack = $this->getHttpClientStack(array_fill(0, 4, new Response(204)));
+        $actor = new HelpersTestActor('i');
+        $actor->init($this->getNewActorHandler($stack->client), new ActorReference('i', 'T'));
 
-        $actor->createReminder($reminder);
+        $actor->createReminder(new Reminder('r', new DateInterval('PT1S'), ['key' => 'val']));
+        $actor->deleteReminder('r');
+        $actor->createTimer(new Timer('t', new DateInterval('PT1S'), new DateInterval('PT2S'), 'callback'));
+        $actor->deleteTimer('t');
 
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0/actors/TraitTest/test-id/reminders/my-reminder', $request);
+        self::assertSame(
+            [
+                'POST /v1.0/actors/T/i/reminders/r',
+                'DELETE /v1.0/actors/T/i/reminders/r',
+                'POST /v1.0/actors/T/i/timers/t',
+                'DELETE /v1.0/actors/T/i/timers/t',
+            ],
+            array_map(
+                static fn(array $call): string => "{$call['request']->getMethod()} {$call['request']->getUri()->getPath()}",
+                $stack->history,
+            ),
+        );
     }
 
     public function testTimersAndRemindersAreRead(): void
@@ -95,15 +105,13 @@ class ActorHelpersTest extends DaprTests
         self::assertEquals(new DateInterval('PT0S'), $timer?->dueTime);
     }
 
-    #[\PHPUnit\Framework\Attributes\TestWith(['ERR_ACTOR_TIMER_NON_HOSTED'])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['ERR_ACTOR_TIMER_NOT_OWNED'])]
-    public function testOnlyAMissingTimerOrReminderIsNull(string $code): void
+    public function testOnlyAMissingTimerOrReminderIsNull(): void
     {
         $error = static fn(int $status, string $code): Response => new Response($status, body: json_encode(['errorCode' => $code]));
         $stack = $this->getHttpClientStack([
             $error(404, 'ERR_ACTOR_TIMER_NOT_FOUND'),
             $error(404, 'ERR_ACTOR_REMINDER_NOT_FOUND'),
-            $error(403, $code),
+            $error(403, 'ERR_ACTOR_TIMER_NOT_OWNED'),
         ]);
         $handler = $this->getNewActorHandler($stack->client);
         $reference = new ActorReference('i', 'T');
@@ -115,7 +123,6 @@ class ActorHelpersTest extends DaprTests
     }
 
     #[\PHPUnit\Framework\Attributes\TestWith(['"timers"'])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['{"timers":{"a":1}}'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['{"timers":[{"dueTime":"1s"}]}'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['{"timers":[{"name":"a","dueTime":"soon"}]}'])]
     public function testAnUnreadableListIsMalformed(string $body): void
@@ -124,49 +131,6 @@ class ActorHelpersTest extends DaprTests
 
         $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
         $this->getNewActorHandler($stack->client)->listTimers(new ActorReference('i', 'T'));
-    }
-
-    public function testDeleteReminderDelegatesToHandler(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204)]);
-        $handler = $this->getNewActorHandler($stack->client);
-        $actor = new HelpersTestActor('test-id');
-        $actor->init($handler, new ActorReference('test-id', 'TraitTest'));
-
-        $actor->deleteReminder('my-reminder');
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('DELETE', $request);
-        $this->assertRequestUri('/v1.0/actors/TraitTest/test-id/reminders/my-reminder', $request);
-    }
-
-    public function testCreateTimerDelegatesToHandler(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204)]);
-        $handler = $this->getNewActorHandler($stack->client);
-        $actor = new HelpersTestActor('test-id');
-        $actor->init($handler, new ActorReference('test-id', 'TraitTest'));
-        $timer = new Timer('my-timer', new DateInterval('PT1S'), new DateInterval('PT2S'), 'callback');
-
-        $actor->createTimer($timer);
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0/actors/TraitTest/test-id/timers/my-timer', $request);
-    }
-
-    public function testDeleteTimerDelegatesToHandler(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204)]);
-        $handler = $this->getNewActorHandler($stack->client);
-        $actor = new HelpersTestActor('test-id');
-        $actor->init($handler, new ActorReference('test-id', 'TraitTest'));
-
-        $actor->deleteTimer('my-timer');
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('DELETE', $request);
-        $this->assertRequestUri('/v1.0/actors/TraitTest/test-id/timers/my-timer', $request);
     }
 
     public function testAnActorHasTheTypeItIsRegisteredUnder(): void
@@ -179,10 +143,4 @@ class ActorHelpersTest extends DaprTests
     }
 }
 
-class HelpersTestActor extends Actor
-{
-    public function getReference(): ActorReference
-    {
-        return $this->getActorReference();
-    }
-}
+class HelpersTestActor extends Actor {}

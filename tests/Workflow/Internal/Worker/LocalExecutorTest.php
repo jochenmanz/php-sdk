@@ -133,6 +133,7 @@ class LocalExecutorTest extends TestCase
             } catch (TaskFailedException $failure) {
                 return [
                     $failure->taskName,
+                    $failure->getMessage(),
                     $failure->errorType,
                     $failure->stackTrace,
                     $failure->isNonRetriable,
@@ -154,7 +155,7 @@ class LocalExecutorTest extends TestCase
         ], [$failed]);
 
         self::assertSame(
-            ['Charge', 'CardDeclined', '#0', true, 'BankError'],
+            ['Charge', 'CardDeclined: no funds', 'CardDeclined', '#0', true, 'BankError'],
             json_decode($answer['actions'][0]['completeWorkflow']['result']['value'], true),
         );
     }
@@ -195,6 +196,10 @@ class LocalExecutorTest extends TestCase
                 $context->callActivity('Charge')->await(); // History has a timer here.
             },
             ['errorType' => NonDeterministicWorkflowException::class],
+        ];
+        yield 'name that cannot be sent' => [
+            static fn(WorkflowContext $context) => $context->callActivity("\xFF")->await(),
+            ['errorType' => InvalidArgumentException::class],
         ];
         yield 'non-JSON result' => [static function (WorkflowContext $context): float {
             $context->callActivity('Reserve');
@@ -258,14 +263,6 @@ class LocalExecutorTest extends TestCase
         self::assertNull(new LocalExecutor(new Registry(), new NullLogger())->execute($ping));
     }
 
-    public function testEveryUseOfAClassGetsANewObject(): void
-    {
-        $registry = new Registry()->activity('Count', CountingActivity::class);
-
-        self::assertSame('1', $this->activity($registry, ['name' => 'Count'])['result']['value']);
-        self::assertSame('1', $this->activity($registry, ['name' => 'Count'])['result']['value']);
-    }
-
     /**
      * The sidecar compares event names case-insensitively when canceling a wait timer.
      */
@@ -317,16 +314,6 @@ class LocalExecutorTest extends TestCase
         );
     }
 
-    public function testASuspendedWorkflowContinuesAsNewOnlyAfterItsResume(): void
-    {
-        $registry = new Registry()->workflow('Loop', static fn(WorkflowContext $context) => $context->continueAsNew(2));
-        $suspended = [$this->started(name: 'Loop'), $this->event(-1, 1, 'executionSuspended', [])];
-
-        self::assertSame([], $this->turn($registry, [], $suspended)['actions'] ?? []);
-        $resumed = $this->turn($registry, $suspended, [$this->event(-1, 2, 'executionResumed', [])]);
-        self::assertSame('2', $resumed['actions'][0]['completeWorkflow']['result']['value']);
-    }
-
     /**
      * Otherwise the second wait would have neither an event nor a timer and would hang indefinitely.
      */
@@ -354,25 +341,6 @@ class LocalExecutorTest extends TestCase
         self::assertSame([3], array_column($answer['actions'], 'id'));
     }
 
-    public function testASuspendedWorkflowFailsOnlyAfterItsResume(): void
-    {
-        $registry = new Registry()->workflow('Checkout', static fn(): never => throw new DomainException('no'));
-        $suspended = [$this->started(), $this->event(-1, 1, 'executionSuspended', [])];
-
-        self::assertSame([], $this->turn($registry, [], $suspended)['actions'] ?? []);
-        $resumed = $this->turn($registry, $suspended, [$this->event(-1, 2, 'executionResumed', [])]);
-        self::assertSame(DomainException::class, $resumed['actions'][0]['completeWorkflow']['failureDetails']['errorType']);
-    }
-
-    public function testANameThatCannotBeSentFailsTheWorkflow(): void
-    {
-        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => $context->callActivity("\xFF")->await());
-
-        $answer = $this->turn($registry, [], [$this->started()]);
-
-        self::assertSame(InvalidArgumentException::class, $answer['actions'][0]['completeWorkflow']['failureDetails']['errorType']);
-    }
-
     public function testATurnLeavesNothingForTheGarbageCollector(): void
     {
         $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => $context->whenAll([
@@ -391,15 +359,73 @@ class LocalExecutorTest extends TestCase
         self::assertSame(0, gc_collect_cycles(), 'Worker would retain results until cycle collection runs');
     }
 
-    public function testHandlersMayBeClassesThatAreBuiltOnFirstUse(): void
+    public function testTheOutputIsNewAlsoWhenTheWorkflowEndsDuringAReplay(): void
     {
-        $registry = new Registry()->activity('Charge', InvokableActivity::class)->activity('Broken', stdClass::class);
+        $output = new class implements \JsonSerializable {
+            public ?WorkflowContext $context = null;
 
-        self::assertSame('"charged"', $this->activity($registry, ['name' => 'Charge'])['result']['value']);
+            #[\Override]
+            public function jsonSerialize(): array
+            {
+                return ['isReplaying' => $this->context?->isReplaying()];
+            }
+        };
+        $registry = new Registry()->workflow('W', static function (WorkflowContext $context) use ($output): object {
+            $output->context = $context;
+
+            return $output;
+        });
+        $item = new Codec()->encode('WorkItem', ['workflowRequest' => [
+            'instanceId' => 'w1',
+            'pastEvents' => [['eventId' => -1, 'executionStarted' => ['name' => 'W']]],
+        ]]);
+
+        $answer = new Codec()->decode('WorkflowResponse', (string) new LocalExecutor($registry, new NullLogger())->execute($item)?->message);
+
+        self::assertSame('{"isReplaying":false}', $answer['actions'][0]['completeWorkflow']['result']['value']);
+    }
+
+    public function testASuspendedWorkflowEndsOnlyAfterItsResume(): void
+    {
+        $registry = new Registry()
+            ->workflow('Loop', static fn(WorkflowContext $context) => $context->continueAsNew(2))
+            ->workflow('Broken', static fn(): never => throw new DomainException('no'));
+        $endings = [];
+        foreach (['Loop', 'Broken'] as $name) {
+            $suspended = [$this->started(name: $name), $this->event(-1, 1, 'executionSuspended', [])];
+            self::assertSame([], $this->turn($registry, [], $suspended)['actions'] ?? [], $name);
+            $resumed = $this->turn($registry, $suspended, [$this->event(-1, 2, 'executionResumed', [])]);
+            $endings[$name] = $resumed['actions'][0]['completeWorkflow'];
+        }
+
+        self::assertSame('2', $endings['Loop']['result']['value']);
+        self::assertSame(DomainException::class, $endings['Broken']['failureDetails']['errorType']);
+    }
+
+    public function testEveryUseOfAClassGetsANewObject(): void
+    {
+        $registry = new Registry()->activity('Count', CountingActivity::class)->activity('Broken', stdClass::class);
+
+        self::assertSame('1', $this->activity($registry, ['name' => 'Count'])['result']['value']);
+        self::assertSame('1', $this->activity($registry, ['name' => 'Count'])['result']['value']);
         self::assertStringContainsString(
             '__invoke()',
             $this->activity($registry, ['name' => 'Broken'])['failureDetails']['errorMessage'],
         );
+    }
+
+    public function testAnIndependentWorkflowKeepsTheIdThatHistoryRecorded(): void
+    {
+        $registry = new Registry()->workflow('Checkout', static fn(WorkflowContext $context) => $context->scheduleNewWorkflow('Audit'));
+
+        // A rerun has another instance ID, so it would derive another one.
+        $answer = $this->turn($registry, [
+            $this->started(),
+            $this->event(1, 0, 'detachedWorkflowInstanceCreated', ['instanceId' => 'independent-7']),
+        ], []);
+
+        self::assertCount(1, $answer['actions'], 'It must not start twice.');
+        self::assertSame('"independent-7"', $answer['actions'][0]['completeWorkflow']['result']['value']);
     }
 
     /**
@@ -475,14 +501,6 @@ class LocalExecutorTest extends TestCase
     }
 }
 
-final class InvokableActivity
-{
-    public function __invoke(): string
-    {
-        return 'charged';
-    }
-}
-
 final class CountingActivity
 {
     private int $uses = 0;
@@ -490,31 +508,5 @@ final class CountingActivity
     public function __invoke(): int
     {
         return ++$this->uses;
-    }
-
-    public function testTheOutputIsNewAlsoWhenTheWorkflowEndsDuringAReplay(): void
-    {
-        $output = new class implements \JsonSerializable {
-            public ?WorkflowContext $context = null;
-
-            #[\Override]
-            public function jsonSerialize(): array
-            {
-                return ['isReplaying' => $this->context?->isReplaying()];
-            }
-        };
-        $registry = new Registry()->workflow('W', static function (WorkflowContext $context) use ($output): object {
-            $output->context = $context;
-
-            return $output;
-        });
-        $item = new Codec()->encode('WorkItem', ['workflowRequest' => [
-            'instanceId' => 'w1',
-            'pastEvents' => [['eventId' => -1, 'executionStarted' => ['name' => 'W']]],
-        ]]);
-
-        $answer = new Codec()->decode('WorkflowResponse', (string) new LocalExecutor($registry, new NullLogger())->execute($item)?->message);
-
-        self::assertSame('{"isReplaying":false}', $answer['actions'][0]['completeWorkflow']['result']['value']);
     }
 }

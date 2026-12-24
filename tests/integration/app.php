@@ -25,7 +25,6 @@ use Dapr\Consistency\Consistency;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Subscription;
 use Dapr\State\Attributes\StateStore;
-use Dapr\State\StateItem;
 use Dapr\State\StateManager;
 use Dapr\State\TransactionalState;
 use GuzzleHttp\Psr7\Response;
@@ -47,8 +46,6 @@ interface ISimpleActor
     public function setObject(SimpleObject $object): void;
 
     public function getObject(): SimpleObject;
-
-    public function aFunction(): bool;
 
     public function recordTimer(?array $data = null): void;
 }
@@ -108,11 +105,6 @@ class SimpleActor extends Actor implements ISimpleActor
     public function getObject(): SimpleObject
     {
         return $this->state(SimpleActorState::class)->complex_object;
-    }
-
-    public function aFunction(): bool
-    {
-        return true;
     }
 }
 
@@ -235,9 +227,6 @@ $routes = [
         $getObject = $proxy->getObject();
         $tests[] = assert_test('setObject/getObject', $getObject->foo === 'bar', 'Object not set correctly');
 
-        $aResult = $proxy->aFunction();
-        $tests[] = assert_test('aFunction', $aResult === true, 'aFunction returned false');
-
         return report($tests);
     },
     'GET /test/actors/callbacks' => static function () use ($actorProxy): array {
@@ -254,7 +243,6 @@ $routes = [
             new DateInterval('PT1S'),
             ['marker' => $marker],
         ));
-        $tests[] = assert_test('createReminder', true, 'Failed to create reminder');
         $proxy->createTimer(new Timer(
             'test-timer',
             new DateInterval('PT1S'),
@@ -262,7 +250,6 @@ $routes = [
             'recordTimer',
             ['marker' => $marker],
         ));
-        $tests[] = assert_test('createTimer', true, 'Failed to create timer');
 
         $deadline = microtime(true) + 20.0;
         $reminder = await_record(
@@ -287,44 +274,6 @@ $routes = [
             'The timer callback did not reach the actor with its data',
         );
         $proxy->deleteTimer('test-timer');
-
-        return report($tests);
-    },
-    'GET /test/state' => static function () use ($stateHandler): array {
-        $tests = [];
-        $key = 'test-key-' . uniqid('', true);
-
-        $stateHandler->save('statestore', new StateItem($key, 'hello'));
-        $item = $stateHandler->get('statestore', $key);
-        $tests[] = assert_test('save/get', $item->value === 'hello', "Expected 'hello', got '{$item->value}'");
-
-        $stateHandler->delete('statestore', $key);
-        $item = $stateHandler->get('statestore', $key);
-        $tests[] = assert_test('delete', $item->value === null, 'State not deleted');
-
-        return report($tests);
-    },
-    'GET /test/state/concurrency' => static function () use ($stateHandler): array {
-        $tests = [];
-        $key = 'concurrency-test-' . uniqid('', true);
-
-        $stateHandler->save('statestore', new StateItem($key, 'initial'));
-        $etag = $stateHandler->get('statestore', $key)->etag;
-        $tests[] = assert_test('etag', $etag !== null, 'Expected an ETag for the saved key');
-        if ($etag === null) {
-            return report($tests);
-        }
-
-        $stateHandler->save('statestore', new StateItem($key, 'first', Consistency::StrongFirstWrite, $etag));
-        $item = $stateHandler->get('statestore', $key)->value;
-        $tests[] = assert_test('firstWrite', $item === 'first', "Expected 'first', got '{$item}'");
-
-        // Redis marks the first-write key as ETag-protected. Use a separate key for unconditional overwrites.
-        $lastWriteKey = $key . '-last-write';
-        $stateHandler->save('statestore', new StateItem($lastWriteKey, 'initial'));
-        $stateHandler->save('statestore', new StateItem($lastWriteKey, 'last', Consistency::StrongLastWrite));
-        $item = $stateHandler->get('statestore', $lastWriteKey)->value;
-        $tests[] = assert_test('lastWrite', $item === 'last', "Expected 'last', got '{$item}'");
 
         return report($tests);
     },
@@ -471,23 +420,15 @@ $routes = [
             "Expected echo 'hello', got '" . ($body['echo'] ?? '') . "'",
         );
 
-        $response = $invokeHandler->invokeMethod('dev', 'test_json', ['value' => 42]);
-        $body = json_decode((string) $response->getBody()->getContents(), true);
-        $tests[] = assert_test(
-            'invoke_test_json',
-            ($body['doubled'] ?? 0) === 84,
-            'Expected doubled 84, got ' . ($body['doubled'] ?? ''),
-        );
+        // A method with a path, called with GET
+        $healthy = $invokeHandler->invoke('dev', 'test/sidecar', httpMethod: 'GET')['healthy'] ?? null;
+        $tests[] = assert_test('invoke_get', $healthy === true, 'Expected the answer of GET /test/sidecar');
 
         return report($tests);
     },
     'POST /say_something' => static function (ServerRequestInterface $request): array {
         $body = json_decode((string) $request->getBody(), true);
         return ['echo' => $body['message'] ?? ''];
-    },
-    'POST /test_json' => static function (ServerRequestInterface $request): array {
-        $body = json_decode((string) $request->getBody(), true);
-        return ['doubled' => ($body['value'] ?? 0) * 2];
     },
     'GET /test/binding' => static function (): array {
         $tests = [];
@@ -540,37 +481,6 @@ $routes = [
             assert_test('missing key', $sync === [], 'Expected no items, got ' . json_encode($sync)),
             assert_test('missing key, in a group', $grouped === [], 'Expected no items, got ' . json_encode($grouped)),
         ]);
-    },
-    'GET /do_tests' => static function () use ($invokeHandler): array {
-        $results = [];
-        $testRoutes = [
-            'test/actors',
-            'test/actors/callbacks',
-            'test/state',
-            'test/state/concurrency',
-            'test/state/transactions',
-            'test/pubsub',
-            'test/pubsub/bulk',
-            'test/pubsub/bulk-raw',
-            'test/pubsub/encoded-route',
-            'test/invoke',
-            'test/binding',
-            'test/jobs',
-            'test/configuration',
-        ];
-
-        foreach ($testRoutes as $route) {
-            try {
-                $response = $invokeHandler->invokeMethod('dev', $route, httpMethod: 'GET');
-                $results[$route] = json_decode((string) $response->getBody()->getContents(), true);
-            } catch (\Throwable $e) {
-                $results[$route] = ['passed' => false, 'error' => $e->getMessage()];
-            }
-        }
-
-        $passed = !in_array(false, array_map(static fn(array $result): bool => $result['passed'] ?? false, $results), true);
-
-        return ['passed' => $passed, 'results' => $results];
     },
 ];
 

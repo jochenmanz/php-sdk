@@ -1,6 +1,7 @@
 # What the SDK supports
 
-The features of Dapr 1.19 that this SDK offers, and what is missing. *Alpha* means that Dapr itself may still change the feature.
+The features of Dapr 1.19 that this SDK offers, and what is missing. *Alpha* means that Dapr itself may still change the
+feature, so the [stability promise](client.md#api-stability) does not cover it.
 
 ## Supported
 

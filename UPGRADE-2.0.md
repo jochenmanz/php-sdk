@@ -715,7 +715,7 @@ of mocks in your tests, see [step 10](#10-tests). Most exceptions are final too,
 them instead of extending them. You can still extend `Actor`, `ActorState`, `TransactionalState` and
 `HealthCheck`.
 
-Classes in an `Internal` namespace are not part of the public API and may change in any release.
+Not everything that you can call is covered by semantic versioning: see [API stability](docs/client.md#api-stability).
 
 These classes are gone as well:
 

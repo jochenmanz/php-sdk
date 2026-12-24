@@ -107,6 +107,7 @@ adapter for your loop:
 | ReactPHP | `Dapr\Bridge\React\HostLoop` | `react/event-loop`, `react/async` |
 | Swoole | `Dapr\Bridge\Swoole\HostLoop` | `ext-swoole` |
 
+- The adapters are [experimental](client.md#api-stability): their classes may change in a 2.x version.
 - Create one adapter per process. Call `install()` before the first call and `stop()` after the last one has returned; a timer
   that still runs keeps the loop alive.
 - Call `all()` and `race()` in a fiber or coroutine of the loop, as below. Elsewhere they stop the loop until they are done.

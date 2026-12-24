@@ -183,5 +183,15 @@ must not call actors or workflows yet. A script that needs the app as well repea
 
 ## API stability
 
-The public API follows semantic versioning. Classes in an `Internal` namespace and members marked `@internal` may change in
-any release. The parts of the client are final, so use [`FakeSidecar`](testing.md) instead of mocks in your tests.
+The SDK follows semantic versioning: code that uses its public API keeps working in every 2.x version. This does not cover:
+
+- **Internal code:** classes in an `Internal` namespace, and what is marked `@internal`. Do not use it.
+- **Alpha APIs of Dapr:** Dapr may change them in any version, and the SDK then has to follow. They are marked `@experimental`, and
+  [What the SDK supports](features.md) lists them as *alpha*: state queries, the workers for topics and actors, locks, cryptography,
+  conversation, binary stores, search and vectors.
+- **Event loops:** `Dapr\Concurrency\HostDriver` and the adapters for Amp, ReactPHP and Swoole, also marked `@experimental`.
+  `Concurrent` itself is stable.
+
+The changelog names every change to an experimental part. An answer of the sidecar may get new properties, and a method new optional
+parameters, so pass optional arguments by name. The parts of the client are final: use [`FakeSidecar`](testing.md) instead of mocks in
+your tests.

@@ -236,7 +236,7 @@ final class JobCallbackTest extends CallbackTestCase
                 #[\Override]
                 public function make(string $class, array $parameters = []): object
                 {
-                    throw new RuntimeException("unknown service {$id}");
+                    throw new RuntimeException("unknown service {$class}");
                 }
             })
             ->job('nightly', 'missing.service'));

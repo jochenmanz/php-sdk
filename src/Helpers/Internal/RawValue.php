@@ -39,7 +39,7 @@ final class RawValue
             // A call through reflection converts its argument, although this file has strict types.
             // @mago-expect analysis:mixed-return-statement — the closures above return scalars
             return new ReflectionFunction($convert)->invoke($type === 'int' ? self::wholeNumber($data) : $data);
-        } catch (TypeError) { // @mago-expect analysis:avoid-catching-error — raised for a value that does not fit
+        } catch (TypeError) { // raised for a value that does not fit
             throw new InvalidArgumentException(sprintf('Cannot hydrate %s from %s.', $type, get_debug_type($data)));
         }
     }

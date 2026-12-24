@@ -9,6 +9,10 @@ includes = [
 ]
 excludes = ["src/Actors/.phpstorm.meta.php"]
 
+[analyzer]
+# TaskCancelled is an \Error so that libraries do not swallow it. The SDK catches it by name to pass it on.
+ignore = ["avoid-catching-error"]
+
 [linter]
 excludes = [
   "src/Actors/.phpstorm.meta.php",

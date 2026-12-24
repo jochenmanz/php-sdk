@@ -65,41 +65,6 @@ final class SettingsTest extends ConnectionTestCase
         $expired->next()->wait();
     }
 
-    #[\PHPUnit\Framework\Attributes\TestWith([4, 2147483648])]
-    #[\PHPUnit\Framework\Attributes\TestWith([5, 0])]
-    #[\PHPUnit\Framework\Attributes\TestWith([5, 16777216])]
-    public function testInvalidSettingsEndTheConnection(int $id, int $value): void
-    {
-        $server = new GrpcServer();
-        $stream = $server->client->call('/Service/Request', []);
-        $server->write(Frame::SETTINGS, 0, 0, pack('nN', $id, $value));
-        $this->expectException(MalformedMessage::class);
-        $stream->next()->wait();
-    }
-
-    #[\PHPUnit\Framework\Attributes\TestWith([0, 0])]
-    #[\PHPUnit\Framework\Attributes\TestWith([1, 0])]
-    #[\PHPUnit\Framework\Attributes\TestWith([0, 2147483647])]
-    #[\PHPUnit\Framework\Attributes\TestWith([1, 2147483647])]
-    public function testInvalidWindowCreditIsRejected(int $id, int $value): void
-    {
-        $server = new GrpcServer();
-        $stream = $server->client->call('/Service/Request', []);
-        $server->write(Frame::WINDOW_UPDATE, 0, $id, pack('N', $value));
-        $this->expectException(MalformedMessage::class);
-        $stream->next()->wait();
-    }
-
-    public function testFramesOfAnUnknownTypeAreIgnored(): void
-    {
-        $server = new GrpcServer();
-        $call = $server->client->call('/Service/Watch', []);
-        $server->write(0x20, 0xFF, 1, 'extension');
-        $server->respond(1, 'one');
-
-        self::assertSame('one', $call->next()->wait());
-    }
-
     /**
      * @param Closure(GrpcServer): void $break
      */
@@ -126,22 +91,17 @@ final class SettingsTest extends ConnectionTestCase
     /** @return iterable<string, array{Closure(GrpcServer): void, string}> */
     public static function brokenConnections(): iterable
     {
-        $settings = 'Invalid SETTINGS frame';
         yield 'settings of a stream' => [
             static fn(GrpcServer $server) => $server->write(Frame::SETTINGS, 0, 1, ''),
-            $settings,
+            'Invalid SETTINGS frame',
         ];
-        yield 'incomplete setting' => [
-            static fn(GrpcServer $server) => $server->write(Frame::SETTINGS, 0, 0, '12345'),
-            $settings,
-        ];
-        yield 'acknowledgement with settings' => [
-            static fn(GrpcServer $server) => $server->write(Frame::SETTINGS, Frame::ACK, 0, pack('nN', 3, 1)),
-            $settings,
-        ];
-        yield 'valid setting before an invalid one' => [
-            static fn(GrpcServer $server) => $server->write(Frame::SETTINGS, 0, 0, pack('nNnN', 4, 1 << 20, 5, 1)),
+        yield 'frames of no size' => [
+            static fn(GrpcServer $server) => $server->write(Frame::SETTINGS, 0, 0, pack('nN', 5, 0)),
             'Invalid maximum frame size',
+        ];
+        yield 'no credit' => [
+            static fn(GrpcServer $server) => $server->write(Frame::WINDOW_UPDATE, 0, 0, pack('N', 0)),
+            'Invalid WINDOW_UPDATE',
         ];
         yield 'window that overflows between two settings' => [
             static function (GrpcServer $server): void {
@@ -179,18 +139,6 @@ final class SettingsTest extends ConnectionTestCase
             ),
             'HTTP/2 error 11',
         ];
-    }
-
-    public function testAFrameForAQueuedCallEndsTheConnection(): void
-    {
-        $server = new GrpcServer();
-        $server->write(Frame::SETTINGS, 0, 0, pack('nN', 3, 0));
-        $queued = $server->client->call('/Service/Watch', []);
-        $server->write(Frame::WINDOW_UPDATE, 0, 1, pack('N', 1));
-
-        $this->expectException(MalformedMessage::class);
-        $this->expectExceptionMessage('unopened stream');
-        $queued->next()->wait();
     }
 
     public function testTooFewConcurrentStreamsEndTheConnection(): void

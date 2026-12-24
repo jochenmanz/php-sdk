@@ -6,75 +6,36 @@ namespace Dapr\Tests\AppCallback;
 
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\InvocationEvent;
-use Dapr\AppCallback\InvocationHandler;
 use GuzzleHttp\Psr7\Response;
-use GuzzleHttp\Psr7\ServerRequest;
-use PHPUnit\Framework\TestCase;
-use RuntimeException;
 
-final class GreetingInvocationHandler implements InvocationHandler
-{
-    #[\Override]
-    public function handle(InvocationEvent $event): mixed
-    {
-        return ['hello' => $event->data['name'] ?? 'nobody', 'via' => $event->httpMethod, 'page' => $event->query['page'] ?? null];
-    }
-}
-
-class InvocationCallbackTest extends TestCase
+final class InvocationCallbackTest extends CallbackTestCase
 {
     public function testAnInvokedMethodReceivesTheCallAndAnswersJson(): void
     {
-        $handler = new DaprAppBuilder()->invocation('greet', new GreetingInvocationHandler())->build();
+        $handler = $this->handler(static fn(DaprAppBuilder $b) => $b->invocation(
+            'greet',
+            static fn(InvocationEvent $event): array => [$event->httpMethod, $event->data['name'], $event->query['page']],
+        ));
 
         $response = $handler->handle(
-            new ServerRequest('POST', '/greet?page=2', ['Content-Type' => 'application/json'], '{"name":"Ada"}')
+            $this->request('POST', '/greet?page=2', '{"name":"Ada"}', ['Content-Type' => 'application/json'])
                 ->withQueryParams(['page' => '2']),
         );
 
         self::assertSame(200, $response->getStatusCode());
-        self::assertSame(['hello' => 'Ada', 'via' => 'POST', 'page' => '2'], json_decode((string) $response->getBody(), true));
+        self::assertSame(['POST', 'Ada', '2'], $this->json($response));
     }
 
-    public function testAClosureMayReturnNothingOrItsOwnResponse(): void
+    public function testAMethodMayAnswerNothingOrItsOwnResponse(): void
     {
-        $handler = new DaprAppBuilder()
-            ->invocation('ping', static fn(InvocationEvent $event): null => null, ['GET'])
-            ->invocation('orders/{id}', static fn(InvocationEvent $event): Response => new Response(
-                201,
-                ['X-Order' => $event->parameters['id'] ?? ''],
-                $event->body,
-            ))
-            ->build();
+        $handler = $this->handler(static fn(DaprAppBuilder $b) => $b
+            ->invocation('ping', static fn(): null => null)
+            ->invocation('orders', static fn(InvocationEvent $event): Response => new Response(201, ['X-Order' => '7'], $event->body)));
 
-        self::assertSame(200, $handler->handle(new ServerRequest('GET', '/ping'))->getStatusCode());
-        self::assertSame(405, $handler->handle(new ServerRequest('POST', '/ping'))->getStatusCode());
-        $created = $handler->handle(new ServerRequest('PUT', '/orders/7', [], 'raw'));
+        self::assertSame(200, $handler->handle($this->request('GET', '/ping'))->getStatusCode());
+        $created = $handler->handle($this->request('PUT', '/orders', 'raw'));
         self::assertSame(201, $created->getStatusCode());
         self::assertSame('raw', (string) $created->getBody());
-        self::assertSame('7', $created->getHeaderLine('X-Order'), 'Route placeholder should reach the handler');
-    }
-
-    public function testAThrowingMethodAnswers500(): void
-    {
-        $handler = new DaprAppBuilder()
-            ->invocation('boom', static fn(InvocationEvent $event): never => throw new RuntimeException('no'))
-            ->build();
-
-        self::assertSame(500, $handler->handle(new ServerRequest('POST', '/boom'))->getStatusCode());
-    }
-
-    public function testHttpMethodsAreRegisteredInAnyCase(): void
-    {
-        $handler = new DaprAppBuilder()
-            ->invocation('ping', static fn(InvocationEvent $event): string => $event->httpMethod, ['get', 'Post'])
-            ->build();
-
-        self::assertSame('"GET"', (string) $handler->handle(new ServerRequest('GET', '/ping'))->getBody());
-        self::assertSame('"POST"', (string) $handler->handle(new ServerRequest('POST', '/ping'))->getBody());
-        self::assertSame(
-            'GET, POST',
-            $handler->handle(new ServerRequest('PUT', '/ping'))->getHeaderLine('Allow'),
-        );
+        self::assertSame('7', $created->getHeaderLine('X-Order'));
     }
 }

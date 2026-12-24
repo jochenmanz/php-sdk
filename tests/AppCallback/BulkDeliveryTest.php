@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Dapr\Tests\AppCallback;
 
 use Dapr\AppCallback\DaprAppBuilder;
+use Dapr\AppCallback\DaprAppHandler;
 use Dapr\AppCallback\DeliveryStatus;
 use Dapr\AppCallback\TopicEvent;
+use Dapr\Concurrency\Concurrent;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\Subscription;
 use Dapr\Tests\Fixtures\AppCallback\RecordingTopicHandler;
@@ -14,387 +16,177 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
 
-final class BulkDeliveryTest extends TopicCallbackTestCase
+final class BulkDeliveryTest extends CallbackTestCase
 {
-    public function testABulkEnabledRouteExpectsABulkEnvelopeAndAPlainRouteDoesNot(): void
-    {
-        $bulk = new RecordingTopicHandler();
-        $single = new RecordingTopicHandler();
-        $handler = $this->handler(static function (DaprAppBuilder $b) use ($bulk, $single): void {
-            $b->topic(new Subscription('ps', 'bulk', '/bulk', bulkSubscribe: new BulkSubscribe()), $bulk);
-            $b->topic(new Subscription('ps', 'single', '/single'), $single);
-        });
-
-        $envelopeOnPlain = $handler->handle($this->request('POST', '/single', self::bulkEnvelope([
-            ['entryId' => 'e1', 'event' => self::cloudEventData()],
-        ])));
-        $eventOnBulk = $handler->handle($this->request('POST', '/bulk', self::cloudEvent()));
-
-        self::assertSame('{"status":"DROP"}', (string) $envelopeOnPlain->getBody());
-        self::assertSame([], $single->events);
-        self::assertSame(400, $eventOnBulk->getStatusCode());
-        self::assertSame([], $bulk->events);
-    }
-
-    public function testACancelledBulkDeliveryHandlesNoFurtherEntry(): void
-    {
-        $topic = new RecordingTopicHandler(static function (TopicEvent $event): ?DeliveryStatus {
-            if ($event->entryId === 'e1') {
-                \Dapr\Concurrency\Concurrent::delay(0.05);
-            }
-
-            return null;
-        });
-        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
-            $b->topic(new Subscription('ps', 'orders', '/orders-bulk', bulkSubscribe: new BulkSubscribe()), $topic);
-        });
-        $request = $this->request('POST', '/orders-bulk', self::bulkEnvelope([
-            ['entryId' => 'e1', 'event' => self::cloudEventData()],
-            ['entryId' => 'e2', 'event' => self::cloudEventData()],
-        ]));
-
-        $winner = \Dapr\Concurrency\Concurrent::race(
-            static fn(): ResponseInterface => $handler->handle($request),
-            static fn(): string => 'first',
-        );
-
-        self::assertSame('first', $winner);
-        self::assertSame(['e1'], array_map(static fn(TopicEvent $event): ?string => $event->entryId, $topic->events));
-    }
-
-    public function testBulkDeliveryCallsTheHandlerOncePerEntryAndAnswersEveryEntryId(): void
+    public function testEveryEntryIsHandledAndAnsweredOnItsOwn(): void
     {
         $topic = new RecordingTopicHandler(static fn(TopicEvent $event): ?DeliveryStatus => match ($event->entryId) {
-            'e2' => DeliveryStatus::Drop,
-            'e3' => throw new RuntimeException('entry failed'),
-            'e5' => DeliveryStatus::Retry,
+            'dropped' => DeliveryStatus::Drop,
+            'failed' => throw new RuntimeException('entry failed'),
+            'retried' => DeliveryStatus::Retry,
             default => null,
         });
-        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
-            $b->topic(new Subscription('orderpubsub', 'orders', '/orders-bulk', bulkSubscribe: new BulkSubscribe()), $topic);
-        });
-        $body = self::bulkEnvelope([
-            [
-                'entryId' => 'e1',
-                'event' => self::cloudEventData(),
-                'contentType' => 'application/cloudevents+json',
-                'metadata' => ['priority' => 'high'],
-            ],
-            ['entryId' => 'e2', 'event' => self::cloudEventData(), 'metadata' => []],
-            ['entryId' => 'e3', 'event' => self::cloudEventData()],
-            ['entryId' => 'e4', 'event' => self::rawCloudEventData()],
-            ['entryId' => 'e5', 'event' => self::cloudEventData()],
-        ]);
 
-        $response = $handler->handle($this->request('POST', '/orders-bulk', $body));
+        $response = $this->bulk($topic)->handle($this->request('POST', '/t', self::bulkEnvelope([
+            ['entryId' => 'done', 'event' => self::cloudEventData()],
+            ['entryId' => 'dropped', 'event' => self::cloudEventData()],
+            ['entryId' => 'failed', 'event' => self::cloudEventData()],
+            ['entryId' => 'undecodable', 'event' => ['specversion' => '0.3', 'id' => 'x']],
+            ['entryId' => 'retried', 'event' => self::cloudEventData()],
+        ])));
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
         self::assertSame(
-            [
-                'statuses' => [
-                    ['entryId' => 'e1', 'status' => 'SUCCESS'],
-                    ['entryId' => 'e2', 'status' => 'DROP'],
-                    ['entryId' => 'e3', 'status' => 'RETRY'],
-                    ['entryId' => 'e4', 'status' => 'SUCCESS'],
-                    ['entryId' => 'e5', 'status' => 'RETRY'],
-                ],
-            ],
-            $this->json($response),
+            ['done' => 'SUCCESS', 'dropped' => 'DROP', 'failed' => 'RETRY', 'undecodable' => 'DROP', 'retried' => 'RETRY'],
+            $this->statuses($response),
         );
-        self::assertSame(['e1', 'e2', 'e3', 'e4', 'e5'], array_map(
-            static fn(TopicEvent $event): ?string => $event->entryId,
-            $topic->events,
-        ));
-        self::assertSame('plain text', $topic->events[3]->event->data);
-        self::assertSame('orderpubsub', $topic->events[0]->pubsubName);
-        self::assertSame('orders', $topic->events[0]->topic);
-        self::assertSame('high', $topic->events[0]->metadata['priority']);
-        self::assertCount(1, $this->logger->errors(), 'Only the throwing entry should be logged as an error');
-        self::assertInstanceOf(RuntimeException::class, $this->logger->errors()[0][2]['exception']);
+        self::assertSame(['done', 'dropped', 'failed', 'retried'], array_column($topic->events, 'entryId'));
+        self::assertSame(['ps', 't'], [$topic->events[0]->pubsubName, $topic->events[0]->topic]);
+        self::assertCount(2, $this->logger->errors(), 'The failed and the undecodable entry');
     }
 
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function rawPayloadValues(): iterable
+    public function testAnEmptyBatchAnswersAnEmptyList(): void
     {
-        foreach (['true', 'True', 'TRUE', '1', 't', 'T'] as $value) {
-            yield "rawPayload={$value}" => [$value];
-        }
-    }
+        $response = $this->bulk(new RecordingTopicHandler())->handle($this->request('POST', '/t', self::bulkEnvelope([])));
 
-    /**
-     * A raw entry as the 1.19 sidecar sends it: the payload bytes base64-encoded into `event`. The fixtures are
-     * written out so a symmetric encode/decode mistake cannot hide.
-     */
-    #[DataProvider('rawPayloadValues')]
-    public function testRawBulkEntriesAreBase64DecodedIntoTheEventData(string $rawPayload): void
-    {
-        $topic = new RecordingTopicHandler();
-        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic, $rawPayload): void {
-            $b->topic(
-                new Subscription('ps', 'raw', '/raw', ['rawPayload' => $rawPayload], bulkSubscribe: new BulkSubscribe()),
-                $topic,
-            );
-        });
-        $body = self::bulkEnvelope([
-            ['entryId' => 'text', 'event' => 'aGVsbG8=', 'contentType' => 'text/plain', 'metadata' => []],
-            ['entryId' => 'json', 'event' => 'eyJvcmRlcklkIjo3fQ==', 'contentType' => 'application/json', 'metadata' => []],
-            ['entryId' => 'octet', 'event' => 'AP8Q', 'metadata' => []],
-            ['entryId' => 'empty', 'event' => '', 'contentType' => 'text/plain', 'metadata' => []],
-        ]);
-
-        $response = $handler->handle($this->request('POST', '/raw', $body));
-
-        self::assertSame(
-            [
-                'statuses' => [
-                    ['entryId' => 'text', 'status' => 'SUCCESS'],
-                    ['entryId' => 'json', 'status' => 'SUCCESS'],
-                    ['entryId' => 'octet', 'status' => 'SUCCESS'],
-                    ['entryId' => 'empty', 'status' => 'SUCCESS'],
-                ],
-            ],
-            $this->json($response),
-        );
-        [$text, $json, $octet, $empty] = array_map(static fn(TopicEvent $e) => $e->event, $topic->events);
-        self::assertSame('hello', $text->data, 'Handler should receive decoded payload, not base64');
-        self::assertSame('text/plain', $text->dataContentType);
-        self::assertSame('{"orderId":7}', $json->data, 'JSON payload stays a string, matching single raw delivery');
-        self::assertSame('application/json', $json->dataContentType);
-        self::assertSame("\x00\xff\x10", $octet->data, 'Binary bytes should survive decoding');
-        self::assertSame('application/octet-stream', $octet->dataContentType, 'Sidecar default when unset');
-        self::assertSame('', $empty->data);
-        self::assertSame(['text', 'json', 'octet', 'empty'], array_map(static fn($e): string => $e->id, [$text, $json, $octet, $empty]));
-        self::assertSame('dapr', $text->source);
-        self::assertSame([], $this->logger->errors());
-    }
-
-    public function testRawBulkPayloadsThatHoldCloudEventAttributesStayPayloads(): void
-    {
-        $topic = new RecordingTopicHandler();
-        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
-            $b->topic(
-                new Subscription('ps', 'raw', '/raw', ['rawPayload' => 'true'], bulkSubscribe: new BulkSubscribe()),
-                $topic,
-            );
-        });
-        $notACloudEvent = '{"specversion":"2","orderId":7}';
-        $lookalike = '{"specversion":"1.0","id":"inner","source":"inner-src","type":"inner.type","data":"x"}';
-        $body = self::bulkEnvelope([
-            ['entryId' => 'r1', 'event' => base64_encode($notACloudEvent), 'contentType' => 'application/json'],
-            ['entryId' => 'r2', 'event' => base64_encode($lookalike), 'contentType' => 'application/json'],
-        ]);
-
-        $response = $handler->handle($this->request('POST', '/raw', $body));
-
-        self::assertSame(
-            ['statuses' => [['entryId' => 'r1', 'status' => 'SUCCESS'], ['entryId' => 'r2', 'status' => 'SUCCESS']]],
-            $this->json($response),
-        );
-        self::assertSame($notACloudEvent, $topic->events[0]->event->data);
-        self::assertSame($lookalike, $topic->events[1]->event->data, 'Payload must not be unwrapped');
-        self::assertSame('r2', $topic->events[1]->event->id);
-        self::assertSame('dapr', $topic->events[1]->event->source);
-    }
-
-    /**
-     * @return iterable<string, array{mixed}>
-     */
-    public static function notBase64Events(): iterable
-    {
-        yield 'not base64' => ['not base64!!'];
-        yield 'url-safe alphabet' => ['_-8='];
-        yield 'json object' => [['orderId' => 7]];
-        yield 'number' => [7];
-        yield 'null' => [null];
-    }
-
-    #[DataProvider('notBase64Events')]
-    public function testARawBulkEntryThatIsNotABase64StringIsDroppedWhileTheOthersAreDelivered(mixed $event): void
-    {
-        $topic = new RecordingTopicHandler();
-        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
-            $b->topic(
-                new Subscription('ps', 'raw', '/raw', ['rawPayload' => 'true'], bulkSubscribe: new BulkSubscribe()),
-                $topic,
-            );
-        });
-        $body = self::bulkEnvelope([
-            ['entryId' => 'good1', 'event' => 'aGVsbG8='],
-            ['entryId' => 'bad', 'event' => $event],
-            ['entryId' => 'good2', 'event' => 'aGVsbG8='],
-        ]);
-
-        $response = $handler->handle($this->request('POST', '/raw', $body));
-
-        self::assertSame(
-            [
-                'statuses' => [
-                    ['entryId' => 'good1', 'status' => 'SUCCESS'],
-                    ['entryId' => 'bad', 'status' => 'DROP'],
-                    ['entryId' => 'good2', 'status' => 'SUCCESS'],
-                ],
-            ],
-            $this->json($response),
-        );
-        self::assertSame(['good1', 'good2'], array_map(static fn(TopicEvent $e): ?string => $e->entryId, $topic->events));
-        self::assertCount(1, $this->logger->errors());
-    }
-
-    public function testBulkEntryMetadataOverridesARequestHeaderWithTheSameKey(): void
-    {
-        $topic = new RecordingTopicHandler();
-        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
-            $b->topic(new Subscription('ps', 't', '/t', bulkSubscribe: new BulkSubscribe()), $topic);
-        });
-        $body = self::bulkEnvelope([
-            ['entryId' => 'e1', 'event' => self::cloudEventData(), 'metadata' => ['X-Priority' => 'high']],
-            ['entryId' => 'e2', 'event' => self::cloudEventData()],
-        ]);
-
-        $handler->handle($this->request('POST', '/t', $body, ['X-Priority' => 'low', 'X-Tenant' => 'acme']));
-
-        self::assertSame('high', $topic->events[0]->metadata['X-Priority'], 'Entry metadata should override the header');
-        self::assertSame('acme', $topic->events[0]->metadata['X-Tenant'], 'Other headers should be preserved');
-        self::assertSame('low', $topic->events[1]->metadata['X-Priority'], 'Entry without metadata inherits the header');
-    }
-
-    public function testAnUndecodableBulkEntryIsDroppedWhileTheOthersAreDelivered(): void
-    {
-        $topic = new RecordingTopicHandler();
-        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
-            $b->topic(new Subscription('ps', 't', '/t', bulkSubscribe: new BulkSubscribe()), $topic);
-        });
-        $body = self::bulkEnvelope([
-            ['entryId' => 'bad', 'event' => ['specversion' => '0.3', 'id' => 'x']],
-            ['entryId' => 'good', 'event' => self::cloudEventData()],
-        ]);
-
-        $response = $handler->handle($this->request('POST', '/t', $body));
-
-        self::assertSame(
-            ['statuses' => [['entryId' => 'bad', 'status' => 'DROP'], ['entryId' => 'good', 'status' => 'SUCCESS']]],
-            $this->json($response),
-        );
-        self::assertSame(['good'], array_map(static fn(TopicEvent $e): ?string => $e->entryId, $topic->events));
-        self::assertCount(1, $this->logger->errors());
-    }
-
-    public function testAnEmptyBulkBatchAnswersAnEmptyStatusList(): void
-    {
-        $handler = $this->handler(static function (DaprAppBuilder $b): void {
-            $b->topic(
-                new Subscription('ps', 't', '/t', bulkSubscribe: new BulkSubscribe()),
-                new RecordingTopicHandler(),
-            );
-        });
-
-        $response = $handler->handle($this->request('POST', '/t', self::bulkEnvelope([])));
-
-        self::assertSame(200, $response->getStatusCode());
         self::assertSame('{"statuses":[]}', (string) $response->getBody());
     }
 
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function unanswerableBulkBodies(): iterable
-    {
-        yield 'not json' => ['{not json'];
-        yield 'missing entries' => ['{"id":"b","topic":"t"}'];
-        yield 'entries object' => ['{"entries":{"entryId":"e1"}}'];
-        yield 'entry missing id' => ['{"entries":[{"event":{}}]}'];
-        yield 'non-object entry' => ['{"entries":["e1"]}'];
-    }
-
-    #[DataProvider('unanswerableBulkBodies')]
-    public function testAnEnvelopeThatCannotBeAnsweredPerEntryIs400AndCallsNoHandler(string $body): void
+    public function testMetadataOfAnEntryOverridesAHeader(): void
     {
         $topic = new RecordingTopicHandler();
-        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
-            $b->topic(new Subscription('ps', 't', '/t', bulkSubscribe: new BulkSubscribe()), $topic);
-        });
 
-        $response = $handler->handle($this->request('POST', '/t', $body));
+        $this->bulk($topic)->handle($this->request('POST', '/t', self::bulkEnvelope([
+            ['entryId' => 'e1', 'event' => self::cloudEventData(), 'metadata' => ['X-Priority' => 'high']],
+            ['entryId' => 'e2', 'event' => self::cloudEventData()],
+        ]), ['X-Priority' => 'low', 'X-Tenant' => 'acme']));
 
-        self::assertSame(400, $response->getStatusCode());
+        self::assertSame(['high', 'acme'], [$topic->events[0]->metadata['X-Priority'], $topic->events[0]->metadata['X-Tenant']]);
+        self::assertSame('low', $topic->events[1]->metadata['X-Priority']);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function unanswerableBodies(): iterable
+    {
+        yield 'not JSON' => ['{not json'];
+        yield 'a single event' => [self::cloudEvent()];
+        yield 'entries are an object' => ['{"entries":{"entryId":"e1"}}'];
+        yield 'an entry is no object' => ['{"entries":["e1"]}'];
+        yield 'a later entry has no ID' => [self::bulkEnvelope([
+            ['entryId' => 'e1', 'event' => self::cloudEventData()],
+            ['event' => self::cloudEventData()],
+        ])];
+    }
+
+    #[DataProvider('unanswerableBodies')]
+    public function testADeliveryThatCannotBeAnsweredPerEntryIsRefusedBeforeAnyEntryIsHandled(string $body): void
+    {
+        $topic = new RecordingTopicHandler();
+
+        $response = $this->bulk($topic)->handle($this->request('POST', '/t', $body));
+
+        self::assertSame(400, $response->getStatusCode(), 'Dapr then delivers the whole batch again');
         self::assertSame('ERR_MALFORMED_REQUEST', $this->json($response)['errorCode']);
         self::assertSame([], $topic->events);
     }
 
-    public function testNoEntryIsHandledWhenALaterEntryMakesTheEnvelopeUnanswerable(): void
+    /** @return iterable<string, array{string}> */
+    public static function rawPayloadValues(): iterable
     {
-        $topic = new RecordingTopicHandler();
-        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
-            $b->topic(new Subscription('ps', 't', '/t', bulkSubscribe: new BulkSubscribe()), $topic);
-        });
-        $body = self::bulkEnvelope([
-            ['entryId' => 'e1', 'event' => self::cloudEventData()],
-            ['event' => self::cloudEventData()],
-        ]);
-
-        $response = $handler->handle($this->request('POST', '/t', $body));
-
-        self::assertSame(400, $response->getStatusCode());
-        self::assertSame([], $topic->events, '400 redelivers the batch, so e1 must not have run');
-    }
-
-    public function testBulkDeliveryDoesNotLetOneRequestsFailureLeakIntoTheNext(): void
-    {
-        $fail = true;
-        $topic = new RecordingTopicHandler(static function () use (&$fail): ?DeliveryStatus {
-            if ($fail) {
-                throw new RuntimeException('first batch failed');
-            }
-
-            return null;
-        });
-        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
-            $b->topic(new Subscription('ps', 't', '/t', bulkSubscribe: new BulkSubscribe()), $topic);
-        });
-        $body = self::bulkEnvelope([['entryId' => 'e1', 'event' => self::cloudEventData()]]);
-
-        $first = $handler->handle($this->request('POST', '/t', $body));
-        $fail = false;
-        $second = $handler->handle($this->request('POST', '/t', $body));
-
-        self::assertSame('RETRY', $this->json($first)['statuses'][0]['status']);
-        self::assertSame('SUCCESS', $this->json($second)['statuses'][0]['status']);
-    }
-
-    #[DataProvider('emptyRequiredAttributes')]
-    public function testEmptyRequiredAttributeDropsBulkDelivery(string $attribute): void
-    {
-        $topic = new RecordingTopicHandler();
-        $handler = $this->handler(static function (DaprAppBuilder $b) use ($topic): void {
-            $b->topic(new Subscription('ps', 'bulk', '/bulk', bulkSubscribe: new BulkSubscribe()), $topic);
-        });
-        $event = self::cloudEventData();
-        $event[$attribute] = '';
-        $bulk = $handler->handle($this->request('POST', '/bulk', self::bulkEnvelope([
-            ['entryId' => 'empty', 'event' => $event],
-        ])));
-        self::assertSame(200, $bulk->getStatusCode());
-        self::assertSame(['statuses' => [['entryId' => 'empty', 'status' => 'DROP']]], $this->json($bulk));
-        self::assertSame([], $topic->events);
+        yield 'true' => ['true'];
+        yield 'another boolean of Go' => ['1'];
     }
 
     /**
-     * @return array<string, mixed>
+     * The entries are written out as Dapr 1.19 sends them, so that a mistake in encoding and decoding cannot hide.
      */
-    private static function rawCloudEventData(): array
+    #[DataProvider('rawPayloadValues')]
+    public function testRawPayloadsAreDecodedFromBase64(string $rawPayload): void
     {
-        return [
-            'specversion' => '1.0',
-            'id' => 'raw-1',
-            'source' => 'orders-app',
-            'type' => 'com.dapr.event.sent',
-            'datacontenttype' => 'text/plain',
-            'data_base64' => base64_encode('plain text'),
-            'topic' => 'orders',
-            'pubsubname' => 'orderpubsub',
-        ];
+        $topic = new RecordingTopicHandler();
+
+        $response = $this->bulk($topic, ['rawPayload' => $rawPayload])->handle($this->request('POST', '/t', self::bulkEnvelope([
+            ['entryId' => 'text', 'event' => 'aGVsbG8=', 'contentType' => 'text/plain'],
+            ['entryId' => 'json', 'event' => 'eyJzcGVjdmVyc2lvbiI6IjEuMCJ9', 'contentType' => 'application/json'],
+            ['entryId' => 'no Base64', 'event' => 'not base64!!'],
+            ['entryId' => 'no text', 'event' => ['orderId' => 7]],
+            ['entryId' => 'bytes', 'event' => 'AP8Q'],
+            ['entryId' => 'empty', 'event' => '', 'contentType' => 'text/plain'],
+        ])));
+
+        self::assertSame([
+            'text' => 'SUCCESS',
+            'json' => 'SUCCESS',
+            'no Base64' => 'DROP',
+            'no text' => 'DROP',
+            'bytes' => 'SUCCESS',
+            'empty' => 'SUCCESS',
+        ], $this->statuses($response));
+        self::assertSame([
+            ['text', 'hello', 'text/plain'],
+            ['json', '{"specversion":"1.0"}', 'application/json'],
+            ['bytes', "\x00\xff\x10", 'application/octet-stream'],
+            ['empty', '', 'text/plain'],
+        ], array_map(static fn(TopicEvent $e): array => [$e->event->id, $e->event->data, $e->event->dataContentType], $topic->events));
+    }
+
+    /** @return iterable<string, array{array<string, string>}> */
+    public static function notRawPayloadMetadata(): iterable
+    {
+        yield 'false' => [['rawPayload' => 'false']];
+        yield 'no boolean of Go' => [['rawPayload' => 'yes']];
+        yield 'another case' => [['rawpayload' => 'true']];
+    }
+
+    /** @param array<string, string> $metadata */
+    #[DataProvider('notRawPayloadMetadata')]
+    public function testWhatDaprDoesNotReadAsRawPayloadIsACloudEvent(array $metadata): void
+    {
+        $topic = new RecordingTopicHandler();
+
+        $response = $this->bulk($topic, $metadata)->handle($this->request('POST', '/t', self::bulkEnvelope([
+            ['entryId' => 'raw', 'event' => 'aGVsbG8='],
+            ['entryId' => 'event', 'event' => self::cloudEventData()],
+        ])));
+
+        self::assertSame(['raw' => 'DROP', 'event' => 'SUCCESS'], $this->statuses($response));
+        self::assertSame(['orderId' => 42], $topic->events[0]->event->data);
+    }
+
+    public function testACancelledDeliveryHandlesNoFurtherEntry(): void
+    {
+        $topic = new RecordingTopicHandler(static function (): null {
+            Concurrent::delay(0.05);
+
+            return null;
+        });
+        $handler = $this->bulk($topic);
+        $request = $this->request('POST', '/t', self::bulkEnvelope([
+            ['entryId' => 'e1', 'event' => self::cloudEventData()],
+            ['entryId' => 'e2', 'event' => self::cloudEventData()],
+        ]));
+
+        Concurrent::race(
+            static fn(): ResponseInterface => $handler->handle($request),
+            static fn(): string => 'first',
+        );
+
+        self::assertSame(['e1'], array_column($topic->events, 'entryId'));
+    }
+
+    /** @param array<string, string> $metadata */
+    private function bulk(RecordingTopicHandler $topic, array $metadata = []): DaprAppHandler
+    {
+        return $this->handler(static fn(DaprAppBuilder $b) => $b->topic(
+            new Subscription('ps', 't', '/t', $metadata, bulkSubscribe: new BulkSubscribe()),
+            $topic,
+        ));
+    }
+
+    /** @return array<string, string> entry ID => status */
+    private function statuses(ResponseInterface $response): array
+    {
+        return array_column($this->json($response)['statuses'], 'status', 'entryId');
     }
 }

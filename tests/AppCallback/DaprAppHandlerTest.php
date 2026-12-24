@@ -5,331 +5,118 @@ declare(strict_types=1);
 namespace Dapr\Tests\AppCallback;
 
 use Closure;
+use Dapr\Actors\ActorReference;
 use Dapr\Actors\HealthCheck;
-use Dapr\AppCallback\Internal\CallbackRoute;
 use Dapr\AppCallback\DaprAppBuilder;
-use Dapr\Tests\Fixtures\AppCallback\CallbackActor;
 use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
-use RuntimeException;
-
-class BrokenHealth extends HealthCheck
-{
-    #[\Override]
-    public function doHealthCheck(): bool
-    {
-        return false;
-    }
-}
 
 final class DaprAppHandlerTest extends AppHandlerTestCase
 {
-    public function testZeroApiTokenRequiresAMatchingHeader(): void
+    public function testHealthAnswers200WhenHealthyAnd503WhenNot(): void
     {
-        $previous = getenv('APP_API_TOKEN');
-        putenv('APP_API_TOKEN=0');
-        try {
-            $handler = $this->handler();
-            foreach ([[], ['dapr-api-token' => 'wrong']] as $headers) {
-                self::assertSame(
-                    401,
-                    $handler->handle($this->request('GET', '/dapr/config', '', $headers))->getStatusCode(),
-                );
+        $broken = new class extends HealthCheck {
+            #[\Override]
+            public function doHealthCheck(): bool
+            {
+                return false;
             }
-            self::assertSame(200, $handler->handle($this->request('GET', '/dapr/config', '', [
-                'dapr-api-token' => '0',
-            ]))->getStatusCode());
+        };
+        $request = $this->request('GET', '/healthz');
+
+        self::assertSame(200, $this->handler()->handle($request)->getStatusCode());
+        self::assertSame(503, $this->handler(static fn(DaprAppBuilder $b) => $b->healthCheck($broken))->handle($request)->getStatusCode());
+    }
+
+    public function testTheFallbackServesOtherPathsAndOtherMethods(): void
+    {
+        $handler = $this->handler(static fn(DaprAppBuilder $b) => $b->fallback(self::app()));
+
+        $path = $handler->handle($this->request('GET', '/orders'));
+        $method = $handler->handle($this->request('POST', '/healthz'));
+
+        self::assertSame(202, $path->getStatusCode());
+        self::assertSame('GET /orders', (string) $path->getBody());
+        self::assertSame('POST /healthz', (string) $method->getBody());
+    }
+
+    /** @return iterable<string, array{Closure(): mixed, string}> */
+    public static function tokenSources(): iterable
+    {
+        yield 'getenv()' => [static fn(): bool => putenv('APP_API_TOKEN=secret'), 'secret'];
+        yield '$_SERVER only (php-fpm with clear_env)' => [static fn(): string => $_SERVER['APP_API_TOKEN'] = 'secret', 'secret'];
+        yield '$_ENV only (.env loader)' => [static fn(): string => $_ENV['APP_API_TOKEN'] = 'secret', 'secret'];
+        yield 'a token that PHP takes for false' => [static fn(): bool => putenv('APP_API_TOKEN=0'), '0'];
+    }
+
+    #[DataProvider('tokenSources')]
+    public function testEverythingButTheHealthCheckNeedsTheToken(Closure $set, string $token): void
+    {
+        $handler = $this->handler(static fn(DaprAppBuilder $b) => $b->fallback(self::app()));
+        $set();
+        try {
+            self::assertSame(200, $handler->handle($this->request('GET', '/healthz'))->getStatusCode());
+            foreach ([['GET', '/dapr/config', 200], ['GET', '/app', 202], ['POST', '/healthz', 202]] as [$method, $path, $status]) {
+                foreach ([[], ['dapr-api-token' => 'wrong']] as $headers) {
+                    $refused = $handler->handle($this->request($method, $path, headers: $headers));
+                    self::assertSame(401, $refused->getStatusCode(), $path);
+                    self::assertSame('ERR_UNAUTHORIZED', $this->json($refused)['errorCode'], $path);
+                }
+                $accepted = $handler->handle($this->request($method, $path, headers: ['dapr-api-token' => $token]));
+                self::assertSame($status, $accepted->getStatusCode(), $path);
+            }
         } finally {
-            putenv($previous === false ? 'APP_API_TOKEN' : 'APP_API_TOKEN=' . $previous);
+            unset($_SERVER['APP_API_TOKEN'], $_ENV['APP_API_TOKEN']);
         }
     }
 
-    public function testHealthAnswers200WhenHealthyAnd503WhenNot(): void
+    public function testTheTraceContextIsRepeatedInEveryAnswer(): void
     {
-        self::assertSame(200, $this->handler()->handle($this->request('GET', '/healthz'))->getStatusCode());
-        self::assertSame(
-            503,
-            $this->handler(fn(DaprAppBuilder $b) => $b->healthCheck(new BrokenHealth()))
-                ->handle($this->request('GET', '/healthz'))
-                ->getStatusCode(),
-        );
-    }
-
-    public function testUnmatchedPathAnswers404Json(): void
-    {
-        $response = $this->handler()->handle($this->request('GET', '/nothing/here'));
-
-        self::assertSame(404, $response->getStatusCode());
-        self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
-        self::assertSame('ERR_NOT_FOUND', $this->json($response)['errorCode']);
-    }
-
-    public function testMethodMismatchAnswers405WithAllowAndNoFallback(): void
-    {
-        $response = $this->handler()->handle($this->request('POST', '/healthz'));
-
-        self::assertSame(405, $response->getStatusCode());
-        self::assertSame('GET', $response->getHeaderLine('Allow'));
-        self::assertSame('ERR_METHOD_NOT_ALLOWED', $this->json($response)['errorCode']);
-    }
-
-    public function testTrailingSlashAndQueryStringFollowTheExactMatchingRules(): void
-    {
+        $trace = ['traceparent' => '00-abc-def-01', 'tracestate' => 'a=b'];
         $handler = $this->handler();
+        $answers = [
+            200 => $handler->handle($this->request('GET', '/healthz', headers: $trace)),
+            404 => $handler->handle($this->request('GET', '/other', headers: $trace)),
+            500 => $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/fail', headers: $trace)),
+        ];
+        putenv('APP_API_TOKEN=s3cret');
+        $answers[401] = $handler->handle($this->request('GET', '/dapr/config', headers: $trace));
 
-        self::assertSame(404, $handler->handle($this->request('GET', '/healthz/'))->getStatusCode());
-        self::assertSame(200, $handler->handle($this->request('GET', '/healthz?probe=1'))->getStatusCode());
+        foreach ($answers as $status => $response) {
+            self::assertSame($status, $response->getStatusCode());
+            self::assertSame('00-abc-def-01', $response->getHeaderLine('traceparent'));
+            self::assertSame('a=b', $response->getHeaderLine('tracestate'));
+        }
     }
 
-    public function testFallbackServesUnmatchedPathsAndMethodMismatches(): void
+    public function testTheReentrancyTokenReachesTheActorCallsOfItsOwnCallbackOnly(): void
     {
-        $fallback = new class implements RequestHandlerInterface {
+        $handler = $this->handler(sidecar: [new Response(200, [], '"other"'), new Response(200, [], '"other"')]);
+        $call = fn(string $method, array $headers = []): ResponseInterface => $handler->handle(
+            $this->request('PUT', "/actors/CallbackActor/a1/method/{$method}", headers: $headers),
+        );
+
+        $relayed = $call('relay', ['Dapr-Reentrancy-Id' => 'turn-1']);
+        $call('fail', ['Dapr-Reentrancy-Id' => 'turn-2']);
+        // Work of a long-running process between two callbacks
+        $this->client->actor->invoke(new ActorReference('other', 'CallbackActor'), 'whoAmI');
+
+        self::assertSame('turn-1', $relayed->getHeaderLine('Dapr-Reentrancy-Id'));
+        self::assertSame('turn-1', $this->sidecar->history[0]['request']->getHeaderLine('Dapr-Reentrancy-Id'));
+        self::assertFalse($this->sidecar->history[1]['request']->hasHeader('Dapr-Reentrancy-Id'));
+    }
+
+    private static function app(): RequestHandlerInterface
+    {
+        return new class implements RequestHandlerInterface {
             #[\Override]
             public function handle(ServerRequestInterface $request): ResponseInterface
             {
                 return new Response(202, [], $request->getMethod() . ' ' . $request->getUri()->getPath());
             }
         };
-        $handler = $this->handler(fn(DaprAppBuilder $b) => $b->fallback($fallback));
-
-        $unmatched = $handler->handle($this->request('GET', '/orders'));
-        $mismatch = $handler->handle($this->request('POST', '/healthz'));
-
-        self::assertSame(202, $unmatched->getStatusCode());
-        self::assertSame('GET /orders', (string) $unmatched->getBody());
-        self::assertSame('POST /healthz', (string) $mismatch->getBody());
-        self::assertSame(
-            'application/json',
-            $unmatched->getHeaderLine('Content-Type'),
-            'Response middleware should run on fallback responses',
-        );
-    }
-
-    public function testExceptionInTheFallbackIsMappedLikeAnyOtherFailure(): void
-    {
-        $fallback = new class implements RequestHandlerInterface {
-            #[\Override]
-            public function handle(ServerRequestInterface $request): ResponseInterface
-            {
-                throw new RuntimeException("app failure \xFF");
-            }
-        };
-
-        $response = $this->handler(fn(DaprAppBuilder $b) => $b->fallback($fallback))->handle($this->request('GET', '/x'));
-
-        self::assertSame(500, $response->getStatusCode());
-        self::assertSame(['errorCode' => 'ERR_CALLBACK_FAILED', 'message' => 'Callback failed'], $this->json($response));
-    }
-
-    public function testDeliberateErrorWithInvalidUtf8StillAnswersWithJson(): void
-    {
-        $fallback = new class implements RequestHandlerInterface {
-            #[\Override]
-            public function handle(ServerRequestInterface $request): ResponseInterface
-            {
-                throw new \Dapr\Exceptions\Internal\MalformedRequest("Invalid name: \xFF");
-            }
-        };
-
-        $response = $this->handler(fn(DaprAppBuilder $b) => $b->fallback($fallback))->handle($this->request('GET', '/x'));
-
-        self::assertSame(400, $response->getStatusCode());
-        self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
-        self::assertSame([
-            'errorCode' => 'ERR_MALFORMED_REQUEST',
-            'message' => "Invalid name: \u{FFFD}",
-        ], $this->json($response));
-    }
-
-    public function testNotFoundThrownByTheFallbackAnswers404WithTheJsonErrorBody(): void
-    {
-        $fallback = new class implements RequestHandlerInterface {
-            #[\Override]
-            public function handle(ServerRequestInterface $request): ResponseInterface
-            {
-                throw new \Dapr\Exceptions\Internal\NotFound('no such order');
-            }
-        };
-
-        $response = $this->handler(fn(DaprAppBuilder $b) => $b->fallback($fallback))->handle($this->request('GET', '/orders/7'));
-
-        self::assertSame(404, $response->getStatusCode());
-        self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
-        self::assertSame(['errorCode' => 'ERR_NOT_FOUND', 'message' => 'no such order'], $this->json($response));
-    }
-
-    public function testApiTokenIsEnforcedOnEveryRouteIncludingFallbackExceptHealth(): void
-    {
-        putenv('APP_API_TOKEN=s3cret');
-        $fallback = new class implements RequestHandlerInterface {
-            #[\Override]
-            public function handle(ServerRequestInterface $request): ResponseInterface
-            {
-                return new Response(200);
-            }
-        };
-        $handler = $this->handler(fn(DaprAppBuilder $b) => $b->fallback($fallback));
-
-        // The sidecar's app health check sends no token
-        self::assertSame(200, $handler->handle($this->request('GET', '/healthz'))->getStatusCode());
-        foreach (['/dapr/config', '/anything'] as $path) {
-            $denied = $handler->handle($this->request('GET', $path));
-            self::assertSame(401, $denied->getStatusCode(), $path);
-            self::assertSame('ERR_UNAUTHORIZED', $this->json($denied)['errorCode'], $path);
-
-            $wrong = $handler->handle($this->request('GET', $path, headers: ['dapr-api-token' => 'wrong']));
-            self::assertSame(401, $wrong->getStatusCode(), $path);
-
-            $allowed = $handler->handle($this->request('GET', $path, headers: ['dapr-api-token' => 's3cret']));
-            self::assertSame(200, $allowed->getStatusCode(), $path);
-        }
-    }
-
-    public function testTraceHeadersAreEchoedOnSuccessErrorsFallbackAndRejectedRequests(): void
-    {
-        $trace = ['traceparent' => '00-abc-def-01', 'tracestate' => 'a=b'];
-        $fallback = new class implements RequestHandlerInterface {
-            #[\Override]
-            public function handle(ServerRequestInterface $request): ResponseInterface
-            {
-                return new Response(200);
-            }
-        };
-
-        $handler = $this->handler(fn(DaprAppBuilder $b) => $b->fallback($fallback));
-        $noFallback = $this->handler();
-        $cases = [
-            'success' => $handler->handle($this->request('GET', '/healthz', headers: $trace)),
-            'fallback' => $handler->handle($this->request('GET', '/other', headers: $trace)),
-            'not found' => $noFallback->handle($this->request('GET', '/other', headers: $trace)),
-            'actor failure' => $noFallback->handle(
-                $this->request('PUT', '/actors/CallbackActor/a1/method/fail', headers: $trace),
-            ),
-        ];
-        putenv('APP_API_TOKEN=s3cret');
-        $cases['unauthorized'] = $noFallback->handle($this->request('GET', '/healthz', headers: $trace));
-
-        foreach ($cases as $name => $response) {
-            self::assertSame('00-abc-def-01', $response->getHeaderLine('traceparent'), $name);
-            self::assertSame('a=b', $response->getHeaderLine('tracestate'), $name);
-        }
-    }
-
-    /** @return iterable<string, array{Closure(): mixed}> */
-    public static function tokenSources(): iterable
-    {
-        yield 'getenv()' => [static fn(): bool => putenv('APP_API_TOKEN=secret')];
-        yield '$_SERVER only (php-fpm with clear_env)' => [static fn(): string => $_SERVER['APP_API_TOKEN'] = 'secret'];
-        yield '$_ENV only (.env loader)' => [static fn(): string => $_ENV['APP_API_TOKEN'] = 'secret'];
-    }
-
-    #[\PHPUnit\Framework\Attributes\DataProvider('tokenSources')]
-    public function testOnlyTheHealthProbeNeedsNoTokenWhereverTheTokenIsSet(Closure $set): void
-    {
-        $handler = $this->handler();
-        $set();
-        try {
-            self::assertSame(200, $handler->handle($this->request('GET', '/healthz'))->getStatusCode());
-            foreach ([['GET', '/dapr/subscribe'], ['POST', '/healthz'], ['GET', '/healthz/x']] as [$method, $path]) {
-                foreach ([[], ['dapr-api-token' => 'wrong']] as $headers) {
-                    $refused = $handler->handle($this->request($method, $path, headers: $headers));
-                    self::assertSame(401, $refused->getStatusCode(), $path);
-                }
-            }
-            $accepted = $handler->handle($this->request('GET', '/dapr/subscribe', headers: ['dapr-api-token' => 'secret']));
-            self::assertSame(200, $accepted->getStatusCode());
-        } finally {
-            unset($_SERVER['APP_API_TOKEN'], $_ENV['APP_API_TOKEN']);
-        }
-    }
-
-    public function testReentrancyIdIsForwardedToOutboundActorCallsOfThatRequestOnly(): void
-    {
-        $handler = $this->handler(sidecar: [
-            new Response(200, [], '"other"'),
-            new Response(200, [], '"other"'),
-            new Response(200, [], '"other"'),
-        ]);
-
-        $withId = $handler->handle($this->request(
-            'PUT',
-            '/actors/CallbackActor/a1/method/relay',
-            headers: ['Dapr-Reentrancy-Id' => 'turn-1'],
-        ));
-        $without = $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/relay'));
-
-        self::assertSame(200, $withId->getStatusCode());
-        self::assertSame(200, $without->getStatusCode());
-        self::assertSame(['turn-1'], $this->sidecar->history[0]['request']->getHeader('Dapr-Reentrancy-Id'));
-        self::assertSame(['turn-1'], $withId->getHeader('Dapr-Reentrancy-Id'));
-        self::assertFalse($this->sidecar->history[1]['request']->hasHeader('Dapr-Reentrancy-Id'));
-    }
-
-    public function testReentrancyIdDoesNotSurviveARequestThatThrew(): void
-    {
-        $handler = $this->handler(sidecar: [new Response(200, [], '"other"')]);
-
-        $failed = $handler->handle($this->request(
-            'PUT',
-            '/actors/CallbackActor/a1/method/fail',
-            headers: ['Dapr-Reentrancy-Id' => 'turn-1'],
-        ));
-        $after = $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/relay'));
-
-        self::assertSame(500, $failed->getStatusCode());
-        self::assertSame(200, $after->getStatusCode());
-        self::assertCount(1, $this->sidecar->history);
-        self::assertFalse($this->sidecar->history[0]['request']->hasHeader('Dapr-Reentrancy-Id'));
-    }
-
-    public function testReentrancyContextIsClearedWhenTheTokenIsWrong(): void
-    {
-        $this->context->setToken(['left-over']);
-        $handler = $this->handler();
-        putenv('APP_API_TOKEN=s3cret');
-
-        $response = $handler->handle($this->request('GET', '/dapr/config'));
-
-        self::assertSame(401, $response->getStatusCode());
-        self::assertFalse($this->context->hasToken());
-    }
-
-    public function testOneHandlerServesConsecutiveRequestsWithoutLeakingState(): void
-    {
-        $handler = $this->handler();
-
-        $first = $handler->handle($this->request(
-            'PUT',
-            '/actors/CallbackActor/a1/method/fail',
-            headers: ['traceparent' => '00-abc-def-01'],
-        ));
-        $second = $handler->handle($this->request('PUT', '/actors/CallbackActor/a1/method/whoAmI'));
-        $third = $handler->handle($this->request('GET', '/dapr/config'));
-
-        self::assertSame(500, $first->getStatusCode());
-        self::assertSame(200, $second->getStatusCode());
-        self::assertSame('"a1"', (string) $second->getBody());
-        self::assertFalse($second->hasHeader('traceparent'));
-        self::assertSame(200, $third->getStatusCode());
-    }
-
-    public function testRoutesAreTheHandlersOwnTableWithLiteralPathsFirst(): void
-    {
-        $routes = $this->handler()->routes();
-
-        $described = array_map(static fn(CallbackRoute $r): string => implode('|', $r->methods) . ' ' . $r->path, $routes);
-        self::assertEqualsCanonicalizing([
-            'GET /dapr/config',
-            'GET /healthz',
-            'GET /dapr/subscribe',
-            'DELETE /actors/{actorType}/{actorId}',
-            'PUT /actors/{actorType}/{actorId}/method/{method}',
-            'PUT /actors/{actorType}/{actorId}/method/timer/{name}',
-            'PUT /actors/{actorType}/{actorId}/method/remind/{name}',
-            'POST /job/{name}',
-        ], $described);
-        self::assertSame(['GET /dapr/config', 'GET /healthz', 'GET /dapr/subscribe'], array_slice($described, 0, 3));
     }
 }

@@ -82,8 +82,8 @@ Any server running PHP 8.5 or later works. Keep these Dapr-specific constraints 
   callbacks the sidecar sends at once. Callbacks that wait for others count too, so a low limit can block the app for good. It is
   unlimited by default. If you set it, stay well above the number of nested calls and below the number of workers.
 - **php-fpm.** Its default `clear_env = yes` strips environment variables from PHP. Explicitly forward the ones you use
-  in the pool config: `env[DAPR_HTTP_PORT] = $DAPR_HTTP_PORT`, along with `DAPR_HTTP_ENDPOINT`, `DAPR_API_TOKEN`, and
-  `APP_API_TOKEN`.
+  in the pool config: `env[DAPR_HTTP_PORT] = $DAPR_HTTP_PORT`, along with `DAPR_GRPC_PORT`, `DAPR_HTTP_ENDPOINT`,
+  `DAPR_GRPC_ENDPOINT`, `DAPR_API_TOKEN`, and `APP_API_TOKEN`.
 - **Long-running workers** (FrankenPHP worker mode, RoadRunner, Swoole). Build `DaprAppHandler` once per worker and
   reuse it across requests.
 - **Read-only file systems.** Create the [proxy classes of actors](actors.md#generated-proxy-classes) during the build.
@@ -111,7 +111,7 @@ second kind needs little memory and can run next to the web server, for example 
 On your machine, start the web server with its sidecar on fixed ports, and the worker in a second terminal:
 
 ```bash
-dapr run --app-id shop --app-port 8080 --dapr-http-port 3500 --dapr-grpc-port 50001 -- \
+PHP_CLI_SERVER_WORKERS=16 dapr run --app-id shop --app-port 8080 --dapr-http-port 3500 --dapr-grpc-port 50001 -- \
     php -S 127.0.0.1:8080 public/index.php
 
 DAPR_HTTP_PORT=3500 DAPR_GRPC_PORT=50001 php worker.php # or php bin/console dapr:workflows, php artisan dapr:workflows

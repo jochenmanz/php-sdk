@@ -1,8 +1,8 @@
 name: Swoole host check
 
-# Host CI check for Fiber concurrency on the production scheduler (epic #108, ticket #121).
+# Host CI check for Fiber concurrency on the production scheduler.
 # tests/HostLoops/swoole/run.php starts a separate-process fixture server (0.3 s latency per call) and fails
-# when 5 concurrent calls take 0.8 s or more, any gating case fails, or zero cases ran.
+# when 5 concurrent calls take 0.8 s or more, any case fails, or zero cases ran.
 
 on:
   push:
@@ -22,9 +22,6 @@ on:
       - 'src/Worker/**'
       - 'src/Workflow/**'
       - 'tests/Fixtures/workflow-registry.php'
-      - 'src/Tracing/**'
-      - 'tests/Bridge/Swoole/**'
-      - 'tests/Tracing/**'
       - '.github/workflows/swoole.yml'
   pull_request:
     paths:
@@ -42,9 +39,6 @@ on:
       - 'src/Worker/**'
       - 'src/Workflow/**'
       - 'tests/Fixtures/workflow-registry.php'
-      - 'src/Tracing/**'
-      - 'tests/Bridge/Swoole/**'
-      - 'tests/Tracing/**'
       - '.github/workflows/swoole.yml'
   workflow_dispatch:
 

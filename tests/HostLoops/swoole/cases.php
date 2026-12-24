@@ -5,10 +5,14 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\HostLoops\Swoole;
 
+use Dapr\Actors\ActorReference;
+use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Bridge\Swoole\HostLoop;
+use Dapr\Client\DaprClient;
 use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\HostDriver;
+use GuzzleHttp\Psr7\ServerRequest;
 use Swoole\Coroutine;
 use Swoole\Coroutine\WaitGroup;
 use Swoole\Runtime;
@@ -96,6 +100,7 @@ function cases(): array
         'cancel-in-host-loop' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, runCancellationProbe(...))],
         'actor-state' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, runActorStateProbe(...))],
         'tokens-context' => ['gate' => true, 'fn' => tokensContext(...)],
+        'app-handler' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, appHandler(...), hooks: 0)],
         'blocking-stalls-loop' => ['gate' => false, 'fn' => blockingStallsLoop(...)],
         'curl-hook' => ['gate' => true, 'fn' => curlHook(...)],
     ];
@@ -256,10 +261,10 @@ function concurrentCoroutines(string $base): array
 }
 
 /** @param \Closure(\Dapr\Client\DaprClient): array<string, mixed> $run */
-function probeInHostLoop(string $base, \Closure $run): array
+function probeInHostLoop(string $base, \Closure $run, ?int $hooks = null): array
 {
     $out = [];
-    runCoroutine(noCurlFlags(), static function () use ($base, $run, &$out): void {
+    runCoroutine($hooks ?? noCurlFlags(), static function () use ($base, $run, &$out): void {
         $out = withHeartbeat(static function (Heartbeat $beat) use ($base, $run): array {
             $client = makeClient($base);
             $host = new HostLoop(period: 0.005);
@@ -397,6 +402,49 @@ function tokensContext(string $base): array
     });
 
     return $out;
+}
+
+/**
+ * One worker serves two requests at the same time, as docs/hosting.md shows. The calls of each go on with its own
+ * reentrancy token.
+ *
+ * @return array<string, mixed>
+ */
+function appHandler(DaprClient $client): array
+{
+    $app = new DaprAppBuilder()
+        ->daprClient($client)
+        ->invocation('work', static function () use ($client): mixed {
+            $client->state->get('s', 'k');
+
+            return $client->actor->invoke(new ActorReference('1', 'Cart'), 'owner');
+        })
+        ->build();
+
+    $answers = [];
+    $wg = new WaitGroup();
+    $start = microtime(true);
+    foreach (['A' => 0.001, 'B' => 0.05] as $token => $delay) {
+        $wg->add();
+        spawn(static function () use ($app, $token, $delay, &$answers, $wg): void {
+            try {
+                Coroutine::sleep($delay);
+                $request = new ServerRequest('POST', '/work', ['Dapr-Reentrancy-Id' => $token]);
+                [$response] = Concurrent::all(static fn() => $app->handle($request));
+                $answers[$token] = (string) $response->getBody();
+            } finally {
+                $wg->done();
+            }
+        });
+    }
+    $wg->wait();
+    $wall = round(microtime(true) - $start, 3);
+
+    return [
+        'ok' => $answers === ['A' => '"A"', 'B' => '"B"'] && $wall < 3 * LATENCY && leakedCount() === 0,
+        'wall' => $wall,
+        'answers' => $answers,
+    ];
 }
 
 function blockingStallsLoop(string $base): array

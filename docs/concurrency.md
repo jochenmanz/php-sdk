@@ -111,7 +111,7 @@ adapter for your loop:
   that still runs keeps the loop alive.
 - Call `all()` and `race()` in a fiber or coroutine of the loop, as below. Elsewhere they stop the loop until they are done.
 - Inside a closure of `all()` or `race()`, wait only with the SDK. `Amp\delay()`, `React\Async\await()` or a Swoole channel
-  suspends the closure in a way that the SDK does not see, and it is never resumed.
+  suspends the closure in a way that the SDK does not see. It is never resumed, and Swoole can crash the process.
 
 ### Amp
 
@@ -157,10 +157,7 @@ try {
 use Dapr\Bridge\Swoole\HostLoop;
 use Dapr\Concurrency\Concurrent;
 
-// Swoole's cURL hooks replace functions that the SDK needs
-\Swoole\Coroutine::set([
-    'hook_flags' => \SWOOLE_HOOK_ALL & ~(\SWOOLE_HOOK_CURL | (defined('SWOOLE_HOOK_NATIVE_CURL') ? \SWOOLE_HOOK_NATIVE_CURL : 0)),
-]);
+\Swoole\Coroutine::set(['hook_flags' => 0]);
 
 $loop = new HostLoop();
 $loop->install();
@@ -177,6 +174,8 @@ try {
     $loop->stop();
 }
 ```
+
+[Hosting](hosting.md#in-a-swoole-server) says why Swoole's hooks are off here, and shows a server that receives callbacks.
 
 ### Another event loop
 

@@ -320,6 +320,8 @@ return [
 ```
 
 - **Handlers** are class names or container bindings. The container builds them for each callback, unless you bind them as a singleton.
+- **Exceptions** that a handler, actor, workflow or activity throws go to the exception handler of your app, as those of a controller do.
+  So error trackers and `report()` callbacks work, and `dontReport()` applies.
 - **Route cache:** run `php artisan route:cache` again after you change `config/dapr.php`.
 - **Routes** are registered before those of your route files, so a catch-all route does not hide them.
 - **Durations** may also be digits in a string, as `env()` returns them.

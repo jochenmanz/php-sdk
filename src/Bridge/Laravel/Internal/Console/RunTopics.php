@@ -6,10 +6,10 @@ namespace Dapr\Bridge\Laravel\Internal\Console;
 
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Bridge\Laravel\Internal\FreshServices;
+use Dapr\Bridge\Laravel\Internal\ReportingLogger;
 use Dapr\Worker\Internal\WorkerLimits;
 use Dapr\Worker\Internal\WorkerOptions;
 use Illuminate\Console\Command;
-use Psr\Log\LoggerInterface;
 
 /**
  * Receives the events of the app's topic subscriptions over streams until stopped.
@@ -28,7 +28,7 @@ final class RunTopics extends Command
     /** @var string */
     protected $description = 'Receive the events of this app\'s Dapr topic subscriptions, without a port of its own';
 
-    public function handle(DaprAppHandler $app, LoggerInterface $logger): int
+    public function handle(DaprAppHandler $app, ReportingLogger $logger): int
     {
         new WorkerOptions(
             $this->option('dispatch'),

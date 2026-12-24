@@ -9,7 +9,7 @@ use InvalidArgumentException;
 use LogicException;
 
 /**
- * A CloudEvent 1.0. Pass one to {@see Topic::publish()} to choose its attributes; otherwise the sidecar wraps the
+ * A CloudEvent 1.0. Pass one to {@see \Dapr\Client\Handlers\PubSubHandler::publish()} to choose its attributes; otherwise the sidecar wraps the
  * payload in an event of its own.
  */
 // @mago-expect lint:cyclomatic-complexity — one check per attribute of untyped JSON

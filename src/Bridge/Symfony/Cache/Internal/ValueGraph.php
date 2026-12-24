@@ -13,7 +13,8 @@ namespace Dapr\Bridge\Symfony\Cache\Internal;
  */
 final class ValueGraph
 {
-    private const int MAX_NODES = 10_000;
+    /** Arrays and objects. Other values cannot contain anything, so their number does not matter. */
+    private const int MAX_NODES = 100_000;
     private const int MAX_DEPTH = 128;
 
     private \SplObjectStorage $seen;
@@ -37,9 +38,6 @@ final class ValueGraph
 
     private function visit(mixed $value, int $depth): bool
     {
-        if (++$this->work > self::MAX_NODES) {
-            return true;
-        }
         if (is_object($value)) {
             if ($this->seen->offsetExists($value)) {
                 return false;
@@ -50,6 +48,9 @@ final class ValueGraph
             return true;
         }
         if (is_array($value) || is_object($value)) {
+            if (++$this->work > self::MAX_NODES) {
+                return true;
+            }
             // @mago-expect analysis:invalid-type-cast — Inspect private properties without invoking user methods.
             // @mago-expect analysis:mixed-assignment — Cache values can contain arbitrary nested values.
             foreach ((array) $value as $child) {

@@ -202,7 +202,7 @@ class ActorRuntime
         try {
             $decision = $this->ledger->beginDeactivateInstance($actor, $fallbackReference);
         } catch (\JsonException $exception) {
-            throw $this->log->notLocated($exception);
+            throw $this->log->notLocated($exception, $fallbackReference);
         }
         if ($decision instanceof TurnTicket) {
             $this->executeTurn($decision, static fn(): null => null);
@@ -244,7 +244,7 @@ class ActorRuntime
         try {
             return KeyLedger::keyOf($reference);
         } catch (\JsonException $exception) {
-            throw $this->log->notLocated($exception);
+            throw $this->log->notLocated($exception, $reference);
         }
     }
 }

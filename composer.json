@@ -34,7 +34,7 @@
     }
   ],
   "support": {
-    "issues": "https://github.com/jochenmanz/php-sdk/issues",
+    "security": "https://github.com/jochenmanz/php-sdk/security/policy",
     "source": "https://github.com/jochenmanz/php-sdk",
     "docs": "https://github.com/jochenmanz/php-sdk/blob/main/readme.md#documentation",
     "chat": "https://bit.ly/dapr-discord"

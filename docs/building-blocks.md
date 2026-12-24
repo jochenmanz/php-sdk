@@ -434,8 +434,7 @@ $client->binaryStore->delete('files', 'invoices/123.pdf');
 ```
 
 `set()` accepts a string or a PSR-7 stream, and rejects a name that exists unless you pass `overwrite: true`. `get()` reads the
-whole object into memory; use `getStream()` for large ones and close the stream. The client's timeout also covers the time you
-take to read the stream.
+whole object into memory; use `getStream()` for large ones and close the stream.
 
 ### Search
 

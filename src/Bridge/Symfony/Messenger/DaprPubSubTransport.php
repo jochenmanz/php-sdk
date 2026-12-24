@@ -25,14 +25,37 @@ final class DaprPubSubTransport implements TransportInterface
     {
         $encoded = $this->serializer->encode($envelope);
 
+        $headers = $encoded['headers'] ?? [];
+
         $this->pubsub->publish(
             pubsubName: $this->pubsubName,
             topicName: $this->topic,
-            data: $encoded['body'],
-            metadata: $encoded['headers'] ?? [],
+            data: self::isJson($headers) ? self::decode($encoded['body']) : $encoded['body'],
+            metadata: $headers,
         );
 
         return $envelope;
+    }
+
+    /**
+     * @param array<string, string> $headers of the encoded message
+     */
+    private static function isJson(array $headers): bool
+    {
+        $type = array_change_key_case($headers)['content-type'] ?? '';
+
+        return preg_match('#^application/(?:[^;]+\+)?json\s*(?:;|$)#i', $type) === 1;
+    }
+
+    /**
+     * The client encodes what it publishes, so JSON that is encoded already would arrive as text. Objects stay objects,
+     * because an empty one would become a list as an array.
+     *
+     * @throws \JsonException
+     */
+    private static function decode(string $json): mixed
+    {
+        return json_decode($json, flags: JSON_THROW_ON_ERROR);
     }
 
     public function get(): iterable

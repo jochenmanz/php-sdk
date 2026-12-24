@@ -32,9 +32,14 @@ final readonly class RuntimeLog
         }
     }
 
-    public function notLocated(\Throwable $cause): NotFound
+    public function notLocated(\Throwable $cause, ActorReference $reference): NotFound
     {
-        $this->log(LogLevel::CRITICAL, 'Failed to resolve actor: {message}', ['message' => $cause->getMessage()]);
+        $this->log(LogLevel::CRITICAL, 'Failed to resolve actor {type}/{id}: {message}', [
+            'type' => $reference->actorType,
+            'id' => $reference->id,
+            'message' => $cause->getMessage(),
+            'exception' => $cause,
+        ]);
 
         return new NotFound('Actor could not be located', previous: $cause);
     }

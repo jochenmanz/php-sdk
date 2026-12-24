@@ -142,8 +142,8 @@ class DaprCacheWireTest extends TestCase
         CacheWireHook::$calls = 0;
         $pool = new DaprCachePool(new StateHandler(new MockTransport()), serializationKey: 'secret');
 
-        // An ArrayObject could hide a value from the check, and the check of a large array would take too long
-        foreach ([new CacheWireHook(), new CacheWireDate(), new ArrayObject(), array_fill(0, 10_001, 1)] as $value) {
+        // An ArrayObject could hide a value from the check, and the check of a huge structure would take too long
+        foreach ([new CacheWireHook(), new CacheWireDate(), new ArrayObject(), array_fill(0, 100_000, [])] as $value) {
             self::assertFalse($pool->save(new DaprCacheItem('key')->set($value)));
         }
         self::assertSame(0, CacheWireHook::$calls);

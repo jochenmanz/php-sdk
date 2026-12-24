@@ -103,6 +103,13 @@ class DaprCachePoolTest extends TestCase
         self::assertSame('hello', $this->pool->getItem('my-key')->get());
     }
 
+    public function testALongListIsStored(): void
+    {
+        $this->pool->save($this->pool->getItem('list')->set(range(1, 20_000)));
+
+        self::assertCount(20_000, $this->pool->getItem('list')->get());
+    }
+
     public function testSaveWithTtl(): void
     {
         $item = new DaprCacheItem('my-key');

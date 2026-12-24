@@ -327,10 +327,26 @@ Three adapters connect Symfony components to Dapr. Switch them on under `dapr.tr
 **Messenger** (`messenger: true`) sends messages to a topic with the DSN `dapr://{pubsub_name}/{topic}`. It only sends; receive
 events with a [topic handler](pubsub.md#subscribing).
 
+Give the transport a serializer that writes JSON. The default one of Messenger writes PHP's own format, which only PHP with the same
+classes can read:
+
+```yaml
+# config/packages/messenger.yaml, with symfony/serializer installed
+framework:
+  messenger:
+    transports:
+      orders: { dsn: 'dapr://pubsub/orders', serializer: messenger.transport.symfony_serializer }
+    routing: { App\Message\OrderPlaced: orders }
+```
+
+The event then holds the properties of the message, so a handler reads it with `$event->dataAs(OrderPlaced::class)`.
+
 **Cache** (`cache: true`) registers `Dapr\Bridge\Symfony\Cache\DaprCachePool`, a PSR-6 pool on a state store, by default
 `statestore` with the key prefix `cache:`.
 
 - Scalars and arrays work at once. To cache objects, pass a `$serializationKey`, which signs them.
+- `save()` returns `false` for a value that contains more than 100,000 arrays and objects, or that nests them deeper than 128
+  levels.
 - `clear()` returns `false`, because Dapr cannot list keys by prefix.
 - Items from `saveDeferred()` are written by `commit()` and are lost without it.
 

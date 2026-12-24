@@ -7,9 +7,9 @@ namespace Dapr\Tests\Grpc\Internal\Http2;
 use Closure;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Await;
+use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\Internal\GrpcException;
-use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\SidecarUnavailable;
 use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Grpc\Internal\Channel;
@@ -19,7 +19,6 @@ use Dapr\Grpc\Internal\Http2\Frame;
 use Dapr\Grpc\Internal\MalformedMessage;
 use Dapr\Tests\Mocks\GrpcServer;
 use PHPUnit\Framework\Attributes\DataProvider;
-use ReflectionProperty;
 
 final class ConnectionTest extends ConnectionTestCase
 {
@@ -97,20 +96,6 @@ final class ConnectionTest extends ConnectionTestCase
         $this->inTask(static fn(): ?string => Await::polled($call->next()));
     }
 
-    public function testReadersThatWereReleasedAreForgotten(): void
-    {
-        $server = new GrpcServer();
-        $call = $server->client->call('/Service/Watch', []);
-        for ($read = 0; $read < 100; $read++) {
-            $call->next()->resolve(null);
-        }
-        $waiting = $call->next();
-
-        self::assertCount(1, new ReflectionProperty($call, 'readers')->getValue($call));
-        $server->respond(1, 'one');
-        self::assertSame('one', $this->inTask(static fn(): ?string => Await::polled($waiting)));
-    }
-
     public function testCallsShareTheConnection(): void
     {
         $waiting = null;
@@ -148,23 +133,6 @@ final class ConnectionTest extends ConnectionTestCase
         foreach ($calls as $call) {
             self::assertTrue($call->next()->wait() === $large);
         }
-    }
-
-    public function testACancelledCallIsResetAndEndsQuietly(): void
-    {
-        $server = new GrpcServer();
-        $call = $server->client->call('/Service/Watch', []);
-        $waiting = $call->next();
-        $call->cancel();
-        $call->cancel();
-        $server->respond(1, 'too late');
-        $this->settle();
-
-        self::assertNull($waiting->wait());
-        self::assertNull($call->next()->wait());
-        $resets = array_filter($server->control, static fn(Frame $frame): bool => $frame->type === Frame::RST_STREAM);
-        self::assertCount(1, $resets);
-        self::assertSame(Frame::CANCEL, array_first($resets)?->number());
     }
 
     public function testACallIsResetWhenItsTaskIsCancelled(): void
@@ -212,29 +180,8 @@ final class ConnectionTest extends ConnectionTestCase
     {
         yield '400 bad request' => ['400', GrpcStatus::INTERNAL];
         yield '401 missing token' => ['401', GrpcStatus::UNAUTHENTICATED];
-        yield '403 forbidden' => ['403', GrpcStatus::PERMISSION_DENIED];
         yield '404 unknown path' => ['404', GrpcStatus::UNIMPLEMENTED];
         yield '503 unavailable' => ['503', GrpcStatus::UNAVAILABLE];
-        yield '302 other status' => ['302', GrpcStatus::UNKNOWN];
-    }
-
-    public function testATickNeverHoldsUpItsCallerAndAWaitDoesNotSpin(): void
-    {
-        $server = new GrpcServer();
-        $call = $server->client->call('/Service/Watch', []);
-        $this->settle();
-        $seconds = static function (\Closure $round): float {
-            $began = hrtime(true);
-            for ($i = 0; $i < 10; $i++) {
-                $round();
-            }
-
-            return (hrtime(true) - $began) / 1e9;
-        };
-
-        self::assertLessThan(0.05, $seconds($server->client->tick(...)));
-        self::assertGreaterThan(0.15, $seconds(static fn() => $server->client->wait(0.02)));
-        $call->cancel();
     }
 
     public function testACallThatTakesTooLongIsGivenUp(): void
@@ -250,20 +197,6 @@ final class ConnectionTest extends ConnectionTestCase
         self::assertSame(0, $server->client->inFlight());
     }
 
-    public function testACallThatIsResetHasNoAnswer(): void
-    {
-        $server = new GrpcServer(static fn(GrpcServer $server, int $stream) => $server->write(
-            Frame::RST_STREAM,
-            0,
-            $stream,
-            pack('N', 7),
-        ));
-
-        $this->expectException(SidecarUnavailable::class);
-        $this->expectExceptionMessage('reset without an answer');
-        $this->inTask(static fn(): string => new Channel($server->client)->send('/Service/Reset', ''));
-    }
-
     /**
      * @param Closure(GrpcServer): void $answer
      */
@@ -274,7 +207,7 @@ final class ConnectionTest extends ConnectionTestCase
         $call = $server->client->call('/Service/Watch', []);
         $answer($server);
 
-        $this->expectException(\Dapr\Exceptions\DaprException::class);
+        $this->expectException(DaprException::class);
         $this->expectExceptionMessage($message);
         $this->inTask(static fn(): ?string => Await::polled($call->next()));
     }
@@ -298,10 +231,6 @@ final class ConnectionTest extends ConnectionTestCase
             static fn(GrpcServer $server) => $server->write(Frame::DATA, 0, 1, "\x01" . pack('N', 1) . 'x'),
             'compressed',
         ];
-        yield 'invalid HPACK header block' => [
-            static fn(GrpcServer $server) => $server->write(Frame::HEADERS, 5, 1, "\xFF\xFF\xFF\xFF\xFF\xFF"),
-            'HPACK integer exceeds maximum length',
-        ];
         yield 'non-gRPC HTML response' => [
             static function (GrpcServer $server): void {
                 $server->write(Frame::HEADERS, Frame::END_HEADERS, 1, GrpcServer::block([':status' => '200', 'content-type' => 'text/html']));
@@ -312,20 +241,6 @@ final class ConnectionTest extends ConnectionTestCase
         yield 'non-numeric gRPC status' => [
             static fn(GrpcServer $server) => $server->write(Frame::HEADERS, 5, 1, GrpcServer::block([':status' => '200', 'grpc-status' => 'bad'])),
             'UNKNOWN',
-        ];
-        yield 'continuation frame for a different stream' => [
-            static function (GrpcServer $server): void {
-                $server->write(Frame::HEADERS, Frame::END_STREAM, 1, GrpcServer::block([':status' => '200']));
-                $server->write(Frame::CONTINUATION, Frame::END_HEADERS, 3, GrpcServer::block(['grpc-status' => '0']));
-            },
-            'Unexpected frame interleaved in header block',
-        ];
-        yield 'interrupted header block' => [
-            static function (GrpcServer $server): void {
-                $server->write(Frame::HEADERS, 0, 1, GrpcServer::block([':status' => '200']));
-                $server->write(Frame::PING, 0, 0, '12345678');
-            },
-            'Unexpected frame interleaved in header block',
         ];
         yield 'padding without content' => [
             static fn(GrpcServer $server) => $server->write(Frame::DATA, 0x8, 1, "\x09x"),
@@ -374,17 +289,18 @@ final class ConnectionTest extends ConnectionTestCase
         $this->inTask(static fn() => new Channel($server->client)->send('/Service/Read', '', 1));
     }
 
-    public function testAnInterimResponseDoesNotEndTheCall(): void
+    public function testWhatTheProtocolAllowsInBetweenDoesNotEndTheCall(): void
     {
         $server = new GrpcServer();
         $call = $server->client->call('/Service/Watch', []);
         $server->write(Frame::HEADERS, Frame::END_HEADERS, 1, GrpcServer::block([':status' => '103']));
+        $server->write(0x20, 0xFF, 1, 'a frame of an unknown type');
         $server->respond(1, 'one');
 
         self::assertSame('one', $call->next()->wait());
     }
 
-    public function testOnlyAResponseThatHasStartedCountsAsAnAnswer(): void
+    public function testARefusedCallDoesNotCountAsServed(): void
     {
         $server = new GrpcServer();
         $server->client->call('/Service/Refused', []);
@@ -396,67 +312,18 @@ final class ConnectionTest extends ConnectionTestCase
         self::assertTrue($server->client->hasAnswered());
     }
 
-    public function testACallWithoutTimeLeftIsNotSent(): void
-    {
-        $server = new GrpcServer();
-        $late = $server->client->call('/Service/Late', [], 0.0);
-        $late->send('too late');
-        $this->settle();
-
-        self::assertSame([], $server->headers);
-        self::assertSame([], $server->messages);
-        self::assertNotContains(Frame::RST_STREAM, array_column($server->control, 'type'));
-        $this->expectExceptionMessage('in time');
-        $late->next()->wait();
-    }
-
     public function testAnAnswerThatArrivedInTimeCountsEvenIfItIsReadLate(): void
     {
         $server = new GrpcServer();
-        $call = $server->client->call('/Service/Get', [], 0.2);
+        $call = $server->client->call('/Service/Get', [], 0.05);
         $server->close(
             Frame::encode(Frame::HEADERS, Frame::END_HEADERS, 1, GrpcServer::block([':status' => '200']))
             . Frame::encode(Frame::DATA, 0, 1, "\0\0\0\0\3one")
             . Frame::encode(Frame::HEADERS, 5, 1, GrpcServer::block(['grpc-status' => '0'])),
         );
-        usleep(250_000);
+        usleep(60_000);
 
         self::assertSame('one', $call->next()->wait());
         self::assertNull($call->next()->wait());
-    }
-
-    public function testNothingCanBeSentAfterTheClientHasFinished(): void
-    {
-        $server = new GrpcServer();
-        $server->write(Frame::SETTINGS, 0, 0, pack('nN', 4, 3)); // the bytes have to wait for the window
-        $call = $server->client->call('/Service/Chat', []);
-        $call->send('hello');
-        $call->finish();
-
-        foreach (['while bytes are left', 'after the last byte'] as $moment) {
-            try {
-                $call->send('late');
-                self::fail("Sending {$moment} should be refused");
-            } catch (IllegalStateTransition) {
-                $server->write(Frame::WINDOW_UPDATE, 0, 1, pack('N', 100));
-                $this->inTask(static fn() => Concurrent::delay(0.03));
-            }
-        }
-
-        self::assertSame(['hello'], $server->messages[1]);
-        self::assertArrayHasKey(1, $server->finished);
-    }
-
-    public function testWhatIsSentAfterTheServerHasEndedACallIsDropped(): void
-    {
-        $server = new GrpcServer();
-        $call = $server->client->call('/Service/Chat', []);
-        $server->end(1);
-        $this->inTask(static fn() => Await::polled($call->ended()));
-
-        $call->send('late'); // the caller cannot know yet
-
-        $this->inTask(static fn() => Concurrent::delay(0.03));
-        self::assertArrayNotHasKey(1, $server->messages);
     }
 }

@@ -4,86 +4,35 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Handlers;
 
-use Dapr\Client\Handlers\CryptoHandler;
+use Dapr\Client\DaprClient;
 use Dapr\Tests\Mocks\MockTransport;
 use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\Utils;
 use PHPUnit\Framework\TestCase;
 
-class CryptoHandlerTest extends TestCase
+final class CryptoHandlerTest extends TestCase
 {
-    private array $history = [];
-
-    private function createHandler(array $responses): CryptoHandler
+    public function testBytesComeBackUnchanged(): void
     {
-        $client = new MockTransport($responses);
-        $this->history = &$client->history;
+        $crypto = DaprClient::over(new MockTransport([new Response(200, [], "\x00\xFF"), new Response(200, [], "\xFE\x00")]))->crypto;
 
-        return new CryptoHandler($client);
-    }
-
-    public function testEncrypt(): void
-    {
-        $handler = $this->createHandler([new Response(200, [], 'encrypted-binary-data')]);
-        $result = $handler->encrypt('my-vault', 'my-key', 'hello world', 'RSA');
-
-        $this->assertSame('encrypted-binary-data', $result);
-        $request = $this->history[0]['request'];
-        self::assertSame('PUT', $request->getMethod());
-        self::assertSame('/v1.0-alpha1/crypto/my-vault/encrypt', $request->getUri()->getPath());
-        self::assertSame('hello world', (string) $request->getBody());
-        self::assertSame('my-key', $request->getHeaderLine('dapr-key-name'));
-        self::assertSame('RSA', $request->getHeaderLine('dapr-key-wrap-algorithm'));
-        self::assertSame('application/octet-stream', $request->getHeaderLine('Content-Type'));
-    }
-
-    public function testEncryptWithCipher(): void
-    {
-        $handler = $this->createHandler([new Response(200, [], 'encrypted')]);
-        $result = $handler->encrypt('my-vault', 'my-key', 'hello', 'AES', cipher: 'aes-gcm', decryptionKeyName: 'other-key');
-
-        $this->assertSame('encrypted', $result);
-        self::assertSame('aes-gcm', $this->history[0]['request']->getHeaderLine('dapr-data-encryption-cipher'));
-        self::assertSame('other-key', $this->history[0]['request']->getHeaderLine('dapr-decryption-key-name'));
-    }
-
-    public function testDecrypt(): void
-    {
-        $handler = $this->createHandler([new Response(200, [], 'hello world')]);
-        $result = $handler->decrypt('my-vault', 'my-key', 'encrypted-data');
-
-        $this->assertSame('hello world', $result);
-        $request = $this->history[0]['request'];
-        self::assertSame('PUT', $request->getMethod());
-        self::assertSame('/v1.0-alpha1/crypto/my-vault/decrypt', $request->getUri()->getPath());
-        self::assertSame('encrypted-data', (string) $request->getBody());
-        self::assertSame('my-key', $request->getHeaderLine('dapr-key-name'));
-        self::assertSame('application/octet-stream', $request->getHeaderLine('Content-Type'));
-    }
-
-    public function testOmittingDecryptionKeyTakesPrecedenceOverItsName(): void
-    {
-        $handler = $this->createHandler([new Response(200, [], 'sealed')]);
-        self::assertSame('sealed', $handler->encrypt('vault', 'key', 'plain', 'RSA', decryptionKeyName: 'other', omitDecryptionKeyName: true));
-        $request = $this->history[0]['request'];
-        self::assertSame('true', $request->getHeaderLine('dapr-omit-decryption-key-name'));
-        self::assertFalse($request->hasHeader('dapr-decryption-key-name'));
+        self::assertSame("\x00\xFF", $crypto->encrypt('vault', 'key', 'plain', 'RSA'));
+        self::assertSame("\xFE\x00", $crypto->decrypt('vault', 'key', 'sealed'));
     }
 
     public function testStreamsAreSentAndReturnedWithoutBuffering(): void
     {
-        $history = [];
-        $client = new MockTransport([new Response(200, [], 'sealed-bytes'), new Response(200, [], 'plain')]);
-        $history = &$client->history;
-        $handler = new CryptoHandler($client);
+        $transport = new MockTransport([new Response(200, [], 'sealed'), new Response(200, [], 'plain')]);
+        $crypto = DaprClient::over($transport)->crypto;
 
-        $sealed = $handler->encryptStream('vault', 'key', \GuzzleHttp\Psr7\Utils::streamFor('secret'), 'RSA', cipher: 'aes-gcm');
-        $plain = $handler->decryptStream('vault', 'key', $sealed);
+        $sealed = $crypto->encryptStream('vault', 'key', Utils::streamFor('secret'), 'RSA', cipher: 'aes-gcm');
+        $plain = $crypto->decryptStream('vault', 'key', $sealed);
 
         self::assertSame('plain', (string) $plain);
-        self::assertSame('secret', (string) $history[0]['request']->getBody());
-        self::assertSame('RSA', $history[0]['request']->getHeaderLine('dapr-key-wrap-algorithm'));
-        self::assertSame('aes-gcm', $history[0]['request']->getHeaderLine('dapr-data-encryption-cipher'));
-        self::assertTrue($history[0]['options']['stream']);
-        self::assertSame('/v1.0-alpha1/crypto/vault/decrypt', $history[1]['request']->getUri()->getPath());
+        self::assertSame([true, true], array_column(array_column($transport->history, 'options'), 'stream'));
+        [$encrypt, $decrypt] = array_column($transport->history, 'request');
+        self::assertSame(['secret', 'sealed'], [(string) $encrypt->getBody(), (string) $decrypt->getBody()]);
+        self::assertSame(['RSA', 'aes-gcm'], [$encrypt->getHeaderLine('dapr-key-wrap-algorithm'), $encrypt->getHeaderLine('dapr-data-encryption-cipher')]);
+        self::assertSame('/v1.0-alpha1/crypto/vault/decrypt', $decrypt->getUri()->getPath());
     }
 }

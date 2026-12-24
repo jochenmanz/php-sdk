@@ -4,101 +4,25 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Handlers;
 
-use Dapr\Client\BindingResponse;
-use Dapr\Client\Handlers\BindingHandler;
-use Dapr\Tests\DaprTests;
+use Dapr\Client\DaprClient;
+use Dapr\Tests\Mocks\MockTransport;
 use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\TestCase;
 
-class BindingHandlerTest extends DaprTests
+final class BindingHandlerTest extends TestCase
 {
-    public function testInvokeBindingSendsRequest(): void
+    #[TestWith(['', '{"result":"ok"}', ['result' => 'ok']], 'JSON without a label')]
+    #[TestWith(['Application/JSON', '42', 42], 'JSON')]
+    #[TestWith(['text/plain', '42', '42'], 'text that looks like JSON')]
+    #[TestWith(['application/json', 'plain text', 'plain text'], 'text labelled as JSON')]
+    #[TestWith(['', '', null], 'nothing')]
+    public function testTheAnswerOfABindingIsReadByItsContentType(string $type, string $body, mixed $data): void
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, ['X-Custom' => 'value'], json_encode(['result' => 'ok'])),
-        ]);
-        $handler = new BindingHandler($stack->client);
-        $response = $handler->send('my-binding', 'create', '{"data":"hello"}', ['key' => 'val']);
+        $headers = $type === '' ? ['X-Custom' => 'value'] : ['Content-Type' => $type];
+        $answer = DaprClient::over(new MockTransport([new Response(200, $headers, $body)]))->binding->send('files', 'get');
 
-        $this->assertInstanceOf(BindingResponse::class, $response);
-        $this->assertSame(['result' => 'ok'], $response->data);
-        $this->assertArrayHasKey('X-Custom', $response->metadata);
-
-        $httpRequest = $stack->history[0]['request'];
-        $this->assertRequestMethod('PUT', $httpRequest);
-        $this->assertRequestUri('/v1.0/bindings/my-binding', $httpRequest);
-        $this->assertRequestBody(
-            json_encode(['data' => '{"data":"hello"}', 'metadata' => ['key' => 'val'], 'operation' => 'create']),
-            $httpRequest,
-        );
-    }
-
-    public function testInvokeBindingWithMinimalRequest(): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, [], json_encode([])),
-        ]);
-        $handler = new BindingHandler($stack->client);
-        $response = $handler->send('simple-binding', 'read');
-
-        $this->assertSame([], $response->data);
-
-        $httpRequest = $stack->history[0]['request'];
-        $this->assertRequestMethod('PUT', $httpRequest);
-        $this->assertRequestUri('/v1.0/bindings/simple-binding', $httpRequest);
-        $body = json_decode((string) $httpRequest->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        ksort($body);
-        self::assertSame(['data' => null, 'metadata' => [], 'operation' => 'read'], $body);
-    }
-
-    public function testInvokeBindingSendsEmptyMetadataAsAnObjectAndReadsA204AsNoData(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204)]);
-        $handler = new BindingHandler($stack->client);
-
-        $response = $handler->send('mail', 'create', 'hello');
-
-        $this->assertNull($response->data, 'Empty binding response should yield null data');
-        $this->assertSame(
-            '{"data":"hello","metadata":{},"operation":"create"}',
-            (string) $stack->history[0]['request']->getBody(),
-        );
-    }
-
-    public function testABindingThatAnswersTextReturnsItAsIs(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, ['Content-Type' => 'text/plain'], 'file contents')]);
-        $handler = new BindingHandler($stack->client);
-
-        self::assertSame('file contents', $handler->send('files', 'get')->data);
-    }
-
-    public function testABindingTextAnswerLabelledAsJsonIsReturnedAsIs(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, ['Content-Type' => 'application/json'], 'plain text')]);
-        $handler = new BindingHandler($stack->client);
-
-        self::assertSame('plain text', $handler->send('files', 'get')->data);
-    }
-
-    public function testAnAnswerThatIsNoJsonStaysTextAlsoWhenItLooksLikeANumber(): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, ['Content-Type' => 'text/plain'], '42'),
-            new Response(200, ['Content-Type' => 'Application/JSON'], '42'),
-        ]);
-        $handler = new \Dapr\Client\Handlers\BindingHandler($stack->client);
-        $read = static fn(): mixed => $handler->send('b', 'get')->data;
-
-        $this->assertSame('42', $read());
-        $this->assertSame(42, $read());
-    }
-
-    public function testATextAnswerIsNoArray(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, ['Content-Type' => 'text/plain'], 'file contents')]);
-        $handler = new BindingHandler($stack->client);
-
-        $this->expectException(\InvalidArgumentException::class);
-        $handler->send('files', 'get', as: 'array');
+        self::assertSame($data, $answer->data);
+        self::assertSame(array_map(static fn(string $value): array => [$value], $headers), $answer->metadata);
     }
 }

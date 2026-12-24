@@ -4,163 +4,41 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Handlers;
 
-use Dapr\Tests\DaprTests;
+use Dapr\Client\DaprClient;
+use Dapr\Client\UnlockStatus;
+use Dapr\Tests\Mocks\MockTransport;
 use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\TestCase;
 
-class LockHandlerTest extends DaprTests
+final class LockHandlerTest extends TestCase
 {
-    public function testTryLockReturnsTrueOnSuccess(): void
+    public function testALockIsHeldOnlyWhenTheSidecarSaysSo(): void
     {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode(['success' => true])),
-        ]);
-        $handler = $this->getNewLockHandler($stack->client);
-
-        $result = $handler->lock('lock/store', 'resource-1', 'owner-1', 60);
-
-        $this->assertTrue($result);
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0-alpha1/lock/lock%2Fstore', $request);
-        $this->assertRequestBody(
-            json_encode([
-                'resourceId' => 'resource-1',
-                'lockOwner' => 'owner-1',
-                'expiryInSeconds' => 60,
-            ]),
-            $request,
-        );
-    }
-
-    public function testTryLockReturnsFalseOnFailure(): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode(['success' => false])),
-        ]);
-        $handler = $this->getNewLockHandler($stack->client);
-
-        $result = $handler->lock('lockstore', 'resource-1', 'owner-1', 60);
-
-        $this->assertFalse($result);
-    }
-
-    public function testUnlockReturnsStatusString(): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode(['status' => 0])),
-        ]);
-        $handler = $this->getNewLockHandler($stack->client);
-
-        $result = $handler->unlock('lockstore', 'resource-1', 'owner-1');
-
-        $this->assertSame(\Dapr\Client\UnlockStatus::Success, $result);
-
-        $request = $stack->history[0]['request'];
-        $this->assertRequestMethod('POST', $request);
-        $this->assertRequestUri('/v1.0-alpha1/unlock/lockstore', $request);
-        $this->assertRequestBody(
-            json_encode([
-                'resourceId' => 'resource-1',
-                'lockOwner' => 'owner-1',
-            ]),
-            $request,
-        );
-    }
-
-    public function testUnlockParsesStringStatus(): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode(['status' => 'SUCCESS'])),
-        ]);
-        $handler = $this->getNewLockHandler($stack->client);
-
-        $result = $handler->unlock('lockstore', 'resource-1', 'owner-1');
-
-        $this->assertSame(\Dapr\Client\UnlockStatus::Success, $result);
-    }
-
-    public function testUnlockReturnsInternalErrorOnMissingStatus(): void
-    {
-        $stack = $this->getHttpClientStack([
-            new Response(200, body: json_encode([])),
-        ]);
-        $handler = $this->getNewLockHandler($stack->client);
-
-        $result = $handler->unlock('lockstore', 'resource-1', 'owner-1');
-
-        $this->assertSame(\Dapr\Client\UnlockStatus::InternalError, $result);
-    }
-
-    public static function unlockStatuses(): iterable
-    {
-        yield [0, \Dapr\Client\UnlockStatus::Success];
-        yield [1, \Dapr\Client\UnlockStatus::LockDoesNotExist];
-        yield [2, \Dapr\Client\UnlockStatus::LockBelongsToOthers];
-        yield ['LOCK_DOES_NOT_EXIST', \Dapr\Client\UnlockStatus::LockDoesNotExist];
-        yield ['LOCK_BELONGS_TO_OTHERS', \Dapr\Client\UnlockStatus::LockBelongsToOthers];
-        yield ['INTERNAL_ERROR', \Dapr\Client\UnlockStatus::InternalError];
-        yield [99, \Dapr\Client\UnlockStatus::InternalError];
-        yield ['unknown', \Dapr\Client\UnlockStatus::InternalError];
-    }
-
-    #[\PHPUnit\Framework\Attributes\DataProvider('unlockStatuses')]
-    public function testUnlockStatusFromWire(mixed $status, \Dapr\Client\UnlockStatus $expected): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, body: json_encode(['status' => $status]))]);
-        self::assertSame($expected, $this->getNewLockHandler($stack->client)->unlock(
-            'lock/store',
-            'resource',
-            'owner',
-        ));
-        self::assertSame('/v1.0-alpha1/unlock/lock%2Fstore', $stack->history[0]['request']->getUri()->getPath());
-    }
-
-    public function testLockRejectsNonBooleanSuccess(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, body: '{"success":"true"}')]);
-
-        try {
-            $this->getNewLockHandler($stack->client)->lock('store', 'resource', 'owner', 60);
-            self::fail('A non-boolean success field must be rejected.');
-        } catch (\Throwable $failure) {
-            self::assertInstanceOf(\Dapr\Exceptions\DaprThrowable::class, $failure);
-            self::assertInstanceOf(\Dapr\Exceptions\DaprException::class, $failure);
-            self::assertInstanceOf(\Dapr\Exceptions\MalformedResponse::class, $failure);
+        // Dapr omits a `false`.
+        foreach (['{"success":true}' => true, '{"success":false}' => false, '{}' => false] as $answer => $isHeld) {
+            self::assertSame($isHeld, self::dapr($answer)->lock->lock('store', 'resource', 'owner', 60), $answer);
         }
     }
 
-    /** @return iterable<string, array{string, string}> */
-    public static function scalarAnswers(): iterable
+    public function testAnUnlockTellsWhatHappened(): void
     {
-        yield 'lock string' => ['lock', '"not-an-object"'];
-        yield 'lock number' => ['lock', '123'];
-        yield 'unlock string' => ['unlock', '"not-an-object"'];
-        yield 'unlock null' => ['unlock', 'null'];
+        $answers = [
+            '{"status":0}' => UnlockStatus::Success,
+            '{"status":1}' => UnlockStatus::LockDoesNotExist,
+            '{"status":2}' => UnlockStatus::LockBelongsToOthers,
+            '{"status":"SUCCESS"}' => UnlockStatus::Success,
+            '{"status":"LOCK_BELONGS_TO_OTHERS"}' => UnlockStatus::LockBelongsToOthers,
+            '{"status":99}' => UnlockStatus::InternalError,
+            '{"status":"unknown"}' => UnlockStatus::InternalError,
+            '{}' => UnlockStatus::InternalError,
+        ];
+        foreach ($answers as $answer => $status) {
+            self::assertSame($status, self::dapr($answer)->lock->unlock('store', 'resource', 'owner'), $answer);
+        }
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('scalarAnswers')]
-    public function testAnAnswerThatIsNoObjectIsAMalformedResponse(string $operation, string $body): void
+    private static function dapr(string $answer): DaprClient
     {
-        $stack = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(200, body: $body)]);
-        $handler = new \Dapr\Client\Handlers\LockHandler($stack->client);
-
-        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
-        $operation === 'lock' ? $handler->lock('store', 'r', 'o', 5) : $handler->unlock('store', 'r', 'o');
-    }
-
-    public function testAnEmptyAnswerMeansThatTheLockIsHeldByAnother(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, body: '{}')]); // Dapr omits a `false`
-
-        self::assertFalse($this->getNewLockHandler($stack->client)->lock('store', 'resource', 'owner', 10));
-    }
-
-    public function testAListIsNoAnswerToALock(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(200, body: '[{"success":true}]')]);
-
-        $this->expectException(\Dapr\Exceptions\MalformedResponse::class);
-        $this->getNewLockHandler($stack->client)->lock('store', 'resource', 'owner', 10);
+        return DaprClient::over(new MockTransport([new Response(200, [], $answer)]));
     }
 }

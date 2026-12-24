@@ -6,103 +6,70 @@ namespace Dapr\Tests\Client\Handlers;
 
 use Closure;
 use Dapr\Actors\ActorReference;
-use Dapr\Client\Handlers\ActorHandler;
-use Dapr\Client\Handlers\BindingHandler;
-use Dapr\Client\Handlers\InvokeHandler;
-use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Internal\ReentrancyTokenContext;
+use Dapr\Client\DaprClient;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Tests\Mocks\VirtualSidecar;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-final class TokenProbe
+final class CallingAnswer
 {
-    public static ?ReentrancyTokenContext $tokens = null;
-    /** @var list<string> */
-    public static array $seen = [];
+    public static ?DaprClient $dapr = null;
 
     /**
      * @param array<array-key, mixed> $data
      */
     public static function fromArray(array $data): self
     {
-        self::$seen[] = implode(',', self::$tokens?->getToken() ?? []);
+        self::$dapr?->actor->invoke(new ActorReference('other', 'Type'), 'nested');
 
         return new self();
     }
 }
 
 /**
- * Caller-supplied hydration (`fromArray()`, constructors) runs in the fiber of the task that made the call. The
- * scheduler drains promise callbacks from its own pump, so hydrating inside one would see the pump's reentrancy token.
+ * An answer becomes the class given as `$as` in the task that made the call. Calls that this class makes there carry the
+ * reentrancy token of that task, not the one of another task.
  */
 final class HydrationContextTest extends TestCase
 {
     /**
-     * @return iterable<string, array{Closure(VirtualSidecar): Closure}>
+     * @return iterable<string, array{Closure(DaprClient): mixed}>
      */
     public static function calls(): iterable
     {
-        yield 'binding' => [
-            static fn(VirtualSidecar $sidecar): Closure => static fn() => new BindingHandler($sidecar)->send(
-                'queue', 'get',
-                as: TokenProbe::class,
-            ),
-        ];
-        yield 'invoke' => [
-            static fn(VirtualSidecar $sidecar): Closure => static fn() => new InvokeHandler($sidecar)->invoke(
-                'orders',
-                'get',
-                as: TokenProbe::class,
-            ),
-        ];
-        yield 'actor invoke' => [
-            static fn(VirtualSidecar $sidecar): Closure => static fn() => new ActorHandler($sidecar)->invoke(
-                new ActorReference('id', 'Type'),
-                'm',
-                as: TokenProbe::class,
-            ),
-        ];
-        yield 'state get' => [
-            static fn(VirtualSidecar $sidecar): Closure => static fn() => new StateHandler($sidecar)->get(
-                'store',
-                'key',
-                TokenProbe::class,
-            ),
-        ];
+        $as = CallingAnswer::class;
+        yield 'binding' => [static fn(DaprClient $dapr) => $dapr->binding->send('queue', 'get', as: $as)->data];
+        yield 'invocation' => [static fn(DaprClient $dapr) => $dapr->invoke->invoke('orders', 'get', as: $as)];
+        yield 'actor method' => [static fn(DaprClient $dapr) => $dapr->actor->invoke(new ActorReference('id', 'Type'), 'm', as: $as)];
+        yield 'state' => [static fn(DaprClient $dapr) => $dapr->state->get('store', 'key', $as)->value];
     }
 
     /**
-     * @param Closure(VirtualSidecar): Closure $call
+     * @param Closure(DaprClient): mixed $call
      */
     #[DataProvider('calls')]
-    public function testHydrationSeesTheTokenOfTheTaskThatCalled(Closure $call): void
+    public function testAnAnswerIsHydratedInTheTaskThatCalled(Closure $call): void
     {
-        $tokens = new ReentrancyTokenContext();
-        TokenProbe::$tokens = $tokens;
-        TokenProbe::$seen = [];
-        $sidecar = new VirtualSidecar(defaultLatency: 2, answers: static fn(string $path): array => [
-            200,
-            '{"key":"value"}',
-            ['Content-Type' => 'application/json'],
-        ]);
+        $sidecar = new VirtualSidecar(defaultLatency: 2);
         Scheduler::get()->attach($sidecar);
-        $tokens->setToken(['pump-token']);
-        $run = static fn(string $token): Closure => static function () use ($tokens, $call, $sidecar, $token): void {
-            $tokens->setToken([$token]);
-            $call($sidecar)();
+        CallingAnswer::$dapr = $dapr = DaprClient::over($sidecar);
+        $dapr->reentrancy->setToken(['outside']);
+        $run = static fn(string $token): Closure => static function () use ($dapr, $call, $token): mixed {
+            $dapr->reentrancy->setToken([$token]);
+
+            return $call($dapr);
         };
 
         try {
-            Concurrent::all($run('task-1'), $run('task-2'));
+            $answers = Concurrent::all($run('task-1'), $run('task-2'));
         } finally {
-            $tokens->clearToken();
-            TokenProbe::$tokens = null;
+            CallingAnswer::$dapr = null;
         }
 
-        sort(TokenProbe::$seen);
-        self::assertSame(['task-1', 'task-2'], TokenProbe::$seen);
+        self::assertContainsOnlyInstancesOf(CallingAnswer::class, $answers);
+        $nested = array_intersect_key($sidecar->headers, array_intersect($sidecar->requested, ['nested']));
+        self::assertEqualsCanonicalizing([['task-1'], ['task-2']], array_column($nested, 'Dapr-Reentrancy-Id'));
     }
 }

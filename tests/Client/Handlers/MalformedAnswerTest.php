@@ -74,7 +74,42 @@ final class MalformedAnswerTest extends TestCase
                 '{"instanceID":"i","runtimeStatus":"RUNNING","createdAt":"nonsense","lastUpdatedAt":"2026-01-01T00:00:00Z"}',
             ],
         ];
-        yield 'search index' => [static fn(DaprClient $dapr) => $dapr->search->getIndex('s', 'i'), ['5']];
+        yield 'search index' => [
+            static fn(DaprClient $dapr) => $dapr->search->getIndex('s', 'i'),
+            ['5', '{"index":5}', '{"documentCount":"many"}', '{"properties":{"engine":1}}', '{"properties":"none"}'],
+        ];
+        yield 'search indexes' => [static fn(DaprClient $dapr) => $dapr->search->listIndexes('s'), ['{"indexes":"a"}', '{"indexes":[1]}']];
+        yield 'search' => [
+            static fn(DaprClient $dapr) => $dapr->search->search('s', 'i'),
+            [
+                '{"hits":{"document":{}}}',
+                '{"hits":["one"]}',
+                '{"hits":[{"score":"high"}]}',
+                '{"hits":[{"document":{"id":1}}]}',
+                '{"hits":[{"document":{"content":"***"}}]}',
+                '{"totalHits":true}',
+                '{"continuationToken":7}',
+            ],
+        ];
+        yield 'search write' => [
+            static fn(DaprClient $dapr) => $dapr->search->deleteDocuments('s', 'i', ['a']),
+            ['{"ack":1}', '{"failedItems":[{"error":"no"}]}', '{"failedItems":[{"error":{"code":"3"}}]}'],
+        ];
+        yield 'vector collection' => [static fn(DaprClient $dapr) => $dapr->vector->getCollection('s', 'c'), ['{"dimensions":"2"}']];
+        yield 'vectors' => [
+            static fn(DaprClient $dapr) => $dapr->vector->getVectors('s', 'c', ['x']),
+            [
+                '{"records":[{"payload":"***"}]}',
+                '{"records":[{"payload":5}]}',
+                '{"records":[{"values":["one"]}]}',
+                '{"records":[{"values":5}]}',
+                '{"records":[{"metadata":"none"}]}',
+            ],
+        ];
+        yield 'vector queries' => [
+            static fn(DaprClient $dapr) => $dapr->vector->batchQueryVectors('s', 'c', [[]]),
+            ['{"results":[{"error":"no"}]}', '{"results":[{"response":{"matches":[{"score":[]}]}}]}'],
+        ];
     }
 
     /**

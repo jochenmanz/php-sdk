@@ -8,7 +8,6 @@ use Dapr\Client\Handlers\Internal\AlphaRequest;
 use Dapr\Client\Handlers\Internal\RequestFields;
 use Dapr\Client\Internal\AlphaQuery;
 use Dapr\Client\Internal\AlphaResponse;
-use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\Client\Search\IndexInfo;
 use Dapr\Client\Search\IndexWriteResult;
@@ -56,7 +55,7 @@ final class SearchHandler
             ['query' => MetadataQuery::from($metadata)],
         );
 
-        return IndexInfo::fromArray(ResponseJson::decode($response, 'a JSON object'));
+        return AlphaResponse::read($response, IndexInfo::fromArray(...));
     }
 
     /**
@@ -70,7 +69,10 @@ final class SearchHandler
             'query' => MetadataQuery::from($metadata),
         ]);
 
-        return array_values(AlphaResponse::strings(ResponseJson::decode($response, 'a JSON object'), 'indexes'));
+        return AlphaResponse::read($response, static fn(array $value): array => AlphaResponse::names(
+            $value,
+            'indexes',
+        ));
     }
 
     /**
@@ -106,7 +108,7 @@ final class SearchHandler
             ]),
         );
 
-        return IndexWriteResult::fromArray(ResponseJson::decode($response, 'a JSON object'));
+        return AlphaResponse::read($response, IndexWriteResult::fromArray(...));
     }
 
     /**
@@ -133,10 +135,10 @@ final class SearchHandler
             ]),
         );
 
-        return array_map(
+        return AlphaResponse::read($response, static fn(array $value): array => array_map(
             SearchDocument::fromArray(...),
-            AlphaResponse::objects(ResponseJson::decode($response, 'a JSON object'), 'documents'),
-        );
+            AlphaResponse::objects($value, 'documents'),
+        ));
     }
 
     /**
@@ -162,7 +164,7 @@ final class SearchHandler
             ]),
         );
 
-        return IndexWriteResult::fromArray(ResponseJson::decode($response, 'a JSON object'));
+        return AlphaResponse::read($response, IndexWriteResult::fromArray(...));
     }
 
     /**
@@ -181,6 +183,6 @@ final class SearchHandler
             ]),
         );
 
-        return SearchResult::fromArray(ResponseJson::decode($response, 'a JSON object'));
+        return AlphaResponse::read($response, SearchResult::fromArray(...));
     }
 }

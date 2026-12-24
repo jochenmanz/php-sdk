@@ -27,9 +27,10 @@ final readonly class BatchQueryResult
      */
     public static function fromArray(array $value): self
     {
-        if (is_array($value['error'] ?? null)) {
-            return new self(null, ApiStatus::fromArray($value['error']));
-        }
-        return new self(VectorQueryResult::fromArray(AlphaResponse::object($value, 'response')), null);
+        $error = AlphaResponse::optionalObject($value, 'error');
+
+        return $error === null
+            ? new self(VectorQueryResult::fromArray(AlphaResponse::object($value, 'response')), null)
+            : new self(null, ApiStatus::fromArray($error));
     }
 }

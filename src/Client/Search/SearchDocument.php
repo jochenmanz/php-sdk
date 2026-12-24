@@ -29,7 +29,7 @@ final readonly class SearchDocument implements \JsonSerializable
     {
         return new self(
             AlphaResponse::string($value, 'id'),
-            AlphaResponse::bytes(AlphaResponse::string($value, 'content')),
+            AlphaResponse::bytes($value, 'content') ?? '',
             AlphaResponse::strings($value, 'metadata'),
         );
     }

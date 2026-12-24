@@ -30,17 +30,11 @@ final readonly class VectorRecord implements \JsonSerializable
      */
     public static function fromArray(array $value): self
     {
-        $values = array_values(array_map(
-            static fn(mixed $entry): float|int => is_int($entry) || is_float($entry)
-                ? $entry
-                : throw new \Dapr\Exceptions\MalformedResponse('Vector values must be numbers.'),
-            AlphaResponse::object($value, 'values'),
-        ));
         return new self(
             AlphaResponse::string($value, 'id'),
-            $values,
-            is_string($value['payload'] ?? null) ? AlphaResponse::bytes($value['payload']) : null,
-            is_array($value['metadata'] ?? null) ? $value['metadata'] : null,
+            AlphaResponse::numbers($value, 'values'),
+            AlphaResponse::bytes($value, 'payload'),
+            AlphaResponse::optionalObject($value, 'metadata'),
         );
     }
 

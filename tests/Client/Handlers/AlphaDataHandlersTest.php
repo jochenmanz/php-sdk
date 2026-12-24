@@ -7,11 +7,9 @@ namespace Dapr\Tests\Client\Handlers;
 use Dapr\Client\DaprClient;
 use Dapr\Client\Search\SearchDocument;
 use Dapr\Client\Vector\VectorRecord;
-use Dapr\Exceptions\MalformedResponse;
 use Dapr\Tests\Mocks\MockTransport;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\Utils;
-use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class AlphaDataHandlersTest extends TestCase
@@ -89,12 +87,24 @@ final class AlphaDataHandlersTest extends TestCase
         );
     }
 
-    #[TestWith(['{"records":[{"id":"x","payload":"***"}]}'], 'payload is no base64')]
-    #[TestWith(['{"records":[{"id":"x","values":["one"]}]}'], 'value is no number')]
-    public function testAVectorThatCannotBeReadIsMalformed(string $answer): void
+    /** Dapr leaves out what has its default value, and JSON has no number for a score that is none. */
+    public function testMissingFieldsHaveTheirDefaults(): void
     {
-        $this->expectException(MalformedResponse::class);
-        DaprClient::over(new MockTransport([new Response(200, [], $answer)]))->vector->getVectors('store', 'c', ['x']);
+        $dapr = DaprClient::over(new MockTransport([
+            new Response(200, [], '{}'),
+            new Response(200, [], '{"hits":[{}]}'),
+            new Response(200, [], '{"collection":null}'),
+            new Response(200, [], '{"matches":[{"score":"-Infinity"}]}'),
+        ]));
+
+        $index = $dapr->search->getIndex('s', 'i');
+        self::assertSame(['', '0', []], [$index->index, $index->documentCount, $index->properties]);
+        [$hit] = $dapr->search->search('s', 'i')->hits;
+        self::assertSame(['', '', 0.0, []], [$hit->document->id, $hit->document->content, $hit->score, $hit->highlights]);
+        $collection = $dapr->vector->getCollection('s', 'c');
+        self::assertSame(['', 0, '0'], [$collection->collection, $collection->dimensions, $collection->recordCount]);
+        [$match] = $dapr->vector->queryVectors('s', 'c', [])->matches;
+        self::assertSame(['', [], null, null, -INF], [$match->record->id, $match->record->values, $match->record->payload, $match->record->metadata, $match->score]);
     }
 
     public function testVectorQueriesReturnMatchesOrTheirOwnError(): void

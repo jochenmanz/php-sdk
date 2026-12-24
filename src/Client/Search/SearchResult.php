@@ -35,7 +35,7 @@ final readonly class SearchResult
         return new self(
             array_map(SearchHit::fromArray(...), AlphaResponse::objects($value, 'hits')),
             AlphaResponse::count($value, 'totalHits'),
-            is_string($value['continuationToken'] ?? null) ? $value['continuationToken'] : null,
+            AlphaResponse::optionalString($value, 'continuationToken'),
             AlphaResponse::string($value, 'totalHitsRelation', 'TOTAL_HITS_RELATION_UNSPECIFIED'),
         );
     }

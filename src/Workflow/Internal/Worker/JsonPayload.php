@@ -13,6 +13,7 @@ use Dapr\Helpers\Internal\Iso8601Interval;
  *
  * @internal
  */
+// @mago-expect lint:cyclomatic-complexity — one branch per kind of value
 final class JsonPayload
 {
     private const int MAX_DEPTH = 512;

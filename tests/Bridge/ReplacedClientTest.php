@@ -21,6 +21,7 @@ use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
@@ -103,6 +104,18 @@ final class ReplacedClientTest extends TestCase
         self::$kernel->boot();
 
         self::assertInstanceOf(PublishingLogger::class, self::$kernel->getContainer()->get('test.logger'));
+    }
+
+    public function testALoggerOfLaravelMayUseTheClientItself(): void
+    {
+        $app = new Application(['dapr' => []]);
+        $app->forgetInstance(LoggerInterface::class);
+        $app->singleton(LoggerInterface::class, PublishingLogger::class);
+        $provider = new DaprServiceProvider($app);
+        $provider->register();
+        $provider->boot();
+
+        self::assertInstanceOf(PublishingLogger::class, $app->make(LoggerInterface::class));
     }
 }
 

@@ -159,7 +159,7 @@ final class DaprServiceProvider extends ServiceProvider
         $this->app->singleton(DaprClient::class, static fn(Container $app): DaprClient => DaprClient::over(
             $app->make(SidecarTransport::class),
             $app->make(RpcTransport::class),
-            $app->make(LoggerInterface::class),
+            static fn(): LoggerInterface => $app->make(LoggerInterface::class),
         ));
         foreach (self::CLIENT_HANDLERS as $handler) {
             $this->app->singleton($handler, static fn(Container $app): object => $app->make(DaprClient::class)->handler(

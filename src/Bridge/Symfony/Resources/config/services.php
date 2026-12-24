@@ -41,10 +41,9 @@ use Dapr\Workflow\Registry;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
-use function Symfony\Component\DependencyInjection\Loader\Configurator\closure;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
-use function Symfony\Component\DependencyInjection\Loader\Configurator\service_locator;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service_closure;
 
 return static function (ContainerConfigurator $configurator): void {
     $services = $configurator->services();
@@ -102,7 +101,7 @@ return static function (ContainerConfigurator $configurator): void {
         ->args([
             service(\Dapr\Client\Internal\Transport\SidecarTransport::class),
             service(\Dapr\Client\Internal\Transport\RpcTransport::class),
-            service('logger')->nullOnInvalid(),
+            service_closure('logger')->nullOnInvalid(),
         ]);
 
     $services

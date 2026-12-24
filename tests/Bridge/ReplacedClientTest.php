@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Dapr\Tests\Bridge;
 
 use Closure;
+use Dapr\Actors\ActorProxy;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\Client\DaprClient;
+use Dapr\Client\Handlers\PubSubHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\State\StateItem;
 use Dapr\Testing\FakeSidecar;
@@ -19,7 +21,9 @@ use GuzzleHttp\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * The guide tells applications to put the client of a `FakeSidecar` into the container for their tests. Everything that
@@ -43,7 +47,10 @@ final class ReplacedClientTest extends TestCase
     {
         yield 'Laravel' => [static function (DaprClient $client): ContainerInterface {
             $app = new Application(['dapr' => ['actors' => self::ACTORS]]);
-            new DaprServiceProvider($app)->register();
+            $provider = new DaprServiceProvider($app);
+            $provider->register();
+            $provider->boot(); // creates the app handler for its routes
+            $app->make(ActorProxy::class);
             $app->instance(DaprClient::class, $client);
 
             return $app;
@@ -86,4 +93,22 @@ final class ReplacedClientTest extends TestCase
         );
         self::assertSame(['turn-1'], (array) $sidecar->requests[1]->headers['dapr-reentrancy-id']);
     }
+
+    public function testALoggerOfSymfonyMayUseTheClientItself(): void
+    {
+        self::$kernel = new SymfonyBridgeKernel([], static function (ContainerBuilder $container): void {
+            $container->register('logger', PublishingLogger::class)->addArgument(new Reference(PubSubHandler::class));
+            $container->setAlias('test.logger', 'logger')->setPublic(true);
+        });
+        self::$kernel->boot();
+
+        self::assertInstanceOf(PublishingLogger::class, self::$kernel->getContainer()->get('test.logger'));
+    }
+}
+
+final class PublishingLogger extends NullLogger
+{
+    public function __construct(
+        public readonly PubSubHandler $pubsub,
+    ) {}
 }

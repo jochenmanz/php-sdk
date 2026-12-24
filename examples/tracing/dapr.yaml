@@ -7,16 +7,25 @@ common:
     OTEL_METRICS_EXPORTER: none
     OTEL_LOGS_EXPORTER: none
     PHP_CLI_SERVER_WORKERS: "8"
+# The ports of the sidecars are optional. Fixed ones cannot be taken by another process between their choice and the start.
 apps:
   - appID: shop
     appDirPath: .
     appPort: 8080
+    daprHTTPPort: 3500
+    daprGRPCPort: 3510
+    daprInternalGRPCPort: 3520
+    metricsPort: 3530
     command: ["php", "-S", "127.0.0.1:8080", "shop.php"]
     env:
       OTEL_SERVICE_NAME: shop-app
   - appID: billing
     appDirPath: .
     appPort: 5002
+    daprHTTPPort: 3501
+    daprGRPCPort: 3511
+    daprInternalGRPCPort: 3521
+    metricsPort: 3531
     command: ["php", "-S", "127.0.0.1:5002", "billing.php"]
     env:
       OTEL_SERVICE_NAME: billing-app

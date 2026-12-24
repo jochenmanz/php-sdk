@@ -31,10 +31,27 @@ final class DaprPubSubTransport implements TransportInterface
             pubsubName: $this->pubsubName,
             topicName: $this->topic,
             data: self::isJson($headers) ? self::decode($encoded['body']) : $encoded['body'],
-            metadata: $headers,
+            metadata: self::deliverable($headers),
         );
 
         return $envelope;
+    }
+
+    /**
+     * The sidecar delivers metadata as HTTP headers, and cannot deliver an event at all if the name of one is not allowed there.
+     * Messenger's own serializer names a header after the class of each stamp, with backslashes.
+     *
+     * @param array<string, string> $headers of the encoded message
+     *
+     * @return array<string, string>
+     */
+    private static function deliverable(array $headers): array
+    {
+        return array_filter(
+            $headers,
+            static fn(int|string $name): bool => preg_match('/^[\w!#$%&\'*+.^`|~-]+$/D', (string) $name) === 1,
+            ARRAY_FILTER_USE_KEY,
+        );
     }
 
     /**

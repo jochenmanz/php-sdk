@@ -12,8 +12,15 @@ namespace Dapr\Client\Handlers\Internal;
  */
 final class JsonSchema
 {
-    /** Keywords whose value maps names to schemas. */
-    private const array MAPS = ['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas'];
+    /** Keywords whose value maps names to schemas, or to lists of names as well in the case of `dependencies`. */
+    private const array MAPS = [
+        'properties',
+        'patternProperties',
+        '$defs',
+        'definitions',
+        'dependentSchemas',
+        'dependencies',
+    ];
 
     /** Keywords whose value is a schema or a list of schemas; the value of all others is left alone. */
     private const array SCHEMAS = [
@@ -49,7 +56,9 @@ final class JsonSchema
             if (!is_array($value)) {
                 continue;
             }
-            if (in_array($keyword, self::MAPS, true)) {
+            if ($keyword === 'dependentRequired') {
+                $schema[$keyword] = (object) $value; // maps names to lists of names
+            } elseif (in_array($keyword, self::MAPS, true)) {
                 $schema[$keyword] = (object) array_map(self::withObjects(...), $value);
             } elseif (in_array($keyword, self::SCHEMAS, true)) {
                 $isList = $value !== [] && array_is_list($value);

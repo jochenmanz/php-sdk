@@ -43,6 +43,32 @@ class DaprPubSubTransportTest extends TestCase
         self::assertSame($json, $sidecar->requests[0]->body);
     }
 
+    /** Dapr delivers metadata as HTTP headers, and loses an event with a name that HTTP does not allow. */
+    public function testTheStampsOfMessengerDoNotPreventTheDelivery(): void
+    {
+        $sidecar = new FakeSidecar();
+        $serializer = $this->createStub(SerializerInterface::class);
+        $serializer
+            ->method('encode')
+            ->willReturn([
+                'body' => '{"id":"o-1"}',
+                'headers' => [ // as Messenger's Serializer writes them
+                    'type' => 'App\Message\OrderPlaced',
+                    'X-Message-Stamp-Symfony\Component\Messenger\Stamp\BusNameStamp' => '[{"busName":"messenger.bus.default"}]',
+                    'Content-Type' => 'application/json',
+                ],
+            ]);
+
+        new DaprPubSubTransport($sidecar->client()->pubsub, $serializer, 'pubsub', 'orders')->send(new Envelope(
+            new \stdClass(),
+        ));
+
+        self::assertSame(
+            ['type' => 'App\Message\OrderPlaced', 'Content-Type' => 'application/json'],
+            $sidecar->published('orders')[0]->metadata,
+        );
+    }
+
     /** Dapr delivers events to the app itself, so the transport has nothing to receive or to confirm. */
     public function testTheTransportOnlySends(): void
     {

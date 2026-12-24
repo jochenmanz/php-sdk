@@ -303,7 +303,7 @@ final class OperationsTest extends TestCase
     {
         $schema = '{"type":"object","properties":{"filter":{"type":"object","properties":{},"required":[]},'
             . '"any":{},"tags":{"type":"array","items":{},"default":[]},"either":{"anyOf":[{},{"$ref":"#/$defs/x"}]}},'
-            . '"additionalProperties":{},"$defs":{},"required":[]}';
+            . '"additionalProperties":{},"$defs":{},"dependencies":{},"dependentRequired":{},"required":[]}';
         $sidecar = new FakeSidecar();
         $tools = [['function' => ['name' => 'a', 'parameters' => json_decode($schema, true)]], ['function' => ['name' => 'b', 'parameters' => []]]];
         try {

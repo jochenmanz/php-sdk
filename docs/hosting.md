@@ -336,8 +336,12 @@ events with a [topic handler](pubsub.md#subscribing).
 Give the transport a serializer that writes JSON. The default one of Messenger writes PHP's own format, which only PHP with the same
 classes can read:
 
+```bash
+composer require symfony/messenger symfony/serializer-pack
+```
+
 ```yaml
-# config/packages/messenger.yaml, with symfony/serializer installed
+# config/packages/messenger.yaml
 framework:
   messenger:
     transports:
@@ -345,7 +349,8 @@ framework:
     routing: { App\Message\OrderPlaced: orders }
 ```
 
-The event then holds the properties of the message, so a handler reads it with `$event->dataAs(OrderPlaced::class)`.
+The event then holds the properties of the message, so a handler reads it with `$event->dataAs(OrderPlaced::class)`. The
+stamps of Messenger are not sent.
 
 **Cache** (`cache: true`) registers `Dapr\Bridge\Symfony\Cache\DaprCachePool`, a PSR-6 pool on a state store, by default
 `statestore` with the key prefix `cache:`.

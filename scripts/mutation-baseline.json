@@ -5,14 +5,14 @@
         "score": 75.78
     },
     "AppCallback": {
-        "mutants": 802,
-        "survived": 163,
-        "score": 79.68
+        "mutants": 776,
+        "survived": 168,
+        "score": 78.35
     },
     "Bridge": {
-        "mutants": 1356,
-        "survived": 330,
-        "score": 75.66
+        "mutants": 1339,
+        "survived": 351,
+        "score": 73.79
     },
     "Client": {
         "mutants": 2022,
@@ -25,9 +25,9 @@
         "score": 78.06
     },
     "Configuration": {
-        "mutants": 109,
-        "survived": 31,
-        "score": 71.56
+        "mutants": 108,
+        "survived": 32,
+        "score": 70.37
     },
     "Consistency": {
         "mutants": 20,
@@ -41,8 +41,8 @@
     },
     "Grpc": {
         "mutants": 1534,
-        "survived": 217,
-        "score": 85.85
+        "survived": 258,
+        "score": 83.18
     },
     "Helpers": {
         "mutants": 553,
@@ -55,9 +55,9 @@
         "score": 86.96
     },
     "PubSub": {
-        "mutants": 331,
-        "survived": 62,
-        "score": 81.27
+        "mutants": 325,
+        "survived": 61,
+        "score": 81.23
     },
     "State": {
         "mutants": 249,
@@ -65,14 +65,14 @@
         "score": 89.96
     },
     "Testing": {
-        "mutants": 710,
-        "survived": 143,
-        "score": 79.86
+        "mutants": 744,
+        "survived": 138,
+        "score": 81.45
     },
     "Tracing": {
-        "mutants": 83,
-        "survived": 35,
-        "score": 57.32
+        "mutants": 179,
+        "survived": 56,
+        "score": 68.54
     },
     "Worker": {
         "mutants": 308,

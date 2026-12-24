@@ -96,8 +96,8 @@ This is the official PHP SDK for [Dapr](https://dapr.io/), a portable, event-dri
 ### gRPC
 
 `src/Worker/Internal/StreamWorker` runs every worker: it alone reconnects, backs off and handles stop signals, and calls a
-`StreamSession` (`WorkItemLoop`, `TopicStreams`, `ConfigurationStream`, `ActorStream`) for each connection. The sessions that run
-code of the app do so in a `WorkScope`, which resets the services of the framework (`FreshServices` of each bridge) once nothing runs.
+`StreamSession` (`WorkItemLoop`, `TopicStreams`, `ConfigurationStream`, `ActorStream`) for each connection. All but the
+configuration stream run their work in a `WorkScope`, which resets the services of the framework (`FreshServices` of each bridge) once nothing runs.
 
 `src/Grpc/` serves only features that have no HTTP API (`docs/adr/0002-grpc-where-http-has-no-api.md`): never add a
 gRPC twin of an HTTP call. `Http2\Connection` is a custom client over a stream socket, polled by the scheduler as a

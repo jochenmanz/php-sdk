@@ -20,6 +20,9 @@ use Psr\Log\LoggerInterface;
  */
 final readonly class WorkerOptions
 {
+    /** Seconds that work of a topic or workflow worker may overlap without a reset of the app's services. */
+    private const float HOLD_AFTER = 10.0;
+
     /** The app's base URL, or null to run in-process. */
     private ?string $url;
 
@@ -61,7 +64,12 @@ final readonly class WorkerOptions
     public function topicWorker(RequestHandlerInterface $app, LoggerInterface $logger): TopicWorker
     {
         return $this->url === null
-            ? TopicWorker::inScope(new WorkScope($this->reset, $logger), $app, ...$this->limit, logger: $logger)
+            ? TopicWorker::inScope(
+                new WorkScope($this->reset, $logger, self::HOLD_AFTER),
+                $app,
+                ...$this->limit,
+                logger: $logger,
+            )
             : TopicWorker::dispatchingTo($this->url, ...$this->limit, logger: $logger);
     }
 
@@ -71,7 +79,12 @@ final readonly class WorkerOptions
     public function workflowWorker(Registry $registry, LoggerInterface $logger): WorkflowWorker
     {
         return $this->url === null
-            ? WorkflowWorker::inScope(new WorkScope($this->reset, $logger), $registry, ...$this->limit, logger: $logger)
+            ? WorkflowWorker::inScope(
+                new WorkScope($this->reset, $logger, self::HOLD_AFTER),
+                $registry,
+                ...$this->limit,
+                logger: $logger,
+            )
             : WorkflowWorker::dispatchingTo($this->url, ...$this->limit, logger: $logger);
     }
 }

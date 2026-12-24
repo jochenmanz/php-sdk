@@ -20,13 +20,15 @@ final readonly class SendOnlyTransportsPass implements CompilerPassInterface
     #[\Override]
     public function process(ContainerBuilder $container): void
     {
-        foreach ($container->findTaggedServiceIds(self::TAG) as $id => $tags) {
+        foreach (array_keys($container->findTaggedServiceIds(self::TAG)) as $id) {
             $definition = $container->getDefinition($id);
             // @mago-expect analysis:mixed-assignment — definition arguments are untyped; checked right below
             $dsn = $container->getParameterBag()->resolveValue($definition->getArguments()[0] ?? null);
             if (!is_string($dsn) || !str_starts_with($dsn, 'dapr://')) {
                 continue;
             }
+            /** @var list<array<string, mixed>> $tags */
+            $tags = $definition->getTag(self::TAG);
             $definition->clearTag(self::TAG);
             foreach ($tags as $tag) {
                 $definition->addTag(self::TAG, ['is_consumable' => false] + $tag);

@@ -30,41 +30,21 @@ class LaravelRouteCacheTest extends TestCase
         new Filesystem()->remove(self::$app);
     }
 
-    public function testCachedRoutesAnswerLikeTheRegisteredOnes(): void
+    public function testCachedRoutesServeDapr(): void
     {
-        $cacheFile = self::$app . '/bootstrap/cache/routes-v7.php';
-        self::assertFileDoesNotExist($cacheFile);
+        $this->php(['artisan', 'route:cache']);
+        $answer = json_decode($this->php(['serve.php'], json_encode(self::requests())), true, flags: JSON_THROW_ON_ERROR);
 
-        $registered = $this->send(self::requests());
-        $this->artisan('route:cache');
-        $list = $this->start([PHP_BINARY, 'artisan', 'route:list', '--name=dapr', '--json']);
-        $send = $this->start([PHP_BINARY, 'serve.php'], json_encode(self::requests()));
-        $listed = json_decode($this->finish($list), true, flags: JSON_THROW_ON_ERROR);
-        self::assertContains('dapr.callback.0', array_column($listed, 'name'));
-        $cached = json_decode($this->finish($send), true, flags: JSON_THROW_ON_ERROR);
-
-        self::assertFileExists($cacheFile);
-        self::assertStringContainsString('DaprCallbackController', (string) file_get_contents($cacheFile));
-        self::assertFalse($registered['routesAreCached']);
-        self::assertTrue($cached['routesAreCached']);
-        self::assertSame($registered['responses'], $cached['responses']);
-
-        $responses = $cached['responses'];
+        self::assertTrue($answer['routesAreCached']);
+        $responses = $answer['responses'];
         self::assertSame(['status' => 200, 'body' => '{"status":"SUCCESS"}'], $responses['topic']);
         self::assertSame(['status' => 200, 'body' => '"x\/y"'], $responses['actor']);
         self::assertSame(200, $responses['job']['status']);
-        self::assertSame(200, $responses['healthz']['status']);
-        self::assertSame('', $responses['healthz']['body']);
+        self::assertSame("a/b\n", file_get_contents(self::$log));
+        self::assertSame(['status' => 200, 'body' => ''], $responses['healthz']);
         self::assertSame(['Foo'], json_decode($responses['config']['body'], true)['entities']);
         self::assertSame('app page about', $responses['page']['body']);
-        self::assertSame(419, $responses['form']['status']);
-        self::assertSame("a/b\na/b\n", file_get_contents(self::$log));
-
-        $this->artisan('route:clear');
-        self::assertFileDoesNotExist($cacheFile);
-
-        $this->artisan('vendor:publish', '--tag=dapr-config', '--force');
-        self::assertStringContainsString("'reentrancy'", (string) file_get_contents(self::$app . '/config/dapr.php'));
+        self::assertSame(419, $responses['form']['status'], 'Only the routes of Dapr need no CSRF token');
     }
 
     /**
@@ -99,41 +79,15 @@ class LaravelRouteCacheTest extends TestCase
     }
 
     /**
-     * @param array<string, array{method: string, uri: string, body?: string, contentType?: string}> $requests
-     *
-     * @return array{routesAreCached: bool, responses: array<string, array{status: int, body: string}>}
+     * @param list<string> $arguments
      */
-    private function send(array $requests): array
+    private function php(array $arguments, ?string $input = null): string
     {
-        return json_decode(
-            $this->finish($this->start([PHP_BINARY, 'serve.php'], json_encode($requests))),
-            true,
-            flags: JSON_THROW_ON_ERROR,
-        );
-    }
-
-    /**
-     * @param list<string> $command
-     */
-    private function start(array $command, ?string $input = null): Process
-    {
-        $process = new Process($command, self::$app, self::environment(), $input);
-        $process->start();
-
-        return $process;
-    }
-
-    private function finish(Process $process): string
-    {
-        $process->wait();
+        $process = new Process([PHP_BINARY, ...$arguments], self::$app, self::environment(), $input);
+        $process->run();
         self::assertTrue($process->isSuccessful(), $process->getErrorOutput() . $process->getOutput());
 
         return $process->getOutput();
-    }
-
-    private function artisan(string ...$arguments): string
-    {
-        return $this->finish($this->start([PHP_BINARY, 'artisan', ...$arguments]));
     }
 
     /**

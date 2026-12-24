@@ -452,8 +452,8 @@ To use a trace of your own for a call to another app, pass its header:
 - A script or command without an incoming request starts a new trace with each call.
 - Bulk deliveries over HTTP arrive without a trace. A [`TopicWorker`](pubsub.md#receiving-events-without-a-web-server) has the
   trace of each event.
-- On servers that do not fill `$_SERVER`, a fiber that you start yourself inside a callback has no trace. Run its work through
-  `Concurrent::capture()`, see [Concurrency](concurrency.md).
+- On servers that do not fill `$_SERVER`, a fiber that you start yourself inside a callback has no trace. Give it its work through
+  `Concurrent::bind()`, see [Concurrency](concurrency.md).
 - On Swoole without fibers, coroutines that run at the same time share one trace.
 
 ## Reference

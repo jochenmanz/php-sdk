@@ -206,12 +206,10 @@ directly. If your waiter returns without waiting, the SDK waits in its own loop.
 ## Fibers of your own
 
 An actor that calls itself through others ([reentrancy](actors.md#an-actor-that-calls-itself-through-others)) is recognized by
-a token, which the closures of `all()` and `race()` inherit. A fiber that you or a library start does not. Take the token along:
+a token, which the closures of `all()` and `race()` inherit. A fiber that you or a library start does not, so bind its work:
 
 ```php
-$context = \Dapr\Concurrency\Concurrent::capture();
+use Dapr\Concurrency\Concurrent;
 
-$future = \Amp\async(static fn(): mixed => $context->run(
-    static fn(): mixed => $client->actor->invoke($actor, 'work'),
-));
+$future = \Amp\async(Concurrent::bind(fn() => $client->actor->invoke($actor, 'work')));
 ```

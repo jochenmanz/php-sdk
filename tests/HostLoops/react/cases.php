@@ -292,7 +292,7 @@ function tokensContext(string $base): array
             $parentAfter = $tokens->getToken();
 
             $tokens->setToken(['REQ-42']);
-            $context = Concurrent::capture();
+            $context = new \Dapr\Concurrency\Internal\Context();
 
             $withoutCapture = await(async(static fn(): array => $tokens->getToken())());
             $withCapture = null;

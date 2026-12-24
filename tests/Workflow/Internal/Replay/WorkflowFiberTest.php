@@ -86,6 +86,23 @@ final class WorkflowFiberTest extends TestCase
         self::assertSame(['one', 'finally'], array_slice($log, 0, 2));
     }
 
+    public function testFinallyRunsAtTheEndOfTheTurnAlsoWhenTheWorkflowHoldsItsOwnFiber(): void
+    {
+        $log = [];
+        $result = self::turn(static function (WorkflowContext $context) use (&$log): void {
+            $me = \Fiber::getCurrent();
+            try {
+                $context->callActivity('Work')->await();
+            } finally {
+                $context->callActivity('Cleanup');
+                $log[] = $me instanceof \Fiber;
+            }
+        });
+
+        self::assertSame([true], $log);
+        self::assertSame(['Work'], self::names($result));
+    }
+
     public function testAFailureIsThrownWhereTheWorkflowWaitsInAHelper(): void
     {
         $helper = static fn(WorkflowContext $context): mixed => $context->callActivity('Charge')->await();

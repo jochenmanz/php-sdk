@@ -99,10 +99,16 @@ final class WorkflowFiber
         return $suspended;
     }
 
-    /** The caller drops this object next, so PHP closes the fiber and runs the `finally` blocks of the workflow. */
-    public function release(): void
+    /**
+     * The caller drops this object next, so PHP closes the fiber and runs the `finally` blocks of the workflow.
+     *
+     * @return \WeakReference<Fiber<void, void, mixed, mixed>> to find out whether that has happened
+     */
+    public function release(): \WeakReference
     {
         $this->state->isReleased = true;
+
+        return \WeakReference::create($this->fiber);
     }
 
     public function getReturn(): mixed

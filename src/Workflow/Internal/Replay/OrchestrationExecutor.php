@@ -173,10 +173,11 @@ class OrchestrationExecutor
                 $turn = $this->replay;
                 $this->replay = $this->emptyReplay();
                 try {
-                    if ($generator instanceof WorkflowFiber) {
-                        $generator->release();
-                    }
+                    $fiber = $generator instanceof WorkflowFiber ? $generator->release() : null;
                     unset($generator);
+                    if ($fiber?->get() !== null) {
+                        gc_collect_cycles(); // the workflow holds its own fiber; its `finally` blocks must run now, not later
+                    }
                 } catch (TaskCancelled $cancelled) {
                     throw $cancelled;
                 } catch (Throwable) { // @mago-expect lint:no-empty-catch-clause — see above

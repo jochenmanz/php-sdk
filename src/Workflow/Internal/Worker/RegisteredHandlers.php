@@ -7,6 +7,7 @@ namespace Dapr\Workflow\Internal\Worker;
 use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Workflow\Internal\RegistryException;
+use Dapr\Workflow\Internal\Replay\WorkflowFunction;
 use Dapr\Workflow\Registry;
 
 /**
@@ -31,7 +32,7 @@ final class RegisteredHandlers
     /**
      * @param array<array-key, callable|string> $versions
      *
-     * @throws \InvalidArgumentException when the name is taken or there is no version
+     * @throws \InvalidArgumentException when the name is taken, there is no version, or one is a generator
      * @throws IllegalStateTransition when frozen
      */
     public function addWorkflow(string $name, array $versions): void
@@ -42,6 +43,9 @@ final class RegisteredHandlers
         }
         if (array_key_exists($name, $this->workflows)) {
             throw new \InvalidArgumentException("Workflow '{$name}' is already registered.");
+        }
+        foreach ($versions as $workflow) {
+            WorkflowFunction::assertNoGenerator($name, $workflow);
         }
         $this->workflows[$name] = $versions;
     }

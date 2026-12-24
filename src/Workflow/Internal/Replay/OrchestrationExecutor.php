@@ -19,15 +19,13 @@ use Dapr\Workflow\Internal\Worker\WorkflowVersion;
 use Dapr\Workflow\NonDeterministicWorkflowException;
 use Dapr\Workflow\PropagatedHistory;
 use Dapr\Workflow\WorkflowContext;
-use Generator;
-use LogicException;
 use Throwable;
 
 /**
  * Runs a workflow function by event-sourcing replay, and turns the outcome into the answer for Dapr.
  *
- * Every turn executes the function from the start. Tasks that history has the outcome of resolve at once, so the
- * function's generator advances past them; the first one without an outcome ends the turn.
+ * Every turn executes the function from the start, on a fiber of its own. Tasks that history has the outcome of resolve at
+ * once, so the function goes on; the first one without an outcome ends the turn.
  *
  * @phpstan-import-type PropagatedChunk from PropagatedHistories
  *
@@ -38,6 +36,9 @@ class OrchestrationExecutor
 {
     /** The latest run of the workflow function, which its `WorkflowContext` talks to. */
     public private(set) Replay $replay;
+
+    /** Runs the function; its tasks wait there. */
+    public private(set) WorkflowFiber $fiber;
 
     /** @var list<PropagatedHistory>|null */
     private ?array $decodedHistory = null;
@@ -145,53 +146,46 @@ class OrchestrationExecutor
      */
     private function run(callable $orchestrator, mixed $input): ?CompleteOrchestration
     {
-        // @mago-expect analysis:mixed-assignment — orchestrators may return arbitrary output or a generator, distinguished below
-        $generator = $orchestrator(new WorkflowContext($this->instanceId, $this), $input);
-        if (!$generator instanceof Generator) {
-            return new CompleteOrchestration($generator);
-        }
-
-        // send()/throw() advance the generator directly; foreach would skip yields.
-        while ($generator->valid()) {
-            // @mago-expect analysis:mixed-assignment — generator yields are validated as Task immediately below
-            $task = $generator->current();
-            if (!$task instanceof ResolvableTask) {
-                throw new LogicException('Orchestrators must only yield tasks returned by the WorkflowContext.');
-            }
-
-            // A settled task returns its cached outcome without touching the clock or history.
-            if (!$task->isCompleted() && !$this->replay->resolver->resolve($task)) {
-                // Releasing a function that waits runs its `finally` blocks, although the workflow has not left them yet.
-                // An empty replay takes what they ask for, and errors are dropped, including PHP's ban on yielding there.
-                // Real ones surface when a later turn gets there.
-                $turn = $this->replay;
-                $this->replay = $this->emptyReplay();
-                try {
-                    unset($generator);
-                } catch (TaskCancelled $cancelled) {
-                    throw $cancelled;
-                } catch (Throwable) { // @mago-expect lint:no-empty-catch-clause — see above
-                } finally {
-                    $this->replay = $turn;
+        $context = new WorkflowContext($this->instanceId, $this);
+        $this->fiber = new WorkflowFiber($this->instanceId, static fn(): mixed => $orchestrator($context, $input));
+        try {
+            while (($task = $this->fiber->next()) !== null) {
+                // A settled task returns its cached outcome without touching the clock or history.
+                if (!$task->isCompleted() && !$this->replay->resolver->resolve($task)) {
+                    return null;
                 }
-
-                return null;
             }
 
-            $failure = $task->getException();
-            if ($failure !== null) {
-                $generator->throw($failure);
-                continue;
-            }
-            $generator->send($task->getResult());
+            return new CompleteOrchestration($this->fiber->output());
+        } finally {
+            $this->close($this->fiber);
         }
-
-        return new CompleteOrchestration($generator->getReturn());
     }
 
-    private function emptyReplay(): Replay
+    /**
+     * Closing a function that waits runs its `finally` blocks, although the workflow has not left them yet. An empty
+     * replay takes what they ask for, and errors are dropped. Real ones surface when a later turn gets there.
+     */
+    private function close(WorkflowFiber $fiber): void
     {
-        return new Replay($this->instanceId, $this->executionId, $this->version);
+        $turn = $this->replay;
+        $this->replay = $this->emptyReplay(new ReplayClock($turn->clock->now(), isReplaying: true));
+        try {
+            $fiber->close();
+        } catch (TaskCancelled $cancelled) {
+            throw $cancelled;
+        } catch (Throwable) { // @mago-expect lint:no-empty-catch-clause — see above
+        } finally {
+            $this->replay = $turn;
+        }
+    }
+
+    /**
+     * @param ReplayClock $clock says "replaying" to a function that is being closed, so that `isReplaying()` guards logs there too
+     */
+    private function emptyReplay(ReplayClock $clock = new ReplayClock()): Replay
+    {
+        return new Replay($this->instanceId, $this->executionId, $this->version, clock: $clock);
     }
 
     /**

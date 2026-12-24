@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Testing\Internal;
 
 use Closure;
-use Generator;
 use Throwable;
 
 /**
@@ -34,26 +33,11 @@ final class FailedAssertion
     {
         return function (mixed ...$arguments) use ($fake): mixed {
             try {
-                // @mago-expect analysis:mixed-assignment — a fake may return anything
-                $result = $fake(...$arguments);
+                return $fake(...$arguments);
             } catch (Throwable $failure) {
                 throw $this->noted($failure);
             }
-
-            return $result instanceof Generator ? $this->watchedSteps($result) : $result;
         };
-    }
-
-    /**
-     * The body of a generator runs only while the engine advances it.
-     */
-    private function watchedSteps(Generator $steps): Generator
-    {
-        try {
-            return yield from $steps;
-        } catch (Throwable $failure) {
-            throw $this->noted($failure);
-        }
     }
 
     private function noted(Throwable $failure): Throwable

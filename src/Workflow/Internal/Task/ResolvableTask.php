@@ -7,6 +7,7 @@ namespace Dapr\Workflow\Internal\Task;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Helpers\Internal\Hydrator;
+use Dapr\Workflow\Internal\Replay\WorkflowFiber;
 use Dapr\Workflow\Task;
 use Dapr\Workflow\TaskKind;
 
@@ -27,6 +28,9 @@ class ResolvableTask implements Task
     /** What the workflow asked for: a class name or a raw type. */
     private string $resultType = 'mixed';
 
+    /** Runs the workflow that has created this task and may wait for it. */
+    private ?WorkflowFiber $fiber = null;
+
     /**
      * @param int $taskId sequence ID in the workflow's history, or -1 for a task that has none
      */
@@ -46,10 +50,21 @@ class ResolvableTask implements Task
         return $this;
     }
 
-    #[\Override]
-    public function await(): \Generator
+    public function in(WorkflowFiber $fiber): static
     {
-        return yield $this;
+        $this->fiber = $fiber;
+
+        return $this;
+    }
+
+    #[\Override]
+    public function await(): mixed
+    {
+        if ($this->fiber === null) {
+            throw new \LogicException('Only a task of a WorkflowContext can be awaited.');
+        }
+
+        return $this->fiber->await($this) ? $this->getResult() : null;
     }
 
     /**
@@ -109,7 +124,7 @@ class ResolvableTask implements Task
     {
         return match (true) {
             $this->outcome === null => throw new \LogicException(
-                'The task has no result yet: yield it from the orchestrator first.',
+                'The task has no result yet: call await() on it, or on a whenAll() or whenAny() that contains it.',
             ),
             $this->outcome instanceof TaskFailed => throw $this->outcome->exception,
             default => $this->outcome->value,

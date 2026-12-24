@@ -22,8 +22,8 @@ use Psr\Log\LoggerInterface;
  * Long-running worker process executing an app's workflows and activities.
  *
  *     $registry = new Registry()
- *         ->workflow('Checkout', static function (WorkflowContext $context, array $order): \Generator {
- *             return yield $context->callActivity('Charge', $order);
+ *         ->workflow('Checkout', static function (WorkflowContext $context, array $order): string {
+ *             return $context->callActivity('Charge', $order, as: 'string')->await();
  *         })
  *         ->activity('Charge', static fn(ActivityContext $context, array $order): string => 'receipt-1');
  *

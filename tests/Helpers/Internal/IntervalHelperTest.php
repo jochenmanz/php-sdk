@@ -30,6 +30,20 @@ class IntervalHelperTest extends TestCase
         self::assertSame($sent, json_decode((string) $transport->lastRequest()?->getBody(), true)['dueTime']);
     }
 
+    public function testDaprGetsFractionsOfASecond(): void
+    {
+        $transport = new MockTransport([new Response(204)]);
+        $interval = new DateInterval('PT1S');
+        $interval->f = 0.5;
+
+        $this->register($transport, $interval);
+
+        self::assertSame(
+            '0h0m1s500000us',
+            json_decode((string) $transport->lastRequest()?->getBody(), true)['dueTime'],
+        );
+    }
+
     /** @return iterable<string, array{DateInterval, class-string<\Throwable>}> */
     public static function intervalsWithoutAFixedLength(): iterable
     {

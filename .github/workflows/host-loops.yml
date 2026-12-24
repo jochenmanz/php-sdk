@@ -1,8 +1,8 @@
-name: Amp host check
+name: Amp and ReactPHP host checks
 
-# Host CI check for Fiber concurrency on the production scheduler (epic #108, ticket #121).
-# tests/HostLoops/amp/run.php starts a separate-process fixture server (0.3 s latency per call) and fails
-# when 5 concurrent calls take 0.8 s or more, any gating case fails, or zero cases ran.
+# Host CI check for Fiber concurrency on the production scheduler.
+# tests/HostLoops/{amp,react}/run.php start a separate-process fixture server (0.3 s latency per call) and fail
+# when 5 concurrent calls take 0.8 s or more, any case fails, or zero cases ran.
 
 on:
   push:
@@ -12,20 +12,24 @@ on:
       - 'composer.lock'
       - 'tests/HostLoops/common/**'
       - 'tests/HostLoops/amp/**'
+      - 'tests/HostLoops/react/**'
       - 'src/Bridge/Amp/**'
+      - 'src/Bridge/React/**'
       - 'src/Client/**'
       - 'src/Concurrency/**'
-      - '.github/workflows/amp.yml'
+      - '.github/workflows/host-loops.yml'
   pull_request:
     paths:
       - 'composer.json'
       - 'composer.lock'
       - 'tests/HostLoops/common/**'
       - 'tests/HostLoops/amp/**'
+      - 'tests/HostLoops/react/**'
       - 'src/Bridge/Amp/**'
+      - 'src/Bridge/React/**'
       - 'src/Client/**'
       - 'src/Concurrency/**'
-      - '.github/workflows/amp.yml'
+      - '.github/workflows/host-loops.yml'
   workflow_dispatch:
 
 # A new push to a pull request cancels its outdated run. Other runs each get their own group, so none is cancelled.
@@ -37,7 +41,11 @@ permissions:
   contents: read
 
 jobs:
-  amp:
+  host-loops:
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [amp, react]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -54,17 +62,17 @@ jobs:
         run: |
           composer install --prefer-dist --no-progress
 
-      - name: Run the Amp cases
+      - name: Run the cases
         run: |
           set -o pipefail
-          php tests/HostLoops/amp/run.php --json=amp-results.json | tee amp-results.txt
+          php tests/HostLoops/${{ matrix.host }}/run.php --json=results.json | tee results.txt
 
       - name: Summarize
         if: always()
         run: |
           {
-            echo '### Amp host check'
+            echo '### ${{ matrix.host }} host check'
             echo '```'
-            cat amp-results.txt 2>/dev/null || true
+            cat results.txt 2>/dev/null || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

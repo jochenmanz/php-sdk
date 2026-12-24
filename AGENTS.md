@@ -154,15 +154,6 @@ snippets and links of the skill, the readme, the guides and `UPGRADE-2.0.md`, an
 `examples/` holds small apps that each show one thing and start with `dapr run`. `examples/run.sh` runs them all; CI does too.
 `tests/HostLoops/` checks the concurrency scheduler in Amp, ReactPHP and Swoole.
 
-## Code Style
-
-- **Namespace**: `Dapr\` maps to `src/`
-- **PSR-4 Autoloading**: Standard PHP autoloading
-- **PHP 8.5+**: Uses attributes (#[\Override]), named arguments, union types
-- **Visibility**: Constructor promotion; `private` unless a subclass or a public contract needs more
-- **Return Types**: Explicit return types on all methods
-- **Immutability**: Preference for immutable state where possible
-
 ## Testing
 
 ### Unit Tests
@@ -209,12 +200,6 @@ Test what an application or the sidecar can observe, in the words of `GLOSSARY.m
 shape of the code: final or readonly classes, constructor properties, enum values, lists of methods. Do not repeat a rule on
 a second level unless it can fail there on its own.
 
-1. Extend `DaprTests` base class
-2. Use `getHttpClientStack([...responses])` to create a transport with mock responses and a request history
-3. Use `getNewStateHandler($stack->client)` and its siblings (`getNewActorHandler()`, `getNewPubSubHandler()`, ...)
-   to build a handler on that client
-4. Test assertions: `assertRequestMethod()`, `assertRequestUri()`, `assertRequestQueryString()`, `assertRequestBody()`
-
 ### Integration Tests
 
 Requires Docker and PHP 8.5. Run with:
@@ -248,58 +233,3 @@ so copy it as it is.
 `bca check` ([big-code-analysis](https://github.com/dekobon/big-code-analysis)) runs in CI with the limits in `bca.toml`.
 `.bca-baseline.toml` lists the code that was above a limit already; it may only improve. Split code that exceeds a limit
 instead of adding it to the baseline.
-
-## Key Dependencies
-
-Runtime (`require`): `guzzlehttp/psr7`, `guzzlehttp/promises`, `psr/http-factory`,
-`psr/http-message`, `psr/http-server-handler`, `psr/log`, and the extensions `ctype`, `curl`, `filter`, `json` and
-`mbstring`.
-
-Optional, listed under `suggest` and installed through `require-dev` for tests:
-- `php-di/php-di`, `psr/container`: `src/Bridge/PhpDi`, `src/Bridge/Psr11`
-- `symfony/*`, `illuminate/*`: `src/Bridge/Symfony`, `src/Bridge/Laravel`
-
-A new optional package also needs an entry in `scripts/check-package.php`, which installs the released archive with only
-the packages of each bridge (see CONTRIBUTING.md).
-
-Test and example only (`require-dev`): `php-di/php-di`, `monolog/monolog`, `phpunit/phpunit`.
-
-## Development Workflow
-
-1. Create feature branch from `main`
-2. Write tests first (TDD recommended)
-3. Implement changes in `src/`
-4. Run `composer test` to verify unit tests pass
-5. Run `composer lint` to verify static analysis passes
-6. Run `composer integration-tests` for integration tests (requires Docker)
-7. Submit PR with clear description
-
-## Common Patterns
-
-### Handler Registration
-```php
-$handler = (new \Dapr\AppCallback\DaprAppBuilder())
-    ->actors(['MyActor' => MyActor::class])
-    ->topic(new Subscription('pubsub', 'orders'), $onOrder)
-    ->fallback($myRoutes)
-    ->build();
-(new \Dapr\AppCallback\SapiEmitter())->emit($handler->handle(ServerRequest::fromGlobals()));
-```
-
-### Actor Definition
-1. Define an interface for callers
-2. Extend the base class `Actor` and implement the interface
-3. Register the type with `DaprAppBuilder::actors(['Type' => MyActor::class])` (or the bridge's `actors` config)
-4. Call it with `new ActorProxy($client->actor)->get(IMyActor::class, $id, 'Type')`
-
-### State Management
-```php
-$client->state->save('store', new StateItem('key', $value));
-$item = $client->state->get('store', 'key');
-$client->state->save('store', $item->withValue($newValue)); // sends the ETag
-```
-
-## Version Requirements
-
-- PHP: ^8.5 (CI tests 8.5 and 8.6)
-- Dapr Runtime: 1.19.0+ (for integration tests)

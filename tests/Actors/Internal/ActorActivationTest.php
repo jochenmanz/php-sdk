@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors\Internal;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActivationTicket;
 use Dapr\Actors\Internal\Active;
@@ -18,7 +18,7 @@ use Dapr\Actors\Internal\TurnTicket;
 use Dapr\Exceptions\IllegalStateTransition;
 use PHPUnit\Framework\TestCase;
 
-final class ActivationTestActor extends AbstractActor
+final class ActivationTestActor extends Actor
 {
     #[\Override]
     public function getType(): string

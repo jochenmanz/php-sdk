@@ -125,7 +125,7 @@ final readonly class ActorSchedules
         // Dapr looks reminders up by a prefix, so those of the actor `a||b` come along with those of `a`.
         $own = array_values(array_filter(
             $list,
-            static fn(array $fields): bool => ($fields['actorID'] ?? $actor->getActorId()) === $actor->getActorId(),
+            static fn(array $fields): bool => ($fields['actorID'] ?? $actor->id) === $actor->id,
         ));
 
         return $this->create($own, $response, $body);

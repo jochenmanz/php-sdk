@@ -78,7 +78,7 @@ final class SeamObjectFactory implements ObjectFactory
                 $generation = $this->world->beginActivationConstruction($key);
                 $this->pendingActivationByFiber[ScheduleSession::currentFiberName()] = [
                     'key' => $key,
-                    'type' => $reference->getActorType(),
+                    'type' => $reference->actorType,
                     'generation' => $generation,
                 ];
             }

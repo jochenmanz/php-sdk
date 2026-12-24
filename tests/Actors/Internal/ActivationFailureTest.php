@@ -64,7 +64,7 @@ final class ActivationFailureTest extends HostedActorTestCase
         $missing = new ActorReference($this->id, 'Unregistered');
         $work = [];
         $runtime->beforeResolving = static function (ActorReference $reference) use ($runtime, $missing, &$work): void {
-            $work[] = "{$reference->getActorType()}/{$reference->getActorId()}";
+            $work[] = "{$reference->actorType}/{$reference->id}";
             $runtime->resolveActor($missing, static fn() => null);
         };
 

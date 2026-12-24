@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Closure;
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
@@ -28,7 +28,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
-final class PingActor extends AbstractActor
+final class PingActor extends Actor
 {
     public static int $activations = 0;
 
@@ -50,7 +50,7 @@ final class StoredValueState extends ActorState
     public string $value = 'initial';
 }
 
-final class StatefulActor extends AbstractActor
+final class StatefulActor extends Actor
 {
     public function __construct(
         string $id,
@@ -74,7 +74,7 @@ final class StatefulActor extends AbstractActor
     }
 }
 
-final class ActivatingActor extends AbstractActor
+final class ActivatingActor extends Actor
 {
     public function __construct(
         string $id,
@@ -204,7 +204,7 @@ final class ActorHandlerConcurrencyTest extends TestCase
 
         self::assertInstanceOf(TaskCancelled::class, $thrown, 'Cancellation must propagate to the turn unchanged');
         $this->sidecar->requested = [];
-        $later = $this->runtime->resolveActor($reference, static fn(AbstractActor $actor): string => $actor->getId());
+        $later = $this->runtime->resolveActor($reference, static fn(Actor $actor): string => $actor->getId());
         self::assertSame('a', $later, 'Actor should reactivate on the next turn');
     }
 

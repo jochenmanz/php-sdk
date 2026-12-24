@@ -400,7 +400,7 @@ class SubscriberTest extends TestCase
     {
         yield 'missing class' => ['App\Missing'];
         yield 'interface' => [TopicHandler::class];
-        yield 'abstract class' => [\Dapr\Actors\AbstractActor::class];
+        yield 'abstract class' => [\Dapr\Actors\Actor::class];
     }
 
     public function testDatesAndEnumsAreTypesToo(): void

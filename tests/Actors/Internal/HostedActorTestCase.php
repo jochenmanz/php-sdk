@@ -290,7 +290,7 @@ abstract class HostedActorTestCase extends DaprTests
         $cache = new FileCache($reference, HostedAliasState::class);
         $cache->setKey('value', $value);
         $cache->flushCache();
-        self::assertSame(['value' => $value], $this->cachedState($reference->getActorType(), $reference->getActorId()));
+        self::assertSame(['value' => $value], $this->cachedState($reference->actorType, $reference->id));
     }
 
     protected function cachedState(string $actorType, ?string $id = null): mixed

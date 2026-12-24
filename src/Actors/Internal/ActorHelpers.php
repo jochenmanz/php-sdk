@@ -2,15 +2,26 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Actors;
+namespace Dapr\Actors\Internal;
 
+use Dapr\Actors\ActorReference;
+use Dapr\Actors\Reminder;
+use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;
 
-trait ActorTrait
+/**
+ * The timers and reminders of an actor, for the actor itself and for a proxy whose interface has the same methods.
+ *
+ * @internal
+ */
+trait ActorHelpers
 {
-    private \Dapr\Client\Handlers\ActorHandler $actorHandler;
+    private ActorHandler $actorHandler;
     private ActorReference $reference;
 
+    /**
+     * Connects the actor to a sidecar. The SDK does this for a hosted actor; in a test, pass `$sidecar->client()->actor`.
+     */
     public function init(ActorHandler $actorHandler, ActorReference $reference): void
     {
         $this->actorHandler = $actorHandler;

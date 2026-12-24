@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Actors;
 
 use Closure;
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorWorker;
 use Dapr\Actors\Attributes\ActorInterface;
@@ -48,7 +48,7 @@ interface StreamedActor
     public function ring(mixed $data = null): void;
 }
 
-final class StreamedActorHost extends AbstractActor implements StreamedActor
+final class StreamedActorHost extends Actor implements StreamedActor
 {
     /** @var list<string> */
     public static array $log = [];

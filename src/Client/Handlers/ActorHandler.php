@@ -264,7 +264,7 @@ final class ActorHandler
 
     private static function path(ActorReference $actor, string ...$segments): string
     {
-        $parts = [$actor->getActorType(), $actor->getActorId(), ...$segments];
+        $parts = [$actor->actorType, $actor->id, ...$segments];
 
         return '/v1.0/actors/'
         . implode('/', array_map(static fn(string $part): string => PathSegment::encode(

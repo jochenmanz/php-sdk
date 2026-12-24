@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 
-final class Counter extends AbstractActor implements CounterInterface
+final class Counter extends Actor implements CounterInterface
 {
     public function __construct(
         string $id,

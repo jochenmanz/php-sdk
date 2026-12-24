@@ -40,7 +40,7 @@ final class RegisteredClasses
     public function find(ActorReference $reference): string
     {
         try {
-            return $this->lookUp($reference->getActorType());
+            return $this->lookUp($reference->actorType);
         } catch (NotFound|TaskCancelled $passThrough) {
             throw $passThrough;
         } catch (\Throwable $exception) {

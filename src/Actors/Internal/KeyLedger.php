@@ -53,7 +53,7 @@ final class KeyLedger
      */
     public static function keyOf(ActorReference $reference): string
     {
-        return json_encode([$reference->getActorType(), $reference->getActorId()], JSON_THROW_ON_ERROR);
+        return json_encode([$reference->actorType, $reference->id], JSON_THROW_ON_ERROR);
     }
 
     /**

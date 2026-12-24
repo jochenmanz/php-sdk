@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
@@ -31,7 +31,7 @@ interface LifecycleActorApi
     public function fail(): void;
 }
 
-final class LifecycleActor extends AbstractActor implements LifecycleActorApi
+final class LifecycleActor extends Actor implements LifecycleActorApi
 {
     public static bool $writeOnDeactivation = false;
     public static bool $throwOnDeactivation = false;
@@ -393,9 +393,9 @@ class ActorLifecycleTest extends DaprTests
         return (
             sys_get_temp_dir()
             . '/actor-cache/'
-            . hash('sha256', $reference->getActorType())
+            . hash('sha256', $reference->actorType)
             . '/'
-            . hash('sha256', $reference->getActorId())
+            . hash('sha256', $reference->id)
         );
     }
 

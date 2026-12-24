@@ -19,7 +19,7 @@ class FileCache extends MemoryCache implements CacheInterface
         private string $stateName,
     ) {
         parent::__construct($this->reference, $this->stateName);
-        $baseDir = self::getBasePath($this->reference->getActorType(), $this->reference->getActorId());
+        $baseDir = self::getBasePath($this->reference->actorType, $this->reference->id);
         self::ensureDirectory($baseDir);
         $this->cache_file = $baseDir . DIRECTORY_SEPARATOR . hash('sha256', $this->stateName) . '.actor';
         $this->unserializeCache();

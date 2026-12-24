@@ -7,7 +7,6 @@ namespace Dapr\Actors\Internal;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
-use Dapr\Actors\ActorTrait;
 use Dapr\Actors\ObjectFactory;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Exceptions\Http\ActorBusy;
@@ -34,7 +33,7 @@ class ActorRuntime
     private readonly Activation $activation;
 
     /**
-     * @param ActorHandler|null $actorHandler backs timer and reminder helpers for actors using {@see ActorTrait} when
+     * @param ActorHandler|null $actorHandler backs the timers and reminders of the actors when
      *                                        the object factory did not bind them via `init()`. Bound helpers always
      *                                        address the reference passed by the sidecar.
      */
@@ -114,7 +113,7 @@ class ActorRuntime
             && $callback->method !== null
             && $this->classes->remoteMethod($class, $callback->method) === null
         ) {
-            throw new NotFound("Actor '{$callback->reference->getActorType()}' has no method '{$callback->method}'");
+            throw new NotFound("Actor '{$callback->reference->actorType}' has no method '{$callback->method}'");
         }
     }
 
@@ -284,7 +283,7 @@ class ActorRuntime
         // `beginDeactivateInstance()` checks the holder of the instance again, so any newly bound activation wins.
         $declared = ActorReference::get($actor);
 
-        return new ActorReference($declared->getActorId(), $actorType ?? $declared->getActorType());
+        return new ActorReference($declared->id, $actorType ?? $declared->actorType);
     }
 
     /**

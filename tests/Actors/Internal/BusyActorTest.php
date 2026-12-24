@@ -265,7 +265,7 @@ final class BusyActorTest extends HostedActorTestCase
             }
             $busy = $failure?->getPrevious();
             self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $busy);
-            self::assertSame($reference->getActorType(), $busy->reference->getActorType());
+            self::assertSame($reference->actorType, $busy->reference->actorType);
         }
 
         self::assertSame(0, HostedAliasActor::$deactivations, 'No hook should have run');
@@ -360,7 +360,7 @@ final class BusyActorTest extends HostedActorTestCase
         $turnB->start();
         $work = [];
         $runtime->beforeResolving = static function (ActorReference $reference) use ($runtime, $other, &$work): void {
-            $work[] = "{$reference->getActorType()}/{$reference->getActorId()}";
+            $work[] = "{$reference->actorType}/{$reference->id}";
             $runtime->resolveActor($other, static fn() => null);
         };
 

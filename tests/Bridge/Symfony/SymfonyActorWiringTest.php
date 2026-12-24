@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Symfony;
 
-use Dapr\Actors\AbstractActor;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
@@ -72,7 +71,7 @@ interface SymfonyTimerActorApi
     public function run(): string;
 }
 
-final class SymfonyTimerActor extends AbstractActor implements SymfonyTimerActorApi
+final class SymfonyTimerActor extends Actor implements SymfonyTimerActorApi
 {
     #[\Override]
     public function getType(): string
@@ -106,7 +105,7 @@ final class SymfonyRecordingTransport implements SidecarTransport
     }
 }
 
-final class SymfonyMailingActor extends AbstractActor
+final class SymfonyMailingActor extends Actor
 {
     public function __construct(
         string $id,
@@ -125,7 +124,7 @@ final class SymfonyMailingActor extends AbstractActor
     }
 }
 
-final class SymfonyMissingDependencyActor extends AbstractActor
+final class SymfonyMissingDependencyActor extends Actor
 {
     public function __construct(string $id, SymfonyUnregisteredAuditLog $auditLog)
     {

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Bridge\Laravel;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\Reminder;
 use Dapr\Bridge\Laravel\DaprServiceProvider;
 use Dapr\Client\Internal\Transport\SidecarTransport;
@@ -20,7 +20,7 @@ interface LaravelReminderActorApi
     public function run(): string;
 }
 
-final class LaravelReminderActor extends AbstractActor implements LaravelReminderActorApi
+final class LaravelReminderActor extends Actor implements LaravelReminderActorApi
 {
     #[\Override]
     public function getType(): string

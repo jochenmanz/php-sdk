@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorProxy;
 use Dapr\Actors\ActorReference;
@@ -42,7 +42,7 @@ final class StreamedTallyState extends ActorState
     public int $total = 0;
 }
 
-final class StreamedTallyActor extends AbstractActor implements StreamedTally
+final class StreamedTallyActor extends Actor implements StreamedTally
 {
     /** @var list<string> */
     public static array $fired = [];

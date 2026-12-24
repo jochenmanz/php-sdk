@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Actors\Internal;
 
 use Dapr\Tests\Mocks\MockTransport;
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
@@ -36,7 +36,7 @@ interface TurnActorApi
     public function write(): int;
 }
 
-final class TurnActor extends AbstractActor implements TurnActorApi
+final class TurnActor extends Actor implements TurnActorApi
 {
     public static int $activations = 0;
 
@@ -170,9 +170,9 @@ final class ActorTurnsTest extends TestCase
         $this->cacheDirectory =
             sys_get_temp_dir()
             . '/actor-cache/'
-            . hash('sha256', $reference->getActorType())
+            . hash('sha256', $reference->actorType)
             . '/'
-            . hash('sha256', $reference->getActorId());
+            . hash('sha256', $reference->id);
 
         return [$runtime, $reference, new StateHandler($this->sidecar)];
     }

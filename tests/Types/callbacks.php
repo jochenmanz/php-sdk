@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Types;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\AppCallback\BindingEvent;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\DeliveryStatus;
@@ -20,7 +20,7 @@ use Dapr\PubSub\Subscription;
 
 use function PHPStan\Testing\assertType;
 
-final class Counter extends AbstractActor
+final class Counter extends Actor
 {
     public function name(): string
     {

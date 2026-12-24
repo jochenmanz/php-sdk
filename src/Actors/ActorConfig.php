@@ -59,7 +59,7 @@ class ActorConfig implements \JsonSerializable
             throw new InvalidArgumentException("Actor class '{$class}' does not exist");
         }
         if (!is_subclass_of($class, Actor::class)) {
-            throw new InvalidArgumentException("Actor class '{$class}' must implement " . Actor::class);
+            throw new InvalidArgumentException("Actor class '{$class}' must extend " . Actor::class);
         }
         if (!new \ReflectionClass($class)->isInstantiable()) {
             throw new InvalidArgumentException(

@@ -54,7 +54,7 @@ final class OverlappingDeactivationTest extends HostedActorTestCase
         $callback =
             new Fiber(static fn(): mixed => $runtime->resolveActor($reference, static fn(Actor $actor) => $runtime->deactivateActor(
                 $actor,
-                $reference->getActorType(),
+                $reference->actorType,
             )));
 
         $direct->start();
@@ -217,7 +217,7 @@ final class OverlappingDeactivationTest extends HostedActorTestCase
         $deactivation->resume();
 
         self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
-        self::assertSame('AliasA', $refusal->reference->getActorType());
+        self::assertSame('AliasA', $refusal->reference->actorType);
         self::assertSame(1, HostedAliasActor::$deactivations, 'Hook should not run again');
         self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'), 'Declared type should keep its cache');
         self::assertSame([], $this->cacheFiles('AliasA'));

@@ -104,14 +104,14 @@ final class ProxyMethodTest extends TestCase
         yield 'getType' => ['getType', <<<'PHP'
                     public function getType(): string
                     {
-                        return $this->getActorReference()->getActorType();
+                        return $this->getActorReference()->actorType;
                     }
 
                 PHP];
         yield 'getId' => ['getId', <<<'PHP'
                     public function getId(): string
                     {
-                        return $this->getActorReference()->getActorId();
+                        return $this->getActorReference()->id;
                     }
 
                 PHP];

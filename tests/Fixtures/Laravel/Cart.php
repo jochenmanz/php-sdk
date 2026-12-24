@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Fixtures\Laravel;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 
-final class Cart extends AbstractActor
+final class Cart extends Actor
 {
     #[\Override]
     public function getType(): string

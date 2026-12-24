@@ -58,7 +58,7 @@ class ActorConfigTest extends DaprTests
         new ActorConfig(['Plain' => PlainNotAnActor::class]);
     }
 
-    public function testAbstractActorIsRejected(): void
+    public function testActorIsRejected(): void
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage("Actor class '" . AbstractOnlyActor::class . "' cannot be instantiated");
@@ -156,7 +156,7 @@ class ActorConfigTest extends DaprTests
     }
 }
 
-class DuplicateStateActor extends \Dapr\Actors\AbstractActor
+class DuplicateStateActor extends \Dapr\Actors\Actor
 {
     public function __construct(
         public \Dapr\Tests\Fixtures\Actors\TestActorState $first,
@@ -183,7 +183,7 @@ class PlainNotAnActor
     }
 }
 
-abstract class AbstractOnlyActor extends \Dapr\Actors\AbstractActor {}
+abstract class AbstractOnlyActor extends \Dapr\Actors\Actor {}
 
 #[\Dapr\Actors\Attributes\ActorInterface]
 interface TwoArgumentApi
@@ -191,7 +191,7 @@ interface TwoArgumentApi
     public function transfer(string $from, string $to): void;
 }
 
-final class TwoArgumentActor extends \Dapr\Actors\AbstractActor implements TwoArgumentApi
+final class TwoArgumentActor extends \Dapr\Actors\Actor implements TwoArgumentApi
 {
     public function getType(): string
     {
@@ -207,7 +207,7 @@ interface OptionalArgumentApi
     public function lookup(string $key, ?string $fallback = null): ?string;
 }
 
-final class OptionalArgumentActor extends \Dapr\Actors\AbstractActor implements OptionalArgumentApi
+final class OptionalArgumentActor extends \Dapr\Actors\Actor implements OptionalArgumentApi
 {
     public function getType(): string
     {
@@ -226,7 +226,7 @@ interface ReservedActorApi
     public function onActivation(): void;
 }
 
-final class ReservedMethodActor extends \Dapr\Actors\AbstractActor implements ReservedActorApi
+final class ReservedMethodActor extends \Dapr\Actors\Actor implements ReservedActorApi
 {
     public function getType(): string
     {
@@ -240,7 +240,7 @@ interface VariadicArgumentApi
     public function tag(string ...$tags): void;
 }
 
-final class VariadicArgumentActor extends \Dapr\Actors\AbstractActor implements VariadicArgumentApi
+final class VariadicArgumentActor extends \Dapr\Actors\Actor implements VariadicArgumentApi
 {
     public function getType(): string
     {

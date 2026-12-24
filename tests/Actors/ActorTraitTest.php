@@ -170,37 +170,10 @@ class ActorTraitTest extends DaprTests
     }
 }
 
-class TraitTestActor implements Actor
+class TraitTestActor extends Actor
 {
-    use \Dapr\Actors\ActorTrait;
-
-    public function __construct(private string $id) {}
-
-    public function getType(): string
-    {
-        return 'TraitTest';
-    }
-
-    public function getId(): mixed
-    {
-        return $this->id;
-    }
-
-    public function remind(string $name, Reminder $data): void {}
-    public function onActivation(): void {}
-    public function onDeactivation(): void {}
-
     public function getReference(): ActorReference
     {
         return $this->getActorReference();
-    }
-
-    public function testAnActorHasTheTypeItIsRegisteredUnder(): void
-    {
-        $actor = new class('7') extends \Dapr\Actors\AbstractActor {};
-        $actor->init($this->getNewActorHandler($this->getHttpClientStack()->client), new ActorReference('7', 'ShoppingCart'));
-
-        $this->assertSame('ShoppingCart', $actor->getType());
-        $this->assertEquals(new ActorReference('7', 'ShoppingCart'), ActorReference::get($actor));
     }
 }

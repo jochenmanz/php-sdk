@@ -24,7 +24,7 @@ interface ActorTestNullableApi
     public function bare(string $value = 'bare'): string;
 }
 
-class ActorTestNullableActor extends \Dapr\Actors\AbstractActor implements ActorTestNullableApi
+class ActorTestNullableActor extends \Dapr\Actors\Actor implements ActorTestNullableApi
 {
     public function getType(): string
     {

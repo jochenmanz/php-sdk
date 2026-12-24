@@ -59,8 +59,8 @@ final class ProxyMethod
                 => "throw new \\BadMethodCallException('Static method ' . {$export} . ' cannot be called on a remote actor');",
             in_array(strtolower($name), self::RUNTIME_ONLY, true)
                 => "throw new \\BadMethodCallException({$export} . '() is called by the actor runtime, not through a proxy');",
-            strtolower($name) === 'gettype' => 'return $this->getActorReference()->getActorType();',
-            strtolower($name) === 'getid' => 'return $this->getActorReference()->getActorId();',
+            strtolower($name) === 'gettype' => 'return $this->getActorReference()->actorType;',
+            strtolower($name) === 'getid' => 'return $this->getActorReference()->id;',
             $returnType instanceof ReflectionNamedType && in_array($returnType->getName(), ['void', 'never'], true)
                 => "\$this->invokeRemote({$export}, \\func_get_args());"
                 . ($returnType->getName() === 'never' ? " throw new \\LogicException({$export} . '() returned');" : ''),

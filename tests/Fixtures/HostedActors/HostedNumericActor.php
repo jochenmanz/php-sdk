@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Dapr\Tests\Fixtures\HostedActors;
 
 use Closure;
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 
-final class HostedNumericActor extends AbstractActor implements HostedNumericActorApi
+final class HostedNumericActor extends Actor implements HostedNumericActorApi
 {
     private static int $instances = 0;
 
@@ -28,9 +28,9 @@ final class HostedNumericActor extends AbstractActor implements HostedNumericAct
     }
 
     #[\Override]
-    public function getId(): mixed
+    public function getId(): string
     {
-        return (int) $this->id;
+        return (string) (int) $this->id;
     }
 
     /** @var list<string> */
@@ -39,7 +39,7 @@ final class HostedNumericActor extends AbstractActor implements HostedNumericAct
     #[\Override]
     public function onActivation(): void
     {
-        self::$activatedIds[] = $this->getActorReference()->getActorId();
+        self::$activatedIds[] = $this->getActorReference()->id;
     }
 
     /** @var list<string> */
@@ -48,7 +48,7 @@ final class HostedNumericActor extends AbstractActor implements HostedNumericAct
     #[\Override]
     public function onDeactivation(): void
     {
-        self::$deactivatedIds[] = $this->getActorReference()->getActorId();
+        self::$deactivatedIds[] = $this->getActorReference()->id;
     }
 
     public function put(string $value): void

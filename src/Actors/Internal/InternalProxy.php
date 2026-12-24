@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 use AllowDynamicProperties;
-use Dapr\Actors\ActorTrait;
 use Dapr\Helpers\Internal\Hydrator;
 
 /**
@@ -15,7 +14,7 @@ use Dapr\Helpers\Internal\Hydrator;
 class InternalProxy
 {
     // An actor's interface may have methods of its own with these names, which the proxy has to call remotely.
-    use ActorTrait {
+    use ActorHelpers {
         getTimer as private;
         listTimers as private;
         listReminders as private;

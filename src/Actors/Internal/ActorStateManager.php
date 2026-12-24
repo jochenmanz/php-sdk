@@ -60,7 +60,7 @@ final readonly class ActorStateManager
      */
     public function clearCache(ActorReference $reference): void
     {
-        $this->getCacheForActor($reference, '')->clearActor($reference->getActorType(), $reference->getActorId());
+        $this->getCacheForActor($reference, '')->clearActor($reference->actorType, $reference->id);
     }
 
     /**

@@ -291,7 +291,7 @@ final class DeactivationTargetTest extends HostedActorTestCase
         };
         $runtime->deactivateActor($actor, 'AliasA');
         self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $crossKeyBusy);
-        self::assertSame('AliasA', $crossKeyBusy->reference->getActorType());
+        self::assertSame('AliasA', $crossKeyBusy->reference->actorType);
 
         [$collisionRuntime] = $this->recordingHost(
             $this->getHttpClientStack([new Response(204), new Response(204)]),
@@ -336,7 +336,7 @@ final class DeactivationTargetTest extends HostedActorTestCase
 
         $collisionRuntime->deactivateActor($unheldForCollision, 'AliasA');
         self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $sameKeyBusyAfterVacate);
-        self::assertSame('AliasA', $sameKeyBusyAfterVacate->reference->getActorType());
+        self::assertSame('AliasA', $sameKeyBusyAfterVacate->reference->actorType);
         self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $dupDuringCollision);
 
         self::assertSame($unheldForCollision, $collisionRuntime->resolveActor($refB, static fn(Actor $a): Actor => $a));
@@ -635,7 +635,7 @@ final class DeactivationTargetTest extends HostedActorTestCase
         }
 
         self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
-        self::assertSame('AliasA', $refusal->reference->getActorType());
+        self::assertSame('AliasA', $refusal->reference->actorType);
         self::assertInstanceOf(\Dapr\Exceptions\Http\NotFound::class, $duplicate);
         self::assertStringContainsString('AliasA', $duplicate->getMessage());
         self::assertSame(1, HostedAliasActor::$deactivations, 'No other hook should have run');
@@ -719,7 +719,7 @@ final class DeactivationTargetTest extends HostedActorTestCase
             return;
         }
         self::assertInstanceOf(\Dapr\Exceptions\Http\ActorBusy::class, $refusal);
-        self::assertSame('AliasA', $refusal->reference->getActorType());
+        self::assertSame('AliasA', $refusal->reference->actorType);
         self::assertSame($hooksBefore, HostedAliasActor::$deactivations, 'No hook should run for the rejected call');
     }
 

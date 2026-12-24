@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Actors;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
@@ -30,7 +30,7 @@ final class WorkersCounterState extends ActorState
     public int $count = 0;
 }
 
-final class WorkersCounter extends AbstractActor implements WorkersCounterApi
+final class WorkersCounter extends Actor implements WorkersCounterApi
 {
     public static int $activations = 0;
 

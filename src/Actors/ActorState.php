@@ -64,8 +64,8 @@ abstract class ActorState
         $this->phase = ActorStatePhase::Ready;
         $this->transaction = new Transaction();
         $this->logger->debug('Starting a new transaction for {t}||{i}', [
-            't' => $reference->getActorType(),
-            'i' => $reference->getActorId(),
+            't' => $reference->actorType,
+            'i' => $reference->id,
         ]);
 
         $this->cache = $cache;
@@ -112,8 +112,8 @@ abstract class ActorState
         foreach ($states as $state) {
             $state->assertPhase('save', ActorStatePhase::Ready);
             if (
-                $state->reference->getActorType() !== $first->reference->getActorType()
-                || $state->reference->getActorId() !== $first->reference->getActorId()
+                $state->reference->actorType !== $first->reference->actorType
+                || $state->reference->id !== $first->reference->id
             ) {
                 throw new InvalidArgumentException('Actor states must belong to the same actor');
             }
@@ -127,8 +127,8 @@ abstract class ActorState
                 array_values($states),
             ));
             $first->logger->debug('Committing transaction for {t}||{i}', [
-                't' => $first->reference->getActorType(),
-                'i' => $first->reference->getActorId(),
+                't' => $first->reference->actorType,
+                'i' => $first->reference->id,
             ]);
             $first->actorHandler->saveState($first->reference, $transaction);
 

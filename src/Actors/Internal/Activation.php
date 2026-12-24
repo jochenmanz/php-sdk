@@ -53,14 +53,14 @@ final readonly class Activation
                 throw new NotFound(sprintf(
                     "Actor instance '%s' for '%s/%s' is already held by live activation %s",
                     $actor::class,
-                    $ticket->reference->getActorType(),
-                    $ticket->reference->getActorId(),
+                    $ticket->reference->actorType,
+                    $ticket->reference->id,
                     $owner,
                 ));
             }
 
             $this->classes->bind($actor, $class);
-            TraitHelpers::init($actor, $this->actorHandler, $ticket->reference);
+            ActorBinding::bind($actor, $this->actorHandler, $ticket->reference);
             $actor->onActivation();
 
             return $this->ledger->succeedActivation($ticket, $actor, $states);
@@ -107,7 +107,7 @@ final readonly class Activation
      */
     private static function identify(ActorReference $reference): array
     {
-        return ['type' => $reference->getActorType(), 'id' => $reference->getActorId()];
+        return ['type' => $reference->actorType, 'id' => $reference->id];
     }
 
     /**
@@ -135,7 +135,7 @@ final readonly class Activation
      */
     private function makeActor(string $class, ActorReference $reference, array $states): Actor
     {
-        $actor = $this->factory->make($class, [...$states, 'id' => $reference->getActorId()]);
+        $actor = $this->factory->make($class, [...$states, 'id' => $reference->id]);
 
         return $actor instanceof $class
             ? $actor

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 use Dapr\Actors\ActorState;
 use Dapr\AppCallback\BindingEvent;
 use Dapr\AppCallback\DaprAppBuilder;
@@ -31,7 +31,7 @@ interface CounterApi
     public function increment(): int;
 }
 
-class Counter extends AbstractActor implements CounterApi
+class Counter extends Actor implements CounterApi
 {
     public function __construct(
         string $id,

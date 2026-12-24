@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Actor;
 
-use Dapr\Actors\AbstractActor;
+use Dapr\Actors\Actor;
 
-final class Cart extends AbstractActor implements CartInterface
+final class Cart extends Actor implements CartInterface
 {
     public function __construct(
         string $id,

@@ -80,10 +80,16 @@ $server->on('request', static function (Request $in, Response $out) use (&$handl
 $server->start();
 ```
 
-- **Do not call the handler directly.** Requests that one worker serves at the same time would then share the token by which Dapr
-  recognizes [an actor that calls itself through others](actors.md#an-actor-that-calls-itself-through-others). Such calls time out.
-- **Keep Swoole's hooks off**, as `hook_flags` does here. A database query or `sleep()` then stops the worker until it is done. With
-  hooks, it ends the process with a crash.
+```bash
+dapr run --app-id shop --app-port 8080 -- php server.php
+```
+
+- **Do not call the handler directly.** Each call to the sidecar would then stop the whole worker, and
+  [an actor that calls itself through others](actors.md#an-actor-that-calls-itself-through-others) could wait for itself.
+- **Wait only with the SDK** in your handlers and routes, for example with `Concurrent::delay()`. Swoole's own coroutine functions,
+  channels and clients crash the process there.
+- **Keep Swoole's hooks off**, as `hook_flags` does here, because they turn `sleep()`, database queries and file access into such
+  functions. Without them, these calls stop the worker until they are done, so start enough workers.
 
 ## Handlers
 

@@ -111,7 +111,7 @@ adapter for your loop:
   that still runs keeps the loop alive.
 - Call `all()` and `race()` in a fiber or coroutine of the loop, as below. Elsewhere they stop the loop until they are done.
 - Inside a closure of `all()` or `race()`, wait only with the SDK. `Amp\delay()`, `React\Async\await()` or a Swoole channel
-  suspends the closure in a way that the SDK does not see, and it is never resumed.
+  suspends the closure in a way that the SDK does not see. It is never resumed, and Swoole can crash the process.
 
 ### Amp
 
@@ -175,9 +175,8 @@ try {
 }
 ```
 
-Keep Swoole's hooks off. With them, `sleep()`, a database query or a file access inside a closure of `all()` or `race()` crashes the
-process, and the SDK refuses to work with the cURL hooks at all. [Hosting](hosting.md#in-a-swoole-server) shows a server that
-receives callbacks.
+Keep Swoole's hooks off, because they turn `sleep()`, database queries and file access into functions that must not be used inside a
+closure. [Hosting](hosting.md#in-a-swoole-server) shows a server that receives callbacks.
 
 ### Another event loop
 

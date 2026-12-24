@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Grpc\Internal\Http2;
 
-use Dapr\Exceptions\GrpcException;
+use Dapr\Exceptions\Internal\GrpcException;
 use Dapr\Exceptions\SidecarUnavailable;
-use Dapr\Grpc\GrpcStatus;
+use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Grpc\Internal\MalformedMessage;
 
 /**

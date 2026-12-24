@@ -12,7 +12,7 @@ use Dapr\AppCallback\InvocationEvent;
 use Dapr\AppCallback\JobEvent;
 use Dapr\AppCallback\TopicEvent;
 use Dapr\AppCallback\TopicHandler;
-use Dapr\Exceptions\Http\MalformedRequest;
+use Dapr\Exceptions\MalformedPayload;
 use Dapr\PubSub\BulkSubscribe;
 use Dapr\PubSub\CloudEvent;
 use Dapr\PubSub\RoutingRule;
@@ -330,7 +330,7 @@ class SubscriberTest extends TestCase
         $handler = new DaprAppBuilder()
             ->logger($logger)
             ->invocation('orders', static fn(InvocationEvent $call): string => $call->dataAs(SubscriberOrder::class)->id)
-            ->invocation('broken', static fn(): never => throw new MalformedRequest('from elsewhere'))
+            ->invocation('broken', static fn(): never => throw new MalformedPayload('from elsewhere'))
             ->build();
 
         self::assertSame(
@@ -363,7 +363,7 @@ class SubscriberTest extends TestCase
     #[DataProvider('misfits')]
     public function testAPayloadThatDoesNotFitTheClassIsMalformed(mixed $data): void
     {
-        $this->expectException(MalformedRequest::class);
+        $this->expectException(MalformedPayload::class);
         $this->expectExceptionMessage(SubscriberOrder::class);
 
         new JobEvent('job', $data, '')->dataAs(SubscriberOrder::class);

@@ -2,14 +2,17 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Exceptions;
+namespace Dapr\Exceptions\Internal;
 
-use Dapr\Grpc\GrpcStatus;
+use Dapr\Exceptions\DaprException;
+use Dapr\Grpc\Internal\GrpcStatus;
 use Throwable;
 
 /**
  * The sidecar terminated a gRPC call with an error status. Used only by features without an HTTP API, such as the
- * workflow worker and `jobs->list()`.
+ * workflow worker and `jobs->list()`. Applications see a {@see DaprException} with the name of the status as its error code.
+ *
+ * @internal
  */
 final class GrpcException extends DaprException
 {

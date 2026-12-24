@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Exceptions\Http;
+namespace Dapr\Exceptions\Internal;
 
 use Dapr\Actors\ActorReference;
 
@@ -11,6 +11,8 @@ use Dapr\Actors\ActorReference;
  * The rejected call did not execute and had no effect; retry once the transition completes (it will run on the
  * existing activation, or on a fresh one if the turn deactivated the actor or failed). The callback handler responds
  * with `503 ERR_ACTOR_BUSY`.
+ *
+ * @internal
  */
 final class ActorBusy extends HttpException
 {

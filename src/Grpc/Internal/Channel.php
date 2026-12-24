@@ -6,9 +6,9 @@ namespace Dapr\Grpc\Internal;
 
 use Dapr\Client\SidecarConfig;
 use Dapr\Concurrency\Internal\Await;
-use Dapr\Exceptions\GrpcException;
+use Dapr\Exceptions\Internal\GrpcException;
 use Dapr\Exceptions\SidecarUnavailable;
-use Dapr\Grpc\GrpcStatus;
+use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Grpc\Internal\Http2\Connection;
 use Dapr\Grpc\Internal\Http2\Stream;
 use GuzzleHttp\Promise\PromiseInterface;

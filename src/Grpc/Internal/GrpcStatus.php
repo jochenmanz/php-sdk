@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Dapr\Grpc;
+namespace Dapr\Grpc\Internal;
 
 /**
  * gRPC status codes representing how a call ended.
+ *
+ * @internal
  */
 enum GrpcStatus: int
 {

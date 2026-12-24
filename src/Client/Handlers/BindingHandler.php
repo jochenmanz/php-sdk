@@ -13,7 +13,7 @@ use Dapr\Helpers\Internal\Hydrator;
 use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\Helpers\Internal\MetadataValue;
 
-class BindingHandler
+final class BindingHandler
 {
     public function __construct(
         private SidecarTransport $transport,

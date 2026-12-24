@@ -12,7 +12,7 @@ use Dapr\Exceptions\SidecarUnavailable;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
-class SidecarHandler
+final class SidecarHandler
 {
     public function __construct(
         private SidecarTransport $transport,
@@ -42,7 +42,7 @@ class SidecarHandler
      *
      * @throws DaprException when the sidecar is unreachable or returns an error status
      */
-    protected function probeHealth(string $path): bool
+    private function probeHealth(string $path): bool
     {
         return Await::response($this->transport, 'GET', $path)->getStatusCode() === 204;
     }

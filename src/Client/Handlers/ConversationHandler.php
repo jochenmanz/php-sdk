@@ -15,7 +15,7 @@ use Dapr\Helpers\Internal\JsonHelper;
 use Dapr\Helpers\Internal\MetadataValue;
 
 // @mago-expect lint:excessive-parameter-list — maps to Dapr conversation API request body
-class ConversationHandler
+final class ConversationHandler
 {
     public function __construct(
         private SidecarTransport $transport,

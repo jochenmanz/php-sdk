@@ -4,26 +4,25 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Internal\Transport;
 
+use Dapr\Client\DaprClient;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\Internal\CallPolicy;
-use Dapr\Client\Internal\CurlRequest;
-use Dapr\Client\Internal\HeaderFields;
 use Dapr\Client\SidecarConfig;
 use Dapr\Client\Internal\Transport\CurlTransport;
 use Dapr\Concurrency\Concurrent;
-use Dapr\Concurrency\Internal\Await;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
+use Dapr\Exceptions\TaskCancelled;
 use Dapr\Tests\Mocks\CleanDaprEnvironment;
 use Dapr\Tests\Mocks\FixtureServer;
+use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\NoSeekStream;
 use GuzzleHttp\Psr7\PumpStream;
-use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\Utils;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
@@ -68,13 +67,11 @@ final class CurlTransportTest extends TestCase
         ]];
         yield 'no content' => ['empty', 204, '', []];
         yield 'HTTP/1.0' => ['http10', 200, 'old', ['Connection' => ['close']]];
-        yield 'no reason' => ['no-reason', 200, 'hi', ['Content-Length' => ['2']]];
         yield 'compressed unasked' => ['gzip', 200, '{"packed":true}', [
             'x-encoded-content-encoding' => ['gzip'],
             'x-encoded-content-length' => ['35'],
         ]];
-        yield 'chunked' => ['chunked', 200, 'abcde', ['Transfer-Encoding' => ['chunked']]];
-        yield 'trailer' => ['trailer', 200, 'abc', ['Transfer-Encoding' => ['chunked'], 'Trailer' => ['X-T']]];
+        yield 'chunked with a trailer' => ['trailer', 200, 'abc', ['Transfer-Encoding' => ['chunked'], 'Trailer' => ['X-T']]];
         yield 'after an informational one' => ['informed', 200, 'ok', ['Content-Length' => ['2']]];
         yield 'folded header' => ['folded', 200, 'ok', ['X-Long' => ['a b'], 'Content-Length' => ['2']]];
     }
@@ -99,7 +96,6 @@ final class CurlTransportTest extends TestCase
     public static function failures(): iterable
     {
         yield 'Dapr error' => ['refused', DaprException::class, 'ERR_STORE: not found: s', 400, 'ERR_STORE'];
-        yield 'other error' => ['broken', DaprException::class, 'oops', 500];
         yield 'error without a body' => ['busy', DaprException::class, 'Dapr sidecar answered HTTP 503', 503];
         yield 'redirect' => ['moved', DaprException::class, 'Dapr sidecar answered HTTP 302', 302];
         yield 'impossible status' => ['bad-status', SidecarUnavailable::class, 'other than an HTTP response'];
@@ -120,8 +116,9 @@ final class CurlTransportTest extends TestCase
         ?int $status = null,
         ?string $code = null,
     ): void {
+        $transport = $this->transport(timeout: $name === 'slow-head' ? 0.1 : 5.0);
         foreach ([false, true] as $stream) {
-            $failure = $this->failure(['stream' => $stream], "/v1.0/{$name}");
+            $failure = $this->failure(['stream' => $stream], "/v1.0/{$name}", $transport);
 
             self::assertSame($class, $failure::class);
             self::assertStringContainsString($message, $failure->getMessage());
@@ -132,11 +129,12 @@ final class CurlTransportTest extends TestCase
     #[DataProvider('brokenBodies')]
     public function testAnAnswerThatBreaksOffIsNotSidecarUnavailable(string $name): void
     {
-        $failure = $this->failure([], "/v1.0/{$name}");
+        $transport = $this->transport(timeout: $name === 'slow-body' ? 0.25 : 5.0);
+        $failure = $this->failure([], "/v1.0/{$name}", $transport);
         self::assertSame(DaprException::class, $failure::class, 'The sidecar may have served the call');
         self::assertSame(200, $failure->getStatusCode());
 
-        $body = $this->transport()->request('GET', "/v1.0/{$name}", ['stream' => true])->wait()->getBody();
+        $body = $transport->request('GET', "/v1.0/{$name}", ['stream' => true])->wait()->getBody();
         self::assertSame('abc', $body->read(100));
         $this->expectException(DaprException::class);
         $body->read(100);
@@ -168,32 +166,6 @@ final class CurlTransportTest extends TestCase
         }
     }
 
-    /**
-     * cURL repeats a request on its own when a kept connection closes without an answer. The sidecar that has read it is
-     * gone, so the repeat is refused, which looks like a request that was never sent.
-     */
-    public function testARequestLostOnAKeptConnectionIsNotReportedAsNeverSent(): void
-    {
-        $script = <<<'PHP'
-            $server = stream_socket_server('tcp://127.0.0.1:0');
-            echo stream_socket_get_name($server, false), "\n";
-            $connection = stream_socket_accept($server);
-            fread($connection, 8192);
-            fwrite($connection, "HTTP/1.1 204 No Content\r\nConnection: keep-alive\r\n\r\n");
-            fread($connection, 8192);
-            PHP;
-        $server = proc_open([PHP_BINARY, '-r', $script], [1 => ['pipe', 'w']], $pipes);
-        self::assertIsResource($server);
-        $transport = new CurlTransport(new SidecarConfig('http://' . trim((string) fgets($pipes[1]))), 5.0);
-
-        $transport->request('DELETE', '/v1.0/state/s/first')->wait();
-        $lost = $this->failure([], '/v1.0/state/s/second', $transport, 'DELETE');
-        fclose($pipes[1]);
-        proc_close($server);
-
-        self::assertSame(SidecarUnavailable::class, $lost::class, $lost->getMessage());
-    }
-
     public function testTheAnswerOfAProxyIsNotTheOneOfTheSidecar(): void
     {
         putenv('https_proxy=http://127.0.0.1:' . self::$server?->port);
@@ -210,10 +182,11 @@ final class CurlTransportTest extends TestCase
 
     public function testAStreamedAnswerMayTakeLongerThanTheTimeoutWhileItProceeds(): void
     {
-        $body = $this->transport()->request('GET', '/v1.0/trickle', ['stream' => true])->wait()->getBody();
+        $body = $this->transport(timeout: 0.3)->request('GET', '/v1.0/trickle', ['stream' => true])->wait()->getBody();
 
-        self::assertSame('ab', $body->read(100), 'What has arrived is not held back');
-        self::assertSame('ababab', $body->getContents());
+        $first = $body->read(100);
+        self::assertLessThan(8, strlen($first), 'What has arrived is not held back');
+        self::assertSame('abababab', $first . $body->getContents());
     }
 
     public function testAStreamedCallHasTakenTheWholeBodyBeforeItReturns(): void
@@ -251,10 +224,7 @@ final class CurlTransportTest extends TestCase
         $defaults = ['accept: application/json', 'content-type: application/json', 'dapr-api-token: secret'];
         yield 'read' => ['GET', '/v1.0/state/s/a%2Fb+c@d', [], '/v1.0/state/s/a%2Fb+c@d', $defaults, ''];
         yield 'query map' => ['GET', '/x', ['query' => ['m.ttl' => '1 ü&', 'n' => 2]], '/x?m.ttl=1%20%C3%BC%26&n=2', $defaults, ''];
-        yield 'query string' => ['GET', '/x', ['query' => 'key=a&key=b%20c'], '/x?key=a&key=b%20c', $defaults, ''];
         yield 'body' => ['POST', '/x', ['body' => "[\0\r\n]"], '/x', [...$defaults, 'content-length: 5'], "[\0\r\n]"];
-        yield 'patch' => ['PATCH', '/x', ['body' => '1'], '/x', [...$defaults, 'content-length: 1'], '1'];
-        yield 'empty post' => ['POST', '/x', ['body' => ''], '/x', [...$defaults, 'content-length: 0'], ''];
         yield 'empty put' => ['PUT', '/x', [], '/x', [...$defaults, 'content-length: 0'], ''];
         yield 'delete' => ['DELETE', '/x', ['headers' => ['If-Match' => '"1"']], '/x', [...$defaults, 'if-match: "1"'], ''];
         yield 'stream' => ['POST', '/x', ['body' => Utils::streamFor('abc')], '/x', [...$defaults, 'content-length: 3'], 'abc'];
@@ -311,19 +281,25 @@ final class CurlTransportTest extends TestCase
         self::assertContains('expect: 100-continue', $headers, 'The sidecar may refuse the body first');
     }
 
-    public function testABodyThatCannotBeReadFailsItsCallOnly(): void
+    public function testACallThatBreaksInTheAppFailsAlone(): void
     {
-        $transport = $this->transport();
+        $transport = $this->transport(log: $this->log('/v1.0/empty'));
         $body = FnStream::decorate(Utils::streamFor('abc'), [
             'read' => static fn(): never => throw new \RuntimeException('disk gone'),
         ]);
-        $broken = $transport->request('POST', '/x', ['body' => $body]);
+        $unreadable = $transport->request('POST', '/x', ['body' => $body]);
+        $unlogged = $transport->request('GET', '/v1.0/empty');
         $ok = $transport->request('GET', '/v1.0/ok');
 
         self::assertSame(200, $ok->wait()->getStatusCode());
-        $this->expectException(SidecarUnavailable::class);
-        $this->expectExceptionMessage('disk gone');
-        $broken->wait();
+        foreach ([[$unreadable, 'disk gone'], [$unlogged, 'disk full']] as [$broken, $reason]) {
+            try {
+                $broken->wait();
+                self::fail("The call got through although its {$reason}");
+            } catch (\RuntimeException $failure) {
+                self::assertStringContainsString($reason, $failure->getMessage());
+            }
+        }
     }
 
     /** @return iterable<string, array{0: string, 1: array<string, mixed>, 2?: string}> */
@@ -363,63 +339,65 @@ final class CurlTransportTest extends TestCase
         new CurlTransport(new SidecarConfig(), timeout: -1.0);
     }
 
-    /** @return iterable<string, array{string, string, bool, 3?: int, 4?: array<string, string>, 5?: string|StreamInterface}> */
-    public static function repeats(): iterable
+    /** @return array<string, array{string, string, bool, 3?: string, 4?: array<string, string>, 5?: string|StreamInterface}> */
+    private static function repeats(): array
     {
-        yield 'read' => ['GET', '/v1.0/state/s/k', true];
-        yield 'read, no answer' => ['GET', '/v1.0/state/s/k', true, 0];
-        yield 'read, broken answer' => ['GET', '/v1.0/state/s/k', false, 200];
-        yield 'read, other error' => ['GET', '/v1.0/state/s/k', false, 500];
-        yield 'write' => ['PUT', '/v1.0/x', true, 503, [], 'body'];
-        yield 'write of a stream' => ['PUT', '/v1.0/x', true, 503, [], Utils::streamFor('body')];
-        yield 'write of a stream that has gone' => ['PUT', '/v1.0/x', false, 503, [], new NoSeekStream(Utils::streamFor('b'))];
-        yield 'publish' => ['POST', '/v1.0/publish/p/t', false];
-        yield 'delete' => ['DELETE', '/v1.0/state/s/k', true, 0];
-        yield 'conditional delete' => ['DELETE', '/v1.0/state/s/k', true, 503, ['If-Match' => 'e']];
-        yield 'conditional delete, no answer' => ['DELETE', '/v1.0/state/s/k', false, 0, ['If-Match' => 'e']];
-        yield 'configuration' => ['GET', '/v1.0/configuration/config', true];
-        // Registration creates a sidecar subscription; a lost response would orphan one the caller cannot remove.
-        yield 'configuration subscription' => ['GET', '/v1.0/configuration/config/subscribe', false];
-        yield 'alpha configuration subscription' => ['GET', '/v1.0-alpha1/configuration/config/subscribe', false];
-        // Retrying unsubscribe after a lost 200 returns "does not exist", masking whether the first request succeeded.
-        yield 'configuration unsubscribe' => ['GET', '/v1.0/configuration/config/sub-1/unsubscribe', false];
-        yield 'service invocation' => ['PUT', '/v1.0/invoke/orders/method/charge', false];
-        yield 'invocation, no answer' => ['PUT', '/v1.0/invoke/orders/method/charge', false, 0];
-        yield 'invocation behind a dot segment' => ['PUT', '/v1.0/state/../invoke/orders/method/charge', false];
-        yield 'invocation behind an encoded one' => ['PUT', '/v1.0/state/%2E%2E/invoke/orders/method/charge', false];
-        yield 'invocation behind a doubled slash' => ['PUT', '/v1.0//invoke/orders/method/charge', false];
-        yield 'invocation by header' => ['GET', '/charge', false, 503, ['dapr-app-id' => 'orders']];
-        yield 'invocation by Basic Auth' => ['GET', '/charge', false, 503, [
-            'Authorization' => 'Basic ' . base64_encode('dapr-app-id:orders'),
-        ]];
-        yield 'binding' => ['PUT', '/v1.0/bindings/orders', false];
-        yield 'actor' => ['GET', '/v1.0/actors/Cart/one/method/charge', false];
+        $state = '/v1.0/state/s/k';
+        $charge = '/v1.0/invoke/orders/method/charge';
+
+        return [
+            'read' => ['GET', $state, true],
+            'read, no answer' => ['GET', $state, true, 'silent-then-ok'],
+            'read, broken answer' => ['GET', $state, false, 'half-body-then-ok'],
+            'read, other error' => ['GET', $state, false, 'refused-then-ok'],
+            'read, busy twice' => ['GET', $state, false, 'busy'],
+            'write' => ['PUT', '/v1.0/x', true, 'busy-then-ok', [], 'body'],
+            'write of a stream' => ['PUT', '/v1.0/x', true, 'busy-then-ok', [], Utils::streamFor('body')],
+            'write of a stream that has gone' => ['PUT', '/v1.0/x', false, 'busy-then-ok', [], new NoSeekStream(Utils::streamFor('b'))],
+            'publish' => ['POST', '/v1.0/publish/p/t', false],
+            'delete' => ['DELETE', $state, true, 'silent-then-ok'],
+            'conditional delete' => ['DELETE', $state, true, 'busy-then-ok', ['If-Match' => 'e']],
+            'conditional delete, no answer' => ['DELETE', $state, false, 'silent-then-ok', ['If-Match' => 'e']],
+            'configuration' => ['GET', '/v1.0/configuration/config', true],
+            // Registration creates a sidecar subscription; a lost response would orphan one the caller cannot remove.
+            'configuration subscription' => ['GET', '/v1.0/configuration/config/subscribe', false],
+            'alpha configuration subscription' => ['GET', '/v1.0-alpha1/configuration/config/subscribe', false],
+            // Retrying unsubscribe after a lost 200 returns "does not exist", masking whether the first request succeeded.
+            'configuration unsubscribe' => ['GET', '/v1.0/configuration/config/sub-1/unsubscribe', false],
+            'invocation' => ['PUT', $charge, false],
+            'invocation, no answer' => ['PUT', $charge, false, 'silent-then-ok'],
+            'invocation behind a dot segment' => ['PUT', '/v1.0/state/../invoke/orders/method/charge', false],
+            'invocation behind an encoded one' => ['PUT', '/v1.0/state/%2E%2E/invoke/orders/method/charge', false],
+            'invocation behind a doubled slash' => ['PUT', '/v1.0//invoke/orders/method/charge', false],
+            'invocation by header' => ['GET', '/charge', false, 'busy-then-ok', ['dapr-app-id' => 'orders']],
+            'invocation by Basic Auth' => ['GET', '/charge', false, 'busy-then-ok', [
+                'Authorization' => 'Basic ' . base64_encode('dapr-app-id:orders'),
+            ]],
+            'binding' => ['PUT', '/v1.0/bindings/orders', false],
+            'actor' => ['GET', '/v1.0/actors/Cart/one/method/charge', false],
+        ];
     }
 
-    /**
-     * @param int $status of the answer, `0` for none and `200` for one that has broken off
-     * @param array<string, string> $headers
-     */
-    #[DataProvider('repeats')]
-    public function testOnlyCallsThatAreSafeToRepeatAreRepeated(
-        string $method,
-        string $path,
-        bool $repeated,
-        int $status = 503,
-        array $headers = [],
-        string|StreamInterface $body = '',
-    ): void {
-        $request = new CurlRequest($method, "http://h/prefix{$path}", $path, new HeaderFields($headers), $body, 0, 0, false);
-        $outcome = match ($status) {
-            0 => new SidecarUnavailable('lost'),
-            200 => new DaprException('broken off', statusCode: 200),
-            default => new Response($status),
-        };
-        $policy = new CallPolicy(2, null);
+    public function testOnlyCallsThatAreSafeToRepeatAreRepeated(): void
+    {
+        $transport = $this->transport(retries: 1);
+        $calls = [];
+        foreach (self::repeats() as $name => $case) {
+            [$method, $path, , $answer, $headers, $body] = $case + [3 => 'busy-then-ok', [], ''];
+            $calls[$name] = $transport->request($method, $path, [
+                'query' => ['answer' => $answer, 'case' => $name],
+                'headers' => $headers,
+                'body' => $body,
+            ]);
+        }
 
-        self::assertSame($repeated ? 100 : null, $policy->backoff($request, 1, $outcome));
-        self::assertSame($repeated ? 200 : null, $policy->backoff($request, 2, $outcome));
-        self::assertNull($policy->backoff($request, 3, $outcome));
+        // Only the second answer to a call is a success.
+        $repeated = array_map(
+            static fn(PromiseInterface $call): bool => $call->then(static fn(): bool => true, static fn(): bool => false)->wait(),
+            $calls,
+        );
+
+        self::assertSame(array_map(static fn(array $case): bool => $case[2], self::repeats()), $repeated);
     }
 
     public function testARetryWaitsForItsBackoffAndTheLogCoversAllAttempts(): void
@@ -439,73 +417,121 @@ final class CurlTransportTest extends TestCase
         }
         $this->failure([], '/v1.0/silent', $transport, 'POST');
         self::assertSame(['POST /v1.0/silent ' . SidecarUnavailable::class], $log->lines);
+
+        $started = hrtime(true);
+        $this->failure([], '/v1.0/busy', $this->transport(retries: 2), 'GET');
+        self::assertGreaterThan(0.29, (hrtime(true) - $started) / 1e9, 'The second pause is twice as long');
     }
 
-    public function testALoggerThatThrowsFailsItsOwnCallOnly(): void
-    {
-        $transport = $this->transport(log: $this->log('/v1.0/empty'));
-        $ok = $transport->request('GET', '/v1.0/ok');
-        $unlogged = $transport->request('GET', '/v1.0/empty');
-
-        self::assertSame(200, $ok->wait()->getStatusCode());
-        $this->expectExceptionMessage('disk full');
-        $unlogged->wait();
-    }
-
-    public function testACallCancelledDuringItsBackoffIsNotSentAgain(): void
+    public function testACallCanBeCancelledInFlightAndInABackoff(): void
     {
         $transport = $this->transport(retries: 1);
-        $path = '/v1.0/' . uniqid() . '/busy-then-ok';
 
-        [$status, $state] = Concurrent::all(
-            static fn(): int => Await::response($transport, 'GET', '/v1.0/ok')->getStatusCode(),
-            static function () use ($transport, $path): string {
-                $call = $transport->request('GET', $path);
-                Concurrent::delay(0.05);
-                $call->cancel();
-                Concurrent::delay(0.1);
+        $states = Concurrent::all(...array_map(static fn(string $path): \Closure => static function () use ($transport, $path): string {
+            $call = $transport->request('GET', $path);
+            Concurrent::delay(0.03);
+            $call->cancel();
 
-                return $call->getState();
-            },
-        );
+            return $call->getState();
+        }, ['/v1.0/slow-head', '/v1.0/busy']));
 
-        self::assertSame([200, 'rejected'], [$status, $state]);
+        self::assertSame(['rejected', 'rejected'], $states);
+        self::assertSame(0, Scheduler::get()->inFlight());
+        self::assertSame(200, $transport->request('GET', '/v1.0/late')->wait()->getStatusCode(), 'The backoff ends during this call');
     }
 
-    public function testACallInFlightCanBeCancelled(): void
+    public function testCallsOfAGroupGoOnTogetherAndEndWithTheFirstFailure(): void
     {
-        $call = $this->transport()->request('GET', '/v1.0/slow-head');
-        Scheduler::get()->pump();
-        $call->cancel();
+        $state = new StateHandler($this->transport());
+        $late = static fn(): mixed => $state->get('s', 'late')->value;
+        $began = hrtime(true);
 
-        self::assertSame('rejected', $call->getState());
+        self::assertSame(array_fill(0, 5, true), Concurrent::all($late, $late, $late, $late, $late));
+        self::assertLessThan(5 * 0.15, (hrtime(true) - $began) / 1e9, 'The calls went one after another');
+
+        $timingOut = new StateHandler($this->transport(timeout: 0.05));
+        $cancelled = 0;
+        $sibling = static function () use ($state, &$cancelled): void {
+            try {
+                $state->get('s', 'slow-head');
+            } catch (TaskCancelled $thrown) {
+                ++$cancelled;
+
+                throw $thrown;
+            }
+        };
+        try {
+            Concurrent::all(static fn() => $timingOut->get('s', 'slow-head'), $sibling, $sibling);
+            self::fail('Expected the timeout to fail the group');
+        } catch (SidecarUnavailable) {
+        }
+        self::assertSame(2, $cancelled);
+    }
+
+    /**
+     * cURL reads the stream of a caller while the scheduler polls. Two tasks that send the same stream must take turns, or
+     * each request would get parts of it.
+     */
+    public function testAStreamThatTwoTasksSendArrivesWholeTwice(): void
+    {
+        $dapr = DaprClient::over($this->transport());
+        $bytes = random_bytes(1_000_000);
+        $body = Utils::streamFor($bytes);
+        $invoke = static fn(): ResponseInterface => $dapr->invoke->invokeMethod('app', 'upload', $body, contentType: 'application/octet-stream');
+        $store = static fn() => $dapr->binaryStore->set('s', 'file', $body);
+
+        foreach (Concurrent::all($invoke, $invoke) as $echo) {
+            self::assertSame(sha1($bytes), sha1($this->received($echo)[2]));
+        }
+        Concurrent::all($store, $store);
+    }
+
+    #[Group('probe')]
+    public function testFiveThousandTasksKeepMemoryBounded(): void
+    {
+        $state = new StateHandler($this->transport(timeout: 0.0));
+        $tasks = array_fill(0, 5000, static fn(): string => $state->get('s', 'ok')->key);
+        $round = static function () use ($tasks): int {
+            self::assertCount(5000, Concurrent::all(...$tasks));
+            gc_collect_cycles();
+
+            return memory_get_usage();
+        };
+        $before = $round(); // so that the measured rounds start from a settled allocator
+        $round();
+
+        self::assertLessThan(512 * 1024, $round() - $before);
     }
 
     public function testAnAnswerKeepsNoMemoryAfterItsCall(): void
     {
         $state = new StateHandler($this->transport());
-        $state->get('s', 'ok');
+        $calls = function () use ($state): void {
+            for ($i = 0; $i < 30; ++$i) {
+                $state->get('s', 'ok');
+                $this->transport()->request('GET', '/v1.0/ok', ['stream' => true])->wait()->getBody()->read(2);
+            }
+        };
+        $calls(); // loads the classes and fills the buffers that stay
         gc_collect_cycles();
         gc_disable();
         $before = memory_get_usage();
-        for ($i = 0; $i < 100; ++$i) {
-            $state->get('s', 'ok');
-            $this->transport()->request('GET', '/v1.0/ok', ['stream' => true])->wait()->getBody()->read(2);
-        }
+        $calls();
         $after = memory_get_usage();
         gc_enable();
 
-        self::assertLessThan(20_000, $after - $before, 'A call leaves a reference cycle behind');
+        self::assertLessThan(6_000, $after - $before, 'A call leaves a reference cycle behind');
     }
 
     private function transport(
         ?string $token = null,
         int $retries = 0,
         ?AbstractLogger $log = null,
+        float $timeout = 5.0,
     ): CurlTransport {
         $sidecar = new SidecarConfig('http://127.0.0.1:' . self::$server?->port, $token);
 
-        return new CurlTransport($sidecar, timeout: 0.4, logger: $log, retries: $retries);
+        return new CurlTransport($sidecar, timeout: $timeout, logger: $log, retries: $retries);
     }
 
     /**

@@ -5,137 +5,63 @@ declare(strict_types=1);
 namespace Dapr\Tests\Client\Handlers;
 
 use Dapr\Client\ConfigurationSubscription;
-use Dapr\Client\Handlers\ConfigurationHandler;
-use Dapr\Client\Handlers\StateHandler;
+use Dapr\Client\DaprClient;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Tests\Mocks\VirtualSidecar;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+/**
+ * A sibling fails while a task subscribes. The sidecar must not keep a subscription that nobody knows.
+ */
 final class ConfigurationConcurrencyTest extends TestCase
 {
-    public function testACancellationAfterTheRegistrationAnswerStillUnsubscribesIt(): void
+    /** @return iterable<string, array{int, list<string>, ?array{int, string}, list<string>, bool}> */
+    public static function cancellations(): iterable
     {
-        $sidecar = new VirtualSidecar(['subscribe' => 2, 'bad' => 2, 'unsubscribe' => 1], ['bad']);
-        Scheduler::get()->attach($sidecar);
-        $handler = new ConfigurationHandler($sidecar);
-        $thrown = null;
-
-        try {
-            // the failing sibling comes first, so its failure is delivered before the registration's answer is read
-            Concurrent::all(static fn() => new StateHandler($sidecar)->get('s', 'bad'), static function () use (
-                $handler,
-                &$thrown,
-            ): void {
-                try {
-                    $handler->subscribe('config', ['key']);
-                } catch (TaskCancelled $cancelled) {
-                    $thrown = $cancelled;
-
-                    throw $cancelled;
-                }
-            });
-            self::fail('Expected failure to be rethrown');
-        } catch (DaprException) {
-        }
-
-        self::assertInstanceOf(TaskCancelled::class, $thrown);
-        self::assertNull(
-            $thrown->orphanedSubscription,
-            'Cleanup succeeded; no orphaned subscription should remain',
-        );
-        self::assertSame(['bad', 'subscribe', 'unsubscribe'], $sidecar->requested);
-        self::assertStringContainsString('/sub-1/unsubscribe', $this->lastPath($sidecar));
+        yield 'before the answer' => [9, [], null, ['bad', 'subscribe'], false];
+        yield 'after the answer' => [2, [], null, ['bad', 'subscribe', 'unsubscribe'], false];
+        yield 'after the answer, unsubscribe fails' => [2, ['unsubscribe'], null, ['bad', 'subscribe', 'unsubscribe'], true];
+        yield 'after the answer, unsubscribe is not confirmed' => [2, [], [200, '{"ok":false}'], ['bad', 'subscribe', 'unsubscribe'], true];
     }
 
-    public function testAFailedCleanupAfterACancellationKeepsTheSubscriptionIdForRecovery(): void
-    {
-        $sidecar = new VirtualSidecar(['subscribe' => 2, 'bad' => 2, 'unsubscribe' => 1], ['bad', 'unsubscribe']);
-        Scheduler::get()->attach($sidecar);
-        $handler = new ConfigurationHandler($sidecar);
-        $thrown = null;
-
-        try {
-            Concurrent::all(static fn() => new StateHandler($sidecar)->get('s', 'bad'), static function () use (
-                $handler,
-                &$thrown,
-            ): void {
-                try {
-                    $handler->subscribe('config', ['key']);
-                } catch (TaskCancelled $cancelled) {
-                    $thrown = $cancelled;
-
-                    throw $cancelled;
-                }
-            });
-            self::fail('Expected failure to be rethrown');
-        } catch (DaprException) {
-        }
-
-        self::assertInstanceOf(TaskCancelled::class, $thrown);
-        self::assertEquals(new ConfigurationSubscription('config', 'sub-1'), $thrown->orphanedSubscription);
-        self::assertInstanceOf(DaprException::class, $thrown->getPrevious());
-    }
-
-    public function testAnUnconfirmedCleanupAfterACancellationKeepsTheSubscriptionIdForRecovery(): void
+    /**
+     * @param int $latency of the subscription; the failure of the sibling arrives after 2 ticks
+     * @param list<string> $failing
+     * @param ?array{int, string} $unsubscribed
+     * @param list<string> $requested
+     */
+    #[DataProvider('cancellations')]
+    public function testACancelledSubscriptionIsEndedOrReported(int $latency, array $failing, ?array $unsubscribed, array $requested, bool $isOrphaned): void
     {
         $sidecar = new VirtualSidecar(
-            ['subscribe' => 2, 'bad' => 2, 'unsubscribe' => 1],
-            ['bad'],
-            answers: static fn(string $path): ?array => str_ends_with($path, '/unsubscribe') ? [200, '{"ok":false}'] : null,
+            ['subscribe' => $latency, 'bad' => 2],
+            ['bad', ...$failing],
+            answers: static fn(string $path): ?array => str_ends_with($path, '/sub-1/unsubscribe') ? $unsubscribed : null,
         );
         Scheduler::get()->attach($sidecar);
-        $handler = new ConfigurationHandler($sidecar);
+        $dapr = DaprClient::over($sidecar);
         $thrown = null;
 
         try {
-            Concurrent::all(static fn() => new StateHandler($sidecar)->get('s', 'bad'), static function () use (
-                $handler,
-                &$thrown,
-            ): void {
+            // the failing sibling comes first, so its failure is delivered before the answer of the subscription is read
+            Concurrent::all(static fn() => $dapr->state->get('s', 'bad'), static function () use ($dapr, &$thrown): void {
                 try {
-                    $handler->subscribe('config', ['key']);
+                    $dapr->configuration->subscribe('config', ['key']);
                 } catch (TaskCancelled $cancelled) {
-                    $thrown = $cancelled;
-
-                    throw $cancelled;
+                    throw $thrown = $cancelled;
                 }
             });
-            self::fail('Expected failure to be rethrown');
+            self::fail('Expected the failure of the sibling');
         } catch (DaprException) {
         }
 
+        self::assertSame($requested, $sidecar->requested);
         self::assertInstanceOf(TaskCancelled::class, $thrown);
-        self::assertEquals(new ConfigurationSubscription('config', 'sub-1'), $thrown->orphanedSubscription);
-        self::assertInstanceOf(DaprException::class, $thrown->getPrevious());
-    }
-
-    public function testACancellationWhileTheRegistrationIsPendingSendsNoUnsubscribe(): void
-    {
-        $sidecar = new VirtualSidecar(['subscribe' => 9, 'bad' => 1], ['bad']);
-        Scheduler::get()->attach($sidecar);
-        $handler = new ConfigurationHandler($sidecar);
-
-        try {
-            Concurrent::all(static fn() => new StateHandler($sidecar)->get('s', 'bad'), static fn() => $handler->subscribe(
-                'config',
-                ['key'],
-            ));
-            self::fail('Expected failure to be rethrown');
-        } catch (DaprException) {
-        }
-
-        self::assertSame(
-            ['bad', 'subscribe'],
-            $sidecar->requested,
-            'Unsubscribe must not be sent when registration outcome is unknown',
-        );
-    }
-
-    private function lastPath(VirtualSidecar $sidecar): string
-    {
-        return $sidecar->paths[array_key_last($sidecar->paths)] ?? '';
+        self::assertEquals($isOrphaned ? new ConfigurationSubscription('config', 'sub-1') : null, $thrown->orphanedSubscription);
+        self::assertSame($isOrphaned, $thrown->getPrevious() instanceof DaprException);
     }
 }

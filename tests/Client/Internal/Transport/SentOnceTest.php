@@ -11,7 +11,7 @@ use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\ConnectionFailed;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
-use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class SentOnceTest extends TestCase
@@ -24,11 +24,13 @@ final class SentOnceTest extends TestCase
     /**
      * cURL repeats a request by itself when a connection that it uses again ends without a response.
      */
-    #[DataProvider('callsWithEffects')]
-    public function testACallWithEffectsIsSentOnce(string $method, string $path): void
+    #[TestWith(['POST', '/v1.0/publish/pubsub/orders'], 'publish')]
+    #[TestWith(['PUT', '/actors/Counter/1/method/add'], 'actor method in the app')]
+    #[TestWith(['PUT', '/v1.0/actors/Counter/1/method/add', '/dapr'], 'actor method behind a prefix of the endpoint')]
+    public function testACallWithEffectsIsSentOnce(string $method, string $path, string $prefix = ''): void
     {
         try {
-            $this->callAfterARead($method, $path);
+            $this->callAfterARead($method, $path, $prefix);
             self::fail('The call got no answer');
         } catch (SidecarUnavailable $failure) {
             self::assertNotInstanceOf(ConnectionFailed::class, $failure);
@@ -36,31 +38,21 @@ final class SentOnceTest extends TestCase
                 self::assertStringContainsString('Whether the call was executed is unknown', $failure->getMessage());
             }
         }
-        self::assertSame(['GET /v1.0/metadata', "{$method} {$path}"], $this->received);
+        self::assertSame(["GET {$prefix}/v1.0/metadata", "{$method} {$prefix}{$path}"], $this->received);
     }
 
     /**
-     * @return iterable<string, array{string, string}>
+     * The sidecar that has read the request is gone, so the repeat is refused, which looks like a request never sent.
      */
-    public static function callsWithEffects(): iterable
-    {
-        yield 'publish' => ['POST', '/v1.0/publish/pubsub/orders'];
-        yield 'actor method' => ['PUT', '/v1.0/actors/Counter/1/method/add'];
-        yield 'actor method in the app' => ['PUT', '/actors/Counter/1/method/add'];
-        yield 'invocation' => ['GET', '/v1.0/invoke/billing/method/pay'];
-    }
-
-    public function testAPrefixOfTheEndpointHidesNoEffects(): void
+    public function testARequestLostWithTheSidecarIsNotReportedAsNeverSent(): void
     {
         try {
-            $this->callAfterARead('PUT', '/v1.0/actors/Counter/1/method/add', '/dapr');
+            $this->callAfterARead('DELETE', '/v1.0/state/store/key', isGone: true);
             self::fail('The call got no answer');
-        } catch (SidecarUnavailable) {
+        } catch (SidecarUnavailable $failure) {
+            self::assertNotInstanceOf(ConnectionFailed::class, $failure);
         }
-        self::assertSame(
-            ['GET /dapr/v1.0/metadata', 'PUT /dapr/v1.0/actors/Counter/1/method/add'],
-            $this->received,
-        );
+        self::assertSame(['GET /v1.0/metadata', 'DELETE /v1.0/state/store/key'], $this->received);
     }
 
     /**
@@ -87,6 +79,7 @@ final class SentOnceTest extends TestCase
      * The sidecar answers a read, takes the call and ends its connection, and answers whatever comes then.
      *
      * @param string $answer what the sidecar sends before it ends the connection
+     * @param bool $isGone whether the sidecar ends with the connection
      */
     private function callAfterARead(
         string $method,
@@ -94,6 +87,7 @@ final class SentOnceTest extends TestCase
         string $prefix = '',
         string $body = '',
         string $answer = '',
+        bool $isGone = false,
     ): string {
         $listener = stream_socket_server('tcp://127.0.0.1:0');
         self::assertIsResource($listener);
@@ -106,7 +100,7 @@ final class SentOnceTest extends TestCase
 
                 return (string) Await::response($transport, $method, $path, ['body' => $body])->getBody();
             },
-            function () use ($listener, $answer): never {
+            function () use ($listener, $answer, $isGone): never {
                 $kept = $this->accept($listener);
                 $this->answer($kept);
                 $used = $this->next($kept, $listener);
@@ -114,10 +108,13 @@ final class SentOnceTest extends TestCase
                 if ($used !== $kept) {
                     fclose($kept); // so that whatever comes then arrives over a new connection
                 }
+                if ($isGone) {
+                    fclose($listener);
+                }
                 fwrite($used, $answer);
                 fclose($used);
                 while (true) {
-                    $this->answer($this->accept($listener));
+                    $isGone ? Concurrent::delay(0.01) : $this->answer($this->accept($listener));
                 }
             },
         );

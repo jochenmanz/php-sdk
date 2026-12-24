@@ -4,132 +4,121 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Handlers;
 
-use Dapr\Tests\DaprTests;
+use Closure;
+use Dapr\Client\Handlers\SidecarHandler;
+use Dapr\Client\Handlers\StateHandler;
+use Dapr\Concurrency\Concurrent;
+use Dapr\Concurrency\Internal\Scheduler;
+use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\SidecarUnavailable;
+use Dapr\Exceptions\TaskCancelled;
+use Dapr\Tests\Fixtures\AppCallback\RecordingLogger;
+use Dapr\Tests\Mocks\MockTransport;
+use Dapr\Tests\Mocks\VirtualSidecar;
 use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
 
-class SidecarHandlerTest extends DaprTests
+final class SidecarHandlerTest extends TestCase
 {
-    public function testIsHealthy()
+    public function testASidecarIsHealthyOnlyWhenItSaysSo(): void
     {
-        $container = $this->getHttpClientStack(
-            [
-                new Response(204)
-            ]
-        );
-        $handler = $this->getNewSidecarHandler($container->client);
-        $this->assertTrue($handler->isHealthy());
-        $request = $container->history[0]['request'];
-        $this->assertRequestUri('/v1.0/healthz', $request);
+        $sidecar = new SidecarHandler(new MockTransport([new Response(204), new Response(500), new SidecarUnavailable('timed out')]));
+
+        self::assertSame([true, false, false], [$sidecar->isHealthy(), $sidecar->isHealthy(), $sidecar->isHealthy()]);
     }
 
-    public function testIsNotHealthy() {
-        $container = $this->getHttpClientStack(
-            [
-                new Response(500)
-            ]
-        );
-        $handler = $this->getNewSidecarHandler($container->client);
-        $this->assertFalse($handler->isHealthy());
-        $request = $container->history[0]['request'];
-        $this->assertRequestUri('/v1.0/healthz', $request);
-    }
-
-    public function testTimeout() {
-        $container = $this->getHttpClientStack(
-            [
-                new SidecarUnavailable('timed out')
-            ]
-        );
-        $handler = $this->getNewSidecarHandler($container->client);
-        $this->assertFalse($handler->isHealthy());
-        $request = $container->history[0]['request'];
-        $this->assertRequestUri('/v1.0/healthz', $request);
-    }
-
-    public function testAwaitSidecarStartedReturnsWhenHealthy(): void
+    public function testReadinessIsPolledUntilItIsReachedWithoutHoldingUpSiblings(): void
     {
-        $container = $this->getHttpClientStack([
-            new Response(500),
-            new Response(204),
-        ]);
-        $handler = $this->getNewSidecarHandler($container->client);
+        $events = [];
+        $sidecar = new VirtualSidecar(['quick' => 2], answers: static function (string $path) use (&$events): ?array {
+            if (!str_ends_with($path, '/healthz/outbound')) {
+                return null;
+            }
+            $events[] = 'poll';
 
-        $handler->awaitStarted(retryIntervalMs: 0, maxAttempts: 3);
+            return [count($events) < 4 ? 503 : 204, ''];
+        });
+        Scheduler::get()->attach($sidecar);
 
-        self::assertCount(2, $container->history);
-        foreach ($container->history as $call) {
-            self::assertSame('GET', $call['request']->getMethod());
-            self::assertSame('/v1.0/healthz/outbound', $call['request']->getUri()->getPath());
+        Concurrent::all(
+            static fn() => new SidecarHandler($sidecar)->awaitStarted(retryIntervalMs: 20, maxAttempts: 5),
+            static function () use ($sidecar, &$events): void {
+                new StateHandler($sidecar)->get('s', 'quick');
+                $events[] = 'sibling';
+            },
+        );
+
+        self::assertSame(['poll', 'sibling', 'poll', 'poll'], $events);
+        self::assertSame(0, $sidecar->blockingWaits);
+    }
+
+    public function testAWaitForReadinessEndsWithItsLastProbeAndSaysWhy(): void
+    {
+        foreach ([2 => 2, 0 => 1] as $maxAttempts => $probes) {
+            $transport = new MockTransport(array_fill(0, 3, new Response(500, [], '{"errorCode":"ERR","message":"no store"}')));
+            try {
+                new SidecarHandler($transport)->awaitStarted(retryIntervalMs: 0, maxAttempts: $maxAttempts);
+                self::fail('The sidecar never became ready');
+            } catch (SidecarUnavailable $failure) {
+                self::assertStringContainsString("not become healthy after {$probes} attempts", $failure->getMessage());
+                self::assertStringContainsString('no store', (string) $failure->getPrevious()?->getMessage());
+            }
+            self::assertCount($probes, $transport->history);
         }
     }
 
-    public function testAwaitSidecarStartedThrowsOnTimeout(): void
+    public function testANegativeRetryIntervalIsRejectedWithoutRequests(): void
     {
-        $this->expectException(\Dapr\Exceptions\SidecarUnavailable::class);
-        $this->expectExceptionMessage('Sidecar did not become healthy after 2 attempts');
-
-        $container = $this->getHttpClientStack([
-            new Response(500),
-            new Response(500),
-        ]);
-        $handler = $this->getNewSidecarHandler($container->client);
-
-        $handler->awaitStarted(retryIntervalMs: 0, maxAttempts: 2);
+        $this->expectException(\ValueError::class);
+        new SidecarHandler(new MockTransport())->awaitStarted(retryIntervalMs: -1);
     }
 
-    public function testNegativeRetryIntervalIsRejectedWithoutRequests(): void
+    public function testAFailedShutdownIsLoggedBecausePhpIsEndingToo(): void
     {
-        $container = $this->getHttpClientStack();
-        try {
-            $this->getNewSidecarHandler($container->client)->awaitStarted(retryIntervalMs: -1);
-            self::fail('Expected ValueError');
-        } catch (\ValueError) {
-            self::assertCount(0, $container->history);
-        }
+        $logger = new RecordingLogger();
+        $transport = new MockTransport([new Response(500, [], '{"errorCode":"ERR","message":"still busy"}')]);
+
+        new SidecarHandler($transport, $logger)->createShutdownHandler()();
+
+        self::assertSame('/v1.0/shutdown', $transport->lastRequest()?->getUri()->getPath());
+        self::assertSame('error', $logger->records[0][0] ?? null);
+        self::assertStringContainsString('still busy', $logger->records[0][2]['message']);
     }
 
-    public function testShutdownHandlerPostsToSidecar(): void
+    /** @return iterable<string, array{Closure(SidecarHandler): mixed}> */
+    public static function interruptedCalls(): iterable
     {
-        $container = $this->getHttpClientStack([new Response(204)]);
-        ($this->getNewSidecarHandler($container->client)->createShutdownHandler())();
-        self::assertCount(1, $container->history);
-        self::assertSame('POST', $container->history[0]['request']->getMethod());
-        self::assertSame('/v1.0/shutdown', $container->history[0]['request']->getUri()->getPath());
+        yield 'health' => [static fn(SidecarHandler $sidecar) => $sidecar->isHealthy()];
+        yield 'readiness, in a pause' => [static fn(SidecarHandler $sidecar) => $sidecar->awaitStarted(retryIntervalMs: 30_000)];
+        yield 'shutdown handler' => [static fn(SidecarHandler $sidecar) => $sidecar->createShutdownHandler()()];
     }
 
-    public function testAFailedWaitDoesNotPauseAfterItsLastProbeAndProbesAtLeastOnce(): void
+    /** @param Closure(SidecarHandler): mixed $call */
+    #[DataProvider('interruptedCalls')]
+    public function testACancellationIsNotTakenForAFailureOfTheSidecar(Closure $call): void
     {
-        $container = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(500), new \GuzzleHttp\Psr7\Response(500)]);
-        $handler = $this->getNewSidecarHandler($container->client);
+        $sidecar = new VirtualSidecar(['bad' => 3, 'outbound' => 1], ['bad', 'outbound'], defaultLatency: 9);
+        Scheduler::get()->attach($sidecar);
+        $logger = new RecordingLogger();
+        $thrown = null;
         $started = hrtime(true);
 
         try {
-            $handler->awaitStarted(retryIntervalMs: 300, maxAttempts: 1);
-            self::fail('Expected SidecarUnavailable when sidecar never becomes healthy');
-        } catch (\Dapr\Exceptions\SidecarUnavailable) {
+            Concurrent::all(static function () use ($call, $sidecar, $logger, &$thrown): void {
+                try {
+                    $call(new SidecarHandler($sidecar, $logger));
+                } catch (TaskCancelled $cancelled) {
+                    throw $thrown = $cancelled;
+                }
+            }, static fn() => new StateHandler($sidecar)->get('s', 'bad'));
+            self::fail('Expected the failure of the sibling');
+        } catch (DaprException) {
         }
 
-        self::assertLessThan(0.25, (hrtime(true) - $started) / 1e9, 'Should not pause after the last probe');
-        self::assertCount(1, $container->history);
-        try {
-            $handler->awaitStarted(retryIntervalMs: 0, maxAttempts: 0);
-        } catch (\Dapr\Exceptions\SidecarUnavailable) {
-        }
-        self::assertCount(2, $container->history, 'maxAttempts: 0 still probes once');
-    }
-
-    public function testAFailedShutdownIsLoggedWithItsReason(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(500, body: '{"errorCode":"ERR","message":"still busy"}')]);
-        $logger = new \Dapr\Tests\Fixtures\AppCallback\RecordingLogger();
-
-        new \Dapr\Client\Handlers\SidecarHandler(
-            $stack->client,
-            $logger,
-        )->createShutdownHandler()();
-
-        $this->assertSame('error', $logger->records[0][0] ?? null);
-        $this->assertStringContainsString('still busy', $logger->records[0][2]['message']);
+        self::assertInstanceOf(TaskCancelled::class, $thrown);
+        self::assertSame([], $logger->records);
+        self::assertLessThan(10, (hrtime(true) - $started) / 1e9);
+        self::assertSame(0, Scheduler::get()->liveTasks());
     }
 }

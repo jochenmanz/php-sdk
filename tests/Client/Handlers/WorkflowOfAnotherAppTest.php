@@ -58,14 +58,9 @@ class WorkflowOfAnotherAppTest extends TestCase
         );
         self::assertSame('b', $orders->rerun('a', 1));
         self::assertSame(['targetAppID' => 'orders'], $this->sidecar->rpcs[0]['request']['router'] ?? null);
-    }
 
-    public function testTheHandlerOfTheOwnAppStaysAsItIs(): void
-    {
-        $this->workflows->forApp('orders');
         $this->workflows->terminate('a');
-
-        self::assertSame([], $this->sidecar->requests[0]->query);
+        self::assertSame([], array_last($this->sidecar->requests)?->query, 'The handler of the own app stays as it is');
     }
 
     public function testListingAndHistoryDoNotSilentlyAnswerForTheOwnApp(): void

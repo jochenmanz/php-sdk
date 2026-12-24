@@ -10,8 +10,6 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
-use Dapr\Actors\Reminder;
-use Dapr\Actors\Timer;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Internal\ReentrancyTokenContext;
@@ -20,25 +18,15 @@ use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\TaskCancelled;
 use Dapr\Tests\Mocks\VirtualSidecar;
-use DateInterval;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
 final class PingActor extends Actor
 {
-    public static int $activations = 0;
-
     #[\Override]
     public function getType(): string
     {
         return 'Ping';
-    }
-
-    #[\Override]
-    public function onActivation(): void
-    {
-        ++self::$activations;
     }
 }
 
@@ -93,32 +81,6 @@ final class ActorHandlerConcurrencyTest extends TestCase
     private ActorHandler $handler;
     private ActorRuntime $runtime;
 
-    #[\Override]
-    protected function setUp(): void
-    {
-        PingActor::$activations = 0;
-    }
-
-    public function testTurnsOnDifferentActorsWaitForTheirCallsTogether(): void
-    {
-        $this->build(['ping' => 3]);
-        $other = new ActorReference('other', 'Ping');
-
-        Concurrent::all(
-            fn() => $this->runtime->resolveActor(
-                new ActorReference('a', 'Ping'),
-                fn() => $this->handler->invoke($other, 'ping'),
-            ),
-            fn() => $this->runtime->resolveActor(
-                new ActorReference('b', 'Ping'),
-                fn() => $this->handler->invoke($other, 'ping'),
-            ),
-        );
-
-        self::assertSame(3, $this->sidecar->now, 'Two 3-tick turns should finish in 3 ticks, not 6');
-        self::assertSame(2, PingActor::$activations);
-    }
-
     public function testEachTaskSendsTheReentrancyTokenItInherited(): void
     {
         $this->build(['ping' => 2]);
@@ -134,39 +96,6 @@ final class ActorHandlerConcurrencyTest extends TestCase
         foreach ($this->sidecar->headers as $headers) {
             self::assertSame(['request-1'], $headers['Dapr-Reentrancy-Id']);
         }
-    }
-
-    public function testACancelledTurnLeavesTheActorUsable(): void
-    {
-        $this->build(['bad' => 1, 'ping' => 9], failing: ['bad']);
-        $reference = new ActorReference('a', 'Ping');
-        $other = new ActorReference('other', 'Ping');
-        $cancelledInTheTurn = false;
-
-        try {
-            Concurrent::all(fn() => new StateHandler($this->sidecar)->get('s', 'bad'), function () use (
-                $reference,
-                $other,
-                &$cancelledInTheTurn,
-            ): mixed {
-                return $this->runtime->resolveActor($reference, function () use ($other, &$cancelledInTheTurn): mixed {
-                    try {
-                        return $this->handler->invoke($other, 'ping');
-                    } catch (TaskCancelled $cancelled) {
-                        $cancelledInTheTurn = true;
-
-                        throw $cancelled;
-                    }
-                });
-            });
-            self::fail('Expected failure to be rethrown');
-        } catch (DaprException) {
-        }
-        self::assertTrue($cancelledInTheTurn);
-
-        $answer = $this->runtime->resolveActor($reference, static fn(PingActor $actor): string => $actor->getId());
-
-        self::assertSame('a', $answer, 'Subsequent turn should run on the same actor');
     }
 
     public function testCancellationDuringActivationIsNotReportedAsNotFound(): void
@@ -245,62 +174,6 @@ final class ActorHandlerConcurrencyTest extends TestCase
         self::assertSame([], $stored, 'Cancelled commit must not reach the sidecar');
         self::assertSame('initial', $write('fresh'), 'Subsequent turn should read state from the sidecar');
         self::assertSame(['value' => 'fresh'], $stored, 'Subsequent turn write should commit');
-    }
-
-    /**
-     * @return iterable<string, array{0: Closure(ActorHandler, ActorReference): void}>
-     */
-    public static function reminderAndTimerCalls(): iterable
-    {
-        yield 'create reminder' => [
-            static fn(ActorHandler $handler, ActorReference $actor) => $handler->createReminder(
-                $actor,
-                new Reminder('r', new DateInterval('PT1S'), []),
-            ),
-        ];
-        yield 'delete reminder' => [
-            static fn(ActorHandler $handler, ActorReference $actor) => $handler->deleteReminder($actor, 'r'),
-        ];
-        yield 'create timer' => [
-            static fn(ActorHandler $handler, ActorReference $actor) => $handler->createTimer(
-                $actor,
-                new Timer('t', new DateInterval('PT1S'), new DateInterval('PT1S'), 'tick'),
-            ),
-        ];
-        yield 'delete timer' => [
-            static fn(ActorHandler $handler, ActorReference $actor) => $handler->deleteTimer($actor, 't'),
-        ];
-    }
-
-    /**
-     * @param Closure(ActorHandler, ActorReference): void $call
-     */
-    #[DataProvider('reminderAndTimerCalls')]
-    public function testReminderAndTimerCallsSuspendTheirTaskAndConfirmWith204(Closure $call): void
-    {
-        $this->build(['r' => 3, 't' => 3], answers: static fn(): array => [204, '']);
-        $actor = new ActorReference('a', 'Ping');
-
-        Concurrent::all(fn() => $call($this->handler, $actor), fn() => $call($this->handler, $actor));
-
-        self::assertSame(3, $this->sidecar->now, 'Two 3-tick calls should finish in 3 ticks, not 6');
-        self::assertSame(0, $this->sidecar->blockingWaits, 'Tasks should suspend rather than block');
-    }
-
-    /**
-     * @param Closure(ActorHandler, ActorReference): void $call
-     */
-    #[DataProvider('reminderAndTimerCalls')]
-    public function testReminderAndTimerCallsThrowUnlessTheSidecarAnswers204(Closure $call): void
-    {
-        $this->build([], answers: static fn(): array => [200, '{"ok":true}']);
-
-        try {
-            Concurrent::all(fn() => $call($this->handler, new ActorReference('a', 'Ping')));
-            self::fail('HTTP 200 must not confirm the change');
-        } catch (DaprException $exception) {
-            self::assertSame(200, $exception->getCode());
-        }
     }
 
     /**

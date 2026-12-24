@@ -18,6 +18,8 @@ use Dapr\Helpers\Internal\Secret;
 final readonly class CacheEnvelope
 {
     private const int CODEC = 1;
+    /** Symfony's class for a value together with its expiry and its tags. */
+    private const string WRAPPER = "\xA9";
 
     public function __construct(
         private string $storeName,
@@ -33,33 +35,41 @@ final readonly class CacheEnvelope
     /**
      * @return array{value: string, expiration: int|null, codec: int, signature: string}|null
      */
-    public function encode(DaprCacheItem $item): ?array
+    public function encode(string $key, mixed $value, ?int $expiration): ?array
     {
-        $payload = $item->toPayload();
+        // @mago-expect analysis:mixed-assignment — A cache takes any value.
+        $content = self::content($value);
         // Without a serialization key, allow data-only values (reject all objects, including enum cases).
         if (
-            self::hasUnsupportedValue($payload['value'])
-            || $this->serializationKey === null && ValueGraph::any($payload['value'], is_object(...))
+            self::hasUnsupportedValue($content)
+            || $this->serializationKey === null && ValueGraph::any($content, is_object(...))
         ) {
             return null;
         }
         try {
-            $serialized = serialize($payload['value']);
+            $serialized = serialize($value);
         } catch (\Throwable) {
             return null;
         }
 
         return [
             'value' => base64_encode($serialized),
-            'expiration' => $payload['expiration'],
+            'expiration' => $expiration,
             'codec' => self::CODEC,
-            'signature' => $this->signature($item->getKey(), $serialized, $payload['expiration']),
+            'signature' => $this->signature($key, $serialized, $expiration),
         ];
     }
 
     /**
-     * @return array{value: mixed, expiration: int|null}|null entry payload, or `null` if absent, malformed,
-     *                                                        unauthenticated, or corrupt
+     * What the application has stored, without the wrapper that Symfony puts around some values.
+     */
+    private static function content(mixed $value): mixed
+    {
+        return is_object($value) && $value::class === self::WRAPPER ? $value->value : $value;
+    }
+
+    /**
+     * @return array{value: mixed}|null `null` if the entry is absent, expired, malformed, unauthenticated or corrupt
      */
     public function decode(string $key, mixed $payload): ?array
     {
@@ -74,18 +84,19 @@ final readonly class CacheEnvelope
         }
 
         $expiration = is_int($payload['expiration'] ?? null) ? $payload['expiration'] : null;
+        if ($expiration !== null && $expiration <= time()) {
+            return null; // not every store deletes expired keys
+        }
         if (!array_key_exists('codec', $payload)) {
             // Unsigned legacy entries without a codec cannot be authenticated; reject when a signing key is set.
-            return (
-                $this->serializationKey === null ? ['value' => $payload['value'], 'expiration' => $expiration] : null
-            );
+            return $this->serializationKey === null ? ['value' => $payload['value']] : null;
         }
         $serialized = $this->verifiedSerialization($key, $payload, $expiration);
         if ($serialized === null) {
             return null;
         }
         try {
-            return ['value' => $this->unserializeComplete($serialized), 'expiration' => $expiration];
+            return ['value' => $this->unserializeComplete($serialized)];
         } catch (\Throwable) {
             return null;
         }
@@ -167,13 +178,15 @@ final readonly class CacheEnvelope
         });
         try {
             // @mago-expect analysis:mixed-assignment — Serialized cache values are intentionally mixed.
-            $value = unserialize($serialized, ['allowed_classes' => $this->serializationKey !== null]);
+            $value = unserialize($serialized, [
+                'allowed_classes' => $this->serializationKey !== null ?: [self::WRAPPER],
+            ]);
             // Without a key, reject all objects (allowed_classes => false still restores enums and incomplete classes).
             // With a key, reject only unavailable classes (__PHP_Incomplete_Class).
             $refused = $this->serializationKey === null
                 ? is_object(...)
                 : static fn(mixed $node): bool => $node instanceof \__PHP_Incomplete_Class;
-            if (ValueGraph::any($value, $refused)) {
+            if (ValueGraph::any(self::content($value), $refused)) {
                 throw new \UnexpectedValueException('Unsupported object in cache value');
             }
 

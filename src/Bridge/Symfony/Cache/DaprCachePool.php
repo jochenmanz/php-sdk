@@ -5,184 +5,100 @@ declare(strict_types=1);
 namespace Dapr\Bridge\Symfony\Cache;
 
 use Dapr\Bridge\Symfony\Cache\Internal\CacheEnvelope;
-use Dapr\Bridge\Symfony\Cache\Internal\DaprCacheItem;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\State\StateItem;
-use Psr\Cache\CacheItemInterface;
-use Psr\Cache\CacheItemPoolInterface;
+use Symfony\Component\Cache\Adapter\AbstractAdapter;
 
-// @mago-expect lint:too-many-methods — PSR-6 CacheItemPoolInterface requires 11 public methods by spec
-// @mago-expect lint:cyclomatic-complexity — PSR-6 deferred entries are read back, superseded and committed per key
-final class DaprCachePool implements CacheItemPoolInterface
+/**
+ * A Symfony cache pool in a Dapr state store. As with the other pools of Symfony, a failed call is a miss, or `false` for a
+ * write, and a warning in the log.
+ */
+final class DaprCachePool extends AbstractAdapter
 {
-    private const string KEY_PATTERN = '/^[A-Za-z0-9_.-]+$/D';
-
-    /**
-     * Deferred entries keyed by cache key alongside their enqueue generation. Because another task may modify or
-     * delete an entry while a commit suspends, the generation lets commit() detect superseded entries.
-     *
-     * @var array<string, array{DaprCacheItem, int}>
-     */
-    private array $deferred = [];
-    private int $generation = 0;
-
     private readonly CacheEnvelope $envelope;
 
+    /**
+     * @param ?string $serializationKey signs the entries, which allows objects in them
+     */
     public function __construct(
-        private StateHandler $state,
-        private string $storeName = 'statestore',
-        private string $prefix = 'cache:',
+        private readonly StateHandler $state,
+        private readonly string $storeName = 'statestore',
+        private readonly string $prefix = 'cache:',
         #[\SensitiveParameter]
         ?string $serializationKey = null,
     ) {
+        parent::__construct();
         $this->envelope = new CacheEnvelope($storeName, $prefix, $serializationKey);
     }
 
-    public function getItem(string $key): CacheItemInterface
+    /**
+     * Reads one key after the other, so that the first failed call ends it: the adapter counts the rest as misses.
+     *
+     * @return \Generator<string, mixed>
+     */
+    #[\Override]
+    protected function doFetch(array $ids): \Generator
     {
-        $this->assertValidKey($key);
-        $queued = $this->deferred[$key][0] ?? null;
-        if ($queued !== null) {
-            return DaprCacheItem::fromPayload($key, $queued->toPayload());
+        /** @var string $id */
+        foreach ($ids as $id) {
+            $entry = $this->envelope->decode($id, $this->state->get($this->storeName, $this->prefix . $id)->value);
+            if ($entry !== null) {
+                yield $id => $entry['value'];
+            }
         }
+    }
 
-        // @mago-expect analysis:mixed-assignment — Validated by CacheEnvelope::decode().
-        $payload = $this->state->get($this->storeName, $this->prefix . $key)->value;
-        $data = $this->envelope->decode($key, $payload);
-
-        return $data === null ? new DaprCacheItem($key) : DaprCacheItem::fromPayload($key, $data);
+    #[\Override]
+    protected function doHave(string $id): bool
+    {
+        return $this->doFetch([$id])->valid();
     }
 
     /**
-     * @param array<string> $keys
-     *
-     * @return array<array-key, CacheItemInterface> by key, which PHP turns into an integer if it is numeric
+     * Dapr cannot list the keys of a store.
      */
-    public function getItems(array $keys = []): array
+    #[\Override]
+    protected function doClear(string $namespace): bool
     {
-        $items = [];
-        foreach ($keys as $key) {
-            $items[$key] = $this->getItem($key);
-        }
-
-        return $items;
-    }
-
-    public function hasItem(string $key): bool
-    {
-        return $this->getItem($key)->isHit();
-    }
-
-    public function clear(): bool
-    {
-        $this->deferred = [];
-
-        // Dapr state stores do not provide portable key enumeration for a pool namespace.
         return false;
     }
 
-    public function deleteItem(string $key): bool
+    #[\Override]
+    protected function doDelete(array $ids): bool
     {
-        $this->assertValidKey($key);
-
-        unset($this->deferred[$key]);
-
-        $this->state->delete($this->storeName, $this->prefix . $key);
-
-        return true;
-    }
-
-    public function deleteItems(array $keys): bool
-    {
-        foreach ($keys as $key) {
-            $this->deleteItem($key);
-        }
-
-        return true;
-    }
-
-    public function save(CacheItemInterface $item): bool
-    {
-        if (!$item instanceof DaprCacheItem) {
-            return false;
-        }
-        $this->assertValidKey($item->getKey());
-        // Supersede any deferred entry for this key so a subsequent commit() will not overwrite this save.
-        unset($this->deferred[$item->getKey()]);
-
-        return $this->write($item);
-    }
-
-    private function write(DaprCacheItem $item): bool
-    {
-        $payload = $this->envelope->encode($item);
-        if ($payload === null) {
-            return false;
-        }
-        $ttl = $item->secondsLeft();
-        if ($ttl !== null && $ttl <= 0) {
-            // State stores interpret TTL 0 as persistent (no expiry), so delete already-expired items instead.
-            $this->state->delete($this->storeName, $this->prefix . $item->getKey());
-
-            return true;
-        }
-
-        $this->state->save(
+        $this->state->delete(
             $this->storeName,
-            new StateItem(
-                $this->prefix . $item->getKey(),
-                $payload,
-                metadata: $ttl === null
-                    ? []
-                    : [
-                        'ttlInSeconds' => (string) $ttl,
-                    ],
-            ),
+            ...array_map(fn(string $id): string => $this->prefix . $id, array_values($ids)),
         );
 
         return true;
     }
 
-    public function saveDeferred(CacheItemInterface $item): bool
+    /**
+     * @param array<array-key, mixed> $values by ID, which PHP turns into an integer if it is numeric
+     *
+     * @return list<array-key> the IDs whose values cannot be stored
+     */
+    #[\Override]
+    protected function doSave(array $values, int $lifetime): array
     {
-        if (!$item instanceof DaprCacheItem) {
-            return false;
-        }
-        $this->assertValidKey($item->getKey());
-        if ($this->envelope->encode($item) === null) {
-            return false;
-        }
-
-        $this->deferred[$item->getKey()] = [$item, ++$this->generation];
-
-        return true;
-    }
-
-    public function commit(): bool
-    {
-        $success = true;
-        foreach ($this->deferred as $key => $queued) {
-            // Another task may have modified or removed this key while an earlier save suspended.
-            if (($this->deferred[$key] ?? null) !== $queued) {
+        $items = [];
+        $refused = [];
+        $expiration = $lifetime > 0 ? time() + $lifetime : null;
+        // @mago-expect analysis:mixed-assignment — A cache takes any value.
+        foreach ($values as $id => $value) {
+            $entry = $this->envelope->encode((string) $id, $value, $expiration);
+            if ($entry === null) {
+                $refused[] = $id;
                 continue;
             }
-            // Clear only acknowledged saves matching the generation we wrote; exceptions keep entries retryable.
-            if (!$this->write($queued[0])) {
-                $success = false;
-                continue;
-            }
-            if (($this->deferred[$key] ?? null) === $queued) {
-                unset($this->deferred[$key]);
-            }
+            $metadata = $lifetime > 0 ? ['ttlInSeconds' => $lifetime] : [];
+            $items[] = new StateItem($this->prefix . $id, $entry, metadata: $metadata);
+        }
+        if ($items !== []) {
+            $this->state->save($this->storeName, ...$items);
         }
 
-        return $success;
-    }
-
-    private function assertValidKey(string $key): void
-    {
-        if (preg_match(self::KEY_PATTERN, $key) !== 1) {
-            throw new InvalidCacheKey("Invalid cache key: {$key}");
-        }
+        return $refused;
     }
 }

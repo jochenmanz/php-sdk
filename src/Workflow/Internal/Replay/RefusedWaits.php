@@ -50,6 +50,12 @@ final class RefusedWaits
         if (!headers_sent()) {
             http_response_code(500);
         }
-        exit(1); // no `catch` or `finally` of the workflow runs any more
+        try {
+            exit(1); // no `catch` or `finally` of the workflow runs any more
+        } catch (\Throwable) {
+            // In a Swoole server, exit() throws an exception that the workflow would catch too.
+            \Swoole\Process::kill((int) getmypid(), 9);
+            exit(1);
+        }
     }
 }

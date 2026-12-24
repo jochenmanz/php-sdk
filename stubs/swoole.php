@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Signatures of the optional `ext-swoole` API that {@see \Dapr\Bridge\Swoole\HostLoop} calls.
+ * Signatures of the optional `ext-swoole` API that the SDK calls.
  *
  * Only `mago analyze` reads this file (it is listed under `[source] includes` in mago.toml): the extension is not
  * installed when CI analyzes the code, and there is no Composer stub package for it. It is not autoloaded.
@@ -19,6 +19,11 @@ class Timer
 class Coroutine
 {
     public static function getCid(): int {}
+}
+
+class Process
+{
+    public static function kill(int $pid, int $signal = 15): bool {}
 }
 
 class Runtime

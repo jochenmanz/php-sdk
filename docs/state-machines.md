@@ -143,13 +143,6 @@ Invariants: a lease that the Sidecar may have granted can be released; one key h
 | ReleaseUncertain | a failure or cancellation | | ReleaseUncertain | `delete()` can be repeated with the same token |
 | ReleaseUncertain | `save()` | | ReleaseUncertain | `LockAcquiringException`: release first |
 
-### Cache pool
-
-`Bridge\Symfony\Cache\DaprCachePool` keeps deferred entries with a generation: queued → written. `commit()` removes an
-entry only if its generation is still the one it wrote, so an entry that a sibling queues, replaces or deletes meanwhile
-keeps its own state. A failed write leaves the entry queued. Two writes of one key that are in flight at once reach the
-store in any order, as with any other client.
-
 ## Actors
 
 ### Key ledger

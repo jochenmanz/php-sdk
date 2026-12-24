@@ -352,14 +352,27 @@ framework:
 The event then holds the properties of the message, so a handler reads it with `$event->dataAs(OrderPlaced::class)`. The
 stamps of Messenger are not sent.
 
-**Cache** (`cache: true`) registers `Dapr\Bridge\Symfony\Cache\DaprCachePool`, a PSR-6 pool on a state store, by default
-`statestore` with the key prefix `cache:`.
+**Cache** (`cache: true`) registers `Dapr\Bridge\Symfony\Cache\DaprCachePool`, which keeps its values in a state store, by default
+`statestore` with the key prefix `cache:`. Inject it, or put pools of your own on top, also with tags:
 
+```bash
+composer require symfony/cache
+```
+
+```yaml
+# config/packages/cache.yaml
+framework:
+  cache:
+    pools:
+      cache.prices: { adapter: cache.adapter.psr6, provider: Dapr\Bridge\Symfony\Cache\DaprCachePool, tags: true }
+```
+
+- A cache that cannot be reached does not fail your page: reads are misses, writes return `false`, and the log gets a warning. A sidecar
+  that hangs costs the `timeout` of the client for each call, so set a short one.
 - Scalars and arrays work at once. To cache objects, pass a `$serializationKey`, which signs them.
 - `save()` returns `false` for a value that contains more than 100,000 arrays and objects, or that nests them deeper than 128
   levels.
-- `clear()` returns `false`, because Dapr cannot list keys by prefix.
-- Items from `saveDeferred()` are written by `commit()` and are lost without it.
+- `clear()` returns `false`, because Dapr cannot list keys by prefix. Invalidate a tag instead.
 
 **Lock** (`lock_store: true`) registers `Dapr\Bridge\Symfony\Lock\DaprLockStore`; pass it to a `LockFactory`.
 

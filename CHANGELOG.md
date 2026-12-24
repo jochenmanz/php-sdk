@@ -77,7 +77,7 @@ See [Hosting the app callbacks](docs/hosting.md) and [Deployment](docs/deploymen
 - `DaprAppBuilder` builds a PSR-15 handler for all calls from the sidecar: actors, events, input bindings, jobs, invoked
   methods and health checks. It works in plain PHP and with every framework that supports PSR-7.
 - A Symfony bundle and a Laravel service provider that are configured in one file.
-- For Symfony, also a transport for Messenger, a store for Lock and a PSR-6 cache.
+- For Symfony, also a transport for Messenger, a store for Lock and a pool for Cache.
 - Adapters for php-di and any PSR-11 container.
 - `dataAs()` on events, jobs, bindings and invoked methods reads the payload into your class.
 - What an app calls through the client belongs to the trace of the request, event or workflow that started it, or to the active span

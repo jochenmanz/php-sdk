@@ -376,7 +376,8 @@ framework:
 - Scalars and arrays work at once. To cache objects, pass a `$serializationKey`, which signs them.
 - `save()` returns `false` for a value that contains more than 100,000 arrays and objects, or that nests them deeper than 128
   levels.
-- `clear()` and `cache:pool:clear` empty the pool for all requests that follow, together with every pool on top of it. The old entries
+- `clear()` and `cache:pool:clear cache.prices` empty the pool for all requests that follow, together with every other pool on the same
+  `DaprCachePool`. The old entries
   stay in the store until they expire, because Dapr cannot list keys. To clear one pool alone, invalidate a tag, or give it a
   `DaprCachePool` with a `$prefix` of its own.
 - The first access in each request reads one key more: the version, which `clear()` changes.

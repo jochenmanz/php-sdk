@@ -66,9 +66,9 @@ return [
     MetadataHandler::class => autowire(),
     SidecarHandler::class => autowire(),
     WorkflowHandler::class => autowire(),
-    DaprClient::class => static fn(ContainerInterface $container): DaprClient => new DaprClient(
-        $container->get(...),
-        $container->get(ReentrancyTokenContext::class),
+    DaprClient::class => static fn(ContainerInterface $container): DaprClient => DaprClient::over(
+        $container->get(\Dapr\Client\Internal\Transport\SidecarTransport::class),
+        reentrancy: $container->get(ReentrancyTokenContext::class),
     ),
     ActorConfig::class => create(ActorConfig::class)->constructor(
         actors: get('dapr.actors'),

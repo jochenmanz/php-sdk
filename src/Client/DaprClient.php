@@ -36,15 +36,15 @@ use Psr\Log\NullLogger;
 // @mago-expect lint:too-many-properties — one per building block
 final class DaprClient
 {
+    /** @var array<class-string, object> */
+    private array $handlers = [];
+
     /**
-     * @internal use {@see create()}; only the framework bridges call this directly
-     *
      * @param \Closure(class-string): object $create creates the handler of the given class
-     * @param ReentrancyTokenContext $reentrancy the one that the actor handler sends; the app handler fills it
      */
-    public function __construct(
+    private function __construct(
         private readonly \Closure $create,
-        /** @internal */
+        /** @internal the token that the actor handler sends; the app handler fills it */
         public readonly ReentrancyTokenContext $reentrancy,
     ) {}
 
@@ -104,84 +104,86 @@ final class DaprClient
         );
     }
 
-    public private(set) StateHandler $state {
-        get => $this->state ??= $this->handler(StateHandler::class);
+    public StateHandler $state {
+        get => $this->handler(StateHandler::class);
     }
 
-    public private(set) ActorHandler $actor {
-        get => $this->actor ??= $this->handler(ActorHandler::class);
+    public ActorHandler $actor {
+        get => $this->handler(ActorHandler::class);
     }
 
-    public private(set) PubSubHandler $pubsub {
-        get => $this->pubsub ??= $this->handler(PubSubHandler::class);
+    public PubSubHandler $pubsub {
+        get => $this->handler(PubSubHandler::class);
     }
 
-    public private(set) SecretsHandler $secret {
-        get => $this->secret ??= $this->handler(SecretsHandler::class);
+    public SecretsHandler $secret {
+        get => $this->handler(SecretsHandler::class);
     }
 
-    public private(set) BindingHandler $binding {
-        get => $this->binding ??= $this->handler(BindingHandler::class);
+    public BindingHandler $binding {
+        get => $this->handler(BindingHandler::class);
     }
 
-    public private(set) InvokeHandler $invoke {
-        get => $this->invoke ??= $this->handler(InvokeHandler::class);
+    public InvokeHandler $invoke {
+        get => $this->handler(InvokeHandler::class);
     }
 
-    public private(set) SidecarHandler $sidecar {
-        get => $this->sidecar ??= $this->handler(SidecarHandler::class);
+    public SidecarHandler $sidecar {
+        get => $this->handler(SidecarHandler::class);
     }
 
-    public private(set) WorkflowHandler $workflow {
-        get => $this->workflow ??= $this->handler(WorkflowHandler::class);
+    public WorkflowHandler $workflow {
+        get => $this->handler(WorkflowHandler::class);
     }
 
-    public private(set) ConfigurationHandler $configuration {
-        get => $this->configuration ??= $this->handler(ConfigurationHandler::class);
+    public ConfigurationHandler $configuration {
+        get => $this->handler(ConfigurationHandler::class);
     }
 
-    public private(set) LockHandler $lock {
-        get => $this->lock ??= $this->handler(LockHandler::class);
+    public LockHandler $lock {
+        get => $this->handler(LockHandler::class);
     }
 
-    public private(set) MetadataHandler $metadata {
-        get => $this->metadata ??= $this->handler(MetadataHandler::class);
+    public MetadataHandler $metadata {
+        get => $this->handler(MetadataHandler::class);
     }
 
-    public private(set) JobsHandler $jobs {
-        get => $this->jobs ??= $this->handler(JobsHandler::class);
+    public JobsHandler $jobs {
+        get => $this->handler(JobsHandler::class);
     }
 
-    public private(set) CryptoHandler $crypto {
-        get => $this->crypto ??= $this->handler(CryptoHandler::class);
+    public CryptoHandler $crypto {
+        get => $this->handler(CryptoHandler::class);
     }
 
-    public private(set) ConversationHandler $conversation {
-        get => $this->conversation ??= $this->handler(ConversationHandler::class);
+    public ConversationHandler $conversation {
+        get => $this->handler(ConversationHandler::class);
     }
 
-    public private(set) BinaryStoreHandler $binaryStore {
-        get => $this->binaryStore ??= $this->handler(BinaryStoreHandler::class);
+    public BinaryStoreHandler $binaryStore {
+        get => $this->handler(BinaryStoreHandler::class);
     }
 
-    public private(set) SearchHandler $search {
-        get => $this->search ??= $this->handler(SearchHandler::class);
+    public SearchHandler $search {
+        get => $this->handler(SearchHandler::class);
     }
 
-    public private(set) VectorHandler $vector {
-        get => $this->vector ??= $this->handler(VectorHandler::class);
+    public VectorHandler $vector {
+        get => $this->handler(VectorHandler::class);
     }
 
     /**
+     * @internal the framework bridges offer each handler as a service of its own
+     *
      * @template T of object
      *
      * @param class-string<T> $class
      *
      * @return T
      */
-    private function handler(string $class): object
+    public function handler(string $class): object
     {
         /** @var T */
-        return ($this->create)($class);
+        return $this->handlers[$class] ??= ($this->create)($class);
     }
 }

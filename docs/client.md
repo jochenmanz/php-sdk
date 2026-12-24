@@ -54,8 +54,8 @@ Calls go over HTTP with PHP's cURL extension. They respect the variables `http_p
 `https_proxy`, `all_proxy` and `no_proxy`, and check TLS certificates as every PHP cURL call does (`curl.cainfo` in `php.ini`). The client never follows a redirect, which could
 take the API token elsewhere.
 
-To talk to another sidecar than the one in the environment, pass its address. The gRPC port is needed only for the few operations
-that Dapr offers only over gRPC:
+To talk to another sidecar than the one in the environment, pass its address. Nothing is then read from the environment, so also
+pass the token if the sidecar expects one, and the address for gRPC if you use operations that need it:
 
 ```php
 use Dapr\Client\SidecarConfig;

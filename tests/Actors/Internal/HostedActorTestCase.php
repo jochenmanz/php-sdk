@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Dapr\Tests\Actors\Internal;
 
 use Dapr\Client\DaprClient;
-use Dapr\Client\Internal\ReentrancyTokenContext;
 use Closure;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
@@ -249,7 +248,7 @@ abstract class HostedActorTestCase extends DaprTests
                 $logger,
                 new AppCallbacks(),
                 new ObjectFactoryHandlerResolver($factory),
-                new ReentrancyTokenContext(),
+                DaprClient::create(),
             ),
         ];
     }

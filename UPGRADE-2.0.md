@@ -143,7 +143,7 @@ $value = $client->state->get('statestore', 'key', as: 'string')->value;
 ```
 
 `create()` finds the sidecar through `DAPR_HTTP_ENDPOINT` or `DAPR_HTTP_PORT` and sends `DAPR_API_TOKEN`. For another
-address, which 1.x took in `useHttpClient()`, pass `sidecar: new \Dapr\Client\SidecarConfig('http://localhost:3501')`.
+address, which 1.x took in `useHttpClient()`, pass `sidecar: new \Dapr\Client\SidecarConfig('http://localhost:3501', apiToken: $token)`. The environment is then not read.
 
 The key, the value and all options of a write are in the `StateItem`:
 

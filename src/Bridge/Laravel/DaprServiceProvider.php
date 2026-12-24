@@ -40,7 +40,6 @@ use Dapr\Client\Handlers\SecretsHandler;
 use Dapr\Client\Handlers\SidecarHandler;
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Client\Handlers\WorkflowHandler;
-use Dapr\Client\Internal\ReentrancyTokenContext;
 use Dapr\Client\Internal\Transport\RpcTransport;
 use Dapr\Client\Internal\Transport\SidecarTransport;
 use Dapr\State\StateManager;
@@ -54,11 +53,12 @@ use Psr\Log\LoggerInterface;
 final class DaprServiceProvider extends ServiceProvider
 {
     /**
-     * Services the container builds with no arguments of their own, so a plain self-binding is enough.
+     * The handlers of the client, which applications may inject too.
      *
      * @var list<class-string>
      */
-    private const array PLAIN_SINGLETONS = [
+    private const array CLIENT_HANDLERS = [
+        ActorHandler::class,
         StateHandler::class,
         PubSubHandler::class,
         SecretsHandler::class,
@@ -75,11 +75,18 @@ final class DaprServiceProvider extends ServiceProvider
         \Dapr\Client\Handlers\BinaryStoreHandler::class,
         \Dapr\Client\Handlers\SearchHandler::class,
         \Dapr\Client\Handlers\VectorHandler::class,
+    ];
+
+    /**
+     * Services the container builds with no arguments of their own, so a plain self-binding is enough.
+     *
+     * @var list<class-string>
+     */
+    private const array PLAIN_SINGLETONS = [
         ActorStateManager::class,
         ActorRuntime::class,
         HealthCheck::class,
         StateManager::class,
-        ReentrancyTokenContext::class,
     ];
 
     public function boot(): void
@@ -148,22 +155,17 @@ final class DaprServiceProvider extends ServiceProvider
             $this->app->singleton($service);
         }
 
-        $this->app->singleton(
-            DaprClient::class,
-            static fn(Container $app): DaprClient => new DaprClient(
-                // @mago-expect lint:prefer-first-class-callable — make() takes a second parameter
-                static fn(string $handler): object => $app->make($handler),
-                $app->make(ReentrancyTokenContext::class),
-            ),
-        );
-        $this->app->singleton(
-            ActorHandler::class,
-            static fn(Container $app): ActorHandler => new ActorHandler(
-                $app->make(SidecarTransport::class),
-                $app->make(ReentrancyTokenContext::class),
-                $app->make(RpcTransport::class),
-            ),
-        );
+        $this->app->singleton(DaprClient::class, static fn(Container $app): DaprClient => DaprClient::over(
+            $app->make(SidecarTransport::class),
+            $app->make(RpcTransport::class),
+            $app->make(LoggerInterface::class),
+        ));
+        // An application may replace the client, for example with the one of a FakeSidecar: its handlers follow.
+        foreach (self::CLIENT_HANDLERS as $handler) {
+            $this->app->singleton($handler, static fn(Container $app): object => $app->make(DaprClient::class)->handler(
+                $handler,
+            ));
+        }
         $this->app->singleton(
             HandlerResolver::class,
             static fn(Container $app): HandlerResolver => new Psr11HandlerResolver($app),
@@ -230,7 +232,7 @@ final class DaprServiceProvider extends ServiceProvider
                 $app->make(LoggerInterface::class),
                 $app->make(AppCallbacks::class),
                 $app->make(HandlerResolver::class),
-                $app->make(ReentrancyTokenContext::class),
+                $app->make(DaprClient::class),
             ),
         );
     }

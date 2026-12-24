@@ -7,6 +7,7 @@ than the elapsed time. Pass the root of another checkout to compare two versions
 | --- | --- |
 | `client.php [root]` | Calls to a local HTTP server, one after the other and in `Concurrent::all()`, beside the same request with plain cURL |
 | `cold.php [root]` | What PHP-FPM does for each request: load the SDK from the opcache, then create a client, make a call or handle an event |
+| `actor.php [root]` | Calls to an actor with a small and a large state, without the time of the sidecar |
 | `worker.php [root]` | Events that a `TopicWorker` receives over gRPC, hands to the app and confirms |
 | `workflow-replay.php [root]` | The replay of a workflow with up to 1,600 finished activities |
 

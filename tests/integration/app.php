@@ -15,7 +15,6 @@ use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\AppCallback\JobEvent;
 use Dapr\AppCallback\SapiEmitter;
 use Dapr\AppCallback\TopicEvent;
-use Dapr\Client\AppId;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\ConfigurationHandler;
 use Dapr\Client\Handlers\InvokeHandler;
@@ -474,7 +473,7 @@ $routes = [
     'GET /test/invoke' => static function () use ($invokeHandler): array {
         $tests = [];
 
-        $response = $invokeHandler->invokeMethod('POST', new AppId('dev'), 'say_something', ['message' => 'hello']);
+        $response = $invokeHandler->invokeMethod('dev', 'say_something', ['message' => 'hello']);
         $body = json_decode((string) $response->getBody()->getContents(), true);
         $tests[] = assert_test(
             'invoke_say_something',
@@ -482,7 +481,7 @@ $routes = [
             "Expected echo 'hello', got '" . ($body['echo'] ?? '') . "'",
         );
 
-        $response = $invokeHandler->invokeMethod('POST', new AppId('dev'), 'test_json', ['value' => 42]);
+        $response = $invokeHandler->invokeMethod('dev', 'test_json', ['value' => 42]);
         $body = json_decode((string) $response->getBody()->getContents(), true);
         $tests[] = assert_test(
             'invoke_test_json',
@@ -572,7 +571,7 @@ $routes = [
 
         foreach ($testRoutes as $route) {
             try {
-                $response = $invokeHandler->invokeMethod('GET', new AppId('dev'), $route);
+                $response = $invokeHandler->invokeMethod('dev', $route, httpMethod: 'GET');
                 $results[$route] = json_decode((string) $response->getBody()->getContents(), true);
             } catch (\Throwable $e) {
                 $results[$route] = ['passed' => false, 'error' => $e->getMessage()];

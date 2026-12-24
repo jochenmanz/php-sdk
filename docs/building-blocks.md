@@ -29,10 +29,10 @@ response when you need the status or headers:
 $order = $client->invoke->invoke('orders', 'orders/create', ['item' => 'book']); // POST, JSON in and out
 $page = $client->invoke->invoke('orders', 'orders', httpMethod: 'GET', query: ['page' => '2']);
 $response = $client->invoke->invokeMethod(
+    'files.storage', // the app "files" in the namespace "storage"
+    'upload',
+    \GuzzleHttp\Psr7\Utils::streamFor(fopen('report.csv', 'r')), // a stream is sent as is
     httpMethod: 'PUT',
-    appId: new \Dapr\Client\AppId('files', namespace: 'storage'),
-    methodName: 'upload',
-    data: \GuzzleHttp\Psr7\Utils::streamFor(fopen('report.csv', 'r')), // a stream is sent as is
     contentType: 'text/csv',
 );
 ```
@@ -246,11 +246,8 @@ file, the only key is the name of the secret: `get('file-secrets', 'api-key')['a
 An output binding sends to an outside system:
 
 ```php
-use Dapr\Client\BindingRequest;
-
-$response = $client->binding->send(
-    new BindingRequest('email', 'create', data: 'hello', metadata: ['to' => 'ada@example.com']),
-);
+$response = $client->binding->send('email', 'create', data: 'hello', metadata: ['to' => 'ada@example.com']);
+$response->data; // what the component answered, decoded
 ```
 
 The operation, here `create`, and the metadata depend on the

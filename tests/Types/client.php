@@ -9,7 +9,6 @@ declare(strict_types=1);
 namespace Dapr\Tests\Types;
 
 use Dapr\Actors\ActorReference;
-use Dapr\Client\BindingRequest;
 use Dapr\Client\DaprClient;
 use Dapr\State\StateItem;
 use Dapr\State\StateManager;
@@ -59,7 +58,7 @@ function calls(DaprClient $client, ActorReference $actor): void
     assertType('Dapr\Tests\Types\Order|null', $client->jobs->get('job')?->dataAs(Order::class));
     assertType(
         'Dapr\Tests\Types\Order|null',
-        $client->binding->send(new BindingRequest('db', 'get'), as: Order::class)->data,
+        $client->binding->send('db', 'get', as: Order::class)->data,
     );
 }
 

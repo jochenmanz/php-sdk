@@ -174,9 +174,9 @@ Calls are grouped by building block. Unless the table says otherwise, arguments 
 | `deleteState()`, `tryDeleteState()` | `state->delete($storeName, ...$keys)`; for an ETag, pass a `DeleteTransactionRequest` as the key |
 | `executeStateTransaction()` | `state->transaction()` |
 | `publishEvent()` | `pubsub->publish()` |
-| `invokeMethod()` | `invoke->invokeMethod()`; the argument `metadata` is now `headers`. `invoke->invoke()` returns the decoded body |
-| `invokeBinding()` | `binding->send()` |
-| `createInvokeBindingRequest()` | `new BindingRequest($bindingName, $operation, json_encode($data), $metadata)` |
+| `invokeMethod()` | `invoke->invokeMethod($appId, $methodName, $data, $httpMethod)`: the HTTP method moved behind the data and is `POST` by default, `metadata` is now `headers`, and an app in another namespace is `'app.namespace'` instead of an `AppId`. `invoke->invoke()` returns the decoded body |
+| `invokeBinding()` | `binding->send($bindingName, $operation, json_encode($data), $metadata)` |
+| `createInvokeBindingRequest()` | not needed; `binding->send()` takes the values |
 | `getSecret()`, `getBulkSecret()` | `secret->get()`, `secret->getBulk()` |
 | `invokeActorMethod()` | `actor->invoke()` |
 | `getActorState()`, `saveActorState()` | `actor->getState()`, `actor->saveState()` |
@@ -713,7 +713,7 @@ A state object needs two arguments, `new CartState($sidecar->client()->actor, ne
 
 ## 11. Other classes
 
-Value objects such as `StateItem`, `Subscription`, `Reminder`, `Timer`, `AppId` and `BindingRequest` are final and
+Value objects such as `StateItem`, `Subscription`, `Reminder` and `Timer` are final and
 read-only: create a new object instead of changing one. The parts of the client and `ActorProxy` are final: use `FakeSidecar` instead
 of mocks in your tests, see [step 10](#10-tests). `Topic` and most exceptions are final too, so wrap
 them instead of extending them. You can still extend `AbstractActor`, `ActorState`, `TransactionalState`, `StateManager`,

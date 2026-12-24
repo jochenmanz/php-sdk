@@ -158,7 +158,7 @@ class FakeSidecarTest extends TestCase
         self::assertSame(['amount' => 5], $invoke->invoke('billing', 'total'));
         self::assertSame(['amount' => 5], $invoke->invoke('billing', 'total'));
         self::assertSame(['id' => 7], $invoke->invoke('billing', 'echo', ['id' => 7]));
-        self::assertSame(302, $invoke->invokeMethod('GET', new \Dapr\Client\AppId('billing'), 'moved')->getStatusCode());
+        self::assertSame(302, $invoke->invokeMethod('billing', 'moved', httpMethod: 'GET')->getStatusCode());
         self::assertSame('/v1.0/invoke/billing/method/echo', $sidecar->requests[2]->path);
 
         try {

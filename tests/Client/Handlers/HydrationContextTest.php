@@ -6,7 +6,6 @@ namespace Dapr\Tests\Client\Handlers;
 
 use Closure;
 use Dapr\Actors\ActorReference;
-use Dapr\Client\BindingRequest;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Client\Handlers\BindingHandler;
 use Dapr\Client\Handlers\InvokeHandler;
@@ -48,8 +47,8 @@ final class HydrationContextTest extends TestCase
     {
         yield 'binding' => [
             static fn(VirtualSidecar $sidecar): Closure => static fn() => new BindingHandler($sidecar)->send(
-                new BindingRequest('queue', 'get'),
-                TokenProbe::class,
+                'queue', 'get',
+                as: TokenProbe::class,
             ),
         ];
         yield 'invoke' => [

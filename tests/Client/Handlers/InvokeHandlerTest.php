@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Handlers;
 
-use Dapr\Client\AppId;
 use Dapr\Client\Handlers\InvokeHandler;
 use Dapr\Tests\DaprTests;
 use GuzzleHttp\Psr7\Response;
@@ -15,8 +14,7 @@ class InvokeHandlerTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(200, [], json_encode('ok'))]);
         $handler = new InvokeHandler($stack->client);
-        $appId = new AppId('my-app');
-        $response = $handler->invokeMethod('GET', $appId, 'status');
+        $response = $handler->invokeMethod('my-app', 'status', httpMethod: 'GET');
 
         $this->assertSame(200, $response->getStatusCode());
 
@@ -30,8 +28,7 @@ class InvokeHandlerTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(200, [], json_encode(['received' => true]))]);
         $handler = new InvokeHandler($stack->client);
-        $appId = new AppId('my-app', 'namespace');
-        $response = $handler->invokeMethod('POST', $appId, 'submit', ['item' => 'test']);
+        $response = $handler->invokeMethod('my-app.namespace', 'submit', ['item' => 'test']);
 
         $this->assertSame(200, $response->getStatusCode());
 
@@ -45,8 +42,7 @@ class InvokeHandlerTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(200)]);
         $handler = new InvokeHandler($stack->client);
-        $appId = new AppId('my-app');
-        $handler->invokeMethod('GET', $appId, 'check', headers: ['X-Trace' => 'abc']);
+        $handler->invokeMethod('my-app', 'check', httpMethod: 'GET', headers: ['X-Trace' => 'abc']);
 
         $request = $stack->history[0]['request'];
         $this->assertSame('abc', $request->getHeaderLine('X-Trace'));
@@ -56,8 +52,7 @@ class InvokeHandlerTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(200)]);
         $handler = new InvokeHandler($stack->client);
-        $appId = new AppId('my-app');
-        $handler->invokeMethod('GET', $appId, 'users/123');
+        $handler->invokeMethod('my-app', 'users/123', httpMethod: 'GET');
 
         $request = $stack->history[0]['request'];
         $this->assertRequestUri('/v1.0/invoke/my-app/method/users/123', $request);
@@ -68,7 +63,7 @@ class InvokeHandlerTest extends DaprTests
         foreach ([false, '', null] as $value) {
             $stack = $this->getHttpClientStack([new Response(200)]);
             new InvokeHandler($stack->client)
-                ->invokeMethod('POST', new AppId('app'), 'method', $value);
+                ->invokeMethod('app', 'method', $value);
             self::assertSame(
                 $value === null ? '' : json_encode($value),
                 (string) $stack->history[0]['request']->getBody(),
@@ -81,7 +76,7 @@ class InvokeHandlerTest extends DaprTests
         $stack = $this->getHttpClientStack([new \GuzzleHttp\Psr7\Response(200)]);
         $handler = new InvokeHandler($stack->client);
 
-        $handler->invokeMethod('PUT', new AppId('files'), 'upload', 'a,b;1,2', query: ['page' => '2'], contentType: 'text/csv');
+        $handler->invokeMethod('files', 'upload', 'a,b;1,2', 'PUT', query: ['page' => '2'], contentType: 'text/csv');
 
         $request = $stack->history[0]['request'];
         $this->assertRequestQueryString('page=2', $request);
@@ -93,11 +88,10 @@ class InvokeHandlerTest extends DaprTests
     {
         $stack = $this->getHttpClientStack([new Response(200), new Response(200)]);
         $handler = new InvokeHandler($stack->client);
-        $app = new AppId('files');
         $headers = ['CONTENT-TYPE' => ['text/csv']];
 
-        $handler->invokeMethod('PUT', $app, 'upload', 'one,two', $headers);
-        $handler->invokeMethod('PUT', $app, 'upload', 'one,two', $headers, contentType: 'Application/JSON');
+        $handler->invokeMethod('files', 'upload', 'one,two', 'PUT', $headers);
+        $handler->invokeMethod('files', 'upload', 'one,two', 'PUT', $headers, contentType: 'Application/JSON');
 
         self::assertSame('one,two', (string) $stack->history[0]['request']->getBody());
         self::assertSame('"one,two"', (string) $stack->history[1]['request']->getBody());
@@ -136,7 +130,7 @@ class InvokeHandlerTest extends DaprTests
 
         self::assertSame('<h1>Sign in</h1>', $handler->invoke('orders', 'get', as: 'string'));
         $this->expectException(\InvalidArgumentException::class);
-        $handler->invoke('orders', 'get', as: AppId::class);
+        $handler->invoke('orders', 'get', as: \Dapr\Actors\ActorReference::class);
     }
 
     public function testInvokeReturnsTheDecodedBody(): void

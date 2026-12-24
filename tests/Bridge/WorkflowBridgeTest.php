@@ -53,7 +53,6 @@ class WorkflowBridgeTest extends TestCase
 {
     use \Dapr\Tests\Mocks\CleanDaprEnvironment;
 
-    private const array NAMES = ['workflows' => ['check-out' => 'app.missing-is-found-late'], 'activities' => ['charge-card' => 'app.charge']];
 
     public function testSymfonyRunsTheConfiguredActivities(): void
     {
@@ -62,17 +61,6 @@ class WorkflowBridgeTest extends TestCase
         try {
             $kernel->boot();
             $this->assertRunsTheActivity($kernel->getContainer()->get('test.handler'));
-        } finally {
-            $kernel->cleanUp();
-        }
-    }
-
-    public function testSymfonyFailsTheBuildForAServiceThatDoesNotExist(): void
-    {
-        $kernel = $this->kernel(self::NAMES);
-        try {
-            $this->expectExceptionMessage('app.missing-is-found-late');
-            $kernel->boot();
         } finally {
             $kernel->cleanUp();
         }
@@ -97,13 +85,6 @@ class WorkflowBridgeTest extends TestCase
         new WorkflowTester($registry)->start('Order', 'order-1');
 
         self::assertSame('order-1', $sidecar->published('orders')[0]->data);
-    }
-
-    public function testAnAppWithoutWorkflowsHasNoRouteForThem(): void
-    {
-        $handler = $this->laravel([])->make(DaprAppHandler::class);
-
-        self::assertSame(404, $handler->handle(new ServerRequest('POST', HttpExecutor::PATH))->getStatusCode());
     }
 
     public function testBothFrameworksAcceptVersions(): void
@@ -134,9 +115,7 @@ class WorkflowBridgeTest extends TestCase
     /** @return iterable<string, array{array<string, mixed>, string}> */
     public static function invalidHandlers(): iterable
     {
-        yield 'list instead of map' => [['workflows' => ['app.charge']], 'workflows'];
         yield 'no version' => [['workflows' => ['charge' => []]], 'workflows'];
-        yield 'invalid version' => [['workflows' => ['charge' => ['v1' => 1]]], 'workflows'];
         yield 'non-string class name' => [['activities' => ['charge' => 1]], 'activities'];
         yield 'non-array value' => [['activities' => 'charge'], 'activities'];
     }

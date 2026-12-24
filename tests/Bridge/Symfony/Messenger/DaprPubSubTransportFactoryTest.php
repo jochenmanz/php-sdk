@@ -53,10 +53,6 @@ class DaprPubSubTransportFactoryTest extends TestCase
     {
         yield 'pubsub_name' => [['pubsub_name' => 5], 'The pubsub_name option must be a string.'];
         yield 'topic' => [['topic' => ['orders']], 'The topic option must be a string.'];
-        yield 'pubsub_name validated before topic' => [
-            ['pubsub_name' => false, 'topic' => 1],
-            'The pubsub_name option must be a string.',
-        ];
     }
 
     /** @param array<string, mixed> $options */

@@ -17,6 +17,7 @@ use Swoole\Timer;
 use function Dapr\Tests\HostLoops\baselineCase;
 use function Dapr\Tests\HostLoops\leakedCount;
 use function Dapr\Tests\HostLoops\makeClient;
+use function Dapr\Tests\HostLoops\runActorStateProbe;
 use function Dapr\Tests\HostLoops\runCancellationProbe;
 
 use const Dapr\Tests\HostLoops\LATENCY;
@@ -92,7 +93,8 @@ function cases(): array
         'baseline' => ['gate' => true, 'fn' => baselineCase(...)],
         'timer-driven' => ['gate' => true, 'fn' => timerDriven(...)],
         'concurrent-coroutines' => ['gate' => true, 'fn' => concurrentCoroutines(...)],
-        'cancel-in-host-loop' => ['gate' => true, 'fn' => cancelInHostLoop(...)],
+        'cancel-in-host-loop' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, runCancellationProbe(...))],
+        'actor-state' => ['gate' => true, 'fn' => static fn(string $base): array => probeInHostLoop($base, runActorStateProbe(...))],
         'tokens-context' => ['gate' => true, 'fn' => tokensContext(...)],
         'blocking-stalls-loop' => ['gate' => false, 'fn' => blockingStallsLoop(...)],
         'curl-hook' => ['gate' => true, 'fn' => curlHook(...)],
@@ -253,16 +255,17 @@ function concurrentCoroutines(string $base): array
     return $out;
 }
 
-function cancelInHostLoop(string $base): array
+/** @param \Closure(\Dapr\Client\DaprClient): array<string, mixed> $run */
+function probeInHostLoop(string $base, \Closure $run): array
 {
     $out = [];
-    runCoroutine(noCurlFlags(), static function () use ($base, &$out): void {
-        $out = withHeartbeat(static function (Heartbeat $beat) use ($base): array {
+    runCoroutine(noCurlFlags(), static function () use ($base, $run, &$out): void {
+        $out = withHeartbeat(static function (Heartbeat $beat) use ($base, $run): array {
             $client = makeClient($base);
             $host = new HostLoop(period: 0.005);
             $host->install();
             try {
-                $probe = runCancellationProbe($client);
+                $probe = $run($client);
                 $timerLeft = $host->running();
             } finally {
                 $host->stop();
@@ -271,7 +274,7 @@ function cancelInHostLoop(string $base): array
 
             return (
                 [
-                    'ok' => $probe['ok'] && !$timerLeft,
+                    'ok' => $probe['ok'] && $beat->maxGap() < (LATENCY * 0.8) && !$timerLeft,
                     'timer_left_running' => $timerLeft,
                 ]
                 + $probe

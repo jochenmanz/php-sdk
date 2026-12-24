@@ -82,11 +82,13 @@ final class DaprClient
      * @internal {@see create()} and `FakeSidecar::client()` give applications a client
      *
      * @param ?RpcTransport $rpc for the few operations without an HTTP API; omit it to read the environment
+     * @param LoggerInterface|(\Closure(): ?LoggerInterface)|null $logger as a closure, it is created when it is needed: a
+     *                                                                    logger may use the client itself
      */
     public static function over(
         SidecarTransport $transport,
         ?RpcTransport $rpc = null,
-        ?LoggerInterface $logger = null,
+        LoggerInterface|\Closure|null $logger = null,
         ReentrancyTokenContext $reentrancy = new ReentrancyTokenContext(),
     ): self {
         $rpc ??= new GrpcTransport(SidecarConfig::fromEnvironment());
@@ -94,7 +96,10 @@ final class DaprClient
         return new self(
             static fn(string $handler): object => match ($handler) {
                 ActorHandler::class => new ActorHandler($transport, $reentrancy, $rpc),
-                SidecarHandler::class => new SidecarHandler($transport, logger: $logger ?? new NullLogger()),
+                SidecarHandler::class => new SidecarHandler(
+                    $transport,
+                    ($logger instanceof \Closure ? $logger() : $logger) ?? new NullLogger(),
+                ),
                 JobsHandler::class => new JobsHandler($transport, $rpc),
                 WorkflowHandler::class => new WorkflowHandler($transport, $rpc),
                 // @mago-expect analysis:unknown-class-instantiation — handler() asks only for the classes of the properties

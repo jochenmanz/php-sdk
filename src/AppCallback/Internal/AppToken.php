@@ -26,7 +26,7 @@ final class AppToken
         $token = Environment::get('APP_API_TOKEN');
         // Dapr sends no token with the health checks of the app.
         $isHealthCheck = $request->getMethod() === 'GET' && $request->getUri()->getPath() === '/healthz';
-        if ($token === null || $token === '' || $isHealthCheck) {
+        if ($token === null || $isHealthCheck) {
             return;
         }
         if (!hash_equals($token, $request->getHeader('dapr-api-token')[0] ?? '')) {

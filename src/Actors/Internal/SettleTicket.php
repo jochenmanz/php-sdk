@@ -16,7 +16,6 @@ final readonly class SettleTicket
      */
     public function __construct(
         public string $key,
-        public SettleOp $op,
         public array $states,
     ) {}
 }

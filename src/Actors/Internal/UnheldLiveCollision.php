@@ -19,6 +19,5 @@ final readonly class UnheldLiveCollision
         public string $key,
         public ActorReference $reference,
         public Actor $actor,
-        public bool $deferredToActivation,
     ) {}
 }

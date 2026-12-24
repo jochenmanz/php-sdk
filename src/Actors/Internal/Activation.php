@@ -27,7 +27,6 @@ final readonly class Activation
         private RegisteredClasses $classes,
         private ActorStateManager $stateManager,
         private ObjectFactory $factory,
-        private Settlement $settlement,
         private RuntimeLog $log,
         private ?ActorHandler $actorHandler,
     ) {}
@@ -42,11 +41,10 @@ final readonly class Activation
      */
     public function run(string $class, ActivationTicket $ticket): TurnTicket
     {
-        $states = [];
         $actor = null;
         $owner = null;
         try {
-            $states = $this->resolveStates($class, $ticket);
+            $states = $this->stateManager->resolveStates($class, $ticket->reference);
             $actor = $this->makeActor($class, $ticket->reference, $states);
             $owner = $this->ledger->bindInstance($ticket, $actor);
             if ($owner !== null) {
@@ -66,7 +64,7 @@ final readonly class Activation
             return $this->ledger->succeedActivation($ticket, $actor, $states);
         } catch (Throwable $exception) {
             // The logger may suspend, so nothing is logged before the key is vacant.
-            $clearError = $this->abort($ticket, $states);
+            $this->ledger->unwind($ticket);
             // @mago-expect analysis:impossible-condition,redundant-comparison,redundant-logical-operation — the analyzer misses that `$owner` is set when the `try` block throws
             if ($actor !== null && $owner !== null) {
                 $this->log->log(
@@ -76,30 +74,12 @@ final readonly class Activation
                 );
             }
 
-            throw $this->failureOf($ticket->reference, $exception, $clearError);
+            throw $exception instanceof NotFound || $exception instanceof TaskCancelled
+                ? $exception
+                : $this->log->notLocated($exception);
         } finally {
             $this->ledger->unwind($ticket);
         }
-    }
-
-    private function failureOf(
-        ActorReference $reference,
-        Throwable $exception,
-        ?Throwable $clearError,
-    ): NotFound|TaskCancelled {
-        $failure =
-            $exception instanceof NotFound || $exception instanceof TaskCancelled
-                ? $exception
-                : $this->log->notLocated($exception);
-        if ($clearError !== null) {
-            $this->log->log(
-                LogLevel::ERROR,
-                'Failed to clear the cache of actor {type}/{id} after its activation failed: {message}',
-                [...self::identify($reference), 'message' => $clearError->getMessage()],
-            );
-        }
-
-        return $failure;
     }
 
     /**
@@ -108,23 +88,6 @@ final readonly class Activation
     private static function identify(ActorReference $reference): array
     {
         return ['type' => $reference->actorType, 'id' => $reference->id];
-    }
-
-    /**
-     * @param class-string<Actor> $class
-     *
-     * @return array<string, ActorState>
-     */
-    private function resolveStates(string $class, ActivationTicket $ticket): array
-    {
-        if ($ticket->clearFirst) {
-            $this->stateManager->clearCache($ticket->reference);
-            $this->ledger->markPreActivationCleared($ticket);
-        }
-
-        $this->ledger->markStatesResolved($ticket);
-
-        return $this->stateManager->resolveStates($class, $ticket->reference);
     }
 
     /**
@@ -140,17 +103,5 @@ final readonly class Activation
         return $actor instanceof $class
             ? $actor
             : throw new NotFound("Actor factory did not return an instance of '{$class}'");
-    }
-
-    /**
-     * @param array<string, ActorState> $states
-     *
-     * @return ?Throwable the failure of clearing the cache
-     */
-    private function abort(ActivationTicket $ticket, array $states): ?Throwable
-    {
-        $clearTicket = $this->ledger->failActivation($ticket, $states);
-
-        return $clearTicket !== null ? $this->settlement->clear($clearTicket) : null;
     }
 }

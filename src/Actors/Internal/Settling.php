@@ -7,7 +7,7 @@ namespace Dapr\Actors\Internal;
 use Dapr\Actors\Actor;
 
 /**
- * Exclusive slot while the outermost turn commits or rolls back. `$active` has no open turns; its retention decides what
+ * Exclusive slot while the outermost turn commits. `$active` has no open turns; its retention decides what
  * happens to the activation afterwards.
  *
  * @internal

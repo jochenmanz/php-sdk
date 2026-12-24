@@ -6,13 +6,11 @@ namespace Dapr\Tests\Actors\Internal;
 
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorReference;
-use Dapr\Tests\Mocks\FileCache;
 use Dapr\Actors\Timer;
 use Dapr\AppCallback\DaprAppHandler;
 use Dapr\Tests\Fixtures\HostedActors\HostedAliasActor;
 use Dapr\Tests\Fixtures\HostedActors\HostedNumericActor;
 use Dapr\Tests\Fixtures\HostedActors\HostedScriptedLogger;
-use Dapr\Tests\Fixtures\HostedActors\HostedSuspendingFileCache;
 use DateInterval;
 use Fiber;
 use GuzzleHttp\Psr7\Response;
@@ -20,15 +18,13 @@ use RuntimeException;
 
 final class DeactivationTargetTest extends HostedActorTestCase
 {
-    public function testTheDeactivateCallbackClearsOnlyTheCacheOfTheAddressedAlias(): void
+    public function testTheDeactivateCallbackDeactivatesOnlyTheAddressedAlias(): void
     {
         HostedAliasActor::$writeOnDeactivation = true;
-        $stack = $this->getHttpClientStack([new Response(204), new Response(204), new Response(204)]);
-        $handler = $this->handler($stack, FileCache::class);
+        $stack = $this->getHttpClientStack(array_fill(0, 4, new Response(204)));
+        $handler = $this->handler($stack);
         $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"a"');
         $this->call($handler, 'PUT', "/actors/AliasB/{$this->id}/method/put", '"b"');
-        self::assertNotSame([], $this->cacheFiles('AliasA'));
-        self::assertNotSame([], $this->cacheFiles('AliasB'));
 
         $response = $this->call($handler, 'DELETE', "/actors/AliasA/{$this->id}");
 
@@ -37,26 +33,8 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $commit = $stack->history[2]['request'];
         $this->assertRequestUri("/v1.0/actors/AliasA/{$this->id}/state", $commit);
         $this->assertRequestBody('[{"operation":"upsert","request":{"key":"value","value":"goodbye"}}]', $commit);
-        self::assertSame([], $this->cacheFiles('AliasA'), 'Deactivated alias must not leave cache files');
-        self::assertNotSame([], $this->cacheFiles('AliasB'), 'Other alias should keep its cache');
-        self::assertSame(['value' => 'b'], $this->cachedState('AliasB'));
-    }
-
-    public function testDeactivationOutsideATurnClearsOnlyTheCacheOfTheNamedAlias(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
-        $runtime = $this->runtime($stack);
-        $a = new ActorReference($this->id, 'AliasA');
-        $b = new ActorReference($this->id, 'AliasB');
-        $actor = $runtime->resolveActor($a, fn($actor) => $actor);
-        $runtime->resolveActor($a, fn($actor) => $runtime->doMethod($actor, 'put', 'a'));
-        $runtime->resolveActor($b, fn($actor) => $runtime->doMethod($actor, 'put', 'b'));
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'), 'Alias to deactivate should have a cache');
-
-        $runtime->deactivateActor($actor, 'AliasA');
-
-        self::assertSame([], $this->cacheFiles('AliasA'));
-        self::assertSame(['value' => 'b'], $this->cachedState('AliasB'));
+        $this->call($handler, 'PUT', "/actors/AliasB/{$this->id}/method/put", '"b2"');
+        self::assertSame(2, HostedAliasActor::$activations, 'the other alias stays active');
     }
 
     /**
@@ -81,14 +59,10 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $declared = new ActorReference($this->id, 'HostedDeclared');
         $aliasActor = $this->put($runtime, $alias, 'a');
         $declaredActor = $this->put($runtime, $declared, 'd');
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
-        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'));
 
         $runtime->deactivateActor($aliasActor, $actorType);
 
         self::assertSame(1, HostedAliasActor::$deactivations);
-        self::assertSame([], $this->cacheFiles('AliasA'), 'Deactivated alias must not leave cache files');
-        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'), 'Declared type should keep its cache');
         self::assertSame($declaredActor, $runtime->resolveActor($declared, fn($actor) => $actor), 'still active');
         self::assertNotSame($aliasActor, $runtime->resolveActor($alias, fn($actor) => $actor), 'activated afresh');
     }
@@ -104,38 +78,21 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $runtime->deactivateActor($stranger, 'AliasA');
 
         self::assertSame(1, HostedAliasActor::$deactivations, 'Unowned instance should run onDeactivation()');
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'), 'Live activation should keep its cache');
         self::assertSame($live, $runtime->resolveActor($reference, fn($actor) => $actor), 'Live activation should stay active');
-    }
-
-    public function testAnUnownedInstanceWithoutATypeHasTheCacheOfItsDeclaredTypeCleared(): void
-    {
-        $actors = ['HostedDeclared' => HostedAliasActor::class];
-        $declared = new ActorReference($this->id, 'HostedDeclared');
-        $stranger = $this->put($this->runtime($this->getHttpClientStack([new Response(204)]), $actors), $declared, 'd');
-        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'));
-
-        $this->runtime($this->getHttpClientStack([]), $actors)->deactivateActor($stranger);
-
-        self::assertSame(1, HostedAliasActor::$deactivations);
-        self::assertSame([], $this->cacheFiles('HostedDeclared'));
     }
 
     public function testTheDeactivateCallbackRoutesByTheInboundIdNotTheIdTheActorNormalizes(): void
     {
         $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
-        $handler = $this->handler($stack, FileCache::class, ['Numbered' => HostedNumericActor::class]);
+        $handler = $this->handler($stack, ['Numbered' => HostedNumericActor::class]);
         $this->call($handler, 'PUT', "/actors/Numbered/{$this->paddedId}/method/put", '"padded"');
         $this->call($handler, 'PUT', "/actors/Numbered/{$this->plainId}/method/put", '"plain"');
         $padded = $this->instance($handler, $this->paddedId);
         $plain = $this->instance($handler, $this->plainId);
-        self::assertSame(['value' => 'padded'], $this->cachedState('Numbered', $this->paddedId));
 
         $response = $this->call($handler, 'DELETE', "/actors/Numbered/{$this->paddedId}");
 
         self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
-        self::assertSame([], $this->cacheFiles('Numbered', $this->paddedId), 'Addressed actor must not leave cache files');
-        self::assertSame(['value' => 'plain'], $this->cachedState('Numbered', $this->plainId), 'Other actor ID should keep its cache');
         self::assertSame($plain, $this->instance($handler, $this->plainId), 'Other actor ID should stay active');
         self::assertNotSame(
             $padded,
@@ -177,8 +134,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
 
         self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
         self::assertSame([[$this->plainId, 'Numbered']], $runtime->deactivations, 'Overridden deactivateActor() should be called');
-        self::assertSame([], $this->cacheFiles('Numbered', $this->paddedId), 'Addressed actor must not leave cache files');
-        self::assertSame(['value' => 'plain'], $this->cachedState('Numbered', $this->plainId), 'Other actor ID should keep its cache');
         self::assertSame($plain, $this->instance($handler, $this->plainId), 'Other actor ID should stay active');
         self::assertNotSame($padded, $this->instance($handler, $this->paddedId), 'Addressed actor ID should activate afresh');
     }
@@ -194,14 +149,12 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $this->call($handler, 'PUT', "/actors/Numbered/{$this->paddedId}/method/put", '"padded"');
         $clonedNumber = $this->instance($handler, $this->paddedId);
         self::assertSame($clonedNumber, $this->instance($handler, $this->plainId), 'Both IDs should come from one prototype');
-        self::assertSame(['value' => 'padded'], $this->cachedState('Numbered', $this->paddedId));
 
         $response = $this->call($handler, 'DELETE', "/actors/Numbered/{$this->paddedId}");
 
         self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
         self::assertSame([[$this->plainId, 'Numbered']], $runtime->deactivations, 'Overridden deactivateActor() should be called');
         self::assertSame([$this->paddedId], HostedNumericActor::$deactivatedIds, 'Only the addressed ID should deactivate');
-        self::assertSame([], $this->cacheFiles('Numbered', $this->paddedId), 'Addressed actor ID must not leave cache files');
     }
 
     public function testAnActivationThatAnUnownedInstanceStartsWhileDeactivatingIsRefusedUntilEvictionEnds(): void
@@ -209,7 +162,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $runtime = $this->runtime($this->getHttpClientStack([new Response(204)]));
         $reference = new ActorReference($this->id, 'AliasA');
         $stranger = $this->runtime($this->getHttpClientStack([]))->resolveActor($reference, fn($actor) => $actor);
-        $this->writeCache($reference, 'stale');
         $refusal = null;
         HostedAliasActor::$whileDeactivating = function () use ($runtime, $reference, &$refusal): void {
             HostedAliasActor::$whileDeactivating = null;
@@ -220,11 +172,9 @@ final class DeactivationTargetTest extends HostedActorTestCase
 
         self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
         self::assertSame($reference, $refusal->reference);
-        self::assertSame([], $this->cacheFiles('AliasA'), 'Stale cache should be cleared');
 
         $fresh = $this->put($runtime, $reference, 'fresh');
         self::assertNotSame($stranger, $fresh);
-        self::assertSame(['value' => 'fresh'], $this->cachedState('AliasA'), 'Retry should keep its cache');
         self::assertSame($fresh, $runtime->resolveActor($reference, fn($actor) => $actor), 'Fresh activation stays active');
     }
 
@@ -235,8 +185,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $reference = new ActorReference($this->id, 'AliasA');
         $actor = $this->put($runtime, $reference, 'a');
         $runtime->deactivateActor($actor);
-        self::assertSame([], $this->cacheFiles('AliasA'), 'Instance is no longer held and its cache is cleared');
-        $this->writeCache($reference, 'stale');
         $refusal = null;
         HostedAliasActor::$whileDeactivating = function () use ($runtime, $reference, &$refusal): void {
             HostedAliasActor::$whileDeactivating = null;
@@ -248,7 +196,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
         self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
         self::assertSame($reference, $refusal->reference);
         self::assertSame(1, HostedAliasActor::$activations, 'Rejected activation must not run');
-        self::assertSame([], $this->cacheFiles('AliasA'), 'Stale cache should be cleared');
 
         self::assertSame($actor, $runtime->resolveActor($reference, fn($actor) => $actor), 'sequential reuse succeeds');
         self::assertSame(2, HostedAliasActor::$activations, 're-activated cleanly after eviction ended');
@@ -357,7 +304,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
             HostedNumericActor::$activatedIds,
             'Both IDs should be active',
         );
-        self::assertSame(['value' => 'padded'], $this->cachedState('Numbered', $this->paddedId));
 
         $runtime->beforeDeactivating = static fn() => Fiber::suspend();
         $padded = new Fiber(fn() => $this->call($handler, 'DELETE', "/actors/Numbered/{$this->paddedId}"));
@@ -367,11 +313,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
             $plain->start();
             $padded->resume();
             self::assertSame(200, $padded->getReturn()->getStatusCode(), (string) $padded->getReturn()->getBody());
-            self::assertSame(
-                [],
-                $this->cacheFiles('Numbered', $this->paddedId),
-                'Leading-zero ID cache should be cleared when its callback ends',
-            );
             $plain->resume();
         } finally {
             $runtime->beforeDeactivating = null;
@@ -398,8 +339,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
         );
         $padded = new ActorReference($this->paddedId, 'Numbered');
         $plain = new ActorReference($this->plainId, 'Numbered');
-        $this->writeCache($padded, 'padded');
-        $this->writeCache($plain, 'plain');
         $this->instance($handler, $this->paddedId);
         $this->instance($handler, $this->plainId);
         self::assertSame(
@@ -411,18 +350,14 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $runtime->beforeDeactivating = function () use ($runtime, $plain, &$afterNestedTurn): void {
             $runtime->beforeDeactivating = null;
             $runtime->resolveActor($plain, static fn(Actor $actor) => $runtime->deactivateActor($actor));
-            $afterNestedTurn = [
-                'deactivated' => HostedNumericActor::$deactivatedIds,
-                'plain cache' => $this->cacheFiles('Numbered', $this->plainId),
-                'padded cache' => $this->cachedState('Numbered', $this->paddedId),
-            ];
+            $afterNestedTurn = HostedNumericActor::$deactivatedIds;
         };
 
         $response = $this->call($handler, 'DELETE', "/actors/Numbered/{$this->paddedId}");
 
         self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
         self::assertSame(
-            ['deactivated' => [$this->plainId], 'plain cache' => [], 'padded cache' => ['value' => 'padded']],
+            [$this->plainId],
             $afterNestedTurn,
             'After the nested turn ends, its own ID is deactivated and the addressed ID is not yet',
         );
@@ -432,7 +367,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
             'Override should record the nested call before the callback',
         );
         self::assertSame([$this->plainId, $this->paddedId], HostedNumericActor::$deactivatedIds);
-        self::assertSame([], $this->cacheFiles('Numbered', $this->paddedId), 'Addressed ID cache should be cleared');
         $this->instance($handler, $this->paddedId);
         $this->instance($handler, $this->plainId);
         self::assertSame(
@@ -448,7 +382,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $runtime = $this->runtime($stack);
         $reference = new ActorReference($this->id, 'AliasA');
         $actor = $this->put($runtime, $reference, 'a');
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
         HostedAliasActor::$whileDeactivating = static function (): void {
             HostedAliasActor::$whileDeactivating = null;
             Fiber::suspend();
@@ -468,7 +401,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $deactivation->resume();
 
         self::assertTrue($deactivation->isTerminated());
-        self::assertSame([], $this->cacheFiles('AliasA'), 'Cache should be absent while the turn has uncommitted changes');
         self::assertCount(1, $stack->history, 'Turn should not have committed yet');
 
         $turn->resume();
@@ -480,73 +412,8 @@ final class DeactivationTargetTest extends HostedActorTestCase
             '[{"operation":"upsert","request":{"key":"value","value":"b"}}]',
             $stack->history[1]['request'],
         );
-        self::assertSame([], $this->cacheFiles('AliasA'), 'Cache should be cleared after the commit');
         self::assertSame(1, HostedAliasActor::$deactivations, 'Deactivation hook should run once');
         self::assertNotSame($actor, $runtime->resolveActor($reference, fn($actor) => $actor), 'Actor should reactivate');
-    }
-
-    public function testAnUnnamedDeactivationOfAnInstanceThatSeveralActivationsHoldIsRefused(): void
-    {
-        $logger = new HostedScriptedLogger();
-        $runtime = $this->runtime(
-            $this->getHttpClientStack([]),
-            reuseInstances: true,
-            cacheClass: HostedSuspendingFileCache::class,
-            logger: $logger,
-        );
-        $a = new ActorReference($this->id, 'AliasA');
-        $b = new ActorReference($this->id, 'AliasB');
-        $actor = $runtime->resolveActor($a, fn($actor) => $actor);
-        $this->writeCache($a, 'a');
-        $this->writeCache($b, 'b');
-        $this->writeCache(new ActorReference($this->id, 'HostedDeclared'), 'd');
-
-        $whileIdle = null;
-        try {
-            $runtime->resolveActor($b, fn($actor) => $actor);
-        } catch (\Dapr\Exceptions\Internal\NotFound $whileIdle) {
-        }
-        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $whileIdle);
-        self::assertStringContainsString('AliasA', $whileIdle->getMessage());
-        self::assertStringContainsString($this->id, $whileIdle->getMessage());
-        self::assertTrue(
-            array_any(
-                $logger->records,
-                fn(array $r): bool => $r['level'] === 'critical'
-                && str_contains((string) ($r['context']['owner'] ?? ''), 'AliasA'),
-            ),
-            'logs a critical diagnostic naming the existing holder',
-        );
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'), 'Existing holder should keep its cache');
-
-        $retiring = new Fiber(static fn() => $runtime->deactivateActor($actor, 'AliasA'));
-        $retiring->start();
-        self::assertFalse($retiring->isTerminated(), 'AliasA should be clearing its cache');
-
-        $whileClearing = null;
-        try {
-            $runtime->resolveActor($b, fn($actor) => $actor);
-        } catch (\Dapr\Exceptions\Internal\NotFound $whileClearing) {
-        } finally {
-            $retiring->resume();
-        }
-
-        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $whileClearing);
-        self::assertStringContainsString('AliasA', $whileClearing->getMessage());
-        self::assertSame(1, HostedAliasActor::$deactivations);
-        self::assertSame([], $this->cacheFiles('AliasA'));
-        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'), 'Declared type should keep its cache');
-
-        self::assertSame(
-            $actor,
-            $runtime->resolveActor($b, fn($actor) => $actor),
-            'sequential reuse after clear works',
-        );
-        $runtime->deactivateActor($actor);
-
-        self::assertSame(2, HostedAliasActor::$deactivations);
-        self::assertSame([], $this->cacheFiles('AliasB'), 'Sole holder should be deactivated');
-        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'));
     }
 
     public function testDeactivateActorWithInvalidUtf8TypeMapsUnheldToNotFoundButDeactivatesNewlyBoundOwner(): void
@@ -574,7 +441,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
         self::assertTrue($deact->isSuspended());
 
         self::assertSame($actor, $runtime->resolveActor($a, static fn(Actor $actor): Actor => $actor));
-        $this->writeCache($a, 'a');
 
         $deact->resume();
         self::assertTrue($deact->isTerminated());
@@ -583,7 +449,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
             HostedAliasActor::$deactivations,
             'bound owner was deactivated despite invalid fallback type',
         );
-        self::assertSame([], $this->cacheFiles('AliasA'));
     }
 
     public function testAThrowingLoggerDuringUnheldLiveCollisionCompletesDeactivationAndKeepsTheLiveActivation(): void
@@ -599,56 +464,7 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $runtime->deactivateActor($stranger, 'AliasA');
 
         self::assertSame(1, HostedAliasActor::$deactivations, 'Unheld instance should run onDeactivation()');
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'), 'Live activation should keep its cache');
         self::assertSame($live, $runtime->resolveActor($reference, fn($actor) => $actor), 'Live activation stays active');
-    }
-
-    public function testADeactivationNamingATypeThatNoneOfTheInstancesActivationsHasIsRefused(): void
-    {
-        $runtime = $this->runtime(
-            $this->getHttpClientStack([]),
-            reuseInstances: true,
-            cacheClass: HostedSuspendingFileCache::class,
-        );
-        $a = new ActorReference($this->id, 'AliasA');
-        $b = new ActorReference($this->id, 'AliasB');
-        $actor = $runtime->resolveActor($a, fn($actor) => $actor);
-        $this->writeCache($a, 'a');
-        $this->writeCache($b, 'b');
-        $this->writeCache(new ActorReference($this->id, 'HostedDeclared'), 'd');
-        $retiring = new Fiber(static fn() => $runtime->deactivateActor($actor, 'AliasA'));
-        $retiring->start();
-        self::assertFalse($retiring->isTerminated(), 'AliasA should be clearing its cache');
-
-        $refusal = null;
-        $duplicate = null;
-        try {
-            $refusal = $this->refusal(static fn() => $runtime->deactivateActor($actor, 'HostedDeclared'));
-            try {
-                $runtime->resolveActor($b, fn($actor) => $actor);
-            } catch (\Dapr\Exceptions\Internal\NotFound $duplicate) {
-            }
-        } finally {
-            while (!$retiring->isTerminated()) {
-                $retiring->resume();
-            }
-        }
-
-        self::assertInstanceOf(\Dapr\Exceptions\Internal\ActorBusy::class, $refusal);
-        self::assertSame('AliasA', $refusal->reference->actorType);
-        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $duplicate);
-        self::assertStringContainsString('AliasA', $duplicate->getMessage());
-        self::assertSame(1, HostedAliasActor::$deactivations, 'No other hook should have run');
-        self::assertSame([], $this->cacheFiles('AliasA'));
-        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'), 'Declared type should keep its cache');
-        self::assertSame(['value' => 'b'], $this->cachedState('AliasB'));
-
-        self::assertSame($actor, $runtime->resolveActor($b, fn($actor) => $actor));
-        $runtime->deactivateActor($actor, 'AliasB');
-
-        self::assertSame(2, HostedAliasActor::$deactivations);
-        self::assertSame([], $this->cacheFiles('AliasB'), 'Named activation should be deactivated');
-        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'));
     }
 
     /** @return iterable<string, array{string}> */
@@ -656,7 +472,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
     {
         yield 'reserving activation' => ['reserved'];
         yield 'idle activation' => ['idle'];
-        yield 'retiring activation' => ['retiring'];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('ownersTakenMeanwhile')]
@@ -665,13 +480,11 @@ final class DeactivationTargetTest extends HostedActorTestCase
         $runtime = $this->runtime(
             $this->getHttpClientStack([]),
             reuseInstances: true,
-            cacheClass: HostedSuspendingFileCache::class,
         );
         $a = new ActorReference($this->id, 'AliasA');
         $actor = $runtime->resolveActor($a, fn($actor) => $actor);
         $runtime->deactivateActor($actor);
         self::assertSame(1, HostedAliasActor::$deactivations, 'Runtime no longer holds the instance');
-        $this->writeCache(new ActorReference($this->id, 'HostedDeclared'), 'd');
         HostedAliasActor::$whileNaming = static function (): void {
             HostedAliasActor::$whileNaming = null;
             Fiber::suspend();
@@ -690,11 +503,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
             $holder->start();
         } else {
             self::assertSame($actor, $runtime->resolveActor($a, fn($actor) => $actor), 'Factory should reuse it');
-            $this->writeCache($a, 'a');
-        }
-        if ($owner === 'retiring') {
-            $holder = new Fiber(static fn() => $runtime->deactivateActor($actor, 'AliasA'));
-            $holder->start();
         }
         self::assertFalse($holder?->isTerminated() ?? false, 'Owner should still be waiting');
         $hooksBefore = HostedAliasActor::$deactivations;
@@ -710,11 +518,9 @@ final class DeactivationTargetTest extends HostedActorTestCase
             $holder->resume();
         }
 
-        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'), 'Declared type should keep its cache');
         if ($owner === 'idle') {
             self::assertNull($refusal);
             self::assertSame($hooksBefore + 1, HostedAliasActor::$deactivations, 'Owner should be deactivated');
-            self::assertSame([], $this->cacheFiles('AliasA'));
 
             return;
         }
@@ -740,13 +546,9 @@ final class DeactivationTargetTest extends HostedActorTestCase
             : $this->runtime($stack, $actors, cloneInstances: true);
         $alias = new ActorReference($this->id, 'AliasA');
         $declared = new ActorReference($this->id, 'HostedDeclared');
-        $this->writeCache($alias, 'a');
-        $this->writeCache($declared, 'd');
         $declaredActor = $runtime->resolveActor($declared, static fn(Actor $actor): mixed => $actor);
         $aliasActor = $runtime->resolveActor($alias, static fn(Actor $actor): mixed => $actor);
         self::assertNotSame($declaredActor, $aliasActor, 'Each live activation holds its own cloned instance');
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
-        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'));
         if ($helpers) {
             HostedAliasActor::$whileDeactivating = static fn() => $aliasActor->createTimer(
                 new Timer('deactivate', new DateInterval('PT1S'), new DateInterval('PT1M'), 'put'),
@@ -767,8 +569,6 @@ final class DeactivationTargetTest extends HostedActorTestCase
                 'Hook should address the alias of the turn',
             );
         }
-        self::assertSame([], $this->cacheFiles('AliasA'), 'Alias cache should be cleared');
-        self::assertSame(['value' => 'd'], $this->cachedState('HostedDeclared'), 'Declared type should keep its cache');
         self::assertSame(2, HostedAliasActor::$activations);
         $runtime->resolveActor($declared, static fn(Actor $actor): mixed => $actor);
         self::assertSame(2, HostedAliasActor::$activations, 'Declared type should remain active');

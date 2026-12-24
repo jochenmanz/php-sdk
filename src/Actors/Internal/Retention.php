@@ -5,31 +5,20 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 /**
- * Monotone retention lattice for an activation. Retention only rises within an activation:
- * `Keep < Drop < Clear < Poison`.
+ * What happens to an activation when its outermost turn returns. It only rises: `Keep < Drop < Poison`.
  *
  * @internal
  */
 enum Retention: int
 {
     case Keep = 0;
-
-    // Vacate after settlement without evicting the cache, including after a surviving turn commits.
+    /** Commit, then forget the activation. */
     case Drop = 1;
-
-    // Evict the cache after settlement.
-    case Clear = 2;
-
-    /** A sibling turn unwound or exited during nested rollback; do not commit; roll back, clear or dirty the state, and fail. */
-    case Poison = 3;
+    /** Do not commit, and fail: a sibling turn unwound, or left during the rollback of a nested one. */
+    case Poison = 2;
 
     public function raise(self $other): self
     {
         return $other->value > $this->value ? $other : $this;
-    }
-
-    public function atLeast(self $minimum): bool
-    {
-        return $this->value >= $minimum->value;
     }
 }

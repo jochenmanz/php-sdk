@@ -8,8 +8,6 @@ use Dapr\Client\DaprClient;
 use Dapr\Actors\Actor;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
-use Dapr\Tests\Mocks\FileCache;
-use Dapr\Actors\Internal\Cache\MemoryCache;
 use Dapr\Actors\Internal\ConstructorObjectFactory;
 use Dapr\Actors\Internal\ActorRuntime;
 use Dapr\Actors\Internal\ActorStateManager;
@@ -17,7 +15,6 @@ use Dapr\Actors\ObjectFactory;
 use Dapr\AppCallback\DaprAppBuilder;
 use Dapr\Client\Handlers\ActorHandler;
 use Dapr\Tests\Fixtures\HostedActors\HostedAliasActor;
-use Dapr\Tests\Fixtures\HostedActors\HostedFaultyFileCache;
 use Dapr\Tests\Fixtures\HostedActors\HostedReusingFactory;
 use Dapr\Tests\Fixtures\HostedActors\HostedScriptedLogger;
 use Fiber;
@@ -101,11 +98,10 @@ final class ActivationFailureTest extends HostedActorTestCase
             ActorHandler::class => $this->getNewActorHandler($stack->client),
             LoggerInterface::class => $logger,
         ]));
-        $handler = $this->handler($stack, FileCache::class, factory: $factory, logger: $logger);
+        $handler = $this->handler($stack, factory: $factory, logger: $logger);
 
         $first = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"a"');
         self::assertSame(200, $first->getStatusCode(), (string) $first->getBody());
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
 
         $logger->next['critical'] = static fn(): never => throw new RuntimeException('logger down');
         $duplicate = $this->call($handler, 'PUT', "/actors/AliasB/{$this->id}/method/put", '"b"');
@@ -113,12 +109,10 @@ final class ActivationFailureTest extends HostedActorTestCase
         self::assertSame(404, $duplicate->getStatusCode(), (string) $duplicate->getBody());
         self::assertStringContainsString('ERR_ACTOR_NOT_FOUND', (string) $duplicate->getBody());
         self::assertStringContainsString('AliasA', (string) $duplicate->getBody());
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'), 'Existing holder should keep its cache');
 
         $followUp = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"a2"');
         self::assertSame(200, $followUp->getStatusCode(), (string) $followUp->getBody());
         self::assertSame(1, HostedAliasActor::$activations, 'Existing activation should stay live');
-        self::assertSame(['value' => 'a2'], $this->cachedState('AliasA'));
     }
 
     public function testDuplicateInstanceCriticalLogSuspendsAfterVacatingSlotSoTargetKeyIsNotBusy(): void
@@ -152,7 +146,7 @@ final class ActivationFailureTest extends HostedActorTestCase
         $config = new ActorConfig([
             'AliasA' => HostedAliasActor::class,
             'AliasB' => HostedAliasActor::class,
-        ], keepActive: true)->cachedIn(FileCache::class);
+        ], keepActive: true);
         $actorHandler = $this->getNewActorHandler($stack->client);
         $runtime = new ActorRuntime(
             $config,
@@ -176,7 +170,6 @@ final class ActivationFailureTest extends HostedActorTestCase
 
         $actorB = $this->put($runtime, $b, 'fresh-b');
         self::assertNotSame($actorA, $actorB);
-        self::assertSame(['value' => 'fresh-b'], $this->cachedState('AliasB'));
 
         $failure = null;
         try {
@@ -188,78 +181,12 @@ final class ActivationFailureTest extends HostedActorTestCase
         self::assertStringContainsString('AliasA', $failure->getMessage());
         self::assertSame($actorA, $runtime->resolveActor($a, static fn(Actor $actor): Actor => $actor));
         self::assertSame($actorB, $runtime->resolveActor($b, static fn(Actor $actor): Actor => $actor));
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
-        self::assertSame(['value' => 'fresh-b'], $this->cachedState('AliasB'));
-    }
-
-    public function testPreActivationClearFailureOnDirtyKeyAnswers404AndKeepsKeyDirtyUntilClearSucceeds(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
-        $handler = $this->handler($stack, HostedFaultyFileCache::class);
-
-        $first = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"a"');
-        self::assertSame(200, $first->getStatusCode(), (string) $first->getBody());
-        self::assertSame(1, HostedAliasActor::$activations);
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
-
-        HostedFaultyFileCache::$failNextClear = true;
-        $failedDeact = $this->call($handler, 'DELETE', "/actors/AliasA/{$this->id}");
-        self::assertSame(500, $failedDeact->getStatusCode(), (string) $failedDeact->getBody());
-        self::assertSame(1, HostedFaultyFileCache::$clearAttempts);
-        self::assertSame(['value' => 'a'], $this->cachedState('AliasA'));
-
-        HostedFaultyFileCache::$failNextClear = true;
-        $failedAct = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"b"');
-        self::assertSame(404, $failedAct->getStatusCode(), (string) $failedAct->getBody());
-        self::assertStringContainsString('ERR_ACTOR_NOT_FOUND', (string) $failedAct->getBody());
-        self::assertSame(2, HostedFaultyFileCache::$clearAttempts);
-        self::assertSame(1, HostedAliasActor::$activations, 'failed pre-activation clear did not activate the actor');
-
-        $recovered = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"b"');
-        self::assertSame(200, $recovered->getStatusCode(), (string) $recovered->getBody());
-        self::assertSame(3, HostedFaultyFileCache::$clearAttempts, 'retry still ran pre-activation clearActor()');
-        self::assertSame(2, HostedAliasActor::$activations);
-        self::assertSame(['value' => 'b'], $this->cachedState('AliasA'));
-    }
-
-    public function testRealFileCacheClearFailureMarksKeyDirtyAndFailsPreActivationUntilFilesystemRecovers(): void
-    {
-        $stack = $this->getHttpClientStack([new Response(204), new Response(204)]);
-        $handler = $this->handler($stack, FileCache::class);
-        $obstruction = $this->cacheDirectory('AliasA', $this->id) . DIRECTORY_SEPARATOR . '000-obstruction-dir';
-
-        try {
-            $first = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"stale-on-disk"');
-            self::assertSame(200, $first->getStatusCode(), (string) $first->getBody());
-            self::assertSame(['value' => 'stale-on-disk'], $this->cachedState('AliasA'));
-
-            mkdir($obstruction);
-            $failedDeact = $this->call($handler, 'DELETE', "/actors/AliasA/{$this->id}");
-            self::assertSame(500, $failedDeact->getStatusCode(), (string) $failedDeact->getBody());
-            self::assertSame(['value' => 'stale-on-disk'], $this->cachedState('AliasA'));
-
-            $failedAct = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"fresh"');
-            self::assertSame(404, $failedAct->getStatusCode(), (string) $failedAct->getBody());
-            self::assertStringContainsString('ERR_ACTOR_NOT_FOUND', (string) $failedAct->getBody());
-            self::assertSame(1, HostedAliasActor::$activations, 'failed pre-activation clear must not activate');
-            self::assertSame(['value' => 'stale-on-disk'], $this->cachedState('AliasA'));
-
-            rmdir($obstruction);
-            $recovered = $this->call($handler, 'PUT', "/actors/AliasA/{$this->id}/method/put", '"fresh"');
-            self::assertSame(200, $recovered->getStatusCode(), (string) $recovered->getBody());
-            self::assertSame(2, HostedAliasActor::$activations);
-            self::assertSame(['value' => 'fresh'], $this->cachedState('AliasA'));
-        } finally {
-            if (is_dir($obstruction)) {
-                rmdir($obstruction);
-            }
-        }
     }
 
     public function testAConfigurationLookupThatFailsIsNotFound(): void
     {
         $logger = new NullLogger();
-        $config = new HostedFailingConfig(['AliasA' => HostedAliasActor::class])->cachedIn(FileCache::class);
+        $config = new HostedFailingConfig(['AliasA' => HostedAliasActor::class]);
         $actorHandler = $this->getNewActorHandler($this->getHttpClientStack([])->client);
         $factory = new ConstructorObjectFactory([
             ActorHandler::class => $actorHandler,
@@ -296,53 +223,6 @@ final class ActivationFailureTest extends HostedActorTestCase
         self::assertFalse($ran);
     }
 
-    /** @return iterable<string, array{bool}> */
-    public static function failedClearings(): iterable
-    {
-        yield 'clear succeeds, logging throws' => [false];
-        yield 'clear fails, logging throws' => [true];
-    }
-
-    #[\PHPUnit\Framework\Attributes\DataProvider('failedClearings')]
-    public function testAFailedActivationClearsTheCacheLeftToItAndReportsItsFailureWhenTheLoggerThrows(bool $clearingFails): void
-    {
-        $logger = new HostedScriptedLogger();
-        $runtime = $this->runtime(
-            $this->getHttpClientStack([new Response(204)]),
-            cacheClass: HostedFaultyFileCache::class,
-            logger: $logger,
-        );
-        $reference = new ActorReference($this->id, 'AliasA');
-        [$deactivation, $activation] = $this->failingActivationWithUnheldDeactivation($runtime, $reference);
-        $deactivation->resume();
-        self::assertTrue($deactivation->isTerminated(), 'the deactivation leaves the key to its activation');
-        HostedFaultyFileCache::$failNextClear = $clearingFails;
-        $logger->next[$clearingFails ? 'error' : 'critical'] = static fn() => throw new RuntimeException('no log');
-
-        $failure = null;
-        try {
-            $activation->resume();
-        } catch (\Dapr\Exceptions\Internal\NotFound $failure) {
-        }
-
-        self::assertInstanceOf(\Dapr\Exceptions\Internal\NotFound::class, $failure);
-        self::assertSame('onActivation failed', $failure->getPrevious()?->getMessage(), 'Root error should be preserved');
-        self::assertSame(1, HostedFaultyFileCache::$clearAttempts, 'Leftover cache should be cleared once');
-        if ($clearingFails) {
-            $record = array_find($logger->records, static fn(array $record): bool => $record['level'] === 'error');
-            self::assertSame(['type' => 'AliasA', 'id' => $this->id], array_diff_key($record['context'] ?? [], ['message' => 0]));
-            self::assertSame(['value' => 'stale'], $this->cachedState('AliasA'), 'Failed clear must not be retried immediately');
-            $this->put($runtime, $reference, 'r');
-            self::assertSame(2, HostedFaultyFileCache::$clearAttempts, 'dirty key cleared before next activation');
-            self::assertSame(['value' => 'r'], $this->cachedState('AliasA'));
-
-            return;
-        }
-        self::assertSame([], $this->cacheFiles('AliasA'));
-        $this->put($runtime, $reference, 'r');
-        self::assertSame(['value' => 'r'], $this->cachedState('AliasA'));
-    }
-
     public function testConcurrentInstanceReuseFailsWith404AndSequentialReuseAfterDeactivationSucceeds(): void
     {
         HostedAliasActor::$timerOnActivation = true;
@@ -352,7 +232,7 @@ final class ActivationFailureTest extends HostedActorTestCase
             ActorHandler::class => $this->getNewActorHandler($stack->client),
             LoggerInterface::class => $logger,
         ]));
-        $handler = $this->handler($stack, MemoryCache::class, factory: $factory, logger: $logger);
+        $handler = $this->handler($stack, factory: $factory, logger: $logger);
         $nestedResponse = null;
         HostedAliasActor::$betweenTimers = function () use ($handler, &$nestedResponse): void {
             $nestedResponse = $this->call($handler, 'PUT', "/actors/AliasB/{$this->id}/method/timers");
@@ -435,7 +315,7 @@ final class ActivationFailureTest extends HostedActorTestCase
     {
         HostedAliasActor::$timerOnActivation = true;
         $stack = $this->getHttpClientStack([]);
-        $handler = $this->handler($stack, MemoryCache::class);
+        $handler = $this->handler($stack);
 
         $response = $this->call($handler, 'PUT', '/actors/AliasA/%FF/method/put', '"x"');
 

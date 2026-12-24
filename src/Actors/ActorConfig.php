@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Actors;
 
-use Dapr\Actors\Internal\Cache\CacheInterface;
-use Dapr\Actors\Internal\Cache\MemoryCache;
 use Dapr\Actors\Internal\RemoteApi;
 use Dapr\Helpers\Internal\IntervalHelper;
 use DateInterval;
@@ -23,8 +21,6 @@ class ActorConfig implements \JsonSerializable
     private array $stateTypesCache = [];
     /** @var array<string, class-string<Actor>> */
     private array $actors;
-    /** @var class-string<CacheInterface> */
-    private string $cacheClass = MemoryCache::class;
 
     /**
      * @param array<string, class-string<Actor>> $actors Dapr actor type => actor class
@@ -44,19 +40,6 @@ class ActorConfig implements \JsonSerializable
         private bool $keepActive = false,
     ) {
         $this->actors = $this->validate($actors);
-    }
-
-    /**
-     * @internal the tests of the actor runtime use a cache that suspends or fails
-     *
-     * @param class-string<CacheInterface> $cacheClass
-     */
-    public function cachedIn(string $cacheClass): static
-    {
-        $config = clone $this;
-        $config->cacheClass = $cacheClass;
-
-        return $config;
     }
 
     /**
@@ -213,16 +196,6 @@ class ActorConfig implements \JsonSerializable
     public function drainEnabled(): ?bool
     {
         return $this->drainEnabled;
-    }
-
-    /**
-     * @internal
-     *
-     * @return class-string
-     */
-    public function getCacheClass(): string
-    {
-        return $this->cacheClass;
     }
 
     /**

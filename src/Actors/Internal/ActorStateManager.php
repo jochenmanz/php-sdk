@@ -7,14 +7,12 @@ namespace Dapr\Actors\Internal;
 use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ActorReference;
 use Dapr\Actors\ActorState;
-use Dapr\Actors\Internal\Cache\CacheInterface;
 use Dapr\Actors\ObjectFactory;
-use Dapr\Exceptions\ObjectCreationFailed;
 use Dapr\Exceptions\TaskCancelled;
 use Psr\Log\LoggerInterface;
 
 /**
- * Creates the states of an actor with their caches, commits them and rolls them back.
+ * Creates the states of an actor, commits them and rolls them back.
  *
  * @internal
  */
@@ -35,7 +33,7 @@ final readonly class ActorStateManager
         $states = [];
         foreach ($stateTypes as $paramName => $typeName) {
             $state = $this->factory->make($typeName);
-            $state->init($reference, $this->getCacheForActor($reference, $typeName));
+            $state->init($reference);
             $states[$paramName] = $state;
             $this->logger->debug('Found state {t}', ['t' => $typeName]);
         }
@@ -43,34 +41,12 @@ final readonly class ActorStateManager
         return $states;
     }
 
-    private function getCacheForActor(ActorReference $reference, string $stateName): CacheInterface
-    {
-        $cache = $this->factory->make($this->actorConfig->getCacheClass(), [
-            'reference' => $reference,
-            'stateName' => $stateName,
-        ]);
-
-        return $cache instanceof CacheInterface
-            ? $cache
-            : throw new ObjectCreationFailed(get_debug_type($cache) . ' is not a ' . CacheInterface::class);
-    }
-
-    /**
-     * Clears the cached states of the actor in memory and in storage.
-     */
-    public function clearCache(ActorReference $reference): void
-    {
-        $this->getCacheForActor($reference, '')->clearActor($reference->actorType, $reference->id);
-    }
-
     /**
      * @param ActorState[] $states
-     *
-     * @return bool whether every cache was flushed, see {@see ActorState::saveBatch()}
      */
-    public function commit(array $states): bool
+    public function commit(array $states): void
     {
-        return ActorState::saveBatch($states);
+        ActorState::saveBatch($states);
     }
 
     /**

@@ -7,7 +7,7 @@ namespace Dapr\Actors\Internal;
 use Dapr\Actors\Actor;
 
 /**
- * Exclusive slot while an actor without an activation runs `onDeactivation()` and its cache is cleared.
+ * Exclusive slot while an actor without an activation runs `onDeactivation()`.
  *
  * @internal
  */

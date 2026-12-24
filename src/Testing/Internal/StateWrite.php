@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Testing\Internal;
 
 /**
- * Represents a single write operation in {@see FakeStateStore}, parsed from the sidecar wire format.
+ * Represents a single write operation in the fake sidecar, parsed from the sidecar wire format.
  *
  * @internal
  */

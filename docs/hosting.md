@@ -4,7 +4,7 @@ The sidecar calls your app to deliver events, jobs, input bindings, actor calls 
 answers all of them, the **app handler** (`Dapr\AppCallback\DaprAppHandler`). In plain PHP you build it in your front
 controller; the Symfony bundle and the Laravel provider do this for you.
 
-- [Plain PHP](#plain-php), [Symfony](#symfony), [Laravel](#laravel)
+- [Plain PHP](#plain-php), also [in a Swoole server](#in-a-swoole-server), [Symfony](#symfony), [Laravel](#laravel)
 - [Handlers](#handlers): your code for each kind of callback
 - [Configuration updates](#configuration-updates) as callbacks
 - [Tracing](#tracing) across apps
@@ -42,6 +42,58 @@ server, build it once per process.
 | `logger($psr3Logger)` | Receives failures. Without it, they go to PHP's error log. |
 | `objectFactory($factory)` | Builds actors and handlers with a [container](actors.md#dependencies). |
 | `healthCheck($check)` | Decides what `GET /healthz` answers. |
+
+### In a Swoole server
+
+Build the handler once per worker process, and run it inside `Concurrent::all()`. The worker then answers other requests while a
+handler waits for the sidecar:
+
+```php
+// server.php
+require __DIR__ . '/vendor/autoload.php';
+
+use Dapr\AppCallback\DaprAppBuilder;
+use Dapr\Bridge\Swoole\HostLoop;
+use Dapr\Concurrency\Concurrent;
+use GuzzleHttp\Psr7\ServerRequest;
+use Swoole\Http\Request;
+use Swoole\Http\Response;
+
+$handler = null;
+$server = new Swoole\Http\Server('127.0.0.1', 8080);
+$server->set([
+    'worker_num' => 4,
+    'hook_flags' => 0,
+    'package_max_length' => 5 * 1024 * 1024, // more than the sidecar's --max-body-size, by default 4 MiB
+]);
+$server->on('workerStart', static function () use (&$handler): void {
+    new HostLoop()->install();
+    $handler = new DaprAppBuilder()->subscriber(OrderHandler::class)->build();
+});
+$server->on('request', static function (Request $in, Response $out) use (&$handler): void {
+    $request = new ServerRequest($in->server['request_method'], $in->server['request_uri'], $in->header, $in->getContent())
+        ->withQueryParams($in->get ?? []);
+    [$response] = Concurrent::all(static fn() => $handler->handle($request));
+
+    $out->status($response->getStatusCode());
+    foreach ($response->getHeaders() as $name => $values) {
+        $out->header($name, $values);
+    }
+    $out->end((string) $response->getBody());
+});
+$server->start();
+```
+
+```bash
+dapr run --app-id shop --app-port 8080 -- php server.php
+```
+
+- **Do not call the handler directly.** Each call to the sidecar would then stop the whole worker, and
+  [an actor that calls itself through others](actors.md#an-actor-that-calls-itself-through-others) could wait for itself.
+- **Wait only with the SDK** in your handlers and routes, for example with `Concurrent::delay()`. Swoole's own coroutine functions,
+  channels and clients crash the process as soon as requests overlap.
+- **Keep Swoole's hooks off**, as `hook_flags` does here, because they turn `sleep()`, database queries and file access into such
+  functions. Without them, these calls stop the worker until they are done, so start enough workers.
 
 ## Handlers
 

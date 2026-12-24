@@ -169,6 +169,7 @@ Location: `tests/`
 Run unit tests:
 ```bash
 composer test
+composer test:parallel                  # in two processes; "-- -j4 tests/State" for four, and for a part
 # or directly:
 ./vendor/bin/phpunit -c phpunit.xml --testdox
 ```

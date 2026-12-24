@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts the examples as their readmes describe and checks the results. Without arguments it runs all of them:
 #   examples/run.sh [quickstart] [frameworkless] [symfony] [pubsub] [actor] [workflow] [configuration] [secrets] [tracing]
-# Needs `dapr init`, `composer install`, and the ports 3500, 5002 and 8080, and Zipkin on 9411, which `dapr init` starts.
+# Needs `dapr init`, `composer install`, and the ports 3500 to 3531, 5002, 8080 and 50001, and Zipkin on 9411, which `dapr init` starts.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -9,10 +9,15 @@ export PHP_CLI_SERVER_WORKERS=8
 log=$(mktemp)
 app='' # the option that tells `dapr stop` what to stop
 
+# Without these, the Dapr CLI chooses free ports, and another process may take one before the sidecar has it. An option after them
+# wins. All are below 32768, where Linux begins to take ports for outgoing connections.
+ports=(--dapr-http-port 3500 --dapr-grpc-port 3510 --dapr-internal-grpc-port 3520 --metrics-port 3530)
+second_ports=(--dapr-http-port 3501 --dapr-grpc-port 3511 --dapr-internal-grpc-port 3521 --metrics-port 3531)
+
 start() { # app ID, then the other arguments of `dapr run`
     app="--app-id $1"
     : > "$log"
-    dapr run --app-id "$@" > "$log" 2>&1 &
+    dapr run "${ports[@]}" --app-id "$@" > "$log" 2>&1 &
 }
 
 stop() {
@@ -87,7 +92,7 @@ pubsub() {
 
 receives_orders() {
     eventually prints 'app is subscribed|Receiving events of pubsub/orders'
-    dapr run --app-id publisher -- php examples/pubsub/publisher.php
+    dapr run "${second_ports[@]}" --app-id publisher -- php examples/pubsub/publisher.php
     eventually prints 'received: .*"id":5'
 }
 

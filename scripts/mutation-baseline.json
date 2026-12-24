@@ -1,8 +1,8 @@
 {
     "Actors": {
-        "mutants": 1627,
+        "mutants": 1350,
         "survived": 327,
-        "score": 79.9
+        "score": 75.78
     },
     "AppCallback": {
         "mutants": 802,
@@ -15,14 +15,14 @@
         "score": 75.66
     },
     "Client": {
-        "mutants": 2083,
-        "survived": 315,
-        "score": 84.88
+        "mutants": 2022,
+        "survived": 313,
+        "score": 84.52
     },
     "Concurrency": {
-        "mutants": 427,
-        "survived": 95,
-        "score": 77.75
+        "mutants": 392,
+        "survived": 86,
+        "score": 78.06
     },
     "Configuration": {
         "mutants": 109,
@@ -35,9 +35,9 @@
         "score": 95
     },
     "Exceptions": {
-        "mutants": 40,
+        "mutants": 39,
         "survived": 10,
-        "score": 75
+        "score": 74.36
     },
     "Grpc": {
         "mutants": 1534,
@@ -45,9 +45,9 @@
         "score": 85.85
     },
     "Helpers": {
-        "mutants": 539,
-        "survived": 107,
-        "score": 80.15
+        "mutants": 553,
+        "survived": 111,
+        "score": 79.93
     },
     "Middleware": {
         "mutants": 46,
@@ -60,9 +60,9 @@
         "score": 81.27
     },
     "State": {
-        "mutants": 250,
-        "survived": 22,
-        "score": 91.2
+        "mutants": 249,
+        "survived": 25,
+        "score": 89.96
     },
     "Testing": {
         "mutants": 710,
@@ -76,12 +76,12 @@
     },
     "Worker": {
         "mutants": 308,
-        "survived": 116,
-        "score": 62.34
+        "survived": 150,
+        "score": 51.3
     },
     "Workflow": {
-        "mutants": 1584,
-        "survived": 236,
-        "score": 85.1
+        "mutants": 1743,
+        "survived": 338,
+        "score": 80.61
     }
 }

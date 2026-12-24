@@ -8,7 +8,8 @@ declare(strict_types=1);
  *
  *     composer api                    # the working tree against the commit where this branch left origin/main
  *     composer api -- v2.0.0          # against any other commit, branch or tag
- *     composer api -- --strict v2.0.0 # fails when something public was removed or changed; for releases after 2.0
+ *     composer api -- --strict v2.0.0 # fails when something public was removed or changed; for releases after 2.0.
+ *                                     # What is marked `@experimental` may change
  *
  * What counts:
  *
@@ -27,10 +28,17 @@ use Symfony\Component\Config\Definition\NodeInterface;
 use Symfony\Component\Config\Definition\PrototypedArrayNode;
 use Symfony\Component\Console\Command\Command;
 
+const EXPERIMENTAL = ' (experimental)';
+
 function isInternal(ReflectionClass|ReflectionMethod|ReflectionProperty|ReflectionClassConstant $symbol): bool
 {
     return $symbol instanceof ReflectionClass && str_contains($symbol->getName(), '\\Internal\\')
         || str_contains((string) $symbol->getDocComment(), '@internal');
+}
+
+function stability(ReflectionClass|ReflectionMethod $symbol): string
+{
+    return str_contains((string) $symbol->getDocComment(), '@experimental') ? EXPERIMENTAL : '';
 }
 
 /** @return list<ReflectionClass> every class, interface, trait and enum below `$source` */
@@ -128,7 +136,7 @@ function members(ReflectionClass $class): array
         if (!$isFromTrait($method) && !isPrescribed($method)) {
             $parameters = implode(', ', array_map(parameter(...), $method->getParameters()));
             $type = $method->hasReturnType() ? ": {$method->getReturnType()}" : '';
-            $members[] = modifiers($method) . " function {$method->getName()}($parameters)$type";
+            $members[] = modifiers($method) . " function {$method->getName()}($parameters)$type" . stability($method);
         }
     }
 
@@ -204,8 +212,12 @@ function publicApi(string $source): array
     $api = ['classes' => [], 'members' => [], 'settings' => []];
     foreach (classes($source) as $class) {
         if (!isInternal($class)) {
-            $api['classes'][] = "{$class->getName()}: " . declaration($class);
-            array_push($api['members'], ...array_map(static fn(string $member): string => "{$class->getName()}: $member", members($class)));
+            $stability = stability($class);
+            $api['classes'][] = "{$class->getName()}: " . declaration($class) . $stability;
+            array_push($api['members'], ...array_map(
+                static fn(string $member): string => "{$class->getName()}: $member$stability",
+                members($class),
+            ));
         }
         if ($class->isSubclassOf(Command::class)) {
             $bridge = explode('\\', $class->getName())[2];
@@ -236,12 +248,20 @@ function run(array $command): string
     return trim($output);
 }
 
+function isExperimental(string $line): bool
+{
+    return str_ends_with($line, EXPERIMENTAL);
+}
+
 /** @param array<string, list<string>> $api */
 function counts(array $api): string
 {
     $count = array_map(count(...), $api);
 
-    return array_sum($count) . " ({$count['classes']} classes, {$count['members']} members, {$count['settings']} settings)";
+    $experimental = count(array_filter(array_merge(...array_values($api)), isExperimental(...)));
+
+    return array_sum($count) . " ({$count['classes']} classes, {$count['members']} members, {$count['settings']} settings)"
+        . ($experimental === 0 ? '' : ", $experimental of them experimental");
 }
 
 $root = dirname(__DIR__);
@@ -272,4 +292,4 @@ foreach ($changes as $line => $sign) {
     echo "$sign $line\n";
 }
 echo $changes === [] ? "The public API is the same.\n" : "\n", 'Public symbols before: ', counts($before), "\n", 'Public symbols now:    ', counts($after), "\n";
-exit($isStrict && $removed !== [] ? 1 : 0);
+exit($isStrict && !array_all($removed, isExperimental(...)) ? 1 : 0);

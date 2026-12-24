@@ -8,6 +8,8 @@ use Dapr\Client\Internal\AlphaResponse;
 
 /**
  * A document of a search index. Its content is the text of a JSON object; the SDK encodes it as base64.
+ *
+ * @experimental an alpha API of Dapr, which may change in any version
  */
 final readonly class SearchDocument implements \JsonSerializable
 {

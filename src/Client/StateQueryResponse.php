@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Dapr\Client;
 
+/**
+ * @experimental an alpha API of Dapr, which may change in any version
+ */
 final readonly class StateQueryResponse
 {
     /**

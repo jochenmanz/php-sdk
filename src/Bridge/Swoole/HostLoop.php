@@ -14,6 +14,8 @@ use Swoole\Timer;
  *
  * Swoole's cURL hooks (`SWOOLE_HOOK_CURL` and `SWOOLE_HOOK_NATIVE_CURL`) replace the cURL functions the SDK relies on; keep both disabled:
  * `Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL & ~(SWOOLE_HOOK_CURL | SWOOLE_HOOK_NATIVE_CURL)])`.
+ *
+ * @experimental the scheduler behind it may be replaced in a minor release
  */
 final class HostLoop
 {

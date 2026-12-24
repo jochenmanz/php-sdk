@@ -12,6 +12,8 @@ use React\Promise\Deferred;
 /**
  * Falls back to the scheduler's pump loop only when no PHP Fiber is active. Raw `new \Fiber` instances are suspended on
  * React's event loop and resume only while it runs.
+ *
+ * @experimental the scheduler behind it may be replaced in a minor release
  */
 final class HostLoop
 {

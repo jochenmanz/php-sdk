@@ -10,6 +10,8 @@ use Revolt\EventLoop;
 /**
  * Falls back to the scheduler's pump loop only when no PHP Fiber is active. Raw `new \Fiber` instances are suspended on
  * Revolt and resume only while its event loop runs.
+ *
+ * @experimental the scheduler behind it may be replaced in a minor release
  */
 final class HostLoop
 {

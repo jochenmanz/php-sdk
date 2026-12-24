@@ -6,6 +6,9 @@ namespace Dapr\Client\Vector;
 
 use Dapr\Client\Internal\AlphaResponse;
 
+/**
+ * @experimental an alpha API of Dapr, which may change in any version
+ */
 final readonly class VectorQueryResult
 {
     /**

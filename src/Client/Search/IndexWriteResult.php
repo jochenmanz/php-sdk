@@ -9,6 +9,8 @@ use Dapr\Client\Internal\AlphaResponse;
 /**
  * `INDEX_ACK_QUEUED` acknowledges only that the write was accepted. Inspect `$failedItems` even after
  * `INDEX_ACK_COMPLETED`.
+ *
+ * @experimental an alpha API of Dapr, which may change in any version
  */
 final readonly class IndexWriteResult
 {

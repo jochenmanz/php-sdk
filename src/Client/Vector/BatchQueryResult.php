@@ -9,6 +9,8 @@ use Dapr\Client\Search\ApiStatus;
 
 /**
  * The answer to one query of a batch: either a response or an error.
+ *
+ * @experimental an alpha API of Dapr, which may change in any version
  */
 final readonly class BatchQueryResult
 {

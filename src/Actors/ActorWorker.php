@@ -22,6 +22,8 @@ use Psr\Log\LoggerInterface;
  * It takes the actor types and their settings from the app handler and passes each call, timer and reminder to the same
  * actors as an HTTP callback. Connects to the sidecar via `DAPR_GRPC_ENDPOINT` or `DAPR_GRPC_PORT` and requires no PHP
  * extension.
+ *
+ * @experimental an alpha API of Dapr, which may change in any version
  */
 final readonly class ActorWorker
 {

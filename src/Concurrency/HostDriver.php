@@ -11,6 +11,8 @@ use Dapr\Concurrency\Internal\Scheduler;
  * of their own and would block the host.
  *
  * The SDK ships adapters for Amp, ReactPHP and Swoole in `Dapr\Bridge`; use this class to connect another loop.
+ *
+ * @experimental the scheduler behind it may be replaced in a minor release
  */
 final class HostDriver
 {

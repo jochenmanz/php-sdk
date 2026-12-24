@@ -6,6 +6,9 @@ namespace Dapr\Client\Conversation;
 
 use JsonSerializable;
 
+/**
+ * @experimental an alpha API of Dapr, which may change in any version
+ */
 final readonly class ConversationMessage implements JsonSerializable
 {
     /**

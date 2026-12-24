@@ -16,7 +16,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Previews of 2.0 had workflows that yield their tasks. Such a function would do nothing now.
+ * The SDKs of other languages have workflows that yield their tasks. Such a function would do nothing here.
  */
 final class GeneratorWorkflowTest extends TestCase
 {

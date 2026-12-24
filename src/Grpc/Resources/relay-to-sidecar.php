@@ -13,7 +13,7 @@ use Dapr\Grpc\Internal\Http2\Relay;
 
 // The autoloader of the app could start code of the app
 spl_autoload_register(static function (string $class): void {
-    require __DIR__ . '/../' . strtr(substr($class, strlen('Dapr\\')), '\\', '/') . '.php';
+    require __DIR__ . '/../../' . strtr(substr($class, strlen('Dapr\\')), '\\', '/') . '.php';
 });
 if (function_exists('pcntl_signal')) {
     // These go to all processes of a terminal or service. The worker finishes its work first and then ends this process.

@@ -405,7 +405,7 @@ final class Dapr\Client\DeleteTransactionRequest extends Dapr\Client\StateTransa
     public readonly ?string $etag
     public readonly array $metadata
     public readonly string $key
-    public string $operationType
+    public string $operationType { get; }
 
 final class Dapr\Client\Handlers\ActorHandler
     public function createReminder(Dapr\Actors\ActorReference $actor, Dapr\Actors\Reminder $reminder): void
@@ -673,7 +673,7 @@ final class Dapr\Client\UpsertTransactionRequest extends Dapr\Client\StateTransa
     public readonly array $metadata
     public readonly mixed $value
     public readonly string $key
-    public string $operationType
+    public string $operationType { get; }
 
 final readonly class Dapr\Client\Vector\BatchQueryResult
     public function __construct(?Dapr\Client\Vector\VectorQueryResult $response, ?Dapr\Client\Search\ApiStatus $error)
@@ -1038,7 +1038,7 @@ final readonly class Dapr\Workflow\RetryPolicy
     public readonly int $maxAttempts
 
 interface Dapr\Workflow\Task
-    public Dapr\Workflow\TaskKind $kind
+    public Dapr\Workflow\TaskKind $kind { get; }
     public function await(): Generator
     public function getException(): ?Throwable
     public function getFailureMessage(): ?string
@@ -1046,9 +1046,9 @@ interface Dapr\Workflow\Task
     public function getResult(): mixed
     public function isCompleted(): bool
     public function isFailed(): bool
-    public int $taskId
-    public string $name
-    public string $type
+    public int $taskId { get; }
+    public string $name { get; }
+    public string $type { get; }
 
 class Dapr\Workflow\TaskFailedException extends RuntimeException implements Dapr\Exceptions\DaprThrowable
     public const ACTIVITY = "activity"
@@ -1129,9 +1129,9 @@ settings: environment
     DAPR_HTTP_PORT
 
 settings: Symfony
-    dapr.activities.*
-    dapr.actor_proxies.*
-    dapr.actors.*.class
+    dapr.activities = []
+    dapr.actor_proxies = []
+    dapr.actors.*.class (required)
     dapr.actors.*.type = null
     dapr.actors_config.cache_class = "Dapr\\Actors\\Cache\\MemoryCache"
     dapr.actors_config.drain_enabled = null
@@ -1142,31 +1142,31 @@ settings: Symfony
     dapr.actors_config.reentrancy.max_stack_depth = null
     dapr.actors_config.reminders_storage_partitions = null
     dapr.actors_config.scan_interval = null
-    dapr.bindings.*.handler
-    dapr.bindings.*.name
+    dapr.bindings.*.handler (required)
+    dapr.bindings.*.name (required)
     dapr.bindings.*.route = null
     dapr.client.connect_timeout = 5.0
     dapr.client.log_calls = false
     dapr.client.retries = 0
     dapr.client.timeout = 60.0
-    dapr.invocations.*.handler
-    dapr.invocations.*.http_methods.*
-    dapr.invocations.*.method
-    dapr.jobs.*.handler
-    dapr.jobs.*.name
+    dapr.invocations.*.handler (required)
+    dapr.invocations.*.http_methods = ["GET","POST","PUT","DELETE","PATCH"]
+    dapr.invocations.*.method (required)
+    dapr.jobs.*.handler (required)
+    dapr.jobs.*.name (required)
     dapr.subscriptions.*.bulk.enabled = false
     dapr.subscriptions.*.bulk.max_await_duration_ms = null
     dapr.subscriptions.*.bulk.max_messages_count = null
     dapr.subscriptions.*.dead_letter_topic = null
     dapr.subscriptions.*.handler = null
-    dapr.subscriptions.*.metadata.*
-    dapr.subscriptions.*.pubsub_name
+    dapr.subscriptions.*.metadata = []
+    dapr.subscriptions.*.pubsub_name (required)
     dapr.subscriptions.*.route = null
-    dapr.subscriptions.*.topic
+    dapr.subscriptions.*.topic (required)
     dapr.transports.cache = false
     dapr.transports.lock_store = false
     dapr.transports.messenger = false
-    dapr.workflows.*.*
+    dapr.workflows.* = []
 
 settings: Symfony commands
     dapr:actors

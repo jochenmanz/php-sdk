@@ -36,7 +36,7 @@ function isInternal(ReflectionClass|ReflectionMethod|ReflectionProperty|Reflecti
         || str_contains((string) $symbol->getDocComment(), '@internal');
 }
 
-function stability(ReflectionClass|ReflectionMethod $symbol): string
+function stability(ReflectionClass|ReflectionMethod|ReflectionProperty $symbol): string
 {
     return str_contains((string) $symbol->getDocComment(), '@experimental') ? EXPERIMENTAL : '';
 }
@@ -130,7 +130,7 @@ function members(ReflectionClass $class): array
     }
     foreach ($class->isEnum() ? [] : array_filter($class->getProperties(), $isPublic) as $property) {
         $hooks = $property->isVirtual() ? ' { ' . implode('; ', array_keys($property->getHooks())) . '; }' : '';
-        $members[] = modifiers($property) . " {$property->getType()} \${$property->getName()}$hooks";
+        $members[] = modifiers($property) . " {$property->getType()} \${$property->getName()}$hooks" . stability($property);
     }
     foreach (array_filter($class->getMethods(), $isPublic) as $method) {
         if (!$isFromTrait($method) && !isPrescribed($method)) {

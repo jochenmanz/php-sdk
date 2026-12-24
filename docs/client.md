@@ -193,5 +193,5 @@ The SDK follows semantic versioning: code that uses its public API keeps working
   `Concurrent` itself is stable.
 
 The changelog names every change to an experimental part. An answer of the sidecar may get new properties, and a method new optional
-parameters, so pass optional arguments by name. The parts of the client are final: use [`FakeSidecar`](testing.md) instead of mocks in
+parameters, so pass optional arguments by name. An enum may get new cases, so give a `match` on it a `default`. The parts of the client are final: use [`FakeSidecar`](testing.md) instead of mocks in
 your tests.

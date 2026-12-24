@@ -145,6 +145,7 @@ final class DaprClient
         get => $this->handler(ConfigurationHandler::class);
     }
 
+    /** @experimental an alpha API of Dapr, which may change in any version */
     public LockHandler $lock {
         get => $this->handler(LockHandler::class);
     }
@@ -157,22 +158,27 @@ final class DaprClient
         get => $this->handler(JobsHandler::class);
     }
 
+    /** @experimental an alpha API of Dapr, which may change in any version */
     public CryptoHandler $crypto {
         get => $this->handler(CryptoHandler::class);
     }
 
+    /** @experimental an alpha API of Dapr, which may change in any version */
     public ConversationHandler $conversation {
         get => $this->handler(ConversationHandler::class);
     }
 
+    /** @experimental an alpha API of Dapr, which may change in any version */
     public BinaryStoreHandler $binaryStore {
         get => $this->handler(BinaryStoreHandler::class);
     }
 
+    /** @experimental an alpha API of Dapr, which may change in any version */
     public SearchHandler $search {
         get => $this->handler(SearchHandler::class);
     }
 
+    /** @experimental an alpha API of Dapr, which may change in any version */
     public VectorHandler $vector {
         get => $this->handler(VectorHandler::class);
     }

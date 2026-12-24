@@ -21,6 +21,7 @@ final readonly class WorkflowState
         public WorkflowStatus $runtimeStatus,
         public \DateTimeImmutable $createdAt,
         public \DateTimeImmutable $lastUpdatedAt,
+        /** @internal */
         public array $properties = [],
     ) {}
 

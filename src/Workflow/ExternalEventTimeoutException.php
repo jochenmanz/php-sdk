@@ -9,8 +9,9 @@ use Dapr\Exceptions\DaprThrowable;
 /**
  * Exception thrown into an orchestrator when an external-event wait times out.
  */
-class ExternalEventTimeoutException extends \RuntimeException implements DaprThrowable
+final class ExternalEventTimeoutException extends \RuntimeException implements DaprThrowable
 {
+    /** @internal */
     public function __construct(
         public readonly string $eventName,
     ) {

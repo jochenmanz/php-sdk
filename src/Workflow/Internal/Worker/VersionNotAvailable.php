@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Workflow\Internal\Worker;
 
-use Dapr\Workflow\RegistryException;
+use Dapr\Workflow\Internal\RegistryException;
 
 /**
  * The registry has the workflow, but not the version that an instance started with.

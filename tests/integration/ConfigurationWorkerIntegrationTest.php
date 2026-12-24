@@ -41,7 +41,7 @@ class ConfigurationWorkerIntegrationTest extends TestCase
             if (count($steps) === 2) {
                 $this->redis(array_shift($steps));
             }
-        }, keys: [$key], client: $client);
+        }, keys: [$key]);
 
         Concurrent::race($worker->run(...), static function (): void {
             Concurrent::delay(30.0);

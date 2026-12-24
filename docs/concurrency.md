@@ -107,6 +107,7 @@ adapter for your loop:
 | ReactPHP | `Dapr\Bridge\React\HostLoop` | `react/event-loop`, `react/async` |
 | Swoole | `Dapr\Bridge\Swoole\HostLoop` | `ext-swoole` |
 
+- The adapters are [experimental](client.md#api-stability): their classes may change in a 2.x version.
 - Create one adapter per process. Call `install()` before the first call and `stop()` after the last one has returned; a timer
   that still runs keeps the loop alive.
 - Call `all()` and `race()` in a fiber or coroutine of the loop, as below. Elsewhere they stop the loop until they are done.
@@ -206,12 +207,10 @@ directly. If your waiter returns without waiting, the SDK waits in its own loop.
 ## Fibers of your own
 
 An actor that calls itself through others ([reentrancy](actors.md#an-actor-that-calls-itself-through-others)) is recognized by
-a token, which the closures of `all()` and `race()` inherit. A fiber that you or a library start does not. Take the token along:
+a token, which the closures of `all()` and `race()` inherit. A fiber that you or a library start does not, so bind its work:
 
 ```php
-$context = \Dapr\Concurrency\Concurrent::capture();
+use Dapr\Concurrency\Concurrent;
 
-$future = \Amp\async(static fn(): mixed => $context->run(
-    static fn(): mixed => $client->actor->invoke($actor, 'work'),
-));
+$future = \Amp\async(Concurrent::bind(fn() => $client->actor->invoke($actor, 'work')));
 ```

@@ -96,19 +96,15 @@ final class WorkflowContext
     }
 
     /**
-     * Generate a deterministic random ID.
-     *
-     * Version 2 (the default) produces a distinct ID per call. Version 1 derives the ID from the
-     * next task position, so calls without a task scheduled in between repeat it. The version must
-     * not change while an execution is in flight: pin it in the workflow input when you change it.
+     * Returns another ID on every call, and the same IDs when the workflow is replayed.
      *
      * Use this instead of uniqid(), random_int(), or rand() in orchestrators.
      *
      * @param string $purpose A label to differentiate random IDs (e.g., 'correlation')
      */
-    public function getRandomId(string $purpose = '', int $version = 2): string
+    public function getRandomId(string $purpose = ''): string
     {
-        return $this->replay->randomId($purpose, $version);
+        return $this->replay->randomId($purpose);
     }
 
     /**
@@ -359,14 +355,6 @@ final class WorkflowContext
     public function setCustomStatus(mixed $status): void
     {
         $this->replay->customStatus = $status;
-    }
-
-    /**
-     * Get the custom status for the workflow.
-     */
-    public function getCustomStatus(): mixed
-    {
-        return $this->replay->customStatus;
     }
 
     /**

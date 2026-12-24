@@ -41,7 +41,7 @@ final readonly class ActivityContext
     }
 
     /**
-     * Get the task ID (for correlation).
+     * @internal the sequence ID of this attempt; applications need {@see getTaskExecutionId()}
      */
     public function getTaskId(): int
     {

@@ -143,7 +143,7 @@ final readonly class TaskResolver
 
         $failure = $this->history->failures[$leaf->taskId] ?? null;
         if ($failure !== null) {
-            $exception = new TaskFailedException($leaf->name, $leaf->type, $failure['failure']);
+            $exception = new TaskFailedException($leaf->name, $leaf->kind, $failure['failure']);
 
             return new Transition($failure['at']->order, static fn() => $leaf->fail(
                 $failure['failure']->errorType,

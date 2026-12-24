@@ -19,7 +19,7 @@ final class DaprAppBuilderTest extends AppHandlerTestCase
         $this->sidecar = $this->getHttpClientStack([new Response(200, [], '"other"')]);
         $client = DaprClient::over($this->sidecar->client, reentrancy: $context);
         $handler = new DaprAppBuilder()
-            ->actorConfig(new ActorConfig(['CallbackActor' => CallbackActor::class], keepActive: true))
+            ->actors(new ActorConfig(['CallbackActor' => CallbackActor::class], keepActive: true))
             ->daprClient($client)
             ->build();
 

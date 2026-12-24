@@ -21,6 +21,8 @@ use Psr\Log\LoggerInterface;
  *
  * It takes the subscriptions from the app handler and passes each event to the same topic handlers as an HTTP delivery.
  * Connects to the sidecar via `DAPR_GRPC_ENDPOINT` or `DAPR_GRPC_PORT` and requires no PHP extension.
+ *
+ * @experimental an alpha API of Dapr, which may change in any version
  */
 final readonly class TopicWorker
 {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Concurrency;
 
 use Dapr\Concurrency\Internal\Await;
+use Dapr\Concurrency\Internal\Context;
 use Dapr\Concurrency\Internal\Scheduler;
 use Dapr\Exceptions\TaskCancelled;
 
@@ -93,10 +94,21 @@ final class Concurrent
     }
 
     /**
-     * Captures the SDK's state of the current fiber, for work in a fiber that the SDK does not start.
+     * Binds a closure to the actor call or trace that the current fiber works for. The closures of {@see all()} and
+     * {@see race()} have it already; a fiber that you or a library start does not:
+     *
+     *     $future = \Amp\async(Concurrent::bind(fn() => $client->actor->invoke($actor, 'work')));
+     *
+     * @template T
+     *
+     * @param \Closure(): T $work
+     *
+     * @return \Closure(): T
      */
-    public static function capture(): Context
+    public static function bind(\Closure $work): \Closure
     {
-        return new Context();
+        $context = new Context();
+
+        return static fn(): mixed => $context->run($work);
     }
 }

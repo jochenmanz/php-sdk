@@ -191,7 +191,9 @@ final class StateHandler
     }
 
     /**
-     * Finds values by their fields in a store that supports it (alpha API).
+     * Finds values by their fields in a store that supports it.
+     *
+     * @experimental an alpha API of Dapr, which may change in any version
      *
      * @param array<string, mixed> $query with the keys `filter`, `sort` and `page`, as Dapr documents them
      * @param array<string, string|int|float|bool> $metadata

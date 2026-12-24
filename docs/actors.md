@@ -179,7 +179,7 @@ use Dapr\Actors\ActorConfig;
 use Dapr\Actors\ReentrantConfig;
 
 $handler = new \Dapr\AppCallback\DaprAppBuilder()
-    ->actorConfig(new ActorConfig(
+    ->actors(new ActorConfig(
         ['Counter' => Counter::class],
         idleTimeout: new DateInterval('PT1H'),  // deactivate an actor that was not used for this long
         scanInterval: new DateInterval('PT30S'), // how often Dapr looks for idle actors

@@ -93,7 +93,7 @@ class ActorWorkersTest extends TestCase
     {
         return new DaprAppBuilder()
             ->daprClient($sidecar->client())
-            ->actorConfig(new ActorConfig(['Counter' => WorkersCounter::class], ...$config))
+            ->actors(new ActorConfig(['Counter' => WorkersCounter::class], ...$config))
             ->build();
     }
 

@@ -16,15 +16,9 @@ namespace Dapr\Workflow;
  */
 interface Task
 {
-    /** Sequence ID in the workflow's history, or -1 for a task that has none. */
-    public int $taskId { get; }
-
     public TaskKind $kind { get; }
 
     public string $name { get; }
-
-    /** The kind as the string orchestrator code reads, always `$kind->value`. */
-    public string $type { get; }
 
     /**
      * Whether the task has a result or a failure.
@@ -58,8 +52,4 @@ interface Task
      * The exception of a failed task, or null.
      */
     public function getException(): ?\Throwable;
-
-    public function getFailureType(): ?string;
-
-    public function getFailureMessage(): ?string;
 }

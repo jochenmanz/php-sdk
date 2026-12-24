@@ -11,10 +11,10 @@ use Dapr\Workflow\Internal\Action\ReportMissingVersion;
 use Dapr\Workflow\Internal\History\ExecutionStarted;
 use Dapr\Workflow\Internal\History\HistoryEvent;
 use Dapr\Workflow\Internal\History\HistoryEventMapper;
+use Dapr\Workflow\Internal\RegistryException;
 use Dapr\Workflow\Internal\Replay\OrchestrationExecutor;
 use Dapr\Workflow\Internal\Replay\OrchestrationResult;
 use Dapr\Workflow\Internal\Replay\RecordedHistory;
-use Dapr\Workflow\RegistryException;
 use Psr\Log\LoggerInterface;
 use Throwable;
 

@@ -209,7 +209,7 @@ class TracePropagationTest extends TestCase
     public function testACapturedContextLeavesTheTraceOfItsRunnerAlone(): void
     {
         $scope = self::span('aa')->activate();
-        Concurrent::capture()->run($this->publish(...));
+        Concurrent::bind($this->publish(...))();
         $scope->detach();
         $this->publish();
 

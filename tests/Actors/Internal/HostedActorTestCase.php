@@ -159,7 +159,7 @@ abstract class HostedActorTestCase extends DaprTests
         ?LoggerInterface $logger = null,
     ): DaprAppHandler {
         $builder = new DaprAppBuilder()
-            ->actorConfig(
+            ->actors(
                 new ActorConfig(
                     $actors ?? ['AliasA' => HostedAliasActor::class, 'AliasB' => HostedAliasActor::class], keepActive: true)->cachedIn($cacheClass),
             )

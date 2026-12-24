@@ -8,6 +8,8 @@ use Dapr\Helpers\Internal\Hydrator;
 
 /**
  * One value that a state query found. `$error` is set instead of `$value` when the store could not load it.
+ *
+ * @experimental an alpha API of Dapr, which may change in any version
  */
 final readonly class StateQueryResult
 {

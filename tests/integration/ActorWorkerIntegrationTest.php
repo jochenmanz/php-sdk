@@ -114,7 +114,7 @@ class ActorWorkerIntegrationTest extends TestCase
         $client->sidecar->awaitStarted(maxAttempts: 30);
         $app = new DaprAppBuilder()
             ->daprClient($client)
-            ->actorConfig(new ActorConfig(['StreamedTally' => StreamedTallyActor::class]))
+            ->actors(new ActorConfig(['StreamedTally' => StreamedTallyActor::class]))
             ->build();
         $worker = ActorWorker::inProcess($app, sidecar: $sidecar);
 

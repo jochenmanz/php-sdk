@@ -16,6 +16,9 @@ use Symfony\Component\Lock\Exception\LockReleasingException;
 use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\PersistingStoreInterface;
 
+/**
+ * @experimental an alpha API of Dapr, which may change in any version
+ */
 // @mago-expect lint:cyclomatic-complexity — one small branch per state of the lease in each operation
 final class DaprLockStore implements PersistingStoreInterface
 {
@@ -123,11 +126,6 @@ final class DaprLockStore implements PersistingStoreInterface
         } catch (LockReleasingException $failure) {
             throw new LockAcquiringException($failure->getMessage(), previous: $failure);
         }
-    }
-
-    public function waitAndSave(Key $key): void
-    {
-        throw new LockAcquiringException('Dapr lock store does not support blocking lock acquisition.');
     }
 
     public function delete(Key $key): void

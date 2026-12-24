@@ -15,7 +15,11 @@ use Dapr\Client\Search\SearchDocument;
 use Dapr\Client\Search\SearchResult;
 use Dapr\Concurrency\Internal\Await;
 
-/** Dapr 1.19 search API (alpha1). Query/options arrays use protobuf JSON field names. */
+/**
+ * Dapr 1.19 search API (alpha1). Query/options arrays use protobuf JSON field names.
+ *
+ * @experimental an alpha API of Dapr, which may change in any version
+ */
 final class SearchHandler
 {
     /**

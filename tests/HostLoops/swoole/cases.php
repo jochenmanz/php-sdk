@@ -309,10 +309,10 @@ function tokensContext(string $base): array
             $restoredInGo = [];
             $wg = new WaitGroup();
             foreach (['REQ-A' => 0.0, 'REQ-B' => 0.01] as $req => $delay) {
-                $sourceFiber = new \Fiber(static function () use ($tokens, $req): \Dapr\Concurrency\Context {
+                $sourceFiber = new \Fiber(static function () use ($tokens, $req): \Dapr\Concurrency\Internal\Context {
                     $tokens->setToken([$req]);
 
-                    return Concurrent::capture();
+                    return new \Dapr\Concurrency\Internal\Context();
                 });
                 $sourceFiber->start();
                 $context = $sourceFiber->getReturn();

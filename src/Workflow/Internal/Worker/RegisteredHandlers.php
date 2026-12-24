@@ -6,8 +6,8 @@ namespace Dapr\Workflow\Internal\Worker;
 
 use Dapr\AppCallback\Internal\HandlerResolver;
 use Dapr\Exceptions\IllegalStateTransition;
+use Dapr\Workflow\Internal\RegistryException;
 use Dapr\Workflow\Registry;
-use Dapr\Workflow\RegistryException;
 
 /**
  * The workflows and activities of a {@see Registry}, for the code that runs them.
@@ -31,30 +31,30 @@ final class RegisteredHandlers
     /**
      * @param array<array-key, callable|string> $versions
      *
-     * @throws RegistryException when the name is taken or there is no version
+     * @throws \InvalidArgumentException when the name is taken or there is no version
      * @throws IllegalStateTransition when frozen
      */
     public function addWorkflow(string $name, array $versions): void
     {
         $this->assertOpen();
         if ($versions === []) {
-            throw new RegistryException("Workflow '{$name}' needs at least one version.");
+            throw new \InvalidArgumentException("Workflow '{$name}' needs at least one version.");
         }
         if (array_key_exists($name, $this->workflows)) {
-            throw new RegistryException("Workflow '{$name}' is already registered.");
+            throw new \InvalidArgumentException("Workflow '{$name}' is already registered.");
         }
         $this->workflows[$name] = $versions;
     }
 
     /**
-     * @throws RegistryException when the name is taken
+     * @throws \InvalidArgumentException when the name is taken
      * @throws IllegalStateTransition when frozen
      */
     public function addActivity(string $name, callable|string $activity): void
     {
         $this->assertOpen();
         if (array_key_exists($name, $this->activities)) {
-            throw new RegistryException("Activity '{$name}' is already registered.");
+            throw new \InvalidArgumentException("Activity '{$name}' is already registered.");
         }
         $this->activities[$name] = $activity;
     }

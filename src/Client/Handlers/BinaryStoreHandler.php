@@ -10,7 +10,11 @@ use Dapr\Concurrency\Internal\Await;
 use Dapr\Tracing\Internal\TracedCall;
 use Psr\Http\Message\StreamInterface;
 
-/** Dapr 1.19 binary store API (alpha1). File bodies are raw bytes. */
+/**
+ * Dapr 1.19 binary store API (alpha1). File bodies are raw bytes.
+ *
+ * @experimental an alpha API of Dapr, which may change in any version
+ */
 final class BinaryStoreHandler
 {
     /**

@@ -23,7 +23,8 @@ composer api -- v2.0.0 # against another commit, branch or tag
 ```
 
 CI puts the same into the summary of a pull request's lint job. It does not show types that stand only in PHPDoc, nor what a method
-does. Once 2.0 is released, `--strict v2.0.0` can make CI fail when something public was removed or changed.
+does. Once 2.0 is released, `--strict v2.0.0` can make CI fail when something public was removed or changed. What is marked
+`@experimental` may still change; mention it in the changelog.
 
 Everything else belongs in an `Internal` namespace, or gets `@internal` if it must stay on a public class.
 

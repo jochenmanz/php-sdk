@@ -16,7 +16,11 @@ use Dapr\Client\Vector\VectorQueryResult;
 use Dapr\Client\Vector\VectorRecord;
 use Dapr\Concurrency\Internal\Await;
 
-/** Dapr 1.19 vector API (alpha1). Query/options arrays use protobuf JSON field names. */
+/**
+ * Dapr 1.19 vector API (alpha1). Query/options arrays use protobuf JSON field names.
+ *
+ * @experimental an alpha API of Dapr, which may change in any version
+ */
 final class VectorHandler
 {
     /**

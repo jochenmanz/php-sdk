@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Workflow\Internal\Worker;
 
 use Dapr\AppCallback\Internal\HandlerResolver;
-use Dapr\Workflow\RegistryException;
+use Dapr\Workflow\Internal\RegistryException;
 
 /**
  * Turns a registered workflow or activity into something to call: a closure is one already, a class is built.

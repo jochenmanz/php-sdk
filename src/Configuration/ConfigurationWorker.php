@@ -57,7 +57,7 @@ final readonly class ConfigurationWorker
         $sidecar ??= SidecarConfig::fromEnvironment();
         $this->worker = new StreamWorker(
             'configuration',
-            static fn(): Channel => Channel::openForBlockingWork($sidecar),
+            static fn(): Channel => Channel::openForBlockingWork($sidecar, $logger),
             new ConfigurationStream(
                 ['store_name' => $storeName, 'keys' => $keys, 'metadata' => $metadata],
                 $onUpdate(...),

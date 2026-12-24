@@ -34,6 +34,7 @@ final class RunTopics extends Command
     #[\Override]
     protected function configure(): void
     {
+        LimitOptions::addTo($this);
         $this->addOption(
             'dispatch',
             mode: InputOption::VALUE_REQUIRED,
@@ -52,6 +53,7 @@ final class RunTopics extends Command
             $input->getOption('dispatch'),
             $input->getOption('concurrency'),
             $this->services->reset(...),
+            LimitOptions::of($input),
         )->topicWorker($this->app, $this->logger)->run();
 
         return self::SUCCESS;

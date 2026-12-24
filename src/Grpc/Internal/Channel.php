@@ -12,6 +12,7 @@ use Dapr\Grpc\Internal\GrpcStatus;
 use Dapr\Grpc\Internal\Http2\Connection;
 use Dapr\Grpc\Internal\Http2\Stream;
 use GuzzleHttp\Promise\PromiseInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Manages gRPC calls to the sidecar over a single HTTP/2 connection. Lost connections are not reopened; the owner must
@@ -62,9 +63,9 @@ final readonly class Channel
      *
      * @throws \Dapr\Exceptions\ConnectionFailed when the sidecar cannot be reached
      */
-    public static function openForBlockingWork(SidecarConfig $config): self
+    public static function openForBlockingWork(SidecarConfig $config, LoggerInterface $logger): self
     {
-        $connection = Connection::openRelayed(Endpoint::parse($config->grpcEndpoint), self::CONNECT_TIMEOUT);
+        $connection = Connection::openRelayed(Endpoint::parse($config->grpcEndpoint), self::CONNECT_TIMEOUT, $logger);
 
         return new self($connection, $config->apiToken);
     }

@@ -13,6 +13,8 @@ use Dapr\Grpc\Internal\InsufficientStreamCapacity;
 use Dapr\Grpc\Internal\MalformedMessage;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Throwable;
 
 /**
@@ -76,13 +78,21 @@ final class Connection implements NetworkTicker
      *
      * @throws ConnectionFailed when the sidecar cannot be reached
      */
-    public static function openRelayed(Endpoint $endpoint, float $timeout): self
-    {
+    public static function openRelayed(
+        Endpoint $endpoint,
+        float $timeout,
+        LoggerInterface $logger = new NullLogger(),
+    ): self {
         $relay = RelayProcess::start($endpoint, $timeout);
-
-        return (
-            $relay === null ? self::open($endpoint, $timeout) : new self($relay->socket, $endpoint, $relay->stop(...))
+        if ($relay !== null) {
+            return new self($relay->socket, $endpoint, $relay->stop(...));
+        }
+        $logger->warning(
+            'The worker could not start its second PHP process, relay-to-sidecar.php. Is proc_open() switched off? If your code '
+            . 'blocks for more than about ten seconds, Dapr closes the connection and delivers the same work again.',
         );
+
+        return self::open($endpoint, $timeout);
     }
 
     /**

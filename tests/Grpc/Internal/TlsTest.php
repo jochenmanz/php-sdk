@@ -19,7 +19,7 @@ final class TlsTest extends TestCase
         try {
             $sidecar = new Dapr\Client\SidecarConfig(apiToken: 'secret', grpcEndpoint: "https://localhost:{$argv[2]}");
             if ($argv[3] === 'worker') {
-                Dapr\Grpc\Internal\Channel::openForBlockingWork($sidecar)->unary('/TaskHubSidecarService/Hello', [], 5.0);
+                Dapr\Grpc\Internal\Channel::openForBlockingWork($sidecar, new Psr\Log\NullLogger())->unary('/TaskHubSidecarService/Hello', [], 5.0);
             } else {
                 Dapr\Client\DaprClient::create($sidecar, timeout: 5.0)->jobs->list();
             }

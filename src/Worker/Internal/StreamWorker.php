@@ -38,6 +38,12 @@ final class StreamWorker implements Ticker
 
     private WorkerPhase $phase = WorkerPhase::Idle;
 
+    /** When one of them is reached, the worker stops by itself. */
+    public ?WorkerLimits $limits = null;
+
+    /** When {@see run()} began, in milliseconds. */
+    private int $startedAt = 0;
+
     /**
      * @param string $name what the worker serves, for log messages (e.g., `workflow`)
      * @param Closure(): Channel $connect
@@ -70,6 +76,7 @@ final class StreamWorker implements Ticker
             throw IllegalStateTransition::of($this, $this->phase, 'run');
         }
         $this->phase = WorkerPhase::Running;
+        $this->startedAt = self::now();
         StopSignals::watch($this);
         try {
             // Run inside a task so waits keep pumping the scheduler and observe stop requests.
@@ -101,8 +108,7 @@ final class StreamWorker implements Ticker
     #[\Override]
     public function tick(): void
     {
-        StopSignals::dispatch();
-        if ($this->phase === WorkerPhase::Stopping) {
+        if (!$this->isRunning() && $this->phase === WorkerPhase::Stopping) {
             $this->session->release();
             StopSignals::release();
         }
@@ -168,11 +174,20 @@ final class StreamWorker implements Ticker
     }
 
     /**
-     * Read via method because {@see stop()} may transition `$phase` between statements.
+     * Read via method because {@see stop()} may transition `$phase` between statements. Asked before each piece of work, because
+     * there may be no tick while several of them are waiting.
      */
     private function isRunning(): bool
     {
         StopSignals::dispatch();
+        $limit = $this->phase === WorkerPhase::Running
+            ? $this->limits?->reachedAfter((self::now() - $this->startedAt) / 1000)
+            : null;
+        if ($limit !== null) {
+            $this->logger->info("The {$this->name} worker stops, because it has reached its {$limit}");
+            $this->stop();
+        }
+
         return $this->phase === WorkerPhase::Running;
     }
 

@@ -103,11 +103,15 @@ no port of its own and needs no gRPC extension.
 - **Extensions:** install `ext-pcntl`, so that a worker finishes its current work on `SIGTERM` or `SIGINT`. Without it, only `stop()` ends it cleanly.
 - **Restarts:** a worker reconnects by itself. After five failures in a row `run()` throws, so let systemd, Supervisor or
   Kubernetes start it again. Restart it with every deployment, unless it is a workflow worker that dispatches to the web server.
+- **Limits:** PHP code that runs for days tends to collect memory. Let a worker end by itself, and its supervisor start a fresh one:
+  `dapr:topics --time-limit=3600 --memory-limit=128M` in Symfony, `dapr:topics --max-time=3600 --memory=128` in Laravel, and the same
+  for the other two. It finishes its work first, while PHP's own `memory_limit` would end it in the middle. It exits without an
+  error, so the supervisor has to restart it in that case too (`Restart=always` in systemd). In plain PHP, call `stop()`.
 - **Time to stop:** give it at least as long as its longest activity, event or actor call takes.
 - **A second PHP process:** a worker that does the work itself starts a small one, `relay-to-sidecar.php`. It holds the connection and
   answers the sidecar, which checks every ten seconds whether the worker is alive, also while your code blocks. It ends with the
-  worker. Without it, Dapr would close the connection and deliver the same work again, over and over. So do not switch off
-  `proc_open()`. On Windows it does not run, and work must not block for more than about ten seconds.
+  worker. Otherwise Dapr would close the connection and deliver the same work again, over and over. So do not switch off
+  `proc_open()`. Without it, and on Windows, work must not block for more than about ten seconds; the worker logs a warning when it starts.
   If your code starts child processes, wait for each by its ID: `pcntl_wait()` would also wait for this one.
 - **Fresh services:** after each event, actor call and workflow step, the commands of Symfony reset the services of your app, such as
   Doctrine's entity manager, and those of Laravel forget its `scoped()` bindings, as the queue workers of both do. In plain PHP, clean up in your handler.

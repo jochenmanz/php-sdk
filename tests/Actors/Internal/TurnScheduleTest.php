@@ -1,0 +1,344 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dapr\Tests\Actors\Internal;
+
+use Closure;
+use Dapr\Actors\Actor;
+use Dapr\Actors\ActorConfig;
+use Dapr\Actors\Attributes\ActorInterface;
+use Dapr\AppCallback\DaprAppBuilder;
+use Dapr\AppCallback\DaprAppHandler;
+use Dapr\Client\DaprClient;
+use Dapr\Client\Internal\Transport\SidecarTransport;
+use Dapr\Tests\Mocks\ScheduleExplorer;
+use Fiber;
+use GuzzleHttp\Promise\FulfilledPromise;
+use GuzzleHttp\Promise\PromiseInterface;
+use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\ServerRequest;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Log\NullLogger;
+use RuntimeException;
+
+/** Waits while it is read: when the state is loaded, and when a failed nested call is rolled back. */
+final class SlowText
+{
+    public static bool $isReadable = true;
+
+    public function __construct(
+        public string $text,
+    ) {}
+
+    /** @param array{text: string} $data */
+    public static function fromArray(array $data): self
+    {
+        ScheduleExplorer::pause();
+
+        return self::$isReadable ? new self($data['text']) : throw new RuntimeException('cannot be read');
+    }
+}
+
+final class ScheduledState
+{
+    public ?SlowText $a = null;
+    public ?SlowText $b = null;
+    public ?SlowText $nested = null;
+    public ?SlowText $goodbye = null;
+}
+
+#[ActorInterface]
+interface ScheduledActorApi
+{
+    public function write(string $key): void;
+
+    public function writeAfterAFailedNestedCall(string $key): void;
+
+    public function writeAndFail(string $key): void;
+
+    public function read(): ScheduledState;
+}
+
+final class ScheduledActor extends Actor implements ScheduledActorApi
+{
+    public static int $running = 0;
+    public static int $mostRunning = 0;
+    public static int $mostDeactivations = 0;
+    public static ?Closure $callItself = null;
+
+    private int $deactivations = 0;
+
+    #[\Override]
+    public function onActivation(): void
+    {
+        ScheduleExplorer::pause();
+    }
+
+    #[\Override]
+    public function onDeactivation(): void
+    {
+        self::$mostDeactivations = max(self::$mostDeactivations, ++$this->deactivations);
+        $this->state(ScheduledState::class)->goodbye = new SlowText('saved');
+        ScheduleExplorer::pause();
+    }
+
+    #[\Override]
+    public function write(string $key): void
+    {
+        self::$mostRunning = max(self::$mostRunning, ++self::$running);
+        try {
+            $this->state(ScheduledState::class)->{$key} = new SlowText('saved');
+            ScheduleExplorer::pause();
+        } finally {
+            self::$running--;
+        }
+    }
+
+    #[\Override]
+    public function writeAfterAFailedNestedCall(string $key): void
+    {
+        $this->state(ScheduledState::class)->{$key} = new SlowText('rolled back');
+        (self::$callItself)();
+        $this->write($key);
+    }
+
+    #[\Override]
+    public function writeAndFail(string $key): void
+    {
+        $this->write($key);
+
+        throw new RuntimeException('fails after it has written');
+    }
+
+    #[\Override]
+    public function read(): ScheduledState
+    {
+        return $this->state(ScheduledState::class);
+    }
+}
+
+/**
+ * Callbacks for one actor that arrive while others wait, in every order. The sidecar usually holds them back, but not after
+ * it has given up on a call that still runs here.
+ */
+final class TurnScheduleTest extends TestCase implements SidecarTransport
+{
+    /** @var array<string, mixed> what the state store has */
+    private array $store = [];
+
+    private bool $refusesNextSave = false;
+
+    private DaprAppHandler $app;
+
+    /**
+     * Each call writes the property that it is named after.
+     *
+     * @return iterable<string, array{calls: array<string, array{0: string, 1?: string}>, statuses: list<int>, keepActive?: bool, refusesSave?: bool, abandons?: bool, together?: int}>
+     */
+    public static function calls(): iterable
+    {
+        $two = ['a' => ['write', 'chain a'], 'b' => ['write', 'chain b']];
+        yield 'two calls' => ['calls' => $two, 'statuses' => [200, 503]];
+        yield 'two calls, kept in memory' => ['calls' => $two, 'statuses' => [200, 503], 'keepActive' => true];
+        yield 'two calls without a token' => [
+            'calls' => ['a' => ['write'], 'b' => ['write']],
+            'statuses' => [200, 503],
+        ];
+        yield 'two calls of one chain' => [
+            'calls' => ['a' => ['write', 'chain'], 'b' => ['write', 'chain']],
+            'statuses' => [200, 503],
+            'together' => 2,
+        ];
+        yield 'a save that the sidecar refuses' => [
+            'calls' => $two,
+            'statuses' => [200, 500, 503],
+            'keepActive' => true,
+            'refusesSave' => true,
+        ];
+        yield 'a call that fails' => [
+            'calls' => ['a' => ['write', 'chain a'], 'b' => ['writeAndFail', 'chain b']],
+            'statuses' => [200, 500, 503],
+        ];
+        yield 'a call and a deactivation' => [
+            'calls' => ['a' => ['write', 'chain a'], 'goodbye' => ['deactivate']],
+            'statuses' => [200, 503],
+            'keepActive' => true,
+        ];
+        yield 'two deactivations' => [
+            'calls' => ['goodbye' => ['deactivate'], 'goodbye again' => ['deactivate']],
+            'statuses' => [200, 503],
+            'keepActive' => true,
+            'together' => 0,
+        ];
+        yield 'a failed nested call and a deactivation' => [
+            // Not named `goodbye`: the rollback also undoes what onDeactivation() has written.
+            'calls' => ['a' => ['writeAfterAFailedNestedCall', 'chain'], 'deactivation' => ['deactivate']],
+            'statuses' => [200, 500, 503],
+            'keepActive' => true,
+        ];
+        yield 'a call whose fiber is destroyed' => [
+            'calls' => $two,
+            'statuses' => [200, 503],
+            'keepActive' => true,
+            'abandons' => true,
+        ];
+        yield 'a nested call whose fiber is destroyed' => [
+            'calls' => ['a' => ['writeAfterAFailedNestedCall', 'chain'], 'b' => ['write', 'chain b']],
+            'statuses' => [200, 503],
+            'keepActive' => true,
+            'abandons' => true,
+        ];
+    }
+
+    /**
+     * @param array<string, array{0: string, 1?: string}> $calls method and reentrancy token by name
+     * @param list<int> $statuses
+     */
+    #[DataProvider('calls')]
+    public function testACallIsSavedExactlyWhenItSucceedsInEveryOrder(
+        array $calls,
+        array $statuses,
+        bool $keepActive = false,
+        bool $refusesSave = false,
+        bool $abandons = false,
+        int $together = 1,
+    ): void {
+        $seen = [];
+        ScheduledActor::$running = ScheduledActor::$mostRunning = ScheduledActor::$mostDeactivations = 0;
+        $orders = ScheduleExplorer::explore(
+            function () use ($calls, $keepActive, $refusesSave): array {
+                $this->store = ['a' => ['text' => 'before']];
+                $this->app = $this->app($keepActive);
+                ScheduledActor::$callItself = fn(): ResponseInterface => $this->send('writeAndFail', 'nested', 'chain');
+                self::assertSame(200, $this->send('read')->getStatusCode());
+                $this->refusesNextSave = $refusesSave;
+
+                $sent = [];
+                foreach ($calls as $key => $call) {
+                    $sent[$key] = fn(): int => $this->send($call[0], $key, $call[1] ?? null)->getStatusCode();
+                }
+
+                return $sent;
+            },
+            function (array $answers, string $order) use (&$seen): void {
+                $seen = [...$seen, ...array_values($answers)];
+                $this->refusesNextSave = false;
+                foreach (['a', 'b'] as $key) {
+                    self::assertSame(
+                        ($answers[$key] ?? null) === 200 ? 'saved' : ['a' => 'before', 'b' => null][$key],
+                        $this->store[$key]['text'] ?? null,
+                        "Property {$key} after: {$order}",
+                    );
+                }
+                if (in_array(200, [$answers['goodbye'] ?? null, $answers['goodbye again'] ?? null], true)) {
+                    self::assertSame(
+                        ['text' => 'saved'],
+                        $this->store['goodbye'] ?? null,
+                        "onDeactivation() after: {$order}",
+                    );
+                }
+                self::assertArrayNotHasKey('nested', $this->store, $order);
+
+                $next = $this->send('read');
+                self::assertSame(200, $next->getStatusCode(), "The next call after: {$order}");
+                self::assertEquals(
+                    $this->store,
+                    array_filter(json_decode((string) $next->getBody(), true)),
+                    "What the next call sees after: {$order}",
+                );
+            },
+            $abandons,
+        );
+
+        $seen = array_values(array_unique($seen));
+        sort($seen);
+        self::assertSame($statuses, $seen, "In {$orders} orders");
+        self::assertSame($together, ScheduledActor::$mostRunning, 'Calls that ran at the same time');
+        self::assertLessThanOrEqual(1, ScheduledActor::$mostDeactivations, 'onDeactivation() runs once');
+    }
+
+    /** @return iterable<string, array{Closure(Fiber): void}> what happens to a nested call that waits after its write */
+    public static function unfinishedNestedCalls(): iterable
+    {
+        yield 'its fiber is destroyed' => [static function (Fiber &$nested): void {
+            $nested = null;
+        }];
+        yield 'its rollback still waits' => [static fn(Fiber &$nested): mixed => $nested->resume()];
+        yield 'its rollback fails' => [static function (Fiber &$nested): void {
+            $nested->resume();
+            SlowText::$isReadable = false;
+            $nested->resume();
+            SlowText::$isReadable = true;
+        }];
+    }
+
+    /** Both work on the same state, so the outer call would save what the nested one has left behind. */
+    #[DataProvider('unfinishedNestedCalls')]
+    public function testACallFailsWhenItsNestedCallWasNotRolledBack(Closure $happens): void
+    {
+        $this->store = ['a' => ['text' => 'before']];
+        $this->app = $this->app(keepActive: true);
+        $nested = null;
+        ScheduledActor::$callItself = function () use (&$nested, $happens): void {
+            $nested = new Fiber(fn(): ResponseInterface => $this->send('writeAndFail', 'nested', 'chain'));
+            $nested->start();
+            $happens($nested);
+        };
+
+        self::assertSame(500, $this->send('writeAfterAFailedNestedCall', 'a', 'chain')->getStatusCode());
+
+        if ($nested?->isSuspended()) {
+            $nested->resume();
+        }
+        self::assertSame(['a' => ['text' => 'before']], $this->store);
+        self::assertSame(200, $this->send('write', 'a')->getStatusCode());
+        self::assertSame(['a' => ['text' => 'saved']], $this->store);
+    }
+
+    /** The sidecar. */
+    #[\Override]
+    public function request(string $method, string $path, array $options = []): PromiseInterface
+    {
+        if ($method === 'GET') {
+            $value = $this->store[basename($path)] ?? null;
+
+            return new FulfilledPromise(
+                $value === null ? new Response(204) : new Response(200, [], json_encode($value)),
+            );
+        }
+        ScheduleExplorer::pause();
+        if ($this->refusesNextSave) {
+            $this->refusesNextSave = false;
+
+            return new FulfilledPromise(new Response(500));
+        }
+        foreach (json_decode($options['body'], true) as ['request' => $write]) {
+            $this->store[$write['key']] = $write['value'];
+        }
+
+        return new FulfilledPromise(new Response(204));
+    }
+
+    private function app(bool $keepActive): DaprAppHandler
+    {
+        return new DaprAppBuilder()
+            ->actors(new ActorConfig(['Scheduled' => ScheduledActor::class], keepActive: $keepActive))
+            ->daprClient(DaprClient::over($this))
+            ->logger(new NullLogger())
+            ->build();
+    }
+
+    private function send(string $method, string $key = '', ?string $token = null): ResponseInterface
+    {
+        $headers = $token === null ? [] : ['Dapr-Reentrancy-Id' => $token];
+
+        return $this->app->handle(
+            $method === 'deactivate'
+                ? new ServerRequest('DELETE', '/actors/Scheduled/1', $headers)
+                : new ServerRequest('PUT', "/actors/Scheduled/1/method/{$method}", $headers, json_encode($key)),
+        );
+    }
+}

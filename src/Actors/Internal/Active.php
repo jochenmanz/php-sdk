@@ -17,6 +17,7 @@ final readonly class Active implements Slot
     /**
      * @param array<int, true> $openTurns by turn ID
      * @param ?string $chain reentrancy token of the outermost turn; null when it did not come from the sidecar
+     * @param int $outermostTurn ID of the turn that started while no other was open; it may have left before the others
      */
     // @mago-expect lint:excessive-parameter-list — readonly snapshot of one activation and its open turns
     public function __construct(
@@ -27,6 +28,7 @@ final readonly class Active implements Slot
         public bool $hookCalled = false,
         public array $openTurns = [],
         private ?string $chain = null,
+        public int $outermostTurn = 0,
     ) {}
 
     #[\Override]
@@ -69,6 +71,7 @@ final readonly class Active implements Slot
         return clone($this, [
             'openTurns' => $this->openTurns + [$turnId => true],
             'chain' => $this->isIdle() ? $chain : $this->chain,
+            'outermostTurn' => $this->isIdle() ? $turnId : $this->outermostTurn,
         ]);
     }
 
@@ -80,8 +83,13 @@ final readonly class Active implements Slot
         return clone($this, ['openTurns' => $openTurns]);
     }
 
+    /** Poison also discards the states, so that no turn, open or committing, saves the changes of a failed one. */
     public function withRetentionRaisedTo(Retention $retention): self
     {
+        if ($retention === Retention::Poison) {
+            $this->states->discard();
+        }
+
         return clone($this, ['retention' => $this->retention->raise($retention)]);
     }
 

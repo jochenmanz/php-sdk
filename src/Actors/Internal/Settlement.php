@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Actors\Internal;
 
 use Dapr\Actors\ActorReference;
+use Dapr\Concurrency\Internal\Await;
 use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Exceptions\TaskCancelled;
 use Psr\Log\LogLevel;
@@ -34,24 +35,28 @@ final readonly class Settlement
         }
 
         try {
-            $this->ledger->finishNestedRollback($decision, $this->rollBack($decision->states));
+            if ($this->rollBack($decision->states)) {
+                $this->ledger->finishNestedRollback($decision);
+            }
         } finally {
             $this->ledger->unwind($decision);
         }
     }
 
     /**
-     * Commits when this was the outermost turn.
+     * Commits, unless the outermost turn is still open and does it later.
      *
-     * @throws IllegalStateTransition when a nested turn unwound or could not be rolled back
+     * @throws IllegalStateTransition when an overlapping turn has left the states unusable, or is saving them
      * @throws Throwable when the commit fails
      */
     public function leaveReturnedTurn(TurnTicket $ticket): void
     {
+        // If it cannot wait for the commit of another turn, this one fails.
+        Await::until(fn(): bool => !$this->ledger->slot($ticket->key) instanceof Settling);
         $decision = $this->ledger->leaveTurn($ticket, TurnExit::Returned);
         if ($decision instanceof PoisonedTurn) {
             throw new IllegalStateTransition(
-                'Actor turn cannot complete because a nested turn unwound or failed rollback',
+                'Actor turn cannot complete because an overlapping turn failed, unwound or was still being saved',
             );
         }
 
@@ -61,12 +66,20 @@ final readonly class Settlement
 
         try {
             $decision->states->save();
-            if ($this->undoLateWrites($decision->states, $ticket->reference)) {
+            if ($this->hasOpenTurns($decision) || $this->undoLateWrites($decision->states, $ticket->reference)) {
                 $this->ledger->finishSettle($decision);
             }
         } finally {
             $this->ledger->unwind($decision);
         }
+    }
+
+    /** Their next commit saves what this one has missed. */
+    private function hasOpenTurns(SettleTicket $ticket): bool
+    {
+        $slot = $this->ledger->slot($ticket->key);
+
+        return $slot instanceof Settling && !$slot->active->isIdle();
     }
 
     /** What was written during the last save is not in the store, and no later save would belong to the same call. */

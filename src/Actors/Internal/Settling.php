@@ -7,8 +7,10 @@ namespace Dapr\Actors\Internal;
 use Dapr\Actors\Actor;
 
 /**
- * Exclusive slot while the outermost turn commits. `$active` has no open turns; its retention decides what
- * happens to the activation afterwards.
+ * Exclusive slot while a turn commits. `$active` holds the turns that are still open; without any, its retention decides
+ * what happens to the activation afterwards.
+ *
+ * A turn that leaves meanwhile fails, because its changes may have missed the commit.
  *
  * @internal
  */
@@ -22,7 +24,7 @@ final readonly class Settling implements Slot
     #[\Override]
     public function isHeldBy(object $ticket): bool
     {
-        return $ticket === $this->ticket;
+        return $ticket === $this->ticket || $this->active->isHeldBy($ticket);
     }
 
     #[\Override]
@@ -31,9 +33,20 @@ final readonly class Settling implements Slot
         return $this->active->actor();
     }
 
-    #[\Override]
-    public function unwound(object $ticket): null
+    /** What is left after the commit, or null when the key becomes vacant. */
+    public function committed(): ?Active
     {
-        return null;
+        return !$this->active->isIdle() || $this->active->retention === Retention::Keep ? $this->active : null;
+    }
+
+    #[\Override]
+    public function unwound(object $ticket): ?Slot
+    {
+        return $ticket instanceof TurnTicket
+            ? new self(
+                $this->ticket,
+                $this->active->withoutTurn($ticket->turnId)->withRetentionRaisedTo(Retention::Poison),
+            )
+            : $this->active->unwound($ticket);
     }
 }

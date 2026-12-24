@@ -80,6 +80,21 @@ final class Await
     }
 
     /**
+     * Waits for something that another task does. Outside of a task, returns at once, because a wait would also stop the
+     * other one.
+     *
+     * @param \Closure(): bool $isDone
+     *
+     * @throws TaskCancelled in a task whose group was cancelled
+     */
+    public static function until(\Closure $isDone): void
+    {
+        while (!$isDone() && Scheduler::get()->suspendable() !== null) {
+            Concurrent::delay(0.005);
+        }
+    }
+
+    /**
      * @template T
      *
      * @param PromiseInterface<T, mixed> $promise

@@ -78,6 +78,20 @@ final class KeyLedgerTest extends KeyLedgerTestCase
         $this->assertForgotten($ledger);
     }
 
+    /** Its changes may have been rolled back after it had returned, so the outermost turn must not report success. */
+    public function testATurnThatEndsDuringANestedRollbackFailsTheTurnsAroundItToo(): void
+    {
+        $ledger = new KeyLedger();
+        $outer = $this->activate($ledger);
+        $middle = $this->nest($ledger);
+        $rollback = $this->failNested($ledger);
+        $ledger->leaveTurn($middle, TurnExit::Returned);
+        $ledger->finishNestedRollback($rollback, true);
+
+        self::assertInstanceOf(PoisonedTurn::class, $ledger->leaveTurn($outer, TurnExit::Returned));
+        $this->assertForgotten($ledger);
+    }
+
     public function testAnAbandonedNestedTurnFailsTheEnclosingOne(): void
     {
         $ledger = new KeyLedger();

@@ -48,6 +48,8 @@ jobs:
           coverage: none
           tools: composer
 
+      - uses: ./.github/actions/composer-cache
+
       - name: Install dependencies
         run: |
           composer install --prefer-dist --no-progress

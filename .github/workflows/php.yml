@@ -51,7 +51,7 @@ jobs:
           cmp proto/descriptors.binpb "$RUNNER_TEMP/descriptors.binpb"
 
       - name: Run test suite
-        run: composer run-script test:coverage
+        run: composer run-script test:coverage -- --fail-on-skipped
 
       - name: Upload coverage
         if: always() && hashFiles('coverage.xml') != ''
@@ -137,7 +137,11 @@ jobs:
           echo "$DAPR_CLI_SHA256  dapr_linux_amd64.tar.gz" | sha256sum --check
           mkdir dapr && tar -xzf dapr_linux_amd64.tar.gz -C dapr
           echo "$PWD/dapr" >> "$GITHUB_PATH"
+          # Otherwise an outgoing connection may hold a port that Dapr's containers need.
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=50005,50006,52379,58080,58081,59090,59091
           dapr/dapr init --runtime-version 1.19.0
+
+      - uses: ./.github/actions/composer-cache
 
       - name: Install dependencies
         run: composer install --prefer-dist --no-progress

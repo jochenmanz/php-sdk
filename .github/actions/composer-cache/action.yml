@@ -1,0 +1,23 @@
+name: Cache Composer downloads
+description: >-
+  Keeps the archives that Composer downloads, for all jobs together. GitHub limits these downloads (HTTP 429), which would stop
+  a job before its first test. Use it after the checkout and before `composer install`.
+
+inputs:
+  packages:
+    description: Which versions the job installs. A cache is never changed once it is saved, so each set has its own.
+    default: locked
+
+runs:
+  using: composite
+  steps:
+    - name: Find the cache of Composer
+      id: composer
+      shell: bash
+      run: echo "dir=$(composer config --global cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.composer.outputs.dir }}
+        key: composer-${{ inputs.packages }}-${{ hashFiles('composer.lock') }}
+        restore-keys: composer-${{ inputs.packages }}-

@@ -47,7 +47,7 @@ final class ReplacedClientTest extends TestCase
     public static function containers(): iterable
     {
         yield 'Laravel' => [static function (DaprClient $client): ContainerInterface {
-            $app = new Application(['dapr' => ['actors' => self::ACTORS]]);
+            $app = new Application(['dapr' => ['actors' => self::ACTORS, 'actor_proxy_cache_dir' => sys_get_temp_dir()]]);
             $provider = new DaprServiceProvider($app);
             $provider->register();
             $provider->boot(); // creates the app handler for its routes

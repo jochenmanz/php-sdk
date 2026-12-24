@@ -25,6 +25,7 @@ jobs:
           extensions: curl, zip, mbstring, pcntl
           coverage: none
           tools: composer
+      - uses: ./.github/actions/composer-cache
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
       - name: Run integration tests

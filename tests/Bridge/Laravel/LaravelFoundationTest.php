@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Dapr\Tests\Bridge\Laravel;
 
 use Dapr\Bridge\Laravel\DaprServiceProvider;
+use Dapr\Tests\Bridge\WorkflowBridgeTest;
 use Dapr\Tests\Fixtures\Laravel\AppFormController;
 use Dapr\Tests\Fixtures\Laravel\AppPageController;
 use Dapr\Tests\Fixtures\Laravel\Counter;
@@ -14,6 +15,7 @@ use Dapr\Tests\Fixtures\Laravel\RecordingJobHandler;
 use Dapr\Tests\Fixtures\Laravel\RecordingTopicHandler;
 use Illuminate\Support\ServiceProvider;
 use Orchestra\Testbench\TestCase;
+use PHPUnit\Framework\Attributes\DataProviderExternal;
 
 /**
  * The provider inside a real Laravel application: registered as an app's `bootstrap/providers.php` does, with the app's
@@ -94,6 +96,18 @@ class LaravelFoundationTest extends TestCase
             ['x'],
             array_map(static fn($job) => $job->name, $this->app->make(RecordingAnyJobHandler::class)->received),
         );
+    }
+
+    /**
+     * @param array<string, string> $options
+     */
+    #[DataProviderExternal(WorkflowBridgeTest::class, 'commandOptions')]
+    public function testTheCommandsPassTheirOptionsToTheWorker(string $name, array $options, string $message): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+
+        $this->withoutMockingConsoleOutput()->artisan($name, $options);
     }
 
     public function testTheCatchAllDoesNotShadowTheDaprRoutes(): void

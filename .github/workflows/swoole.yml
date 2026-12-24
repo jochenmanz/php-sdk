@@ -93,6 +93,8 @@ jobs:
           php -v
           php --ri swoole | head -30
 
+      - uses: ./.github/actions/composer-cache
+
       - name: Install dependencies
         run: composer install --prefer-dist --no-progress
 

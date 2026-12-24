@@ -119,12 +119,23 @@ class WorkflowBridgeTest extends TestCase
         yield 'non-array value' => [['activities' => 'charge'], 'activities'];
     }
 
-    #[\PHPUnit\Framework\Attributes\TestWith(['dapr:workflows'])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['dapr:topics'])]
-    #[\PHPUnit\Framework\Attributes\TestWith(['dapr:actors'])]
-    public function testTheSymfonyCommandsCheckTheirOptions(string $name): void
+    /** @return iterable<string, array{string, array<string, string>, string}> command, options and what the worker objects to */
+    public static function commandOptions(): iterable
     {
-        $kernel = $this->kernel(['activities' => ['charge-card' => 'app.charge']]);
+        foreach (['dapr:workflows', 'dapr:topics', 'dapr:actors'] as $command) {
+            yield "{$command}, not a number" => [$command, ['--concurrency' => 'many'], 'must be a number'];
+            yield "{$command}, limit" => [$command, ['--concurrency' => '0'], 'must be at least 1'];
+        }
+        yield 'dapr:workflows, web server' => ['dapr:workflows', ['--dispatch' => 'http://127.0.0.1:1'], 'Set APP_API_TOKEN'];
+    }
+
+    /**
+     * @param array<string, string> $options
+     */
+    #[DataProvider('commandOptions')]
+    public function testTheSymfonyCommandsPassTheirOptionsToTheWorker(string $name, array $options, string $message): void
+    {
+        $kernel = $this->kernel([]);
         try {
             $kernel->boot();
             $console = new Console();
@@ -134,7 +145,8 @@ class WorkflowBridgeTest extends TestCase
             $command = new CommandTester($console->find($name));
 
             $this->expectException(InvalidArgumentException::class);
-            $command->execute(['--concurrency' => 'many']);
+            $this->expectExceptionMessage($message);
+            $command->execute($options);
         } finally {
             $kernel->cleanUp();
         }

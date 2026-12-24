@@ -79,7 +79,7 @@ class StateEtagIntegrationTest extends TestCase
             $error = $exception;
         }
 
-        self::assertSame($isRejected ? 500 : null, $error?->getStatusCode());
+        // As 500 in Dapr 1.19.0, and as a conflict (409) in 1.19.3
         self::assertSame($isRejected ? 'ERR_STATE_SAVE' : null, $error?->getDaprErrorCode());
         self::assertSame(['version' => $isRejected ? 1 : 2], $this->state->get(self::STORE, $this->key)->value);
 

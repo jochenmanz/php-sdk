@@ -47,10 +47,12 @@ final class FrameSocket
     /**
      * @param resource $socket a connected socket
      * @param string $peer names the other side in errors
+     * @param Closure(): void|null $onClose
      */
     public function __construct(
         $socket,
         private readonly string $peer,
+        private readonly ?Closure $onClose = null,
     ) {
         stream_set_blocking($socket, false);
         $this->socket = $socket;
@@ -175,6 +177,9 @@ final class FrameSocket
         if ($this->socket !== null) {
             fclose($this->socket);
             $this->socket = null;
+            if ($this->onClose !== null) {
+                ($this->onClose)();
+            }
         }
     }
 

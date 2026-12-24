@@ -143,7 +143,9 @@ final readonly class WorkflowWorker
 
         return new self(
             new WorkItemLoop(
-                static fn(): Channel => Channel::open($sidecar),
+                static fn(): Channel => $executor instanceof HttpExecutor
+                    ? Channel::open($sidecar)
+                    : Channel::openForBlockingWork($sidecar),
                 $executor,
                 $concurrency,
                 $logger,

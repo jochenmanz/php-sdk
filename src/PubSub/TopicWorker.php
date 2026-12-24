@@ -117,7 +117,9 @@ final readonly class TopicWorker
         return new self(
             new StreamWorker(
                 'topic',
-                static fn(): Channel => Channel::open($sidecar),
+                static fn(): Channel => $app instanceof RemoteApp
+                    ? Channel::open($sidecar)
+                    : Channel::openForBlockingWork($sidecar),
                 new TopicStreams($app, $concurrency, $logger, scope: $scope),
                 $logger,
             ),

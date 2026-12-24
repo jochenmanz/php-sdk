@@ -25,6 +25,7 @@ final class RemoteAppTest extends TestCase
         $event = static fn(string $address): RemoteApp => new RemoteApp("http://{$address}", 5.0, mayRepeat: true);
         $call = static fn(string $address): RemoteApp => new RemoteApp("http://{$address}", 5.0);
 
+        $began = hrtime(true);
         $outcomes = Concurrent::all(...[
             'event, no answer' => $this->outcome($event, ['', self::OK]),
             'event, incomplete answer' => $this->outcome($event, [self::CUT_OFF, self::OK]),
@@ -44,6 +45,7 @@ final class RemoteAppTest extends TestCase
             'call, error of a proxy' => ['down', 1],
             'call, web server down at first' => ['ok', 1],
         ], $outcomes);
+        self::assertGreaterThanOrEqual(0.5, (hrtime(true) - $began) / 1e9, 'An app that restarts should not be flooded');
     }
 
     public function testTheWaitForAWebServerEndsWithTheTimeoutAndDiscoveryDoesNotWait(): void

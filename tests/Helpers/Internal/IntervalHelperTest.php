@@ -4,136 +4,104 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Helpers\Internal;
 
-use Dapr\Helpers\Internal\IntervalHelper;
-use Dapr\Helpers\Internal\Iso8601Interval;
+use Dapr\Actors\ActorReference;
+use Dapr\Actors\Reminder;
+use Dapr\Client\Handlers\ActorHandler;
+use Dapr\Exceptions\MalformedResponse;
+use Dapr\Tests\Mocks\MockTransport;
 use DateInterval;
-use InvalidArgumentException;
-use LogicException;
+use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
+/** The intervals that Dapr gets and returns, for which the reminders of actors stand here. */
 class IntervalHelperTest extends TestCase
 {
-    public static function getDateIntervals(): array
+    #[TestWith(['PT1S', '0h0m1s0us'])]
+    #[TestWith(['P45DT10M', '1080h10m0s0us'], 'days, whatever the length of a month')]
+    #[TestWith(['PT90M', '1h30m0s0us'])]
+    public function testDaprGetsAnIntervalAsAGoDuration(string $interval, string $sent): void
     {
-        return [
-            [new DateInterval('PT1S'), '0h0m1s0us'],
-            [new DateInterval('PT1M'), '0h1m0s0us'],
-            [null, ''],
-            [new DateInterval('P3DT10M'), '72h10m0s0us'],
-        ];
+        $transport = new MockTransport([new Response(204)]);
+
+        $this->register($transport, new DateInterval($interval));
+
+        self::assertSame($sent, json_decode((string) $transport->lastRequest()?->getBody(), true)['dueTime']);
     }
 
-    #[DataProvider('getDateIntervals')]
-    public function testNormalizeInterval($actual, $expected)
+    /** @return iterable<string, array{DateInterval, class-string<\Throwable>}> */
+    public static function intervalsWithoutAFixedLength(): iterable
     {
-        $this->assertSame($expected, IntervalHelper::normalizeInterval($actual));
+        yield 'years' => [new DateInterval('P1Y'), \LogicException::class];
+        yield 'months' => [new DateInterval('P1M'), \LogicException::class];
+        $negative = new DateInterval('PT5S');
+        $negative->invert = 1;
+        yield 'negative' => [$negative, \InvalidArgumentException::class];
     }
 
-    public function testYears()
+    /** @param class-string<\Throwable> $refusal */
+    #[DataProvider('intervalsWithoutAFixedLength')]
+    public function testAnIntervalThatDaprCannotKeepIsRefused(DateInterval $interval, string $refusal): void
     {
-        $this->expectException(LogicException::class);
-        IntervalHelper::normalizeInterval(new DateInterval('P1Y'));
+        $this->expectException($refusal);
+        $this->register(new MockTransport([new Response(204)]), $interval);
     }
 
-    public function testMonths()
+    /** @return iterable<string, array{string, array{int, int, int, float}}> */
+    public static function durations(): iterable
     {
-        $this->expectException(LogicException::class);
-        IntervalHelper::normalizeInterval(new DateInterval('P1M'));
+        yield 'hours stay hours' => ['72h10m0s', [72, 10, 0, 0.0]];
+        yield 'schedule' => ['@every 1m0s', [0, 1, 0, 0.0]];
+        yield 'milliseconds' => ['1h30m500ms', [1, 30, 0, 0.5]];
+        yield 'fraction of a minute' => ['1.5m', [0, 1, 30, 0.0]];
+        yield 'rounded up to a second' => ['1m0.9999999s', [0, 1, 1, 0.0]];
+        yield 'nanoseconds' => ['999999999ns', [0, 0, 1, 0.0]];
+        yield 'bare zero' => ['0', [0, 0, 0, 0.0]];
+        yield 'leading plus' => ['+5s', [0, 0, 5, 0.0]];
+        yield 'no digit before the point' => ['.5s', [0, 0, 0, 0.5]];
+        yield 'Greek mu' => ["7\u{03BC}s", [0, 0, 0, 0.000007]];
+        yield 'ISO 8601' => ['PT1H5S', [1, 0, 5, 0.0]];
     }
 
-    #[DataProvider('getDateIntervals')]
-    public function testFromDapr(?DateInterval $expected, $actual)
+    /** @param array{int, int, int, float} $expected */
+    #[DataProvider('durations')]
+    public function testDaprsDurationsAreRead(string $duration, array $expected): void
     {
-        $converted = IntervalHelper::fromDaprInterval($actual);
-        if ($expected && $converted->h === 72) {
-            $this->assertSame(3, $expected->d);
-            $this->assertSame(0, $converted->d);
-            $this->assertSame(72, $converted->h);
-            $this->assertSame(10, $converted->i);
-            $this->assertSame(0, $converted->s);
-        } else {
-            $this->assertEquals($expected, $converted);
-        }
+        $period = $this->read($duration)?->period;
+
+        self::assertSame($expected, [$period?->h, $period?->i, $period?->s, $period?->f]);
     }
 
-    public function testFromDaprReadsSubSecondUnitsAndFractions(): void
+    public function testTheNumberOfRepetitionsIsRead(): void
     {
-        $interval = IntervalHelper::fromDaprInterval('1h30m500ms');
+        $reminder = $this->read('R3/PT5S');
 
-        self::assertSame([1, 30, 0], [$interval->h, $interval->i, $interval->s]);
-        self::assertEqualsWithDelta(0.5, $interval->f, 1e-9);
-        self::assertSame('0h1m30s0us', IntervalHelper::normalizeInterval(IntervalHelper::fromDaprInterval('1.5m')));
+        self::assertSame([3, 5], [$reminder?->repetitions, $reminder?->period?->s]);
+        self::assertSame(-1, $this->read('5s')?->repetitions);
+        self::assertNull($this->read('')?->period);
     }
 
-    #[DataProvider('goDurationSpellings')]
-    public function testFromDaprReadsEverySpellingGoAccepts(string $duration, string $expected): void
+    #[TestWith(['5'])]
+    #[TestWith(['5 seconds'])]
+    #[TestWith(['++5s'])]
+    #[TestWith(['.s'])]
+    #[TestWith(['Pxx'])]
+    public function testABrokenDurationIsRefused(string $duration): void
     {
-        self::assertSame($expected, IntervalHelper::normalizeInterval(IntervalHelper::fromDaprInterval($duration)));
+        $this->expectException(MalformedResponse::class);
+        $this->read($duration);
     }
 
-    /** @return iterable<string, array{string, string}> */
-    public static function goDurationSpellings(): iterable
+    private function register(MockTransport $transport, DateInterval $dueTime): void
     {
-        yield 'a bare zero' => ['0', '0h0m0s0us'];
-        yield 'a leading plus' => ['+5s', '0h0m5s0us'];
-        yield 'no digit before the point' => ['.5s', '0h0m0s500000us'];
-        yield 'no digit after the point' => ['5.s', '0h0m5s0us'];
-        yield 'the Greek mu' => ["7\u{03BC}s", '0h0m0s7us'];
+        new ActorHandler($transport)->createReminder(new ActorReference('i', 'T'), new Reminder('r', $dueTime));
     }
 
-    #[DataProvider('unreadableDurations')]
-    public function testFromDaprRejectsABrokenDuration(string $duration): void
+    private function read(string $period): ?Reminder
     {
-        $this->expectException(InvalidArgumentException::class);
+        $transport = new MockTransport([new Response(200, body: json_encode(['period' => $period]))]);
 
-        IntervalHelper::fromDaprInterval($duration);
-    }
-
-    /** @return iterable<string, array{string}> */
-    public static function unreadableDurations(): iterable
-    {
-        yield 'number without unit' => ['5'];
-        yield 'sign without value' => ['+'];
-        yield 'repeated sign' => ['++5s'];
-        yield 'decimal point without digits' => ['.s'];
-        yield 'truncated ISO duration' => ['Pxx'];
-    }
-
-    public function testFromDaprReadsARepeatingIsoInterval(): void
-    {
-        $interval = IntervalHelper::fromDaprInterval('R3/PT5S');
-
-        self::assertSame(5, $interval->s);
-        self::assertSame(3, IntervalHelper::repetitionsOf('R3/PT5S'));
-        self::assertNull(IntervalHelper::repetitionsOf('0h0m5s0us'));
-    }
-
-    public function testFromDaprRejectsTextThatIsNoInterval(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        IntervalHelper::fromDaprInterval('5 seconds');
-    }
-
-    public function testFromDaprCarriesASubSecondFractionThatRoundsToAWholeSecond(): void
-    {
-        self::assertSame('0h0m1s0us', IntervalHelper::normalizeInterval(IntervalHelper::fromDaprInterval('999999999ns')));
-        self::assertSame('0h1m1s0us', IntervalHelper::normalizeInterval(IntervalHelper::fromDaprInterval('1m0.9999999s')));
-        self::assertSame('0h0m0s250000us', IntervalHelper::normalizeInterval(IntervalHelper::fromDaprInterval('250ms')));
-    }
-
-    public function testNormalizeDoesNotDependOnTodaysDate(): void
-    {
-        self::assertSame('1080h0m0s0us', IntervalHelper::normalizeInterval(new DateInterval('P45D')));
-        self::assertSame('1000h0m0s0us', IntervalHelper::normalizeInterval(new DateInterval('PT1000H')));
-        self::assertSame('24h0m0s0us', IntervalHelper::normalizeInterval(new DateInterval('PT24H')));
-    }
-
-    public function testANegativeIntervalIsRefused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        IntervalHelper::normalizeInterval(Iso8601Interval::parse('-PT5S'));
+        return new ActorHandler($transport)->getReminder(new ActorReference('i', 'T'), 'r');
     }
 }

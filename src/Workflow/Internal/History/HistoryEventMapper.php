@@ -157,9 +157,15 @@ final class HistoryEventMapper
      */
     private static function dateTime(?array $time): ?\DateTimeImmutable
     {
+        if ($time === null) {
+            return null;
+        }
         // Truncate sub-microsecond precision, which DateTimeImmutable cannot represent.
-        return $time === null
-            ? null
-            : \DateTimeImmutable::createFromTimestamp($time['seconds'])->setMicrosecond(intdiv($time['nanos'], 1000));
+        $microseconds = intdiv($time['nanos'], 1000);
+        $second = \DateTimeImmutable::createFromTimestamp($time['seconds']);
+
+        return $microseconds >= 0 && $microseconds < 1_000_000
+            ? $second->setMicrosecond($microseconds)
+            : $second->modify("{$microseconds} microseconds"); // not valid, but no reason to stop the worker
     }
 }

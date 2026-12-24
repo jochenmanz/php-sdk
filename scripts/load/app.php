@@ -238,7 +238,7 @@ function registry(): Registry
             return $input['a'] + $input['b'];
         })
         ->activity('Blob', static fn(ActivityContext $context, int $size): string => str_repeat('x', $size))
-        ->workflow('Chain', static function (WorkflowContext $context, array $input): mixed {
+        ->workflow('Chain', static function (WorkflowContext $context, array $input): int {
             $sum = 0;
             for ($i = 1; $i <= $input['steps']; $i++) {
                 $sum = $context->callActivity('Add', ['a' => $sum, 'b' => $i, 'work' => $input['work'] ?? 'none'])->await();
@@ -246,13 +246,13 @@ function registry(): Registry
 
             return $sum;
         })
-        ->workflow('FanOut', static function (WorkflowContext $context, array $input): mixed {
+        ->workflow('FanOut', static function (WorkflowContext $context, array $input): int {
             return array_sum($context->whenAll(array_map(
                 static fn(int $i) => $context->callActivity('Add', ['a' => $i, 'b' => 0]),
                 range(1, $input['steps']),
             ))->await());
         })
-        ->workflow('Blobs', static function (WorkflowContext $context, array $input): mixed {
+        ->workflow('Blobs', static function (WorkflowContext $context, array $input): int {
             $length = 0;
             for ($i = 0; $i < $input['steps']; $i++) {
                 $length += strlen($context->callActivity('Blob', $input['size'])->await());

@@ -12,7 +12,7 @@ use Dapr\Workflow\Internal\Task\WhenAnyTask;
 use Dapr\Workflow\TaskFailedException;
 
 /**
- * Finds the outcome of a yielded task in the history.
+ * Finds the outcome of an awaited task in the history.
  *
  * @internal
  */
@@ -27,9 +27,9 @@ final readonly class TaskResolver
     ) {}
 
     /**
-     * Resolve the yielded task from history. Returns false if it remains pending.
+     * Resolve the awaited task from history. Returns false if it remains pending.
      *
-     * Transitions within the yielded tree are applied in ascending history order across all leaves,
+     * Transitions within its tree are applied in ascending history order across all leaves,
      * stopping as soon as the root settles. Tasks outside the tree are not advanced. Following history
      * order rather than array order guarantees identical sequence IDs (such as retry timers and next
      * attempts) on every replay.

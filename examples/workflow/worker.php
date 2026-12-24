@@ -10,7 +10,7 @@ use Dapr\Workflow\WorkflowContext;
 use Dapr\Workflow\WorkflowWorker;
 
 $registry = new Registry()
-    ->workflow('ApprovalWorkflow', static function (WorkflowContext $context, array $document): mixed {
+    ->workflow('ApprovalWorkflow', static function (WorkflowContext $context, array $document): array {
         $reviewer = $context->callActivity('AssignReviewer', $document['documentId'])->await();
         $decision = $context->waitForExternalEvent('approval')->await();
         if ($document['waitForFinish'] ?? false) {

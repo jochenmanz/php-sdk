@@ -15,9 +15,15 @@ use Dapr\Workflow\WorkflowContext;
 
 use function PHPStan\Testing\assertType;
 
+/** A helper of a workflow waits like any function, and has its own return type. */
+function load(WorkflowContext $ctx, string $id): Order
+{
+    return $ctx->callActivity('Load', $id, as: Order::class)->await() ?? new Order($id);
+}
+
 function workflows(Registry $registry, WorkflowTester $tester): void
 {
-    $checkout = static function (WorkflowContext $ctx, array $order): mixed {
+    $checkout = static function (WorkflowContext $ctx, array $order): Order {
         assertType('mixed', $ctx->callActivity('Load', $order)->await());
 
         assertType(
@@ -45,7 +51,7 @@ function workflows(Registry $registry, WorkflowTester $tester): void
         $winner = $ctx->whenAny([$event, $ctx->createTimer(5)])->await();
         assertType('Dapr\Tests\Types\Order|null', $winner->getResult());
 
-        return $orders;
+        return load($ctx, 'x');
     };
     $load = static function (ActivityContext $ctx, array $input): Order {
         assertType('Dapr\Tests\Types\Order|null', $ctx->getInput(Order::class));
@@ -60,6 +66,8 @@ function workflows(Registry $registry, WorkflowTester $tester): void
         ->activity('Load', $load);
     $tester->fakeActivity('Load', $load)->fakeWorkflow('Checkout', $checkout);
 
+    /** @phpstan-ignore return.type (the return type of a workflow must be right) */
+    $registry->workflow('Wrong', static fn(WorkflowContext $ctx): int => $ctx->callActivity('Name', as: 'string')->await());
     /** @phpstan-ignore argument.type (an activity gets no WorkflowContext) */
     $registry->activity('Wrong', static fn(WorkflowContext $ctx): string => $ctx->getInstanceId());
     /** @phpstan-ignore argument.type (the input is decoded JSON) */

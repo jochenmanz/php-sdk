@@ -5,17 +5,15 @@ declare(strict_types=1);
 namespace Dapr\Client\Handlers;
 
 use Dapr\Client\BulkStateItem;
-use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\Handlers\Internal\AllOrNone;
 use Dapr\Client\Handlers\Internal\AlphaRequest;
 use Dapr\Client\Handlers\Internal\OutboxEvents;
 use Dapr\Client\Internal\PathSegment;
 use Dapr\Client\Internal\ResponseJson;
 use Dapr\Client\Internal\Transport\SidecarTransport;
-use Dapr\Client\StateQuery;
 use Dapr\Client\StateQueryResponse;
 use Dapr\Client\StateQueryResult;
-use Dapr\Client\UpsertTransactionRequest;
+use Dapr\Client\StateTransactionRequest;
 use Dapr\Concurrency\Internal\Await;
 use Dapr\Consistency\Consistency;
 use Dapr\Exceptions\DaprException;
@@ -132,16 +130,17 @@ final class StateHandler
 
     /**
      * Deletes keys in parallel; use {@see transaction()} with delete operations for atomicity.
-     * A {@see DeleteTransactionRequest} with an ETag deletes conditionally and may override consistency or metadata.
+     * Pass a {@see StateItem} that you have read instead of its key to delete it only if nobody has changed it since. Its
+     * consistency and metadata apply too.
      *
      * @throws EtagConflict when the sidecar returns `409 Conflict` for a stale ETag
      * @throws DaprException for the first delete rejected by the store
      */
-    public function delete(string $storeName, DeleteTransactionRequest|string ...$keys): void
+    public function delete(string $storeName, StateItem|string ...$keys): void
     {
         $requests = [];
         foreach ($keys as $key) {
-            $delete = is_string($key) ? new DeleteTransactionRequest($key) : $key;
+            $delete = is_string($key) ? new StateItem($key, null) : $key;
             // Validate every key before sending any request so a bad batch never partially executes.
             $requests[] = [self::keyPath($storeName, $delete->key), self::deleteOptions($delete)];
         }
@@ -163,9 +162,9 @@ final class StateHandler
 
     /**
      * Runs all operations in one transaction. Events for the outbox
-     * ({@see \Dapr\Client\StateTransactionRequest::outboxEvent()}) may be anywhere in the list.
+     * ({@see StateTransactionRequest::outboxEvent()}) may be anywhere in the list.
      *
-     * @param array<array-key, DeleteTransactionRequest|UpsertTransactionRequest> $operations
+     * @param array<array-key, StateTransactionRequest> $operations
      * @param array<string, string|int|float|bool> $metadata
      *
      * @throws \InvalidArgumentException when an outbox event has no upsert of its key, or a key has two events
@@ -176,12 +175,12 @@ final class StateHandler
     {
         $operations = OutboxEvents::arrange(array_values($operations));
         self::assertKeys(array_map(
-            static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): string => $operation->key,
+            static fn(StateTransactionRequest $operation): string => $operation->key,
             $operations,
         ));
         $body = [
             'operations' => array_map(
-                static fn(DeleteTransactionRequest|UpsertTransactionRequest $operation): array => $operation->toArray(),
+                static fn(StateTransactionRequest $operation): array => $operation->toArray(),
                 $operations,
             ),
         ];
@@ -192,17 +191,17 @@ final class StateHandler
     }
 
     /**
-     * Queries the values in a store that supports it (alpha API).
+     * Finds values by their fields in a store that supports it (alpha API).
      *
-     * @param array<array-key, mixed>|StateQuery $query
+     * @param array<string, mixed> $query with the keys `filter`, `sort` and `page`, as Dapr documents them
      * @param array<string, string|int|float|bool> $metadata
      *
      * @throws DaprException when the store cannot run the query
      */
-    public function query(string $storeName, array|StateQuery $query, array $metadata = []): StateQueryResponse
+    public function query(string $storeName, array $query, array $metadata = []): StateQueryResponse
     {
         $response = Await::response($this->transport, 'POST', AlphaRequest::path('state', $storeName, 'query'), [
-            'body' => JsonHelper::encode($query),
+            'body' => JsonHelper::encode((object) $query),
             'query' => MetadataQuery::from($metadata),
         ]);
         /** @var array{
@@ -279,13 +278,14 @@ final class StateHandler
      *
      * @throws \InvalidArgumentException when the ETag cannot be sent in a header
      */
-    private static function deleteOptions(DeleteTransactionRequest $delete): array
+    private static function deleteOptions(StateItem $delete): array
     {
-        if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', (string) $delete->etag) === 1) {
+        $etag = $delete->etag ?? '';
+        if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $etag) === 1) {
             throw new \InvalidArgumentException("The ETag of key \"{$delete->key}\" is not a valid header value.");
         }
         $consistency = $delete->consistency ?? Consistency::EventualLastWrite;
-        $consistency = $delete->etag === null ? $consistency : $consistency->withFirstWrite();
+        $consistency = $etag === '' ? $consistency : $consistency->withFirstWrite();
         $options = [
             'query' => [
                 'consistency' => $consistency->consistency(),
@@ -293,8 +293,8 @@ final class StateHandler
                 ...MetadataQuery::from($delete->metadata),
             ],
         ];
-        if ($delete->etag !== null) {
-            $options['headers'] = ['If-Match' => $delete->etag];
+        if ($etag !== '') {
+            $options['headers'] = ['If-Match' => $etag];
         }
 
         return $options;

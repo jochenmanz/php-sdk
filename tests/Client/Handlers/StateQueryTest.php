@@ -4,12 +4,7 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Client\Handlers;
 
-use Dapr\Client\SortOrder;
-use Dapr\Client\StateQuery;
-use Dapr\Client\StateQueryFilter;
-use Dapr\Client\StateQueryPagination;
 use Dapr\Client\StateQueryResponse;
-use Dapr\Client\StateQuerySort;
 use Dapr\Tests\DaprTests;
 use GuzzleHttp\Psr7\Response;
 
@@ -68,11 +63,11 @@ final class StateQueryTest extends DaprTests
         ]);
         $handler = $this->getNewStateHandler($stack->client);
 
-        $query = new StateQuery(
-            filter: StateQueryFilter::equals('status', 'active'),
-            sort: [new StateQuerySort(key: 'date', order: SortOrder::Descending)],
-            page: new StateQueryPagination(limit: 10),
-        );
+        $query = [
+            'filter' => ['EQ' => ['status' => 'active']],
+            'sort' => [['key' => 'date', 'order' => 'DESC']],
+            'page' => ['limit' => 10],
+        ];
 
         $result = $handler->query('store', $query);
 
@@ -83,41 +78,7 @@ final class StateQueryTest extends DaprTests
         $this->assertSame('abc', $result->results[0]->etag);
         $this->assertNull($result->results[0]->error);
         $this->assertSame('next-token', $result->token);
+        $this->assertRequestBody(json_encode($query), $stack->history[0]['request']);
     }
 
-    public function testStateQueryJsonSerialization(): void
-    {
-        $query = new StateQuery(
-            filter: StateQueryFilter::equals('status', 'active'),
-            sort: [new StateQuerySort(key: 'date', order: SortOrder::Descending)],
-            page: new StateQueryPagination(limit: 10, token: 'page-2'),
-        );
-
-        $encoded = json_encode($query);
-        $expected = json_encode([
-            'filter' => ['EQ' => ['status' => 'active']],
-            'sort' => [['key' => 'date', 'order' => 'DESC']],
-            'page' => ['limit' => 10, 'token' => 'page-2'],
-        ]);
-
-        $this->assertJsonStringEqualsJsonString($expected, $encoded);
-    }
-
-    public function testStateQueryFilterSerialization(): void
-    {
-        $filter = StateQueryFilter::anyOf(
-            StateQueryFilter::equals('person.org', 'Dev Ops'),
-            StateQueryFilter::allOf(
-                StateQueryFilter::equals('person.org', 'Finance'),
-                StateQueryFilter::in('state', ['CA', 'WA']),
-            ),
-        );
-
-        self::assertSame(
-            '{"OR":[{"EQ":{"person.org":"Dev Ops"}},'
-            . '{"AND":[{"EQ":{"person.org":"Finance"}},{"IN":{"state":["CA","WA"]}}]}]}',
-            json_encode($filter, JSON_THROW_ON_ERROR),
-        );
-        self::assertSame('{}', json_encode(new StateQuery(), JSON_THROW_ON_ERROR));
-    }
 }

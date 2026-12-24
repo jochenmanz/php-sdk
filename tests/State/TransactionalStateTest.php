@@ -6,8 +6,7 @@ namespace Dapr\Tests\State;
 
 use Dapr\Client\Handlers\StateHandler;
 use Dapr\Exceptions\DaprException;
-use Dapr\Exceptions\StateAlreadyCommitted;
-use Dapr\Exceptions\TransactionNotBegun;
+use Dapr\Exceptions\IllegalStateTransition;
 use Dapr\Tests\DaprTests;
 use Dapr\Tests\Fixtures\TestObj;
 use Dapr\Tests\Fixtures\TestState;
@@ -299,7 +298,7 @@ class TransactionalStateTest extends DaprTests
             $request
         );
 
-        $this->expectException(StateAlreadyCommitted::class);
+        $this->expectException(IllegalStateTransition::class);
         $state->commit();
     }
 
@@ -333,7 +332,7 @@ class TransactionalStateTest extends DaprTests
         self::assertSame(['write', 'unset', 'commit', 'begin'], array_keys($attempts));
         self::assertCount(2, $stack->history);
         self::assertSame('first', json_decode((string) $stack->history[1]['request']->getBody(), true)['operations'][0]['request']['value']);
-        $this->expectException(StateAlreadyCommitted::class);
+        $this->expectException(IllegalStateTransition::class);
         $state->without_initial = 'after';
     }
 
@@ -361,7 +360,7 @@ class TransactionalStateTest extends DaprTests
             'second',
             json_decode((string) $stack->history[2]['request']->getBody(), true)['operations'][0]['request']['value'],
         );
-        $this->expectException(StateAlreadyCommitted::class);
+        $this->expectException(IllegalStateTransition::class);
         $state->without_initial = 'after';
     }
 
@@ -493,7 +492,7 @@ class TransactionalStateTest extends DaprTests
         try {
             $state->begin();
             self::fail('begin() must reject state written before it was called');
-        } catch (TransactionNotBegun $exception) {
+        } catch (IllegalStateTransition $exception) {
             self::assertStringContainsString('without_initial', $exception->getMessage());
         }
         self::assertCount(0, $stack->history, 'Nothing should be loaded for a rejected begin()');
@@ -550,7 +549,7 @@ class TransactionalStateTest extends DaprTests
             $failure = $caught;
         }
         self::assertNotNull($failure, 'The store holds a value the property cannot take');
-        self::assertNotInstanceOf(TransactionNotBegun::class, $failure);
+        self::assertNotInstanceOf(IllegalStateTransition::class, $failure);
         $state->begin();
 
         self::assertSame(7, $state->count);
@@ -615,7 +614,7 @@ class TransactionalStateTest extends DaprTests
             $failure = $caught;
         }
         self::assertNotNull($failure, 'The store holds a value the property cannot take');
-        self::assertNotInstanceOf(TransactionNotBegun::class, $failure);
+        self::assertNotInstanceOf(IllegalStateTransition::class, $failure);
         $state->begin();
 
         self::assertSame(9, $state->n);
@@ -641,7 +640,7 @@ class TransactionalStateTest extends DaprTests
         $state->second = 20;
         $state->third = 30;
 
-        $this->expectException(TransactionNotBegun::class);
+        $this->expectException(IllegalStateTransition::class);
         $this->expectExceptionMessage('second, third');
         $state->begin();
     }
@@ -673,7 +672,7 @@ class TransactionalStateTest extends DaprTests
         try {
             $state->commit();
             self::fail('commit() needs a transaction');
-        } catch (TransactionNotBegun $refused) {
+        } catch (IllegalStateTransition $refused) {
             self::assertStringContainsString('Cannot commit', $refused->getMessage());
         }
         self::assertCount(0, $stack->history);

@@ -11,7 +11,6 @@ namespace Dapr\Tests\Types;
 use Dapr\Actors\ActorReference;
 use Dapr\Client\DaprClient;
 use Dapr\State\StateItem;
-use Dapr\State\StateManager;
 use Dapr\Testing\WorkflowInstance;
 
 use function PHPStan\Testing\assertType;
@@ -23,7 +22,7 @@ final readonly class Order
     ) {}
 }
 
-function state(DaprClient $client, StateManager $manager): void
+function state(DaprClient $client): void
 {
     $order = $client->state->get('store', 'key', as: Order::class);
     assertType('Dapr\State\StateItem<Dapr\Tests\Types\Order|null>', $order);
@@ -41,9 +40,6 @@ function state(DaprClient $client, StateManager $manager): void
     foreach ($client->state->query('store', [])->results as $result) {
         assertType('Dapr\Tests\Types\Order|null', $result->valueAs(Order::class));
     }
-
-    assertType('Dapr\Tests\Types\Order|null', $manager->get('store', 'key', as: Order::class)->value);
-    assertType('int', $manager->get('store', 'key', 0, as: 'int')->value);
 
     $client->state->save('store', $order, new StateItem('count', 1));
     assertType('Dapr\State\StateItem<int>', $order->withValue(2));

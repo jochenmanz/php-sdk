@@ -8,7 +8,7 @@ final readonly class StateQueryResponse
 {
     /**
      * @param list<StateQueryResult> $results
-     * @param string|null $token pass it to {@see StateQueryPagination} to read the next page
+     * @param string|null $token the next page is read with `'page' => ['token' => $token]` in the query
      */
     public function __construct(
         public array $results = [],

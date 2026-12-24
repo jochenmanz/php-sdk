@@ -60,14 +60,11 @@ final class BindingHandler
         $contentType = strtolower($response->getHeaderLine('Content-Type'));
 
         // Empty responses (204 or empty 200) yield null; non-JSON payloads are returned verbatim.
-        return new BindingResponse(
-            Hydrator::hydrate($as, match (true) {
-                $body === '' => null,
-                $contentType !== '' && !str_contains($contentType, 'json') => $body,
-                default => self::decoded($body),
-            }),
-            $response->getHeaders(),
-        );
+        return new BindingResponse(Hydrator::hydrate($as, match (true) {
+            $body === '' => null,
+            $contentType !== '' && !str_contains($contentType, 'json') => $body,
+            default => self::decoded($body),
+        }), $response->getHeaders());
     }
 
     /**

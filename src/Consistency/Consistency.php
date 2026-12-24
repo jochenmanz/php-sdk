@@ -11,6 +11,7 @@ enum Consistency: string
     case StrongFirstWrite = 'strong-first-write';
     case StrongLastWrite = 'strong-last-write';
 
+    /** @internal */
     public function isFirstWrite(): bool
     {
         return $this === self::EventualFirstWrite || $this === self::StrongFirstWrite;
@@ -19,6 +20,8 @@ enum Consistency: string
     /**
      * Returns this consistency level with `first-write` concurrency. Writes carrying an ETag require `first-write`
      * regardless of the requested concurrency, because the store ignores ETags under `last-write`.
+     *
+     * @internal
      */
     public function withFirstWrite(): self
     {
@@ -28,6 +31,7 @@ enum Consistency: string
         };
     }
 
+    /** @internal */
     public function consistency(): string
     {
         return match ($this) {
@@ -36,6 +40,7 @@ enum Consistency: string
         };
     }
 
+    /** @internal */
     public function concurrency(): string
     {
         return match ($this) {

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Dapr\Tests\Testing;
 
-use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\StateTransactionRequest;
 use Dapr\Concurrency\Concurrent;
 use Dapr\Consistency\Consistency;
@@ -52,7 +51,7 @@ class FakeSidecarTest extends TestCase
             static fn() => $state->save('store', new StateItem('key', 2, etag: 'stale')),
             static fn() => $state->save('store', new StateItem('none', 2, etag: 'stale')),
             static fn() => $state->save('store', new StateItem('key', 2, Consistency::StrongFirstWrite)),
-            static fn() => $state->delete('store', new DeleteTransactionRequest('key', 'stale')),
+            static fn() => $state->delete('store', new StateItem('key', null, etag: 'stale')),
         ] as $write) {
             try {
                 $write();

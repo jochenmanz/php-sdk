@@ -93,7 +93,7 @@ final class BusyActorTest extends HostedActorTestCase
         $failure = null;
         try {
             $turnB->resume();
-        } catch (\Dapr\Exceptions\SaveStateFailure $failure) {
+        } catch (\Dapr\Exceptions\DaprException $failure) {
         }
 
         $this->assertTurnCWasRefused($turnC, $reference, $stack);

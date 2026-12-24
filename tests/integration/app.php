@@ -299,16 +299,16 @@ $routes = [
 
         return report($tests);
     },
-    'GET /test/state' => static function () use ($stateManager): array {
+    'GET /test/state' => static function () use ($stateHandler): array {
         $tests = [];
         $key = 'test-key-' . uniqid('', true);
 
-        $stateManager->save('statestore', new StateItem($key, 'hello'));
-        $item = $stateManager->get('statestore', $key);
+        $stateHandler->save('statestore', new StateItem($key, 'hello'));
+        $item = $stateHandler->get('statestore', $key);
         $tests[] = assert_test('save/get', $item->value === 'hello', "Expected 'hello', got '{$item->value}'");
 
-        $stateManager->deleteKeys('statestore', [$key]);
-        $item = $stateManager->get('statestore', $key);
+        $stateHandler->delete('statestore', $key);
+        $item = $stateHandler->get('statestore', $key);
         $tests[] = assert_test('delete', $item->value === null, 'State not deleted');
 
         return report($tests);

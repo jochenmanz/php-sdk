@@ -5,9 +5,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Dapr\Client\DaprClient;
-use Dapr\Client\DeleteTransactionRequest;
 use Dapr\Client\Handlers\StateHandler;
-use Dapr\Client\UpsertTransactionRequest;
+use Dapr\Client\StateTransactionRequest;
 use Dapr\Consistency\Consistency;
 use Dapr\Exceptions\DaprException;
 use Dapr\Exceptions\EtagConflict;
@@ -102,7 +101,7 @@ class StateEtagIntegrationTest extends TestCase
         $error = null;
         try {
             $this->state->transaction(self::STORE, [
-                new UpsertTransactionRequest($this->key, ['version' => 3], $etag, consistency: $mode),
+                StateTransactionRequest::upsert($this->key, ['version' => 3], $mode, $etag),
             ]);
         } catch (DaprException $exception) {
             $error = $exception;
@@ -121,12 +120,7 @@ class StateEtagIntegrationTest extends TestCase
         self::assertNotNull($etag);
 
         $this->state->transaction(self::STORE, [
-            new UpsertTransactionRequest(
-                $this->key,
-                ['version' => 2],
-                $etag,
-                consistency: Consistency::StrongFirstWrite,
-            ),
+            StateTransactionRequest::upsert($this->key, ['version' => 2], Consistency::StrongFirstWrite, $etag),
         ]);
 
         self::assertSame(['version' => 2], $this->state->get(self::STORE, $this->key)->value);
@@ -137,7 +131,7 @@ class StateEtagIntegrationTest extends TestCase
     {
         $etag = $this->replaceValueAndReturnStaleEtag();
         try {
-            $this->state->delete(self::STORE, new DeleteTransactionRequest($this->key, $etag, consistency: $mode));
+            $this->state->delete(self::STORE, new StateItem($this->key, null, $mode, $etag));
             self::fail('A stale ETag deleted the key.');
         } catch (EtagConflict) {
         }
@@ -145,7 +139,7 @@ class StateEtagIntegrationTest extends TestCase
         self::assertSame(['version' => 2], $current->value);
         self::assertNotNull($current->etag);
 
-        $this->state->delete(self::STORE, new DeleteTransactionRequest($this->key, $current->etag, consistency: $mode));
+        $this->state->delete(self::STORE, new StateItem($this->key, null, $mode, $current->etag));
         self::assertNull($this->state->get(self::STORE, $this->key)->value);
     }
 
@@ -155,7 +149,7 @@ class StateEtagIntegrationTest extends TestCase
         $error = null;
         try {
             $this->state->transaction(self::STORE, [
-                new DeleteTransactionRequest($this->key, $etag, consistency: Consistency::StrongLastWrite),
+                StateTransactionRequest::delete($this->key, Consistency::StrongLastWrite, $etag),
             ]);
         } catch (DaprException $exception) {
             $error = $exception;
@@ -166,7 +160,7 @@ class StateEtagIntegrationTest extends TestCase
         self::assertSame(['version' => 2], $current->value);
         self::assertNotNull($current->etag);
         $this->state->transaction(self::STORE, [
-            new DeleteTransactionRequest($this->key, $current->etag, consistency: Consistency::StrongLastWrite),
+            StateTransactionRequest::delete($this->key, Consistency::StrongLastWrite, $current->etag),
         ]);
         self::assertNull($this->state->get(self::STORE, $this->key)->value);
     }

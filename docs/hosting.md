@@ -262,8 +262,9 @@ PHP_CLI_SERVER_WORKERS=8 dapr run --app-id shop --app-port 8080 -- php artisan s
 does not reject the sidecar. In production, set [`APP_API_TOKEN`](deployment.md#tokens), so that they accept only calls that
 come through the sidecar.
 
-`php artisan config:cache` keeps the tokens and `DAPR_*` variables of your `.env` file. If you cache the configuration while you
-build an image, set them in the environment of the container instead, which always wins.
+`php artisan config:cache` stores the tokens and `DAPR_*` variables that it finds, in the `.env` file or in the environment.
+Variables of the running container win over them. So if you cache the configuration while you build an image, set the variables
+only in the container: the cached ones would be readable in the image, and stay in use where the container has none.
 
 All keys of the configuration, each of them optional:
 

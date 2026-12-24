@@ -37,7 +37,10 @@ final class CachedEnvironment
         Environment::fallBackTo([]);
         if (!$isCached) {
             $names = [...self::TOKENS, ...array_keys(self::ENDPOINTS), ...array_values(self::ENDPOINTS)];
-            $config->set(self::KEY, array_combine($names, array_map(Environment::get(...), $names)));
+            $config->set(self::KEY, array_filter(
+                array_combine($names, array_map(Environment::get(...), $names)),
+                is_string(...),
+            ));
 
             return;
         }

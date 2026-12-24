@@ -50,7 +50,6 @@ function calls(DaprClient $client, ActorReference $actor): void
     assertType('mixed', $client->invoke->invoke('app', 'method'));
     assertType('Dapr\Tests\Types\Order|null', $client->invoke->invoke('app', 'method', as: Order::class));
     assertType('Dapr\Tests\Types\Order|null', $client->actor->invoke($actor, 'method', as: Order::class));
-    assertType('Dapr\Tests\Types\Order|null', $client->actor->getState($actor, 'key', Order::class));
     assertType('Dapr\Tests\Types\Order|null', $client->jobs->get('job')?->dataAs(Order::class));
     assertType(
         'Dapr\Tests\Types\Order|null',

@@ -85,7 +85,7 @@ final class ActorHandlerTest extends DaprTests
         $handler = $this->getNewActorHandler($stack->client);
 
         try {
-            $handler->getState(new ActorReference('id', 'type'), 'key');
+            $handler->getStates(new ActorReference('id', 'type'), ['key']);
             $this->fail('An unexpected status must not pass as a value.');
         } catch (\Dapr\Exceptions\DaprException $failure) {
             $this->assertSame(202, $failure->getStatusCode());

@@ -32,11 +32,19 @@ final class RelaySocket
     {
         $open = array_filter($sockets, static fn(self $socket): bool => !$socket->hasEnded);
         $waiting = array_filter($sockets, static fn(self $socket): bool => !$socket->isFlushed());
-        $readable = array_column($open, 'socket');
-        $writable = array_column($waiting, 'socket');
+        $readable = array_map(self::stream(...), $open);
+        $writable = array_map(self::stream(...), $waiting);
         $except = [];
         stream_select($readable, $writable, $except, null);
         array_walk($waiting, static fn(self $socket) => $socket->send(''));
+    }
+
+    /**
+     * @return resource
+     */
+    private static function stream(self $socket): mixed
+    {
+        return $socket->socket;
     }
 
     public function receive(): string

@@ -89,7 +89,11 @@ final class Relay
         $start = 0;
         while (($frame = Frame::read($this->incoming, $offset)) !== null) {
             if (strlen($frame->payload) > Frame::DEFAULT_SIZE) {
-                break; // Not HTTP/2, which the worker reports
+                // Not HTTP/2, which the worker reports
+                $kept .= substr($this->incoming, $start);
+                $this->incoming = '';
+
+                return $kept;
             }
             if ($frame->type === Frame::PING && !$frame->has(Frame::ACK)) {
                 $this->sidecar->send(Frame::encode(Frame::PING, Frame::ACK, 0, $frame->payload));
@@ -97,10 +101,6 @@ final class Relay
                 $kept .= substr($this->incoming, $start, $offset - $start);
             }
             $start = $offset;
-        }
-        if ($frame !== null) {
-            $kept .= substr($this->incoming, $start);
-            $start = strlen($this->incoming);
         }
         $this->incoming = substr($this->incoming, $start);
 

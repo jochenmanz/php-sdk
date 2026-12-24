@@ -20,6 +20,7 @@ if (function_exists('pcntl_signal')) {
     pcntl_signal(SIGTERM, SIG_IGN);
     pcntl_signal(SIGINT, SIG_IGN);
 }
+/** @var list<string> $argv */
 [, $host, $port, $security, $timeout] = $argv;
 $worker = fopen('php://fd/0', 'r+b');
 try {
